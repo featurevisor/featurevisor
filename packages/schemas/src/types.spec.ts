@@ -13,6 +13,7 @@ import type {
   SchemaHandle,
   SchemaKey,
   SchemaOption,
+  VocabularyAt,
 } from "./types";
 
 type IsAny<T> = 0 extends 1 & T ? true : false;
@@ -64,6 +65,77 @@ function typed() {
   });
   return createSchemas<SchemaTypes>(f);
 }
+
+/** As generated code types a schema whose fields follow vocabularies of their own. */
+type Order = {
+  country: "nl" | "de";
+  plan: "free" | "paid";
+  items: { size: "s" | "m" }[];
+};
+
+interface OrderVocabularies {
+  order: {
+    annotations: { placeholder?: string };
+    options: { flag?: string };
+    fields: { plan: { price: number }; "items[].size": { inStock?: boolean } };
+  };
+}
+
+describe("vocabularies per field", () => {
+  function order() {
+    return createSchemas<{ order: Order }, OrderVocabularies>(
+      createFeaturevisor({ logLevel: "fatal" }),
+    ).get("order");
+  }
+
+  test("a field's own vocabulary types its choices, and the schema's types the rest", () => {
+    const handle = order();
+    const plan = handle.at("plan").option("paid");
+    const country = handle.at("country").option("nl");
+
+    expectExactType<IsExact<NonNullable<typeof plan>["price"], number | undefined>>(true);
+    expectExactType<IsExact<NonNullable<typeof country>["flag"], string | undefined>>(true);
+    // @ts-expect-error plans carry a price, not the schema's flag
+    void plan?.flag;
+    // @ts-expect-error countries carry the schema's flag, not a plan's price
+    void country?.price;
+  });
+
+  test("every form of a path reaches the field's vocabulary, and an object's options read it by key", () => {
+    const handle = order();
+    const sizes = [
+      handle.at("items[].size").option("s"),
+      handle.at("items.0.size").option("s"),
+      handle.at("items[0].size").option("s"),
+      handle.at("items").at("0.size").option("s"),
+    ];
+
+    const plans = handle.options.plan;
+
+    expectExactType<IsExact<NonNullable<(typeof sizes)[number]>["inStock"], boolean | undefined>>(
+      true,
+    );
+    expectExactType<IsExact<NonNullable<typeof plans>[number]["price"], number | undefined>>(true);
+    void [sizes, plans];
+  });
+
+  test("annotations stay typed by the schema, in at and in fields", () => {
+    const handle = order();
+    const plan = handle.at("plan");
+
+    expectExactType<IsExact<typeof plan.annotations.placeholder, string | undefined>>(true);
+    expectExactType<
+      IsExact<(typeof handle.fields)[number]["annotations"]["placeholder"], string | undefined>
+    >(true);
+    void plan;
+  });
+
+  test("a vocabulary without fields is the same type everywhere", () => {
+    type Plain = { annotations: { placeholder?: string }; options: { flag?: string } };
+
+    expectExactType<IsExact<VocabularyAt<Plain, "country">, Plain>>(true);
+  });
+});
 
 describe("typed field paths", () => {
   test("at takes the fields of the schema, in every form, and types each field's handle", () => {

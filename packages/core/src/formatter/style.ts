@@ -154,10 +154,10 @@ export const HOUSE_STYLE = {
     segment: [...LIFECYCLE, "description", "metadata", "conditions"],
     attribute: [...LIFECYCLE, "description", "metadata", ...SCHEMA_KEYS],
     /**
-     * A schema file, and every schema nested in a schema, attribute or variable. Only a schema
-     * file's root has `tags` and the vocabularies, and lists its `mutations` by environment in a
-     * project with environments. Only schema files have `messages`, `annotations`, `mutations`
-     * and `issues`, after the rules they word, describe, change and add to.
+     * A schema file's root. Only it has `tags` and `annotationsSchema`, and lists its
+     * `mutations` by environment in a project with environments. Only schema files have
+     * `messages`, `optionSchema`, `annotations`, `mutations` and `issues`, after the rules they
+     * word, describe, change and add to.
      */
     schema: [
       ...LIFECYCLE,
@@ -168,6 +168,20 @@ export const HOUSE_STYLE = {
       "optionSchema",
       ...SCHEMA_KEYS,
       "messages",
+      "annotations",
+      "mutations",
+      "issues",
+    ],
+    /**
+     * Every schema nested in a schema, attribute or variable: the root's order, with
+     * `optionSchema` right before `annotations`, since it says what their `options` hold.
+     */
+    schemaNode: [
+      ...LIFECYCLE,
+      "description",
+      ...SCHEMA_KEYS,
+      "messages",
+      "optionSchema",
       "annotations",
       "mutations",
       "issues",

@@ -805,13 +805,19 @@ export function getSchemaZodSchema(
           ? {
               metadata: getMetadataZodSchema(projectConfig).optional(),
               tags: getSchemaTagsZodSchema(projectConfig).optional(),
-              // Vocabularies, checked with the annotations they declare (schemaAnnotations.ts).
+              // The annotations vocabulary, checked with the annotations it declares (schemaAnnotations.ts).
               annotationsSchema: schemaZodSchema.optional(),
+            }
+          : {}),
+        // Schema files carry annotations at any node, and a choices vocabulary at the root or any
+        // node holding choices, the nearest one winning (schemaAnnotations.ts). Variables' schemas
+        // present nothing.
+        ...(projectConfig
+          ? {
+              annotations: z.record(z.string(), z.unknown()).optional(),
               optionSchema: schemaZodSchema.optional(),
             }
           : {}),
-        // Schema files carry annotations at any node. Variables' schemas present nothing.
-        ...(projectConfig ? { annotations: z.record(z.string(), z.unknown()).optional() } : {}),
         type: propertyTypeEnum.optional(),
         // `null` is how a nullable value's `oneOf` branch is written: `const: null`.
         enum: z.array(z.union([valueZodSchema, z.null()])).optional(),

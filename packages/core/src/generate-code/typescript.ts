@@ -397,7 +397,7 @@ function generateSchemasFileContent(
   // What each delivered schema's vocabularies declare, so annotations and options are typed too.
   lines.push(
     "",
-    "/** What each schema's annotationsSchema and optionSchema declare, by key. */",
+    "/** What each schema's annotationsSchema and optionSchema declare, by key, and the choice fields that follow another. */",
     "export interface SchemaVocabularies {",
   );
   for (const key of delivered.keys) {
@@ -412,6 +412,15 @@ function generateSchemasFileContent(
       const vocabulary = schema?.[field];
       return `${name}: ${vocabulary ? schemaToTypeScriptType(vocabulary, schemasByKey, schemaTypeNames) : "{}"}`;
     });
+    // Choice fields that follow another vocabulary than the schema's own, by canonical path.
+    const fields = schema ? getFieldVocabularies(schema, schemasByKey) : [];
+    if (fields.length > 0) {
+      const entries = fields.map(
+        ([path, vocabulary]) =>
+          `${JSON.stringify(path)}: ${vocabulary ? schemaToTypeScriptType(vocabulary, schemasByKey, schemaTypeNames) : "{}"}`,
+      );
+      parts.push(`fields: { ${entries.join("; ")} }`);
+    }
     lines.push(`  ${formatObjectKey(key)}: { ${parts.join("; ")} };`);
   }
   lines.push("}");
@@ -426,6 +435,73 @@ function generateSchemasFileContent(
     );
   }
   return lines.join("\n") + "\n";
+}
+
+/**
+ * The choice fields of a schema whose choices follow another vocabulary than
+ * the schema's own `optionSchema`: their own, an enclosing node's, or that of a
+ * schema they reference, the nearest one winning. Keyed by canonical path, as
+ * `VocabularyAt` in @featurevisor/schemas reads it: `plan`, `address.country`,
+ * `items[].size`, `labels.*`, and an array of choices by its own path.
+ */
+function getFieldVocabularies(
+  root: Schema,
+  schemasByKey: Record<string, Schema>,
+): [string, Schema | null][] {
+  const found: [string, Schema | null][] = [];
+  const own = root.optionSchema;
+  const join = (path: string, step: string) => (path === "" ? step : `${path}.${step}`);
+  const isNode = (value: unknown): value is Schema =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  const holdsChoices = (node: Schema, seen: Set<string>): boolean => {
+    if (typeof node.schema === "string") {
+      const referenced = schemasByKey[node.schema];
+      if (!referenced || seen.has(node.schema)) return false;
+      return holdsChoices(referenced, new Set([...seen, node.schema]));
+    }
+    return (
+      Array.isArray(node.enum) ||
+      (Array.isArray(node.oneOf) &&
+        node.oneOf.every(
+          (branch) => isNode(branch) && "const" in resolveSchema(branch, schemasByKey),
+        ))
+    );
+  };
+  // A field whose choices follow no vocabulary, where the schema has one, carries titles only.
+  const record = (path: string, vocabulary: Schema | undefined) => {
+    if (path !== "" && vocabulary !== own) found.push([path, vocabulary || null]);
+  };
+  const walk = (node: unknown, path: string, inherited: Schema | undefined, seen: Set<string>) => {
+    if (!isNode(node)) return;
+    if (typeof node.schema === "string") {
+      // A referenced schema's choices follow its own vocabulary, wherever it is used.
+      const referenced = schemasByKey[node.schema];
+      if (!referenced || seen.has(node.schema)) return;
+      walk(referenced, path, referenced.optionSchema, new Set([...seen, node.schema]));
+      return;
+    }
+    const vocabulary = node.optionSchema || inherited;
+    if (holdsChoices(node, seen)) record(path, vocabulary);
+    if (isNode(node.properties))
+      for (const [key, property] of Object.entries(node.properties))
+        walk(property, join(path, key), vocabulary, seen);
+    if (isNode(node.items)) {
+      const items = node.items;
+      // An array of choices has its items' choices, for a multiple select.
+      if (holdsChoices(items, seen)) {
+        const itemVocabulary =
+          typeof items.schema === "string"
+            ? schemasByKey[items.schema]?.optionSchema
+            : items.optionSchema || vocabulary;
+        record(path, itemVocabulary);
+      }
+      walk(items, `${path}[]`, vocabulary, seen);
+    }
+    if (isNode(node.additionalProperties))
+      walk(node.additionalProperties, join(path, "*"), vocabulary, seen);
+  };
+  walk(root, "", own, new Set());
+  return found;
 }
 
 function generateSchemasReactFileContent(importSchemasPath: string): string {

@@ -17,13 +17,18 @@ import { generateHashFromString } from "./hashes";
 import { mutationEntries } from "./mutationEntries";
 import { compileVariableMutation } from "./variableOverrideProgram";
 
-/** Fields for maintainers, never delivered at any depth. */
-const MAINTAINER_FIELDS = ["description", "promotable"];
 /**
- * Fields only a schema's root has, never delivered. The vocabularies never
- * reach a datafile, since lint has checked every annotation against them.
+ * Fields never delivered at any depth: for maintainers, and the choices
+ * vocabulary, which can sit on any node and which lint has checked every
+ * choice against.
  */
-const ROOT_ONLY_FIELDS = ["metadata", "tags", "annotationsSchema", "optionSchema"];
+const MAINTAINER_FIELDS = ["description", "promotable", "optionSchema"];
+/**
+ * Fields only a schema's root has, never delivered. The annotations
+ * vocabulary never reaches a datafile, since lint has checked every
+ * annotation against it.
+ */
+const ROOT_ONLY_FIELDS = ["metadata", "tags", "annotationsSchema"];
 
 /**
  * The order a datafile writes a schema's keys in, whatever order its file has,

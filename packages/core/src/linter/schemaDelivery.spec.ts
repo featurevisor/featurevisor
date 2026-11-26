@@ -626,6 +626,161 @@ annotations:
     ]);
   });
 
+  test("a field's own optionSchema, or an enclosing object's, replaces the schema's for the choices under it", async () => {
+    const errors = await lint({
+      "schemas/countryOption.yml": `description: What a country carries
+
+type: object
+
+properties:
+  flag:
+    type: string
+`,
+      "schemas/form.yml": `description: A form
+
+optionSchema:
+  schema: countryOption
+
+type: object
+
+properties:
+  country:
+    type: string
+    enum: [nl, de]
+    annotations:
+      options:
+        nl:
+          title: Netherlands
+          flag: nl
+        de:
+          title: Germany
+          flag: de
+  plan:
+    type: string
+    enum: [free, paid]
+    optionSchema:
+      type: object
+      properties:
+        price:
+          type: number
+      required: [price]
+    annotations:
+      options:
+        free:
+          title: Free
+          price: 0
+        paid:
+          title: Paid
+          flag: gb
+  billing:
+    type: object
+    optionSchema:
+      type: object
+      properties:
+        tone:
+          type: string
+    properties:
+      cycle:
+        type: string
+        enum: [monthly, yearly]
+        annotations:
+          options:
+            monthly:
+              title: Monthly
+              tone: grey
+            yearly:
+              title: Yearly
+              flag: gb
+`,
+    });
+
+    expect(errors.map(({ message, at }) => [at.join("."), message])).toEqual([
+      [
+        "properties.plan.annotations.options.paid",
+        "`optionSchema` requires `price`, which this choice does not have.",
+      ],
+      [
+        "properties.plan.annotations.options.paid.flag",
+        "Unknown choice field `flag`. `optionSchema` declares `price`.",
+      ],
+      [
+        "properties.billing.properties.cycle.annotations.options.yearly.flag",
+        "Unknown choice field `flag`. `optionSchema` declares `tone`.",
+      ],
+    ]);
+  });
+
+  test("an optionSchema goes nowhere beside a reference, or on a node with no choices below it", async () => {
+    const errors = await lint({
+      "schemas/plan.yml": `description: A plan
+
+type: string
+
+enum: [free, paid]
+`,
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  plan:
+    schema: plan
+    optionSchema:
+      type: object
+      properties:
+        price:
+          type: number
+  name:
+    type: string
+    optionSchema:
+      type: object
+      properties:
+        price:
+          type: number
+`,
+    });
+
+    expect(errors.map(({ message, at }) => [at.join("."), message])).toEqual([
+      [
+        "properties.plan.optionSchema",
+        "`optionSchema` cannot go beside a `schema` reference. The referenced schema keeps its own, since its choices were written against it.",
+      ],
+      [
+        "properties.name.optionSchema",
+        "`optionSchema` says what choices carry, and this node holds no choices and no fields that could.",
+      ],
+    ]);
+  });
+
+  test("a mutation cannot change a vocabulary", async () => {
+    const errors = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  plan:
+    type: string
+    enum: [free, paid]
+    optionSchema:
+      type: object
+      properties:
+        price:
+          type: number
+
+mutations:
+  - key: cheaper
+    conditions: "*"
+    mutate:
+      properties.plan.optionSchema.properties.price.minimum: 0
+`,
+    });
+
+    expect(errors.map(({ message }) => message)).toEqual([
+      "A mutation cannot change `optionSchema`, a vocabulary lint checks annotations against, which never reaches a datafile.",
+    ]);
+  });
+
   test("without a vocabulary only the built in annotations are allowed, and a vocabulary is an object", async () => {
     const errors = await lint({
       "schemas/plain.yml": `description: A plain schema

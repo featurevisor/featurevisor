@@ -145,6 +145,43 @@ describe("the schemas section", () => {
     );
   });
 
+  test("leaves a field's own vocabulary out at every depth", () => {
+    const nested: Schema = {
+      type: "object",
+      properties: {
+        plan: {
+          type: "string",
+          enum: ["free", "pro"],
+          optionSchema: { type: "object", properties: { price: { type: "number" } } },
+          annotations: { options: { free: { title: "Free", price: 0 } } },
+        },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            optionSchema: { type: "object", properties: { inStock: { type: "boolean" } } },
+            properties: { size: { type: "string", enum: ["s", "m"] } },
+          },
+        },
+      },
+    };
+
+    expect(toDatafileSchema(nested)).toEqual({
+      type: "object",
+      properties: {
+        plan: {
+          type: "string",
+          enum: ["free", "pro"],
+          annotations: { options: { free: { title: "Free", price: 0 } } },
+        },
+        items: {
+          type: "array",
+          items: { type: "object", properties: { size: { type: "string", enum: ["s", "m"] } } },
+        },
+      },
+    });
+  });
+
   test("a hash covers every schema an entry references", () => {
     const before = buildSchemasSection(["signUp", "address", "coupon"], schemas);
     const changed = {

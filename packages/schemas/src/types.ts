@@ -290,7 +290,58 @@ export type ConstraintsOf<T> = unknown extends T
 export interface Vocabulary {
   readonly annotations?: object;
   readonly options?: object;
+  /**
+   * What the choices of a field carry, where its own `optionSchema`, an
+   * enclosing node's or a referenced schema's differs from this schema's, by
+   * the field's canonical path, such as `plan`, `items[].size` or `labels.*`.
+   */
+  readonly fields?: { readonly [path: string]: object };
 }
+
+/** One step of a field path as `fields` keys it: `0` and `items[0]` become `[]` and `items[]`. */
+type CanonicalStep<Prefix extends string, Step extends string> = Step extends `${number}`
+  ? `${Prefix}[]`
+  : Step extends `${infer Name}[${number}]`
+    ? Join<Prefix, `${Name}[]`>
+    : Join<Prefix, Step>;
+
+/** A field path as `fields` keys it, from any form `at` takes: `items.0.size` and `items[0].size` are `items[].size`. */
+type CanonicalPath<
+  P extends string,
+  Prefix extends string = "",
+> = P extends `${infer Step}.${infer Rest}`
+  ? CanonicalPath<Rest, CanonicalStep<Prefix, Step>>
+  : CanonicalStep<Prefix, P>;
+
+/** The vocabulary for the field at canonical path `C`: its own choices', and the per field ones below it. */
+type VocabularyBelow<V, F, C extends string> = Omit<V, "options" | "fields"> & {
+  readonly options?: C extends keyof F ? F[C] : V extends { options?: infer O } ? O : undefined;
+  readonly fields: {
+    readonly [K in keyof F as K extends `${C}.${infer Rest}`
+      ? Rest
+      : K extends `${C}[]${infer Rest}`
+        ? `[]${Rest}`
+        : never]: F[K];
+  };
+};
+
+/**
+ * The vocabulary a handle from `at(path)` has: what its own choices carry,
+ * where the field follows another vocabulary than the schema's, and the
+ * vocabularies of the fields below it. The same as `V` when no field differs.
+ */
+export type VocabularyAt<V, P extends string> = V extends { readonly fields: infer F }
+  ? VocabularyBelow<V, F, CanonicalPath<P>>
+  : V;
+
+/**
+ * The vocabulary of a handle `fields` gives, which can be any field: its
+ * annotations as the schema's, and any choice field, when some field's choices
+ * follow another vocabulary.
+ */
+type FieldsVocabulary<V> = V extends { readonly fields: unknown }
+  ? Omit<V, "options" | "fields"> & { readonly options?: Readonly<Record<string, unknown>> }
+  : V;
 
 /**
  * The annotations Featurevisor uses itself, which every schema can carry
@@ -360,7 +411,7 @@ export type OptionsOf<T, V = unknown> = unknown extends T
     : [T] extends [object]
       ? {
           readonly [K in keyof T & string]?: ReadonlyArray<
-            SchemaOption<ChoiceOf<Exclude<T[K], undefined>>, V>
+            SchemaOption<ChoiceOf<Exclude<T[K], undefined>>, VocabularyAt<V, K>>
           >;
         } & Readonly<Record<string, ReadonlyArray<SchemaOption<unknown, V>>>>
       : ReadonlyArray<SchemaOption<T, V>>;
@@ -399,14 +450,14 @@ export interface SchemaHandleBase<
    */
   readonly annotations: AnnotationsOf<V>;
   /** An object's fields' handles, the ones its `order` lists first, then the rest in no particular order. None for any other value. */
-  readonly fields: ReadonlyArray<SchemaHandle<unknown, TAsync, V>>;
+  readonly fields: ReadonlyArray<SchemaHandle<unknown, TAsync, FieldsVocabulary<V>>>;
   /** The value itself on success, or the issues found. Never coerces. */
   validate(value: unknown, options?: ValidateOptions): Awaitable<TAsync, SchemaResult<T>>;
   /**
    * The handle for one field, such as `at("displayName")`, `at("items.0")` or
    * `at("items[].name")`, typed by the field with a typed schema.
    */
-  at<P extends FieldPath<T>>(path: P): SchemaHandle<FieldValue<T, P>, TAsync, V>;
+  at<P extends FieldPath<T>>(path: P): SchemaHandle<FieldValue<T, P>, TAsync, VocabularyAt<V, P>>;
   /** The HTML validation attributes its rules imply: by field path for an object, or for the value itself. */
   readonly constraints: ConstraintsOf<T>;
   /**

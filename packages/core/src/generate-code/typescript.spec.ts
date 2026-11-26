@@ -1349,6 +1349,98 @@ export { every, some };
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 
+  it("types the choices of a field that follows its own vocabulary, or a referenced schema's", async () => {
+    fs.writeFileSync(
+      path.join(tempProjectPath, "schemas", "order.yml"),
+      [
+        "description: An order",
+        "tags:",
+        "  - sign-up",
+        "optionSchema:",
+        "  type: object",
+        "  properties:",
+        "    flag:",
+        "      type: string",
+        "type: object",
+        "properties:",
+        "  country:",
+        "    type: string",
+        "    enum: [GB, NL]",
+        "  plan:",
+        "    type: string",
+        "    enum: [free, pro]",
+        "    optionSchema:",
+        "      type: object",
+        "      properties:",
+        "        price:",
+        "          type: number",
+        "      required: [price]",
+        "  items:",
+        "    type: array",
+        "    items:",
+        "      type: object",
+        "      optionSchema:",
+        "        type: object",
+        "        properties:",
+        "          inStock:",
+        "            type: boolean",
+        "      properties:",
+        "        size:",
+        "          type: string",
+        "          enum: [s, m]",
+        "  shipping:",
+        "    schema: carrier",
+      ].join("\n"),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(tempProjectPath, "schemas", "carrier.yml"),
+      [
+        "description: Who delivers an order",
+        "tags:",
+        "  - sign-up",
+        "type: string",
+        "enum: [post, courier]",
+      ].join("\n"),
+      "utf8",
+    );
+    const projectConfig = getProjectConfig(tempProjectPath);
+    const datasource = new Datasource(projectConfig, tempProjectPath);
+
+    await generateTypeScriptCodeForProject(
+      { rootDirectoryPath: tempProjectPath, projectConfig, datasource, options: {} } as any,
+      outputPath,
+      { tag: "sign-up", schemas: true },
+    );
+
+    // The country follows the schema's vocabulary, so only the others are listed. The carrier has none of its own.
+    expect(fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8")).toContain(
+      '  order: { annotations: {}; options: { flag?: string }; fields: { "plan": { price: number }; "items[].size": { inStock?: boolean }; "shipping": {} } };',
+    );
+    fs.writeFileSync(
+      path.join(outputPath, "usage.ts"),
+      [
+        'import type { Featurevisor } from "@featurevisor/sdk";',
+        'import { createSchemas } from "./index.js";',
+        "",
+        "export function prices(f: Featurevisor) {",
+        '  const order = createSchemas(f).get("order");',
+        '  const price: number | undefined = order.at("plan").option("free")?.price;',
+        '  const flag: string | undefined = order.at("country").option("GB")?.flag;',
+        '  const inStock: boolean | undefined = order.at("items.0.size").option("s")?.inStock;',
+        "  // @ts-expect-error the plan's choices follow their own vocabulary",
+        '  order.at("plan").option("free")?.flag;',
+        "  // @ts-expect-error the country's choices follow the schema's",
+        '  order.at("country").option("GB")?.price;',
+        "  return [price, flag, inStock];",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
   it("types the schemas a target delivers, with a typed createSchemas and schema hooks", async () => {
     fs.writeFileSync(
       path.join(tempProjectPath, "schemas", "signUp.yml"),

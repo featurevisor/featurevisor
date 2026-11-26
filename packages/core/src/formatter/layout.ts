@@ -68,7 +68,7 @@ function file(order: string[], children?: () => Record<string, Shape>): Shape {
   return map(order, blankLines.topLevelKeys, children);
 }
 
-const schema: Shape = map(keyOrder.schema, false, () => schemaChildren());
+const schema: Shape = map(keyOrder.schemaNode, false, () => schemaChildren());
 
 /** A schema's mutation and issue entries, each holding entries nested under it */
 const schemaMutation: Shape = map(keyOrder.schemaMutation, false, () => ({
@@ -83,6 +83,9 @@ function schemaChildren(): Record<string, Shape> {
     properties: dict(schema, blankLines.schemaProperties),
     items: schema,
     oneOf: list(schema),
+    // Vocabularies are schemas too. annotationsSchema only ever sits at a file's root.
+    optionSchema: schema,
+    annotationsSchema: schema,
     // The builder writes each mutation and issue key by key, so their authored order never reaches a datafile.
     mutations: list(schemaMutation, blankLines.schemaMutations),
     issues: list(schemaIssue),

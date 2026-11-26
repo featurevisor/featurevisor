@@ -283,6 +283,39 @@ describe("a schema's structure on its Overview", () => {
     expect(html).toContain('href="/schemas/formAnnotations"');
   });
 
+  test("a field names its own vocabulary, for its choices or the ones below it", () => {
+    const fields = text(
+      render(
+        <SchemaFields
+          schema={{
+            type: "object",
+            properties: {
+              plan: {
+                type: "string",
+                enum: ["free", "pro"],
+                optionSchema: { schema: "planOption" },
+              },
+              items: {
+                type: "array",
+                items: {
+                  type: "object",
+                  optionSchema: { type: "object", properties: { inStock: { type: "boolean" } } },
+                  properties: { size: { type: "string", enum: ["s", "m"] } },
+                },
+              },
+              country: { type: "string", enum: ["nl", "de"] },
+            },
+          }}
+        />,
+      ),
+    );
+
+    expect(fields).toContain("free pro Choices follow planOption");
+    expect(fields).toContain("Choices below follow an inline vocabulary");
+    // A field that follows the schema's vocabulary names none.
+    expect(fields.match(/follow/g)).toHaveLength(2);
+  });
+
   test("a oneOf field lists its branches, and a flat object says what it holds", () => {
     const fields = text(
       render(

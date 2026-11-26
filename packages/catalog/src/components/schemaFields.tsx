@@ -530,6 +530,10 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
     field.details.type === "array" && isNode(field.details.items) ? field.details.items : undefined;
   const choices = choicesOf(field.details) || (items && choicesOf(items));
   const itemRules = items && !field.children ? rulesOf(items) : [];
+  // Its own vocabulary, for its choices or for those of the fields below it.
+  const vocabulary = [field.node, field.details, items]
+    .map((node) => node?.optionSchema)
+    .find(isNode);
   const description =
     typeof field.node.description === "string" ? field.node.description.trim() : undefined;
   return (
@@ -557,6 +561,11 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
         {branches && <Branches branches={branches} setKey={props.setKey} />}
         <RuleChips rules={[...rules, ...itemRules]} />
         {choices && <ChoiceChips choices={choices} />}
+        <Vocabulary
+          label={choices ? "Choices follow" : "Choices below follow"}
+          schema={vocabulary}
+          setKey={props.setKey}
+        />
         <NameValueGrid entries={gridAnnotations(field.annotations)} />
         <NameValueGrid entries={field.messages} label="When it fails" />
         <FieldChanges links={changes.get(field.path) || []} />

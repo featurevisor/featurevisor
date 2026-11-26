@@ -43,4 +43,5 @@ export type {
   ViewOptions,
   Vocabulary,
   VocabularyOf,
+  VocabularyAt,
 } from "./types.js";

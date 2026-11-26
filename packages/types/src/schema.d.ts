@@ -124,7 +124,11 @@ export interface Schema {
   tags?: Tag[];
   /** Only at the root: what this file's `annotations` hold, as one object schema, inline or by reference. */
   annotationsSchema?: Schema;
-  /** Only at the root: what each choice in this file carries, as one object schema, inline or by reference. */
+  /**
+   * What each choice under this node carries, as one object schema, inline or by
+   * reference: at the root, on an object, or beside the choices themselves. The
+   * nearest one wins.
+   */
   optionSchema?: Schema;
   // General validation keywords
   type?: SchemaType;

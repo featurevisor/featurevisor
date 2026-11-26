@@ -216,6 +216,51 @@ describe("the house style", () => {
     );
   });
 
+  it("places a field's own optionSchema before its annotations, and orders it as a schema", () => {
+    const source = [
+      "type: object",
+      "properties:",
+      "  plan:",
+      "    annotations:",
+      "      options:",
+      "        free:",
+      "          title: Free",
+      "          price: 0",
+      "    optionSchema:",
+      "      properties:",
+      "        price:",
+      "          type: number",
+      "      type: object",
+      "    enum: [free, pro]",
+      "    type: string",
+      "",
+    ].join("\n");
+
+    expect(formatDefinition("schema", source, parsers.yml).output).toBe(
+      [
+        "type: object",
+        "",
+        "properties:",
+        "  plan:",
+        "    type: string",
+        "    enum:",
+        "      - free",
+        "      - pro",
+        "    optionSchema:",
+        "      type: object",
+        "      properties:",
+        "        price:",
+        "          type: number",
+        "    annotations:",
+        "      options:",
+        "        free:",
+        "          title: Free",
+        "          price: 0",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("orders the keys of nested mutations and issue entries, at every depth", () => {
     const source = [
       "issues:",

@@ -171,6 +171,21 @@ export function getSchemaMutationFindings(
         });
         return;
       }
+      // A vocabulary is the project's, checked by lint and never delivered, so nothing changes it.
+      const vocabulary = operation.path.find(
+        (step, index) =>
+          (step === "optionSchema" || step === "annotationsSchema") &&
+          !["properties", "messages", "annotations", "options"].includes(
+            String(operation.path[index - 1]),
+          ),
+      );
+      if (vocabulary !== undefined) {
+        findings.push({
+          path: at,
+          message: `A mutation cannot change \`${vocabulary}\`, a vocabulary lint checks annotations against, which never reaches a datafile.`,
+        });
+        return;
+      }
       if (forbidType && operation.path[operation.path.length - 1] === "type") {
         findings.push({
           path: at,
