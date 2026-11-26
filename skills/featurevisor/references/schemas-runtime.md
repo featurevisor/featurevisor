@@ -1,6 +1,6 @@
 # Validating application data
 
-Full docs: <https://featurevisor.com/docs/schemas/>, with [Schema rules](https://featurevisor.com/docs/schemas/rules/), [Schema annotations](https://featurevisor.com/docs/schemas/annotations/), the [JavaScript SDK](https://featurevisor.com/docs/sdks/javascript/#schemas) and [React](https://featurevisor.com/docs/react/#schemas)
+Full docs: <https://featurevisor.com/docs/schemas/>, with the Schemas sections of the [JavaScript SDK](https://featurevisor.com/docs/sdks/javascript/#schemas) and [React](https://featurevisor.com/docs/react/#schemas) pages
 
 `@featurevisor/schemas` validates data in an application against schemas the project delivers in its datafiles, so rules such as how long a display name may be, or which countries checkout accepts, change on the product's schedule without a deploy. Each schema is a [Standard Schema](https://standardschema.dev), so it plugs into tRPC, Hono, React Hook Form, TanStack Form and other libraries that accept one. Handles also give forms titles, fields in order, choices with labels and HTML attributes.
 

@@ -29,8 +29,7 @@ s.validate("signUp", { email: "user-1@example.com", displayName: "A", country: "
 
 See the documentation:
 
-- [Schemas](https://featurevisor.com/docs/schemas/), for writing and delivering them
-- [Schema rules](https://featurevisor.com/docs/schemas/rules/) and [Schema annotations](https://featurevisor.com/docs/schemas/annotations/)
+- [Schemas](https://featurevisor.com/docs/schemas/), for writing and delivering them, with their annotations, mutations and issues
 - [The JavaScript SDK](https://featurevisor.com/docs/sdks/javascript/#schemas), for validating
 - [React](https://featurevisor.com/docs/react/#schemas), for forms
 
