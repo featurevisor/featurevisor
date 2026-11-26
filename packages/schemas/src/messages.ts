@@ -116,7 +116,7 @@ export function defaultMessage(
     case "const":
       return `${at} must equal ${JSON.stringify(params.const)}.`;
     case "enum":
-      // A choices source's lookup knows no list to name.
+      // An option source's lookup knows no list to name.
       if (!params.titles && !params.options) return `${at} is not one of its choices.`;
       // The choices' titles when every choice has one, since those are what a person picks from.
       return `${at} must be one of ${((params.titles || params.options) as unknown[]).map((option) => (typeof option === "string" ? option : JSON.stringify(option))).join(", ")}.`;

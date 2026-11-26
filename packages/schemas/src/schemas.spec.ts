@@ -1748,7 +1748,7 @@ describe("checks in code", () => {
   });
 });
 
-describe("choices from the application", () => {
+describe("option sources", () => {
   const profile: DatafileSchema = {
     hash: "p1",
     type: "object",
@@ -1795,7 +1795,7 @@ describe("choices from the application", () => {
   test("a lookup runs after the rules, only for a value that is there, and reports enum when it finds nothing", () => {
     const { s } = profiles();
     const calls: unknown[] = [];
-    const handle = s.get("profile", { choices: [citySource(calls)] });
+    const handle = s.get("profile", { optionSources: [citySource(calls)] });
 
     expect(now(handle.validate({ country: "nl", city: "Amsterdam" }))).toEqual({
       value: { country: "nl", city: "Amsterdam" },
@@ -1805,7 +1805,7 @@ describe("choices from the application", () => {
         message: 'Value at "city" is not one of its choices.',
         path: ["city"],
         code: "enum",
-        params: { choices: "cities", title: "City" },
+        params: { optionSource: "cities", title: "City" },
         schema: "profile",
       },
     ]);
@@ -1828,9 +1828,9 @@ describe("choices from the application", () => {
   test("its own message wins, and messages by code word it otherwise", () => {
     const { s } = profiles({ messages: { enum: "Pick one of the list" } });
     const own = s.get("profile", {
-      choices: [{ ...citySource(), message: "Choose a city from the list" }],
+      optionSources: [{ ...citySource(), message: "Choose a city from the list" }],
     });
-    const worded = s.get("profile", { choices: [citySource()] });
+    const worded = s.get("profile", { optionSources: [citySource()] });
 
     expect(now(own.validate({ country: "nl", city: "Atlantis" })).issues![0].message).toBe(
       "Choose a city from the list",
@@ -1843,7 +1843,7 @@ describe("choices from the application", () => {
   test("an asynchronous lookup makes validation wait, and one that throws fails closed with refineError", async () => {
     const { s } = profiles();
     const handle = s.get("profile", {
-      choices: [
+      optionSources: [
         {
           key: "cities",
           path: "city",
@@ -1866,14 +1866,14 @@ describe("choices from the application", () => {
         message: 'Value at "city" is not one of its choices.',
         path: ["city"],
         code: "enum",
-        params: { choices: "cities", title: "City" },
+        params: { optionSource: "cities", title: "City" },
         schema: "profile",
       },
       {
         message: 'Value at "reviewers.0" could not be checked.',
         path: ["reviewers", 0],
         code: "refineError",
-        params: { choices: "people" },
+        params: { optionSource: "people" },
         schema: "profile",
       },
     ]);
@@ -1884,7 +1884,7 @@ describe("choices from the application", () => {
     const { s } = profiles();
     const seen: unknown[] = [];
     const handle = s.get("profile", {
-      choices: [
+      optionSources: [
         {
           key: "plans",
           path: "plan",
@@ -1905,7 +1905,7 @@ describe("choices from the application", () => {
   test("a field's handle carries the lookups at it that read nothing else, and Standard Schema runs them", () => {
     const { s } = profiles();
     const handle = s.get("profile", {
-      choices: [
+      optionSources: [
         { key: "cities", path: "city", reads: ["country"], lookup: () => undefined },
         { key: "people", path: "reviewers[]", lookup: (user: string) => user === "user-2" },
       ],
@@ -1927,7 +1927,7 @@ describe("choices from the application", () => {
 
   test("search suggests choices for a query from the view's input, as options are shaped", async () => {
     const { s } = profiles();
-    const handle = s.get("profile", { choices: [citySource()] });
+    const handle = s.get("profile", { optionSources: [citySource()] });
     const city = handle.withInput({ country: "nl" }).at("city");
 
     const suggestions = await city.search!("am");
@@ -1946,7 +1946,7 @@ describe("choices from the application", () => {
     const { s } = profiles();
     const seen: unknown[] = [];
     const handle = s.get("profile", {
-      choices: [
+      optionSources: [
         {
           key: "people",
           path: "reviewers[]",
@@ -1979,7 +1979,7 @@ describe("choices from the application", () => {
   test("a search rejects when aborted, even if its source never listens, and when it returns no list", async () => {
     const { s } = profiles();
     const handle = s.get("profile", {
-      choices: [
+      optionSources: [
         { key: "slow", path: "city", search: () => new Promise<string[]>(() => {}) },
         { key: "broken", path: "reviewers[]", search: () => "Amsterdam" as never },
       ],
@@ -1990,7 +1990,7 @@ describe("choices from the application", () => {
     controller.abort("superseded");
     await expect(pending).rejects.toBe("superseded");
     await expect(handle.at("reviewers").search!("a")).rejects.toThrow(
-      "The `search` of choices `broken` must return a list.",
+      "The `search` of option source `broken` must return a list.",
     );
   });
 
@@ -1998,7 +1998,7 @@ describe("choices from the application", () => {
     const { s } = profiles();
     const calls: unknown[] = [];
     const handle = s.get("profile", {
-      choices: [
+      optionSources: [
         citySource(calls),
         { key: "plans", path: "plan", lookup: () => ({ title: "From the source" }) },
         { key: "people", path: "reviewers[]", lookup: (user: string) => user === "user-2" },

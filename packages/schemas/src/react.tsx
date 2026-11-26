@@ -166,8 +166,8 @@ function createAnswerKeeper(): CheckWrapper {
   const calls = new Map<string, Call>();
   return (owner, check) => (value, info) => {
     const read = readValues(owner, info.input);
-    // A refinement and a choices source can share a key, so each kind keeps its own answers.
-    const kind = "check" in owner ? "refine" : "choices";
+    // A refinement and an option source can share a key, so each kind keeps its own answers.
+    const kind = "check" in owner ? "refine" : "optionSource";
     const id = [kind, owner.key, value, read, info.context].map(valueKey).join("\u0000");
     const kept = calls.get(id);
     if (kept && kept.answered) return kept.answer;
@@ -547,17 +547,17 @@ export function useValidation<T = unknown>(
 export interface SearchHookOptions {
   /** Milliseconds to wait after the query changes before searching. */
   debounce?: number;
-  /** The fewest characters a query needs before it searches. A shorter one gives no choices. */
+  /** The fewest characters a query needs before it searches. A shorter one gives no options. */
   minLength?: number;
 }
 
-/** What `useSearch` gives: the latest choices, and whether a newer search is on its way. */
-export interface SearchState<TChoice> {
-  /** The latest search's choices, kept while a newer one waits or runs, so a list never flickers empty. */
-  readonly choices: ReadonlyArray<TChoice>;
+/** What `useSearch` gives: the latest options, and whether a newer search is on its way. */
+export interface SearchState<TOption> {
+  /** The latest search's options, kept while a newer one waits or runs, so a list never flickers empty. */
+  readonly options: ReadonlyArray<TOption>;
   /** Whether a search is waiting for the pause or running. */
   readonly searching: boolean;
-  /** Why the latest search failed, or undefined. Its choices are then none. */
+  /** Why the latest search failed, or undefined. Its options are then none. */
   readonly error: unknown;
 }
 
@@ -568,7 +568,7 @@ interface SearchHandle {
 }
 
 /**
- * Suggestions for a query from a field's choices source, such as cities as
+ * Suggestions for a query from a field's option source, such as cities as
  * someone types. It waits for `debounce`, aborts a search the next query makes
  * stale, and searches again when the query, the values the source's `reads`
  * name in the handle's input, or the enclosing scopes' context change.
@@ -588,9 +588,9 @@ export function useSearch<T>(
 
   const [state, setState] = React.useState<{
     for: string;
-    choices: ReadonlyArray<SchemaOption>;
+    options: ReadonlyArray<SchemaOption>;
     error: unknown;
-  }>({ for: "", choices: EMPTY_LIST, error: undefined });
+  }>({ for: "", options: EMPTY_LIST, error: undefined });
 
   React.useEffect(() => {
     if (!active) return;
@@ -599,10 +599,10 @@ export function useSearch<T>(
       const search = latest.current.search;
       if (!search) return;
       search(query, { signal: controller.signal }).then(
-        (choices) => setState({ for: forKey, choices, error: undefined }),
+        (options) => setState({ for: forKey, options, error: undefined }),
         (error) => {
           // A newer query aborted it, and settles on its own.
-          if (!controller.signal.aborted) setState({ for: forKey, choices: EMPTY_LIST, error });
+          if (!controller.signal.aborted) setState({ for: forKey, options: EMPTY_LIST, error });
         },
       );
     }, options.debounce || 0);
@@ -612,10 +612,10 @@ export function useSearch<T>(
     };
   }, [forKey, active, options.debounce]);
 
-  if (!active) return { choices: EMPTY_LIST, searching: false, error: undefined };
+  if (!active) return { options: EMPTY_LIST, searching: false, error: undefined };
   const settled = state.for === forKey;
   return {
-    choices: state.choices as ReadonlyArray<SchemaOption<ChoiceOf<T>, unknown>>,
+    options: state.options as ReadonlyArray<SchemaOption<ChoiceOf<T>, unknown>>,
     searching: !settled,
     error: settled ? state.error : undefined,
   };

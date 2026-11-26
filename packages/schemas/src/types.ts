@@ -94,7 +94,7 @@ export interface CheckInfo<TInput> {
   readonly signal: AbortSignal;
 }
 
-/** What a choices source's `search` gets besides the query. */
+/** What an option source's `search` gets besides the query. */
 export interface SearchInfo<TInput> {
   /** The values typed so far, from the handle's `withInput`, or undefined without them. */
   readonly input: TInput | undefined;
@@ -229,18 +229,18 @@ interface UntypedRefinement<TInput, TResult> {
   message?: string;
 }
 
-/** A choice a source gives: a value alone, or with its title and what else it carries. */
-export type SourceChoice<TValue = unknown> =
+/** An option a source gives: a value alone, or with its title and what else it carries. */
+export type SourceOption<TValue = unknown> =
   | TValue
   | { readonly value: TValue; readonly title?: string; readonly [field: string]: unknown };
 
 /** What a source's `search` returns, at once or later. */
 type SearchResult<TValue> =
-  | ReadonlyArray<SourceChoice<TValue>>
-  | Promise<ReadonlyArray<SourceChoice<TValue>>>;
+  | ReadonlyArray<SourceOption<TValue>>
+  | Promise<ReadonlyArray<SourceOption<TValue>>>;
 
-interface ChoiceSourceBase<TInput> {
-  /** Names the source in its issues' params, `{ choices: key }`. */
+interface OptionSourceBase<TInput> {
+  /** Names the source in its issues' params, `{ optionSource: key }`. */
   key: string;
   /**
    * Other fields whose issues hold the lookup back, and whose values a search
@@ -252,8 +252,8 @@ interface ChoiceSourceBase<TInput> {
 }
 
 /** A source for one field, whose values are typed by its path. */
-type FieldChoiceSource<TInput, P> = P extends string
-  ? ChoiceSourceBase<TInput> & {
+type FieldOptionSource<TInput, P> = P extends string
+  ? OptionSourceBase<TInput> & {
       /** The field, as `at` takes it, such as `city`, or `reviewers[]` for a multiple select's items. */
       path: P;
       /** Choices for what someone typed, as `{ value, title, ...fields }` or values alone. */
@@ -264,8 +264,8 @@ type FieldChoiceSource<TInput, P> = P extends string
   : never;
 
 /** A source whose field's type is not known. */
-interface UntypedChoiceSource<TInput> {
-  /** Names the source in its issues' params, `{ choices: key }`. */
+interface UntypedOptionSource<TInput> {
+  /** Names the source in its issues' params, `{ optionSource: key }`. */
   key: string;
   /** The field, as `at` takes it, such as `city`, or `reviewers[]` for a multiple select's items. */
   path: string;
@@ -284,9 +284,9 @@ interface UntypedChoiceSource<TInput> {
  * suggests them as someone types, and `lookup` finds the choice for a value,
  * which validation runs as a check, reporting `enum` when it finds none.
  */
-export type ChoiceSource<TInput = unknown> = unknown extends TInput
-  ? UntypedChoiceSource<TInput>
-  : FieldChoiceSource<TInput, FieldPath<TInput>>;
+export type OptionSource<TInput = unknown> = unknown extends TInput
+  ? UntypedOptionSource<TInput>
+  : FieldOptionSource<TInput, FieldPath<TInput>>;
 
 /**
  * A check only the application can make, such as whether a username is free.
@@ -308,16 +308,16 @@ export interface HandleOptions<
   messages?: FieldMessages;
   /** Checks in code, run after the schema's rules. */
   refine?: ReadonlyArray<Refinement<TInput, TResult>>;
-  /** Choices from the application, each for one field, whose lookups run with the checks. */
-  choices?: ReadonlyArray<ChoiceSource<TInput>>;
+  /** Options from the application, each source for one field, whose lookups run with the checks. */
+  optionSources?: ReadonlyArray<OptionSource<TInput>>;
 }
 
-/** Options whose choices sources only search, which never make validation wait. */
+/** Options whose option sources only search, which never make validation wait. */
 export type SearchOnlyOptions<
   TInput = unknown,
   TResult extends boolean | Promise<boolean> = boolean | Promise<boolean>,
 > = HandleOptions<TInput, TResult> & {
-  choices?: ReadonlyArray<ChoiceSource<TInput> & { lookup?: undefined }>;
+  optionSources?: ReadonlyArray<OptionSource<TInput> & { lookup?: undefined }>;
 };
 
 /** What `search` and `lookup` take beside the query or value. */
@@ -558,7 +558,7 @@ export interface SchemaHandleBase<
   /** One of its choices by value, or undefined when it allows no such choice. */
   option(value: ChoiceOf<T>): SchemaOption<ChoiceOf<T>, V> | undefined;
   /**
-   * Suggestions for what someone typed, from the handle's choices source, as
+   * Suggestions for what someone typed, from the handle's option source, as
    * `{ value, title, ...fields }`. Undefined on a field without a source that
    * searches, so a form can tell a field whose choices come from the application.
    */
@@ -570,7 +570,7 @@ export interface SchemaHandleBase<
     | undefined;
   /**
    * The choice for a value, such as a saved one: the schema's own, or else
-   * the one its choices source looks up, or undefined when neither has it.
+   * the one its option source looks up, or undefined when neither has it.
    */
   lookup(
     value: ChoiceOf<T>,

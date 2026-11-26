@@ -34,7 +34,7 @@ import {
 import { locate, type Store } from "./store.js";
 import type { StandardSchemaV1 } from "./standard.js";
 import type {
-  ChoiceSource,
+  OptionSource,
   FieldKind,
   HandleOptions,
   PathKey,
@@ -49,13 +49,13 @@ import type {
 } from "./types.js";
 import { adjuster, place, readsOf, resolveTree } from "./view.js";
 
-/** What a check runs for: a refinement, or a choices source's lookup. */
-export type CheckOwner = Refinement | ChoiceSource;
+/** What a check runs for: a refinement, or an option source's lookup. */
+export type CheckOwner = Refinement | OptionSource;
 
 /** A check in code, with its path read once, relative to the handle that runs it. */
 interface Check {
   readonly owner: CheckOwner;
-  /** A refinement's `check`, or a source's `lookup`, which passes when it finds a choice. */
+  /** A refinement's `check`, or an option source's `lookup`, which passes when it finds a choice. */
   readonly kind: "refine" | "lookup";
   readonly steps: PathStep[];
   readonly reads: PathStep[][];
@@ -372,25 +372,25 @@ export class SchemaHandleImpl {
       const inside = this.steps.every((own, index) => reaches(steps[index], own));
       if (inside) checks.push({ owner, kind, steps: steps.slice(this.steps.length), reads });
     };
-    for (const source of options?.choices || [])
-      if (typeof source.lookup === "function") add(source as ChoiceSource, "lookup");
+    for (const source of options?.optionSources || [])
+      if (typeof source.lookup === "function") add(source as OptionSource, "lookup");
     for (const refinement of options?.refine || []) add(refinement, "refine");
     return checks;
   }
 
   /**
-   * The choices source for this handle's field, the first whose path names it,
+   * The option source for this handle's field, the first whose path names it,
    * or names the items of the array it is, that has the function asked for.
    */
-  private source(has: "search" | "lookup"): ChoiceSource | undefined {
-    for (const source of this.getOptions()?.choices || []) {
+  private source(has: "search" | "lookup"): OptionSource | undefined {
+    for (const source of this.getOptions()?.optionSources || []) {
       if (typeof source[has] !== "function") continue;
-      const { steps } = parsedPaths(source as ChoiceSource);
+      const { steps } = parsedPaths(source as OptionSource);
       const own = this.steps;
       const exact = steps.length === own.length;
       const holder = steps.length === own.length + 1 && steps[own.length].kind === "items";
       if ((exact || holder) && own.every((step, index) => reaches(steps[index], step)))
-        return source as ChoiceSource;
+        return source as OptionSource;
     }
     return undefined;
   }
@@ -473,7 +473,7 @@ export class SchemaHandleImpl {
       const passes = kind === "refine" ? (answer: unknown) => answer === true : found;
       const failure = kind === "refine" ? "refine" : "enum";
       const own = (
-        kind === "refine" ? (owner as Refinement).check : (owner as ChoiceSource).lookup!
+        kind === "refine" ? (owner as Refinement).check : (owner as OptionSource).lookup!
       ) as CheckFunction;
       const check = this.wrapCheck ? this.wrapCheck(owner, own) : own;
       for (const target of expand(value, steps)) {
@@ -547,7 +547,7 @@ export class SchemaHandleImpl {
         }
       : { mpath: [...located.mpath, ...path.map(String)], scopes: located.scopes };
     const own = code === "refineError" ? undefined : owner.message;
-    const params = kind === "refine" ? { refine: owner.key } : { choices: owner.key };
+    const params = kind === "refine" ? { refine: owner.key } : { optionSource: owner.key };
     const before = run.issues.length;
     report(run, { path, ...lookup }, code, params, path, lookup, own);
     slot.push(...run.issues.splice(before));
@@ -704,11 +704,11 @@ export class SchemaHandleImpl {
 
   /** The function `search` gives, one per source, so it keeps its identity while the source does. */
   private searcher?: {
-    source: ChoiceSource;
+    source: OptionSource;
     run: (query: string, options?: SearchOptions) => Promise<ReadonlyArray<SchemaOption>>;
   };
 
-  /** Suggestions from the field's choices source, or undefined without a source that searches. */
+  /** Suggestions from the field's option source, or undefined without a source that searches. */
   get search():
     | ((query: string, options?: SearchOptions) => Promise<ReadonlyArray<SchemaOption>>)
     | undefined {
@@ -728,7 +728,7 @@ export class SchemaHandleImpl {
           const choices = Promise.resolve(outcome).then((answer) => {
             if (!Array.isArray(answer))
               throw new TypeError(
-                `The \`search\` of choices \`${source.key}\` must return a list.`,
+                `The \`search\` of option source \`${source.key}\` must return a list.`,
               );
             return Object.freeze(
               answer.map(toSuggestion).filter((item): item is SchemaOption => !!item),
@@ -753,7 +753,7 @@ export class SchemaHandleImpl {
     return [this.key, this.path, source.key, readValues(source, input)];
   }
 
-  /** The choice for a value: the schema's own, or else the one the field's choices source looks up. */
+  /** The choice for a value: the schema's own, or else the one the field's option source looks up. */
   lookup(value: unknown, options: SearchOptions = {}): Promise<SchemaOption | undefined> {
     const own = this.option(value);
     if (own) return Promise.resolve(own);

@@ -255,12 +255,12 @@ describe("typed field paths", () => {
     });
   });
 
-  test("choices sources are typed by their path, and a lookup makes the handle asynchronous", () => {
+  test("option sources are typed by their path, and a lookup makes the handle asynchronous", () => {
     const s = typed();
 
     // Sources that only search never make validation wait.
     const suggesting = s.get("signUp", {
-      choices: [
+      optionSources: [
         {
           key: "countries",
           path: "country",
@@ -272,7 +272,7 @@ describe("typed field paths", () => {
     void suggesting;
 
     const remote = s.get("signUp", {
-      choices: [
+      optionSources: [
         {
           key: "cities",
           path: "address.city",
@@ -304,11 +304,11 @@ describe("typed field paths", () => {
 
     s.get("signUp", {
       // @ts-expect-error a path the schema lacks
-      choices: [{ key: "typo", path: "adress.city", lookup: () => undefined }],
+      optionSources: [{ key: "typo", path: "adress.city", lookup: () => undefined }],
     });
     // @ts-expect-error a lookup gets the value at its path
     s.get("signUp", {
-      choices: [{ key: "typed", path: "address.city", lookup: (city: number) => city > 0 }],
+      optionSources: [{ key: "typed", path: "address.city", lookup: (city: number) => city > 0 }],
     });
     void [suggested, saved];
   });

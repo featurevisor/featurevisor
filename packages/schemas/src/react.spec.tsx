@@ -575,7 +575,7 @@ describe("useValidation", () => {
   });
 });
 
-describe("choices in React", () => {
+describe("option sources in React", () => {
   const profile: DatafileSchema = {
     hash: "p1",
     type: "object",
@@ -616,13 +616,13 @@ describe("choices in React", () => {
         }),
     };
     function City(props: { query: string; country: string }) {
-      const city = useSchema("profile", { choices: [cities] })
+      const city = useSchema("profile", { optionSources: [cities] })
         .withInput({ country: props.country })
         .at("city");
       const state = useSearch(city, props.query, { debounce: 10, minLength: 2 });
       return (
         <span data-testid="state">
-          {JSON.stringify([state.choices.map((choice) => choice.value), state.searching])}
+          {JSON.stringify([state.options.map((option) => option.value), state.searching])}
         </span>
       );
     }
@@ -665,11 +665,11 @@ describe("choices in React", () => {
     const f = profileSdk();
     const broken = { key: "cities", path: "city", search: () => Promise.reject(new Error("down")) };
     function City(props: { field: "city" | "country" }) {
-      const handle = useSchema("profile", { choices: [broken] }).at(props.field);
-      const { choices, searching, error } = useSearch(handle, "ams");
+      const handle = useSchema("profile", { optionSources: [broken] }).at(props.field);
+      const { options, searching, error } = useSearch(handle, "ams");
       return (
         <span data-testid="state">
-          {JSON.stringify([choices.length, searching, error ? (error as Error).message : null])}
+          {JSON.stringify([options.length, searching, error ? (error as Error).message : null])}
         </span>
       );
     }
@@ -702,7 +702,7 @@ describe("choices in React", () => {
     };
     let handle!: ReturnType<typeof useSchema>;
     function Form() {
-      handle = useSchema("profile", { choices: [cities] });
+      handle = useSchema("profile", { optionSources: [cities] });
       return null;
     }
     render(
