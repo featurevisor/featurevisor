@@ -380,6 +380,44 @@ describe("the house style", () => {
     );
   });
 
+  it("lays out a YAML schema spec, with the schema first and the value before its expectations", () => {
+    const source = [
+      "assertions:",
+      "  - expectedIssues:",
+      "      - code: minLength",
+      "        path: [displayName]",
+      "    value: { displayName: A }",
+      "    description: A one letter name is too short",
+      "  - expectedToBeValid: true",
+      "    context: { plan: paid }",
+      "    value: { displayName: Ada }",
+      "schema: signUp",
+      "",
+    ].join("\n");
+
+    expect(formatDefinition("test", source, parsers.yml).output).toBe(
+      [
+        "schema: signUp",
+        "",
+        "assertions:",
+        "  - description: A one letter name is too short",
+        "    value:",
+        "      displayName: A",
+        "    expectedIssues:",
+        "      - code: minLength",
+        "        path:",
+        "          - displayName",
+        "",
+        "  - context:",
+        "      plan: paid",
+        "    value:",
+        "      displayName: Ada",
+        "    expectedToBeValid: true",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("quotes only where YAML needs it, and text YAML 1.1 reads as another type", () => {
     const source = "description: 'Checkout'\n\nconditions: 'no'\n";
 

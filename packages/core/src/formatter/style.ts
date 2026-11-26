@@ -197,8 +197,8 @@ export const HOUSE_STYLE = {
      * so do a deadline type's own fields, after these.
      */
     deadline: ["by", "done", "description"],
-    /** A feature, segment or variable test spec */
-    test: ["feature", "segment", "variable", "promotable", "assertions"],
+    /** A feature, segment, variable or schema test spec */
+    test: ["feature", "segment", "variable", "schema", "promotable", "assertions"],
     /** An assertion, its children, and a scenario spec, which is one assertion */
     assertion: [
       "key",
@@ -211,6 +211,7 @@ export const HOUSE_STYLE = {
       "context",
       "stickyFeatures",
       "stickyVariables",
+      "value",
       "defaultVariationValue",
       "defaultVariableValues",
       "defaultVariableValue",
@@ -221,6 +222,8 @@ export const HOUSE_STYLE = {
       "expectedValue",
       "expectedEvaluations",
       "expectedEvaluation",
+      "expectedToBeValid",
+      "expectedIssues",
       "checks",
       "children",
     ],
