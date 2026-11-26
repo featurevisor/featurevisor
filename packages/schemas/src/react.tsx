@@ -310,6 +310,10 @@ class HookHandle {
   searchDependencies() {
     return this.inner.searchDependencies();
   }
+
+  viewValues() {
+    return this.inner.viewValues();
+  }
   subscribe(listener: () => void) {
     return this.inner.subscribe(listener);
   }
@@ -477,6 +481,8 @@ export type ValidationResult<T> = SchemaResult<T> & { readonly validating: boole
 
 interface RulesHandle {
   readonly key: string;
+  readonly path: string;
+  viewValues?(): unknown;
   validateRules(value: unknown, options?: ValidateOptions): SchemaResult<unknown>;
   hasChecks(): boolean;
   validate(
@@ -514,15 +520,20 @@ export function useValidation<T = unknown>(
   >();
   const latestValue = React.useRef(value);
   latestValue.current = value;
-  // Checks run again when the value, the datafile or the scope's context changes.
-  const forKey = `${key}\u0000${String(version)}\u0000${valueKey(scope)}`;
+  const latestHandle = React.useRef(handle);
+  latestHandle.current = handle;
+  // Checks run again when the value, the datafile, the scope's context, or the field and the
+  // view's values change. A handle from `withInput` is a new object on every render, so the
+  // handle itself never keys them.
+  const field = valueKey([handle.key, handle.path, handle.viewValues && handle.viewValues()]);
+  const forKey = `${key}\u0000${String(version)}\u0000${valueKey(scope)}\u0000${field}`;
 
   React.useEffect(() => {
     if (!needsChecks) return;
     let active = true;
     const timer = setTimeout(() => {
       // The scope is current here, since a new scope's context changes forKey.
-      const outcome = handle.validate(latestValue.current, { context: scope });
+      const outcome = latestHandle.current.validate(latestValue.current, { context: scope });
       Promise.resolve(outcome).then(
         (result) => {
           if (active) setChecked({ for: forKey, result });
@@ -536,7 +547,7 @@ export function useValidation<T = unknown>(
       active = false;
       clearTimeout(timer);
     };
-  }, [handle, forKey, needsChecks, options.debounce]);
+  }, [forKey, needsChecks, options.debounce]);
 
   if (!needsChecks) return { ...rules, validating: false } as ValidationResult<T>;
   if (checked && checked.for === forKey)
@@ -575,16 +586,18 @@ interface SearchHandle {
  */
 export function useSearch<T>(
   field: SchemaHandle<T, boolean, any>,
-  query: string,
+  query: string | undefined,
   options: SearchHookOptions = {},
 ): SearchState<SchemaOption<ChoiceOf<T>, unknown>> {
+  // A controlled input's value can start undefined, before anything is typed.
+  const text = query ?? "";
   const handle = field as unknown as SearchHandle;
   const latest = React.useRef(handle);
   latest.current = handle;
   const scope = useScopeContext();
   const dependencies = handle.searchDependencies();
-  const active = dependencies !== undefined && query.length >= (options.minLength || 0);
-  const forKey = valueKey([dependencies, query, scope]);
+  const active = dependencies !== undefined && text.length >= (options.minLength || 0);
+  const forKey = valueKey([dependencies, text, scope]);
 
   const [state, setState] = React.useState<{
     for: string;
@@ -598,7 +611,7 @@ export function useSearch<T>(
     const timer = setTimeout(() => {
       const search = latest.current.search;
       if (!search) return;
-      search(query, { signal: controller.signal }).then(
+      search(text, { signal: controller.signal }).then(
         (options) => setState({ for: forKey, options, error: undefined }),
         (error) => {
           // A newer query aborted it, and settles on its own.

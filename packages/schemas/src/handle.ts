@@ -178,7 +178,7 @@ function found(answer: unknown): boolean {
   return answer !== undefined && answer !== null && answer !== false;
 }
 
-/** A suggestion as `search` gives it, frozen: `{ value, ...fields }`, or a value alone. */
+/** A suggestion as `search` gives it, frozen: `{ value, ...fields }` or a value alone, and undefined for neither. */
 function toSuggestion(item: unknown): SchemaOption | undefined {
   if (!isPlainObject(item)) return item === undefined ? undefined : Object.freeze({ value: item });
   if (!hasOwn(item, "value")) return undefined;
@@ -366,8 +366,9 @@ export class SchemaHandleImpl {
         checks.push({ owner, kind, steps, reads });
         return;
       }
-      // A field's handle carries the checks at or inside it that read nothing else.
-      if (reads.length > 0 || steps.length < this.steps.length) return;
+      // A field's handle carries the checks at or inside it. One that reads other
+      // fields needs the whole input, which only a view from the schema's root holds.
+      if ((reads.length > 0 && !this.inRootView()) || steps.length < this.steps.length) return;
       // A check's `[]` and `*` reach every item and value, so one at an index or a key too.
       const inside = this.steps.every((own, index) => reaches(steps[index], own));
       if (inside) checks.push({ owner, kind, steps: steps.slice(this.steps.length), reads });
@@ -376,6 +377,16 @@ export class SchemaHandleImpl {
       if (typeof source.lookup === "function") add(source as OptionSource, "lookup");
     for (const refinement of options?.refine || []) add(refinement, "refine");
     return checks;
+  }
+
+  /** The values of the view this handle belongs to, for hooks that key work by them, or undefined outside one. */
+  viewValues(): unknown {
+    return this.view && this.view.values;
+  }
+
+  /** Whether this is a field's handle in a view taken at the schema's root, whose values are the whole input. */
+  private inRootView(): boolean {
+    return this.steps.length > 0 && this.view !== undefined && this.view.from === 0;
   }
 
   /**
@@ -464,6 +475,11 @@ export class SchemaHandleImpl {
     const signal = options.signal || neverAborted();
 
     const ruleIssues = run.issues.slice();
+    // In a view from the root, a field's checks see the whole input with the value in its place,
+    // as they would validating the schema, and the issues of the fields they read hold them back.
+    const whole = this.inRootView();
+    const input = whole ? place(this.view!.values, this.steps, value) : value;
+    const readIssues = whole ? this.rootRuleIssues(input, options.context) : ruleIssues;
     // Each check's issues keep their place, whatever order answers arrive in.
     const slots: SchemaIssue[][] = [];
     const pending: Promise<void>[] = [];
@@ -479,7 +495,7 @@ export class SchemaHandleImpl {
       for (const target of expand(value, steps)) {
         const blocked =
           ruleIssues.some((issue) => isAtOrInside(issue.path, target.path)) ||
-          reads.some((read) => ruleIssues.some((issue) => matchesSteps(issue.path, read)));
+          reads.some((read) => readIssues.some((issue) => matchesSteps(issue.path, read)));
         if (blocked) continue;
 
         const slot: SchemaIssue[] = [];
@@ -489,7 +505,7 @@ export class SchemaHandleImpl {
 
         let outcome: unknown;
         try {
-          outcome = check(target.value, { input: value, context, signal });
+          outcome = check(target.value, { input, context, signal });
         } catch {
           fail("refineError");
           continue;
@@ -524,6 +540,15 @@ export class SchemaHandleImpl {
         else resolve(finish());
       }, reject);
     });
+  }
+
+  /** The schema's own rules on a whole input, untranslated, for knowing which fields have issues. */
+  private rootRuleIssues(input: unknown, context: Context | undefined): SchemaIssue[] {
+    const root = this.context.store.resolve(this.key);
+    if (!root) return [];
+    const run: Run = { ...this.run(context), translate: undefined };
+    root.validate(input, run, { path: [], mpath: [], scopes: [] });
+    return run.issues;
   }
 
   private reportCheck(
@@ -730,9 +755,13 @@ export class SchemaHandleImpl {
               throw new TypeError(
                 `The \`search\` of option source \`${source.key}\` must return a list.`,
               );
-            return Object.freeze(
-              answer.map(toSuggestion).filter((item): item is SchemaOption => !!item),
-            );
+            const suggestions = answer.map(toSuggestion);
+            // An object without a `value`, such as `{ id, name }`, would vanish from the list unseen.
+            if (suggestions.some((item) => !item))
+              throw new TypeError(
+                `The \`search\` of option source \`${source.key}\` must return values, or objects with a \`value\`.`,
+              );
+            return Object.freeze(suggestions as SchemaOption[]);
           });
           return abortable(choices, info.signal);
         },

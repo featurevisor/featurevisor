@@ -689,6 +689,68 @@ describe("option sources in React", () => {
     expect(view.getByTestId("state").textContent).toBe("[0,false,null]");
   });
 
+  test("useValidation checks a field in a view by what it reads, without rendering in a loop", async () => {
+    const f = profileSdk();
+    const calls: string[] = [];
+    const cities = {
+      key: "cities",
+      path: "city",
+      reads: ["country"],
+      lookup: async (city: string, { input }: { input: any }) => {
+        calls.push(`${input.country}:${city}`);
+        return names[input.country]?.includes(city) ? { title: city } : undefined;
+      },
+    };
+    let renders = 0;
+    function City(props: { city: string; country: string }) {
+      renders++;
+      const field = useSchema("profile", { optionSources: [cities] })
+        .withInput({ country: props.country })
+        .at("city");
+      const result = useValidation(field, props.city);
+      return (
+        <span data-testid="state">
+          {JSON.stringify([result.validating, result.issues?.[0]?.code ?? null])}
+        </span>
+      );
+    }
+    const page = (city: string, country = "nl") => (
+      <FeaturevisorProvider instance={f}>
+        <City city={city} country={country} />
+      </FeaturevisorProvider>
+    );
+    const view = render(page("Atlantis"));
+    await act(() => wait(20));
+    expect(view.getByTestId("state").textContent).toBe('[false,"enum"]');
+
+    view.rerender(page("Utrecht"));
+    await act(() => wait(20));
+    expect(view.getByTestId("state").textContent).toBe("[false,null]");
+
+    // A new country checks again, and the same answers are never asked twice.
+    view.rerender(page("Utrecht", "de"));
+    await act(() => wait(20));
+    expect(view.getByTestId("state").textContent).toBe('[false,"enum"]');
+    expect(calls).toEqual(["nl:Atlantis", "nl:Utrecht", "de:Utrecht"]);
+    expect(renders).toBeLessThan(12);
+  });
+
+  test("useSearch takes an undefined query as an empty one", () => {
+    const f = profileSdk();
+    const cities = { key: "cities", path: "city", search: async () => ["Amsterdam"] };
+    function City() {
+      const field = useSchema("profile", { optionSources: [cities] }).at("city");
+      const { options, searching } = useSearch(field, undefined, { minLength: 1 });
+      return <span data-testid="state">{JSON.stringify([options.length, searching])}</span>;
+    }
+    const view = render(
+      <FeaturevisorProvider instance={f}>
+        <City />
+      </FeaturevisorProvider>,
+    );
+    expect(view.getByTestId("state").textContent).toBe("[0,false]");
+  });
+
   test("a lookup's answer is kept for the component, by validation and by lookup alike", async () => {
     const f = profileSdk();
     const calls: string[] = [];

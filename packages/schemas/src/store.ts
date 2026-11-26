@@ -23,6 +23,13 @@ const stores = new WeakMap<Featurevisor, Store>();
 
 const SECTION = "schemas";
 
+/**
+ * The first release of @featurevisor/sdk and @featurevisor/react this package
+ * works with, the one that first ships it. Its peer range on
+ * @featurevisor/react names the same version, which a test keeps in step.
+ */
+export const FIRST_RELEASE = "4.14.0";
+
 function registerModule(f: Featurevisor): FeaturevisorModuleApi {
   if (typeof (f as Partial<Featurevisor>).addModule !== "function") {
     throw new Error(
@@ -41,7 +48,7 @@ function registerModule(f: Featurevisor): FeaturevisorModuleApi {
 
   if (!api || typeof api.getEntry !== "function" || typeof api.matchConditions !== "function") {
     throw new Error(
-      "@featurevisor/schemas needs an @featurevisor/sdk whose modules can read datafile sections, 4.14.0 or later.",
+      `@featurevisor/schemas needs an @featurevisor/sdk whose modules can read datafile sections, ${FIRST_RELEASE} or later.`,
     );
   }
   return api;

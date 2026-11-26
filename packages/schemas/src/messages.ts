@@ -175,10 +175,15 @@ export function chooseMessage(
 ): string {
   if (ownMessage !== undefined) return fillTemplate(ownMessage, params);
   const { mpath, scopes } = lookup;
+  // An option source's `enum` names no list, so a wording that fills one in is passed over.
+  const listless =
+    code === "enum" && own(params, "options") === undefined && own(params, "titles") === undefined;
+  const fits = (message: unknown) =>
+    !listless || typeof message !== "string" || !/\{(options|titles)\}/.test(message);
 
   const formMessages = navigate(sources.form, mpath);
   const form = formMessages && own(formMessages, code);
-  if (typeof form === "string" || typeof form === "function") {
+  if ((typeof form === "string" || typeof form === "function") && fits(form)) {
     return apply(form as Message, params, sources.info);
   }
 
@@ -186,13 +191,14 @@ export function chooseMessage(
     if (scope.base > mpath.length) continue;
     const scopeMessages = navigate(scope.messages, mpath, scope.base);
     const schemaMessage = scopeMessages && own(scopeMessages, code);
-    if (typeof schemaMessage === "string") return fillTemplate(schemaMessage, params);
+    if (typeof schemaMessage === "string" && fits(schemaMessage))
+      return fillTemplate(schemaMessage, params);
   }
-  if (lookup.own !== undefined) return fillTemplate(lookup.own, params);
+  if (lookup.own !== undefined && fits(lookup.own)) return fillTemplate(lookup.own, params);
 
   const app =
     sources.app && (own(sources.app as Record<string, unknown>, code) as Message | undefined);
-  if (app !== undefined) return apply(app, params, sources.info);
+  if (app !== undefined && fits(app)) return apply(app, params, sources.info);
 
   return defaultMessage(code, params, path);
 }

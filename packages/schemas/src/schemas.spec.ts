@@ -10,6 +10,7 @@ import {
   type SchemaIssue,
   type SchemaResult,
 } from "./index";
+import { FIRST_RELEASE } from "./store";
 
 const signUp: DatafileSchema = {
   hash: "s1",
@@ -1840,6 +1841,49 @@ describe("option sources", () => {
     );
   });
 
+  test("a wording that fills in the list is passed over for a lookup, which knows none", () => {
+    const { s } = profiles({ messages: { enum: "Choose one of {options}" } });
+    const handle = s.get("profile", { optionSources: [citySource()] });
+
+    expect(now(handle.validate({ country: "nl", city: "Atlantis" })).issues![0].message).toBe(
+      'Value at "city" is not one of its choices.',
+    );
+    // A list of the schema's own still fills it in.
+    expect(now(handle.validate({ country: "xx" })).issues![0].message).toBe("Choose one of nl, de");
+  });
+
+  test("a field in a view from the root runs the checks that read other fields, with the whole input", () => {
+    const { s } = profiles();
+    const calls: unknown[] = [];
+    const handle = s.get("profile", {
+      optionSources: [citySource(calls)],
+      refine: [
+        {
+          key: "sameCountry",
+          path: "city",
+          reads: ["country"],
+          check: (_city: unknown, { input }: { input: any }) => input.country === "nl",
+        },
+      ],
+    });
+
+    expect(
+      codes(now(handle.withInput({ country: "nl" }).at("city").validate("Atlantis")).issues),
+    ).toEqual([["enum", ""]]);
+    expect(now(handle.withInput({ country: "nl" }).at("city").validate("Utrecht"))).toEqual({
+      value: "Utrecht",
+    });
+    // A country with an issue of its own holds them back, and outside a view they need the whole value.
+    expect(
+      now(handle.withInput({ country: "xx" }).at("city").validate("Atlantis")).issues,
+    ).toBeUndefined();
+    expect(now(handle.at("city").validate("Atlantis")).issues).toBeUndefined();
+    expect(calls).toEqual([
+      ["Atlantis", "nl", "nl"],
+      ["Utrecht", "nl", "nl"],
+    ]);
+  });
+
   test("an asynchronous lookup makes validation wait, and one that throws fails closed with refineError", async () => {
     const { s } = profiles();
     const handle = s.get("profile", {
@@ -1955,11 +1999,7 @@ describe("option sources", () => {
             { context, signal }: { context: any; signal: AbortSignal },
           ) => {
             seen.push([query, context.locale, signal instanceof AbortSignal]);
-            return [
-              { value: "user-2", title: "Ada", team: "web" },
-              { title: "No value" },
-              "user-3",
-            ];
+            return [{ value: "user-2", title: "Ada", team: "web" }, "user-3"];
           },
         },
       ],
@@ -1976,12 +2016,13 @@ describe("option sources", () => {
     ]);
   });
 
-  test("a search rejects when aborted, even if its source never listens, and when it returns no list", async () => {
+  test("a search rejects when aborted, even if its source never listens, and when it returns no list or an object without a value", async () => {
     const { s } = profiles();
     const handle = s.get("profile", {
       optionSources: [
         { key: "slow", path: "city", search: () => new Promise<string[]>(() => {}) },
         { key: "broken", path: "reviewers[]", search: () => "Amsterdam" as never },
+        { key: "unnamed", path: "plan", search: () => [{ id: "free", name: "Free" }] as never },
       ],
     });
 
@@ -1991,6 +2032,10 @@ describe("option sources", () => {
     await expect(pending).rejects.toBe("superseded");
     await expect(handle.at("reviewers").search!("a")).rejects.toThrow(
       "The `search` of option source `broken` must return a list.",
+    );
+    // An object without a `value` would vanish from the list unseen.
+    await expect(handle.at("plan").search!("f")).rejects.toThrow(
+      "The `search` of option source `unnamed` must return values, or objects with a `value`.",
     );
   });
 
@@ -2022,6 +2067,14 @@ describe("option sources", () => {
       ["Utrecht", "nl", "nl"],
       ["Atlantis", "nl", "nl"],
     ]);
+  });
+});
+
+describe("the first release", () => {
+  test("the peer range on @featurevisor/react names the release the SDK check asks for", () => {
+    const manifest = require("../package.json");
+
+    expect(manifest.peerDependencies["@featurevisor/react"]).toBe(`^${FIRST_RELEASE}`);
   });
 });
 
