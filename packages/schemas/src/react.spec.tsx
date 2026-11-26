@@ -467,10 +467,10 @@ describe("views in React", () => {
     let handle: any;
     function Form({ accountType }: { accountType: string }) {
       handle = useSchema("team");
-      const rules = handle.for({ accountType });
+      const current = handle.withInput({ accountType });
       return (
         <span data-testid="rules">
-          {JSON.stringify([rules.constraints.taxId, rules.at("seats").constraints.max])}
+          {JSON.stringify([current.constraints.taxId, current.at("seats").constraints.max])}
         </span>
       );
     }
@@ -484,8 +484,8 @@ describe("views in React", () => {
 
     expect(view.getByTestId("rules").textContent).toBe('[{"required":true},50]');
     expect(handle.reads).toEqual(["accountType"]);
-    expect(handle.for({}).at("seats").validate(20).issues).toBeUndefined();
-    const free = handle.for({}, { context: { plan: "free" } });
+    expect(handle.withInput({}).at("seats").validate(20).issues).toBeUndefined();
+    const free = handle.withInput({}, { context: { plan: "free" } });
     expect(free.at("seats").constraints.max).toBe(5);
     expect(
       free

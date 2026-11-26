@@ -248,7 +248,7 @@ export interface ValidateOptions {
   signal?: AbortSignal;
 }
 
-/** What `for` takes beside the values. */
+/** What `withInput` takes beside the input. */
 export interface ViewOptions {
   /** Merged over the instance's context, such as a request's on a server. */
   context?: Context;
@@ -429,12 +429,12 @@ export interface SchemaHandleBase<
    */
   subscribe(listener: () => void): () => void;
   /**
-   * The same handle for the values typed so far, such as a form's. Its members,
-   * `constraints`, `options`, `annotations`, `fields` and `at` included, describe
-   * the rules with every mutation whose conditions match those values and the
-   * context applied, and a field validates as it would inside those values.
+   * The same handle with an input, such as the values a form has so far. Its
+   * members, `constraints`, `options`, `annotations`, `fields` and `at` included,
+   * describe the rules with every mutation whose conditions match that input and
+   * the context applied, and a field validates as it would inside that input.
    */
-  for(values: unknown, options?: ViewOptions): SchemaHandle<T, TAsync, V>;
+  withInput(input: unknown, options?: ViewOptions): SchemaHandle<T, TAsync, V>;
   /**
    * The fields, relative to this handle, that the conditions of its mutations
    * and issues read, such as `accountType` or `items[].room`, for a form to

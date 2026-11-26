@@ -107,7 +107,7 @@ describe("typed field paths", () => {
 
   test("a view is the same handle, typed as the one it came from", () => {
     const signUp = typed().get("signUp");
-    const view = signUp.for({ country: "NL" }, { context: { plan: "paid" } });
+    const view = signUp.withInput({ country: "NL" }, { context: { plan: "paid" } });
 
     expectExactType<IsExact<typeof view, SchemaHandle<SignUp>>>(true);
     expectExactType<IsExact<ReturnType<typeof view.at<"address.city">>, SchemaHandle<string>>>(

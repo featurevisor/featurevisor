@@ -293,8 +293,8 @@ class HookHandle {
   }
 
   /** A view with the enclosing scopes' context, under one given here, so its own handles add no scope again. */
-  for(values: unknown, options: { context?: Context } = {}): HookHandle {
-    const view = this.inner.for(values, { context: withScope(this.scope(), options.context) });
+  withInput(input: unknown, options: { context?: Context } = {}): HookHandle {
+    const view = this.inner.withInput(input, { context: withScope(this.scope(), options.context) });
     return new HookHandle(view, () => undefined);
   }
 

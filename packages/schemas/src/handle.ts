@@ -54,7 +54,7 @@ interface Check {
   readonly reads: PathStep[][];
 }
 
-/** A view's values and context, and the depth of the handle `for` was called on, where the values sit. */
+/** A view's input and context, and the depth of the handle `withInput` was called on, where the input sits. */
 interface View {
   readonly values: unknown;
   readonly context?: Context;
@@ -535,11 +535,11 @@ export class SchemaHandleImpl {
   }
 
   /**
-   * The same handle for the values typed so far, such as a form's: its members
-   * describe the rules with every mutation whose conditions match those values,
-   * and the context, applied at every depth.
+   * The same handle with an input, such as the values a form has so far: its
+   * members describe the rules with every mutation whose conditions match that
+   * input, and the context, applied at every depth.
    */
-  for(values: unknown, options: ViewOptions = {}): SchemaHandleImpl {
+  withInput(input: unknown, options: ViewOptions = {}): SchemaHandleImpl {
     return new SchemaHandleImpl(
       this.context,
       this.key,
@@ -547,7 +547,7 @@ export class SchemaHandleImpl {
       this.steps,
       this.wrapCheck,
       {
-        values,
+        values: input,
         context: options.context,
         from: this.steps.length,
       },

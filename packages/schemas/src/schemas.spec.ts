@@ -1127,16 +1127,18 @@ describe("views for the values typed so far", () => {
     const handle = s.get("order");
 
     expect(handle.constraints.taxId).toEqual({});
-    expect(handle.for({ accountType: "business" }).constraints.taxId).toEqual({ required: true });
-    expect(handle.for({ accountType: "personal" }).constraints.taxId).toEqual({});
-    expect(handle.for({ accountType: "business" }).at("taxId").constraints).toEqual({
+    expect(handle.withInput({ accountType: "business" }).constraints.taxId).toEqual({
+      required: true,
+    });
+    expect(handle.withInput({ accountType: "personal" }).constraints.taxId).toEqual({});
+    expect(handle.withInput({ accountType: "business" }).at("taxId").constraints).toEqual({
       required: true,
     });
   });
 
   test("each use of a referenced schema resolves for its own value, and each row of an array for its own", () => {
     const { s } = viewing();
-    const view = s.get("order").for({
+    const view = s.get("order").withInput({
       accountType: "personal",
       billing: { country: "US" },
       shipping: { country: "GB" },
@@ -1156,7 +1158,7 @@ describe("views for the values typed so far", () => {
     const { s } = viewing();
     const billing = s
       .get("order")
-      .for({ billing: { country: "US" } })
+      .withInput({ billing: { country: "US" } })
       .at("billing");
 
     expect(billing.fields.map((field) => field.name)).toEqual(["country", "state", "postcode"]);
@@ -1175,7 +1177,7 @@ describe("views for the values typed so far", () => {
   test("a field validates as it would inside the values, with the value given in its place", () => {
     const { s } = viewing();
     const values = { accountType: "business", billing: { country: "US" } };
-    const view = s.get("order").for(values);
+    const view = s.get("order").withInput(values);
 
     expect(codes(view.at("taxId").validate("NL1").issues)).toEqual([["pattern", ""]]);
     expect(view.at("taxId").validate("NL123456789").issues).toBeUndefined();
@@ -1198,20 +1200,20 @@ describe("views for the values typed so far", () => {
     const { f, s } = viewing();
     const handle = s.get("order");
 
-    expect(handle.for({}).constraints.seats).toEqual({ min: 1, max: 5, step: 1 });
-    const business = handle.for({}, { context: { plan: "business" } });
+    expect(handle.withInput({}).constraints.seats).toEqual({ min: 1, max: 5, step: 1 });
+    const business = handle.withInput({}, { context: { plan: "business" } });
     expect(business.constraints.seats).toEqual({ min: 1, max: 50, step: 1 });
     expect(business.at("seats").validate(20).issues).toBeUndefined();
     expect(codes(business.at("seats").validate(20, { context: { plan: "free" } }).issues)).toEqual([
       ["maximum", ""],
     ]);
     f.setContext({ plan: "business" });
-    expect(handle.for({}).constraints.seats).toEqual({ min: 1, max: 50, step: 1 });
+    expect(handle.withInput({}).constraints.seats).toEqual({ min: 1, max: 50, step: 1 });
   });
 
   test("a view keeps what it derives until the datafile changes", () => {
     const { f, s } = viewing();
-    const view = s.get("order").for({ accountType: "business" });
+    const view = s.get("order").withInput({ accountType: "business" });
 
     expect(view.constraints).toBe(view.constraints);
     expect(view.fields).toBe(view.fields);
@@ -1247,7 +1249,7 @@ describe("views for the values typed so far", () => {
 
   test("a schema the datafile lacks has an empty view", () => {
     const { s } = viewing();
-    const view = s.get("missing").for({});
+    const view = s.get("missing").withInput({});
 
     expect(view.constraints).toEqual({});
     expect(view.fields).toEqual([]);
