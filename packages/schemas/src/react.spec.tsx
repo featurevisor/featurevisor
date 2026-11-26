@@ -585,8 +585,8 @@ describe("choices in React", () => {
     },
   };
   const names: Record<string, string[]> = {
-    nl: ["Amsterdam", "Amstelveen"],
-    de: ["Amberg"],
+    nl: ["Amsterdam", "Amersfoort", "Rotterdam", "The Hague", "Utrecht"],
+    de: ["Berlin", "Hamburg", "Munich"],
   };
 
   function profileSdk() {
@@ -644,18 +644,18 @@ describe("choices in React", () => {
     view.rerender(page("ams"));
     expect(aborted).toEqual(["am"]);
     await act(() => wait(50));
-    expect(state()).toBe('[["Amsterdam","Amstelveen"],false]');
+    expect(state()).toBe('[["Amsterdam"],false]');
 
     // The last choices stay while the next search runs.
-    view.rerender(page("amst"));
-    expect(state()).toBe('[["Amsterdam","Amstelveen"],true]');
+    view.rerender(page("am"));
+    expect(state()).toBe('[["Amsterdam"],true]');
     await act(() => wait(50));
-    expect(state()).toBe('[["Amsterdam","Amstelveen"],false]');
+    expect(state()).toBe('[["Amsterdam","Amersfoort"],false]');
 
     // A field the source reads searches again, and a query too short gives no choices.
-    view.rerender(page("amst", "de"));
+    view.rerender(page("am", "de"));
     await act(() => wait(50));
-    expect(calls).toEqual(["nl:am", "nl:ams", "nl:amst", "de:amst"]);
+    expect(calls).toEqual(["nl:am", "nl:ams", "nl:am", "de:am"]);
     expect(state()).toBe("[[],false]");
     view.rerender(page("a", "de"));
     expect(state()).toBe("[[],false]");

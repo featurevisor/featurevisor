@@ -1764,7 +1764,9 @@ describe("choices from the application", () => {
     },
     required: ["country"],
   };
-  const cities: Record<string, string[]> = { nl: ["Amsterdam", "Amstelveen", "Utrecht"] };
+  const cities: Record<string, string[]> = {
+    nl: ["Amsterdam", "Amersfoort", "Rotterdam", "The Hague", "Utrecht"],
+  };
 
   /** A result a synchronous lookup gives at once, which the handle's types leave open. */
   function now<T>(result: T | Promise<T>): T {
@@ -1928,8 +1930,8 @@ describe("choices from the application", () => {
     const handle = s.get("profile", { choices: [citySource()] });
     const city = handle.withInput({ country: "nl" }).at("city");
 
-    const suggestions = await city.search!("ams");
-    expect(suggestions).toEqual([{ value: "Amsterdam" }, { value: "Amstelveen" }]);
+    const suggestions = await city.search!("am");
+    expect(suggestions).toEqual([{ value: "Amsterdam" }, { value: "Amersfoort" }]);
     expect(Object.isFrozen(suggestions)).toBe(true);
     expect(Object.isFrozen(suggestions[0])).toBe(true);
     // Without a view, the source gets no input.
