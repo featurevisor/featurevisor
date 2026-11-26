@@ -1,6 +1,6 @@
 # Validating application data
 
-Full docs: <https://featurevisor.com/docs/schemas/>, with the Schemas sections of the [JavaScript SDK](https://featurevisor.com/docs/sdks/javascript/#schemas) and [React](https://featurevisor.com/docs/react/#schemas) pages
+Full docs: <https://featurevisor.com/docs/schemas/>, with the Schemas sections of the [JavaScript SDK](https://featurevisor.com/docs/sdks/javascript/#schemas) and [React](https://featurevisor.com/docs/react/#schemas) pages, and two guides told start to finish: [Validating data](https://featurevisor.com/docs/use-cases/validating-data/), an order service, and [Rendering forms](https://featurevisor.com/docs/use-cases/rendering-forms/), a sign up form in plain React, React Hook Form and TanStack Form
 
 `@featurevisor/schemas` validates data in an application against schemas the project delivers in its datafiles, so rules such as how long a display name may be, or which countries checkout accepts, change on the product's schedule without a deploy. Each schema is a [Standard Schema](https://standardschema.dev), so it plugs into tRPC, Hono, React Hook Form, TanStack Form and other libraries that accept one. Handles also give forms titles, fields in order, choices with labels and HTML attributes.
 
@@ -74,6 +74,7 @@ if (result.issues) {
 - `fromFormData(data)`, which reads `FormData` or `URLSearchParams` by the schema's types
 - `subscribe(listener)`, called when a new datafile changes the schema
 - `withInput(input, { context })`, the same handle with an input, such as the values typed so far, and `reads`, the fields its conditions read (below)
+- `search(query)` and `lookup(value)` for choices only the application can answer for ([below](#options-from-the-application))
 
 ## Annotations and choices
 
@@ -102,6 +103,7 @@ annotations:
 ```
 
 - **Four are built in**, with or without a vocabulary: `title` (also in every issue's `params.title`), `examples` (each must pass the field's rules), `order` (an object's own field names, each once) and `options` (beside an `enum`, keyed by its values).
+- **`order`** lists an object's fields for `fields`, and fields it leaves out come after it in no promised order, so list them all when the sequence matters. Every object has its own: a nested object, a referenced schema wherever it is used, and an array's rows with `order` in `items`. An `order` beside a reference orders that use alone, and stays whatever the referenced schema's mutations do. A mutation can replace `annotations.order`, such as a Dutch address asking for the postcode first, and `withInput(values).fields` follows it. Without annotations, as `includeAnnotations: false` delivers, there is no order.
 - **`annotationsSchema`** at the root names the project's own annotations, such as `placeholder` or `help`. **`optionSchema`** beside a list of choices names what each of them carries, such as `flag`. Each is one object schema, inline or by key, closed unless it says `additionalProperties: true`, and never in a datafile. Neither may declare a built in name, and `optionSchema` may not declare `value`.
 - **`optionSchema` sits beside the choices**, on the node with the `enum` or the `oneOf` of consts, where `options` goes: in `items` for a multiple select, on the `enum` branch of a nullable list, and at the root only when the root is the list, as in `country.yml`. Nothing inherits it, so a list without one carries titles only, and its `required` asks only of its own choices. Lint rejects it anywhere else, a `schema` reference included, since a referenced list follows its own. Generated `SchemaVocabularies` list each list under `fields` by path (`plan`, `items[].size`), so `at("plan").option("pro")?.price` is typed.
 - **`required`** in a vocabulary makes lint demand the name on every node a handle reaches, or on every choice. Nothing is required unless the vocabulary says so.
@@ -113,6 +115,8 @@ annotations:
 
 - In the schema, `messages` beside an object's `properties` words its fields, keyed by field and then by issue code, and `messages` beside any node words its own issues. Templates fill params, such as `Use at least {minLength} characters` or `{title} is required`.
 - In the application, `createSchemas(f, { messages, message })` words every schema, and `message` translates each issue. `s.get(key, { messages })` words one form.
+- Write text in English first. When the application translates, titles, choices' titles and messages can be keys its own translation system turns into text, so Featurevisor never holds translations.
+- An option source's `enum` issue names no list, so a wording that fills in `{options}` or `{titles}` is passed over for the next one, down to the default.
 - A check in code's own message wins, then the form's, then the schema's, then the application's, then the English default.
 
 ## Rules between fields
@@ -180,11 +184,12 @@ await signUp.withInput({ country: 'nl' }).at('city').search('ams')
 await signUp.withInput({ country: 'nl' }).at('city').lookup('Utrecht')
 ```
 
-- `search(query, info)` returns choices as `{ value, title, ...fields }` or values alone. A handle's `search` passes the values given to `withInput` as `input`, and is `undefined` on a field without a source that searches.
+- `search(query, info)` returns choices as `{ value, title, ...fields }` or values alone, and an object without a `value` rejects the search. A handle's `search` passes the values given to `withInput` as `input`, `undefined` without them, so guard a source that reads them. It is `undefined` itself on a field without a source that searches.
 - `lookup(value, info)` returns the choice, `true`, or `undefined` for none. A handle's `lookup(value)` resolves the schema's own choice first, then the source's.
 - Validation runs lookups as checks in code: after the rules, only for a value that is there, held back by `reads`. Not found reports `enum` with `params.optionSource`, worded `Value at "city" is not one of its choices.` by default, and a throw reports `refineError`.
 - A handle with a lookup validates asynchronously in its types. Sources that only search change nothing.
 - On a server, give the same key a `lookup` against the database, so the issues match.
+- `useSearch(field, query, { debounce, minLength })` in React waits for the pause, aborts a stale search, keeps the last options while the next search runs and searches again when a field the source `reads` changes. It takes an undefined query as an empty one. A fetching library can call `field.search` with its own `signal` instead.
 
 ## Rules per environment
 
@@ -255,6 +260,7 @@ mutations:
 - The segments, flags and global variables a schema's conditions read come along into the datafile, as a feature's dependencies do.
 - Lint checks each operator and value against the field it compares, as it does for attributes, so `input('age') startsWith 'x'` on an integer fails.
 - An issue a mutation set the rule of names it in `issue.mutation`, such as `business` for a missing `taxId`.
+- A mutation reaches annotations too, so `title`, `hidden`, `order` or a vocabulary's own names can change for some values or users, such as showing a VAT number once a business account is chosen. Validation never reads them.
 - A handle's `constraints`, `options`, `kind`, `annotations` and `fields` describe the base rules. `handle.withInput(values)` gives the same members for a form's values, with every matching mutation applied at each node for that node's part of the values, so `signUp.withInput(form.watch()).constraints.taxId.required` turns true once a business account is chosen. Its field handles validate as they would inside those values, checks and lookups that read other fields included. `withInput(values, { context })` suits a server rendering for a request.
 - `reads` lists the fields a handle's mutations and issues read, such as `["accountType", "address.country"]`, for a form to watch or validate again.
 - Generated types are the base with whatever a mutation widens: an `enum` value a mutation adds joins the union, and a field a mutation requires or stops requiring is optional.
@@ -263,6 +269,15 @@ mutations:
 
 - `formAction(handle, fn, { context, omit })` turns a handle into a server action that reads form data, validates it and answers with the issues by field, or runs `fn` with the value. `initialFormState` is the state before the first submit, and `omit` keeps fields such as a password out of what a failed submit sends back.
 - `@featurevisor/schemas/react` has `useSchema(key, options)`, which renders again when a new datafile changes the schema, `useValidation(keyOrHandle, value, options)`, `useSearch(handle, query, { debounce, minLength })` for an option source's suggestions as `{ options, searching, error }`, and an optional `SchemasProvider`. Under a `FeaturevisorProvider` they need nothing more, and inside a `FeaturevisorScope` they validate with the scope's context ([sdk-react.md](sdk-react.md)).
+
+## Rendering a form
+
+- **One component per kind.** Render `fields` in order and switch on the project's `input` annotation, falling back to `kind`: a select for `select` with `options`, a checkbox for `boolean`, an input for the rest. Spread `constraints` onto the input for `required`, `minLength` and the rest, and skip fields whose `hidden` annotation is true.
+- **Two handles.** Keep the stable handle from `useSchema` for validation and form libraries, and take `withInput(values)` of it while rendering, so mutations show and hide fields as people type. A handle from `withInput` is a new object on every call, so never give it to a resolver.
+- **Plain React.** Read values with `fromFormData(new FormData(form))` on change, and submit to a `formAction` server action, which works before JavaScript loads.
+- **React Hook Form.** `useForm({ resolver: standardSchemaResolver(schema) })` from `@hookform/resolvers/standard-schema`, then `useWatch({ control: form.control, name: schema.reads })` so the form renders again only when a field the rules read changes, and `schema.withInput(form.getValues())` for rendering. Turn an empty input into `undefined` so `required` reports.
+- **TanStack Form.** `validators: { onSubmit: schema }`, and `useStore(form.store, (state) => state.values)` for the values to render with.
+- **Checked as people type.** `useValidation(schema.withInput(values).at('displayName'), value, { debounce })` runs checks in code and lookups after the pause, keeps each answer, and runs the schema's rules at once.
 
 ## Typed code
 

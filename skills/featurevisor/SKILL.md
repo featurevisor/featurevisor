@@ -1,6 +1,6 @@
 ---
 name: featurevisor
-description: Author, test, query and integrate Featurevisor feature flags, A/B experiments and remote configuration. Use in Featurevisor projects (featurevisor.config.js) for features, segments, attributes, global variables and compositions, conditions, rollouts, test specs and scenarios, datafiles, targets, Sets and promotions, the Catalog and the CLI, and for explaining why a context gets a value. Also use for Featurevisor SDKs in JavaScript, React, Vue and other languages, OpenFeature providers, CLI plugins, and upgrades from v2 or v3. A generic feature flag request outside a Featurevisor project is not enough on its own.
+description: Author, test, query and integrate Featurevisor feature flags, A/B experiments and remote configuration. Use in Featurevisor projects (featurevisor.config.js) for features, segments, attributes, global variables and compositions, conditions, rollouts, test specs and scenarios, datafiles, targets, Sets and promotions, the Catalog and the CLI, and for explaining why a context gets a value. Also use for validating application data and rendering forms against delivered schemas with @featurevisor/schemas, for Featurevisor SDKs in JavaScript, React, Vue, signals and other languages, OpenFeature providers, CLI plugins, and upgrades from v2 or v3. A generic feature flag request outside a Featurevisor project is not enough on its own.
 ---
 
 # Featurevisor
@@ -221,6 +221,7 @@ Read the matching file in full **before** authoring or debugging in that area. D
 | JavaScript or TypeScript SDK in any runtime                                                                 | [sdk-javascript.md](references/sdk-javascript.md)                                                             |
 | React or React Native                                                                                       | [sdk-react.md](references/sdk-react.md)                                                                       |
 | Vue                                                                                                         | [sdk-vue.md](references/sdk-vue.md)                                                                           |
+| Values that update themselves: plain JavaScript, Preact, Lit, `from`, values the hooks do not cover         | [sdk-signals.md](references/sdk-signals.md)                                                                   |
 | Go, Python, Ruby, Java, Kotlin, Swift, PHP, Rust, Elixir, and running specs through them                    | [sdk-other-languages.md](references/sdk-other-languages.md)                                                   |
 | OpenFeature providers                                                                                       | [openfeature.md](references/openfeature.md)                                                                   |
 | Typed TypeScript bindings                                                                                   | [code-generation.md](references/code-generation.md)                                                           |
@@ -328,7 +329,8 @@ Nothing takes effect until it travels the pipeline: **edit, review, merge, CI (l
 ## Application integration (SDKs)
 
 - **JavaScript or TypeScript** in Node.js, browsers, edge runtimes or React Native: read [sdk-javascript.md](references/sdk-javascript.md) in full.
-- **React**: [sdk-react.md](references/sdk-react.md). **Vue**: [sdk-vue.md](references/sdk-vue.md).
+- **React**: [sdk-react.md](references/sdk-react.md). **Vue**: [sdk-vue.md](references/sdk-vue.md). Both render or update only when a value they read changes.
+- **Signals**, for plain JavaScript, Preact, Lit and values the hooks do not cover: [sdk-signals.md](references/sdk-signals.md).
 - **Typed keys and values**: [code-generation.md](references/code-generation.md).
 - **Validating application data** against delivered schemas, with forms, server actions and React: [schemas-runtime.md](references/schemas-runtime.md).
 - **Other languages**: [sdk-other-languages.md](references/sdk-other-languages.md). Every SDK reads the same datafile and buckets identically, and each ships a CLI that runs the project's specs through that language.

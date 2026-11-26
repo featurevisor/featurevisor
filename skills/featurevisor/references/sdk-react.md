@@ -120,15 +120,28 @@ function CategoryPage({ category, products }) {
 
 ### When components render again
 
-A hook that reads a feature or variable renders its component again when:
+Each hook keeps its answer, with what that answer read: features, global variables, segments and context keys. A change evaluates the hook again only when it touches something the answer read, and renders the component again only when the answer differs:
 
-- a datafile update names its key, or any key in its list. The SDK includes keys whose conditions depend on a changed segment, feature or variable, so unrelated updates are ignored.
-- the instance context changes, through `setContext`
-- sticky values change
+| Change                                                      | Hooks that evaluate again                                     |
+| ----------------------------------------------------------- | ------------------------------------------------------------- |
+| A new datafile                                              | Those that read a changed feature, global variable or segment |
+| The instance context, through `setContext`                  | Those that read a changed top level key                       |
+| Sticky values                                               | Those that read a feature or global variable they name        |
+| The hook's own context, or an enclosing `FeaturevisorScope` | That hook, when its merged context holds different values     |
 
-Context and sticky changes re-render every component that uses such a hook, even when its value stays the same. Each hook also evaluates on every render, and StrictMode renders twice in development, so tracking modules must deduplicate ([tracking.md](tracking.md)).
+- `setContext({ country: 'de' })` renders a component with `useFlag('checkout')` again only when `checkout` reads `country` and its answer changes. A `useVariation` that buckets by `userId` alone is not evaluated at all.
+- What an answer read includes its dependencies, such as a feature another requires.
+- An equal answer keeps the value the component holds. Flags and variations compare by identity, variables and `useFlags` by value, so an object keeps its identity until it changes and can go in an effect's dependencies.
+- Rendering again for any other reason, such as a parent's state, evaluates no hook, and neither does an inline context with the same values, so a context argument needs no memoizing. `useRevision` renders again only on a new revision.
+- A `useFlag` in every row of a long list evaluates in every row. Read the values once in the parent with `useFlags` and pass them down.
+- A module that changes answers should take what it reads from the context, since hooks do not see state it reads from elsewhere. To override answers while the application runs, as a QA panel does, set sticky values, which hooks follow.
+- Hooks evaluate when they mount, so StrictMode's double mount in development evaluates twice. Tracking modules must deduplicate ([tracking.md](tracking.md)).
 
-Every hook that reads a feature or variable takes an optional context as its last argument: `useFlag('checkout', { country: 'nl' })`. It is read on each render and is not part of the subscription, so it needs no memoizing.
+Every hook that reads a feature or variable takes an optional context as its last argument: `useFlag('checkout', { country: 'nl' })`.
+
+### Values the hooks do not cover
+
+The hooks are built on `@featurevisor/signals` ([sdk-signals.md](sdk-signals.md)). For a value they do not cover, such as a combination made with `from`, `useSignals()` returns the provider's reader, and `useSource` from `@featurevisor/signals/react` reads the value, rendering again only when it changes. Keep the value in `useMemo`, since each call to a reader makes a new one.
 
 ## Without re-rendering
 
