@@ -6,7 +6,9 @@ import type { Featurevisor } from "@featurevisor/sdk";
 import type { Context } from "@featurevisor/types";
 import { useScopeContext, useSdk } from "@featurevisor/react";
 
+import { EMPTY_LIST } from "./derived.js";
 import {
+  isNeverAborted,
   isPromise,
   parseResult,
   readValues,
@@ -16,13 +18,17 @@ import {
 import { setOwn } from "./paths.js";
 import { createSchemas, getInternals } from "./instance.js";
 import type {
+  ChoiceOf,
   CodeMessages,
   HandleOptions,
   IsAsync,
   SchemaHandle,
+  SchemaOption,
   SchemaResult,
   Schemas,
   SchemasOptions,
+  SearchOnlyOptions,
+  SearchOptions,
   ValidateOptions,
 } from "./types.js";
 
@@ -143,39 +149,43 @@ function withScope(scope: Context | undefined, context: Context | undefined): Co
 }
 
 interface Call {
-  answer?: boolean;
-  promise?: Promise<boolean>;
+  answered: boolean;
+  answer?: unknown;
+  promise?: Promise<unknown>;
   controller?: AbortController;
   waiting: number;
 }
 
 /**
- * Keeps each check's answer for the component's life, per value, per the
- * values its `reads` name and per context, and shares one call between
- * validations waiting on the same answer. A call nobody waits for any more is
- * aborted, and a call that failed is asked again next time.
+ * Keeps each check's and each lookup's answer for the component's life, per
+ * value, per the values its `reads` name and per context, and shares one call
+ * between validations waiting on the same answer. A call nobody waits for any
+ * more is aborted, and a call that failed is asked again next time.
  */
 function createAnswerKeeper(): CheckWrapper {
   const calls = new Map<string, Call>();
-  return (refinement, check) => (value, info) => {
-    const read = readValues(refinement, info.input);
-    const id = [refinement.key, value, read, info.context].map(valueKey).join("\u0000");
+  return (owner, check) => (value, info) => {
+    const read = readValues(owner, info.input);
+    // A refinement and a choices source can share a key, so each kind keeps its own answers.
+    const kind = "check" in owner ? "refine" : "choices";
+    const id = [kind, owner.key, value, read, info.context].map(valueKey).join("\u0000");
     const kept = calls.get(id);
-    if (kept && kept.answer !== undefined) return kept.answer;
+    if (kept && kept.answered) return kept.answer;
 
     let call = kept;
     if (!call) {
       const controller = new AbortController();
       const outcome = check(value, { ...info, signal: controller.signal });
       if (!isPromise(outcome)) {
-        if (typeof outcome === "boolean") calls.set(id, { answer: outcome, waiting: 0 });
+        calls.set(id, { answered: true, answer: outcome, waiting: 0 });
         return outcome;
       }
-      call = { controller, waiting: 0 };
+      call = { answered: false, controller, waiting: 0 };
       const current = call;
       call.promise = outcome.then(
         (answer) => {
-          current.answer = answer === true;
+          current.answered = true;
+          current.answer = answer;
           current.promise = undefined;
           return answer;
         },
@@ -188,6 +198,8 @@ function createAnswerKeeper(): CheckWrapper {
     }
 
     const shared = call;
+    // A caller that can never abort, such as `lookup` without a signal, waits for good.
+    if (isNeverAborted(info.signal)) return shared.promise;
     shared.waiting++;
     info.signal.addEventListener(
       "abort",
@@ -200,7 +212,7 @@ function createAnswerKeeper(): CheckWrapper {
       },
       { once: true },
     );
-    return shared.promise as Promise<boolean>;
+    return shared.promise;
   };
 }
 
@@ -267,6 +279,36 @@ class HookHandle {
   }
   option(value: unknown) {
     return this.inner.option(value);
+  }
+
+  private searcher?: {
+    inner: NonNullable<SchemaHandleImpl["search"]>;
+    run: NonNullable<SchemaHandleImpl["search"]>;
+  };
+
+  /** The inner handle's search with the enclosing scopes' context, keeping its identity while the source does. */
+  get search() {
+    const inner = this.inner.search;
+    if (!inner) return undefined;
+    if (!this.searcher || this.searcher.inner !== inner) {
+      this.searcher = {
+        inner,
+        run: (query: string, options: SearchOptions = {}) =>
+          inner(query, { ...options, context: withScope(this.scope(), options.context) }),
+      };
+    }
+    return this.searcher.run;
+  }
+
+  lookup(value: unknown, options: SearchOptions = {}) {
+    return this.inner.lookup(value, {
+      ...options,
+      context: withScope(this.scope(), options.context),
+    });
+  }
+
+  searchDependencies() {
+    return this.inner.searchDependencies();
   }
   subscribe(listener: () => void) {
     return this.inner.subscribe(listener);
@@ -396,8 +438,18 @@ export function useSchema<
   V = unknown,
 >(
   key: string,
-  options?: HandleOptions<Uninferred<T>, TResult>,
-): SchemaHandle<T, IsAsync<TResult>, V> {
+  options?: SearchOnlyOptions<Uninferred<T>, TResult>,
+): SchemaHandle<T, IsAsync<TResult>, V>;
+/** A lookup can answer later, so a handle with one validates asynchronously in its types. */
+export function useSchema<
+  T = unknown,
+  TResult extends boolean | Promise<boolean> = boolean,
+  V = unknown,
+>(key: string, options: HandleOptions<Uninferred<T>, TResult>): SchemaHandle<T, true, V>;
+export function useSchema(
+  key: string,
+  options?: HandleOptions<unknown, boolean | Promise<boolean>>,
+): SchemaHandle<unknown, boolean, unknown> {
   const schemas = useSchemas();
   const latest = React.useRef(options);
   latest.current = options;
@@ -412,7 +464,7 @@ export function useSchema<
   }, [schemas, key]);
 
   useSchemaVersion(schemas, key);
-  return handle as unknown as SchemaHandle<T, IsAsync<TResult>, V>;
+  return handle as unknown as SchemaHandle<unknown, boolean, unknown>;
 }
 
 export interface ValidationOptions {
@@ -490,4 +542,81 @@ export function useValidation<T = unknown>(
   if (checked && checked.for === forKey)
     return { ...checked.result, validating: false } as ValidationResult<T>;
   return { value, validating: true } as ValidationResult<T>;
+}
+
+export interface SearchHookOptions {
+  /** Milliseconds to wait after the query changes before searching. */
+  debounce?: number;
+  /** The fewest characters a query needs before it searches. A shorter one gives no choices. */
+  minLength?: number;
+}
+
+/** What `useSearch` gives: the latest choices, and whether a newer search is on its way. */
+export interface SearchState<TChoice> {
+  /** The latest search's choices, kept while a newer one waits or runs, so a list never flickers empty. */
+  readonly choices: ReadonlyArray<TChoice>;
+  /** Whether a search is waiting for the pause or running. */
+  readonly searching: boolean;
+  /** Why the latest search failed, or undefined. Its choices are then none. */
+  readonly error: unknown;
+}
+
+/** What a hook needs from a handle to search. */
+interface SearchHandle {
+  readonly search: SchemaHandleImpl["search"];
+  searchDependencies(): unknown;
+}
+
+/**
+ * Suggestions for a query from a field's choices source, such as cities as
+ * someone types. It waits for `debounce`, aborts a search the next query makes
+ * stale, and searches again when the query, the values the source's `reads`
+ * name in the handle's input, or the enclosing scopes' context change.
+ */
+export function useSearch<T>(
+  field: SchemaHandle<T, boolean, any>,
+  query: string,
+  options: SearchHookOptions = {},
+): SearchState<SchemaOption<ChoiceOf<T>, unknown>> {
+  const handle = field as unknown as SearchHandle;
+  const latest = React.useRef(handle);
+  latest.current = handle;
+  const scope = useScopeContext();
+  const dependencies = handle.searchDependencies();
+  const active = dependencies !== undefined && query.length >= (options.minLength || 0);
+  const forKey = valueKey([dependencies, query, scope]);
+
+  const [state, setState] = React.useState<{
+    for: string;
+    choices: ReadonlyArray<SchemaOption>;
+    error: unknown;
+  }>({ for: "", choices: EMPTY_LIST, error: undefined });
+
+  React.useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const search = latest.current.search;
+      if (!search) return;
+      search(query, { signal: controller.signal }).then(
+        (choices) => setState({ for: forKey, choices, error: undefined }),
+        (error) => {
+          // A newer query aborted it, and settles on its own.
+          if (!controller.signal.aborted) setState({ for: forKey, choices: EMPTY_LIST, error });
+        },
+      );
+    }, options.debounce || 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [forKey, active, options.debounce]);
+
+  if (!active) return { choices: EMPTY_LIST, searching: false, error: undefined };
+  const settled = state.for === forKey;
+  return {
+    choices: state.choices as ReadonlyArray<SchemaOption<ChoiceOf<T>, unknown>>,
+    searching: !settled,
+    error: settled ? state.error : undefined,
+  };
 }

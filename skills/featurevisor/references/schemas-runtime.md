@@ -158,6 +158,34 @@ const signUp = s.get('signUp', {
 
 A check gets the value at its path and `{ input, context, signal }`, runs once the rules at its path pass, and can return a promise, which makes the handle asynchronous. With [generated types](#typed-code), `input` and the value are typed by the schema.
 
+## Choices from the application
+
+Lists only the application can answer for, such as cities, go in `choices` on a handle, one source per field, with `search`, `lookup` or both:
+
+```ts
+const signUp = s.get('signUp', {
+  choices: [
+    {
+      key: 'cities',
+      path: 'city',
+      reads: ['country'],
+      search: (query, { input, signal }) => searchCities(input?.country, query, signal),
+      lookup: (city, { input, signal }) => findCity(input.country, city, signal),
+      message: 'Choose a city from the list',
+    },
+  ],
+})
+
+await signUp.withInput({ country: 'nl' }).at('city').search('ams')
+await signUp.withInput({ country: 'nl' }).at('city').lookup('Utrecht')
+```
+
+- `search(query, info)` returns choices as `{ value, title, ...fields }` or values alone. A handle's `search` passes the values given to `withInput` as `input`, and is `undefined` on a field without a source that searches.
+- `lookup(value, info)` returns the choice, `true`, or `undefined` for none. A handle's `lookup(value)` resolves the schema's own choice first, then the source's.
+- Validation runs lookups as checks in code: after the rules, only for a value that is there, held back by `reads`. Not found reports `enum` with `params.choices`, worded `Value at "city" is not one of its choices.` by default, and a throw reports `refineError`.
+- A handle with a lookup validates asynchronously in its types. Sources that only search change nothing.
+- On a server, give the same key a `lookup` against the database, so the issues match.
+
 ## Rules per environment
 
 In a project with environments, a schema's root lists its `mutations` by environment, as a feature lists its rules:
@@ -234,7 +262,7 @@ mutations:
 ## Forms, servers and React
 
 - `formAction(handle, fn, { context, omit })` turns a handle into a server action that reads form data, validates it and answers with the issues by field, or runs `fn` with the value. `initialFormState` is the state before the first submit, and `omit` keeps fields such as a password out of what a failed submit sends back.
-- `@featurevisor/schemas/react` has `useSchema(key, options)`, which renders again when a new datafile changes the schema, `useValidation(keyOrHandle, value, options)`, and an optional `SchemasProvider`. Under a `FeaturevisorProvider` they need nothing more, and inside a `FeaturevisorScope` they validate with the scope's context ([sdk-react.md](sdk-react.md)).
+- `@featurevisor/schemas/react` has `useSchema(key, options)`, which renders again when a new datafile changes the schema, `useValidation(keyOrHandle, value, options)`, `useSearch(handle, query, { debounce, minLength })` for a choices source's suggestions, and an optional `SchemasProvider`. Under a `FeaturevisorProvider` they need nothing more, and inside a `FeaturevisorScope` they validate with the scope's context ([sdk-react.md](sdk-react.md)).
 
 ## Typed code
 

@@ -528,9 +528,17 @@ import {
   type ValidationOptions,
   type ValidationResult,
 } from ${JSON.stringify(`${importSchemasPath}/react`)};
-import type { HandleOptions, IsAsync, SchemaHandle, Schemas } from ${JSON.stringify(importSchemasPath)};
+import type {
+  HandleOptions,
+  IsAsync,
+  SchemaHandle,
+  Schemas,
+  SearchOnlyOptions,
+} from ${JSON.stringify(importSchemasPath)};
 
 import type { SchemaTypes, SchemaVocabularies } from "./schemas.js";
+
+export { useSearch, type SearchHookOptions, type SearchState } from ${JSON.stringify(`${importSchemasPath}/react`)};
 
 /** useSchema from @featurevisor/schemas/react, with keys, values, annotations and options typed. */
 export function useSchema<
@@ -538,10 +546,22 @@ export function useSchema<
   TResult extends boolean | Promise<boolean> = boolean,
 >(
   key: K,
-  options?: HandleOptions<SchemaTypes[K], TResult>,
-): SchemaHandle<SchemaTypes[K], IsAsync<TResult>, SchemaVocabularies[K]> {
-  // Typed by this wrapper's own signature, which the base hook cannot relate for an open K.
-  return useSchemaBase<SchemaTypes[K], TResult, SchemaVocabularies[K]>(key, options as never);
+  options?: SearchOnlyOptions<SchemaTypes[K], TResult>,
+): SchemaHandle<SchemaTypes[K], IsAsync<TResult>, SchemaVocabularies[K]>;
+/** A lookup can answer later, so a handle with one validates asynchronously in its types. */
+export function useSchema<
+  K extends keyof SchemaTypes & string,
+  TResult extends boolean | Promise<boolean> = boolean,
+>(
+  key: K,
+  options: HandleOptions<SchemaTypes[K], TResult>,
+): SchemaHandle<SchemaTypes[K], true, SchemaVocabularies[K]>;
+export function useSchema(
+  key: keyof SchemaTypes & string,
+  options?: HandleOptions<unknown>,
+): SchemaHandle<unknown, boolean, unknown> {
+  // Typed by this wrapper's own signatures, which the base hook cannot relate for an open K.
+  return useSchemaBase(key, options as never) as never;
 }
 
 /** useSchemas from @featurevisor/schemas/react, with keys, values, annotations and options typed. */

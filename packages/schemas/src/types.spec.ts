@@ -255,6 +255,64 @@ describe("typed field paths", () => {
     });
   });
 
+  test("choices sources are typed by their path, and a lookup makes the handle asynchronous", () => {
+    const s = typed();
+
+    // Sources that only search never make validation wait.
+    const suggesting = s.get("signUp", {
+      choices: [
+        {
+          key: "countries",
+          path: "country",
+          search: (query) => (["GB", "NL"] as const).filter((code) => code.startsWith(query)),
+        },
+      ],
+    });
+    expectExactType<IsExact<typeof suggesting, SchemaHandle<SignUp>>>(true);
+    void suggesting;
+
+    const remote = s.get("signUp", {
+      choices: [
+        {
+          key: "cities",
+          path: "address.city",
+          reads: ["country"],
+          search: async (query, { input }) => [{ value: `${input?.country}-${query}` }],
+          lookup: async (city) => (city.length > 0 ? { title: city } : undefined),
+        },
+        {
+          key: "tags",
+          path: "tags[]",
+          lookup: (tag) => tag.startsWith("#"),
+        },
+      ],
+    });
+    expectExactType<IsExact<typeof remote, SchemaHandle<SignUp, true>>>(true);
+
+    const suggested = remote.at("address.city").search!("ams");
+    expectExactType<
+      IsExact<Awaited<typeof suggested>, ReadonlyArray<SchemaOption<string, unknown>>>
+    >(true);
+    const saved = remote.at("country").lookup("GB");
+    expectExactType<IsExact<Awaited<typeof saved>, SchemaOption<"GB" | "NL", unknown> | undefined>>(
+      true,
+    );
+    // A looked up choice's other fields are not typed yet.
+    expectExactType<IsExact<NonNullable<Awaited<typeof saved>>["flag"], unknown>>(true);
+    // @ts-expect-error a value the field does not allow
+    void remote.at("country").lookup("FR");
+
+    s.get("signUp", {
+      // @ts-expect-error a path the schema lacks
+      choices: [{ key: "typo", path: "adress.city", lookup: () => undefined }],
+    });
+    // @ts-expect-error a lookup gets the value at its path
+    s.get("signUp", {
+      choices: [{ key: "typed", path: "address.city", lookup: (city: number) => city > 0 }],
+    });
+    void [suggested, saved];
+  });
+
   test("parse, options, option, kind and the helpers are typed by the schema", () => {
     const s = typed();
     const signUp = s.get("signUp");

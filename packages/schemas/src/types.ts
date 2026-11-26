@@ -94,6 +94,16 @@ export interface CheckInfo<TInput> {
   readonly signal: AbortSignal;
 }
 
+/** What a choices source's `search` gets besides the query. */
+export interface SearchInfo<TInput> {
+  /** The values typed so far, from the handle's `withInput`, or undefined without them. */
+  readonly input: TInput | undefined;
+  /** The instance's context, with any given to `search` merged over it. */
+  readonly context: Context;
+  /** Aborted when the search is, so a source can hand it to `fetch`. */
+  readonly signal: AbortSignal;
+}
+
 type Primitive = string | number | boolean | bigint | symbol | null | undefined;
 
 /** One level less, so field paths of a recursive type end. */
@@ -219,6 +229,65 @@ interface UntypedRefinement<TInput, TResult> {
   message?: string;
 }
 
+/** A choice a source gives: a value alone, or with its title and what else it carries. */
+export type SourceChoice<TValue = unknown> =
+  | TValue
+  | { readonly value: TValue; readonly title?: string; readonly [field: string]: unknown };
+
+/** What a source's `search` returns, at once or later. */
+type SearchResult<TValue> =
+  | ReadonlyArray<SourceChoice<TValue>>
+  | Promise<ReadonlyArray<SourceChoice<TValue>>>;
+
+interface ChoiceSourceBase<TInput> {
+  /** Names the source in its issues' params, `{ choices: key }`. */
+  key: string;
+  /**
+   * Other fields whose issues hold the lookup back, and whose values a search
+   * depends on, such as `country` for cities.
+   */
+  reads?: ReadonlyArray<FieldPath<TInput>>;
+  /** Its own message when `lookup` finds nothing, which wins over every other. */
+  message?: string;
+}
+
+/** A source for one field, whose values are typed by its path. */
+type FieldChoiceSource<TInput, P> = P extends string
+  ? ChoiceSourceBase<TInput> & {
+      /** The field, as `at` takes it, such as `city`, or `reviewers[]` for a multiple select's items. */
+      path: P;
+      /** Choices for what someone typed, as `{ value, title, ...fields }` or values alone. */
+      search?: (query: string, info: SearchInfo<TInput>) => SearchResult<FieldValue<TInput, P>>;
+      /** The choice for a value, or undefined when there is none, or a promise of either. */
+      lookup?: (value: FieldValue<TInput, P>, info: CheckInfo<TInput>) => unknown;
+    }
+  : never;
+
+/** A source whose field's type is not known. */
+interface UntypedChoiceSource<TInput> {
+  /** Names the source in its issues' params, `{ choices: key }`. */
+  key: string;
+  /** The field, as `at` takes it, such as `city`, or `reviewers[]` for a multiple select's items. */
+  path: string;
+  /** Other fields whose issues hold the lookup back, and whose values a search depends on. */
+  reads?: ReadonlyArray<string>;
+  /** Choices for what someone typed, as `{ value, title, ...fields }` or values alone. */
+  search?: (query: string, info: SearchInfo<TInput>) => SearchResult<any>;
+  /** The choice for a value, or undefined when there is none, or a promise of either. */
+  lookup?: (value: any, info: CheckInfo<TInput>) => unknown;
+  /** Its own message when `lookup` finds nothing, which wins over every other. */
+  message?: string;
+}
+
+/**
+ * Choices only the application can answer for, such as cities: `search`
+ * suggests them as someone types, and `lookup` finds the choice for a value,
+ * which validation runs as a check, reporting `enum` when it finds none.
+ */
+export type ChoiceSource<TInput = unknown> = unknown extends TInput
+  ? UntypedChoiceSource<TInput>
+  : FieldChoiceSource<TInput, FieldPath<TInput>>;
+
 /**
  * A check only the application can make, such as whether a username is free.
  * With a typed schema, `path` and `reads` are its field paths, and the value a
@@ -239,6 +308,24 @@ export interface HandleOptions<
   messages?: FieldMessages;
   /** Checks in code, run after the schema's rules. */
   refine?: ReadonlyArray<Refinement<TInput, TResult>>;
+  /** Choices from the application, each for one field, whose lookups run with the checks. */
+  choices?: ReadonlyArray<ChoiceSource<TInput>>;
+}
+
+/** Options whose choices sources only search, which never make validation wait. */
+export type SearchOnlyOptions<
+  TInput = unknown,
+  TResult extends boolean | Promise<boolean> = boolean | Promise<boolean>,
+> = HandleOptions<TInput, TResult> & {
+  choices?: ReadonlyArray<ChoiceSource<TInput> & { lookup?: undefined }>;
+};
+
+/** What `search` and `lookup` take beside the query or value. */
+export interface SearchOptions {
+  /** Merged over the view's and the instance's context. */
+  context?: Context;
+  /** Aborts the call, which then rejects with its reason. */
+  signal?: AbortSignal;
 }
 
 export interface ValidateOptions {
@@ -470,6 +557,25 @@ export interface SchemaHandleBase<
   readonly options: OptionsOf<T, V>;
   /** One of its choices by value, or undefined when it allows no such choice. */
   option(value: ChoiceOf<T>): SchemaOption<ChoiceOf<T>, V> | undefined;
+  /**
+   * Suggestions for what someone typed, from the handle's choices source, as
+   * `{ value, title, ...fields }`. Undefined on a field without a source that
+   * searches, so a form can tell a field whose choices come from the application.
+   */
+  readonly search:
+    | ((
+        query: string,
+        options?: SearchOptions,
+      ) => Promise<ReadonlyArray<SchemaOption<ChoiceOf<T>, unknown>>>)
+    | undefined;
+  /**
+   * The choice for a value, such as a saved one: the schema's own, or else
+   * the one its choices source looks up, or undefined when neither has it.
+   */
+  lookup(
+    value: ChoiceOf<T>,
+    options?: SearchOptions,
+  ): Promise<SchemaOption<ChoiceOf<T>, unknown> | undefined>;
   /** What its rules make the field, such as `text` or `select`. A project's own annotation can say otherwise. */
   readonly kind: FieldKind | undefined;
   /** A value read from `FormData` or `URLSearchParams` by the schema's types, for `validate` to check. */
@@ -542,8 +648,13 @@ export interface Schemas<
   ): SchemaHandle<TSchemas[K], false, VocabularyOf<TVocabularies, K>>;
   get<K extends keyof TSchemas & string, TResult extends boolean | Promise<boolean> = boolean>(
     key: K,
-    options: HandleOptions<TSchemas[K], TResult>,
+    options: SearchOnlyOptions<TSchemas[K], TResult>,
   ): SchemaHandle<TSchemas[K], IsAsync<TResult>, VocabularyOf<TVocabularies, K>>;
+  /** A lookup can answer later, so a handle with one validates asynchronously in its types. */
+  get<K extends keyof TSchemas & string, TResult extends boolean | Promise<boolean> = boolean>(
+    key: K,
+    options: HandleOptions<TSchemas[K], TResult>,
+  ): SchemaHandle<TSchemas[K], true, VocabularyOf<TVocabularies, K>>;
   validate<K extends keyof TSchemas & string>(
     key: K,
     value: unknown,

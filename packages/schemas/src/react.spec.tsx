@@ -5,7 +5,7 @@ import { FeaturevisorProvider, FeaturevisorScope } from "@featurevisor/react";
 import type { DatafileContent, DatafileSchema } from "@featurevisor/types";
 
 import { createSchemas, SchemaError } from "./index";
-import { SchemasProvider, useSchema, useSchemas, useValidation } from "./react";
+import { SchemasProvider, useSchema, useSchemas, useSearch, useValidation } from "./react";
 
 const signUp: DatafileSchema = {
   hash: "s1",
@@ -572,5 +572,152 @@ describe("useValidation", () => {
     await act(() => wait(40));
     expect(latest).toEqual({ value: "fahad", validating: false });
     expect(asked).toEqual(["taken", "fahad"]);
+  });
+});
+
+describe("choices in React", () => {
+  const profile: DatafileSchema = {
+    hash: "p1",
+    type: "object",
+    properties: {
+      country: { type: "string", enum: ["nl", "de"] },
+      city: { type: "string" },
+    },
+  };
+  const names: Record<string, string[]> = {
+    nl: ["Amsterdam", "Amstelveen"],
+    de: ["Amberg"],
+  };
+
+  function profileSdk() {
+    return createFeaturevisor({
+      datafile: datafile({ profile }),
+      logLevel: "fatal",
+      context: { userId: "user-1" },
+    });
+  }
+
+  test("useSearch waits for the pause and enough letters, aborts a stale search, and keeps the last choices while searching", async () => {
+    const f = profileSdk();
+    const calls: string[] = [];
+    const aborted: string[] = [];
+    const cities = {
+      key: "cities",
+      path: "city",
+      reads: ["country"],
+      search: (query: string, { input, signal }: { input: any; signal: AbortSignal }) =>
+        new Promise<string[]>((done) => {
+          calls.push(`${input.country}:${query}`);
+          signal.addEventListener("abort", () => aborted.push(query));
+          setTimeout(
+            () => done(names[input.country].filter((city) => city.toLowerCase().startsWith(query))),
+            20,
+          );
+        }),
+    };
+    function City(props: { query: string; country: string }) {
+      const city = useSchema("profile", { choices: [cities] })
+        .withInput({ country: props.country })
+        .at("city");
+      const state = useSearch(city, props.query, { debounce: 10, minLength: 2 });
+      return (
+        <span data-testid="state">
+          {JSON.stringify([state.choices.map((choice) => choice.value), state.searching])}
+        </span>
+      );
+    }
+    const page = (query: string, country = "nl") => (
+      <FeaturevisorProvider instance={f}>
+        <City query={query} country={country} />
+      </FeaturevisorProvider>
+    );
+    const view = render(page("a"));
+    const state = () => view.getByTestId("state").textContent;
+
+    expect(state()).toBe("[[],false]");
+    view.rerender(page("am"));
+    expect(state()).toBe("[[],true]");
+    await act(() => wait(15));
+    expect(calls).toEqual(["nl:am"]);
+
+    // A newer query aborts the search in flight, and waits for its own pause.
+    view.rerender(page("ams"));
+    expect(aborted).toEqual(["am"]);
+    await act(() => wait(50));
+    expect(state()).toBe('[["Amsterdam","Amstelveen"],false]');
+
+    // The last choices stay while the next search runs.
+    view.rerender(page("amst"));
+    expect(state()).toBe('[["Amsterdam","Amstelveen"],true]');
+    await act(() => wait(50));
+    expect(state()).toBe('[["Amsterdam","Amstelveen"],false]');
+
+    // A field the source reads searches again, and a query too short gives no choices.
+    view.rerender(page("amst", "de"));
+    await act(() => wait(50));
+    expect(calls).toEqual(["nl:am", "nl:ams", "nl:amst", "de:amst"]);
+    expect(state()).toBe("[[],false]");
+    view.rerender(page("a", "de"));
+    expect(state()).toBe("[[],false]");
+  });
+
+  test("useSearch ends a failed search with its error and no choices, and a field without a source never searches", async () => {
+    const f = profileSdk();
+    const broken = { key: "cities", path: "city", search: () => Promise.reject(new Error("down")) };
+    function City(props: { field: "city" | "country" }) {
+      const handle = useSchema("profile", { choices: [broken] }).at(props.field);
+      const { choices, searching, error } = useSearch(handle, "ams");
+      return (
+        <span data-testid="state">
+          {JSON.stringify([choices.length, searching, error ? (error as Error).message : null])}
+        </span>
+      );
+    }
+    const view = render(
+      <FeaturevisorProvider instance={f}>
+        <City field="city" />
+      </FeaturevisorProvider>,
+    );
+    await act(() => wait(10));
+    expect(view.getByTestId("state").textContent).toBe('[0,false,"down"]');
+
+    view.rerender(
+      <FeaturevisorProvider instance={f}>
+        <City field="country" />
+      </FeaturevisorProvider>,
+    );
+    expect(view.getByTestId("state").textContent).toBe("[0,false,null]");
+  });
+
+  test("a lookup's answer is kept for the component, by validation and by lookup alike", async () => {
+    const f = profileSdk();
+    const calls: string[] = [];
+    const cities = {
+      key: "cities",
+      path: "city",
+      lookup: async (city: string) => {
+        calls.push(city);
+        return city === "Amsterdam" ? { title: "Amsterdam" } : undefined;
+      },
+    };
+    let handle!: ReturnType<typeof useSchema>;
+    function Form() {
+      handle = useSchema("profile", { choices: [cities] });
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
+
+    expect((await handle.validate({ city: "Atlantis" })).issues![0].code).toBe("enum");
+    expect((await handle.validate({ city: "Atlantis" })).issues![0].code).toBe("enum");
+    expect(await handle.at("city").lookup("Amsterdam")).toEqual({
+      value: "Amsterdam",
+      title: "Amsterdam",
+    });
+    expect(await handle.validate({ city: "Amsterdam" })).toEqual({ value: { city: "Amsterdam" } });
+    expect(calls).toEqual(["Atlantis", "Amsterdam"]);
   });
 });

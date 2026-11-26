@@ -1748,6 +1748,281 @@ describe("checks in code", () => {
   });
 });
 
+describe("choices from the application", () => {
+  const profile: DatafileSchema = {
+    hash: "p1",
+    type: "object",
+    properties: {
+      country: { type: "string", enum: ["nl", "de"] },
+      city: { type: "string", maxLength: 20, annotations: { title: "City" } },
+      plan: {
+        type: "string",
+        enum: ["free", "pro"],
+        annotations: { options: { free: { title: "Free" } } },
+      },
+      reviewers: { type: "array", items: { type: "string" } },
+    },
+    required: ["country"],
+  };
+  const cities: Record<string, string[]> = { nl: ["Amsterdam", "Amstelveen", "Utrecht"] };
+
+  /** A result a synchronous lookup gives at once, which the handle's types leave open. */
+  function now<T>(result: T | Promise<T>): T {
+    if (result instanceof Promise) throw new Error("expected an answer at once");
+    return result;
+  }
+
+  function profiles(options?: Parameters<typeof createSchemas>[1]) {
+    return setup(options, datafile({ profile }));
+  }
+
+  const citySource = (calls: unknown[] = []) => ({
+    key: "cities",
+    path: "city",
+    reads: ["country"],
+    search: (query: string, { input }: { input: any }) =>
+      (cities[input?.country] || []).filter((city) => city.toLowerCase().startsWith(query)),
+    lookup: (city: string, { input, context }: { input: any; context: any }) => {
+      calls.push([city, input.country, context.locale]);
+      return (cities[input.country] || []).includes(city)
+        ? { title: city, local: true }
+        : undefined;
+    },
+  });
+
+  test("a lookup runs after the rules, only for a value that is there, and reports enum when it finds nothing", () => {
+    const { s } = profiles();
+    const calls: unknown[] = [];
+    const handle = s.get("profile", { choices: [citySource(calls)] });
+
+    expect(now(handle.validate({ country: "nl", city: "Amsterdam" }))).toEqual({
+      value: { country: "nl", city: "Amsterdam" },
+    });
+    expect(now(handle.validate({ country: "nl", city: "Atlantis" })).issues).toEqual([
+      {
+        message: 'Value at "city" is not one of its choices.',
+        path: ["city"],
+        code: "enum",
+        params: { choices: "cities", title: "City" },
+        schema: "profile",
+      },
+    ]);
+    expect(calls).toEqual([
+      ["Amsterdam", "nl", "nl"],
+      ["Atlantis", "nl", "nl"],
+    ]);
+
+    // No city, a city too long for the rules, and a country with an issue of its own ask nothing.
+    expect(now(handle.validate({ country: "nl" })).issues).toBeUndefined();
+    expect(codes(now(handle.validate({ country: "nl", city: "A".repeat(21) })).issues)).toEqual([
+      ["maxLength", "city"],
+    ]);
+    expect(codes(now(handle.validate({ country: "xx", city: "Atlantis" })).issues)).toEqual([
+      ["enum", "country"],
+    ]);
+    expect(calls).toHaveLength(2);
+  });
+
+  test("its own message wins, and messages by code word it otherwise", () => {
+    const { s } = profiles({ messages: { enum: "Pick one of the list" } });
+    const own = s.get("profile", {
+      choices: [{ ...citySource(), message: "Choose a city from the list" }],
+    });
+    const worded = s.get("profile", { choices: [citySource()] });
+
+    expect(now(own.validate({ country: "nl", city: "Atlantis" })).issues![0].message).toBe(
+      "Choose a city from the list",
+    );
+    expect(now(worded.validate({ country: "nl", city: "Atlantis" })).issues![0].message).toBe(
+      "Pick one of the list",
+    );
+  });
+
+  test("an asynchronous lookup makes validation wait, and one that throws fails closed with refineError", async () => {
+    const { s } = profiles();
+    const handle = s.get("profile", {
+      choices: [
+        {
+          key: "cities",
+          path: "city",
+          lookup: async (city: string) => (city === "Utrecht" ? { title: city } : undefined),
+        },
+        {
+          key: "people",
+          path: "reviewers[]",
+          lookup: () => {
+            throw new Error("offline");
+          },
+        },
+      ],
+    });
+
+    const result = handle.validate({ country: "nl", city: "Atlantis", reviewers: ["user-2"] });
+    expect(result).toBeInstanceOf(Promise);
+    expect((await result).issues).toEqual([
+      {
+        message: 'Value at "city" is not one of its choices.',
+        path: ["city"],
+        code: "enum",
+        params: { choices: "cities", title: "City" },
+        schema: "profile",
+      },
+      {
+        message: 'Value at "reviewers.0" could not be checked.',
+        path: ["reviewers", 0],
+        code: "refineError",
+        params: { choices: "people" },
+        schema: "profile",
+      },
+    ]);
+    expect(await handle.isValid({ country: "nl", city: "Utrecht" })).toBe(true);
+  });
+
+  test("a field with choices of its own validates them first, and the lookup only sees a value they allow", () => {
+    const { s } = profiles();
+    const seen: unknown[] = [];
+    const handle = s.get("profile", {
+      choices: [
+        {
+          key: "plans",
+          path: "plan",
+          lookup: (plan: string) => (seen.push(plan), plan === "free"),
+        },
+      ],
+    });
+
+    expect(codes(now(handle.validate({ country: "nl", plan: "gold" })).issues)).toEqual([
+      ["enum", "plan"],
+    ]);
+    expect(codes(now(handle.validate({ country: "nl", plan: "pro" })).issues)).toEqual([
+      ["enum", "plan"],
+    ]);
+    expect(seen).toEqual(["pro"]);
+  });
+
+  test("a field's handle carries the lookups at it that read nothing else, and Standard Schema runs them", () => {
+    const { s } = profiles();
+    const handle = s.get("profile", {
+      choices: [
+        { key: "cities", path: "city", reads: ["country"], lookup: () => undefined },
+        { key: "people", path: "reviewers[]", lookup: (user: string) => user === "user-2" },
+      ],
+    });
+
+    expect(now(handle.at("city").validate("Atlantis"))).toEqual({ value: "Atlantis" });
+    expect(
+      codes(
+        (handle.at("reviewers").validate(["user-2", "user-3"]) as SchemaResult<unknown>).issues,
+      ),
+    ).toEqual([["enum", "1"]]);
+    expect(
+      codes(
+        (handle["~standard"].validate({ country: "nl", city: "Atlantis" }) as SchemaResult<unknown>)
+          .issues,
+      ),
+    ).toEqual([["enum", "city"]]);
+  });
+
+  test("search suggests choices for a query from the view's input, as options are shaped", async () => {
+    const { s } = profiles();
+    const handle = s.get("profile", { choices: [citySource()] });
+    const city = handle.withInput({ country: "nl" }).at("city");
+
+    const suggestions = await city.search!("ams");
+    expect(suggestions).toEqual([{ value: "Amsterdam" }, { value: "Amstelveen" }]);
+    expect(Object.isFrozen(suggestions)).toBe(true);
+    expect(Object.isFrozen(suggestions[0])).toBe(true);
+    // Without a view, the source gets no input.
+    expect(await handle.at("city").search!("ams")).toEqual([]);
+    // One function while the source stays, and none on a field without a source that searches.
+    expect(city.search).toBe(city.search);
+    expect(handle.at("country").search).toBeUndefined();
+    expect(s.get("profile").at("city").search).toBeUndefined();
+  });
+
+  test("search keeps a choice's fields, its value last, and reaches a multiple select from its array", async () => {
+    const { s } = profiles();
+    const seen: unknown[] = [];
+    const handle = s.get("profile", {
+      choices: [
+        {
+          key: "people",
+          path: "reviewers[]",
+          search: async (
+            query: string,
+            { context, signal }: { context: any; signal: AbortSignal },
+          ) => {
+            seen.push([query, context.locale, signal instanceof AbortSignal]);
+            return [
+              { value: "user-2", title: "Ada", team: "web" },
+              { title: "No value" },
+              "user-3",
+            ];
+          },
+        },
+      ],
+    });
+
+    const expected = [{ value: "user-2", title: "Ada", team: "web" }, { value: "user-3" }];
+    expect(await handle.at("reviewers").search!("a")).toEqual(expected);
+    expect(await handle.at("reviewers[]").search!("a", { context: { locale: "de" } })).toEqual(
+      expected,
+    );
+    expect(seen).toEqual([
+      ["a", "nl", true],
+      ["a", "de", true],
+    ]);
+  });
+
+  test("a search rejects when aborted, even if its source never listens, and when it returns no list", async () => {
+    const { s } = profiles();
+    const handle = s.get("profile", {
+      choices: [
+        { key: "slow", path: "city", search: () => new Promise<string[]>(() => {}) },
+        { key: "broken", path: "reviewers[]", search: () => "Amsterdam" as never },
+      ],
+    });
+
+    const controller = new AbortController();
+    const pending = handle.at("city").search!("ams", { signal: controller.signal });
+    controller.abort("superseded");
+    await expect(pending).rejects.toBe("superseded");
+    await expect(handle.at("reviewers").search!("a")).rejects.toThrow(
+      "The `search` of choices `broken` must return a list.",
+    );
+  });
+
+  test("lookup gives the schema's own choice first, and else the one its source finds", async () => {
+    const { s } = profiles();
+    const calls: unknown[] = [];
+    const handle = s.get("profile", {
+      choices: [
+        citySource(calls),
+        { key: "plans", path: "plan", lookup: () => ({ title: "From the source" }) },
+        { key: "people", path: "reviewers[]", lookup: (user: string) => user === "user-2" },
+      ],
+    });
+    const view = handle.withInput({ country: "nl" });
+
+    expect(await view.at("city").lookup("Utrecht")).toEqual({
+      value: "Utrecht",
+      title: "Utrecht",
+      local: true,
+    });
+    expect(await view.at("city").lookup("Atlantis")).toBeUndefined();
+    expect(await handle.at("plan").lookup("free")).toEqual({ value: "free", title: "Free" });
+    // A value the schema lists is the schema's choice, title or not, and its source is never asked.
+    expect(await handle.at("plan").lookup("pro")).toEqual({ value: "pro" });
+    expect(await handle.at("reviewers").lookup("user-2")).toEqual({ value: "user-2" });
+    expect(await handle.at("country").lookup("nl")).toEqual({ value: "nl" });
+    expect(await s.get("profile").at("city").lookup("Utrecht")).toBeUndefined();
+    expect(calls).toEqual([
+      ["Utrecht", "nl", "nl"],
+      ["Atlantis", "nl", "nl"],
+    ]);
+  });
+});
+
 describe("flattenIssues", () => {
   test("groups messages by field, with the value's own under formErrors", () => {
     const { s } = setup();

@@ -34,6 +34,7 @@ import {
 import { locate, type Store } from "./store.js";
 import type { StandardSchemaV1 } from "./standard.js";
 import type {
+  ChoiceSource,
   FieldKind,
   HandleOptions,
   PathKey,
@@ -42,17 +43,26 @@ import type {
   SchemaOption,
   SchemaResult,
   SchemasOptions,
+  SearchOptions,
   ValidateOptions,
   ViewOptions,
 } from "./types.js";
 import { adjuster, place, readsOf, resolveTree } from "./view.js";
 
+/** What a check runs for: a refinement, or a choices source's lookup. */
+export type CheckOwner = Refinement | ChoiceSource;
+
 /** A check in code, with its path read once, relative to the handle that runs it. */
 interface Check {
-  readonly refinement: Refinement;
+  readonly owner: CheckOwner;
+  /** A refinement's `check`, or a source's `lookup`, which passes when it finds a choice. */
+  readonly kind: "refine" | "lookup";
   readonly steps: PathStep[];
   readonly reads: PathStep[][];
 }
+
+/** A check's function: a refinement's `check` or a source's `lookup`. */
+type CheckFunction = (value: any, info: any) => unknown;
 
 /** A view's input and context, and the depth of the handle `withInput` was called on, where the input sits. */
 interface View {
@@ -69,16 +79,18 @@ export interface HandleContext {
   readonly listen: (callback: () => void) => () => void;
 }
 
-/** How a framework adapts a handle's checks in code, such as React's kept answers. */
-export type CheckWrapper = (
-  refinement: Refinement,
-  check: Refinement["check"],
-) => Refinement["check"];
+/** How a framework adapts a handle's checks in code and lookups, such as React's kept answers. */
+export type CheckWrapper = (owner: CheckOwner, check: CheckFunction) => CheckFunction;
 
 const neverAborted = (() => {
   let signal: AbortSignal | undefined;
   return () => (signal ||= new AbortController().signal);
 })();
+
+/** Whether a signal is the one given when a caller gives none, which never aborts. */
+export function isNeverAborted(signal: AbortSignal): boolean {
+  return signal === neverAborted();
+}
 
 export function isPromise(value: unknown): value is Promise<unknown> {
   return (
@@ -131,26 +143,75 @@ export function expand(
   return found;
 }
 
-const parsed = new WeakMap<Refinement, { steps: PathStep[]; reads: PathStep[][] }>();
+const parsed = new WeakMap<CheckOwner, { steps: PathStep[]; reads: PathStep[][] }>();
 
-/** A check's path and reads, read once per refinement object. */
-function parsedPaths(refinement: Refinement): { steps: PathStep[]; reads: PathStep[][] } {
-  let paths = parsed.get(refinement);
+/** A check's path and reads, read once per refinement or source object. */
+function parsedPaths(owner: CheckOwner): { steps: PathStep[]; reads: PathStep[][] } {
+  let paths = parsed.get(owner);
   if (!paths) {
     paths = {
-      steps: parsePath(refinement.path || ""),
-      reads: (refinement.reads || []).map(parsePath),
+      steps: parsePath(owner.path || ""),
+      reads: ((owner.reads || []) as ReadonlyArray<string>).map(parsePath),
     };
-    parsed.set(refinement, paths);
+    parsed.set(owner, paths);
   }
   return paths;
 }
 
 /** The values a check's `reads` name in an input, so its answer can be kept per what it reads. */
-export function readValues(refinement: Refinement, input: unknown): unknown[][] {
-  return parsedPaths(refinement).reads.map((steps) =>
+export function readValues(owner: CheckOwner, input: unknown): unknown[][] {
+  return parsedPaths(owner).reads.map((steps) =>
     expand(input, steps).map((target) => target.value),
   );
+}
+
+/** Whether a source's step reaches a handle's: `[]` every index, `*` every key. */
+function reaches(step: PathStep, own: PathStep): boolean {
+  if (step.kind === "items") return own.kind === "items" || own.kind === "index";
+  if (step.kind === "values") return own.kind === "values" || own.kind === "key";
+  if (step.kind === "key") return own.kind === "key" && own.key === step.key;
+  return own.kind === "index" && own.index === step.index;
+}
+
+/** Whether a lookup found a choice: anything but `undefined`, `null` and `false`. */
+function found(answer: unknown): boolean {
+  return answer !== undefined && answer !== null && answer !== false;
+}
+
+/** A suggestion as `search` gives it, frozen: `{ value, ...fields }`, or a value alone. */
+function toSuggestion(item: unknown): SchemaOption | undefined {
+  if (!isPlainObject(item)) return item === undefined ? undefined : Object.freeze({ value: item });
+  if (!hasOwn(item, "value")) return undefined;
+  return Object.freeze(
+    assignOwn({ value: item.value }, item, { value: item.value }),
+  ) as SchemaOption;
+}
+
+/** A looked up choice as `lookup` gives it, frozen, for the value asked for. */
+function toLookedUp(answer: unknown, value: unknown): SchemaOption | undefined {
+  if (isPlainObject(answer))
+    return Object.freeze(assignOwn({ value }, answer, { value })) as SchemaOption;
+  return found(answer) ? Object.freeze({ value }) : undefined;
+}
+
+/** A promise that rejects when the signal aborts, even if what it waits for never listens. */
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(
+      (answer) => {
+        signal.removeEventListener("abort", abort);
+        if (signal.aborted) reject(signal.reason);
+        else resolve(answer);
+      },
+      (error) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+  });
 }
 
 /** The steps of a concrete path, for finding the field it names in a schema. */
@@ -292,30 +353,46 @@ export class SchemaHandleImpl {
     return made.get(kind) as T;
   }
 
-  /** The checks in code this handle runs: its own options', or a field's share of them. */
+  /**
+   * The checks in code this handle runs, its sources' lookups first, then its
+   * refinements: its own options', or a field's share of them.
+   */
   private checks(): Check[] {
-    const refine = this.getOptions()?.refine || [];
+    const options = this.getOptions();
     const checks: Check[] = [];
-    for (const refinement of refine) {
-      const { steps, reads } = parsedPaths(refinement);
+    const add = (owner: CheckOwner, kind: Check["kind"]) => {
+      const { steps, reads } = parsedPaths(owner);
       if (this.steps.length === 0) {
-        checks.push({ refinement, steps, reads });
-        continue;
+        checks.push({ owner, kind, steps, reads });
+        return;
       }
       // A field's handle carries the checks at or inside it that read nothing else.
-      if (reads.length > 0 || steps.length < this.steps.length) continue;
+      if (reads.length > 0 || steps.length < this.steps.length) return;
       // A check's `[]` and `*` reach every item and value, so one at an index or a key too.
-      const inside = this.steps.every((own, index) => {
-        const step = steps[index];
-        if (own.kind === "key")
-          return step.kind === "values" || (step.kind === "key" && step.key === own.key);
-        if (own.kind === "values") return step.kind === "values";
-        if (step.kind === "items") return true;
-        return own.kind === "index" && step.kind === "index" && step.index === own.index;
-      });
-      if (inside) checks.push({ refinement, steps: steps.slice(this.steps.length), reads });
-    }
+      const inside = this.steps.every((own, index) => reaches(steps[index], own));
+      if (inside) checks.push({ owner, kind, steps: steps.slice(this.steps.length), reads });
+    };
+    for (const source of options?.choices || [])
+      if (typeof source.lookup === "function") add(source as ChoiceSource, "lookup");
+    for (const refinement of options?.refine || []) add(refinement, "refine");
     return checks;
+  }
+
+  /**
+   * The choices source for this handle's field, the first whose path names it,
+   * or names the items of the array it is, that has the function asked for.
+   */
+  private source(has: "search" | "lookup"): ChoiceSource | undefined {
+    for (const source of this.getOptions()?.choices || []) {
+      if (typeof source[has] !== "function") continue;
+      const { steps } = parsedPaths(source as ChoiceSource);
+      const own = this.steps;
+      const exact = steps.length === own.length;
+      const holder = steps.length === own.length + 1 && steps[own.length].kind === "items";
+      if ((exact || holder) && own.every((step, index) => reaches(steps[index], step)))
+        return source as ChoiceSource;
+    }
+    return undefined;
   }
 
   private run(given: Context | undefined): Run {
@@ -391,7 +468,14 @@ export class SchemaHandleImpl {
     const slots: SchemaIssue[][] = [];
     const pending: Promise<void>[] = [];
 
-    for (const { refinement, steps, reads } of checks) {
+    for (const { owner, kind, steps, reads } of checks) {
+      // A refinement passes with `true`, and a lookup when it finds a choice, which `enum` reports otherwise.
+      const passes = kind === "refine" ? (answer: unknown) => answer === true : found;
+      const failure = kind === "refine" ? "refine" : "enum";
+      const own = (
+        kind === "refine" ? (owner as Refinement).check : (owner as ChoiceSource).lookup!
+      ) as CheckFunction;
+      const check = this.wrapCheck ? this.wrapCheck(owner, own) : own;
       for (const target of expand(value, steps)) {
         const blocked =
           ruleIssues.some((issue) => isAtOrInside(issue.path, target.path)) ||
@@ -400,11 +484,8 @@ export class SchemaHandleImpl {
 
         const slot: SchemaIssue[] = [];
         slots.push(slot);
-        const fail = (code: "refine" | "refineError") =>
-          this.reportCheck(run, located!, slot, code, refinement, target.path);
-        const check = this.wrapCheck
-          ? this.wrapCheck(refinement, refinement.check)
-          : refinement.check;
+        const fail = (code: "refine" | "enum" | "refineError") =>
+          this.reportCheck(run, located!, slot, code, owner, kind, target.path);
 
         let outcome: unknown;
         try {
@@ -416,14 +497,14 @@ export class SchemaHandleImpl {
         if (isPromise(outcome)) {
           pending.push(
             outcome.then(
-              (passed) => {
-                if (passed !== true) fail("refine");
+              (answer) => {
+                if (!passes(answer)) fail(failure);
               },
               () => fail("refineError"),
             ),
           );
-        } else if (outcome !== true) {
-          fail("refine");
+        } else if (!passes(outcome)) {
+          fail(failure);
         }
       }
     }
@@ -449,8 +530,9 @@ export class SchemaHandleImpl {
     run: Run,
     located: { node: unknown } & MessageLookup,
     slot: SchemaIssue[],
-    code: "refine" | "refineError",
-    refinement: Refinement,
+    code: "refine" | "enum" | "refineError",
+    owner: CheckOwner,
+    kind: Check["kind"],
     path: PathKey[],
   ): void {
     const field = locate(this.context.store.resolve, located.node, stepsOf(path), {
@@ -464,9 +546,10 @@ export class SchemaHandleImpl {
           title: titleOf(field.node, this.context.store.resolve),
         }
       : { mpath: [...located.mpath, ...path.map(String)], scopes: located.scopes };
-    const own = code === "refine" ? refinement.message : undefined;
+    const own = code === "refineError" ? undefined : owner.message;
+    const params = kind === "refine" ? { refine: owner.key } : { choices: owner.key };
     const before = run.issues.length;
-    report(run, { path, ...lookup }, code, { refine: refinement.key }, path, lookup, own);
+    report(run, { path, ...lookup }, code, params, path, lookup, own);
     slot.push(...run.issues.splice(before));
   }
 
@@ -608,6 +691,87 @@ export class SchemaHandleImpl {
     return Array.isArray(options)
       ? (options as SchemaOption[]).find((option) => sameJson(option.value, value))
       : undefined;
+  }
+
+  /** What a source's functions get: the view's input, the context and the signal. */
+  private sourceInfo(options: SearchOptions) {
+    return {
+      input: this.view ? this.view.values : undefined,
+      context: this.run(options.context).sources.info.context,
+      signal: options.signal || neverAborted(),
+    };
+  }
+
+  /** The function `search` gives, one per source, so it keeps its identity while the source does. */
+  private searcher?: {
+    source: ChoiceSource;
+    run: (query: string, options?: SearchOptions) => Promise<ReadonlyArray<SchemaOption>>;
+  };
+
+  /** Suggestions from the field's choices source, or undefined without a source that searches. */
+  get search():
+    | ((query: string, options?: SearchOptions) => Promise<ReadonlyArray<SchemaOption>>)
+    | undefined {
+    const source = this.source("search");
+    if (!source) return undefined;
+    if (!this.searcher || this.searcher.source !== source) {
+      this.searcher = {
+        source,
+        run: (query, options = {}) => {
+          const info = this.sourceInfo(options);
+          let outcome: unknown;
+          try {
+            outcome = source.search!(query, info as never);
+          } catch (error) {
+            return Promise.reject(error);
+          }
+          const choices = Promise.resolve(outcome).then((answer) => {
+            if (!Array.isArray(answer))
+              throw new TypeError(
+                `The \`search\` of choices \`${source.key}\` must return a list.`,
+              );
+            return Object.freeze(
+              answer.map(toSuggestion).filter((item): item is SchemaOption => !!item),
+            );
+          });
+          return abortable(choices, info.signal);
+        },
+      };
+    }
+    return this.searcher.run;
+  }
+
+  /**
+   * What a search depends on beside the query: its source's key, and the
+   * values its `reads` name in the view's input. Undefined without a source
+   * that searches.
+   */
+  searchDependencies(): unknown {
+    const source = this.source("search");
+    if (!source) return undefined;
+    const input = this.view ? this.view.values : undefined;
+    return [this.key, this.path, source.key, readValues(source, input)];
+  }
+
+  /** The choice for a value: the schema's own, or else the one the field's choices source looks up. */
+  lookup(value: unknown, options: SearchOptions = {}): Promise<SchemaOption | undefined> {
+    const own = this.option(value);
+    if (own) return Promise.resolve(own);
+    const source = this.source("lookup");
+    if (!source) return Promise.resolve(undefined);
+    const info = this.sourceInfo(options);
+    const lookup = source.lookup as CheckFunction;
+    const call = this.wrapCheck ? this.wrapCheck(source, lookup) : lookup;
+    let outcome: unknown;
+    try {
+      outcome = call(value, info);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return abortable(
+      Promise.resolve(outcome).then((answer) => toLookedUp(answer, value)),
+      info.signal,
+    );
   }
 
   get kind(): FieldKind | undefined {
