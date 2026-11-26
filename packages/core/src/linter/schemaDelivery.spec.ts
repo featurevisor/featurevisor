@@ -362,12 +362,6 @@ messages:
 annotationsSchema:
   schema: formAnnotations
 
-optionSchema:
-  type: object
-  properties:
-    badge:
-      type: string
-
 type: object
 
 properties:
@@ -381,6 +375,11 @@ properties:
   plan:
     type: string
     enum: [free, pro]
+    optionSchema:
+      type: object
+      properties:
+        badge:
+          type: string
     annotations:
       title: Plan
       input: select
@@ -437,14 +436,6 @@ annotationsSchema:
     title:
       type: string
 
-optionSchema:
-  type: object
-  properties:
-    tone:
-      type: string
-    value:
-      type: string
-
 type: object
 
 properties:
@@ -458,6 +449,13 @@ properties:
   plan:
     type: string
     enum: [free, pro]
+    optionSchema:
+      type: object
+      properties:
+        tone:
+          type: string
+        value:
+          type: string
     annotations:
       options:
         gold:
@@ -491,13 +489,13 @@ annotations:
 
     expect(errors.map(({ at }) => at.join("."))).toEqual([
       "annotationsSchema.properties.title",
-      "optionSchema.properties.value",
       "annotations.order.1",
       "annotations.order.2",
       "properties.email.annotations.placeholdr",
       "properties.email.annotations.placeholder",
       "properties.email.annotations.title",
       "properties.email.annotations.examples.0",
+      "properties.plan.optionSchema.properties.value",
       "properties.plan.annotations.options.gold",
       "properties.plan.annotations.options.free.tone",
       "properties.plan.annotations.options.free.value",
@@ -539,6 +537,16 @@ properties:
 annotations:
   help: Where you live
 `,
+      "schemas/tone.yml": `description: What a choice carries
+
+type: object
+
+properties:
+  tone:
+    type: string
+
+required: [tone]
+`,
       "schemas/form.yml": `description: A form
 
 annotationsSchema:
@@ -550,13 +558,6 @@ annotationsSchema:
       type: string
   required: [help]
 
-optionSchema:
-  type: object
-  properties:
-    tone:
-      type: string
-  required: [tone]
-
 type: object
 
 properties:
@@ -567,6 +568,8 @@ properties:
   plan:
     type: string
     enum: [free, pro, team]
+    optionSchema:
+      schema: tone
     annotations:
       help: Pick one
       options:
@@ -580,6 +583,8 @@ properties:
         annotations:
           tone: blue
       - const: 2
+    optionSchema:
+      schema: tone
     annotations:
       help: Tiers
   tags:
@@ -626,7 +631,7 @@ annotations:
     ]);
   });
 
-  test("a field's own optionSchema, or an enclosing object's, replaces the schema's for the choices under it", async () => {
+  test("each list of choices follows its own optionSchema, and one without carries titles only", async () => {
     const errors = await lint({
       "schemas/countryOption.yml": `description: What a country carries
 
@@ -638,15 +643,14 @@ properties:
 `,
       "schemas/form.yml": `description: A form
 
-optionSchema:
-  schema: countryOption
-
 type: object
 
 properties:
   country:
     type: string
     enum: [nl, de]
+    optionSchema:
+      schema: countryOption
     annotations:
       options:
         nl:
@@ -672,25 +676,44 @@ properties:
         paid:
           title: Paid
           flag: gb
-  billing:
-    type: object
-    optionSchema:
-      type: object
-      properties:
-        tone:
-          type: string
-    properties:
-      cycle:
-        type: string
-        enum: [monthly, yearly]
+  cycle:
+    type: string
+    enum: [monthly, yearly]
+    annotations:
+      options:
+        monthly:
+          title: Monthly
+          tone: grey
+  sizes:
+    type: array
+    items:
+      type: string
+      enum: [s, m]
+      optionSchema:
+        type: object
+        properties:
+          inStock:
+            type: boolean
+      annotations:
+        options:
+          s:
+            title: Small
+            inStock: true
+  nickname:
+    oneOf:
+      - type: string
+        enum: [ada, grace]
+        optionSchema:
+          type: object
+          properties:
+            emoji:
+              type: string
         annotations:
           options:
-            monthly:
-              title: Monthly
-              tone: grey
-            yearly:
-              title: Yearly
-              flag: gb
+            ada:
+              title: Ada
+              emoji: sparkles
+      - const: null
 `,
     });
 
@@ -704,13 +727,13 @@ properties:
         "Unknown choice field `flag`. `optionSchema` declares `price`.",
       ],
       [
-        "properties.billing.properties.cycle.annotations.options.yearly.flag",
-        "Unknown choice field `flag`. `optionSchema` declares `tone`.",
+        "properties.cycle.annotations.options.monthly.tone",
+        "`tone` is not a built in choice field, and its list has no `optionSchema` to declare it.",
       ],
     ]);
   });
 
-  test("an optionSchema goes nowhere beside a reference, or on a node with no choices below it", async () => {
+  test("an optionSchema goes only beside the choices it describes", async () => {
     const errors = await lint({
       "schemas/plan.yml": `description: A plan
 
@@ -720,6 +743,9 @@ enum: [free, paid]
 `,
       "schemas/form.yml": `description: A form
 
+optionSchema:
+  type: object
+
 type: object
 
 properties:
@@ -727,28 +753,47 @@ properties:
     schema: plan
     optionSchema:
       type: object
-      properties:
-        price:
-          type: number
   name:
     type: string
     optionSchema:
       type: object
-      properties:
-        price:
-          type: number
+  address:
+    type: object
+    optionSchema:
+      type: object
+    properties:
+      country:
+        type: string
+        enum: [nl, de]
+  sizes:
+    type: array
+    optionSchema:
+      type: object
+    items:
+      type: string
+      enum: [s, m]
+  nickname:
+    oneOf:
+      - type: string
+        enum: [ada, grace]
+      - const: null
+    optionSchema:
+      type: object
 `,
     });
 
+    const misplaced =
+      "`optionSchema` goes beside the choices it describes, an `enum` or a `oneOf` of consts, and this node has neither.";
     expect(errors.map(({ message, at }) => [at.join("."), message])).toEqual([
+      ["optionSchema", misplaced],
       [
         "properties.plan.optionSchema",
-        "`optionSchema` cannot go beside a `schema` reference. The referenced schema keeps its own, since its choices were written against it.",
+        `${misplaced} A referenced schema's choices follow its own.`,
       ],
-      [
-        "properties.name.optionSchema",
-        "`optionSchema` says what choices carry, and this node holds no choices and no fields that could.",
-      ],
+      ["properties.name.optionSchema", misplaced],
+      ["properties.address.optionSchema", misplaced],
+      ["properties.sizes.optionSchema", misplaced],
+      ["properties.nickname.optionSchema", misplaced],
     ]);
   });
 

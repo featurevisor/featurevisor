@@ -283,7 +283,7 @@ describe("a schema's structure on its Overview", () => {
     expect(html).toContain('href="/schemas/formAnnotations"');
   });
 
-  test("a field names its own vocabulary, for its choices or the ones below it", () => {
+  test("a field names the vocabulary beside its choices", () => {
     const fields = text(
       render(
         <SchemaFields
@@ -295,13 +295,23 @@ describe("a schema's structure on its Overview", () => {
                 enum: ["free", "pro"],
                 optionSchema: { schema: "planOption" },
               },
-              items: {
+              sizes: {
                 type: "array",
                 items: {
-                  type: "object",
+                  type: "string",
+                  enum: ["s", "m"],
                   optionSchema: { type: "object", properties: { inStock: { type: "boolean" } } },
-                  properties: { size: { type: "string", enum: ["s", "m"] } },
                 },
+              },
+              gift: {
+                oneOf: [
+                  {
+                    type: "string",
+                    enum: ["small", "large"],
+                    optionSchema: { schema: "giftOption" },
+                  },
+                  { const: null },
+                ],
               },
               country: { type: "string", enum: ["nl", "de"] },
             },
@@ -311,9 +321,10 @@ describe("a schema's structure on its Overview", () => {
     );
 
     expect(fields).toContain("free pro Choices follow planOption");
-    expect(fields).toContain("Choices below follow an inline vocabulary");
-    // A field that follows the schema's vocabulary names none.
-    expect(fields.match(/follow/g)).toHaveLength(2);
+    expect(fields).toContain("s m Choices follow an inline vocabulary");
+    expect(fields).toContain("Choices follow giftOption");
+    // A list without one names none.
+    expect(fields.match(/follow/g)).toHaveLength(3);
   });
 
   test("a oneOf field lists its branches, and a flat object says what it holds", () => {

@@ -125,9 +125,9 @@ export interface Schema {
   /** Only at the root: what this file's `annotations` hold, as one object schema, inline or by reference. */
   annotationsSchema?: Schema;
   /**
-   * What each choice under this node carries, as one object schema, inline or by
-   * reference: at the root, on an object, or beside the choices themselves. The
-   * nearest one wins.
+   * What each of this node's choices carries, as one object schema, inline or
+   * by reference. It goes beside the choices, on a node with an `enum` or a
+   * `oneOf` of consts, and nothing inherits it.
    */
   optionSchema?: Schema;
   // General validation keywords

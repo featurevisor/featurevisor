@@ -70,14 +70,21 @@ function typed() {
 type Order = {
   country: "nl" | "de";
   plan: "free" | "paid";
+  cycle: "monthly" | "yearly";
   items: { size: "s" | "m" }[];
 };
 
 interface OrderVocabularies {
   order: {
     annotations: { placeholder?: string };
-    options: { flag?: string };
-    fields: { plan: { price: number }; "items[].size": { inStock?: boolean } };
+    // A form's root holds no choices of its own, so its lists are all under fields.
+    // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+    options: {};
+    fields: {
+      country: { flag?: string };
+      plan: { price: number };
+      "items[].size": { inStock?: boolean };
+    };
   };
 }
 
@@ -88,17 +95,21 @@ describe("vocabularies per field", () => {
     ).get("order");
   }
 
-  test("a field's own vocabulary types its choices, and the schema's types the rest", () => {
+  test("each list's own vocabulary types its choices, and a list without one carries titles only", () => {
     const handle = order();
     const plan = handle.at("plan").option("paid");
     const country = handle.at("country").option("nl");
+    const cycle = handle.at("cycle").option("monthly");
 
     expectExactType<IsExact<NonNullable<typeof plan>["price"], number | undefined>>(true);
     expectExactType<IsExact<NonNullable<typeof country>["flag"], string | undefined>>(true);
-    // @ts-expect-error plans carry a price, not the schema's flag
+    expectExactType<IsExact<NonNullable<typeof cycle>["title"], string | undefined>>(true);
+    // @ts-expect-error plans carry a price, not a country's flag
     void plan?.flag;
-    // @ts-expect-error countries carry the schema's flag, not a plan's price
+    // @ts-expect-error countries carry a flag, not a plan's price
     void country?.price;
+    // @ts-expect-error the cycle has no vocabulary
+    void cycle?.flag;
   });
 
   test("every form of a path reaches the field's vocabulary, and an object's options read it by key", () => {
@@ -291,7 +302,8 @@ describe("typed field paths", () => {
     type FormAnnotations = { placeholder?: string; input?: "text" | "email" };
     type CountryOption = { flag?: string };
     interface Vocabularies {
-      signUp: { annotations: FormAnnotations; options: CountryOption };
+      // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+      signUp: { annotations: FormAnnotations; options: {}; fields: { country: CountryOption } };
       // As generated code writes a schema without vocabularies.
       // eslint-disable-next-line @typescript-eslint/no-empty-object-type
       coupon: { annotations: {}; options: {} };

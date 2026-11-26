@@ -83,13 +83,12 @@ Annotations carry what a form needs beside the rules. Validation never reads the
 annotationsSchema:
   schema: formAnnotations
 
-optionSchema:
-  schema: countryOption
-
 properties:
   country:
     type: string
     enum: [GB, NL]
+    optionSchema:
+      schema: countryOption
     annotations:
       title: Country
       input: select
@@ -103,8 +102,8 @@ annotations:
 ```
 
 - **Four are built in**, with or without a vocabulary: `title` (also in every issue's `params.title`), `examples` (each must pass the field's rules), `order` (an object's own field names, each once) and `options` (beside an `enum`, keyed by its values).
-- **`annotationsSchema`** at the root names the project's own annotations, such as `placeholder` or `help`. **`optionSchema`** names what each choice carries, such as `flag`. Each is one object schema, inline or by key, closed unless it says `additionalProperties: true`, and never in a datafile. Neither may declare a built in name, and `optionSchema` may not declare `value`.
-- **`optionSchema` on any node.** It also goes on an object, an array's `items` or beside a list of choices, and covers the choices under it. The nearest one wins and none merge, so its `required` asks only of those choices. Lint rejects one beside a `schema` reference, which keeps its own, and on a node with no choices below it. Generated `SchemaVocabularies` list such choices under `fields`, by path (`plan`, `items[].size`), so `at("plan").option("pro")?.price` is typed.
+- **`annotationsSchema`** at the root names the project's own annotations, such as `placeholder` or `help`. **`optionSchema`** beside a list of choices names what each of them carries, such as `flag`. Each is one object schema, inline or by key, closed unless it says `additionalProperties: true`, and never in a datafile. Neither may declare a built in name, and `optionSchema` may not declare `value`.
+- **`optionSchema` sits beside the choices**, on the node with the `enum` or the `oneOf` of consts, where `options` goes: in `items` for a multiple select, on the `enum` branch of a nullable list, and at the root only when the root is the list, as in `country.yml`. Nothing inherits it, so a list without one carries titles only, and its `required` asks only of its own choices. Lint rejects it anywhere else, a `schema` reference included, since a referenced list follows its own. Generated `SchemaVocabularies` list each list under `fields` by path (`plan`, `items[].size`), so `at("plan").option("pro")?.price` is typed.
 - **`required`** in a vocabulary makes lint demand the name on every node a handle reaches, or on every choice. Nothing is required unless the vocabulary says so.
 - **Choices** can also be a `oneOf` of `const` branches, each with its own `annotations`. A list whose choices carry fields of their own, such as countries with flags, makes a schema of its own that forms reference.
 - **`description`** is for maintainers and never reaches a datafile. Help text for users is an annotation.

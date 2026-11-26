@@ -125,7 +125,7 @@ export function getSchemaAnnotationFindings(
     if (!vocab) {
       errors.push({
         path,
-        message: `\`${name}\` is not a built in ${what}, and this schema has no \`${field}\` to declare it.`,
+        message: `\`${name}\` is not a built in ${what}, and ${field === "optionSchema" ? "its list" : "this schema"} has no \`${field}\` to declare it.`,
       });
       return;
     }
@@ -306,44 +306,36 @@ export function getSchemaAnnotationFindings(
   const requires = (field: string, missing: string[]) =>
     `\`${field}\` requires ${missing.map((name) => `\`${name}\``).join(" and ")}`;
 
-  /** Whether a node can hold choices, or nodes that do, which an `optionSchema` on it is for. */
-  const holdsChoices = (node: Node) =>
-    Array.isArray(node.enum) ||
-    Array.isArray(node.oneOf) ||
-    node.items !== undefined ||
-    node.properties !== undefined ||
-    isNode(node.additionalProperties);
-
   /**
    * Walks the file. `reachable` is whether a handle can reach the node, as
    * `at` and `fields` do, which a required annotation covers: the schema, and
-   * every field, item and value below it, never inside a `oneOf`. `inherited`
-   * is the `optionSchema` in force above the node, the nearest one, which the
-   * node's own replaces for itself and every node below it.
+   * every field, item and value below it, never inside a `oneOf`. `list` is
+   * the `optionSchema` of the list of choices a `const` branch belongs to.
    */
   const visit = (
     node: unknown,
     path: Path,
     choice: boolean,
     reachable: boolean,
-    inherited: Node | undefined,
+    list: Node | undefined,
   ) => {
     if (!isNode(node)) return;
-    let optionVocabulary = inherited;
+    // An `optionSchema` sits beside the choices it describes, where `options` goes, and nothing inherits it.
+    const choiceList = Array.isArray(node.oneOf) && isChoiceList(node, schemas);
+    let optionVocabulary: Node | undefined;
     if (node.optionSchema !== undefined) {
-      if (typeof node.schema === "string") {
+      if (Array.isArray(node.enum) || choiceList) {
+        optionVocabulary = vocabulary(node, path, "optionSchema", OPTION_BUILT_INS);
+      } else {
         errors.push({
           path: [...path, "optionSchema"],
           message:
-            "`optionSchema` cannot go beside a `schema` reference. The referenced schema keeps its own, since its choices were written against it.",
+            "`optionSchema` goes beside the choices it describes, an `enum` or a `oneOf` of consts, and this node has neither." +
+            (typeof node.schema === "string"
+              ? " A referenced schema's choices follow its own."
+              : ""),
         });
-      } else if (path.length > 0 && !holdsChoices(node)) {
-        errors.push({
-          path: [...path, "optionSchema"],
-          message:
-            "`optionSchema` says what choices carry, and this node holds no choices and no fields that could.",
-        });
-      } else optionVocabulary = vocabulary(node, path, "optionSchema", OPTION_BUILT_INS);
+      }
     }
     const requiredOptionFields = requiredOf(optionVocabulary);
     if (reachable && requiredAnnotations.length > 0) {
@@ -385,28 +377,26 @@ export function getSchemaAnnotationFindings(
       const at = [...path, "annotations"];
       if (!isNode(node.annotations)) {
         errors.push({ path: at, message: "`annotations` must be a map of names to values." });
-      } else if (choice) checkChoice(node.annotations, at, inherited);
+      } else if (choice) checkChoice(node.annotations, at, list);
       else checkField(node, node.annotations, at, optionVocabulary);
     }
 
     if (isNode(node.properties)) {
       for (const [key, property] of Object.entries(node.properties))
-        visit(property, [...path, "properties", key], false, reachable, optionVocabulary);
+        visit(property, [...path, "properties", key], false, reachable, undefined);
     }
-    if (isNode(node.items))
-      visit(node.items, [...path, "items"], false, reachable, optionVocabulary);
+    if (isNode(node.items)) visit(node.items, [...path, "items"], false, reachable, undefined);
     if (isNode(node.additionalProperties))
       visit(
         node.additionalProperties,
         [...path, "additionalProperties"],
         false,
         reachable,
-        optionVocabulary,
+        undefined,
       );
     if (Array.isArray(node.oneOf)) {
       // The branches of a list of choices carry what a choice carries, and any other branch a field's annotations.
-      const list = isChoiceList(node, schemas);
-      if (list) {
+      if (choiceList) {
         const choices = node.oneOf.map((branch) => ({
           value: resolve(branch, schemas)?.const,
           entry: isNode(branch) ? branch.annotations : undefined,
@@ -439,7 +429,13 @@ export function getSchemaAnnotationFindings(
       }
       // `at` stops at a `oneOf`, so nothing inside one is a node a handle reaches.
       node.oneOf.forEach((branch, index) =>
-        visit(branch, [...path, "oneOf", index], list, false, optionVocabulary),
+        visit(
+          branch,
+          [...path, "oneOf", index],
+          choiceList,
+          false,
+          choiceList ? optionVocabulary : undefined,
+        ),
       );
     }
   };

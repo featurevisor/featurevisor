@@ -1349,23 +1349,23 @@ export { every, some };
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 
-  it("types the choices of a field that follows its own vocabulary, or a referenced schema's", async () => {
+  it("types each list of choices by its own vocabulary, a referenced list by the referenced schema's", async () => {
     fs.writeFileSync(
       path.join(tempProjectPath, "schemas", "order.yml"),
       [
         "description: An order",
         "tags:",
         "  - sign-up",
-        "optionSchema:",
-        "  type: object",
-        "  properties:",
-        "    flag:",
-        "      type: string",
         "type: object",
         "properties:",
         "  country:",
         "    type: string",
         "    enum: [GB, NL]",
+        "    optionSchema:",
+        "      type: object",
+        "      properties:",
+        "        flag:",
+        "          type: string",
         "  plan:",
         "    type: string",
         "    enum: [free, pro]",
@@ -1375,19 +1375,42 @@ export { every, some };
         "        price:",
         "          type: number",
         "      required: [price]",
+        "  cycle:",
+        "    type: string",
+        "    enum: [monthly, yearly]",
         "  items:",
         "    type: array",
         "    items:",
         "      type: object",
-        "      optionSchema:",
-        "        type: object",
-        "        properties:",
-        "          inStock:",
-        "            type: boolean",
         "      properties:",
         "        size:",
         "          type: string",
         "          enum: [s, m]",
+        "          optionSchema:",
+        "            type: object",
+        "            properties:",
+        "              inStock:",
+        "                type: boolean",
+        "  extras:",
+        "    type: array",
+        "    items:",
+        "      type: string",
+        "      enum: [wrap, card]",
+        "      optionSchema:",
+        "        type: object",
+        "        properties:",
+        "          cost:",
+        "            type: number",
+        "  gift:",
+        "    oneOf:",
+        "      - type: string",
+        "        enum: [small, large]",
+        "        optionSchema:",
+        "          type: object",
+        "          properties:",
+        "            emoji:",
+        "              type: string",
+        "      - const: null",
         "  shipping:",
         "    schema: carrier",
       ].join("\n"),
@@ -1399,6 +1422,11 @@ export { every, some };
         "description: Who delivers an order",
         "tags:",
         "  - sign-up",
+        "optionSchema:",
+        "  type: object",
+        "  properties:",
+        "    eta:",
+        "      type: string",
         "type: string",
         "enum: [post, courier]",
       ].join("\n"),
@@ -1413,10 +1441,13 @@ export { every, some };
       { tag: "sign-up", schemas: true },
     );
 
-    // The country follows the schema's vocabulary, so only the others are listed. The carrier has none of its own.
-    expect(fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8")).toContain(
-      '  order: { annotations: {}; options: { flag?: string }; fields: { "plan": { price: number }; "items[].size": { inStock?: boolean }; "shipping": {} } };',
+    // A form's root has no choices of its own, so a list without a vocabulary, the cycle, is not listed.
+    // A multiple select is listed by its own path and its items', a nullable list by its enum branch's.
+    const content = fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8");
+    expect(content).toContain(
+      '  order: { annotations: {}; options: {}; fields: { "country": { flag?: string }; "plan": { price: number }; "items[].size": { inStock?: boolean }; "extras": { cost?: number }; "extras[]": { cost?: number }; "gift": { emoji?: string }; "shipping": { eta?: string } } };',
     );
+    expect(content).toContain("  carrier: { annotations: {}; options: { eta?: string } };");
     fs.writeFileSync(
       path.join(outputPath, "usage.ts"),
       [
@@ -1428,11 +1459,12 @@ export { every, some };
         '  const price: number | undefined = order.at("plan").option("free")?.price;',
         '  const flag: string | undefined = order.at("country").option("GB")?.flag;',
         '  const inStock: boolean | undefined = order.at("items.0.size").option("s")?.inStock;',
-        "  // @ts-expect-error the plan's choices follow their own vocabulary",
+        '  const eta: string | undefined = order.at("shipping").option("post")?.eta;',
+        "  // @ts-expect-error the plan's choices carry a price, not a flag",
         '  order.at("plan").option("free")?.flag;',
-        "  // @ts-expect-error the country's choices follow the schema's",
-        '  order.at("country").option("GB")?.price;',
-        "  return [price, flag, inStock];",
+        "  // @ts-expect-error the cycle's choices carry titles only",
+        '  order.at("cycle").option("monthly")?.price;',
+        "  return [price, flag, inStock, eta];",
         "}",
         "",
       ].join("\n"),
@@ -1450,11 +1482,6 @@ export { every, some };
         "  - sign-up",
         "annotationsSchema:",
         "  schema: formAnnotations",
-        "optionSchema:",
-        "  type: object",
-        "  properties:",
-        "    flag:",
-        "      type: string",
         "type: object",
         "properties:",
         "  email:",
@@ -1465,6 +1492,11 @@ export { every, some };
         "  country:",
         "    type: string",
         "    enum: [GB, NL]",
+        "    optionSchema:",
+        "      type: object",
+        "      properties:",
+        "        flag:",
+        "          type: string",
         "    annotations:",
         "      options:",
         "        GB:",
@@ -1519,7 +1551,7 @@ export { every, some };
     );
     // The vocabularies type annotations and options, and never reach a schema's own type.
     expect(schemasContent).toContain(
-      "export interface SchemaVocabularies {\n  money: { annotations: {}; options: {} };\n  signUp: { annotations: FormAnnotationsSchema; options: { flag?: string } };\n}",
+      'export interface SchemaVocabularies {\n  money: { annotations: {}; options: {} };\n  signUp: { annotations: FormAnnotationsSchema; options: {}; fields: { "country": { flag?: string } } };\n}',
     );
     expect(schemasContent).toContain(
       "return createSchemasBase<SchemaTypes, SchemaVocabularies>(f, options);",

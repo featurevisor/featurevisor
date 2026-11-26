@@ -284,16 +284,18 @@ export type ConstraintsOf<T> = unknown extends T
 
 /**
  * What a schema's vocabularies declare, as generated code writes them for each
- * schema: what its `annotationsSchema` lets annotations hold, and what its
- * `optionSchema` lets each choice carry, with `{}` for one it lacks.
+ * schema: what its `annotationsSchema` lets annotations hold, and what the
+ * `optionSchema` beside its root's own choices lets each carry, with `{}` for
+ * one it lacks, as a form's root always does.
  */
 export interface Vocabulary {
   readonly annotations?: object;
   readonly options?: object;
   /**
-   * What the choices of a field carry, where its own `optionSchema`, an
-   * enclosing node's or a referenced schema's differs from this schema's, by
-   * the field's canonical path, such as `plan`, `items[].size` or `labels.*`.
+   * What the choices of each list below the root carry, from the
+   * `optionSchema` beside them or a referenced schema's, by the field's
+   * canonical path, such as `plan`, `items[].size` or `labels.*`. A list it
+   * leaves out carries what `options` says.
    */
   readonly fields?: { readonly [path: string]: object };
 }
@@ -327,8 +329,8 @@ type VocabularyBelow<V, F, C extends string> = Omit<V, "options" | "fields"> & {
 
 /**
  * The vocabulary a handle from `at(path)` has: what its own choices carry,
- * where the field follows another vocabulary than the schema's, and the
- * vocabularies of the fields below it. The same as `V` when no field differs.
+ * from `fields` where it lists the path, and the vocabularies of the fields
+ * below it. The same as `V` when it has no `fields`.
  */
 export type VocabularyAt<V, P extends string> = V extends { readonly fields: infer F }
   ? VocabularyBelow<V, F, CanonicalPath<P>>

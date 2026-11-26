@@ -403,21 +403,22 @@ function generateSchemasFileContent(
   for (const key of delivered.keys) {
     const schema = schemasByKey[key];
     // Both keys always, `{}` for a vocabulary the schema lacks, so it reads as typed in every compiler mode.
-    const parts = (
-      [
-        ["annotationsSchema", "annotations"],
-        ["optionSchema", "options"],
-      ] as const
-    ).map(([field, name]) => {
-      const vocabulary = schema?.[field];
-      return `${name}: ${vocabulary ? schemaToTypeScriptType(vocabulary, schemasByKey, schemaTypeNames) : "{}"}`;
-    });
-    // Choice fields that follow another vocabulary than the schema's own, by canonical path.
+    const typeOf = (vocabularies: Schema[]) =>
+      vocabularies.length > 0
+        ? vocabularies
+            .map((vocabulary) => schemaToTypeScriptType(vocabulary, schemasByKey, schemaTypeNames))
+            .join(" | ")
+        : "{}";
+    const parts = [
+      `annotations: ${schema?.annotationsSchema ? typeOf([schema.annotationsSchema]) : "{}"}`,
+      // What the root's own choices carry, for a schema that is a list of choices, and `{}` for a form.
+      `options: ${typeOf((schema && getChoiceVocabularies(schema, schemasByKey)) || [])}`,
+    ];
+    // Each list of choices below the root, by canonical path, with its own vocabulary.
     const fields = schema ? getFieldVocabularies(schema, schemasByKey) : [];
     if (fields.length > 0) {
       const entries = fields.map(
-        ([path, vocabulary]) =>
-          `${JSON.stringify(path)}: ${vocabulary ? schemaToTypeScriptType(vocabulary, schemasByKey, schemaTypeNames) : "{}"}`,
+        ([path, vocabularies]) => `${JSON.stringify(path)}: ${typeOf(vocabularies)}`,
       );
       parts.push(`fields: { ${entries.join("; ")} }`);
     }
@@ -437,70 +438,84 @@ function generateSchemasFileContent(
   return lines.join("\n") + "\n";
 }
 
+const isSchemaNode = (value: unknown): value is Schema =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /**
- * The choice fields of a schema whose choices follow another vocabulary than
- * the schema's own `optionSchema`: their own, an enclosing node's, or that of a
- * schema they reference, the nearest one winning. Keyed by canonical path, as
- * `VocabularyAt` in @featurevisor/schemas reads it: `plan`, `address.country`,
- * `items[].size`, `labels.*`, and an array of choices by its own path.
+ * What a node's choices carry: the `optionSchema` beside them, on the node
+ * with the `enum` or the `oneOf` of consts, in `items` for a multiple select,
+ * on each `enum` branch of a nullable list, or a referenced schema's own.
+ * Undefined when the node holds no choices, and empty when its choices carry
+ * titles only, since nothing inherits a vocabulary.
+ */
+function getChoiceVocabularies(
+  node: unknown,
+  schemasByKey: Record<string, Schema>,
+  seen: Set<string> = new Set(),
+): Schema[] | undefined {
+  if (!isSchemaNode(node)) return undefined;
+  if (typeof node.schema === "string") {
+    const referenced = schemasByKey[node.schema];
+    if (!referenced || seen.has(node.schema)) return undefined;
+    return getChoiceVocabularies(referenced, schemasByKey, new Set([...seen, node.schema]));
+  }
+  const own = isSchemaNode(node.optionSchema) ? [node.optionSchema] : [];
+  if (Array.isArray(node.enum)) return own;
+  if (Array.isArray(node.oneOf)) {
+    const isConst = (branch: unknown) =>
+      isSchemaNode(branch) && "const" in resolveSchema(branch, schemasByKey);
+    if (node.oneOf.every(isConst)) return own;
+    // Any other oneOf holds choices when each branch does, as a nullable list, each branch with its own.
+    const found: Schema[] = [];
+    for (const branch of node.oneOf) {
+      if (isConst(branch)) continue;
+      const each = getChoiceVocabularies(branch, schemasByKey, seen);
+      if (!each) return undefined;
+      for (const vocabulary of each) if (!found.includes(vocabulary)) found.push(vocabulary);
+    }
+    return found;
+  }
+  if (node.type === "array" && isSchemaNode(node.items))
+    return getChoiceVocabularies(node.items, schemasByKey, seen);
+  return undefined;
+}
+
+/**
+ * The lists of choices below a schema's root whose vocabulary differs from
+ * the root's own choices', which for a form is none. Keyed by canonical path,
+ * as `VocabularyAt` in @featurevisor/schemas reads it: `plan`,
+ * `address.country`, `items[].size`, `labels.*`, and a multiple select by its
+ * own path.
  */
 function getFieldVocabularies(
   root: Schema,
   schemasByKey: Record<string, Schema>,
-): [string, Schema | null][] {
-  const found: [string, Schema | null][] = [];
-  const own = root.optionSchema;
+): [string, Schema[]][] {
+  const found: [string, Schema[]][] = [];
+  const own = getChoiceVocabularies(root, schemasByKey) || [];
+  const same = (vocabularies: Schema[]) =>
+    vocabularies.length === own.length && vocabularies.every((each, index) => each === own[index]);
   const join = (path: string, step: string) => (path === "" ? step : `${path}.${step}`);
-  const isNode = (value: unknown): value is Schema =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  const holdsChoices = (node: Schema, seen: Set<string>): boolean => {
+  const walk = (node: unknown, path: string, seen: Set<string>) => {
+    if (!isSchemaNode(node)) return;
     if (typeof node.schema === "string") {
-      const referenced = schemasByKey[node.schema];
-      if (!referenced || seen.has(node.schema)) return false;
-      return holdsChoices(referenced, new Set([...seen, node.schema]));
-    }
-    return (
-      Array.isArray(node.enum) ||
-      (Array.isArray(node.oneOf) &&
-        node.oneOf.every(
-          (branch) => isNode(branch) && "const" in resolveSchema(branch, schemasByKey),
-        ))
-    );
-  };
-  // A field whose choices follow no vocabulary, where the schema has one, carries titles only.
-  const record = (path: string, vocabulary: Schema | undefined) => {
-    if (path !== "" && vocabulary !== own) found.push([path, vocabulary || null]);
-  };
-  const walk = (node: unknown, path: string, inherited: Schema | undefined, seen: Set<string>) => {
-    if (!isNode(node)) return;
-    if (typeof node.schema === "string") {
-      // A referenced schema's choices follow its own vocabulary, wherever it is used.
       const referenced = schemasByKey[node.schema];
       if (!referenced || seen.has(node.schema)) return;
-      walk(referenced, path, referenced.optionSchema, new Set([...seen, node.schema]));
+      walk(referenced, path, new Set([...seen, node.schema]));
       return;
     }
-    const vocabulary = node.optionSchema || inherited;
-    if (holdsChoices(node, seen)) record(path, vocabulary);
-    if (isNode(node.properties))
-      for (const [key, property] of Object.entries(node.properties))
-        walk(property, join(path, key), vocabulary, seen);
-    if (isNode(node.items)) {
-      const items = node.items;
-      // An array of choices has its items' choices, for a multiple select.
-      if (holdsChoices(items, seen)) {
-        const itemVocabulary =
-          typeof items.schema === "string"
-            ? schemasByKey[items.schema]?.optionSchema
-            : items.optionSchema || vocabulary;
-        record(path, itemVocabulary);
-      }
-      walk(items, `${path}[]`, vocabulary, seen);
+    if (path !== "") {
+      const vocabularies = getChoiceVocabularies(node, schemasByKey, seen);
+      if (vocabularies && !same(vocabularies)) found.push([path, vocabularies]);
     }
-    if (isNode(node.additionalProperties))
-      walk(node.additionalProperties, join(path, "*"), vocabulary, seen);
+    if (isSchemaNode(node.properties))
+      for (const [key, property] of Object.entries(node.properties))
+        walk(property, join(path, key), seen);
+    if (isSchemaNode(node.items)) walk(node.items, `${path}[]`, seen);
+    if (isSchemaNode(node.additionalProperties))
+      walk(node.additionalProperties, join(path, "*"), seen);
   };
-  walk(root, "", own, new Set());
+  walk(root, "", new Set());
   return found;
 }
 
