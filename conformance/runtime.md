@@ -455,6 +455,9 @@ policy, documented in the test execution protocol.
 Use the portable condition grammar from `sdk-v3.json`. Do not substitute a host
 language parser with a broader date, semantic version or regular expression
 grammar. JSON numbers compare numerically, but booleans do not equal numbers.
+Numbers compare as IEEE 754 doubles, as JavaScript reads them, so
+`9007199254740993` equals `9007199254740992` and is not greater than it. An SDK
+that decodes integers exactly converts both sides before comparing.
 
 ### Version comparisons
 
@@ -533,11 +536,33 @@ validation or test runner errors. Datafile builds do not run these lint checks.
 For case sensitive matching, portable regex classes `\d` and `\w` mean `[0-9]`
 and `[A-Za-z0-9_]`, respectively. `\D` and `\W` are their complements, including inside character
 classes. Escaped backslashes remain literal. Native engines must not broaden
-these classes to Unicode digits or letters. This does not make arbitrary native
-regex syntax portable. Unicode case folding and character counting, word
-boundaries, whitespace and line anchors still depend on the engine beyond the tested subset; use explicit
-classes and shared tests when those distinctions affect targeting. Do not enable
-a global ASCII mode to fix digits if it changes unrelated whitespace matching.
+these classes to Unicode digits or letters. Three more constructs mean what they
+mean in JavaScript, and an SDK whose engine reads them otherwise rewrites them:
+
+- Without the `m` flag, `^` matches at the start of the value only and `$` at
+  its end only, never before a final line break. Many engines let `$` match
+  there, and Ruby's `^` and `$` match at every line. With `m`, both match at
+  every line, as in JavaScript.
+- `\s` matches JavaScript's whitespace: tab, line feed, vertical tab, form
+  feed, carriage return, space, U+00A0, U+1680, U+2000 to U+200A, U+2028,
+  U+2029, U+202F, U+205F, U+3000 and U+FEFF. `\S` matches everything else.
+  U+0085 and U+001C are not whitespace.
+- `.` matches anything but a line feed, a carriage return, U+2028 and U+2029,
+  unless the `s` flag is given.
+
+`sdk-conditions.json` pins each of these. This does not make arbitrary native
+regex syntax portable. Unicode case folding, word boundaries and characters
+beyond U+FFFF, which JavaScript conditions read as two units, still depend on
+the engine; use explicit classes and shared tests when those distinctions
+affect targeting. Do not enable a global ASCII mode to fix digits if it changes
+unrelated whitespace matching.
+
+Schema patterns in `@featurevisor/schemas` compile with JavaScript's `u` flag,
+so `.` and negated classes read a character beyond U+FFFF as one, as lengths
+count it. The same three rules apply, and lint keeps the patterns targets
+deliver to what every engine reads alike. A pattern a package cannot compile
+fails every value closed, with a `schema_pattern_unsupported` diagnostic.
+`schemas-validation.json` pins these.
 
 ## Null, missing and paths
 
@@ -810,6 +835,17 @@ reader answers, or one with `matches` or `notMatches`, does not match, since a
 pattern read from a value is one nobody reviewed. Without a reader for its key,
 a leaf does not match. A condition that cannot be answered reports
 `evaluation_error` and does not match.
+
+A reader tells an absent value from null. A leaf with no `value` and no
+`valueFrom` compares with nothing, as JavaScript compares with `undefined`, so
+`equals` matches only an absent read and `notEquals` only a present one, null
+included. A `valueFrom` that reads nothing never equals a null read.
+
+`matchConditions` runs no module phases for the package's own entry, so a
+module's `beforeEvaluation` can add context for flags but not for a package's
+attribute leaves. Feature and variable leaves still run as evaluations, with
+their modules. `sdk-package-conditions.json` pins these answers for every SDK
+with a package.
 
 ## SDK implementation sequence
 

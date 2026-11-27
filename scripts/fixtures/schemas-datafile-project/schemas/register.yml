@@ -1,0 +1,35 @@
+description: Register
+
+tags:
+  - web
+
+type: object
+
+properties:
+  password:
+    type: string
+    minLength: 8
+  confirmPassword:
+    type: string
+    annotations:
+      title: Confirmation
+  shippingCountry:
+    type: string
+  billingCountry:
+    type: string
+
+required:
+  - password
+
+issues:
+  - key: passwordsDiffer
+    conditions: input('confirmPassword') != input('password')
+    path: confirmPassword
+    message: "{title} does not match the password"
+
+  - key: dutchShippingCountry
+    conditions: |
+      netherlands
+      and input('shippingCountry') != input('billingCountry')
+    path: shippingCountry
+    message: We ship Dutch orders to the billing country only

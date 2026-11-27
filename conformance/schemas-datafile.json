@@ -1,0 +1,739 @@
+{
+  "kind": "featurevisor.schemas-datafile",
+  "schemaVersion": 1,
+  "datafile": {
+    "schemaVersion": "4",
+    "featurevisorVersion": "4.13.0",
+    "revision": "lKLik9RrAm",
+    "segments": {
+      "netherlands": {
+        "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
+      },
+      "paying": {
+        "conditions": "{\"attribute\":\"plan\",\"operator\":\"equals\",\"value\":\"paid\"}"
+      }
+    },
+    "features": {},
+    "variables": {},
+    "schemas": {
+      "checkout": {
+        "hash": "gSboXrZWcM",
+        "type": "object",
+        "properties": {
+          "billingCountry": {
+            "type": "string"
+          },
+          "shippingCountry": {
+            "type": "string"
+          },
+          "customsDescription": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "confirmPassword": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "billingCountry"
+        ],
+        "mutations": [
+          {
+            "key": "shipsAbroad",
+            "conditions": "[{\"input\":\"shippingCountry\",\"operator\":\"notEquals\",\"valueFrom\":{\"input\":\"billingCountry\"}},\"paying\"]",
+            "operations": [
+              {
+                "op": "appendUnique",
+                "path": [
+                  "required"
+                ],
+                "value": "customsDescription"
+              }
+            ]
+          }
+        ]
+      },
+      "register": {
+        "hash": "XlDf9sip1o",
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 8
+          },
+          "confirmPassword": {
+            "type": "string",
+            "annotations": {
+              "title": "Confirmation"
+            }
+          },
+          "shippingCountry": {
+            "type": "string"
+          },
+          "billingCountry": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "issues": [
+          {
+            "key": "passwordsDiffer",
+            "conditions": "{\"input\":\"confirmPassword\",\"operator\":\"notEquals\",\"valueFrom\":{\"input\":\"password\"}}",
+            "path": "confirmPassword",
+            "message": "{title} does not match the password"
+          },
+          {
+            "key": "dutchShippingCountry",
+            "conditions": "[\"netherlands\",{\"input\":\"shippingCountry\",\"operator\":\"notEquals\",\"valueFrom\":{\"input\":\"billingCountry\"}}]",
+            "path": "shippingCountry",
+            "message": "We ship Dutch orders to the billing country only"
+          }
+        ]
+      },
+      "signUp": {
+        "hash": "wLXjboTQnZ",
+        "type": "object",
+        "properties": {
+          "accountType": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "business"
+            ],
+            "annotations": {
+              "title": "Account type",
+              "options": {
+                "personal": {
+                  "title": "Personal"
+                },
+                "business": {
+                  "title": "Business"
+                }
+              }
+            }
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40,
+            "annotations": {
+              "title": "Display name",
+              "examples": [
+                "Ada",
+                "Grace Hopper"
+              ]
+            }
+          },
+          "taxId": {
+            "type": "string",
+            "annotations": {
+              "title": "VAT number"
+            }
+          }
+        },
+        "required": [
+          "accountType",
+          "displayName"
+        ],
+        "messages": {
+          "displayName": {
+            "minLength": "Use at least {minLength} characters"
+          }
+        },
+        "annotations": {
+          "title": "Create your account",
+          "order": [
+            "accountType",
+            "displayName",
+            "taxId"
+          ]
+        },
+        "mutations": [
+          {
+            "key": "business",
+            "conditions": "{\"input\":\"accountType\",\"operator\":\"equals\",\"value\":\"business\"}",
+            "operations": [
+              {
+                "op": "appendUnique",
+                "path": [
+                  "required"
+                ],
+                "value": "taxId"
+              },
+              {
+                "op": "set",
+                "path": [
+                  "properties",
+                  "taxId",
+                  "pattern"
+                ],
+                "value": "^[A-Z]{2}[0-9]{9}$"
+              },
+              {
+                "op": "set",
+                "path": [
+                  "properties",
+                  "taxId",
+                  "messages"
+                ],
+                "value": {
+                  "pattern": "Enter your VAT number, such as DE123456789"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "cases": [
+    {
+      "schema": "signUp",
+      "value": {},
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"accountType\" is required.",
+          "path": [
+            "accountType"
+          ],
+          "code": "required",
+          "params": {
+            "key": "accountType",
+            "title": "Account type"
+          },
+          "schema": "signUp"
+        },
+        {
+          "message": "Value at \"displayName\" is required.",
+          "path": [
+            "displayName"
+          ],
+          "code": "required",
+          "params": {
+            "key": "displayName",
+            "title": "Display name"
+          },
+          "schema": "signUp"
+        }
+      ]
+    },
+    {
+      "schema": "signUp",
+      "value": {
+        "accountType": "business",
+        "displayName": "A"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"taxId\" is required.",
+          "path": [
+            "taxId"
+          ],
+          "code": "required",
+          "params": {
+            "key": "taxId",
+            "title": "VAT number"
+          },
+          "schema": "signUp",
+          "mutation": "business"
+        },
+        {
+          "message": "Use at least 2 characters",
+          "path": [
+            "displayName"
+          ],
+          "code": "minLength",
+          "params": {
+            "minLength": 2,
+            "length": 1,
+            "title": "Display name"
+          },
+          "schema": "signUp"
+        }
+      ]
+    },
+    {
+      "schema": "signUp",
+      "value": {
+        "accountType": "business",
+        "displayName": "Ada",
+        "taxId": "x"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Enter your VAT number, such as DE123456789",
+          "path": [
+            "taxId"
+          ],
+          "code": "pattern",
+          "params": {
+            "pattern": "^[A-Z]{2}[0-9]{9}$",
+            "title": "VAT number"
+          },
+          "schema": "signUp",
+          "mutation": "business"
+        }
+      ]
+    },
+    {
+      "schema": "signUp",
+      "value": {
+        "accountType": "business",
+        "displayName": "Ada",
+        "taxId": "DE123456789"
+      },
+      "context": {},
+      "issues": []
+    },
+    {
+      "schema": "signUp",
+      "value": {
+        "accountType": "personal",
+        "displayName": "Ada",
+        "extra": 1
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"extra\" is not allowed.",
+          "path": [
+            "extra"
+          ],
+          "code": "additionalProperties",
+          "params": {
+            "key": "extra"
+          },
+          "schema": "signUp"
+        }
+      ]
+    },
+    {
+      "schema": "signUp",
+      "value": {
+        "accountType": "other",
+        "displayName": 5
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"accountType\" must be one of Personal, Business.",
+          "path": [
+            "accountType"
+          ],
+          "code": "enum",
+          "params": {
+            "options": [
+              "personal",
+              "business"
+            ],
+            "titles": [
+              "Personal",
+              "Business"
+            ],
+            "title": "Account type"
+          },
+          "schema": "signUp"
+        },
+        {
+          "message": "Value at \"displayName\" must be a string (got number).",
+          "path": [
+            "displayName"
+          ],
+          "code": "type",
+          "params": {
+            "type": "string",
+            "received": "number",
+            "title": "Display name"
+          },
+          "schema": "signUp"
+        }
+      ]
+    },
+    {
+      "schema": "signUp",
+      "value": {
+        "accountType": "personal",
+        "displayName": "😀😀"
+      },
+      "context": {},
+      "issues": []
+    },
+    {
+      "schema": "checkout",
+      "value": {
+        "billingCountry": "nl",
+        "shippingCountry": "de"
+      },
+      "context": {
+        "plan": "paid"
+      },
+      "issues": [
+        {
+          "message": "Value at \"customsDescription\" is required.",
+          "path": [
+            "customsDescription"
+          ],
+          "code": "required",
+          "params": {
+            "key": "customsDescription"
+          },
+          "schema": "checkout",
+          "mutation": "shipsAbroad"
+        }
+      ]
+    },
+    {
+      "schema": "checkout",
+      "value": {
+        "billingCountry": "nl",
+        "shippingCountry": "de"
+      },
+      "context": {
+        "plan": "free"
+      },
+      "issues": []
+    },
+    {
+      "schema": "checkout",
+      "value": {
+        "billingCountry": "nl",
+        "shippingCountry": "nl"
+      },
+      "context": {
+        "plan": "paid"
+      },
+      "issues": []
+    },
+    {
+      "schema": "register",
+      "value": {
+        "password": "short",
+        "confirmPassword": "x"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"password\" must be at least 8 characters long (got 5).",
+          "path": [
+            "password"
+          ],
+          "code": "minLength",
+          "params": {
+            "minLength": 8,
+            "length": 5
+          },
+          "schema": "register"
+        },
+        {
+          "message": "Confirmation does not match the password",
+          "path": [
+            "confirmPassword"
+          ],
+          "code": "refine",
+          "params": {
+            "refine": "passwordsDiffer",
+            "title": "Confirmation"
+          },
+          "schema": "register"
+        }
+      ]
+    },
+    {
+      "schema": "register",
+      "value": {
+        "password": "long enough",
+        "confirmPassword": "long enough",
+        "billingCountry": "nl",
+        "shippingCountry": "de"
+      },
+      "context": {
+        "country": "nl"
+      },
+      "issues": [
+        {
+          "message": "We ship Dutch orders to the billing country only",
+          "path": [
+            "shippingCountry"
+          ],
+          "code": "refine",
+          "params": {
+            "refine": "dutchShippingCountry"
+          },
+          "schema": "register"
+        }
+      ]
+    },
+    {
+      "schema": "register",
+      "value": {
+        "password": "long enough",
+        "confirmPassword": "long enough",
+        "billingCountry": "nl",
+        "shippingCountry": "de"
+      },
+      "context": {
+        "country": "de"
+      },
+      "issues": []
+    },
+    {
+      "schema": "register",
+      "value": {
+        "confirmPassword": "x"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"password\" is required.",
+          "path": [
+            "password"
+          ],
+          "code": "required",
+          "params": {
+            "key": "password"
+          },
+          "schema": "register"
+        }
+      ]
+    },
+    {
+      "schema": "missing",
+      "value": {},
+      "context": {},
+      "issues": [
+        {
+          "message": "Schema \"missing\" was not found.",
+          "path": [],
+          "code": "schemaNotFound",
+          "params": {
+            "schema": "missing"
+          },
+          "schema": "missing"
+        }
+      ]
+    }
+  ],
+  "members": {
+    "signUp": {
+      "path": "",
+      "fieldKeys": [
+        "accountType",
+        "displayName",
+        "taxId"
+      ],
+      "constraints": {
+        "accountType": {
+          "required": true
+        },
+        "displayName": {
+          "required": true,
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "taxId": {}
+      },
+      "options": {
+        "accountType": [
+          {
+            "value": "personal",
+            "title": "Personal"
+          },
+          {
+            "value": "business",
+            "title": "Business"
+          }
+        ]
+      },
+      "kind": "object",
+      "reads": [
+        "accountType"
+      ],
+      "annotations": {
+        "title": "Create your account",
+        "order": [
+          "accountType",
+          "displayName",
+          "taxId"
+        ]
+      }
+    },
+    "accountType": {
+      "path": "accountType",
+      "fieldKeys": [],
+      "constraints": {
+        "required": true
+      },
+      "options": [
+        {
+          "value": "personal",
+          "title": "Personal"
+        },
+        {
+          "value": "business",
+          "title": "Business"
+        }
+      ],
+      "kind": "select",
+      "reads": [],
+      "annotations": {
+        "title": "Account type",
+        "options": {
+          "personal": {
+            "title": "Personal"
+          },
+          "business": {
+            "title": "Business"
+          }
+        }
+      }
+    },
+    "displayName": {
+      "path": "displayName",
+      "fieldKeys": [],
+      "constraints": {
+        "required": true,
+        "minLength": 2,
+        "maxLength": 40
+      },
+      "options": [],
+      "kind": "text",
+      "reads": [],
+      "annotations": {
+        "title": "Display name",
+        "examples": [
+          "Ada",
+          "Grace Hopper"
+        ]
+      }
+    },
+    "taxId": {
+      "path": "taxId",
+      "fieldKeys": [],
+      "constraints": {},
+      "options": [],
+      "kind": "text",
+      "reads": [],
+      "annotations": {
+        "title": "VAT number"
+      }
+    },
+    "businessTaxId": {
+      "path": "taxId",
+      "fieldKeys": [],
+      "constraints": {
+        "required": true
+      },
+      "options": [],
+      "kind": "text",
+      "reads": [],
+      "annotations": {
+        "title": "VAT number"
+      }
+    },
+    "business": {
+      "path": "",
+      "fieldKeys": [
+        "accountType",
+        "displayName",
+        "taxId"
+      ],
+      "constraints": {
+        "accountType": {
+          "required": true
+        },
+        "displayName": {
+          "required": true,
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "taxId": {
+          "required": true
+        }
+      },
+      "options": {
+        "accountType": [
+          {
+            "value": "personal",
+            "title": "Personal"
+          },
+          {
+            "value": "business",
+            "title": "Business"
+          }
+        ]
+      },
+      "kind": "object",
+      "reads": [
+        "accountType"
+      ],
+      "annotations": {
+        "title": "Create your account",
+        "order": [
+          "accountType",
+          "displayName",
+          "taxId"
+        ]
+      }
+    },
+    "checkout": {
+      "path": "",
+      "fieldKeys": [
+        "billingCountry",
+        "shippingCountry",
+        "customsDescription",
+        "password",
+        "confirmPassword"
+      ],
+      "constraints": {
+        "billingCountry": {
+          "required": true
+        },
+        "shippingCountry": {},
+        "customsDescription": {},
+        "password": {},
+        "confirmPassword": {}
+      },
+      "options": {},
+      "kind": "object",
+      "reads": [
+        "shippingCountry",
+        "billingCountry"
+      ],
+      "annotations": {}
+    },
+    "register": {
+      "path": "",
+      "fieldKeys": [
+        "password",
+        "confirmPassword",
+        "shippingCountry",
+        "billingCountry"
+      ],
+      "constraints": {
+        "password": {
+          "required": true,
+          "minLength": 8
+        },
+        "confirmPassword": {},
+        "shippingCountry": {},
+        "billingCountry": {}
+      },
+      "options": {},
+      "kind": "object",
+      "reads": [
+        "confirmPassword",
+        "password",
+        "shippingCountry",
+        "billingCountry"
+      ],
+      "annotations": {}
+    }
+  }
+}

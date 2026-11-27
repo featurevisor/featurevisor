@@ -243,6 +243,94 @@ properties:
     ]);
   });
 
+  test("delivered patterns keep to what every SDK reads alike", async () => {
+    const patterns = [
+      "\\bword\\b",
+      "^\\p{L}+$",
+      "^\\u0041$",
+      "^\\cA$",
+      "^\\0$",
+      "^[^]$",
+      "^[\\b]$",
+      "^😀$",
+    ];
+    const schema = `description: Patterns
+
+type: object
+
+properties:
+${patterns.map((pattern, index) => `  p${index}:\n    type: string\n    pattern: ${JSON.stringify(pattern)}\n`).join("")}`;
+    expect(await lint({ "schemas/patterns.yml": schema })).toEqual([]);
+
+    const errors = await lint({
+      "schemas/patterns.yml": schema,
+      "targets/web.yml": "description: Web\n\nincludeSchemas: [patterns]\n",
+    });
+    expect(errors.map(({ code, at }) => ({ code, at }))).toEqual(
+      patterns.map((_, index) => ({
+        code: "unportable_regex",
+        at: ["properties", `p${index}`, "pattern"],
+      })),
+    );
+
+    // `$`, `.` and `\\s` stay, since every SDK rewrites them to mean what JavaScript means.
+    expect(
+      await lint({
+        "schemas/postcode.yml":
+          'description: A postcode\n\ntype: string\n\npattern: "^\\\\d{4}\\\\s?.{2}$"\n',
+        "targets/web.yml": "description: Web\n\nincludeSchemas: [postcode]\n",
+      }),
+    ).toEqual([]);
+  });
+
+  test("schema patterns compile with the u flag, and variables warn until the next major", async () => {
+    const errors = await lint({
+      "schemas/slug.yml": 'description: A slug\n\ntype: string\n\npattern: "^[a-z\\\\_]+$"\n',
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0].at).toEqual(["pattern"]);
+    expect(errors[0].message).toContain('Write it as "^[a-z_]+$"');
+
+    const feature = `description: A feature
+
+bucketBy: userId
+
+variablesSchema:
+  slug:
+    type: string
+    pattern: "^[a-z\\\\_]+$"
+    defaultValue: a_b
+
+rules:
+  - key: everyone
+    conditions: "*"
+    percentage: 100
+`;
+    expect(await lintWarnings({ "features/slugs.yml": feature })).toEqual([
+      { code: "pattern_without_unicode", at: "variablesSchema.slug.pattern" },
+    ]);
+    // Meanwhile lint reads the pattern as its rewrite, so values still meet it.
+    expect(
+      await lint({ "features/slugs.yml": feature.replace("defaultValue: a_b", "defaultValue: A") }),
+    ).toEqual([expect.objectContaining({ at: ["variablesSchema", "slug", "defaultValue"] })]);
+  });
+
+  test("a schema cannot reference itself without reading deeper into the value", async () => {
+    const errors = await lint({
+      "schemas/tree.yml": "description: A tree\n\noneOf:\n  - schema: tree\n  - type: string\n",
+      "schemas/first.yml": "description: First\n\nschema: second\n",
+      "schemas/second.yml": "description: Second\n\nschema: first\n",
+      "schemas/list.yml":
+        "description: A list\n\ntype: array\n\nitems:\n  oneOf:\n    - schema: list\n    - type: string\n",
+    });
+    expect(errors.map(({ code, key, at }) => ({ code, key, at }))).toEqual([
+      { code: "schema_reference_loop", key: "first", at: ["schema"] },
+      { code: "schema_reference_loop", key: "second", at: ["schema"] },
+      { code: "schema_reference_loop", key: "tree", at: ["oneOf", 0, "schema"] },
+    ]);
+    expect(errors[0].message).toContain('Schema "first" references itself through "second"');
+  });
+
   test("lengths count code points, so an emoji counts one", async () => {
     expect(
       await lint({

@@ -1,6 +1,6 @@
 import type { Context } from "@featurevisor/types";
 
-import { isPlainObject, matchingMutations, mutatedRules, type Resolve } from "./engine.js";
+import { isPlainObject, matchingMutations, mutatedRules, nodeOf, type Resolve } from "./engine.js";
 import { assignOwn, hasOwn, type PathStep } from "./paths.js";
 
 type Node = Record<string, unknown>;
@@ -8,14 +8,24 @@ type Node = Record<string, unknown>;
 /** Applies a node's mutations whose conditions match the value at it and the context. */
 export type Adjust = (node: unknown, value: unknown) => unknown;
 
+/**
+ * Applies a node's matching mutations. A node whose mutations cannot be
+ * applied stays as it is, since a view describes a form and validating
+ * reports the failure.
+ */
 export function adjuster(resolve: Resolve, context: Context, schema: string): Adjust {
-  return (node, value) =>
-    isPlainObject(node) && Array.isArray(node.mutations) && node.mutations.length > 0
-      ? mutatedRules(
-          node as never,
-          matchingMutations(node as never, value, context, resolve, schema),
-        )
-      : node;
+  return (node, value) => {
+    if (!isPlainObject(node) || !Array.isArray(node.mutations) || node.mutations.length === 0)
+      return node;
+    try {
+      return mutatedRules(
+        node as never,
+        matchingMutations(node as never, value, context, resolve, schema),
+      );
+    } catch {
+      return node;
+    }
+  };
 }
 
 function childOf(value: unknown, key: string): unknown {
@@ -68,7 +78,7 @@ export function resolveTree(
       ),
     );
   }
-  const target = seen.indexOf(key) === -1 ? resolve(key)?.node : undefined;
+  const target = seen.indexOf(key) === -1 ? nodeOf(resolve, key) : undefined;
   if (!target) return current;
   const inner = resolveTree(target, value, adjust, resolve, [...seen, key]) as Node;
   // The reference's own annotations win over the referenced schema's, as they do outside a view.
@@ -128,7 +138,7 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
     }
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
-      visit(resolve(key)?.node, at, [...seen, key]);
+      visit(nodeOf(resolve, key), at, [...seen, key]);
     mapChildren(current, (child, name, many) =>
       visit(child, name ? join(name) : many === "[]" ? `${at}[]` : many ? join(many) : at, seen),
     );

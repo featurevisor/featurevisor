@@ -1,7 +1,15 @@
 import type { Featurevisor, FeaturevisorModuleApi } from "@featurevisor/sdk";
 import type { DatafileSchema, SchemaMessages } from "@featurevisor/types";
 
-import { compileNode, isPlainObject, type Resolve, type Validate } from "./engine.js";
+import {
+  compileNode,
+  isPlainObject,
+  MAX_REFERENCE_DEPTH,
+  nodeOf,
+  type Failure,
+  type Resolve,
+  type Validate,
+} from "./engine.js";
 import type { MessageScope } from "./messages.js";
 import { hasOwn, type PathStep } from "./paths.js";
 
@@ -82,6 +90,40 @@ export function getStore(f: Featurevisor): Store {
   // Mutations' conditions read through the SDK, so a segment means in a schema what it means in a flag.
   resolve.match = (conditions, context, readers, schema) =>
     api.matchConditions(conditions as never, context, { type: "schema", key: schema, readers });
+  // Compiling reads the nodes of the schemas a node references without compiling them.
+  resolve.node = entry;
+  // A schema that fails values closed says why once, as an error.
+  resolve.fail = (failure: Failure) => {
+    const id =
+      failure.code === "schema_pattern_unsupported"
+        ? `pattern ${failure.pattern}`
+        : `${failure.code} ${failure.schema}`;
+    if (reported.has(id)) return;
+    reported.add(id);
+    if (failure.code === "schema_pattern_unsupported") {
+      api.reportDiagnostic({
+        level: "error",
+        code: failure.code,
+        message: `Pattern ${JSON.stringify(failure.pattern)} does not compile as a regular expression with the u flag, so it fails every value.`,
+        details: { pattern: failure.pattern },
+      });
+    } else if (failure.code === "schema_mutation_error") {
+      api.reportDiagnostic({
+        level: "error",
+        code: failure.code,
+        message: `A mutation of schema ${JSON.stringify(failure.schema)} cannot be applied, so the rules it changes fail every value.`,
+        details: { schemaKey: failure.schema },
+        originalError: failure.error,
+      });
+    } else {
+      api.reportDiagnostic({
+        level: "error",
+        code: failure.code,
+        message: `Schema ${JSON.stringify(failure.schema)} follows references more than ${MAX_REFERENCE_DEPTH} deep, so it fails the value. A schema that references itself must read deeper into the value each time.`,
+        details: { schemaKey: failure.schema },
+      });
+    }
+  };
 
   const store: Store = {
     f,
@@ -93,8 +135,8 @@ export function getStore(f: Featurevisor): Store {
       return node ? (node.hash ?? node) : undefined;
     },
     reportMissing(key: string) {
-      if (reported.has(key)) return;
-      reported.add(key);
+      if (reported.has(`missing ${key}`)) return;
+      reported.add(`missing ${key}`);
       api.reportDiagnostic({
         level: "warn",
         code: "schema_not_found",
@@ -159,7 +201,7 @@ export function locate(
       if (typeof key !== "string") break;
       if (seen.indexOf(key) !== -1) return undefined;
       seen.push(key);
-      const target = resolve(key)?.node;
+      const target = nodeOf(resolve, key);
       resolved = adjust ? adjust(target, value) : target;
     }
     if (Array.isArray(resolved.oneOf)) return undefined;

@@ -532,7 +532,7 @@ export function getVariableZodSchema(
       if (!hasReference) {
         refineEnumMatchesType(variable, [], ctx);
         refineMinimumMaximum(variable, [], ctx);
-        refineStringLengthPattern(variable, [], ctx);
+        refineStringLengthPattern(variable, [], ctx, "warning");
         refineSchemaFormat(variable, [], ctx, schemasByKey);
         refineArrayItems(variable, [], ctx);
         refineRequiredKeysInSchema(variable, [], ctx, schemasByKey);

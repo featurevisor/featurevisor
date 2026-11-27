@@ -38,7 +38,8 @@ excludeSchemas:
 - A delivered schema brings every schema it references with `schema`, at any depth.
 - `includeAnnotations: false` leaves annotations out, for a backend that renders nothing.
 - A target with `schemaVersion: "2"` cannot deliver schemas. Lint says so.
-- Every `pattern` in a delivered schema must be a portable regular expression with no risk of exponential backtracking, which lint checks.
+- Every `pattern` compiles with JavaScript's `u` flag, so write `[a-z_]` rather than `[a-z\_]`. In a delivered schema it must also keep to what every SDK reads alike, with no risk of exponential backtracking: no word boundaries, Unicode properties, `\u`, `\c` or `\0` escapes, `[]`, `[^]` or emoji. Lint checks both.
+- A schema can reference itself only under `properties`, `items` or `additionalProperties`. Lint rejects a reference back to its own schema at the same value, such as in a `oneOf` branch.
 
 ## Validate
 
@@ -139,7 +140,7 @@ issues:
 - **Some users only:** join their condition and the check with `and`, as `dutchShippingCountry` does. A user it does not match never gets the issue.
 - **Nesting:** several checks for the same users can nest under one entry with their condition and no `message`, which only groups them: `issues: [{ key: dutchOrders, conditions: country == 'nl', issues: [...] }]`. A nested entry reports only when the entries around it match too.
 - **Write the failure:** `!=` for `==`, `>` for `<=`, `not (...)` for a rule without an opposite, such as `not (input('end') after input('start'))`.
-- **When entries run:** after the node's rules, and only when nothing inside it has an issue of shape, such as a missing required field or a wrong type. A short password and a differing confirmation report both.
+- **When entries run:** after the node's rules, and only when nothing inside it has an issue of shape, such as a missing required field, a wrong type or text its `format` does not accept. A short password and a differing confirmation report both, and a `checkOut` that is not a timestamp reports `format` alone.
 - **The issue** has `code: "refine"` and `params.refine`, the entry's key, so `messages` word it as `confirmPassword: { refine: ... }`. Without `path`, it belongs to the object.
 - **Lint** checks each entry's key, unique across nested entries too, its conditions, paths, and a `message` or nested `issues`. An entry with a message must read at least one `input`, in its own conditions or those of the entries around it. `issues` goes on object nodes only, and a variable cannot use a schema with them.
 

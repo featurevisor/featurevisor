@@ -20,6 +20,7 @@ export const LINT_WARNING_CODES = [
   "mixed_list",
   "mutation_order_changed",
   "option_without_title",
+  "pattern_without_unicode",
   "untyped_condition",
 ] as const;
 

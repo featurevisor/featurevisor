@@ -26,6 +26,8 @@ interface ValidationCase {
   schema: string;
   value: unknown;
   issues: PortableIssue[];
+  /** The codes of the error diagnostics validating the case reports, each once, when the case gives them. */
+  diagnostics?: string[];
 }
 
 const fixture = JSON.parse(
@@ -54,6 +56,7 @@ describe("schemas validation conformance", () => {
   test.each(fixture.cases.map((testCase) => [testCase.name, testCase] as const))(
     "%s",
     (_name, testCase) => {
+      const diagnostics: string[] = [];
       const f = createFeaturevisor({
         datafile: {
           schemaVersion: "4",
@@ -64,7 +67,10 @@ describe("schemas validation conformance", () => {
           schemas: testCase.schemas,
         } as DatafileContent,
         context: testCase.context || {},
-        logLevel: "fatal",
+        logLevel: "error",
+        onDiagnostic: (diagnostic) => {
+          diagnostics.push(diagnostic.code);
+        },
       });
       const s = createSchemas(f);
 
@@ -73,6 +79,8 @@ describe("schemas validation conformance", () => {
         const result = s.validate(testCase.schema, testCase.value);
         expect(sorted(result.issues || [])).toEqual(sorted(testCase.issues));
       }
+      if (testCase.diagnostics)
+        expect(diagnostics.sort()).toEqual([...testCase.diagnostics].sort());
     },
   );
 });

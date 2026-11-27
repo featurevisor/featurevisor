@@ -2227,6 +2227,85 @@ describe("hardening", () => {
   });
 });
 
+describe("schemas that fail closed", () => {
+  // Errors reach onDiagnostic only at their own level or below.
+  function failing(schemas: Record<string, DatafileSchema>) {
+    const diagnostics: { code: string; details: unknown }[] = [];
+    const f = createFeaturevisor({
+      datafile: datafile(schemas),
+      logLevel: "error",
+      onDiagnostic: (diagnostic) =>
+        diagnostics.push({ code: diagnostic.code, details: diagnostic.details }),
+    });
+    return { s: createSchemas(f), diagnostics };
+  }
+
+  test("a schema that references itself compiles, and its handles describe it", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        list: {
+          hash: "l1",
+          type: "array",
+          items: { oneOf: [{ schema: "list" }, { type: "string", maxLength: 3 }] },
+        },
+        folder: {
+          hash: "f1",
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            children: { type: "array", items: { schema: "folder" } },
+          },
+          required: ["name"],
+        },
+      }),
+    );
+    expect(s.isValid("list", ["a", ["b", ["c"]]])).toBe(true);
+    expect(codes(s.validate("list", ["a", ["long"]]).issues)).toEqual([["maxLength", "1.0"]]);
+    expect(codes(s.validate("folder", { name: "a", children: [{}] }).issues)).toEqual([
+      ["required", "children.0.name"],
+    ]);
+    const folder = s.get("folder");
+    expect(folder.at("children[].name").constraints.required).toBe(true);
+    expect(folder.at("children[].children[].name").constraints.required).toBe(true);
+    expect(folder.reads).toEqual([]);
+  });
+
+  test("a mutation that cannot be applied fails validation closed, and leaves what a form sees alone", () => {
+    const { s, diagnostics } = failing({
+      profile: {
+        hash: "p1",
+        type: "object",
+        properties: { name: { type: "string", maxLength: 10 } },
+        mutations: [
+          {
+            key: "broken",
+            conditions: "*",
+            operations: [{ op: "explode", path: ["properties", "name", "maxLength"], value: 3 }],
+          },
+        ] as never,
+      },
+    });
+    expect(codes(s.validate("profile", { name: "Ada" }).issues)).toEqual([["refineError", ""]]);
+    expect(codes(s.validate("profile", { name: "Grace" }).issues)).toEqual([["refineError", ""]]);
+    expect(diagnostics.map(({ code }) => code)).toEqual(["schema_mutation_error"]);
+    const profile = s.get("profile");
+    expect(profile.at("name").constraints.maxLength).toBe(10);
+    expect(profile.withInput({ name: "Ada" }).at("name").constraints.maxLength).toBe(10);
+  });
+
+  test("a pattern that does not compile with u fails every value, once reported", () => {
+    const { s, diagnostics } = failing({
+      slug: { hash: "s1", type: "string", pattern: "^[a-z\\_]+$" },
+    });
+    expect(codes(s.validate("slug", "a_b").issues)).toEqual([["pattern", ""]]);
+    expect(codes(s.validate("slug", "c").issues)).toEqual([["pattern", ""]]);
+    expect(diagnostics).toEqual([
+      { code: "schema_pattern_unsupported", details: { pattern: "^[a-z\\_]+$" } },
+    ]);
+  });
+});
+
 describe("conveniences", () => {
   test("kind says what a field's rules make it", () => {
     const { s } = setup(

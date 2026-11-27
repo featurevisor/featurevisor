@@ -24,7 +24,9 @@ import { getSchemaPatterns, getSchemaZodSchema } from "./schema";
 import { getMessageWarnings } from "./messageWarnings";
 import { getSchemaAnnotationFindings } from "./schemaAnnotations";
 import { getSchemaMutationFindings } from "./schemaMutations";
-import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
+import { getBacktrackingError } from "./regexSafety";
+import { getSchemaPatternError } from "./schemaPatterns";
+import { describeReferenceLoop, findReferenceLoop } from "./schemaReferences";
 import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
 import { getTargetZodSchema } from "./targetSchema";
@@ -1436,18 +1438,31 @@ export async function lintProject(
             conditionsZodSchema: schemaConditionsZodSchema,
           });
           const annotationFindings = getSchemaAnnotationFindings(parsed, schemasByKey);
-          annotationFindings.errors.push(...mutationFindings);
-          if (annotationFindings.errors.length > 0) {
+          const errors: { path: (string | number)[]; message: string; code?: string }[] = [
+            ...annotationFindings.errors,
+            ...mutationFindings,
+          ];
+          // A loop of references at the same value fails every value closed in applications.
+          const loop = findReferenceLoop(key, schemasByKey);
+          if (loop) {
+            errors.push({
+              path: loop.path,
+              message: describeReferenceLoop(key, loop),
+              code: "schema_reference_loop",
+            });
+          }
+          if (errors.length > 0) {
             await reportZodValidationError(
               "schema",
               key,
               fullPath,
               new ZodErrorClass(
-                annotationFindings.errors.map(({ path: at, message }) => ({
+                errors.map(({ path: at, message, code }) => ({
                   code: "custom" as const,
                   path: at,
                   message,
                   input: undefined,
+                  ...(code ? { params: { code } } : {}),
                 })),
               ),
             );
@@ -1637,7 +1652,7 @@ export async function lintProject(
       for (const [schemaKey, targetKeys] of deliveringTargets) {
         if (keyPattern && !keyPattern.test(schemaKey)) continue;
         for (const { pattern, path: patternPath } of getSchemaPatterns(schemasByKey[schemaKey])) {
-          const portableError = getPortableRegexError(pattern);
+          const portableError = getSchemaPatternError(pattern);
           const backtrackingError = !portableError && getBacktrackingError(pattern);
           if (!portableError && !backtrackingError) continue;
           await reportSimpleError({

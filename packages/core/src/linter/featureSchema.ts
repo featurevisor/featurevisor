@@ -15,6 +15,7 @@ import {
   valueMatchesFormat,
 } from "./schemaFormats";
 import { validatesWithEngine } from "./schemaEngine";
+import { compileSchemaPattern } from "./schemaPatterns";
 
 import { DEFAULT_RESERVED_KEYS, ProjectConfig } from "../config";
 import { writesEnvironment } from "../config/environmentSettings";
@@ -573,6 +574,22 @@ function refineVariableValueObject(
     }
   } else if (additionalProperties === true) {
     // Any object, with any value under any key.
+  } else if (
+    additionalProperties !== undefined &&
+    (typeof additionalProperties !== "object" ||
+      additionalProperties === null ||
+      Array.isArray(additionalProperties))
+  ) {
+    // Anything but `true` or a schema, `false` included, takes no key beyond `properties`.
+    for (const key of Object.keys(variableValue)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: mutation
+          ? `${subject} has unknown property "${key}" (not in schema).`
+          : `Unknown property "${key}" in variable "${getVariableLabel(variableSchema, variableKey, path)}" (not in schema)`,
+        path: [...path, key],
+      });
+    }
   } else if (additionalProperties && typeof additionalProperties === "object") {
     for (const key of Object.keys(variableValue)) {
       superRefineVariableValue(
@@ -765,18 +782,14 @@ export function superRefineVariableValue(
         path,
       });
     }
-    if (strPattern !== undefined) {
-      try {
-        if (!new RegExp(strPattern).test(variableValue)) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: `${typedSubject(subject, "string", mutation)} does not match \`pattern\`.`,
-            path,
-          });
-        }
-      } catch {
-        // invalid regex already reported at schema parse time
-      }
+    // A pattern that does not compile has an error of its own, so the value is not blamed.
+    const compiledPattern = strPattern !== undefined ? compileSchemaPattern(strPattern) : undefined;
+    if (compiledPattern && !compiledPattern.test(variableValue)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${typedSubject(subject, "string", mutation)} does not match \`pattern\`.`,
+        path,
+      });
     }
 
     if (
@@ -1992,6 +2005,7 @@ export function getFeatureZodSchema(
               variableSchema as Parameters<typeof refineStringLengthPattern>[0],
               pathPrefix,
               ctx,
+              "warning",
             );
             refineArrayItems(
               variableSchema as Parameters<typeof refineArrayItems>[0],

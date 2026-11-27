@@ -2593,6 +2593,1558 @@
           }
         }
       ]
+    },
+    {
+      "name": "a format issue holds every issue entry back",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "checkIn": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "checkOut": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "issues": [
+            {
+              "key": "checkOutAfterCheckIn",
+              "conditions": [
+                {
+                  "not": [
+                    {
+                      "input": "checkOut",
+                      "operator": "after",
+                      "valueFrom": {
+                        "input": "checkIn"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "path": "checkOut",
+              "message": "Check out after check in"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "checkIn": "2026-12-01T14:00:00Z",
+        "checkOut": "tomorrow"
+      },
+      "issues": [
+        {
+          "code": "format",
+          "path": [
+            "checkOut"
+          ],
+          "params": {
+            "format": "date-time"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an issue entry compares valid timestamps",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "checkIn": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "checkOut": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "issues": [
+            {
+              "key": "checkOutAfterCheckIn",
+              "conditions": [
+                {
+                  "not": [
+                    {
+                      "input": "checkOut",
+                      "operator": "after",
+                      "valueFrom": {
+                        "input": "checkIn"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "path": "checkOut",
+              "message": "Check out after check in"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "checkIn": "2026-12-02T10:00:00Z",
+        "checkOut": "2026-12-01T10:00:00Z"
+      },
+      "issues": [
+        {
+          "code": "refine",
+          "path": [
+            "checkOut"
+          ],
+          "params": {
+            "refine": "checkOutAfterCheckIn"
+          }
+        }
+      ]
+    },
+    {
+      "name": "-0 equals 0 in const",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "const": 0
+        }
+      },
+      "schema": "subject",
+      "value": -0,
+      "issues": []
+    },
+    {
+      "name": "0 equals -0 in enum",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "enum": [
+            -0
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": 0,
+      "issues": []
+    },
+    {
+      "name": "uniqueItems counts -0 and 0 as one value",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "uniqueItems": true
+        }
+      },
+      "schema": "subject",
+      "value": [
+        0,
+        -0
+      ],
+      "issues": [
+        {
+          "code": "uniqueItems",
+          "path": [],
+          "params": {
+            "index": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "a boolean never equals a number in const",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "const": 0
+        }
+      },
+      "schema": "subject",
+      "value": false,
+      "issues": [
+        {
+          "code": "const",
+          "path": [],
+          "params": {
+            "const": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "a boolean never equals a number in enum",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "enum": [
+            1,
+            "a"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": true,
+      "issues": [
+        {
+          "code": "enum",
+          "path": [],
+          "params": {
+            "options": [
+              1,
+              "a"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "integers above 2^53 compare as doubles in const",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "const": 9007199254740993
+        }
+      },
+      "schema": "subject",
+      "value": 9007199254740992,
+      "issues": []
+    },
+    {
+      "name": "integers above 2^53 compare as doubles in enum",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "enum": [
+            9007199254740993
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": 9007199254740992,
+      "issues": []
+    },
+    {
+      "name": "integers above 2^53 compare as doubles in maximum",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "integer",
+          "maximum": 9007199254740992
+        }
+      },
+      "schema": "subject",
+      "value": 9007199254740993,
+      "issues": []
+    },
+    {
+      "name": "a dot takes an emoji as one character",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^.$"
+        }
+      },
+      "schema": "subject",
+      "value": "😀",
+      "issues": []
+    },
+    {
+      "name": "a negated class takes an emoji as one character",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^[^a]$"
+        }
+      },
+      "schema": "subject",
+      "value": "😀",
+      "issues": []
+    },
+    {
+      "name": "a pattern counts an emoji as one character, as lengths do",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^.{2}$"
+        }
+      },
+      "schema": "subject",
+      "value": "😀",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "^.{2}$"
+          }
+        }
+      ]
+    },
+    {
+      "name": "$ matches at the end only, never before a final line break",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        }
+      },
+      "schema": "subject",
+      "value": "DE\n",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "^[A-Z]{2}$"
+          }
+        }
+      ]
+    },
+    {
+      "name": "^ matches at the start only, never after a line break",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^a"
+        }
+      },
+      "schema": "subject",
+      "value": "b\na",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "^a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "\\s matches a no-break space and the byte order mark",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^\\s\\s$"
+        }
+      },
+      "schema": "subject",
+      "value": "\u00a0\ufeff",
+      "issues": []
+    },
+    {
+      "name": "\\s matches a vertical tab, a line separator and an ideographic space",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^\\s{3}$"
+        }
+      },
+      "schema": "subject",
+      "value": "\u000b\u2028\u3000",
+      "issues": []
+    },
+    {
+      "name": "\\s does not match U+0085 or U+001C",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "\\s"
+        }
+      },
+      "schema": "subject",
+      "value": "a\u0085\u001cb",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "\\s"
+          }
+        }
+      ]
+    },
+    {
+      "name": "\\S does not match a no-break space",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^\\S$"
+        }
+      },
+      "schema": "subject",
+      "value": "\u00a0",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "^\\S$"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a dot matches U+0085 and a vertical tab",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^..$"
+        }
+      },
+      "schema": "subject",
+      "value": "\u0085\u000b",
+      "issues": []
+    },
+    {
+      "name": "a dot does not match a line separator",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^.$"
+        }
+      },
+      "schema": "subject",
+      "value": "\u2028",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "^.$"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a dot does not match a carriage return",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^.$"
+        }
+      },
+      "schema": "subject",
+      "value": "\r",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "^.$"
+          }
+        }
+      ]
+    },
+    {
+      "name": "\\d is ASCII",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^\\d$"
+        }
+      },
+      "schema": "subject",
+      "value": "\u0663",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "^\\d$"
+          }
+        }
+      ]
+    },
+    {
+      "name": "\\w is ASCII",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^\\w$"
+        }
+      },
+      "schema": "subject",
+      "value": "é",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "^\\w$"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an escaped slash is a slash",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^\\/$"
+        }
+      },
+      "schema": "subject",
+      "value": "/",
+      "issues": []
+    },
+    {
+      "name": "an escaped hyphen inside a class is a hyphen",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^[a\\-]$"
+        }
+      },
+      "schema": "subject",
+      "value": "-",
+      "issues": []
+    },
+    {
+      "name": "a pattern that does not compile fails every value",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "("
+        }
+      },
+      "schema": "subject",
+      "value": "(",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "("
+          }
+        }
+      ],
+      "diagnostics": [
+        "schema_pattern_unsupported"
+      ]
+    },
+    {
+      "name": "a lone brace does not compile with u",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "a{"
+        }
+      },
+      "schema": "subject",
+      "value": "a{",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "a{"
+          }
+        }
+      ],
+      "diagnostics": [
+        "schema_pattern_unsupported"
+      ]
+    },
+    {
+      "name": "a lone closing bracket does not compile with u",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "a]"
+        }
+      },
+      "schema": "subject",
+      "value": "a]",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "a]"
+          }
+        }
+      ],
+      "diagnostics": [
+        "schema_pattern_unsupported"
+      ]
+    },
+    {
+      "name": "an escaped hyphen outside a class does not compile with u",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^\\-$"
+        }
+      },
+      "schema": "subject",
+      "value": "-",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "^\\-$"
+          }
+        }
+      ],
+      "diagnostics": [
+        "schema_pattern_unsupported"
+      ]
+    },
+    {
+      "name": "an escaped letter without a meaning does not compile with u",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "pattern": "^\\a$"
+        }
+      },
+      "schema": "subject",
+      "value": "a",
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [],
+          "params": {
+            "pattern": "^\\a$"
+          }
+        }
+      ],
+      "diagnostics": [
+        "schema_pattern_unsupported"
+      ]
+    },
+    {
+      "name": "a mutation with an unknown operation fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "explode",
+                  "path": [
+                    "properties",
+                    "name",
+                    "minLength"
+                  ],
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
+    },
+    {
+      "name": "a mutation through an unsafe key fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "constructor",
+                    "maxLength"
+                  ],
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
+    },
+    {
+      "name": "additionalProperties false takes no key beyond properties",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "a": "x",
+        "b": 1
+      },
+      "issues": [
+        {
+          "code": "additionalProperties",
+          "path": [
+            "b"
+          ],
+          "params": {
+            "key": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "additionalProperties false without properties takes no key",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "additionalProperties": false
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "b": "x"
+      },
+      "issues": [
+        {
+          "code": "additionalProperties",
+          "path": [
+            "b"
+          ],
+          "params": {
+            "key": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "additionalProperties other than true or a schema takes no extra key",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "additionalProperties": null
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "b": "x"
+      },
+      "issues": [
+        {
+          "code": "additionalProperties",
+          "path": [
+            "b"
+          ],
+          "params": {
+            "key": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a schema that references itself reads deeper into the value each time",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "schema": "subject"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": [
+        "a",
+        [
+          "b",
+          [
+            "c"
+          ]
+        ]
+      ],
+      "issues": []
+    },
+    {
+      "name": "a schema that references itself reports the item that fails",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "schema": "subject"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": [
+        "a",
+        [
+          1
+        ]
+      ],
+      "issues": [
+        {
+          "code": "oneOf",
+          "path": [
+            1,
+            0
+          ],
+          "params": {
+            "matches": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "a reference loop fails closed at 128 references",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "schema": "other"
+        },
+        "other": {
+          "hash": "other-1",
+          "schema": "subject"
+        }
+      },
+      "schema": "subject",
+      "value": "x",
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_reference_depth"
+      ]
+    },
+    {
+      "name": "a schema that references itself at the same value fails closed at 128 references",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "oneOf": [
+            {
+              "schema": "subject"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": 1,
+      "issues": [
+        {
+          "code": "oneOf",
+          "path": [],
+          "params": {
+            "matches": 0
+          }
+        }
+      ],
+      "diagnostics": [
+        "schema_reference_depth"
+      ]
+    },
+    {
+      "name": "references at the same value count to exactly 128",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "oneOf": [
+            {
+              "schema": "subject"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": "a",
+      "issues": [],
+      "diagnostics": [
+        "schema_reference_depth"
+      ]
+    },
+    {
+      "name": "a mutation's conditions can be JSON text",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "accountType": {
+              "type": "string",
+              "enum": [
+                "personal",
+                "business"
+              ]
+            },
+            "taxId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "accountType"
+          ],
+          "mutations": [
+            {
+              "key": "business",
+              "conditions": "[{\"input\":\"accountType\",\"operator\":\"equals\",\"value\":\"business\"}]",
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "taxId"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "accountType": "business"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "taxId"
+          ],
+          "params": {
+            "key": "taxId"
+          },
+          "mutation": "business"
+        }
+      ]
+    },
+    {
+      "name": "an issue entry's conditions can be JSON text",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "password": {
+              "type": "string"
+            },
+            "confirmPassword": {
+              "type": "string"
+            }
+          },
+          "issues": [
+            {
+              "key": "passwordsDiffer",
+              "conditions": "[{\"input\":\"confirmPassword\",\"operator\":\"notEquals\",\"valueFrom\":{\"input\":\"password\"}}]",
+              "path": "confirmPassword",
+              "message": "The passwords do not match"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "password": "lovelace",
+        "confirmPassword": "lovelaced"
+      },
+      "issues": [
+        {
+          "code": "refine",
+          "path": [
+            "confirmPassword"
+          ],
+          "params": {
+            "refine": "passwordsDiffer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "JSON text conditions read segments and the context",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "accountType": {
+              "type": "string",
+              "enum": [
+                "personal",
+                "business"
+              ]
+            },
+            "taxId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "accountType"
+          ],
+          "mutations": [
+            {
+              "key": "business",
+              "conditions": "{\"and\":[\"dutch\",{\"input\":\"accountType\",\"operator\":\"equals\",\"value\":\"business\"}]}",
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "taxId"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "segments": {
+        "dutch": {
+          "hash": "dutch-1",
+          "conditions": [
+            {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          ]
+        }
+      },
+      "context": {
+        "country": "nl"
+      },
+      "schema": "subject",
+      "value": {
+        "accountType": "business"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "taxId"
+          ],
+          "params": {
+            "key": "taxId"
+          },
+          "mutation": "business"
+        }
+      ]
+    },
+    {
+      "name": "a missing field's title is in its issue's params",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "annotations": {
+                "title": "Name"
+              }
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {},
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "name"
+          ],
+          "params": {
+            "key": "name",
+            "title": "Name"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a field's title is in its issue's params",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "annotations": {
+                "title": "Name"
+              },
+              "minLength": 3
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "A"
+      },
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [
+            "name"
+          ],
+          "params": {
+            "minLength": 3,
+            "length": 1,
+            "title": "Name"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an enum gives its choices' titles when every choice has one",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "enum": [
+            "a",
+            "b"
+          ],
+          "annotations": {
+            "options": {
+              "a": {
+                "title": "A"
+              },
+              "b": {
+                "title": "B"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": "c",
+      "issues": [
+        {
+          "code": "enum",
+          "path": [],
+          "params": {
+            "options": [
+              "a",
+              "b"
+            ],
+            "titles": [
+              "A",
+              "B"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a oneOf of consts gives its branches' titles",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "oneOf": [
+            {
+              "const": "a",
+              "annotations": {
+                "title": "A"
+              }
+            },
+            {
+              "const": "b",
+              "annotations": {
+                "title": "B"
+              }
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": "c",
+      "issues": [
+        {
+          "code": "enum",
+          "path": [],
+          "params": {
+            "options": [
+              "a",
+              "b"
+            ],
+            "titles": [
+              "A",
+              "B"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a reference's own title wins over the referenced schema's",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "city": {
+              "schema": "city",
+              "annotations": {
+                "title": "Town"
+              }
+            }
+          }
+        },
+        "city": {
+          "hash": "city-1",
+          "type": "string",
+          "minLength": 2,
+          "annotations": {
+            "title": "City"
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "city": "A"
+      },
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [
+            "city"
+          ],
+          "params": {
+            "minLength": 2,
+            "length": 1,
+            "title": "Town"
+          }
+        }
+      ]
+    },
+    {
+      "name": "rules beside a reference are ignored",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "schema": "text",
+          "minLength": 100
+        },
+        "text": {
+          "hash": "text-1",
+          "type": "string"
+        }
+      },
+      "schema": "subject",
+      "value": "x",
+      "issues": []
+    },
+    {
+      "name": "a type beside oneOf is ignored",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "number",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": "x",
+      "issues": []
+    },
+    {
+      "name": "required without properties is ignored",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "required": [
+            "a"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {},
+      "issues": []
+    },
+    {
+      "name": "const skips the typed rules",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "const": "a",
+          "minLength": 5
+        }
+      },
+      "schema": "subject",
+      "value": "a",
+      "issues": []
+    },
+    {
+      "name": "enum skips the typed rules",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "enum": [
+            "a"
+          ],
+          "pattern": "^b"
+        }
+      },
+      "schema": "subject",
+      "value": "a",
+      "issues": []
+    },
+    {
+      "name": "a node without a type skips the rules of other kinds",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "minLength": 3
+        }
+      },
+      "schema": "subject",
+      "value": 5,
+      "issues": []
+    },
+    {
+      "name": "a node without a type applies the rules of the value's kind",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "minLength": 3
+        }
+      },
+      "schema": "subject",
+      "value": "ab",
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [],
+          "params": {
+            "minLength": 3,
+            "length": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "a mutation under items reads each item",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "mutations": [
+              {
+                "key": "coded",
+                "conditions": [
+                  {
+                    "input": "kind",
+                    "operator": "equals",
+                    "value": "coded"
+                  }
+                ],
+                "operations": [
+                  {
+                    "op": "appendUnique",
+                    "path": [
+                      "required"
+                    ],
+                    "value": "code"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": [
+        {
+          "kind": "plain"
+        },
+        {
+          "kind": "coded"
+        }
+      ],
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            1,
+            "code"
+          ],
+          "params": {
+            "key": "code"
+          },
+          "mutation": "coded"
+        }
+      ]
+    },
+    {
+      "name": "a mutation can change a node's type",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "mutations": [
+            {
+              "key": "numeric",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "type"
+                  ],
+                  "value": "number"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "context": {
+        "plan": "paid"
+      },
+      "schema": "subject",
+      "value": "x",
+      "issues": [
+        {
+          "code": "type",
+          "path": [],
+          "params": {
+            "type": "number",
+            "received": "string"
+          },
+          "mutation": "numeric"
+        }
+      ]
     }
   ]
 }

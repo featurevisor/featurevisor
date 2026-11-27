@@ -6,6 +6,7 @@ import { refineWithMessage } from "./zodHelpers";
 import { schemaVaries } from "./schemaMutations";
 import { mutationEntries, mutationEntryPath } from "../builder/mutationEntries";
 import { getMetadataZodSchema, requiredMetadataChecks } from "./metadataSchema";
+import { compileSchemaPattern, toUnicodePattern } from "./schemaPatterns";
 import {
   codePointLength,
   formatValueMessage,
@@ -305,11 +306,18 @@ export function refineSchemaFormat(
   schema.enum?.forEach((value, index) => checkFormat(value, [...pathPrefix, "enum", index]));
 }
 
-/** Validate string lengths, patterns and their literal values recursively. */
+/**
+ * Validate string lengths, patterns and their literal values recursively.
+ * Patterns compile with the `u` flag, as `@featurevisor/schemas` reads them. A
+ * pattern that compiles only without it is an error in a schema file, and a
+ * warning in a variable's schema until the next major version, which lint
+ * reads as its rewrite meanwhile.
+ */
 export function refineStringLengthPattern(
   schema: SchemaLike,
   pathPrefix: (string | number)[],
   ctx: z.RefinementCtx,
+  withoutUnicode: "error" | "warning" = "error",
 ): void {
   if (!schema || typeof schema !== "object") return;
   const minLen = schema.minLength;
@@ -324,27 +332,29 @@ export function refineStringLengthPattern(
     });
   }
   if (isString && patternStr !== undefined) {
-    try {
-      new RegExp(patternStr);
-    } catch {
+    const unicode = toUnicodePattern(patternStr);
+    if (unicode === undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `\`pattern\` must be a valid ECMA-262 regular expression; "${patternStr}" is invalid.`,
+        message: `\`pattern\` must be a valid ECMA-262 regular expression with the u flag; "${patternStr}" is invalid.`,
         path: [...pathPrefix, "pattern"],
+      });
+    } else if (unicode !== patternStr) {
+      const warning = withoutUnicode === "warning";
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `\`pattern\` "${patternStr}" compiles only without the u flag, which schemas read patterns with. Write it as "${unicode}".${warning ? " This becomes an error in the next major version, and lint reads it as the rewrite until then." : ""}`,
+        path: [...pathPrefix, "pattern"],
+        ...(warning ? { params: { warning: true, code: "pattern_without_unicode" } } : {}),
       });
     }
   }
+  const compiledPattern = patternStr !== undefined ? compileSchemaPattern(patternStr) : undefined;
   const testString = (s: string): { minOk: boolean; maxOk: boolean; patternOk: boolean } => {
     const minOk = minLen === undefined || codePointLength(s) >= minLen;
     const maxOk = maxLen === undefined || codePointLength(s) <= maxLen;
-    let patternOk = true;
-    if (patternStr !== undefined) {
-      try {
-        patternOk = new RegExp(patternStr).test(s);
-      } catch {
-        patternOk = true;
-      }
-    }
+    // A pattern that does not compile has an error of its own, so values are not blamed for it.
+    const patternOk = compiledPattern === undefined || compiledPattern.test(s);
     return { minOk, maxOk, patternOk };
   };
   if (isString && schema.const !== undefined && typeof schema.const === "string") {
@@ -401,7 +411,12 @@ export function refineStringLengthPattern(
     }
   }
   if (schema.items && typeof schema.items === "object") {
-    refineStringLengthPattern(schema.items as SchemaLike, [...pathPrefix, "items"], ctx);
+    refineStringLengthPattern(
+      schema.items as SchemaLike,
+      [...pathPrefix, "items"],
+      ctx,
+      withoutUnicode,
+    );
   }
   if (schema.properties && typeof schema.properties === "object") {
     for (const k of Object.keys(schema.properties)) {
@@ -409,6 +424,7 @@ export function refineStringLengthPattern(
         schema.properties[k] as SchemaLike,
         [...pathPrefix, "properties", k],
         ctx,
+        withoutUnicode,
       );
     }
   }
@@ -417,12 +433,18 @@ export function refineStringLengthPattern(
       schema.additionalProperties as SchemaLike,
       [...pathPrefix, "additionalProperties"],
       ctx,
+      withoutUnicode,
     );
   }
   if (schema.oneOf && Array.isArray(schema.oneOf)) {
     schema.oneOf.forEach((branch, i) => {
       if (branch && typeof branch === "object") {
-        refineStringLengthPattern(branch as SchemaLike, [...pathPrefix, "oneOf", i], ctx);
+        refineStringLengthPattern(
+          branch as SchemaLike,
+          [...pathPrefix, "oneOf", i],
+          ctx,
+          withoutUnicode,
+        );
       }
     });
   }
@@ -896,7 +918,10 @@ export function getSchemaZodSchema(
       })
       .superRefine((data, ctx) => refineEnumMatchesType(data, [], ctx))
       .superRefine((data, ctx) => refineMinimumMaximum(data, [], ctx))
-      .superRefine((data, ctx) => refineStringLengthPattern(data, [], ctx))
+      // Schema files are new, so their patterns compile with `u` from the start.
+      .superRefine((data, ctx) =>
+        refineStringLengthPattern(data, [], ctx, projectConfig ? "error" : "warning"),
+      )
       .superRefine((data, ctx) => refineSchemaFormat(data, [], ctx, schemasByKey))
       .superRefine((data, ctx) => refineArrayItems(data, [], ctx))
       .superRefine((data, ctx) => refineSchemaMessages(data, ctx, schemasByKey))

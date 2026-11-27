@@ -1,0 +1,82 @@
+/**
+ * @jest-environment node
+ */
+import * as fs from "fs";
+import * as path from "path";
+import { createFeaturevisor } from "@featurevisor/sdk";
+import type { Context, DatafileContent } from "@featurevisor/types";
+
+import { createSchemas, type SchemaHandle } from "./index";
+
+interface DatafileCase {
+  schema: string;
+  value: unknown;
+  context: Context;
+  issues: unknown[];
+}
+
+const fixture = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, "../../../conformance/schemas-datafile.json"), "utf8"),
+) as {
+  kind: string;
+  schemaVersion: number;
+  datafile: DatafileContent;
+  cases: DatafileCase[];
+  members: Record<string, unknown>;
+};
+
+const plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
+
+/** A handle's members as the fixture records them. */
+function describeHandle(handle: SchemaHandle<unknown>) {
+  return {
+    path: handle.path,
+    // The fields in the schema's order, which `fields` holds by key.
+    fieldKeys: plain((handle as unknown as { fieldKeys(): string[] }).fieldKeys()),
+    constraints: plain(handle.constraints),
+    options: plain(handle.options),
+    kind: handle.kind === undefined ? null : handle.kind,
+    reads: plain(handle.reads),
+    annotations: plain(handle.annotations),
+  };
+}
+
+// scripts/generate-schemas-datafile-conformance.mjs writes the fixture from a CLI build.
+describe("schemas on a datafile the CLI built", () => {
+  test("is the version this runner knows", () => {
+    expect(fixture.kind).toBe("featurevisor.schemas-datafile");
+    expect(fixture.schemaVersion).toBe(1);
+    // Core writes conditions as JSON text by default, which is what this fixture is for.
+    expect(JSON.stringify(fixture.datafile.schemas)).toContain('"conditions":"');
+  });
+
+  test.each(fixture.cases.map((testCase, index) => [index, testCase] as const))(
+    "case %i",
+    (_index, testCase) => {
+      const f = createFeaturevisor({
+        datafile: fixture.datafile,
+        context: testCase.context,
+        logLevel: "fatal",
+      });
+      const result = createSchemas(f).validate(testCase.schema, testCase.value);
+      expect(plain(result.issues || [])).toEqual(testCase.issues);
+    },
+  );
+
+  test("handles describe the fields as recorded", () => {
+    const f = createFeaturevisor({ datafile: fixture.datafile, logLevel: "fatal" });
+    const s = createSchemas(f);
+    const signUp = s.get("signUp");
+    const business = signUp.withInput({ accountType: "business" });
+    expect({
+      signUp: describeHandle(signUp),
+      accountType: describeHandle(signUp.at("accountType")),
+      displayName: describeHandle(signUp.at("displayName")),
+      taxId: describeHandle(signUp.at("taxId")),
+      businessTaxId: describeHandle(business.at("taxId")),
+      business: describeHandle(business),
+      checkout: describeHandle(s.get("checkout")),
+      register: describeHandle(s.get("register")),
+    }).toEqual(fixture.members);
+  });
+});

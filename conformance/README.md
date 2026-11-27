@@ -62,6 +62,9 @@ the condition tag and composition gates running before their sources.
 The fixtures cover every leaf kind, wildcard and mixed groups, recursive
 segments, segment cycles, gate reasons, force and sticky bypasses, rule fall
 through, inherited overrides, composition fallbacks and legacy normalization.
+`matches` cases pin `^`, `$`, `\s` and `.` as `runtime.md` describes them, with
+trailing line breaks, values over several lines, U+00A0, U+FEFF, U+0085 and
+U+2028, and two cases compare integers above 2^53 as doubles.
 Explicit null root gates are distinct from omitted gates in both schema 2 and
 schema 4 inputs. They report conditions_unmet with conditions set to null and
 use a variable's disabledValue. A NOT array containing a null child still
@@ -223,7 +226,8 @@ make check-conformance-fixtures
 ```
 
 This optional local check reports missing or changed copies, including Dart's
-package copy. It never rewrites files and is not part of `make check` or CI.
+package copies, where the schemas fixtures sit beside `featurevisor_schemas`.
+It never rewrites files and is not part of `make check` or CI.
 Keep the baseline untouched during this JavaScript migration. After the native
 ports are authorised, review fixture changes deliberately, update every adapter,
 then change the guard to the current contract and rerun native tests.
@@ -247,8 +251,19 @@ initial datafile and after each operation, compare `sections` in the
 unordered. An entry expected as `null` is absent. A section the instance holds
 or the new datafile has is listed, empty when nothing in it changed.
 
-The native copy guard does not yet require this file. Native SDKs run the
-evaluation cases when they next sync their fixtures.
+The native copy guard requires this file in every native SDK.
+
+## Package conditions
+
+`sdk-package-conditions.json` uses `kind: "featurevisor.sdk-package-conditions"`
+and `schemaVersion: 1`, for SDKs with the module API's `matchConditions`. Create
+one instance from the fixture's `datafile` and `context`, register a module to
+reach its API, and call `matchConditions` with each case's `conditions` and
+`context`, twice. When a case gives `input`, pass a reader for `input` leaves
+that returns the value under the path as a key, and reads a missing key as
+absent, which differs from null. Without `input`, pass no readers. Compare the
+answer with `expected`. `runtime.md` describes what the cases pin, under
+"Package conditions".
 
 ## Schemas validation
 
@@ -270,11 +285,45 @@ changed its rule, and an issue entry reports `code: "refine"` with its key in
 Preserve the raw `2.0` and `1.0` spellings, which check that numbers compare
 by value, and the emoji, whose lengths count code points.
 
-`@featurevisor/schemas` runs every case. Lint runs those without mutations or
-issue entries, which read conditions it does not evaluate, through both its
-checks: the yes or no check, which validates with the package's engine, and the
-check that words issues for variable values, which must pass and fail alike.
-Native validators run the same file when they come.
+A case can give `diagnostics`, the codes of the error diagnostics validating it
+reports, each once however often it is validated. Compare them unordered when a
+case gives them. They name a schema that fails values closed: a pattern that
+does not compile with JavaScript's `u` flag (`schema_pattern_unsupported`), a
+mutation whose operations cannot be applied (`schema_mutation_error`, with a
+`refineError` issue), and references followed more than 128 deep at the same
+value (`schema_reference_depth`, with a `refineError` issue). Other cases pin
+patterns read with `u` and the `$`, `\s` and `.` rules in `runtime.md`, `-0`
+equal to `0`, numbers as doubles, `format` holding issue entries back,
+`additionalProperties` other than `true` or a schema taking no extra key,
+conditions as JSON text, titles in params, and the rules JavaScript ignores,
+such as rules beside a reference.
+
+`@featurevisor/schemas` runs every case. Lint runs those without mutations,
+issue entries or diagnostics, through both its checks: the yes or no check,
+which validates with the package's engine, and the check that words issues for
+variable values, which must pass and fail alike. Lint reports a schema that
+fails closed as an error of the schema, reads a pattern that compiles only
+without `u` as its rewrite while it warns, and does not blame values for
+either. Native validators run every case.
+
+## Schemas on a built datafile
+
+`schemas-datafile.json` uses `kind: "featurevisor.schemas-datafile"` and
+`schemaVersion: 1`. Its `datafile` is what the CLI builds from the project in
+`scripts/fixtures/schemas-datafile-project`, with conditions as JSON text, as
+Core writes them by default. Each case validates its `value` against `schema`
+with an instance created with its `context`, and compares the issues in order,
+messages included. `members` records what the handles of three schemas and
+their fields describe: `path`, the field keys in order, `constraints`,
+`options`, `kind`, `reads` and `annotations`. After building the packages,
+regenerate it with:
+
+```sh
+node scripts/generate-schemas-datafile-conformance.mjs
+```
+
+and check it is current with `--check`. Native validators run it as their
+differential test against JavaScript.
 
 ## Native CLI runner contract
 

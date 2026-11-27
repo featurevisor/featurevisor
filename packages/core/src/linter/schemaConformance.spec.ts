@@ -10,6 +10,7 @@ interface ValidationCase {
   schema: string;
   value: unknown;
   issues: unknown[];
+  diagnostics?: string[];
 }
 
 const fixture = JSON.parse(
@@ -21,12 +22,21 @@ const fixture = JSON.parse(
 
 describe("lint against the shared schemas validation fixture", () => {
   // Lint checks a value against a schema's base rules, so cases whose rules change under
-  // conditions, or that report issue entries, are the package's alone.
+  // conditions, or that report issue entries, are the package's alone. So are cases where
+  // the schema itself fails closed, such as a pattern that does not compile with u or a
+  // reference loop: lint reports the schema, reads such a pattern as its rewrite, and does
+  // not blame values.
   const cases = fixture.cases.filter(
     (testCase) =>
       testCase.schemas[testCase.schema] &&
+      !testCase.diagnostics &&
       !/"(mutations|issues)":/.test(JSON.stringify(testCase.schemas)),
   );
+  // A variable's schema always has a type, or describes its value another way.
+  const variableCases = cases.filter((testCase) => {
+    const root = testCase.schemas[testCase.schema] as Record<string, unknown>;
+    return ["type", "schema", "oneOf", "const", "enum"].some((key) => key in root);
+  });
 
   test.each(cases.map((testCase) => [testCase.name, testCase] as const))(
     "%s",
@@ -50,7 +60,7 @@ describe("lint against the shared schemas validation fixture", () => {
     },
   );
 
-  test.each(cases.map((testCase) => [testCase.name, testCase] as const))(
+  test.each(variableCases.map((testCase) => [testCase.name, testCase] as const))(
     "%s, as a variable's value",
     (_name, testCase) => {
       const schemas: Record<string, Schema> = {};

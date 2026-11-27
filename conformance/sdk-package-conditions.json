@@ -1,0 +1,380 @@
+{
+  "kind": "featurevisor.sdk-package-conditions",
+  "schemaVersion": 1,
+  "datafile": {
+    "schemaVersion": "4",
+    "revision": "1",
+    "segments": {
+      "dutch": {
+        "hash": "d1",
+        "conditions": [
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "nl"
+          }
+        ]
+      },
+      "payingDutch": {
+        "hash": "p1",
+        "conditions": {
+          "and": [
+            "dutch",
+            {
+              "feature": "paid"
+            }
+          ]
+        }
+      }
+    },
+    "features": {
+      "paid": {
+        "hash": "f1",
+        "bucketBy": "userId",
+        "traffic": [
+          {
+            "key": "everyone",
+            "conditions": "*",
+            "percentage": 100000
+          }
+        ]
+      }
+    },
+    "variables": {}
+  },
+  "context": {
+    "country": "nl"
+  },
+  "cases": [
+    {
+      "name": "a wildcard matches",
+      "conditions": "*",
+      "expected": true
+    },
+    {
+      "name": "an attribute leaf reads the instance's context",
+      "conditions": [
+        {
+          "attribute": "country",
+          "operator": "equals",
+          "value": "nl"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "name": "a call's context is merged over the instance's",
+      "conditions": "dutch",
+      "context": {
+        "country": "de"
+      },
+      "expected": false
+    },
+    {
+      "name": "a segment reads a feature through the instance",
+      "conditions": "payingDutch",
+      "expected": true
+    },
+    {
+      "name": "a feature leaf is evaluated",
+      "conditions": {
+        "not": [
+          {
+            "feature": "paid"
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "conditions can be JSON text",
+      "conditions": "[\"dutch\"]",
+      "expected": true
+    },
+    {
+      "name": "an input leaf reads through the reader beside a segment",
+      "conditions": {
+        "and": [
+          "dutch",
+          {
+            "input": "accountType",
+            "operator": "equals",
+            "value": "business"
+          }
+        ]
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": true
+    },
+    {
+      "name": "valueFrom compares two reads that agree",
+      "conditions": {
+        "input": "confirm",
+        "operator": "equals",
+        "valueFrom": {
+          "input": "password"
+        }
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": true
+    },
+    {
+      "name": "valueFrom compares two reads that differ",
+      "conditions": {
+        "input": "confirm",
+        "operator": "equals",
+        "valueFrom": {
+          "input": "password"
+        }
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "b"
+      },
+      "expected": false
+    },
+    {
+      "name": "value is always a value, even an object naming a reader",
+      "conditions": {
+        "input": "confirm",
+        "operator": "equals",
+        "value": {
+          "input": "password"
+        }
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "a pattern read from a value never runs",
+      "conditions": {
+        "input": "confirm",
+        "operator": "matches",
+        "valueFrom": {
+          "input": "password"
+        }
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "a source no reader answers does not match",
+      "conditions": {
+        "input": "confirm",
+        "operator": "equals",
+        "valueFrom": {
+          "attribute": "country"
+        }
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "without a reader for its kind, a leaf does not match",
+      "conditions": {
+        "input": "accountType",
+        "operator": "equals",
+        "value": "business"
+      },
+      "expected": false
+    },
+    {
+      "name": "an absent read does not exist",
+      "conditions": {
+        "input": "missing",
+        "operator": "notExists"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": true
+    },
+    {
+      "name": "an absent read is not null",
+      "conditions": {
+        "input": "missing",
+        "operator": "isNull"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": false
+    },
+    {
+      "name": "a null read is null",
+      "conditions": {
+        "input": "nothing",
+        "operator": "isNull"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": true
+    },
+    {
+      "name": "a null read exists",
+      "conditions": {
+        "input": "nothing",
+        "operator": "exists"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": true
+    },
+    {
+      "name": "without a value to compare, an absent read equals",
+      "conditions": {
+        "input": "missing",
+        "operator": "equals"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": true
+    },
+    {
+      "name": "without a value to compare, a null read does not equal",
+      "conditions": {
+        "input": "nothing",
+        "operator": "equals"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": false
+    },
+    {
+      "name": "without a value to compare, a null read is not equal",
+      "conditions": {
+        "input": "nothing",
+        "operator": "notEquals"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": true
+    },
+    {
+      "name": "an absent valueFrom does not equal a null read",
+      "conditions": {
+        "input": "nothing",
+        "operator": "equals",
+        "valueFrom": {
+          "input": "missing"
+        }
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": false
+    },
+    {
+      "name": "valueFrom compares numbers",
+      "conditions": {
+        "input": "guests",
+        "operator": "greaterThan",
+        "valueFrom": {
+          "input": "rooms"
+        }
+      },
+      "input": {
+        "guests": 3,
+        "rooms": 2
+      },
+      "expected": true
+    },
+    {
+      "name": "valueFrom compares timestamps",
+      "conditions": {
+        "input": "checkOut",
+        "operator": "after",
+        "valueFrom": {
+          "input": "checkIn"
+        }
+      },
+      "input": {
+        "checkIn": "2026-12-01T14:00:00Z",
+        "checkOut": "2026-12-02T10:00:00Z"
+      },
+      "expected": true
+    },
+    {
+      "name": "a text that is not a timestamp is never after one",
+      "conditions": {
+        "input": "checkOut",
+        "operator": "after",
+        "valueFrom": {
+          "input": "checkIn"
+        }
+      },
+      "input": {
+        "checkIn": "2026-12-01T14:00:00Z",
+        "checkOut": "tomorrow"
+      },
+      "expected": false
+    },
+    {
+      "name": "reads above 2^53 compare as doubles",
+      "conditions": {
+        "input": "first",
+        "operator": "equals",
+        "valueFrom": {
+          "input": "second"
+        }
+      },
+      "input": {
+        "first": 9007199254740993,
+        "second": 9007199254740992
+      },
+      "expected": true
+    },
+    {
+      "name": "an input leaf in a group with an attribute leaf",
+      "conditions": {
+        "or": [
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "de"
+          },
+          {
+            "input": "accountType",
+            "operator": "in",
+            "value": [
+              "business",
+              "charity"
+            ]
+          }
+        ]
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": true
+    }
+  ]
+}

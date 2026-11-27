@@ -39,6 +39,8 @@ export interface Run {
   failed: boolean;
   /** How many issues of shape were found, which hold back the `issues` of every object around them. */
   shape?: number;
+  /** How many references the walk follows at this point, which only a value nested as deep can need. */
+  depth?: number;
 }
 
 export type Validate = (value: unknown, run: Run, at: Position) => void;
@@ -51,15 +53,37 @@ export type Match = (
   schema: string,
 ) => boolean;
 
+/** Why a schema fails values closed, reported once by the store as an error diagnostic. */
+export type Failure =
+  | { code: "schema_pattern_unsupported"; pattern: string }
+  | { code: "schema_mutation_error"; schema: string; error: unknown }
+  | { code: "schema_reference_depth"; schema: string };
+
 /**
  * A compiled schema by key in the current datafile, for references, or
  * undefined when it has none, with the matcher mutations' conditions use.
+ * `node` reads a schema without compiling it, for what reads a node while
+ * compiling, so a schema that references itself compiles.
  */
 export type Resolve = ((
   key: string,
 ) => { node: DatafileSchema; validate: Validate } | undefined) & {
   match?: Match;
+  node?: (key: string) => DatafileSchema | undefined;
+  fail?: (failure: Failure) => void;
 };
+
+/** A schema's node by key, without compiling it when the resolver can say. */
+export function nodeOf(resolve: Resolve, key: string): DatafileSchema | undefined {
+  return resolve.node ? resolve.node(key) : resolve(key)?.node;
+}
+
+/**
+ * References a walk follows inside one another. Only a schema that references
+ * itself without reading deeper into the value gets this far, so the walk
+ * fails closed there.
+ */
+export const MAX_REFERENCE_DEPTH = 128;
 
 type Node = DatafileSchema & Record<string, unknown>;
 
@@ -86,9 +110,9 @@ export function codePointLength(value: string): number {
   return length;
 }
 
-/** Deep equality of JSON values: arrays item by item, objects key by key in any order. */
+/** Deep equality of JSON values: arrays item by item, objects key by key in any order, numbers by value, so `-0` is `0`. */
 export function sameJson(first: unknown, second: unknown): boolean {
-  if (Object.is(first, second)) return true;
+  if (first === second) return true;
   if (typeof first !== "object" || typeof second !== "object" || !first || !second) return false;
   if (Array.isArray(first) !== Array.isArray(second)) return false;
   if (Array.isArray(first)) {
@@ -128,6 +152,8 @@ const SHAPE_CODES: ReadonlyArray<string> = [
   "additionalProperties",
   "oneOf",
   "schemaNotFound",
+  // The operators that read timestamps and versions cannot compare a value that is neither.
+  "format",
 ];
 
 export function report(
@@ -163,7 +189,7 @@ export function annotationsOf(
   const own = isPlainObject(node.annotations) ? node.annotations : undefined;
   if (typeof node.schema !== "string" || seen.has(node.schema)) return own;
   seen.add(node.schema);
-  const referenced = annotationsOf(resolve(node.schema)?.node, resolve, seen);
+  const referenced = annotationsOf(nodeOf(resolve, node.schema), resolve, seen);
   return referenced && own ? assignOwn({}, referenced, own) : own || referenced;
 }
 
@@ -202,7 +228,7 @@ export function ownScopes(
     scopes.push({ messages: node.messages as SchemaMessages, base });
   if (typeof node.schema === "string" && !seen.has(node.schema)) {
     seen.add(node.schema);
-    ownScopes(resolve(node.schema)?.node, base, resolve, scopes, seen);
+    ownScopes(nodeOf(resolve, node.schema), base, resolve, scopes, seen);
   }
   return scopes;
 }
@@ -217,7 +243,7 @@ export function resolveNode(
   if (typeof node.schema === "string") {
     if (seen.has(node.schema)) return undefined;
     seen.add(node.schema);
-    return resolveNode(resolve(node.schema)?.node, resolve, seen);
+    return resolveNode(nodeOf(resolve, node.schema), resolve, seen);
   }
   return node as Node;
 }
@@ -315,18 +341,24 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
   };
 }
 
-function compileString(node: Node): Validate {
+/**
+ * A schema pattern compiled with `u`, so `.` and negated classes read code
+ * points as every SDK's engine does, or null when it does not compile.
+ */
+export function compilePattern(source: string): RegExp | null {
+  try {
+    return new RegExp(source, "u");
+  } catch {
+    return null;
+  }
+}
+
+function compileString(node: Node, resolve: Resolve): Validate {
   const minLength = typeof node.minLength === "number" ? node.minLength : undefined;
   const maxLength = typeof node.maxLength === "number" ? node.maxLength : undefined;
   const format = node.format;
-  let pattern: RegExp | undefined;
-  if (typeof node.pattern === "string") {
-    try {
-      pattern = new RegExp(node.pattern);
-    } catch {
-      // Lint reports a pattern that does not compile.
-    }
-  }
+  const source = typeof node.pattern === "string" ? node.pattern : undefined;
+  const pattern = source !== undefined ? compilePattern(source) : undefined;
 
   return (value, run, at) => {
     const text = value as string;
@@ -344,9 +376,13 @@ function compileString(node: Node): Validate {
         report(run, at, "maxLength", { maxLength, length });
       }
     }
-    if (pattern) {
-      pattern.lastIndex = 0;
-      if (!pattern.test(text)) report(run, at, "pattern", { pattern: node.pattern });
+    if (source === undefined) return;
+    if (!pattern) {
+      // A pattern that does not compile fails closed, since no value can be shown to match it.
+      resolve.fail?.({ code: "schema_pattern_unsupported", pattern: source });
+      report(run, at, "pattern", { pattern: source });
+    } else if (!pattern.test(text)) {
+      report(run, at, "pattern", { pattern: source });
     }
   };
 }
@@ -422,8 +458,11 @@ function compileObject(node: Node, resolve: Resolve): Validate {
   }
   const required = Array.isArray(node.required) ? (node.required as string[]) : [];
   const additional = node.additionalProperties;
-  const compiledAdditional =
-    additional !== undefined && additional !== true ? compileNode(additional, resolve) : undefined;
+  const compiledAdditional = isPlainObject(additional)
+    ? compileNode(additional, resolve)
+    : undefined;
+  // Anything but `true` or a schema, `false` included, takes no key beyond `properties`.
+  const closed = additional !== undefined && additional !== true && !compiledAdditional;
 
   return (value, run, at) => {
     const object = value as Record<string, unknown>;
@@ -460,7 +499,7 @@ function compileObject(node: Node, resolve: Resolve): Validate {
           mpath: [...at.mpath, "*"],
           scopes: at.scopes,
         });
-      } else if (properties) {
+      } else if (properties || closed) {
         // An extra key has no field of its own, so the object that rejects it words its issue, without a title.
         report(run, at, "additionalProperties", { key }, [...at.path, key], untitled(at));
       } else if (!isPrimitive(child)) {
@@ -491,9 +530,23 @@ function compileRules(node: Node, resolve: Resolve): Validate {
   if (typeof node.schema === "string") {
     const key = node.schema;
     return (value, run, at) => {
+      const depth = run.depth || 0;
+      if (depth >= MAX_REFERENCE_DEPTH) {
+        resolve.fail?.({ code: "schema_reference_depth", schema: run.schema });
+        report(run, at, "refineError", {});
+        return;
+      }
       const target = resolve(key);
-      if (target) target.validate(value, run, at);
-      else report(run, at, "schemaNotFound", { schema: key });
+      if (!target) {
+        report(run, at, "schemaNotFound", { schema: key });
+        return;
+      }
+      run.depth = depth + 1;
+      try {
+        target.validate(value, run, at);
+      } finally {
+        run.depth = depth;
+      }
     };
   }
 
@@ -527,7 +580,7 @@ function compileTyped(node: Node, resolve: Resolve): Validate {
   const type = typeof node.type === "string" ? node.type : undefined;
   const check = type ? TYPE_CHECKS[type] : undefined;
   // With a type, only its own keywords can apply, so only they are compiled.
-  const string = !type || type === "string" ? compileString(node) : undefined;
+  const string = !type || type === "string" ? compileString(node, resolve) : undefined;
   const number = !type || type === "integer" || type === "number" ? compileNumber(node) : undefined;
   const array = !type || type === "array" ? compileArray(node, resolve) : undefined;
   const object = !type || type === "object" ? compileObject(node, resolve) : undefined;
@@ -645,15 +698,25 @@ export function mutatedRules(node: Node, id: string): Node {
  */
 function compileMutations(node: Node, resolve: Resolve): Validate {
   const mutations = node.mutations as unknown as DatafileSchemaMutation[];
-  const variants = new Map<string, [Validate, Node, number[]]>();
+  const variants = new Map<string, [Validate, Node, number[]] | { error: unknown }>();
   return (value, run, at) => {
     const id = matchingMutations(node, value, run.sources.info.context, resolve, run.schema);
     let variant = variants.get(id);
     if (!variant) {
-      const rules = mutatedRules(node, id);
-      const matched = id.split(",").filter(Boolean).map(Number);
-      variant = [compileNode(rules, resolve), rules, matched];
+      try {
+        const rules = mutatedRules(node, id);
+        const matched = id.split(",").filter(Boolean).map(Number);
+        variant = [compileNode(rules, resolve), rules, matched];
+      } catch (error) {
+        variant = { error };
+      }
       variants.set(id, variant);
+    }
+    if (!Array.isArray(variant)) {
+      // Operations the SDK refuses fail closed: no value can be shown to meet rules nobody can read.
+      resolve.fail?.({ code: "schema_mutation_error", schema: run.schema, error: variant.error });
+      report(run, at, "refineError", {});
+      return;
     }
     const [validate, rules, matched] = variant;
     const start = run.issues.length;
