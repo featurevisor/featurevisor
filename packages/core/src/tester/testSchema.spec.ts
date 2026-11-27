@@ -256,9 +256,26 @@ assertions:
       expect(one.assertions.map((assertion: any) => assertion.description)).toEqual([
         "Assertion #2: Second",
       ]);
+      // Runners without a schemas package never see schema specs.
       expect(
         await listEntities(deps({ executionProtocol: true, applyMatrix: true }), "test"),
       ).toEqual([]);
+      // A runner that asks for them gets every case, with its identity.
+      const [spec] = await listEntities<any>(
+        deps({
+          executionProtocol: true,
+          applyMatrix: true,
+          executionMetadata: true,
+          withSchemas: true,
+        }),
+        "test",
+      );
+      expect(spec.schema).toBe("signUp");
+      expect(spec._test.entityType).toBe("schema");
+      expect(spec.assertions.map((assertion: any) => assertion._case.id)).toEqual([
+        JSON.stringify([null, "schema", "schemas.signUp", 0, null]),
+        JSON.stringify([null, "schema", "schemas.signUp", 1, null]),
+      ]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

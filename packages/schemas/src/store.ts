@@ -1,5 +1,5 @@
 import type { Featurevisor, FeaturevisorModuleApi } from "@featurevisor/sdk";
-import type { DatafileSchema, SchemaMessages } from "@featurevisor/types";
+import type { Context, DatafileSchema, SchemaMessages } from "@featurevisor/types";
 
 import {
   compileNode,
@@ -7,6 +7,7 @@ import {
   MAX_REFERENCE_DEPTH,
   nodeOf,
   type Failure,
+  type Matcher,
   type Resolve,
   type Validate,
 } from "./engine.js";
@@ -25,6 +26,19 @@ export interface Store {
   version(key: string): unknown;
   /** Reports `schema_not_found` once per key. */
   reportMissing(key: string): void;
+  /**
+   * Runs `callback` in a package evaluation of the schema, as a getter runs a
+   * flag's: modules' `beforeEvaluation` sees `{ type: "schema", key, context }`,
+   * and every condition reads the context they leave, so a segment or an
+   * attribute means in a schema what it means in a flag.
+   */
+  evaluate<T>(key: string, context: Context | undefined, callback: (scope: Scope) => T): T;
+}
+
+/** What a schema's package evaluation gives: its context and a matcher for its conditions. */
+export interface Scope {
+  readonly context: Context;
+  readonly match: Matcher;
 }
 
 const stores = new WeakMap<Featurevisor, Store>();
@@ -54,7 +68,7 @@ function registerModule(f: Featurevisor): FeaturevisorModuleApi {
   // Another copy of this package on the same instance took the name first.
   if (!api) f.addModule(Object.freeze({ setup }));
 
-  if (!api || typeof api.getEntry !== "function" || typeof api.matchConditions !== "function") {
+  if (!api || typeof api.getEntry !== "function" || typeof api.evaluate !== "function") {
     throw new Error(
       `@featurevisor/schemas needs an @featurevisor/sdk whose modules can read datafile sections, ${FIRST_RELEASE} or later.`,
     );
@@ -87,9 +101,6 @@ export function getStore(f: Featurevisor): Store {
     compiled.set(key, { entry: node, validate });
     return { node, validate };
   };
-  // Mutations' conditions read through the SDK, so a segment means in a schema what it means in a flag.
-  resolve.match = (conditions, context, readers, schema) =>
-    api.matchConditions(conditions as never, context, { type: "schema", key: schema, readers });
   // Compiling reads the nodes of the schemas a node references without compiling them.
   resolve.node = entry;
   // A schema that fails values closed says why once, as an error.
@@ -133,6 +144,14 @@ export function getStore(f: Featurevisor): Store {
     version(key) {
       const node = entry(key);
       return node ? (node.hash ?? node) : undefined;
+    },
+    evaluate(key, context, callback) {
+      return api.evaluate({ type: "schema", key, context }, (scope) =>
+        callback({
+          context: scope.context,
+          match: (conditions, readers) => scope.matchConditions(conditions as never, { readers }),
+        }),
+      );
     },
     reportMissing(key: string) {
       if (reported.has(`missing ${key}`)) return;

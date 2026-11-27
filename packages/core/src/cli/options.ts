@@ -273,6 +273,12 @@ const definitions: Record<string, CLIOptionDefinitions> = {
       description: "emit the versioned test execution document",
       hidden: true,
     },
+    withSchemas: {
+      type: "boolean",
+      alias: "with-schemas",
+      description: "include schema specs in the test execution document, for runners that validate",
+      hidden: true,
+    },
     executionMetadata: {
       type: "boolean",
       description: "include test source and case identities",

@@ -5,7 +5,6 @@ import {
   type ConditionReaders,
 } from "@featurevisor/sdk";
 import type {
-  Context,
   DatafileSchema,
   DatafileSchemaIssueEntry,
   DatafileSchemaMutation,
@@ -41,17 +40,17 @@ export interface Run {
   shape?: number;
   /** How many references the walk follows at this point, which only a value nested as deep can need. */
   depth?: number;
+  /** Answers a mutation's or an issue entry's conditions, in the schema's package evaluation. */
+  readonly match?: Matcher;
 }
 
 export type Validate = (value: unknown, run: Run, at: Position) => void;
 
-/** Answers a mutation's conditions with the SDK's engine, for the schema being validated. */
-export type Match = (
-  conditions: unknown,
-  context: Context,
-  readers: ConditionReaders,
-  schema: string,
-) => boolean;
+/**
+ * Answers conditions with the SDK's engine, in the schema's package
+ * evaluation, so a module's context reaches them as it reaches a flag's.
+ */
+export type Matcher = (conditions: unknown, readers: ConditionReaders) => boolean;
 
 /** Why a schema fails values closed, reported once by the store as an error diagnostic. */
 export type Failure =
@@ -68,7 +67,6 @@ export type Failure =
 export type Resolve = ((
   key: string,
 ) => { node: DatafileSchema; validate: Validate } | undefined) & {
-  match?: Match;
   node?: (key: string) => DatafileSchema | undefined;
   fail?: (failure: Failure) => void;
 };
@@ -651,20 +649,13 @@ function reaches(operation: ReadonlyArray<unknown>, rule: ReadonlyArray<PathKey>
 const mutated = new WeakMap<object, Map<string, Node>>();
 
 /** Which of a node's mutations match the value at it, as an id such as `0,2,`. */
-export function matchingMutations(
-  node: Node,
-  value: unknown,
-  context: Context,
-  resolve: Resolve,
-  schema: string,
-): string {
+export function matchingMutations(node: Node, value: unknown, match: Matcher | undefined): string {
   const mutations = node.mutations as unknown as DatafileSchemaMutation[];
   // `input` reads the value at this node, so a mutation in `address` reads the address's own fields.
   const readers = { input: (path: string) => readInput(value, path) };
   let id = "";
   for (let index = 0; index < mutations.length; index++) {
-    if (resolve.match && resolve.match(mutations[index].conditions, context, readers, schema))
-      id += `${index},`;
+    if (match && match(mutations[index].conditions, readers)) id += `${index},`;
   }
   return id;
 }
@@ -700,7 +691,7 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
   const mutations = node.mutations as unknown as DatafileSchemaMutation[];
   const variants = new Map<string, [Validate, Node, number[]] | { error: unknown }>();
   return (value, run, at) => {
-    const id = matchingMutations(node, value, run.sources.info.context, resolve, run.schema);
+    const id = matchingMutations(node, value, run.match);
     let variant = variants.get(id);
     if (!variant) {
       try {
@@ -750,11 +741,11 @@ function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate 
   return (value, run, at) => {
     const shape = run.shape;
     rules(value, run, at);
-    if (run.shape !== shape || !isPlainObject(value) || !resolve.match) return;
+    if (run.shape !== shape || !isPlainObject(value) || !run.match) return;
     // `input` reads the value at this node, as a mutation's conditions do.
     const readers = { input: (path: string) => readInput(value, path) };
     for (const entry of entries) {
-      if (!resolve.match(entry.conditions, run.sources.info.context, readers, run.schema)) continue;
+      if (!run.match(entry.conditions, readers)) continue;
       const parts = entry.path ? entry.path.split(".") : [];
       const scopes = [...at.scopes];
       let field: unknown = node;

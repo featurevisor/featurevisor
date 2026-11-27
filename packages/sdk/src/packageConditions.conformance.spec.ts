@@ -11,6 +11,8 @@ interface Case {
   context?: Context;
   /** The value `input` leaves read by key. Without it, the call passes no readers. */
   input?: Record<string, unknown>;
+  /** A module whose `beforeEvaluation` merges this context over every evaluation's. */
+  module?: { context: Context };
   expected: boolean;
 }
 
@@ -38,6 +40,13 @@ describe("portable package conditions", () => {
       context: fixture.context,
       logLevel: "fatal",
     });
+    const added = testCase.module?.context;
+    if (added) {
+      f.addModule({
+        name: "context",
+        beforeEvaluation: (options) => ({ ...options, context: { ...options.context, ...added } }),
+      });
+    }
     f.addModule({ name: "package", setup: (moduleApi) => void (api = moduleApi) });
     const input = testCase.input;
     // An absent key reads as nothing, which differs from null.
@@ -50,11 +59,13 @@ describe("portable package conditions", () => {
         }
       : undefined;
 
-    // Twice, so a cached answer is the answer.
+    // Twice, so a cached answer is the answer, each in a package evaluation as a package makes one.
     for (let attempt = 0; attempt < 2; attempt++) {
-      expect(
-        api!.matchConditions(testCase.conditions as never, testCase.context || {}, options),
-      ).toBe(testCase.expected);
+      const matched = api!.evaluate(
+        { type: "schema", key: "subject", context: testCase.context || {} },
+        (scope) => scope.matchConditions(testCase.conditions as never, options),
+      );
+      expect(matched).toBe(testCase.expected);
     }
   });
 });

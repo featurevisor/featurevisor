@@ -31,7 +31,7 @@ import {
   parsePath,
   type PathStep,
 } from "./paths.js";
-import { locate, type Store } from "./store.js";
+import { locate, type Scope, type Store } from "./store.js";
 import type { StandardSchemaV1 } from "./standard.js";
 import type {
   OptionSource,
@@ -297,7 +297,7 @@ export class SchemaHandleImpl {
       view && {
         value: place(view.values, this.steps.slice(view.from), value),
         from: view.from,
-        adjust: adjuster(store.resolve, run.sources.info.context, this.key),
+        adjust: adjuster(run.match!),
       },
     );
     if (!field) return undefined;
@@ -319,20 +319,22 @@ export class SchemaHandleImpl {
     const { store } = this.context;
     const root = store.resolve(this.key);
     if (!root) return undefined;
-    const adjust = view && adjuster(store.resolve, store.f.getContext(view.context), this.key);
-    const field = locate(
-      store.resolve,
-      root.node,
-      this.steps,
-      undefined,
-      adjust && { value: view!.values, from: view!.from, adjust },
-    );
-    return adjust && field
-      ? {
-          node: resolveTree(field.node, field.value, adjust, store.resolve),
-          required: field.required,
-        }
-      : field;
+    if (!view) return locate(store.resolve, root.node, this.steps);
+    // A view's mutations match in the schema's evaluation, with the view's context.
+    return store.evaluate(this.key, view.context, (scope) => {
+      const adjust = adjuster(scope.match);
+      const field = locate(store.resolve, root.node, this.steps, undefined, {
+        value: view.values,
+        from: view.from,
+        adjust,
+      });
+      return field
+        ? {
+            node: resolveTree(field.node, field.value, adjust, store.resolve),
+            required: field.required,
+          }
+        : undefined;
+    });
   }
 
   /**
@@ -406,26 +408,28 @@ export class SchemaHandleImpl {
     return undefined;
   }
 
-  private run(given: Context | undefined): Run {
-    // A view's context, with one given to the call merged over it.
+  /**
+   * Runs `callback` with a run in the schema's package evaluation, so modules
+   * see it and its conditions read the context they leave. A view's context
+   * comes first, with one given to the call merged over it.
+   */
+  private evaluated<T>(given: Context | undefined, callback: (run: Run) => T): T {
     const own = this.view && this.view.context;
     if (own) given = given ? assignOwn({}, own, given) : own;
+    return this.context.store.evaluate(this.key, given, (scope) => callback(this.run(scope)));
+  }
+
+  private run(scope: Scope): Run {
     const instance = this.context.instanceOptions();
-    const { f } = this.context.store;
-    let context: Context | undefined;
     return {
       schema: this.key,
       issues: [],
       failed: false,
+      match: scope.match,
       sources: {
         form: this.getOptions()?.messages,
         app: instance.messages,
-        // Merged only when a message function or a check reads it.
-        info: {
-          get context() {
-            return context || (context = f.getContext(given));
-          },
-        },
+        info: { context: scope.context },
       },
       translate: instance.message,
     };
@@ -433,9 +437,10 @@ export class SchemaHandleImpl {
 
   /** The schema's own rules, without checks in code. */
   validateRules(value: unknown, options: ValidateOptions = {}): SchemaResult<unknown> {
-    const run = this.run(options.context);
-    this.applyRules(value, run);
-    return toResult(value, run.issues);
+    return this.evaluated(options.context, (run) => {
+      this.applyRules(value, run);
+      return toResult(value, run.issues);
+    });
   }
 
   private applyRules(
@@ -467,8 +472,11 @@ export class SchemaHandleImpl {
     value: unknown,
     options: ValidateOptions = {},
   ): SchemaResult<unknown> | Promise<SchemaResult<unknown>> {
-    const run = this.run(options.context);
-    const located = this.applyRules(value, run);
+    // The rules run in the schema's evaluation, and checks in code after it.
+    const { run, located } = this.evaluated(options.context, (run) => ({
+      run,
+      located: this.applyRules(value, run),
+    }));
     const checks = located ? this.checks() : [];
     if (checks.length === 0) return toResult(value, run.issues);
     const context = run.sources.info.context;
@@ -546,9 +554,11 @@ export class SchemaHandleImpl {
   private rootRuleIssues(input: unknown, context: Context | undefined): SchemaIssue[] {
     const root = this.context.store.resolve(this.key);
     if (!root) return [];
-    const run: Run = { ...this.run(context), translate: undefined };
-    root.validate(input, run, { path: [], mpath: [], scopes: [] });
-    return run.issues;
+    return this.evaluated(context, (base) => {
+      const run: Run = { ...base, translate: undefined };
+      root.validate(input, run, { path: [], mpath: [], scopes: [] });
+      return run.issues;
+    });
   }
 
   private reportCheck(
@@ -722,7 +732,7 @@ export class SchemaHandleImpl {
   private sourceInfo(options: SearchOptions) {
     return {
       input: this.view ? this.view.values : undefined,
-      context: this.run(options.context).sources.info.context,
+      context: this.evaluated(options.context, (run) => run.sources.info.context),
       signal: options.signal || neverAborted(),
     };
   }

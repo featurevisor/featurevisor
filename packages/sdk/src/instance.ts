@@ -1109,6 +1109,55 @@ export class Featurevisor {
         const entries = this.getSection(section);
         return entries ? Object.keys(entries) : [];
       },
+      evaluate: (request, callback) => {
+        const { type, key } = request;
+        let options = this.getEvaluationDependencies(request.context || {}, {}, { type, key });
+        // One session for every condition the package answers in this evaluation.
+        beginEvaluation(options as never);
+        try {
+          if (this.modules.some((current) => current.beforeEvaluation)) {
+            try {
+              options = beforeEvaluation(this.modules, options as never) as typeof options;
+            } catch (error) {
+              this.reportDiagnostic({
+                level: "error",
+                code: "evaluation_error",
+                message: "beforeEvaluation failed",
+                originalError: error,
+                details: { type, key },
+              });
+            }
+          }
+          const evaluated = options;
+          return callback({
+            context: evaluated.context,
+            matchConditions: (conditions, matchOptions = {}) => {
+              // A copy with this call's readers, in the same session.
+              const dependencies = inheritEvaluation(
+                evaluated,
+                Object.assign({}, evaluated, { readers: matchOptions.readers }),
+              );
+              try {
+                return this.conditionsAreMatched(
+                  parseConditionsIfStringified(conditions, this.reportDiagnostic) as Conditions,
+                  dependencies,
+                );
+              } catch (error) {
+                this.reportDiagnostic({
+                  level: "error",
+                  code: "evaluation_error",
+                  message: "matchConditions failed",
+                  originalError: error,
+                  details: { type, key },
+                });
+                return false;
+              }
+            },
+          });
+        } finally {
+          endEvaluation(options as never);
+        }
+      },
       matchConditions: (conditions, context, options = {}) => {
         const type = options.type || module.name || "package";
         // A session opens when a leaf first reads a dependency, and goes with this object.
@@ -1248,10 +1297,13 @@ export class Featurevisor {
     dependencies: EvaluateDependencies,
     borrowed = false,
   ): Evaluation {
+    // A package's entry key and readers stay with the package, so the flag is evaluated as itself.
     const options = Object.assign({}, dependencies, {
       type,
       featureKey,
       variableKey: undefined,
+      key: undefined,
+      readers: undefined,
       modules: this.modules,
       defaultVariableValue: undefined,
       defaultVariationValue: undefined,
@@ -1283,10 +1335,13 @@ export class Featurevisor {
     dependencies: EvaluateDependencies,
     borrowed = false,
   ): VariableValue | null {
+    // A package's entry key and readers stay with the package, so the variable is evaluated as itself.
     const options = Object.assign({}, dependencies, {
       type: "variable" as const,
       featureKey: required.feature,
       variableKey: required.variable,
+      key: undefined,
+      readers: undefined,
       modules: this.modules,
       defaultVariableValue: undefined,
       defaultVariationValue: undefined,

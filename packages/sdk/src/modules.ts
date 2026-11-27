@@ -38,6 +38,30 @@ export type FeaturevisorModuleUnsubscribe = () => Promise<void>;
 
 export type BeforeEvaluation = <TOptions extends EvaluationOptions>(options: TOptions) => TOptions;
 
+/** A package's evaluation of one of its entries, such as `{ type: "schema", key: "signUp" }`. */
+export interface PackageEvaluationRequest {
+  /** The package's own type, such as `schema`, which modules see as the evaluation's `type`. */
+  type: string;
+  /** The entry's key. */
+  key: string;
+  /** Merged over the instance's context, as a getter's is. */
+  context?: Context;
+}
+
+/** What a package evaluation's callback reads with. */
+export interface PackageEvaluationScope {
+  /** The context after every module's `beforeEvaluation`, as a getter's conditions see it. */
+  readonly context: Context;
+  /**
+   * Answers conditions with that context, in the evaluation's one dependency
+   * session, as `matchConditions` on the module API does otherwise.
+   */
+  matchConditions: (
+    conditions: Conditions | string,
+    options?: { readers?: ConditionReaders },
+  ) => boolean;
+}
+
 export interface FeaturevisorModuleApi {
   getRevision: () => string;
   onDiagnostic: (
@@ -77,6 +101,19 @@ export interface FeaturevisorModuleApi {
     context: Context,
     options?: { type?: string; key?: string; readers?: ConditionReaders },
   ) => boolean;
+  /**
+   * Evaluates a package's entry as a getter evaluates a flag: the request's
+   * context merged over the instance's, then every module's `beforeEvaluation`
+   * in registration order, with `{ type, key, context }` in the options, so a
+   * module that adds context reaches the package's conditions too. `callback`
+   * runs with that context and a `matchConditions` bound to it, and its result
+   * is returned. `afterEvaluation` does not run, since the result is the
+   * package's own, not an evaluation of a flag or a variable.
+   */
+  evaluate: <T>(
+    request: PackageEvaluationRequest,
+    callback: (scope: PackageEvaluationScope) => T,
+  ) => T;
 }
 
 /**

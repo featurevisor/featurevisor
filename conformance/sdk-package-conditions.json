@@ -38,6 +38,17 @@
             "percentage": 100000
           }
         ]
+      },
+      "dutchOnly": {
+        "hash": "f2",
+        "bucketBy": "userId",
+        "traffic": [
+          {
+            "key": "dutch",
+            "conditions": "dutch",
+            "percentage": 100000
+          }
+        ]
       }
     },
     "variables": {}
@@ -347,6 +358,75 @@
       "input": {
         "first": 9007199254740993,
         "second": 9007199254740992
+      },
+      "expected": true
+    },
+    {
+      "name": "without a module, an attribute the context lacks does not match",
+      "conditions": [
+        {
+          "attribute": "plan",
+          "operator": "equals",
+          "value": "pro"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "name": "a module's context reaches attribute leaves",
+      "conditions": [
+        {
+          "attribute": "plan",
+          "operator": "equals",
+          "value": "pro"
+        }
+      ],
+      "module": {
+        "context": {
+          "plan": "pro"
+        }
+      },
+      "expected": true
+    },
+    {
+      "name": "a module's context goes over the call's, as for flags",
+      "conditions": "dutch",
+      "context": {
+        "country": "de"
+      },
+      "module": {
+        "context": {
+          "country": "nl"
+        }
+      },
+      "expected": true
+    },
+    {
+      "name": "without a module, a feature gated by the context is off",
+      "conditions": [
+        {
+          "feature": "dutchOnly"
+        }
+      ],
+      "context": {
+        "country": "de"
+      },
+      "expected": false
+    },
+    {
+      "name": "a module's context reaches feature leaves",
+      "conditions": [
+        {
+          "feature": "dutchOnly"
+        }
+      ],
+      "context": {
+        "country": "de"
+      },
+      "module": {
+        "context": {
+          "country": "nl"
+        }
       },
       "expected": true
     },

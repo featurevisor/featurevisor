@@ -256,14 +256,17 @@ The native copy guard requires this file in every native SDK.
 ## Package conditions
 
 `sdk-package-conditions.json` uses `kind: "featurevisor.sdk-package-conditions"`
-and `schemaVersion: 1`, for SDKs with the module API's `matchConditions`. Create
-one instance from the fixture's `datafile` and `context`, register a module to
-reach its API, and call `matchConditions` with each case's `conditions` and
-`context`, twice. When a case gives `input`, pass a reader for `input` leaves
-that returns the value under the path as a key, and reads a missing key as
-absent, which differs from null. Without `input`, pass no readers. Compare the
-answer with `expected`. `runtime.md` describes what the cases pin, under
-"Package conditions".
+and `schemaVersion: 1`, for SDKs with the module API's `evaluate`. For each case,
+create an instance from the fixture's `datafile` and `context`. When the case
+gives `module`, first add a module whose `beforeEvaluation` merges its
+`context` over the options' context, for every evaluation. Register a module to
+reach the API, and evaluate `{ type: "schema", key: "subject" }` with the case's
+`context`, calling the scope's `matchConditions` with the case's `conditions`,
+twice. When a case gives `input`, pass a reader for `input` leaves that returns
+the value under the path as a key, and reads a missing key as absent, which
+differs from null. Without `input`, pass no readers. Compare the answer with
+`expected`. `runtime.md` describes what the cases pin, under "Package
+conditions".
 
 ## Schemas validation
 

@@ -1,6 +1,11 @@
-import type { Context } from "@featurevisor/types";
-
-import { isPlainObject, matchingMutations, mutatedRules, nodeOf, type Resolve } from "./engine.js";
+import {
+  isPlainObject,
+  matchingMutations,
+  mutatedRules,
+  nodeOf,
+  type Matcher,
+  type Resolve,
+} from "./engine.js";
 import { assignOwn, hasOwn, type PathStep } from "./paths.js";
 
 type Node = Record<string, unknown>;
@@ -13,15 +18,12 @@ export type Adjust = (node: unknown, value: unknown) => unknown;
  * applied stays as it is, since a view describes a form and validating
  * reports the failure.
  */
-export function adjuster(resolve: Resolve, context: Context, schema: string): Adjust {
+export function adjuster(match: Matcher): Adjust {
   return (node, value) => {
     if (!isPlainObject(node) || !Array.isArray(node.mutations) || node.mutations.length === 0)
       return node;
     try {
-      return mutatedRules(
-        node as never,
-        matchingMutations(node as never, value, context, resolve, schema),
-      );
+      return mutatedRules(node as never, matchingMutations(node as never, value, match));
     } catch {
       return node;
     }

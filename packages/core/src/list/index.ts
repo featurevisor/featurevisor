@@ -647,8 +647,9 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
             : (test as unknown as TestSchema).schema
               ? "schema"
               : "feature";
-      // Native runners cannot validate schemas yet, so their execution documents leave schema specs out.
-      if (options.executionProtocol && testEntityType === "schema") continue;
+      // A runner that validates with a schemas package asks for schema specs with --with-schemas.
+      if (options.executionProtocol && testEntityType === "schema" && !options.withSchemas)
+        continue;
       let testAssertions = test.assertions;
       const set =
         typeof options.set === "string"
@@ -1178,6 +1179,7 @@ function assertListOptions(options: Record<string, any>, projectConfig?: Project
     "assertionPattern",
     "executionMetadata",
     "executionProtocol",
+    "withSchemas",
     "case",
   ];
 

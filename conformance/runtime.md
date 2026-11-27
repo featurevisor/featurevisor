@@ -841,11 +841,21 @@ A reader tells an absent value from null. A leaf with no `value` and no
 `equals` matches only an absent read and `notEquals` only a present one, null
 included. A `valueFrom` that reads nothing never equals a null read.
 
-`matchConditions` runs no module phases for the package's own entry, so a
-module's `beforeEvaluation` can add context for flags but not for a package's
-attribute leaves. Feature and variable leaves still run as evaluations, with
-their modules. `sdk-package-conditions.json` pins these answers for every SDK
-with a package.
+A package answers its conditions in a package evaluation,
+`evaluate({ type, key, context }, callback)` on the module API, as a getter
+evaluates a flag. The request's context is merged over the instance's, then
+every module's `beforeEvaluation` runs in registration order with the
+package's `type`, such as `schema`, its entry's `key` and that context, so a
+module that adds or changes context does so for every condition the package
+answers, as it does for flags. The callback gets the resulting context and a
+`matchConditions` bound to it and to one dependency session, whose requester is
+the entry, and its result is the evaluation's. `bucketKey`, `bucketValue` and
+`afterEvaluation` do not run, since the result is the package's own, not a
+flag's or a variable's. A feature or variable leaf is evaluated as itself, with
+its own modules, never with the package's key or readers. `matchConditions`
+called outside an evaluation runs no module phases. `sdk-package-conditions.json`
+pins these answers for every SDK with a package, each case answered in a
+package evaluation, some with a module that adds context.
 
 ## SDK implementation sequence
 

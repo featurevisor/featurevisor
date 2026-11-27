@@ -121,6 +121,43 @@ describe("matchConditions on the module API", () => {
     expect(seen).toEqual([{ featureKey: "paid", dependencyOf: { type: "schema", key: "signUp" } }]);
   });
 
+  test("evaluate runs the modules for the entry, as a getter does, and answers in one session", () => {
+    const before: unknown[] = [];
+    const after: unknown[] = [];
+    const { api } = setup([
+      {
+        name: "geo",
+        beforeEvaluation: (options) => {
+          const { type, key } = options as unknown as { type: string; key?: string };
+          if (key) before.push({ type, key, country: options.context.country });
+          // A module that adds context, as one reading a request's country would.
+          return { ...options, context: { ...options.context, country: "nl" } };
+        },
+        afterEvaluation: (evaluation, options) => {
+          after.push({ featureKey: evaluation.featureKey, dependencyOf: options.dependencyOf });
+          return evaluation;
+        },
+      },
+    ]);
+
+    const result = api.evaluate(
+      { type: "schema", key: "signUp", context: { country: "de" } },
+      (scope) => ({
+        country: scope.context.country,
+        dutch: scope.matchConditions("dutch"),
+        paid: scope.matchConditions([{ feature: "paid" }]),
+        payingDutch: scope.matchConditions("payingDutch"),
+      }),
+    );
+
+    expect(result).toEqual({ country: "nl", dutch: true, paid: true, payingDutch: true });
+    expect(before).toEqual([{ type: "schema", key: "signUp", country: "de" }]);
+    // The feature is read once in the evaluation's session, for the entry.
+    expect(after).toEqual([
+      { featureKey: "paid", dependencyOf: { type: "schema", key: "signUp" } },
+    ]);
+  });
+
   test("a condition that cannot be answered reports evaluation_error and does not match", () => {
     const { api, diagnostics } = setup();
     const readers = {

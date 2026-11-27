@@ -3537,28 +3537,6 @@
       ]
     },
     {
-      "name": "references at the same value count to exactly 128",
-      "schemas": {
-        "subject": {
-          "hash": "subject-1",
-          "oneOf": [
-            {
-              "schema": "subject"
-            },
-            {
-              "type": "string"
-            }
-          ]
-        }
-      },
-      "schema": "subject",
-      "value": "a",
-      "issues": [],
-      "diagnostics": [
-        "schema_reference_depth"
-      ]
-    },
-    {
       "name": "a mutation's conditions can be JSON text",
       "schemas": {
         "subject": {

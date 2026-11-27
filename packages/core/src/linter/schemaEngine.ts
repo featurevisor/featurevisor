@@ -58,6 +58,11 @@ function engineFor(schemasByKey: Record<string, Schema>): Engine {
         : undefined,
     getEntryKeys: (section: string) => (section === "schemas" ? Object.keys(entries) : []),
     matchConditions: () => false,
+    // Lint checks a schema's base rules, so no condition matches and no module runs.
+    evaluate: (
+      request: { context?: Record<string, unknown> },
+      callback: (scope: unknown) => unknown,
+    ) => callback({ context: request.context || {}, matchConditions: () => false }),
     getRevision: () => "lint",
     reportDiagnostic: () => {},
   } as unknown as FeaturevisorModuleApi;

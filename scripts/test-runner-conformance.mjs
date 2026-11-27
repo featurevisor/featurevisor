@@ -322,6 +322,108 @@ function comparable(report) {
   };
 }
 
+/** Schema specs, which runners validate with their schemas package, as the JavaScript CLI does. */
+function schemaSpecsFixture() {
+  const project = fixture("schema specs");
+  write(project, "segments/business.json", {
+    description: "Business accounts",
+    conditions: [{ attribute: "plan", operator: "equals", value: "business" }],
+  });
+  write(project, "attributes/plan.json", { description: "Plan", type: "string" });
+  write(project, "targets/forms.json", {
+    description: "Forms",
+    includeSchemas: ["signUp", "address"],
+  });
+  write(project, "schemas/address.json", {
+    description: "An address",
+    tags: ["all"],
+    type: "object",
+    properties: { city: { type: "string", minLength: 1 } },
+    required: ["city"],
+  });
+  write(project, "schemas/signUp.json", {
+    description: "A sign up form",
+    tags: ["all"],
+    type: "object",
+    properties: {
+      accountType: { type: "string", enum: ["personal", "business"] },
+      displayName: { type: "string", minLength: 2, annotations: { title: "Display name" } },
+      taxId: { type: "string", pattern: "^[A-Z]{2}[0-9]{9}$" },
+      address: { schema: "address" },
+    },
+    required: ["accountType", "displayName"],
+    mutations: [
+      {
+        key: "business",
+        conditions: [{ input: "accountType", operator: "equals", value: "business" }],
+        mutate: { "required:appendUnique": "taxId" },
+      },
+      {
+        key: "businessPlan",
+        conditions: ["business"],
+        mutate: { "properties.displayName.maxLength": 10 },
+      },
+    ],
+    issues: [
+      {
+        key: "noAda",
+        conditions: [{ input: "displayName", operator: "equals", value: "Ada" }],
+        path: "displayName",
+        message: "Pick another name",
+      },
+    ],
+  });
+  const forms = { environment: "production", target: "forms" };
+  write(project, "tests/signUp.spec.json", {
+    schema: "signUp",
+    assertions: [
+      {
+        ...forms,
+        value: { accountType: "personal", displayName: "Grace" },
+        expectedToBeValid: true,
+      },
+      {
+        ...forms,
+        description: "A business needs a tax ID",
+        value: { accountType: "business", displayName: "G" },
+        expectedIssues: [
+          {
+            path: ["displayName"],
+            code: "minLength",
+            params: { minLength: 2, title: "Display name" },
+          },
+          { path: ["taxId"], code: "required", mutation: "business" },
+        ],
+      },
+      {
+        ...forms,
+        value: { accountType: "personal", displayName: "Ada" },
+        expectedIssues: [{ path: ["displayName"], code: "refine", message: "Pick another name" }],
+      },
+      {
+        ...forms,
+        description: "The context a segment reads",
+        context: { plan: "business" },
+        value: { accountType: "personal", displayName: "Grace Hopper" },
+        expectedIssues: [{ path: ["displayName"], code: "maxLength", mutation: "businessPlan" }],
+      },
+      {
+        ...forms,
+        matrix: { accountType: ["personal", "other"] },
+        value: { accountType: "${{ accountType }}", displayName: "Grace", address: {} },
+        expectedIssues: [{ path: ["address", "city"], code: "required" }],
+      },
+      {
+        ...forms,
+        description: "A wrong expectation fails",
+        value: { accountType: "personal" },
+        expectedToBeValid: true,
+      },
+    ],
+  });
+  return project;
+}
+
 function collisionFixture() {
   const project = fixture("cache identities");
   rmSync(join(project, "tests"), { recursive: true });
@@ -722,6 +824,14 @@ try {
     checks: [{ feature: "checkout", enabled: true }],
     unexpectedProperty: true,
   });
+  const schemaProject = schemaSpecsFixture();
+  const schemaBaseline = execute("javascript", schemaProject, []);
+  assert.equal(schemaBaseline.passed, false);
+  const schemaSpec = schemaBaseline.results.find((spec) => spec.type === "schema");
+  assert.deepEqual(
+    schemaSpec.cases.map((testCase) => testCase.passed),
+    [true, true, true, true, true, false, false],
+  );
   const baseline = execute("javascript", project, ["--coverage", "--uncovered"]);
   assert.equal(baseline.passed, false);
   assert.deepEqual(baseline.summary.assertions, { passed: 4, failed: 2 });
@@ -730,6 +840,11 @@ try {
     { set: null, features: ["unused"], variables: ["unusedValue"] },
   ]);
   for (const name of names) {
+    assert.deepEqual(
+      comparable(execute(name, schemaProject, [])),
+      comparable(schemaBaseline),
+      `${name}: schema specs differ`,
+    );
     for (const { project, baseline } of dependentProjects) {
       const dependentReport = execute(name, project, ["--coverage"]);
       assert.deepEqual(

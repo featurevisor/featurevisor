@@ -2227,6 +2227,61 @@ describe("hardening", () => {
   });
 });
 
+describe("modules", () => {
+  test("context a module adds reaches mutations, issue entries and views, as it reaches flags", () => {
+    const seen: unknown[] = [];
+    const f = createFeaturevisor({
+      datafile: {
+        ...datafile({
+          signUp: {
+            hash: "s1",
+            type: "object",
+            properties: { taxId: { type: "string" }, name: { type: "string" } },
+            mutations: [
+              {
+                key: "dutch",
+                conditions: [{ attribute: "country", operator: "equals", value: "nl" }],
+                operations: [{ op: "appendUnique", path: ["required"], value: "taxId" }],
+              },
+            ] as never,
+            issues: [
+              {
+                key: "noAda",
+                conditions: ["dutch", { input: "name", operator: "equals", value: "Ada" }],
+                path: "name",
+                message: "Pick another name",
+              },
+            ] as never,
+          },
+        }),
+        segments: {
+          dutch: { conditions: [{ attribute: "country", operator: "equals", value: "nl" }] },
+        },
+      } as DatafileContent,
+      logLevel: "fatal",
+      modules: [
+        {
+          name: "geo",
+          beforeEvaluation: (options) => {
+            const { type, key } = options as unknown as { type: string; key?: string };
+            seen.push([type, key]);
+            return { ...options, context: { ...options.context, country: "nl" } };
+          },
+        },
+      ],
+    });
+    const s = createSchemas(f);
+
+    expect(codes(s.validate("signUp", { name: "Ada" }).issues)).toEqual([["required", "taxId"]]);
+    expect(codes(s.validate("signUp", { name: "Ada", taxId: "x" }).issues)).toEqual([
+      ["refine", "name"],
+    ]);
+    expect(s.get("signUp").withInput({}).at("taxId").constraints.required).toBe(true);
+    // One evaluation per validation and per view, each the schema's own.
+    expect(seen.every(([type, key]) => type === "schema" && key === "signUp")).toBe(true);
+  });
+});
+
 describe("schemas that fail closed", () => {
   // Errors reach onDiagnostic only at their own level or below.
   function failing(schemas: Record<string, DatafileSchema>) {

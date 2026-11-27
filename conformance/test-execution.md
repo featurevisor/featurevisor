@@ -174,6 +174,32 @@ their existing false predicate result. See
 [array list membership](runtime.md#array-list-membership) for strict equality
 and the separate runtime fallback behaviour.
 
+## Schema specs
+
+A runner with a schemas package asks for schema specs too:
+
+```sh
+npx featurevisor list --tests --execution-protocol --with-schemas
+```
+
+Without `--with-schemas` the document leaves them out, so a runner without a
+schemas package keeps working. A schema spec's owner is `schema`, and its
+`_test.entityType` is `schema`. Each assertion has an optional `environment`,
+`target` and `context`, the `value` to validate, and `expectedToBeValid`,
+`expectedIssues` or both, with `_case` as other assertions have.
+
+Select the datafile of the assertion's environment and Target as for feature
+assertions, and fail the case when it is missing. A datafile without the schema
+in its `schemas` section fails the case with `Target "<target>" does not
+deliver schema "<schema>"`. Otherwise create an SDK instance from that datafile
+with the assertion's context, a schemas instance on it, and validate the value.
+`expectedToBeValid` compares with whether the value has no issues. Each expected
+issue pairs with one issue found that has every field it gives: the `path`
+exactly, `code`, `mutation`, `message`, and each of its `params` by JSON
+equality. Every issue found must be expected. Report the spec with `type:
+"schema"`, and each failed comparison as an error of type `schema`. Schema specs
+select no features or variables for coverage.
+
 ## Evolution and verification
 
 Increment this version when normalized execution semantics require new runner

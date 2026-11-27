@@ -43,6 +43,8 @@ export type {
   FeaturevisorModuleApi,
   FeaturevisorModuleUnsubscribe,
   FeaturevisorUnsubscribe,
+  PackageEvaluationRequest,
+  PackageEvaluationScope,
 } from "./modules.js";
 export type {
   ContextSetEventDetails,
