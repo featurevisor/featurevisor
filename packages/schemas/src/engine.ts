@@ -88,8 +88,13 @@ type Node = DatafileSchema & Record<string, unknown>;
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
-  // Any realm's `Object.prototype`, as `structuredClone`, a frame or a worker can hand over.
-  return prototype === null || Object.getPrototypeOf(prototype) === null;
+  // This realm's `Object.prototype` first, then any realm's, as `structuredClone`,
+  // a frame or a worker can hand over.
+  return (
+    prototype === Object.prototype ||
+    prototype === null ||
+    Object.getPrototypeOf(prototype) === null
+  );
 }
 
 /** A string's length in code points, as JSON Schema counts it, so an emoji counts one. */
