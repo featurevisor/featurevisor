@@ -38,6 +38,7 @@ import { FeaturevisorChildInstance } from "./child.js";
 import { applyVariableOperations, copyVariableObject } from "./mutations.js";
 import type {
   ContextSetEventDetails,
+  DatafileSetEventDetails,
   EventCallback,
   EventDetailsByName,
   EventName,
@@ -225,8 +226,9 @@ function mergeStoredDatafile(
   return merged;
 }
 
-function isEmptyLookup(value: object): boolean {
-  for (const key in value) if (hasOwn(value, key)) return false;
+/** Whether a lookup has no entries. An absent one, such as a datafile without `variables`, has none. */
+function isEmptyLookup(value: object | undefined): boolean {
+  for (const key in value) if (hasOwn(value as object, key)) return false;
   return true;
 }
 
@@ -250,26 +252,6 @@ function getChangedEntityKeys(
     if (!hasOwn(previous, key)) keys.push(key);
   }
   return keys;
-}
-
-function getDatafileSetEventDetails(
-  previousDatafile: DatafileContent,
-  newDatafile: DatafileContent,
-  replace = false,
-) {
-  const previousRevision = previousDatafile.revision;
-  const newRevision = newDatafile.revision;
-
-  return {
-    revision: newRevision,
-    previousRevision,
-    revisionChanged: previousRevision !== newRevision,
-    features: getChangedEntityKeys(previousDatafile.features, newDatafile.features),
-    variables: getChangedEntityKeys(previousDatafile.variables || {}, newDatafile.variables || {}),
-    segments: [] as SegmentKey[],
-    sections: getChangedSections(previousDatafile, newDatafile),
-    replaced: replace,
-  };
 }
 
 /**
@@ -419,104 +401,15 @@ export class Featurevisor {
       const storedDatafile = replace
         ? resolvedDatafile
         : mergeStoredDatafile(this.datafile, resolvedDatafile);
-      const details = getDatafileSetEventDetails(this.datafile, storedDatafile, replace);
-      // A replace considers the segments of both datafiles, each once.
-      const previousSegments = this.datafile.segments;
-      const segmentKeys = !replace
-        ? Object.keys(resolvedDatafile.segments)
-        : isEmptyLookup(previousSegments)
-          ? Object.keys(storedDatafile.segments)
-          : Object.keys(previousSegments).concat(
-              Object.keys(storedDatafile.segments).filter(
-                (segmentKey) => !hasOwn(previousSegments, segmentKey),
-              ),
-            );
-      // The first datafile reports every entity, so it needs no comparisons or
-      // dependency index. The index is built on demand by the next update.
-      const previousIsEmpty =
-        isEmptyLookup(this.datafile.features) &&
-        isEmptyLookup(this.datafile.variables || {}) &&
-        isEmptyLookup(this.datafile.segments);
-      const changedSegments = previousIsEmpty
-        ? segmentKeys
-        : segmentKeys.filter((segmentKey) => {
-            const previousSegment = hasOwn(this.datafile.segments, segmentKey)
-              ? this.datafile.segments[segmentKey]
-              : undefined;
-            const nextSegment = hasOwn(storedDatafile.segments, segmentKey)
-              ? storedDatafile.segments[segmentKey]
-              : undefined;
-            return JSON.stringify(previousSegment) !== JSON.stringify(nextSegment);
-          });
-      details.segments = changedSegments;
-
-      if (previousIsEmpty) {
-        this.dependencyIndex = undefined;
-      } else if (!replace) {
-        const hasFeatureDefinitions = Object.keys(resolvedDatafile.features).length > 0;
-        const hasVariableDefinitions = Object.keys(resolvedDatafile.variables || {}).length > 0;
-        const hasUnreportedDefinitions =
-          (hasFeatureDefinitions &&
-            hasUnreportedKey({}, resolvedDatafile.features, details.features)) ||
-          (hasVariableDefinitions &&
-            hasUnreportedKey({}, resolvedDatafile.variables || {}, details.variables));
-
-        if (
-          details.features.length > 0 ||
-          details.variables.length > 0 ||
-          changedSegments.length > 0
-        ) {
-          if (hasUnreportedDefinitions) {
-            addDatafileDependencyChanges(
-              details.features,
-              details.variables,
-              changedSegments,
-              this.dependencyIndex || createDatafileDependencyIndex(this.datafile),
-            );
-          }
-          // Segment updates can change edges even without incoming getter definitions.
-          this.dependencyIndex = createDatafileDependencyIndex(storedDatafile);
-          addDatafileDependencyChanges(
-            details.features,
-            details.variables,
-            changedSegments,
-            this.dependencyIndex,
-          );
-        } else if (hasFeatureDefinitions || hasVariableDefinitions) {
-          this.dependencyIndex = undefined;
-        }
-      } else if (
-        details.features.length > 0 ||
-        details.variables.length > 0 ||
-        changedSegments.length > 0
-      ) {
-        if (
-          hasUnreportedKey(this.datafile.features, storedDatafile.features, details.features) ||
-          hasUnreportedKey(
-            this.datafile.variables || {},
-            storedDatafile.variables || {},
-            details.variables,
-          )
-        ) {
-          const previousIndex =
-            this.dependencyIndex || createDatafileDependencyIndex(this.datafile);
-          const nextIndex = createDatafileDependencyIndex(storedDatafile);
-          addDatafileDependencyChanges(
-            details.features,
-            details.variables,
-            changedSegments,
-            previousIndex,
-          );
-          addDatafileDependencyChanges(
-            details.features,
-            details.variables,
-            changedSegments,
-            nextIndex,
-          );
-        }
-        this.dependencyIndex = undefined;
-      } else {
-        this.dependencyIndex = undefined;
+      // Only a datafile_set listener or an info diagnostic receiver reads the
+      // details, so only then are they and the dependency closure worked out.
+      // The index is dropped unless they keep it, and the next update that is
+      // read builds it again from the datafile it has.
+      const index = this.dependencyIndex;
+      this.dependencyIndex = undefined;
+      let details: DatafileSetEventDetails | undefined;
+      if (this.receivesEvent("datafile_set", "info")) {
+        details = this.getDatafileSetDetails(resolvedDatafile, storedDatafile, replace, index);
       }
 
       if (replace) {
@@ -536,13 +429,15 @@ export class Featurevisor {
       // Report after storage so callbacks can read the newly accepted datafile.
       for (const diagnostic of diagnostics) this.reportDiagnostic(diagnostic);
 
-      this.reportDiagnostic({
-        level: "info",
-        code: "datafile_set",
-        message: "Datafile set",
-        details,
-      });
-      this.trigger("datafile_set", details);
+      if (details) {
+        this.reportDiagnostic({
+          level: "info",
+          code: "datafile_set",
+          message: "Datafile set",
+          details: details as unknown as Record<string, unknown>,
+        });
+        this.trigger("datafile_set", details);
+      }
       return true;
     } catch (e) {
       this.reportDiagnostic({
@@ -554,6 +449,120 @@ export class Featurevisor {
       });
       return false;
     }
+  }
+
+  /**
+   * The details of a datafile_set event: what changed between the current and
+   * the stored datafile, following dependencies through the index the
+   * instance kept, if any. A merge keeps one for the next update.
+   */
+  private getDatafileSetDetails(
+    resolvedDatafile: DatafileContent,
+    storedDatafile: DatafileContent,
+    replace: boolean,
+    index: DatafileDependencyIndex | undefined,
+  ): DatafileSetEventDetails {
+    const previous = this.datafile;
+    // A replace considers the segments of both datafiles, each once.
+    const previousSegments = previous.segments;
+    const segmentKeys = !replace
+      ? Object.keys(resolvedDatafile.segments)
+      : isEmptyLookup(previousSegments)
+        ? Object.keys(storedDatafile.segments)
+        : Object.keys(previousSegments).concat(
+            Object.keys(storedDatafile.segments).filter(
+              (segmentKey) => !hasOwn(previousSegments, segmentKey),
+            ),
+          );
+    // The first datafile reports every entity, so it needs no comparisons or
+    // dependency index. The index is built on demand by the next update.
+    const previousIsEmpty =
+      isEmptyLookup(previous.features) &&
+      isEmptyLookup(previous.variables) &&
+      isEmptyLookup(previousSegments);
+    const changedSegments = previousIsEmpty
+      ? segmentKeys
+      : segmentKeys.filter((segmentKey) => {
+          const previousSegment = hasOwn(previousSegments, segmentKey)
+            ? previousSegments[segmentKey]
+            : undefined;
+          const nextSegment = hasOwn(storedDatafile.segments, segmentKey)
+            ? storedDatafile.segments[segmentKey]
+            : undefined;
+          return JSON.stringify(previousSegment) !== JSON.stringify(nextSegment);
+        });
+    const details: DatafileSetEventDetails = {
+      revision: storedDatafile.revision,
+      previousRevision: previous.revision,
+      revisionChanged: previous.revision !== storedDatafile.revision,
+      features: getChangedEntityKeys(previous.features, storedDatafile.features),
+      variables: getChangedEntityKeys(previous.variables || {}, storedDatafile.variables || {}),
+      segments: changedSegments,
+      sections: getChangedSections(previous, storedDatafile),
+      replaced: replace,
+    };
+
+    const changed =
+      details.features.length > 0 || details.variables.length > 0 || changedSegments.length > 0;
+    if (previousIsEmpty) {
+      // The first datafile reports everything, with no index to keep.
+    } else if (!replace) {
+      const hasFeatureDefinitions = !isEmptyLookup(resolvedDatafile.features);
+      const hasVariableDefinitions = !isEmptyLookup(resolvedDatafile.variables);
+      const hasUnreportedDefinitions =
+        (hasFeatureDefinitions &&
+          hasUnreportedKey({}, resolvedDatafile.features, details.features)) ||
+        (hasVariableDefinitions &&
+          hasUnreportedKey({}, resolvedDatafile.variables || {}, details.variables));
+
+      if (changed) {
+        if (hasUnreportedDefinitions) {
+          addDatafileDependencyChanges(
+            details.features,
+            details.variables,
+            changedSegments,
+            index || createDatafileDependencyIndex(previous),
+          );
+        }
+        // Segment updates can change edges even without incoming getter definitions.
+        this.dependencyIndex = createDatafileDependencyIndex(storedDatafile);
+        addDatafileDependencyChanges(
+          details.features,
+          details.variables,
+          changedSegments,
+          this.dependencyIndex,
+        );
+      } else if (!hasFeatureDefinitions && !hasVariableDefinitions) {
+        // Nothing the index holds changed, so it stays.
+        this.dependencyIndex = index;
+      }
+    } else if (changed) {
+      if (
+        hasUnreportedKey(previous.features, storedDatafile.features, details.features) ||
+        hasUnreportedKey(
+          previous.variables || {},
+          storedDatafile.variables || {},
+          details.variables,
+        )
+      ) {
+        const previousIndex = index || createDatafileDependencyIndex(previous);
+        const nextIndex = createDatafileDependencyIndex(storedDatafile);
+        addDatafileDependencyChanges(
+          details.features,
+          details.variables,
+          changedSegments,
+          previousIndex,
+        );
+        addDatafileDependencyChanges(
+          details.features,
+          details.variables,
+          changedSegments,
+          nextIndex,
+        );
+      }
+    }
+
+    return details;
   }
 
   setStickyFeatures(stickyFeatures: StickyFeatures, replace = false) {
@@ -992,6 +1001,15 @@ export class Featurevisor {
    * always does, since it also reaches error listeners. These are the checks
    * `reportDiagnostic` makes, so callers can skip building details nobody reads.
    */
+  /**
+   * Whether an event's details reach anyone: a listener, or a receiver of the
+   * diagnostic the SDK reports with them, at its level.
+   */
+  private receivesEvent(event: EventName, level: FeaturevisorLogLevel): boolean {
+    const listeners = this.listeners[event];
+    return (listeners !== undefined && listeners.length > 0) || this.receivesDiagnostic(level);
+  }
+
   private receivesDiagnostic(
     level: FeaturevisorLogLevel,
     sourceModule?: FeaturevisorModule,
@@ -1237,16 +1255,14 @@ export class Featurevisor {
     this.evaluationGeneration++;
     // Only a listener or a debug diagnostic handler receives the details, so
     // only then are the changed keys worked out.
-    const listeners = this.listeners.context_set;
-    const details =
-      (listeners !== undefined && listeners.length > 0) || this.receivesDiagnostic("debug")
-        ? createContextSetDetails(
-            this.context,
-            replace,
-            previousContext,
-            replace ? undefined : context,
-          )
-        : ({ context: this.context, replaced: replace } as ContextSetEventDetails);
+    const details = this.receivesEvent("context_set", "debug")
+      ? createContextSetDetails(
+          this.context,
+          replace,
+          previousContext,
+          replace ? undefined : context,
+        )
+      : ({ context: this.context, replaced: replace } as ContextSetEventDetails);
 
     this.trigger("context_set", details);
     this.reportDiagnostic({
