@@ -158,6 +158,36 @@ describe("matchConditions on the module API", () => {
     ]);
   });
 
+  test("evaluate without a beforeEvaluation module still answers in one session", () => {
+    const after: unknown[] = [];
+    const { api } = setup([
+      {
+        name: "reads",
+        afterEvaluation: (evaluation, options) => {
+          after.push({ featureKey: evaluation.featureKey, dependencyOf: options.dependencyOf });
+          return evaluation;
+        },
+      },
+    ]);
+
+    const result = api.evaluate({ type: "schema", key: "signUp" }, (scope) => [
+      scope.matchConditions([{ feature: "paid" }]),
+      scope.matchConditions("payingDutch"),
+    ]);
+
+    expect(result).toEqual([true, true]);
+    // The session opens with the first read and serves the second.
+    expect(after).toEqual([
+      { featureKey: "paid", dependencyOf: { type: "schema", key: "signUp" } },
+    ]);
+
+    // A new evaluation reads the feature again.
+    api.evaluate({ type: "schema", key: "signUp" }, (scope) =>
+      scope.matchConditions([{ feature: "paid" }]),
+    );
+    expect(after).toHaveLength(2);
+  });
+
   test("a condition that cannot be answered reports evaluation_error and does not match", () => {
     const { api, diagnostics } = setup();
     const readers = {
@@ -170,5 +200,35 @@ describe("matchConditions on the module API", () => {
       api.matchConditions({ input: "x", operator: "equals", value: 1 } as never, {}, { readers }),
     ).toBe(false);
     expect(diagnostics).toEqual(["evaluation_error"]);
+  });
+});
+
+describe("conditions as JSON text", () => {
+  test("are parsed once per text for the current datafile, and again after it changes", () => {
+    const { f, api } = setup();
+    const text = JSON.stringify({ attribute: "country", operator: "equals", value: "nl" });
+    const parse = jest.spyOn(JSON, "parse");
+    try {
+      expect(api.matchConditions(text, {})).toBe(true);
+      expect(api.matchConditions(text, { country: "de" })).toBe(false);
+      expect(
+        api.evaluate({ type: "schema", key: "signUp" }, (scope) => scope.matchConditions(text)),
+      ).toBe(true);
+      expect(parse.mock.calls.filter(([value]) => value === text)).toHaveLength(1);
+
+      f.setDatafile({ ...datafile, revision: "2" });
+      expect(api.matchConditions(text, {})).toBe(true);
+      expect(parse.mock.calls.filter(([value]) => value === text)).toHaveLength(2);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  test("that does not parse is reported on every call and never matches", () => {
+    const { api, diagnostics } = setup();
+
+    expect(api.matchConditions('{"attribute":', {})).toBe(false);
+    expect(api.matchConditions('{"attribute":', {})).toBe(false);
+    expect(diagnostics.filter((code) => code === "conditions_parse_error")).toHaveLength(2);
   });
 });

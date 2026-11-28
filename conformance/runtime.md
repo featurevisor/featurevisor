@@ -834,7 +834,9 @@ reader it names instead, so two reads can be compared. A `valueFrom` that no
 reader answers, or one with `matches` or `notMatches`, does not match, since a
 pattern read from a value is one nobody reviewed. Without a reader for its key,
 a leaf does not match. A condition that cannot be answered reports
-`evaluation_error` and does not match.
+`evaluation_error` and does not match. Conditions may be JSON text, as Core
+writes them, and text that starts like JSON but does not parse reports
+`conditions_parse_error` and does not match.
 
 A reader tells an absent value from null. A leaf with no `value` and no
 `valueFrom` compares with nothing, as JavaScript compares with `undefined`, so

@@ -360,6 +360,12 @@ export class Featurevisor {
   private evaluationGeneration = 0;
   private regexCache: Record<string, RegExp> = {};
   private attributeConditions = new WeakMap<object, boolean>();
+  /**
+   * A package's conditions as Core writes them, JSON text, parsed once per text
+   * for the current datafile. Repeating the parsed object also lets the caches
+   * keyed by conditions find it again.
+   */
+  private packageConditions = new Map<string, Conditions>();
   /** Every added module, in the order added. */
   private registeredModules: FeaturevisorModule[] = [];
   /** The added modules with evaluation hooks, which evaluations iterate. */
@@ -525,6 +531,7 @@ export class Featurevisor {
       this.datafile = storedDatafile;
       this.evaluationGeneration++;
       this.regexCache = {};
+      this.packageConditions.clear();
 
       // Report after storage so callbacks can read the newly accepted datafile.
       for (const diagnostic of diagnostics) this.reportDiagnostic(diagnostic);
@@ -1112,34 +1119,37 @@ export class Featurevisor {
       evaluate: (request, callback) => {
         const { type, key } = request;
         let options = this.getEvaluationDependencies(request.context || {}, {}, { type, key });
-        // One session for every condition the package answers in this evaluation.
-        beginEvaluation(options as never);
-        try {
-          if (this.modules.some((current) => current.beforeEvaluation)) {
-            try {
-              options = beforeEvaluation(this.modules, options as never) as typeof options;
-            } catch (error) {
-              this.reportDiagnostic({
-                level: "error",
-                code: "evaluation_error",
-                message: "beforeEvaluation failed",
-                originalError: error,
-                details: { type, key },
-              });
-            }
+        if (this.modules.some((current) => current.beforeEvaluation)) {
+          try {
+            // The modules run in the evaluation's session, as a getter's do.
+            options = beforeEvaluation(this.modules, options as never) as typeof options;
+          } catch (error) {
+            this.reportDiagnostic({
+              level: "error",
+              code: "evaluation_error",
+              message: "beforeEvaluation failed",
+              originalError: error,
+              details: { type, key },
+            });
           }
-          const evaluated = options;
+        }
+        // One copy for every condition of the evaluation, with each call's
+        // readers set while it runs. It keeps the modules' session, or opens one
+        // when a leaf first reads a dependency, as matchConditions does, so the
+        // evaluation's conditions share it.
+        const dependencies = inheritEvaluation(
+          options,
+          Object.assign({}, options) as EvaluateDependencies,
+        );
+        try {
           return callback({
-            context: evaluated.context,
+            context: options.context,
             matchConditions: (conditions, matchOptions = {}) => {
-              // A copy with this call's readers, in the same session.
-              const dependencies = inheritEvaluation(
-                evaluated,
-                Object.assign({}, evaluated, { readers: matchOptions.readers }),
-              );
+              const previous = dependencies.readers;
+              dependencies.readers = matchOptions.readers;
               try {
                 return this.conditionsAreMatched(
-                  parseConditionsIfStringified(conditions, this.reportDiagnostic) as Conditions,
+                  this.readPackageConditions(conditions),
                   dependencies,
                 );
               } catch (error) {
@@ -1151,11 +1161,13 @@ export class Featurevisor {
                   details: { type, key },
                 });
                 return false;
+              } finally {
+                dependencies.readers = previous;
               }
             },
           });
         } finally {
-          endEvaluation(options as never);
+          endEvaluation(dependencies as never);
         }
       },
       matchConditions: (conditions, context, options = {}) => {
@@ -1167,10 +1179,7 @@ export class Featurevisor {
           { type, key: options.key, readers: options.readers },
         );
         try {
-          return this.conditionsAreMatched(
-            parseConditionsIfStringified(conditions, this.reportDiagnostic) as Conditions,
-            dependencies,
-          );
+          return this.conditionsAreMatched(this.readPackageConditions(conditions), dependencies);
         } catch (error) {
           this.reportDiagnostic({
             level: "error",
@@ -1184,6 +1193,24 @@ export class Featurevisor {
       },
     };
   };
+
+  /**
+   * A package's conditions, parsed once per text for the current datafile. Text
+   * that is not JSON, such as a segment key, stays as it is. Text that fails to
+   * parse is reported on every call, as before, and never kept.
+   */
+  private readPackageConditions(conditions: Conditions | string): Conditions {
+    if (typeof conditions !== "string") return conditions;
+    const cached = this.packageConditions.get(conditions);
+    if (cached !== undefined) return cached;
+    const parsed = parseConditionsIfStringified(conditions, this.reportDiagnostic) as Conditions;
+    if (parsed !== conditions || !/^[{["]/.test(conditions)) {
+      // Text a package makes up at run time cannot grow the cache without bound.
+      if (this.packageConditions.size >= 1000) this.packageConditions.clear();
+      this.packageConditions.set(conditions, parsed);
+    }
+    return parsed;
+  }
 
   /** A section of the current datafile, or undefined for one it lacks or one of the SDK's own keys. */
   private getSection(section: string): Section | undefined {
