@@ -553,7 +553,7 @@ mean in JavaScript, and an SDK whose engine reads them otherwise rewrites them:
 `sdk-conditions.json` pins each of these. This does not make arbitrary native
 regex syntax portable. Unicode case folding, word boundaries and characters
 beyond U+FFFF, which JavaScript conditions read as two units, still depend on
-the engine; use explicit classes and shared tests when those distinctions
+the engine. Use explicit classes and shared tests when those distinctions
 affect targeting. Do not enable a global ASCII mode to fix digits if it changes
 unrelated whitespace matching.
 
