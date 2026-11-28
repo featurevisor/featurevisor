@@ -1782,8 +1782,17 @@ for (const schemaVersion of ["2", "4"])
           },
         );
 
+// Cases written by hand, such as those for patterns and integers above 2^53,
+// keep their own JSON spellings, which a JavaScript number cannot hold. They
+// are appended as written and verified like the generated cases.
+const conditionPatternsSource = readFileSync(
+  new URL("./fixtures/sdk-conditions-patterns.json", import.meta.url),
+  "utf8",
+);
+const conditionPatternCases = JSON.parse(conditionPatternsSource);
+
 // Verify all expectations through ordinary evaluators, twice per instance.
-for (const entry of conditionCases) {
+for (const entry of [...conditionCases, ...conditionPatternCases]) {
   const dependencies = [];
   const f = createFeaturevisor({
     datafile: clone(entry.datafile),
@@ -2064,8 +2073,29 @@ for (const seed of [5, 11, 29]) {
 
 const generated = new Map([
   ["sdk-v4-cases.json", fixture],
-  ["sdk-conditions.json", { version: 1, capability: "unified-conditions", cases: conditionCases }],
+  [
+    "sdk-conditions.json",
+    {
+      version: 1,
+      capability: "unified-conditions",
+      cases: [...conditionCases, ...conditionPatternCases],
+    },
+  ],
 ]);
+const generatedConditions = JSON.stringify(
+  { version: 1, capability: "unified-conditions", cases: conditionCases },
+  null,
+  2,
+);
+const conditionsEnd = generatedConditions.lastIndexOf("\n  ]");
+const conditionPatternLines = conditionPatternsSource.trimEnd().split("\n").slice(1, -1);
+assert.ok(conditionsEnd > 0 && conditionPatternLines.length > 0);
+const conditionsSource =
+  generatedConditions.slice(0, conditionsEnd) +
+  ",\n" +
+  conditionPatternLines.map((line) => `  ${line}`).join("\n") +
+  generatedConditions.slice(conditionsEnd) +
+  "\n";
 const historicalSources = new Map();
 for (const name of [
   "sdk-v3.json",
@@ -2112,10 +2142,16 @@ if (process.argv.includes("--check") || process.argv.includes("--write")) {
       if (name === "sdk-conditions.json")
         assert.equal(
           source,
-          JSON.stringify(value, null, 2) + "\n",
-          `${name} must preserve its generated JSON spellings`,
+          conditionsSource,
+          `${name} must preserve its generated and handwritten JSON spellings`,
         );
-    } else writeFileSync(url, historicalSources.get(name) || JSON.stringify(value, null, 2) + "\n");
+    } else
+      writeFileSync(
+        url,
+        name === "sdk-conditions.json"
+          ? conditionsSource
+          : historicalSources.get(name) || JSON.stringify(value, null, 2) + "\n",
+      );
     console.log(`${process.argv.includes("--check") ? "Checked" : "Generated"} ${name}`);
   }
 } else process.stdout.write(JSON.stringify(fixture, null, 2) + "\n");
