@@ -78,23 +78,26 @@ const packages = [
     name: "@featurevisor/schemas",
     entry: path.join(rootDir, "packages/schemas/src/index.ts"),
     fileName: "featurevisor-schemas",
-    // Views for the values typed so far, `for(values)`, with `reads`.
-    budget: 11_500,
+    // About five percent above the measured size, as the other budgets, after
+    // mutations by environment, nested rules, option schemas and sources, and
+    // schema conditions evaluated with modules.
+    budget: 13_400,
     external: ["@featurevisor/sdk"],
   },
   {
     name: "@featurevisor/schemas/react",
     entry: path.join(rootDir, "packages/schemas/src/react.tsx"),
     fileName: "featurevisor-schemas-react",
-    budget: 12_500,
+    budget: 14_750,
     external: ["react", "react-dom", "@featurevisor/sdk", "@featurevisor/react"],
   },
   {
     name: "@featurevisor/openfeature-provider-web",
     entry: path.join(rootDir, "packages/openfeature-provider-web/src/index.ts"),
     fileName: "featurevisor-openfeature-provider-web",
-    // Bundles the SDK, which grew by datafile sections for packages such as @featurevisor/schemas.
-    budget: 23_200,
+    // Bundles the SDK, so it keeps the SDK's own headroom: the SDK can grow to its
+    // budget before this one fails.
+    budget: 23_600,
     external: [
       // "@openfeature/web-sdk"
     ],
