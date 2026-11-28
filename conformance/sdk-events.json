@@ -1,0 +1,1104 @@
+{
+  "kind": "featurevisor.sdk-events",
+  "schemaVersion": 1,
+  "contextCases": [
+    {
+      "name": "a merge lists the keys whose values changed",
+      "context": {
+        "userId": "user-4",
+        "country": "nl"
+      },
+      "operations": [
+        {
+          "target": "root",
+          "replace": false,
+          "context": {
+            "country": "de"
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "country": "de"
+            },
+            "replaced": false,
+            "keys": [
+              "country"
+            ]
+          }
+        },
+        {
+          "target": "root",
+          "replace": false,
+          "context": {
+            "country": "de",
+            "plan": "pro"
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "country": "de",
+              "plan": "pro"
+            },
+            "replaced": false,
+            "keys": [
+              "plan"
+            ]
+          }
+        },
+        {
+          "target": "root",
+          "replace": false,
+          "context": {},
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "country": "de",
+              "plan": "pro"
+            },
+            "replaced": false,
+            "keys": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a replace lists the keys it changed, added or removed",
+      "context": {
+        "userId": "user-4",
+        "country": "nl",
+        "plan": "pro"
+      },
+      "operations": [
+        {
+          "target": "root",
+          "replace": true,
+          "context": {
+            "userId": "user-4",
+            "country": "de",
+            "browser": "firefox"
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "country": "de",
+              "browser": "firefox"
+            },
+            "replaced": true,
+            "keys": [
+              "browser",
+              "country",
+              "plan"
+            ]
+          }
+        },
+        {
+          "target": "root",
+          "replace": true,
+          "context": {
+            "userId": "user-4",
+            "country": "de",
+            "browser": "firefox"
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "country": "de",
+              "browser": "firefox"
+            },
+            "replaced": true,
+            "keys": []
+          }
+        },
+        {
+          "target": "root",
+          "replace": true,
+          "context": {},
+          "expect": {
+            "context": {},
+            "replaced": true,
+            "keys": [
+              "browser",
+              "country",
+              "userId"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "objects and arrays compare item by item",
+      "context": {
+        "userId": "user-4",
+        "account": {
+          "plan": "pro",
+          "seats": 5
+        },
+        "tags": [
+          "beta",
+          "staff"
+        ]
+      },
+      "operations": [
+        {
+          "target": "root",
+          "replace": false,
+          "context": {
+            "account": {
+              "seats": 5,
+              "plan": "pro"
+            },
+            "tags": [
+              "beta",
+              "staff"
+            ]
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "account": {
+                "seats": 5,
+                "plan": "pro"
+              },
+              "tags": [
+                "beta",
+                "staff"
+              ]
+            },
+            "replaced": false,
+            "keys": []
+          }
+        },
+        {
+          "target": "root",
+          "replace": false,
+          "context": {
+            "tags": [
+              "staff",
+              "beta"
+            ]
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "account": {
+                "seats": 5,
+                "plan": "pro"
+              },
+              "tags": [
+                "staff",
+                "beta"
+              ]
+            },
+            "replaced": false,
+            "keys": [
+              "tags"
+            ]
+          }
+        },
+        {
+          "target": "root",
+          "replace": false,
+          "context": {
+            "account": {
+              "plan": "pro",
+              "seats": 6
+            }
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "account": {
+                "plan": "pro",
+                "seats": 6
+              },
+              "tags": [
+                "staff",
+                "beta"
+              ]
+            },
+            "replaced": false,
+            "keys": [
+              "account"
+            ]
+          }
+        },
+        {
+          "target": "root",
+          "replace": false,
+          "context": {
+            "account": {
+              "plan": "pro",
+              "seats": 6,
+              "trial": false
+            }
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "account": {
+                "plan": "pro",
+                "seats": 6,
+                "trial": false
+              },
+              "tags": [
+                "staff",
+                "beta"
+              ]
+            },
+            "replaced": false,
+            "keys": [
+              "account"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "null is a value of its own",
+      "context": {
+        "userId": "user-4"
+      },
+      "operations": [
+        {
+          "target": "root",
+          "replace": false,
+          "context": {
+            "plan": null
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "plan": null
+            },
+            "replaced": false,
+            "keys": [
+              "plan"
+            ]
+          }
+        },
+        {
+          "target": "root",
+          "replace": false,
+          "context": {
+            "plan": null
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "plan": null
+            },
+            "replaced": false,
+            "keys": []
+          }
+        },
+        {
+          "target": "root",
+          "replace": true,
+          "context": {
+            "userId": "user-4"
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4"
+            },
+            "replaced": true,
+            "keys": [
+              "plan"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "numbers compare by value",
+      "context": {
+        "userId": "user-4",
+        "age": 30,
+        "score": 2.5
+      },
+      "operations": [
+        {
+          "target": "root",
+          "replace": false,
+          "context": {
+            "age": 30.0,
+            "score": 2.5
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "age": 30.0,
+              "score": 2.5
+            },
+            "replaced": false,
+            "keys": []
+          }
+        },
+        {
+          "target": "root",
+          "replace": false,
+          "context": {
+            "age": 31
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "age": 31,
+              "score": 2.5
+            },
+            "replaced": false,
+            "keys": [
+              "age"
+            ]
+          }
+        },
+        {
+          "target": "root",
+          "replace": false,
+          "context": {
+            "age": "31"
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "age": "31",
+              "score": 2.5
+            },
+            "replaced": false,
+            "keys": [
+              "age"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a child starts from the parent's context and lists the keys of its own",
+      "context": {
+        "userId": "user-4",
+        "country": "nl"
+      },
+      "childContext": {
+        "plan": "pro"
+      },
+      "operations": [
+        {
+          "target": "child",
+          "replace": false,
+          "context": {
+            "plan": "pro"
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "country": "nl",
+              "plan": "pro"
+            },
+            "replaced": false,
+            "keys": []
+          }
+        },
+        {
+          "target": "child",
+          "replace": false,
+          "context": {
+            "country": "de"
+          },
+          "expect": {
+            "context": {
+              "userId": "user-4",
+              "country": "de",
+              "plan": "pro"
+            },
+            "replaced": false,
+            "keys": [
+              "country"
+            ]
+          }
+        },
+        {
+          "target": "child",
+          "replace": true,
+          "context": {
+            "country": "de"
+          },
+          "expect": {
+            "context": {
+              "country": "de"
+            },
+            "replaced": true,
+            "keys": [
+              "plan",
+              "userId"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "datafileCases": [
+    {
+      "name": "the first datafile lists every feature, global variable and segment",
+      "operations": [
+        {
+          "replace": false,
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "1",
+            "segments": {
+              "netherlands": {
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              },
+              "germany": {
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "de"
+                }
+              },
+              "benelux": {
+                "conditions": [
+                  "netherlands"
+                ]
+              }
+            },
+            "features": {
+              "checkout": {
+                "hash": "checkout-1",
+                "bucketBy": "userId",
+                "conditions": "netherlands",
+                "traffic": [
+                  {
+                    "key": "all",
+                    "conditions": "*",
+                    "percentage": 100000
+                  }
+                ]
+              },
+              "pricing": {
+                "hash": "pricing-1",
+                "bucketBy": "userId",
+                "conditions": "germany",
+                "traffic": [
+                  {
+                    "key": "all",
+                    "conditions": "*",
+                    "percentage": 100000
+                  }
+                ]
+              },
+              "buyButton": {
+                "hash": "buyButton-1",
+                "bucketBy": "userId",
+                "conditions": "benelux",
+                "traffic": [
+                  {
+                    "key": "all",
+                    "conditions": "*",
+                    "percentage": 100000
+                  }
+                ]
+              }
+            },
+            "variables": {
+              "supportEmail": {
+                "hash": "supportEmail-1",
+                "type": "string",
+                "defaultValue": "help@example.com",
+                "overrides": [
+                  {
+                    "key": "dutch",
+                    "conditions": "netherlands",
+                    "value": "help-nl@example.com"
+                  }
+                ]
+              }
+            }
+          },
+          "expect": {
+            "revision": "1",
+            "previousRevision": "unknown",
+            "revisionChanged": true,
+            "features": [
+              "buyButton",
+              "checkout",
+              "pricing"
+            ],
+            "variables": [
+              "supportEmail"
+            ],
+            "segments": [
+              "benelux",
+              "germany",
+              "netherlands"
+            ],
+            "sections": {},
+            "replaced": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "a merge lists the segments whose definitions it changed",
+      "initial": {
+        "datafile": {
+          "schemaVersion": "4",
+          "revision": "1",
+          "segments": {
+            "netherlands": {
+              "conditions": {
+                "attribute": "country",
+                "operator": "equals",
+                "value": "nl"
+              }
+            },
+            "germany": {
+              "conditions": {
+                "attribute": "country",
+                "operator": "equals",
+                "value": "de"
+              }
+            },
+            "benelux": {
+              "conditions": [
+                "netherlands"
+              ]
+            }
+          },
+          "features": {
+            "checkout": {
+              "hash": "checkout-1",
+              "bucketBy": "userId",
+              "conditions": "netherlands",
+              "traffic": [
+                {
+                  "key": "all",
+                  "conditions": "*",
+                  "percentage": 100000
+                }
+              ]
+            },
+            "pricing": {
+              "hash": "pricing-1",
+              "bucketBy": "userId",
+              "conditions": "germany",
+              "traffic": [
+                {
+                  "key": "all",
+                  "conditions": "*",
+                  "percentage": 100000
+                }
+              ]
+            },
+            "buyButton": {
+              "hash": "buyButton-1",
+              "bucketBy": "userId",
+              "conditions": "benelux",
+              "traffic": [
+                {
+                  "key": "all",
+                  "conditions": "*",
+                  "percentage": 100000
+                }
+              ]
+            }
+          },
+          "variables": {
+            "supportEmail": {
+              "hash": "supportEmail-1",
+              "type": "string",
+              "defaultValue": "help@example.com",
+              "overrides": [
+                {
+                  "key": "dutch",
+                  "conditions": "netherlands",
+                  "value": "help-nl@example.com"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "operations": [
+        {
+          "replace": false,
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "2",
+            "segments": {
+              "netherlands": {
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "in",
+                  "value": [
+                    "nl",
+                    "be"
+                  ]
+                }
+              }
+            },
+            "features": {},
+            "variables": {}
+          },
+          "expect": {
+            "revision": "2",
+            "previousRevision": "1",
+            "revisionChanged": true,
+            "features": [
+              "buyButton",
+              "checkout"
+            ],
+            "variables": [
+              "supportEmail"
+            ],
+            "segments": [
+              "netherlands"
+            ],
+            "sections": {},
+            "replaced": false
+          }
+        },
+        {
+          "replace": false,
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "3",
+            "segments": {
+              "netherlands": {
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "in",
+                  "value": [
+                    "nl",
+                    "be"
+                  ]
+                }
+              }
+            },
+            "features": {},
+            "variables": {}
+          },
+          "expect": {
+            "revision": "3",
+            "previousRevision": "2",
+            "revisionChanged": true,
+            "features": [],
+            "variables": [],
+            "segments": [],
+            "sections": {},
+            "replaced": false
+          }
+        },
+        {
+          "replace": false,
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "4",
+            "segments": {
+              "belgium": {
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "be"
+                }
+              }
+            },
+            "features": {},
+            "variables": {}
+          },
+          "expect": {
+            "revision": "4",
+            "previousRevision": "3",
+            "revisionChanged": true,
+            "features": [],
+            "variables": [],
+            "segments": [
+              "belgium"
+            ],
+            "sections": {},
+            "replaced": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "a replace lists the segments it changed or removed",
+      "initial": {
+        "datafile": {
+          "schemaVersion": "4",
+          "revision": "1",
+          "segments": {
+            "netherlands": {
+              "conditions": {
+                "attribute": "country",
+                "operator": "equals",
+                "value": "nl"
+              }
+            },
+            "germany": {
+              "conditions": {
+                "attribute": "country",
+                "operator": "equals",
+                "value": "de"
+              }
+            },
+            "benelux": {
+              "conditions": [
+                "netherlands"
+              ]
+            }
+          },
+          "features": {
+            "checkout": {
+              "hash": "checkout-1",
+              "bucketBy": "userId",
+              "conditions": "netherlands",
+              "traffic": [
+                {
+                  "key": "all",
+                  "conditions": "*",
+                  "percentage": 100000
+                }
+              ]
+            },
+            "pricing": {
+              "hash": "pricing-1",
+              "bucketBy": "userId",
+              "conditions": "germany",
+              "traffic": [
+                {
+                  "key": "all",
+                  "conditions": "*",
+                  "percentage": 100000
+                }
+              ]
+            },
+            "buyButton": {
+              "hash": "buyButton-1",
+              "bucketBy": "userId",
+              "conditions": "benelux",
+              "traffic": [
+                {
+                  "key": "all",
+                  "conditions": "*",
+                  "percentage": 100000
+                }
+              ]
+            }
+          },
+          "variables": {
+            "supportEmail": {
+              "hash": "supportEmail-1",
+              "type": "string",
+              "defaultValue": "help@example.com",
+              "overrides": [
+                {
+                  "key": "dutch",
+                  "conditions": "netherlands",
+                  "value": "help-nl@example.com"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "operations": [
+        {
+          "replace": true,
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "2",
+            "segments": {
+              "netherlands": {
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "in",
+                  "value": [
+                    "nl",
+                    "be"
+                  ]
+                }
+              },
+              "benelux": {
+                "conditions": [
+                  "netherlands"
+                ]
+              }
+            },
+            "features": {
+              "checkout": {
+                "hash": "checkout-1",
+                "bucketBy": "userId",
+                "conditions": "netherlands",
+                "traffic": [
+                  {
+                    "key": "all",
+                    "conditions": "*",
+                    "percentage": 100000
+                  }
+                ]
+              },
+              "buyButton": {
+                "hash": "buyButton-1",
+                "bucketBy": "userId",
+                "conditions": "benelux",
+                "traffic": [
+                  {
+                    "key": "all",
+                    "conditions": "*",
+                    "percentage": 100000
+                  }
+                ]
+              }
+            },
+            "variables": {
+              "supportEmail": {
+                "hash": "supportEmail-1",
+                "type": "string",
+                "defaultValue": "help@example.com",
+                "overrides": [
+                  {
+                    "key": "dutch",
+                    "conditions": "netherlands",
+                    "value": "help-nl@example.com"
+                  }
+                ]
+              }
+            }
+          },
+          "expect": {
+            "revision": "2",
+            "previousRevision": "1",
+            "revisionChanged": true,
+            "features": [
+              "buyButton",
+              "checkout",
+              "pricing"
+            ],
+            "variables": [
+              "supportEmail"
+            ],
+            "segments": [
+              "germany",
+              "netherlands"
+            ],
+            "sections": {},
+            "replaced": true
+          }
+        },
+        {
+          "replace": true,
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "2",
+            "segments": {
+              "netherlands": {
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "in",
+                  "value": [
+                    "nl",
+                    "be"
+                  ]
+                }
+              },
+              "benelux": {
+                "conditions": [
+                  "netherlands"
+                ]
+              }
+            },
+            "features": {
+              "checkout": {
+                "hash": "checkout-1",
+                "bucketBy": "userId",
+                "conditions": "netherlands",
+                "traffic": [
+                  {
+                    "key": "all",
+                    "conditions": "*",
+                    "percentage": 100000
+                  }
+                ]
+              },
+              "buyButton": {
+                "hash": "buyButton-1",
+                "bucketBy": "userId",
+                "conditions": "benelux",
+                "traffic": [
+                  {
+                    "key": "all",
+                    "conditions": "*",
+                    "percentage": 100000
+                  }
+                ]
+              }
+            },
+            "variables": {
+              "supportEmail": {
+                "hash": "supportEmail-1",
+                "type": "string",
+                "defaultValue": "help@example.com",
+                "overrides": [
+                  {
+                    "key": "dutch",
+                    "conditions": "netherlands",
+                    "value": "help-nl@example.com"
+                  }
+                ]
+              }
+            }
+          },
+          "expect": {
+            "revision": "2",
+            "previousRevision": "2",
+            "revisionChanged": false,
+            "features": [],
+            "variables": [],
+            "segments": [],
+            "sections": {},
+            "replaced": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "a changed feature or variable lists no segments",
+      "initial": {
+        "datafile": {
+          "schemaVersion": "4",
+          "revision": "1",
+          "segments": {
+            "netherlands": {
+              "conditions": {
+                "attribute": "country",
+                "operator": "equals",
+                "value": "nl"
+              }
+            },
+            "germany": {
+              "conditions": {
+                "attribute": "country",
+                "operator": "equals",
+                "value": "de"
+              }
+            },
+            "benelux": {
+              "conditions": [
+                "netherlands"
+              ]
+            }
+          },
+          "features": {
+            "checkout": {
+              "hash": "checkout-1",
+              "bucketBy": "userId",
+              "conditions": "netherlands",
+              "traffic": [
+                {
+                  "key": "all",
+                  "conditions": "*",
+                  "percentage": 100000
+                }
+              ]
+            },
+            "pricing": {
+              "hash": "pricing-1",
+              "bucketBy": "userId",
+              "conditions": "germany",
+              "traffic": [
+                {
+                  "key": "all",
+                  "conditions": "*",
+                  "percentage": 100000
+                }
+              ]
+            },
+            "buyButton": {
+              "hash": "buyButton-1",
+              "bucketBy": "userId",
+              "conditions": "benelux",
+              "traffic": [
+                {
+                  "key": "all",
+                  "conditions": "*",
+                  "percentage": 100000
+                }
+              ]
+            }
+          },
+          "variables": {
+            "supportEmail": {
+              "hash": "supportEmail-1",
+              "type": "string",
+              "defaultValue": "help@example.com",
+              "overrides": [
+                {
+                  "key": "dutch",
+                  "conditions": "netherlands",
+                  "value": "help-nl@example.com"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "operations": [
+        {
+          "replace": false,
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "2",
+            "segments": {},
+            "features": {
+              "pricing": {
+                "hash": "pricing-2",
+                "bucketBy": "userId",
+                "conditions": "germany",
+                "traffic": [
+                  {
+                    "key": "all",
+                    "conditions": "*",
+                    "percentage": 100000
+                  }
+                ]
+              }
+            },
+            "variables": {
+              "supportEmail": {
+                "hash": "supportEmail-2",
+                "type": "string",
+                "defaultValue": "help@example.com",
+                "overrides": [
+                  {
+                    "key": "dutch",
+                    "conditions": "netherlands",
+                    "value": "help-nl@example.com"
+                  }
+                ]
+              }
+            }
+          },
+          "expect": {
+            "revision": "2",
+            "previousRevision": "1",
+            "revisionChanged": true,
+            "features": [
+              "pricing"
+            ],
+            "variables": [
+              "supportEmail"
+            ],
+            "segments": [],
+            "sections": {},
+            "replaced": false
+          }
+        }
+      ]
+    }
+  ]
+}

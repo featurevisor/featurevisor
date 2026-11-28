@@ -105,7 +105,9 @@ and each native runner must pass the current Example 1 and composition project.
 Regenerate with `node scripts/generate-sdk-v4-conformance.mjs --write`, after
 building the SDK. Use `--check` to execute all generated runtime cases and check
 freshness. The generator preserves historical JSON lexemes when migrating the
-frozen source fixtures. Neither command writes native repositories.
+frozen source fixtures, and appends the handwritten condition cases in
+`scripts/fixtures/sdk-conditions-patterns.json` as written, since some hold
+integers above 2^53. Neither command writes native repositories.
 
 ## Composition capability
 
@@ -245,13 +247,46 @@ twice. Sections change no answer, and a decoder never rejects an unknown top
 level key, whatever its value, including a string or a list.
 
 `carriageCases` are for SDKs with the module API of the SDK extension points,
-which only JavaScript has today. Apply the operations in order. After the
+which every SDK has. Apply the operations in order. After the
 initial datafile and after each operation, compare `sections` in the
 `datafile_set` details, the entry keys and the entries. Compare lists as
 unordered. An entry expected as `null` is absent. A section the instance holds
 or the new datafile has is listed, empty when nothing in it changed.
 
 The native copy guard requires this file in every native SDK.
+
+## Event details
+
+`sdk-events.json` uses `kind: "featurevisor.sdk-events"` and
+`schemaVersion: 1`. It pins the details of `context_set` and `datafile_set`,
+which the stateful fixture compares only in part. Reject an unsupported kind or
+version before running any case.
+
+`contextCases`: create an instance with the case's `context` and no datafile,
+and spawn a child from it with `childContext`, or an empty context. Subscribe
+to `context_set` on both. For each operation, call `setContext` on its
+`target`, `root` or `child`, with its `context` and `replace`, and compare the
+one event it emits with `expect`: the stored `context` afterwards, `replaced`
+and `keys`. `keys` lists the top level keys whose values changed, compared by
+value: objects key by key in any order, arrays item by item, and numbers by
+their numeric value, so `30` and `30.0` are the same. Null is a value, so a key
+set to null where it was absent, or removed where it held null, has changed. A
+merge can change only the keys it carries, and a replace any key of either
+context. A child's own context starts as the parent's with `childContext`
+over it, and its keys compare against that.
+
+`datafileCases`: create an instance with the case's `initial.datafile`, or none,
+and subscribe to `datafile_set`. For each operation, call `setDatafile` with its
+`datafile` and `replace`, and compare the one event it emits with `expect`,
+field by field. `segments` lists the segments whose definitions were added,
+changed or, on a replace, removed. A segment that reads a changed one, as
+`benelux` reads `netherlands`, is listed only when its own definition changed,
+while the features and global variables that read either are in `features` and
+`variables`. The first datafile lists every feature, global variable and
+segment. An instance without a datafile has the revision `unknown`.
+
+Compare `keys`, `features`, `variables`, `segments` and each section's list as
+unordered. The native copy guard requires this file in every native SDK.
 
 ## Package conditions
 

@@ -63,9 +63,9 @@ const fixture = JSON.parse(
 };
 
 /**
- * `segments` and `sections` in datafile_set and `keys` in context_set are
- * JavaScript's for now, tested in its own suites, and not yet part of the
- * portable fixtures.
+ * The historical stateful cases predate `segments` and `sections` in
+ * datafile_set and `keys` in context_set, which sdk-events.json and
+ * sdk-sections.json pin instead.
  */
 function portable<T extends object>(details: T, ...fields: string[]): T {
   const copy = { ...details } as Record<string, unknown>;
