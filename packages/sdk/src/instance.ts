@@ -1119,19 +1119,18 @@ export class Featurevisor {
       evaluate: (request, callback) => {
         const { type, key } = request;
         let options = this.getEvaluationDependencies(request.context || {}, {}, { type, key });
-        if (this.modules.some((current) => current.beforeEvaluation)) {
-          try {
-            // The modules run in the evaluation's session, as a getter's do.
-            options = beforeEvaluation(this.modules, options as never) as typeof options;
-          } catch (error) {
-            this.reportDiagnostic({
-              level: "error",
-              code: "evaluation_error",
-              message: "beforeEvaluation failed",
-              originalError: error,
-              details: { type, key },
-            });
-          }
+        try {
+          // The modules run in the evaluation's session, as a getter's do. Those
+          // without a beforeEvaluation hook are passed over.
+          options = beforeEvaluation(this.modules, options as never) as typeof options;
+        } catch (error) {
+          this.reportDiagnostic({
+            level: "error",
+            code: "evaluation_error",
+            message: "beforeEvaluation failed",
+            originalError: error,
+            details: { type, key },
+          });
         }
         // One copy for every condition of the evaluation, with each call's
         // readers set while it runs. It keeps the modules' session, or opens one
@@ -1148,19 +1147,7 @@ export class Featurevisor {
               const previous = dependencies.readers;
               dependencies.readers = matchOptions.readers;
               try {
-                return this.conditionsAreMatched(
-                  this.readPackageConditions(conditions),
-                  dependencies,
-                );
-              } catch (error) {
-                this.reportDiagnostic({
-                  level: "error",
-                  code: "evaluation_error",
-                  message: "matchConditions failed",
-                  originalError: error,
-                  details: { type, key },
-                });
-                return false;
+                return this.matchPackageConditions(conditions, dependencies, type, key);
               } finally {
                 dependencies.readers = previous;
               }
@@ -1178,38 +1165,46 @@ export class Featurevisor {
           {},
           { type, key: options.key, readers: options.readers },
         );
-        try {
-          return this.conditionsAreMatched(this.readPackageConditions(conditions), dependencies);
-        } catch (error) {
-          this.reportDiagnostic({
-            level: "error",
-            code: "evaluation_error",
-            message: "matchConditions failed",
-            originalError: error,
-            details: { type, key: options.key },
-          });
-          return false;
-        }
+        return this.matchPackageConditions(conditions, dependencies, type, options.key);
       },
     };
   };
 
   /**
-   * A package's conditions, parsed once per text for the current datafile. Text
-   * that is not JSON, such as a segment key, stays as it is. Text that fails to
-   * parse is reported on every call, as before, and never kept.
+   * Whether a package's conditions match, for both of the module API's
+   * matchConditions. Conditions given as text are parsed once per text for the
+   * current datafile. Only what parsing changes is kept: conditions given as
+   * an object, text that is not JSON, such as a segment key, and text that
+   * fails to parse all come back as they are. So text that fails is reported
+   * on every call, as before.
    */
-  private readPackageConditions(conditions: Conditions | string): Conditions {
-    if (typeof conditions !== "string") return conditions;
-    const cached = this.packageConditions.get(conditions);
-    if (cached !== undefined) return cached;
-    const parsed = parseConditionsIfStringified(conditions, this.reportDiagnostic) as Conditions;
-    if (parsed !== conditions || !/^[{["]/.test(conditions)) {
-      // Text a package makes up at run time cannot grow the cache without bound.
-      if (this.packageConditions.size >= 1000) this.packageConditions.clear();
-      this.packageConditions.set(conditions, parsed);
+  private matchPackageConditions(
+    conditions: Conditions | string,
+    dependencies: EvaluateDependencies,
+    type: string,
+    key: string | undefined,
+  ): boolean {
+    try {
+      let parsed = this.packageConditions.get(conditions as string);
+      if (!parsed) {
+        parsed = parseConditionsIfStringified(conditions, this.reportDiagnostic) as Conditions;
+        if (parsed !== conditions) {
+          // Text a package makes up at run time cannot grow the cache without bound.
+          if (this.packageConditions.size >= 1000) this.packageConditions.clear();
+          this.packageConditions.set(conditions as string, parsed);
+        }
+      }
+      return this.conditionsAreMatched(parsed, dependencies);
+    } catch (error) {
+      this.reportDiagnostic({
+        level: "error",
+        code: "evaluation_error",
+        message: "matchConditions failed",
+        originalError: error,
+        details: { type, key },
+      });
+      return false;
     }
-    return parsed;
   }
 
   /** A section of the current datafile, or undefined for one it lacks or one of the SDK's own keys. */
