@@ -13,7 +13,12 @@ const temporary = mkdtempSync(join(tmpdir(), "featurevisor-runner-conformance-")
 const selected = process.argv.slice(2);
 const runners = {
   javascript: { cwd: root, command: process.execPath, args: [join(root, "packages/cli/bin.js")] },
-  go: { cwd: join(workspace, "featurevisor-go"), command: "go", args: ["run", "cmd/main.go"] },
+  go: {
+    cwd: join(workspace, "featurevisor-go/schemas"),
+    command: "go",
+    args: ["run", "./cmd/featurevisor"],
+    env: { GOWORK: "off" },
+  },
   swift: {
     cwd: join(workspace, "featurevisor-swift2"),
     command: "swift",
@@ -25,7 +30,7 @@ const runners = {
     args: [
       "-q",
       "-pl",
-      "featurevisor-sdk",
+      "featurevisor-schemas",
       "exec:java",
       "-Dexec.mainClass=com.featurevisor.cli.CLI",
     ],
@@ -45,11 +50,25 @@ const runners = {
   rust: {
     cwd: join(workspace, "featurevisor-rust"),
     command: "cargo",
-    args: ["run", "--quiet", "--features", "cli", "--bin", "featurevisor", "--"],
+    args: [
+      "run",
+      "--quiet",
+      "-p",
+      "featurevisor-schemas",
+      "--features",
+      "cli",
+      "--bin",
+      "featurevisor",
+      "--",
+    ],
   },
-  elixir: { cwd: join(workspace, "featurevisor-elixir"), command: "./featurevisor", args: [] },
+  elixir: {
+    cwd: join(workspace, "featurevisor-elixir/schemas"),
+    command: "./featurevisor",
+    args: [],
+  },
   dart: {
-    cwd: join(workspace, "featurevisor-dart/packages/featurevisor"),
+    cwd: join(workspace, "featurevisor-dart/packages/featurevisor_schemas"),
     command: "dart",
     args: ["run", "bin/featurevisor.dart"],
   },
@@ -1081,7 +1100,7 @@ try {
     );
     assert.equal(implicitSet.results[0].set, "staging");
     console.log(
-      `✓ ${name}: example-1 (including C locale), example-test-environments, example-composition, dependent segments with and without environments, ${semverProject.comparisons} version comparisons, typed assertion failures, authored specs, preflight, matrix identities, exact reruns, coverage and sets`,
+      `✓ ${name}: example-1 (including C locale), example-test-environments, example-composition, dependent segments with and without environments, ${semverProject.comparisons} version comparisons, typed assertion failures, authored specs, schema specs, preflight, matrix identities, exact reruns, coverage and sets`,
     );
   }
   console.log(`Runner conformance passed for ${names.length} runners.`);

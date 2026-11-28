@@ -183,7 +183,12 @@ npx featurevisor list --tests --execution-protocol --with-schemas
 ```
 
 Without `--with-schemas` the document leaves them out, so a runner without a
-schemas package keeps working. A schema spec's owner is `schema`, and its
+schemas package keeps working. A CLI from before schema specs rejects the option
+as an unknown argument, and has no schema specs to list, so ask again without it
+and keep it off for the rest of the run. Read only the CLI's own output for that
+rejection, never a message that echoes the command line. A runner that lists
+schema specs but cannot load its schemas package fails each schema case saying
+what is missing. A schema spec's owner is `schema`, and its
 `_test.entityType` is `schema`. Each assertion has an optional `environment`,
 `target` and `context`, the `value` to validate, and `expectedToBeValid`,
 `expectedIssues` or both, with `_case` as other assertions have.
