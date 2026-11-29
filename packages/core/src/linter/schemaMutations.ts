@@ -62,6 +62,28 @@ export function schemaVaries(
   return false;
 }
 
+/**
+ * Whether an operation changes a node's `mutations` or `issues`, through its
+ * path or in the value it writes. Its path is read as a schema is shaped, so a
+ * field named `issues` under `properties` is a field, while `messages`,
+ * `annotations` and every keyword leave the schema's nodes behind.
+ */
+function changesRules(operation: VariableMutationOperation): boolean {
+  let at: "node" | "fields" | "branches" = "node";
+  for (const part of operation.path) {
+    if (at !== "node") at = "node";
+    else if (part === "mutations" || part === "issues") return true;
+    else if (part === "properties") at = "fields";
+    else if (part === "oneOf") at = "branches";
+    else if (part !== "items" && part !== "additionalProperties") return false;
+  }
+  if (!("value" in operation)) return false;
+  const { value } = operation;
+  if (at === "fields") return isNode(value) && Object.values(value).some(hasChangingRules);
+  if (at === "branches" && Array.isArray(value)) return value.some(hasChangingRules);
+  return hasChangingRules(value);
+}
+
 /** The part of an operation's path that a value lacks, or undefined when it reaches. */
 function missingPart(target: unknown, operation: VariableMutationOperation): number | undefined {
   let current = target;
@@ -162,6 +184,15 @@ export function getSchemaMutationFindings(
         operation = compileVariableMutation(notation, value);
       } catch (error) {
         findings.push({ path: at, message: (error as Error).message });
+        return;
+      }
+      // A datafile carries a node's mutations and issues compiled, and the values a mutation writes as written.
+      if (changesRules(operation)) {
+        findings.push({
+          path: at,
+          message:
+            "A mutation cannot change `mutations` or `issues`, which apply when validating as the datafile compiles them. Write them on the node they belong to, where their conditions read its fields.",
+        });
         return;
       }
       const missing = missingPart(target, operation);

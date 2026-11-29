@@ -1178,6 +1178,81 @@ issues:
     ]);
   });
 
+  test("a mutation cannot change mutations or issues, while a field may be named either", async () => {
+    const errors = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  issues:
+    type: string
+  invites:
+    type: array
+    items:
+      type: object
+      properties:
+        role:
+          type: string
+        name:
+          type: string
+
+messages:
+  issues:
+    required: Say what went wrong
+
+mutations:
+  dev:
+    - key: devRows
+      conditions: "*"
+      mutate:
+        properties.invites.items.mutations:append:
+          key: adminName
+          conditions:
+            - input: role
+              operator: equals
+              value: admin
+          mutate:
+            properties.name.minLength: 5
+
+  production:
+    - key: rows
+      conditions: input('issues') exists
+      mutate:
+        properties.invites.items.issues:append:
+          key: named
+          conditions: input('name') == 'Ada'
+          path: name
+          message: Ada is taken
+        properties.issues.maxLength: 9
+        messages.issues.required: Tell us what went wrong
+    - key: team
+      conditions: plan == 'paid'
+      mutate:
+        properties.team:
+          type: object
+          properties:
+            size:
+              type: number
+          mutations:
+            - key: big
+              conditions: input('size') > 9
+              mutate:
+                properties.size.maximum: 99
+`,
+    });
+
+    const message =
+      "A mutation cannot change `mutations` or `issues`, which apply when validating as the datafile compiles them. Write them on the node they belong to, where their conditions read its fields.";
+    expect(
+      errors.filter(({ key }) => key === "form").map(({ at, message }) => [at, message]),
+    ).toEqual([
+      ["mutations.dev.0.mutate.properties.invites.items.mutations:append", message],
+      ["mutations.production.0.mutate.properties.invites.items.issues:append", message],
+      ["mutations.production.1.mutate.properties.team", message],
+    ]);
+  });
+
   test("mutations by environment sit at a schema's root, in a project with environments", async () => {
     const withoutEnvironments = await lint({
       "featurevisor.config.js": `module.exports = ${JSON.stringify({ tags: ["web"], conditionExpressions: true })};`,
