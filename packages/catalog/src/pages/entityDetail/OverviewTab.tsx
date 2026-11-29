@@ -20,12 +20,7 @@ import {
 import { ConditionTree } from "../../components/trees";
 import { queryHref } from "../../query/link";
 import { whoGetsThisQuery } from "../../query/report";
-import {
-  SchemaFields,
-  SchemaChoices,
-  SchemaValue,
-  isSchemaChoiceList,
-} from "../../components/schemaFields";
+import { SchemaOverview } from "../../components/schemaFields";
 import {
   SchemaTable,
   VariableValueView,
@@ -116,25 +111,7 @@ export function OverviewTab() {
       )}
 
       {/* A schema reads as fields, or as choices, with its annotations beside its rules. */}
-      {detail.type === "schema" && isSchemaChoiceList(entity) && (
-        <OverviewSection title="Choices">
-          <SchemaChoices schema={entity} />
-        </OverviewSection>
-      )}
-
-      {detail.type === "schema" &&
-        !isSchemaChoiceList(entity) &&
-        !usesSchemaStructureTable(entity as SchemaLike) && (
-          <OverviewSection title="Structure">
-            <SchemaValue schema={entity} setKey={setKey} />
-          </OverviewSection>
-        )}
-
-      {detail.type === "schema" && usesSchemaStructureTable(entity as SchemaLike) && (
-        <OverviewSection title="Structure">
-          <SchemaFields schema={entity} setKey={setKey} />
-        </OverviewSection>
-      )}
+      {detail.type === "schema" && <SchemaOverview schema={entity} setKey={setKey} />}
 
       {detail.type === "schema" && <SchemaExample schema={entity} setKey={setKey} />}
 

@@ -2148,14 +2148,12 @@ function buildRelationships(
 
   for (const [testIdentity, testSpec] of Object.entries(maps.test)) {
     for (const reference of getTestReferences(testSpec.test)) {
-      const index =
-        reference.type === "feature"
-          ? relationships.featureTests
-          : reference.type === "segment"
-            ? relationships.segmentTests
-            : reference.type === "schema"
-              ? relationships.schemaTests
-              : relationships.variableTests;
+      const index = {
+        feature: relationships.featureTests,
+        segment: relationships.segmentTests,
+        schema: relationships.schemaTests,
+        variable: relationships.variableTests,
+      }[reference.type];
       addToSet(index, reference.key, testIdentity);
     }
   }
@@ -2407,16 +2405,14 @@ async function buildSetCatalog(
       );
       const lastModified = getLastModified(context.historyIndex, plan.type, key, set);
       const entityRelationships = getEntityRelationships(plan.type, key, relationships, maps);
-      const testIdentities =
-        plan.type === "feature"
-          ? relationships.featureTests[key]
-          : plan.type === "segment"
-            ? relationships.segmentTests[key]
-            : plan.type === "variable"
-              ? relationships.variableTests[key]
-              : plan.type === "schema"
-                ? relationships.schemaTests[key]
-                : undefined;
+      const testIdentities = (
+        {
+          feature: relationships.featureTests,
+          segment: relationships.segmentTests,
+          variable: relationships.variableTests,
+          schema: relationships.schemaTests,
+        } as Record<string, Record<string, Set<string>> | undefined>
+      )[plan.type]?.[key];
       const entityTests = sortCatalogTestIdentities(testIdentities, maps).map((identity) => {
         const spec = maps.test[identity];
         const report = context.testReport?.specs.get(getReportSpecId(set, spec.source, spec.key));

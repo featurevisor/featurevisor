@@ -78,10 +78,8 @@ function toLeaf(value: unknown): LeafNode | undefined {
 
   const leaf = value as Record<string, unknown>;
   if (typeof leaf.input === "string") {
-    const from =
-      leaf.valueFrom && typeof (leaf.valueFrom as { input?: unknown }).input === "string"
-        ? ((leaf.valueFrom as { input: string }).input as string)
-        : undefined;
+    const read = (leaf.valueFrom as { input?: unknown } | undefined)?.input;
+    const from = typeof read === "string" ? read : undefined;
     return {
       kind: "input",
       input: leaf.input,

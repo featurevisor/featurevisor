@@ -3,6 +3,8 @@ import { useParams } from "react-router-dom";
 
 import { EmptyState, EntityKey, MarkdownContent } from "../../components/ui";
 import { ConditionTree } from "../../components/trees";
+import { isNode, mutateEntries, walkSchemaNodes } from "../../components/schemaNodes";
+import type { Node } from "../../components/schemaNodes";
 import { VariableValueView } from "../../components/variables";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import { RulePermalink, slugifyFragment, useEntityDetail, useScrollToHash } from "./shared";
@@ -12,12 +14,6 @@ import {
   useInheritEnvironments,
   useSelectedEnvironment,
 } from "./environments";
-
-type Node = Record<string, unknown>;
-
-function isNode(value: unknown): value is Node {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
 
 /** A schema node with its mutations or issues, and where it sits, such as `address` or `items[]`. */
 interface EntryNode {
@@ -49,22 +45,13 @@ function countMutations(mutations: unknown): number {
 /** Every node with mutations or issues, the root first, in the order the file writes them. */
 export function getSchemaEntryNodes(schema: unknown): EntryNode[] {
   const found: EntryNode[] = [];
-  const visit = (node: unknown, path: string) => {
-    if (!isNode(node)) return;
+  walkSchemaNodes(schema, (node, _fieldPath, path) => {
     if (
       countMutations(node.mutations) > 0 ||
       (Array.isArray(node.issues) && node.issues.length > 0)
     )
       found.push({ path, node });
-    const join = (part: string) => (path ? `${path}.${part}` : part);
-    if (isNode(node.properties))
-      for (const [key, property] of Object.entries(node.properties)) visit(property, join(key));
-    if (isNode(node.items)) visit(node.items, `${path}[]`);
-    if (isNode(node.additionalProperties)) visit(node.additionalProperties, join("*"));
-    if (Array.isArray(node.oneOf))
-      node.oneOf.forEach((branch, index) => visit(branch, `${path} oneOf ${index + 1}`.trim()));
-  };
-  visit(schema, "");
+  });
   return found;
 }
 
@@ -84,14 +71,8 @@ export function countSchemaIssues(schema: unknown): number {
   );
 }
 
-/** A `mutate` value's changes, in the order they apply, whether written as a map or a list of maps. */
-function getChanges(mutate: unknown): Array<[string, unknown]> {
-  if (Array.isArray(mutate)) return mutate.flatMap(getChanges);
-  return isNode(mutate) ? Object.entries(mutate) : [];
-}
-
 function Changes(props: { mutate: unknown }) {
-  const changes = getChanges(props.mutate);
+  const changes = mutateEntries(props.mutate);
   if (changes.length === 0) return <p className="text-sm text-muted">Changes nothing.</p>;
   return (
     <ul className="space-y-2">
@@ -157,16 +138,30 @@ function Labelled(props: { label: string; children: React.ReactNode }) {
   );
 }
 
-/** A mutation's card, with the mutations nested under it inside, each checked once it matches. */
-function MutationCard(props: {
-  mutation: unknown;
-  path: string;
-  index: number;
-  setKey: ReturnType<typeof useEntityDetail>["setKey"];
+type SetKey = ReturnType<typeof useEntityDetail>["setKey"];
+
+/** An entry's key, or its place in its list when it has none. */
+function entryKey(record: Node, index: number): string {
+  return typeof record.key === "string" ? record.key : `#${index + 1}`;
+}
+
+/** The entries nested under a card, each checked once it matches. */
+function NestedEntries(props: {
+  entries: unknown;
+  render: (child: unknown, index: number) => React.ReactNode;
 }) {
+  if (!Array.isArray(props.entries) || props.entries.length === 0) return null;
+  return (
+    <Labelled label="Then, when these also match">
+      <div className="space-y-3">{props.entries.map(props.render)}</div>
+    </Labelled>
+  );
+}
+
+/** A mutation's card, with the mutations nested under it inside, each checked once it matches. */
+function MutationCard(props: { mutation: unknown; path: string; index: number; setKey: SetKey }) {
   const record = isNode(props.mutation) ? props.mutation : {};
-  const key = typeof record.key === "string" ? record.key : `#${props.index + 1}`;
-  const nested = Array.isArray(record.mutations) ? record.mutations : [];
+  const key = entryKey(record, props.index);
   return (
     <EntryCard
       id={`mutation-${slugifyFragment(`${props.path} ${key}`)}`}
@@ -182,35 +177,26 @@ function MutationCard(props: {
           <Changes mutate={record.mutate} />
         </Labelled>
       )}
-      {nested.length > 0 && (
-        <Labelled label="Then, when these also match">
-          <div className="space-y-3">
-            {nested.map((child, index) => (
-              <MutationCard
-                key={index}
-                mutation={child}
-                path={props.path}
-                index={index}
-                setKey={props.setKey}
-              />
-            ))}
-          </div>
-        </Labelled>
-      )}
+      <NestedEntries
+        entries={record.mutations}
+        render={(child, index) => (
+          <MutationCard
+            key={index}
+            mutation={child}
+            path={props.path}
+            index={index}
+            setKey={props.setKey}
+          />
+        )}
+      />
     </EntryCard>
   );
 }
 
 /** An issue entry's card, with the entries nested under it inside, each checked once it matches. */
-function IssueCard(props: {
-  issue: unknown;
-  path: string;
-  index: number;
-  setKey: ReturnType<typeof useEntityDetail>["setKey"];
-}) {
+function IssueCard(props: { issue: unknown; path: string; index: number; setKey: SetKey }) {
   const record = isNode(props.issue) ? props.issue : {};
-  const key = typeof record.key === "string" ? record.key : `#${props.index + 1}`;
-  const nested = Array.isArray(record.issues) ? record.issues : [];
+  const key = entryKey(record, props.index);
   return (
     <EntryCard
       id={`issue-${slugifyFragment(`${props.path} ${key}`)}`}
@@ -233,21 +219,18 @@ function IssueCard(props: {
           </Labelled>
         </>
       )}
-      {nested.length > 0 && (
-        <Labelled label="Then, when these also match">
-          <div className="space-y-3">
-            {nested.map((child, index) => (
-              <IssueCard
-                key={index}
-                issue={child}
-                path={props.path}
-                index={index}
-                setKey={props.setKey}
-              />
-            ))}
-          </div>
-        </Labelled>
-      )}
+      <NestedEntries
+        entries={record.issues}
+        render={(child, index) => (
+          <IssueCard
+            key={index}
+            issue={child}
+            path={props.path}
+            index={index}
+            setKey={props.setKey}
+          />
+        )}
+      />
     </EntryCard>
   );
 }

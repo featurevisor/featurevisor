@@ -1,13 +1,17 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 
-import { SchemaRefLink, TypeBadge, getSchemaAnnotations, slugifyFragment } from "./variables";
-
-type Node = Record<string, unknown>;
-
-function isNode(value: unknown): value is Node {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
+import { isNode, mutateEntries, walkSchemaNodes } from "./schemaNodes";
+import { OverviewSection } from "./ui";
+import type { Node } from "./schemaNodes";
+import {
+  SchemaRefLink,
+  TypeBadge,
+  getSchemaAnnotations,
+  slugifyFragment,
+  usesSchemaStructureTable,
+} from "./variables";
+import type { SchemaLike } from "./variables";
 
 function plural(count: number, unit: string) {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
@@ -77,7 +81,7 @@ function toChoice(value: unknown, entry: unknown): Choice {
 }
 
 /** A node's choices, from an `enum` and its `options` annotation, or from a `oneOf` of consts. */
-export function choicesOf(node: Node): Choice[] | undefined {
+function choicesOf(node: Node): Choice[] | undefined {
   if (Array.isArray(node.enum)) {
     const options = getSchemaAnnotations(node)?.options;
     return node.enum.map((value) => {
@@ -110,12 +114,6 @@ interface RuleLink {
 type Changes = Map<string, RuleLink[]>;
 
 const ChangesContext = React.createContext<Changes>(new Map());
-
-/** A `mutate` value's entries, written as a map or as a list of single entry maps. */
-function mutateEntries(mutate: unknown): [string, unknown][] {
-  if (Array.isArray(mutate)) return mutate.flatMap(mutateEntries);
-  return isNode(mutate) ? Object.entries(mutate) : [];
-}
 
 /**
  * The fields a mutation changes, by dot paths relative to its node, `""` for
@@ -153,85 +151,85 @@ function changedFields(mutate: unknown): string[] {
   return [...changed];
 }
 
+/** Adds a link to the list at a field path, merging the environments of one already there. */
+function addLink(changes: Changes, path: string, link: RuleLink) {
+  const list = changes.get(path) || [];
+  const existing = list.find((each) => each.kind === link.kind && each.key === link.key);
+  if (existing) {
+    for (const environment of link.environments)
+      if (!existing.environments.includes(environment)) existing.environments.push(environment);
+  } else list.push({ ...link, environments: [...link.environments] });
+  changes.set(path, list);
+}
+
+/** A node's mutations in one environment's list, or in its only list, and those nested under them. */
+function walkMutations(
+  changes: Changes,
+  entries: unknown,
+  environment: string | undefined,
+  fieldPath: string,
+  cardPath: string,
+) {
+  if (!Array.isArray(entries)) return;
+  for (const mutation of entries) {
+    if (!isNode(mutation) || typeof mutation.key !== "string") continue;
+    const link: RuleLink = {
+      key: mutation.key,
+      kind: "mutation",
+      to: {
+        pathname: environment ? `mutations/${environment}` : "mutations",
+        hash: `#mutation-${slugifyFragment(`${cardPath} ${mutation.key}`)}`,
+      },
+      environments: environment ? [environment] : [],
+    };
+    for (const changed of changedFields(mutation.mutate))
+      addLink(changes, joinPath(fieldPath, changed), link);
+    walkMutations(changes, mutation.mutations, environment, fieldPath, cardPath);
+  }
+}
+
+/** A node's issue entries, and those nested under them. */
+function walkIssues(changes: Changes, entries: unknown, fieldPath: string, cardPath: string) {
+  if (!Array.isArray(entries)) return;
+  for (const entry of entries) {
+    if (!isNode(entry) || typeof entry.key !== "string") continue;
+    // An entry that only groups others reports nothing itself.
+    if (typeof entry.message === "string") {
+      addLink(
+        changes,
+        typeof entry.path === "string" ? joinPath(fieldPath, entry.path) : fieldPath,
+        {
+          key: entry.key,
+          kind: "issue",
+          to: {
+            pathname: "issues",
+            hash: `#issue-${slugifyFragment(`${cardPath} ${entry.key}`)}`,
+          },
+          environments: [],
+        },
+      );
+    }
+    walkIssues(changes, entry.issues, fieldPath, cardPath);
+  }
+}
+
 /** Every mutation and issue entry in a schema, by the field paths they change or report on. */
 function collectChanges(schema: Node): Changes {
   const changes: Changes = new Map();
-  const add = (path: string, link: RuleLink) => {
-    const list = changes.get(path) || [];
-    const existing = list.find((each) => each.kind === link.kind && each.key === link.key);
-    if (existing) {
-      for (const environment of link.environments)
-        if (!existing.environments.includes(environment)) existing.environments.push(environment);
-    } else list.push({ ...link, environments: [...link.environments] });
-    changes.set(path, list);
-  };
-
-  // `cardPath` is where the Mutations and Issues tabs say a node sits, which a card's anchor is made from.
-  const visit = (node: unknown, fieldPath: string, cardPath: string, depth: number) => {
-    if (!isNode(node) || depth > 12) return;
-    const lists: [string | undefined, unknown][] = Array.isArray(node.mutations)
-      ? [[undefined, node.mutations]]
-      : isNode(node.mutations)
-        ? Object.entries(node.mutations)
-        : [];
-    for (const [environment, list] of lists) {
-      const walk = (entries: unknown) => {
-        if (!Array.isArray(entries)) return;
-        for (const mutation of entries) {
-          if (!isNode(mutation) || typeof mutation.key !== "string") continue;
-          const link: RuleLink = {
-            key: mutation.key,
-            kind: "mutation",
-            to: {
-              pathname: environment ? `mutations/${environment}` : "mutations",
-              hash: `#mutation-${slugifyFragment(`${cardPath} ${mutation.key}`)}`,
-            },
-            environments: environment ? [environment] : [],
-          };
-          for (const changed of changedFields(mutation.mutate))
-            add(joinPath(fieldPath, changed), link);
-          walk(mutation.mutations);
-        }
-      };
-      walk(list);
-    }
-    const walkIssues = (entries: unknown) => {
-      if (!Array.isArray(entries)) return;
-      for (const entry of entries) {
-        if (!isNode(entry) || typeof entry.key !== "string") continue;
-        // An entry that only groups others reports nothing itself.
-        if (typeof entry.message === "string") {
-          add(typeof entry.path === "string" ? joinPath(fieldPath, entry.path) : fieldPath, {
-            key: entry.key,
-            kind: "issue",
-            to: {
-              pathname: "issues",
-              hash: `#issue-${slugifyFragment(`${cardPath} ${entry.key}`)}`,
-            },
-            environments: [],
-          });
-        }
-        walkIssues(entry.issues);
-      }
-    };
-    walkIssues(node.issues);
-    if (isNode(node.properties))
-      for (const [key, child] of Object.entries(node.properties))
-        visit(child, joinPath(fieldPath, key), joinPath(cardPath, key), depth + 1);
-    if (isNode(node.items)) visit(node.items, fieldPath, `${cardPath}[]`, depth + 1);
-    if (isNode(node.additionalProperties))
-      visit(
-        node.additionalProperties,
-        joinPath(fieldPath, "*"),
-        joinPath(cardPath, "*"),
-        depth + 1,
-      );
-    if (Array.isArray(node.oneOf))
-      node.oneOf.forEach((branch, index) =>
-        visit(branch, fieldPath, `${cardPath} oneOf ${index + 1}`.trim(), depth + 1),
-      );
-  };
-  visit(schema, "", "", 0);
+  walkSchemaNodes(
+    schema,
+    (node, fieldPath, cardPath) => {
+      const lists: [string | undefined, unknown][] = Array.isArray(node.mutations)
+        ? [[undefined, node.mutations]]
+        : isNode(node.mutations)
+          ? Object.entries(node.mutations)
+          : [];
+      for (const [environment, list] of lists)
+        walkMutations(changes, list, environment, fieldPath, cardPath);
+      walkIssues(changes, node.issues, fieldPath, cardPath);
+    },
+    12,
+  );
   return changes;
 }
 
@@ -430,6 +428,8 @@ interface Field {
   annotations: Node;
   /** Its messages by issue code, as validation chooses them: the outermost wording wins. */
   messages: [string, string][];
+  /** The items of a list, when it is one. */
+  items?: Node;
   children?: { label?: string; fields: Field[] };
 }
 
@@ -447,6 +447,11 @@ function scopesFor(scopes: Node[], key: string): Node[] {
   return scopes.map((scope) => scope[key]).filter(isNode);
 }
 
+/** A node's own messages as a scope list, empty when it has none. */
+function messagesOf(node: Node): Node[] {
+  return isNode(node.messages) ? [node.messages] : [];
+}
+
 function toField(name: string, path: string, node: Node, required: boolean, scopes: Node[]): Field {
   const details = nullableOf(node) || node;
   const items = details.type === "array" && isNode(details.items) ? details.items : undefined;
@@ -455,15 +460,12 @@ function toField(name: string, path: string, node: Node, required: boolean, scop
   const messages = new Map<string, string>(codeMessages(node.messages));
   for (const scope of [...scopes].reverse())
     for (const [code, text] of codeMessages(scope)) messages.set(code, text);
-  const own = isNode(details.properties)
-    ? fieldsOf(details, path, [...scopes, ...(isNode(details.messages) ? [details.messages] : [])])
-    : undefined;
-  const itemScopes = [...scopes, ...(isNode(details.messages) ? [details.messages] : [])].flatMap(
-    (scope) => (isNode(scope["[]"]) ? [scope["[]"] as Node] : []),
-  );
+  const inner = [...scopes, ...messagesOf(details)];
+  const own = isNode(details.properties) ? fieldsOf(details, path, inner) : undefined;
+  const itemScopes = inner.flatMap((scope) => (isNode(scope["[]"]) ? [scope["[]"] as Node] : []));
   const each =
     items && isNode(items.properties)
-      ? fieldsOf(items, path, [...itemScopes, ...(isNode(items.messages) ? [items.messages] : [])])
+      ? fieldsOf(items, path, [...itemScopes, ...messagesOf(items)])
       : undefined;
   return {
     name,
@@ -473,6 +475,7 @@ function toField(name: string, path: string, node: Node, required: boolean, scop
     details,
     annotations,
     messages: [...messages],
+    items,
     children: own ? { fields: own } : each ? { label: "Each item", fields: each } : undefined,
   };
 }
@@ -482,8 +485,8 @@ function toField(name: string, path: string, node: Node, required: boolean, scop
  * as written. `scopes` are the message maps around the object that reach into
  * it, its own included, outermost first.
  */
-export function fieldsOf(node: Node, prefix = "", scopes?: Node[]): Field[] {
-  const around = scopes ?? (isNode(node.messages) ? [node.messages] : []);
+function fieldsOf(node: Node, prefix = "", scopes?: Node[]): Field[] {
+  const around = scopes ?? messagesOf(node);
   const properties = isNode(node.properties) ? node.properties : {};
   const required = new Set(Array.isArray(node.required) ? node.required.map(String) : []);
   const order = getSchemaAnnotations(node)?.order;
@@ -526,8 +529,7 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
   const title = typeof field.annotations.title === "string" ? field.annotations.title : undefined;
   const branches = branchesOf(field.details);
   const rules = branches ? [] : rulesOf(field.details);
-  const items =
-    field.details.type === "array" && isNode(field.details.items) ? field.details.items : undefined;
+  const { items } = field;
   const choices = choicesOf(field.details) || (items && choicesOf(items));
   const itemRules = items && !field.children ? rulesOf(items) : [];
   // The vocabulary beside its choices: its own, a nullable list's enum branch's, or its items'.
@@ -673,9 +675,30 @@ function RootHeader(props: {
   );
 }
 
+/** The path of a list's item row, which no mutation names, since the root's changes show in the header. */
+const NO_PATH = "\u0000item";
+
 /** Every field path a list of fields shows, nested ones included. */
 function pathsOf(fields: Field[]): string[] {
   return fields.flatMap((field) => [field.path, ...pathsOf(field.children?.fields || [])]);
+}
+
+/** The card every schema view sits in: its header, with what changes or checks the fields in `changes`. */
+function SchemaCard(props: {
+  schema: Node;
+  setKey?: string;
+  fieldPaths?: string[];
+  children: React.ReactNode;
+}) {
+  const changes = React.useMemo(() => collectChanges(props.schema), [props.schema]);
+  return (
+    <ChangesContext.Provider value={changes}>
+      <div className="overflow-hidden rounded-xl border border-border bg-elevated">
+        <RootHeader node={props.schema} fieldPaths={props.fieldPaths} setKey={props.setKey} />
+        {props.children}
+      </div>
+    </ChangesContext.Provider>
+  );
 }
 
 /**
@@ -687,71 +710,62 @@ function pathsOf(fields: Field[]): string[] {
  */
 export function SchemaFields(props: { schema: Node; setKey?: string }) {
   const { schema } = props;
-  const changes = React.useMemo(() => collectChanges(schema), [schema]);
   const rootRules = rulesOf(schema);
   const isList = schema.type === "array" && isNode(schema.items);
   const items = isList ? (schema.items as Node) : undefined;
   const fields = items
     ? isNode(items.properties)
       ? fieldsOf(items)
-      : // The root's changes show in the header, so the item's row takes a path no mutation names.
-        [toField("each item", "\u0000item", items, false, [])]
+      : [toField("each item", NO_PATH, items, false, [])]
     : fieldsOf(schema);
 
   return (
-    <ChangesContext.Provider value={changes}>
-      <div className="overflow-hidden rounded-xl border border-border bg-elevated">
-        <RootHeader node={schema} fieldPaths={pathsOf(fields)} setKey={props.setKey} />
-        {rootRules.length > 0 && (
-          <div className="border-b border-border px-5 py-3">
-            <RuleChips rules={rootRules} />
-          </div>
-        )}
-        {fields.length > 0 && (
-          <ul className="divide-y divide-border">
-            {fields.map((field) => (
-              <FieldRow key={field.path || field.name} field={field} setKey={props.setKey} />
-            ))}
-          </ul>
-        )}
-      </div>
-    </ChangesContext.Provider>
+    <SchemaCard schema={schema} setKey={props.setKey} fieldPaths={pathsOf(fields)}>
+      {rootRules.length > 0 && (
+        <div className="border-b border-border px-5 py-3">
+          <RuleChips rules={rootRules} />
+        </div>
+      )}
+      {fields.length > 0 && (
+        <ul className="divide-y divide-border">
+          {fields.map((field) => (
+            <FieldRow key={field.path || field.name} field={field} setKey={props.setKey} />
+          ))}
+        </ul>
+      )}
+    </SchemaCard>
   );
 }
 
 /** A schema that is a list of choices, one row each: its value, then its title and what it carries. */
 export function SchemaChoices(props: { schema: Node; setKey?: string }) {
   const branches = (props.schema.oneOf as Node[]) || [];
-  const changes = React.useMemo(() => collectChanges(props.schema), [props.schema]);
   return (
-    <ChangesContext.Provider value={changes}>
-      <div className="overflow-hidden rounded-xl border border-border bg-elevated">
-        <RootHeader node={props.schema} setKey={props.setKey} />
-        <ul className="divide-y divide-border">
-          {branches.map((branch, index) => {
-            const annotations = getSchemaAnnotations(branch) || {};
-            const title = typeof annotations.title === "string" ? annotations.title : undefined;
-            return (
-              <li
-                key={index}
-                className="grid gap-x-6 gap-y-2 px-5 py-4 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]"
-              >
-                <code className="font-mono text-[13px] font-medium text-text [overflow-wrap:anywhere]">
-                  {formatValue(branch.const)}
-                </code>
-                <div className="min-w-0 space-y-2.5">
-                  {title && <p className="text-sm font-medium text-text">{title}</p>}
-                  <NameValueGrid entries={gridAnnotations(annotations)} />
-                  {!title && gridAnnotations(annotations).length === 0 && (
-                    <p className="text-[13px] text-faint">No annotations</p>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-    </ChangesContext.Provider>
+    <SchemaCard schema={props.schema} setKey={props.setKey}>
+      <ul className="divide-y divide-border">
+        {branches.map((branch, index) => {
+          const annotations = getSchemaAnnotations(branch) || {};
+          const title = typeof annotations.title === "string" ? annotations.title : undefined;
+          return (
+            <li
+              key={index}
+              className="grid gap-x-6 gap-y-2 px-5 py-4 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]"
+            >
+              <code className="font-mono text-[13px] font-medium text-text [overflow-wrap:anywhere]">
+                {formatValue(branch.const)}
+              </code>
+              <div className="min-w-0 space-y-2.5">
+                {title && <p className="text-sm font-medium text-text">{title}</p>}
+                <NameValueGrid entries={gridAnnotations(annotations)} />
+                {!title && gridAnnotations(annotations).length === 0 && (
+                  <p className="text-[13px] text-faint">No annotations</p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </SchemaCard>
   );
 }
 
@@ -762,34 +776,46 @@ export function SchemaChoices(props: { schema: Node; setKey?: string }) {
  */
 export function SchemaValue(props: { schema: Node; setKey?: string }) {
   const { schema } = props;
-  const changes = React.useMemo(() => collectChanges(schema), [schema]);
   const details = nullableOf(schema) || schema;
   const branches = branchesOf(schema);
   const choices = choicesOf(details);
   return (
-    <ChangesContext.Provider value={changes}>
-      <div className="overflow-hidden rounded-xl border border-border bg-elevated">
-        <RootHeader node={schema} setKey={props.setKey} />
-        <div className="grid gap-x-6 gap-y-2 px-5 py-4 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
-          <div className="min-w-0">
-            <TypeLabel node={schema} setKey={props.setKey} />
-          </div>
-          <div className="min-w-0 space-y-2.5">
-            {branches ? (
-              <Branches branches={branches} setKey={props.setKey} />
-            ) : (
-              <>
-                <RuleChips rules={rulesOf(details)} />
-                {choices && <ChoiceChips choices={choices} />}
-              </>
-            )}
-          </div>
+    <SchemaCard schema={schema} setKey={props.setKey}>
+      <div className="grid gap-x-6 gap-y-2 px-5 py-4 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
+        <div className="min-w-0">
+          <TypeLabel node={schema} setKey={props.setKey} />
+        </div>
+        <div className="min-w-0 space-y-2.5">
+          {branches ? (
+            <Branches branches={branches} setKey={props.setKey} />
+          ) : (
+            <>
+              <RuleChips rules={rulesOf(details)} />
+              {choices && <ChoiceChips choices={choices} />}
+            </>
+          )}
         </div>
       </div>
-    </ChangesContext.Provider>
+    </SchemaCard>
   );
 }
 
-export function isSchemaChoiceList(schema: Node): boolean {
-  return isChoiceList(schema);
+/** A schema on its Overview: as choices, as one value, or as fields, whichever reads it best. */
+export function SchemaOverview(props: { schema: Node; setKey?: string }) {
+  const { schema, setKey } = props;
+  if (isChoiceList(schema))
+    return (
+      <OverviewSection title="Choices">
+        <SchemaChoices schema={schema} />
+      </OverviewSection>
+    );
+  return (
+    <OverviewSection title="Structure">
+      {usesSchemaStructureTable(schema as SchemaLike) ? (
+        <SchemaFields schema={schema} setKey={setKey} />
+      ) : (
+        <SchemaValue schema={schema} setKey={setKey} />
+      )}
+    </OverviewSection>
+  );
 }
