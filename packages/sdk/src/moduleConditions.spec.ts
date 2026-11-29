@@ -128,8 +128,8 @@ describe("matchConditions on the module API", () => {
       {
         name: "geo",
         beforeEvaluation: (options) => {
-          const { type, key } = options as unknown as { type: string; key?: string };
-          if (key) before.push({ type, key, country: options.context.country });
+          if (options.type === "schema")
+            before.push({ type: options.type, key: options.key, country: options.context.country });
           // A module that adds context, as one reading a request's country would.
           return { ...options, context: { ...options.context, country: "nl" } };
         },

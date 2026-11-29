@@ -36,12 +36,37 @@ export type ConfigureBucketValue = (options: ConfigureBucketValueOptions) => Buc
 export type FeaturevisorUnsubscribe = () => void;
 export type FeaturevisorModuleUnsubscribe = () => Promise<void>;
 
-export type BeforeEvaluation = <TOptions extends EvaluationOptions>(options: TOptions) => TOptions;
+/** Types of the entries Featurevisor's packages evaluate, such as a schema. */
+export type PackageEvaluationType = "schema";
+
+/**
+ * What `beforeEvaluation` gets when a package evaluates one of its entries. The
+ * getter fields it never has are listed as absent, so a module that reads them
+ * without checking `type` first reads the types it did before.
+ */
+export interface PackageEvaluationOptions {
+  type: PackageEvaluationType;
+  /** The entry's key, such as a schema's. */
+  key: string;
+  context: Context;
+  variableKey?: never;
+  defaultVariableValue?: never;
+  dependencyOf?: never;
+  dependencyPurpose?: never;
+}
+
+/**
+ * Runs before a getter evaluates a flag, a variation or a variable, and before
+ * a package evaluates one of its entries, which `options.type` tells apart.
+ */
+export type BeforeEvaluation = <TOptions extends EvaluationOptions | PackageEvaluationOptions>(
+  options: TOptions,
+) => TOptions;
 
 /** A package's evaluation of one of its entries, such as `{ type: "schema", key: "signUp" }`. */
 export interface PackageEvaluationRequest {
   /** The package's own type, such as `schema`, which modules see as the evaluation's `type`. */
-  type: string;
+  type: PackageEvaluationType;
   /** The entry's key. */
   key: string;
   /** Merged over the instance's context, as a getter's is. */

@@ -364,6 +364,7 @@ const remove = f.addModule(myModule)
 ```
 
 - `beforeEvaluation` and `afterEvaluation` run for feature and global variable evaluations. A variable evaluation without `featureKey` is a global variable.
+- `beforeEvaluation` also runs when a schema validates, with `options.type === 'schema'` and the schema's `options.key` instead of a `featureKey`. `afterEvaluation` does not run then. Check `type` before reading the keys, and type stored options as `EvaluationOptions | PackageEvaluationOptions`.
 - **Always return** the options or evaluation from every branch. Returning nothing turns every flag off.
 - Dependency reads from conditions arrive with `options.dependencyPurpose === 'condition'` and `dependencyOf`. Skip them when recording exposure. Reads for a composition arrive with `'composition'` and are real exposures.
 - `bucketKey` and `bucketValue` apply to features only. Global variables are never bucketed.
