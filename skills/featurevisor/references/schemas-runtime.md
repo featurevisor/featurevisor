@@ -256,14 +256,15 @@ mutations:
 - In a project with `conditionExpressions: true`, write `input('accountType') == 'business'`, or `input('shippingCountry') != input('billingCountry')` for two fields ([expressions.md](expressions.md)).
 - `input` goes only in a schema's mutations and issues. `allowedConditions.schemas` limits the kinds there, `input` included ([conditions.md](conditions.md#allowed-condition-kinds)).
 - A mutation can nest `mutations`, checked only once it matches and applied after its change, so a child can change what its parent adds. A parent with only `mutations` and no `mutate` groups its children under its conditions. Datafiles carry them flat, each child with its parent's conditions joined to its own.
-- Keys are unique within a node, nested mutations included, and no mutation changes a `type`.
+- Keys are unique within a node, nested mutations included, and no mutation changes a `type`, `mutations` or `issues`, so each mutation and issue sits on the node whose fields its conditions read.
+- **Rows of a list.** A mutation in an array's `items` checks each row on its own, its `input` reading that row's fields, and sees nothing past the row. One above the array changes every row alike, through `items` in its paths, such as `properties.invites.items.properties.email.pattern`.
 - An environment's list holds that environment's mutations, so one can start in dev and reach production a pull request later.
 - The segments, flags and global variables a schema's conditions read come along into the datafile, as a feature's dependencies do.
 - Lint checks each operator and value against the field it compares, as it does for attributes, so `input('age') startsWith 'x'` on an integer fails.
 - An issue a mutation set the rule of names it in `issue.mutation`, such as `business` for a missing `taxId`.
 - A mutation reaches annotations too, so `title`, `hidden`, `order` or a vocabulary's own names can change for some values or users, such as showing a VAT number once a business account is chosen. Validation never reads them.
 - A handle's `constraints`, `options`, `kind`, `annotations` and `fields` describe the base rules. `handle.withInput(values)` gives the same members for a form's values, with every matching mutation applied at each node for that node's part of the values, so `signUp.withInput(form.watch()).constraints.taxId.required` turns true once a business account is chosen. Its field handles validate as they would inside those values, checks and lookups that read other fields included. `withInput(values, { context })` suits a server rendering for a request.
-- `reads` lists the fields a handle's mutations and issues read, such as `["accountType", "address.country"]`, for a form to watch or validate again.
+- `reads` lists the fields a handle's mutations and issues read, such as `["accountType", "address.country"]`, for a form to watch or validate again. A row's field reads as `invites[].admin`, for every row, where form libraries name each row by its index.
 - Generated types are the base with whatever a mutation widens: an `enum` value a mutation adds joins the union, and a field a mutation requires or stops requiring is optional.
 
 ## Forms, servers and React
@@ -276,8 +277,9 @@ mutations:
 - **One component per kind.** Render `fields` in order and switch on the project's `input` annotation, falling back to `kind`: a select for `select` with `options`, a checkbox for `boolean`, an input for the rest. Spread `constraints` onto the input for `required`, `minLength` and the rest, and skip fields whose `hidden` annotation is true.
 - **Two handles.** Keep the stable handle from `useSchema` for validation and form libraries, and take `withInput(values)` of it while rendering, so mutations show and hide fields as people type. A handle from `withInput` is a new object on every call, so never give it to a resolver.
 - **Plain React.** Read values with `fromFormData(new FormData(form))` on change, and submit to a `formAction` server action, which works before JavaScript loads.
-- **React Hook Form.** `useForm({ resolver: standardSchemaResolver(schema) })` from `@hookform/resolvers/standard-schema`, then `useWatch({ control: form.control, name: schema.reads })` so the form renders again only when a field the rules read changes, and `schema.withInput(form.getValues())` for rendering. Turn an empty input into `undefined` so `required` reports.
-- **TanStack Form.** `validators: { onSubmit: schema }`, and `useStore(form.store, (state) => state.values)` for the values to render with.
+- **React Hook Form.** `useForm({ resolver: standardSchemaResolver(schema) })` from `@hookform/resolvers/standard-schema`, then `useWatch({ control: form.control, name: schema.reads.map((path) => path.split('[]')[0]) })` so the form renders again only when a field the rules read changes, or the whole list for a row's field, and `schema.withInput(form.getValues())` for rendering. Register a field `reads` names with `deps` of every field, matching a row's `invites.0.admin` as `invites[].admin`, so a changed choice validates the rest at once after a submit. Turn an empty input into `undefined` so `required` reports.
+- **TanStack Form.** `validationLogic: revalidateLogic()` with `validators: { onDynamic: schema }`, or `onDynamicAsync` for a handle with checks in code, since its synchronous slots reject an async validator. `useSelector(form.store, (state) => state.values)` gives the values to render with. It names a row's field `invites[0].email`, where a handle's path is `invites.0.email`.
+- **Lists.** Render a row's fields from `field.at(String(index)).fields` of the list in the `withInput` view, so each row's own mutations show in its constraints.
 - **Checked as people type.** `useValidation(schema.withInput(values).at('displayName'), value, { debounce })` runs checks in code and lookups after the pause, keeps each answer, and runs the schema's rules at once.
 
 ## Typed code

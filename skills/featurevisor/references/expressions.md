@@ -67,7 +67,6 @@ An expression matches a missing value exactly as its tree does. `not` turns any 
 - `and`, `or`, `not`, `true`, `false` and `null` are words of the language, so an attribute or segment with one of those keys must be written as a tree.
 - Expressions say only what a tree can: no arithmetic, and no comparison between two attributes. Two inputs compare, as `valueFrom` does in a tree.
 - Versions read from two inputs have no expression form, since `semver(...)` takes a literal. Write such a mutation's conditions as a tree.
-- Conditions inside an environment's `mutate`, such as a mutation added with `mutations:append`, are written as trees.
 
 ## Common mistakes
 
