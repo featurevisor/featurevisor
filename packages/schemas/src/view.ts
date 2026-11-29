@@ -1,4 +1,5 @@
 import {
+  inputsOf,
   isPlainObject,
   matchingMutations,
   mutatedRules,
@@ -102,23 +103,6 @@ export function place(values: unknown, steps: ReadonlyArray<PathStep>, value: un
     return list;
   }
   return values;
-}
-
-/** Calls back with the input paths conditions read, in `input` and `valueFrom`, through every group. */
-function inputsOf(conditions: unknown, found: (path: unknown) => void): void {
-  // Datafiles can carry conditions as JSON text, as features' are.
-  if (typeof conditions === "string" && /^[{["]/.test(conditions)) {
-    try {
-      conditions = JSON.parse(conditions);
-    } catch {
-      return;
-    }
-  }
-  if (Array.isArray(conditions)) conditions.forEach((item) => inputsOf(item, found));
-  if (!isPlainObject(conditions)) return;
-  found(conditions.input);
-  if (isPlainObject(conditions.valueFrom)) found(conditions.valueFrom.input);
-  for (const group of ["and", "or", "not"]) inputsOf(conditions[group], found);
 }
 
 /**

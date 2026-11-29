@@ -36,8 +36,8 @@ export interface Run {
   /** Counting `oneOf` branches only notes whether a branch failed, without wording anything. */
   readonly trial?: boolean;
   failed: boolean;
-  /** How many issues of shape were found, which hold back the `issues` of every object around them. */
-  shape?: number;
+  /** The paths of the issues of shape found so far, which hold back the `issues` entries that read them. */
+  shapes?: Array<ReadonlyArray<PathKey>>;
   /** How many references the walk follows at this point, which only a value nested as deep can need. */
   depth?: number;
   /** Answers a mutation's or an issue entry's conditions, in the schema's package evaluation. */
@@ -169,7 +169,7 @@ export function report(
   ownMessage?: string,
 ): void {
   run.failed = true;
-  if (SHAPE_CODES.indexOf(code) !== -1) run.shape = (run.shape || 0) + 1;
+  if (SHAPE_CODES.indexOf(code) !== -1) (run.shapes || (run.shapes = [])).push(path);
   if (run.trial) return;
   // The field's title, so a message can say `{title} is required`.
   if (lookup.title !== undefined) params = { ...params, title: lookup.title };
@@ -336,7 +336,7 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
 
     let matches = 0;
     for (const branch of branches) {
-      const trial: Run = { ...run, issues: [], trial: true, failed: false };
+      const trial: Run = { ...run, issues: [], trial: true, failed: false, shapes: [] };
       branch(value, trial, at);
       if (!trial.failed) matches++;
     }
@@ -736,20 +736,57 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
   };
 }
 
+/** Calls back with the input paths conditions read, in `input` and `valueFrom`, through every group. */
+export function inputsOf(conditions: unknown, found: (path: unknown) => void): void {
+  // Datafiles can carry conditions as JSON text, as features' are.
+  if (typeof conditions === "string" && /^[{["]/.test(conditions)) {
+    try {
+      conditions = JSON.parse(conditions);
+    } catch {
+      return;
+    }
+  }
+  if (Array.isArray(conditions)) conditions.forEach((item) => inputsOf(item, found));
+  if (!isPlainObject(conditions)) return;
+  found(conditions.input);
+  if (isPlainObject(conditions.valueFrom)) found(conditions.valueFrom.input);
+  for (const group of ["and", "or", "not"]) inputsOf(conditions[group], found);
+}
+
+/** Whether `inner`, a path relative to an object, is `outer` or a path inside it. */
+function atOrInside(inner: ReadonlyArray<PathKey>, outer: ReadonlyArray<string>): boolean {
+  if (inner.length < outer.length) return false;
+  for (let index = 0; index < outer.length; index++) {
+    if (String(inner[index]) !== outer[index]) return false;
+  }
+  return true;
+}
+
 /**
- * An object's `issues`: after its own rules, unless an issue of shape sits
- * anywhere inside it, each entry whose conditions match reports its issue at
- * its path, with that field's title and the messages around it.
+ * An object's `issues`: after its own rules, each entry whose conditions match
+ * reports its issue at its path, with that field's title and the messages
+ * around it. An entry waits while an issue of shape sits at or inside its path,
+ * or anywhere in the object for an entry without one, as a check in code does,
+ * or at or inside a field its conditions read, whose value it could not trust.
  */
 function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate {
   const entries = node.issues as unknown as DatafileSchemaIssueEntry[];
+  const waits = entries.map((entry) => {
+    const own: string[][] = [entry.path ? entry.path.split(".") : []];
+    inputsOf(entry.conditions, (path) => {
+      if (typeof path === "string") own.push(path.split("."));
+    });
+    return own;
+  });
   return (value, run, at) => {
-    const shape = run.shape;
+    const before = run.shapes ? run.shapes.length : 0;
     rules(value, run, at);
-    if (run.shape !== shape || !isPlainObject(value) || !run.match) return;
+    if (!isPlainObject(value) || !run.match) return;
+    const found = (run.shapes || []).slice(before).map((path) => path.slice(at.path.length));
     // `input` reads the value at this node, as a mutation's conditions do.
     const readers = { input: (path: string) => readInput(value, path) };
-    for (const entry of entries) {
+    for (const [index, entry] of entries.entries()) {
+      if (found.some((path) => waits[index].some((wait) => atOrInside(path, wait)))) continue;
       if (!run.match(entry.conditions, readers)) continue;
       const parts = entry.path ? entry.path.split(".") : [];
       const scopes = [...at.scopes];

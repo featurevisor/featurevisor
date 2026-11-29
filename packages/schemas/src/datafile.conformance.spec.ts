@@ -79,6 +79,7 @@ describe("schemas on a datafile the CLI built", () => {
       business: describeHandle(business),
       checkout: describeHandle(s.get("checkout")),
       register: describeHandle(s.get("register")),
+      profile: describeHandle(s.get("profile")),
     }).toEqual(fixture.members);
   });
 });

@@ -675,18 +675,19 @@ describe("annotations", () => {
     expect(s.get("missing").annotations).toEqual({});
   });
 
-  test("fields come in order, then the fields it leaves out, and are the handles at gives", () => {
+  test("fields come in order, then the fields it leaves out in name order, and are the handles at gives", () => {
     const { s } = annotated();
     const signUpForm = s.get("form");
 
+    // The ones `order` leaves out follow by code point, so `a.b` sorts before `address`.
     expect(signUpForm.fields.map((field) => field.name)).toEqual([
       "plan",
       "email",
-      "seats",
+      "a.b",
+      "address",
       "country",
       "nickname",
-      "address",
-      "a.b",
+      "seats",
     ]);
     expect(signUpForm.fields[0]).toBe(signUpForm.at("plan"));
     expect(signUpForm.fields).toBe(signUpForm.fields);
@@ -702,7 +703,7 @@ describe("annotations", () => {
       "postcode",
     ]);
     // A key a path would read otherwise still has a handle of its own.
-    const dotted = signUpForm.fields[6];
+    const dotted = signUpForm.fields[2];
     expect(dotted.name).toBe("a.b");
     expect(codes(dotted.validate(1).issues)).toEqual([["type", ""]]);
     expect(signUpForm.at("email").fields).toEqual([]);
@@ -1486,14 +1487,27 @@ describe("issues", () => {
     expect(flattenIssues(dutch).formErrors).toEqual(["Dutch sign ups confirm their password"]);
   });
 
-  test("an issue of shape holds every entry back, and other issues do not", () => {
+  test("an issue of shape holds back the entries that read its field, and other issues do not", () => {
     const s = setup();
     const { email: _email, ...withoutEmail } = value;
     void _email;
+    const { password: _password, ...withoutPassword } = value;
+    void _password;
 
+    // A missing email says nothing about the two passwords, so their entry still runs.
     expect(
       codes(s.validate("signUp", { ...withoutEmail, confirmPassword: "other" }).issues),
-    ).toEqual([["required", "email"]]);
+    ).toEqual([
+      ["required", "email"],
+      ["refine", "confirmPassword"],
+    ]);
+    // A password that is missing or not text leaves nothing to compare, so the entry waits.
+    expect(
+      codes(s.validate("signUp", { ...withoutPassword, confirmPassword: "other" }).issues),
+    ).toEqual([["required", "password"]]);
+    expect(
+      codes(s.validate("signUp", { ...value, password: 5, confirmPassword: "other" }).issues),
+    ).toEqual([["type", "password"]]);
     expect(
       codes(s.validate("signUp", { ...value, password: "short", confirmPassword: "other" }).issues),
     ).toEqual([
@@ -2272,7 +2286,11 @@ describe("modules", () => {
     });
     const s = createSchemas(f);
 
-    expect(codes(s.validate("signUp", { name: "Ada" }).issues)).toEqual([["required", "taxId"]]);
+    // The entry about the name reads no field, so a missing VAT number does not hold it back.
+    expect(codes(s.validate("signUp", { name: "Ada" }).issues)).toEqual([
+      ["required", "taxId"],
+      ["refine", "name"],
+    ]);
     expect(codes(s.validate("signUp", { name: "Ada", taxId: "x" }).issues)).toEqual([
       ["refine", "name"],
     ]);

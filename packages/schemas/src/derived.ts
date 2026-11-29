@@ -177,6 +177,24 @@ function optionsOf(node: unknown, resolve: Resolve): ReadonlyArray<SchemaOption>
 }
 
 /** The keys of an object's fields, the ones its `order` lists first, then the rest, here as written, which nothing promises. */
+/**
+ * Orders names by their Unicode code points, which every SDK can do whatever
+ * its strings' encoding, where JavaScript's own sort compares UTF-16 units.
+ */
+export function compareNames(a: string, b: string): number {
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const x = a.codePointAt(i)!;
+    const y = b.codePointAt(j)!;
+    if (x !== y) return x - y;
+    i += x > 0xffff ? 2 : 1;
+    j += y > 0xffff ? 2 : 1;
+  }
+  return (i < a.length ? 1 : 0) - (j < b.length ? 1 : 0);
+}
+
+/** An object's field names: those its `order` lists, then the rest in name order. */
 export function fieldKeys(node: unknown, resolve: Resolve): string[] {
   const resolved = resolveNode(node, resolve);
   if (!resolved || !isPlainObject(resolved.properties)) return [];
@@ -185,7 +203,7 @@ export function fieldKeys(node: unknown, resolve: Resolve): string[] {
   const first = Array.isArray(order)
     ? order.filter((key, index) => keys.indexOf(key) !== -1 && order.indexOf(key) === index)
     : [];
-  return first.concat(keys.filter((key) => first.indexOf(key) === -1));
+  return first.concat(keys.filter((key) => first.indexOf(key) === -1).sort(compareNames));
 }
 
 /** A node's annotations, over those of a schema it references, frozen. */

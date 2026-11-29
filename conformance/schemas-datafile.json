@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.13.0",
-    "revision": "Qw1wESNyKJ",
+    "revision": "Y2jhtKdlDE",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -54,6 +54,27 @@
             ]
           }
         ]
+      },
+      "profile": {
+        "hash": "Diqw68LeIn",
+        "type": "object",
+        "properties": {
+          "zeta": {
+            "type": "string"
+          },
+          "alpha": {
+            "type": "string"
+          },
+          "Beta": {
+            "type": "string"
+          },
+          "ｚ": {
+            "type": "string"
+          },
+          "😀": {
+            "type": "string"
+          }
+        }
       },
       "register": {
         "hash": "XlDf9sip1o",
@@ -736,10 +757,10 @@
       "path": "",
       "fieldKeys": [
         "billingCountry",
-        "shippingCountry",
+        "confirmPassword",
         "customsDescription",
         "password",
-        "confirmPassword"
+        "shippingCountry"
       ],
       "constraints": {
         "billingCountry": {
@@ -761,10 +782,10 @@
     "register": {
       "path": "",
       "fieldKeys": [
-        "password",
+        "billingCountry",
         "confirmPassword",
-        "shippingCountry",
-        "billingCountry"
+        "password",
+        "shippingCountry"
       ],
       "constraints": {
         "password": {
@@ -783,6 +804,27 @@
         "shippingCountry",
         "billingCountry"
       ],
+      "annotations": {}
+    },
+    "profile": {
+      "path": "",
+      "fieldKeys": [
+        "Beta",
+        "alpha",
+        "zeta",
+        "ｚ",
+        "😀"
+      ],
+      "constraints": {
+        "zeta": {},
+        "alpha": {},
+        "Beta": {},
+        "ｚ": {},
+        "😀": {}
+      },
+      "options": {},
+      "kind": "object",
+      "reads": [],
       "annotations": {}
     }
   }

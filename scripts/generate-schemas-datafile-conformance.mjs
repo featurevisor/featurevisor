@@ -107,6 +107,8 @@ const members = {
   business: describe(business),
   checkout: describe(s.get("checkout")),
   register: describe(s.get("register")),
+  // Fields no order lists come in name order by code point: a UTF-16 sort would put the emoji first.
+  profile: describe(s.get("profile")),
 };
 
 const fixture = {

@@ -2187,7 +2187,7 @@
       "issues": []
     },
     {
-      "name": "an issue of shape holds every issue entry back",
+      "name": "an issue of shape elsewhere holds no issue entry back",
       "schemas": {
         "subject": {
           "hash": "subject-1",
@@ -2220,6 +2220,186 @@
                 }
               ],
               "path": "confirmPassword",
+              "message": "The passwords do not match"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "password": "lovelace",
+        "confirmPassword": "other"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "email"
+          ],
+          "params": {
+            "key": "email"
+          }
+        },
+        {
+          "code": "refine",
+          "path": [
+            "confirmPassword"
+          ],
+          "params": {
+            "refine": "passwordsDiffer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an issue of shape in a field an entry reads holds it back",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            },
+            "password": {
+              "type": "string",
+              "minLength": 8
+            },
+            "confirmPassword": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email"
+          ],
+          "issues": [
+            {
+              "key": "passwordsDiffer",
+              "conditions": [
+                {
+                  "input": "confirmPassword",
+                  "operator": "notEquals",
+                  "valueFrom": {
+                    "input": "password"
+                  }
+                }
+              ],
+              "path": "confirmPassword",
+              "message": "The passwords do not match"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "email": "a@b.c",
+        "password": 5,
+        "confirmPassword": "other"
+      },
+      "issues": [
+        {
+          "code": "type",
+          "path": [
+            "password"
+          ],
+          "params": {
+            "type": "string",
+            "received": "number"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an issue of shape at an entry's path holds it back",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            },
+            "password": {
+              "type": "string",
+              "minLength": 8
+            },
+            "confirmPassword": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email"
+          ],
+          "issues": [
+            {
+              "key": "passwordsDiffer",
+              "conditions": [
+                {
+                  "input": "confirmPassword",
+                  "operator": "notEquals",
+                  "valueFrom": {
+                    "input": "password"
+                  }
+                }
+              ],
+              "path": "confirmPassword",
+              "message": "The passwords do not match"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "email": "a@b.c",
+        "password": "lovelace",
+        "confirmPassword": 5
+      },
+      "issues": [
+        {
+          "code": "type",
+          "path": [
+            "confirmPassword"
+          ],
+          "params": {
+            "type": "string",
+            "received": "number"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an issue entry without a path waits for the whole object",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            },
+            "password": {
+              "type": "string",
+              "minLength": 8
+            },
+            "confirmPassword": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email"
+          ],
+          "issues": [
+            {
+              "key": "passwordsDiffer",
+              "conditions": [
+                {
+                  "input": "confirmPassword",
+                  "operator": "notEquals",
+                  "valueFrom": {
+                    "input": "password"
+                  }
+                }
+              ],
               "message": "The passwords do not match"
             }
           ]
@@ -2595,7 +2775,7 @@
       ]
     },
     {
-      "name": "a format issue holds every issue entry back",
+      "name": "a format issue in a field an issue entry reads holds it back",
       "schemas": {
         "subject": {
           "hash": "subject-1",
