@@ -4303,6 +4303,140 @@
           "mutation": "numeric"
         }
       ]
+    },
+    {
+      "name": "a field a mutation adds by reference validates with the referenced schema",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "withAddress",
+              "conditions": [
+                {
+                  "input": "country",
+                  "operator": "equals",
+                  "value": "de"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "address"
+                  ],
+                  "value": {
+                    "schema": "address"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "address": {
+          "hash": "address-1",
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "de",
+        "address": {}
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "address",
+            "city"
+          ],
+          "params": {
+            "key": "city"
+          },
+          "mutation": "withAddress"
+        }
+      ]
+    },
+    {
+      "name": "without the mutation, the field it adds by reference is not allowed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "withAddress",
+              "conditions": [
+                {
+                  "input": "country",
+                  "operator": "equals",
+                  "value": "de"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "address"
+                  ],
+                  "value": {
+                    "schema": "address"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "address": {
+          "hash": "address-1",
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "nl",
+        "address": {}
+      },
+      "issues": [
+        {
+          "code": "additionalProperties",
+          "path": [
+            "address"
+          ],
+          "params": {
+            "key": "address"
+          }
+        }
+      ]
     }
   ]
 }
