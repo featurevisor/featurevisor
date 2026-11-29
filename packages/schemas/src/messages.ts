@@ -8,7 +8,7 @@ import type {
   MessageInfo,
   PathKey,
 } from "./types.js";
-import { hasOwn } from "./paths.js";
+import { formatPath, ownValue } from "./paths.js";
 
 /**
  * Messages from a schema's `messages` that can word issues below `base`, the
@@ -41,10 +41,6 @@ function isMap(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function own(map: Record<string, unknown>, key: string): unknown {
-  return hasOwn(map, key) ? map[key] : undefined;
-}
-
 /** The map of messages a path leads to, through own keys only. */
 function navigate(
   messages: unknown,
@@ -54,7 +50,7 @@ function navigate(
   let node = messages;
   for (let index = from; index < steps.length; index++) {
     if (!isMap(node)) return undefined;
-    node = own(node, steps[index]);
+    node = ownValue(node, steps[index]);
   }
   return isMap(node) ? node : undefined;
 }
@@ -69,11 +65,11 @@ function formatParam(value: unknown): string {
 }
 
 /** Fills `{name}` from params. Lists are joined with commas, and `{{` and `}}` write literal braces. */
-export function fillTemplate(template: string, params: Readonly<Record<string, unknown>>): string {
+function fillTemplate(template: string, params: Readonly<Record<string, unknown>>): string {
   return template.replace(/\{\{|\}\}|\{([^{}]*)\}/g, (match, name: string | undefined) => {
     if (match === "{{") return "{";
     if (match === "}}") return "}";
-    return formatParam(own(params, name as string));
+    return formatParam(ownValue(params, name as string));
   });
 }
 
@@ -96,7 +92,7 @@ const TYPE_NAMES: Record<string, string> = {
 };
 
 function subject(path: ReadonlyArray<PathKey>): string {
-  return path.length === 0 ? "Value" : `Value at ${JSON.stringify(path.map(String).join("."))}`;
+  return path.length === 0 ? "Value" : `Value at ${JSON.stringify(formatPath(path))}`;
 }
 
 function items(count: unknown): string {
@@ -104,7 +100,7 @@ function items(count: unknown): string {
 }
 
 /** The default wording of each issue, in lint's English. */
-export function defaultMessage(
+function defaultMessage(
   code: IssueCode,
   params: Readonly<Record<string, unknown>>,
   path: ReadonlyArray<PathKey>,
@@ -167,22 +163,24 @@ export function defaultMessage(
 export function chooseMessage(
   code: IssueCode,
   params: Readonly<Record<string, unknown>>,
-  path: ReadonlyArray<PathKey>,
-  lookup: MessageLookup,
+  /** The issue's path, for the default wording, and where its message is looked for. */
+  at: MessageLookup & { readonly path: ReadonlyArray<PathKey> },
   sources: MessageSources,
   /** A check in code's own message, which wins over every other. */
   ownMessage?: string,
 ): string {
   if (ownMessage !== undefined) return fillTemplate(ownMessage, params);
-  const { mpath, scopes } = lookup;
+  const { mpath, scopes } = at;
   // An option source's `enum` names no list, so a wording that fills one in is passed over.
   const listless =
-    code === "enum" && own(params, "options") === undefined && own(params, "titles") === undefined;
+    code === "enum" &&
+    ownValue(params, "options") === undefined &&
+    ownValue(params, "titles") === undefined;
   const fits = (message: unknown) =>
     !listless || typeof message !== "string" || !/\{(options|titles)\}/.test(message);
 
   const formMessages = navigate(sources.form, mpath);
-  const form = formMessages && own(formMessages, code);
+  const form = formMessages && ownValue(formMessages, code);
   if ((typeof form === "string" || typeof form === "function") && fits(form)) {
     return apply(form as Message, params, sources.info);
   }
@@ -190,15 +188,17 @@ export function chooseMessage(
   for (const scope of scopes) {
     if (scope.base > mpath.length) continue;
     const scopeMessages = navigate(scope.messages, mpath, scope.base);
-    const schemaMessage = scopeMessages && own(scopeMessages, code);
+    const schemaMessage = scopeMessages && ownValue(scopeMessages, code);
     if (typeof schemaMessage === "string" && fits(schemaMessage))
       return fillTemplate(schemaMessage, params);
   }
-  if (lookup.own !== undefined && fits(lookup.own)) return fillTemplate(lookup.own, params);
+  if (at.own !== undefined && fits(at.own)) return fillTemplate(at.own, params);
 
-  const app =
-    sources.app && (own(sources.app as Record<string, unknown>, code) as Message | undefined);
-  if (app !== undefined && fits(app)) return apply(app, params, sources.info);
+  // Only text or a function words an issue, as for a form's own messages.
+  const app = sources.app && ownValue(sources.app, code);
+  if ((typeof app === "string" || typeof app === "function") && fits(app)) {
+    return apply(app as Message, params, sources.info);
+  }
 
-  return defaultMessage(code, params, path);
+  return defaultMessage(code, params, at.path);
 }

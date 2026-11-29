@@ -17,10 +17,8 @@ import {
   type MessageScope,
   type MessageSources,
 } from "./messages.js";
-import { assignOwn, hasOwn } from "./paths.js";
+import { assignOwn, hasOwn, isAtOrInside, ownValue } from "./paths.js";
 import type { IssueCode, PathKey, SchemaIssue, SchemasOptions } from "./types.js";
-
-type SchemaMessagesTranslator = NonNullable<SchemasOptions["message"]>;
 
 /** Where validation is in a value: its path, its message path and the schema messages around it. */
 export interface Position extends MessageLookup {
@@ -32,7 +30,7 @@ export interface Run {
   readonly schema: string;
   readonly issues: SchemaIssue[];
   readonly sources: MessageSources;
-  readonly translate?: SchemaMessagesTranslator;
+  readonly translate?: NonNullable<SchemasOptions["message"]>;
   /** Counting `oneOf` branches only notes whether a branch failed, without wording anything. */
   readonly trial?: boolean;
   failed: boolean;
@@ -41,7 +39,7 @@ export interface Run {
   /** How many references the walk follows at this point, which only a value nested as deep can need. */
   depth?: number;
   /** Answers a mutation's or an issue entry's conditions, in the schema's package evaluation. */
-  readonly match?: Matcher;
+  readonly match: Matcher;
 }
 
 export type Validate = (value: unknown, run: Run, at: Position) => void;
@@ -60,21 +58,16 @@ export type Failure =
 
 /**
  * A compiled schema by key in the current datafile, for references, or
- * undefined when it has none, with the matcher mutations' conditions use.
- * `node` reads a schema without compiling it, for what reads a node while
- * compiling, so a schema that references itself compiles.
+ * undefined when it has none. `node` reads a schema without compiling it, for
+ * what reads a node while compiling, so a schema that references itself
+ * compiles. `fail` reports why a schema fails values closed.
  */
 export type Resolve = ((
   key: string,
 ) => { node: DatafileSchema; validate: Validate } | undefined) & {
-  node?: (key: string) => DatafileSchema | undefined;
-  fail?: (failure: Failure) => void;
+  node: (key: string) => DatafileSchema | undefined;
+  fail: (failure: Failure) => void;
 };
-
-/** A schema's node by key, without compiling it when the resolver can say. */
-export function nodeOf(resolve: Resolve, key: string): DatafileSchema | undefined {
-  return resolve.node ? resolve.node(key) : resolve(key)?.node;
-}
 
 /**
  * References a walk follows inside one another. Only a schema that references
@@ -97,8 +90,13 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   );
 }
 
+/** A plain object's own value for a key, or undefined for anything else. */
+export function childOf(value: unknown, key: string): unknown {
+  return isPlainObject(value) ? ownValue(value, key) : undefined;
+}
+
 /** A string's length in code points, as JSON Schema counts it, so an emoji counts one. */
-export function codePointLength(value: string): number {
+function codePointLength(value: string): number {
   let length = value.length;
   for (let index = 0; index < value.length - 1; index++) {
     const code = value.charCodeAt(index);
@@ -134,7 +132,7 @@ export function sameJson(first: unknown, second: unknown): boolean {
 }
 
 /** The kind of a value, as an issue names what it received. */
-export function kindOf(value: unknown): string {
+function kindOf(value: unknown): string {
   if (value === null) return "null";
   if (Array.isArray(value)) return "array";
   if (typeof value === "number") return Number.isFinite(value) ? "number" : String(value);
@@ -164,17 +162,15 @@ export function report(
   at: Position,
   code: IssueCode,
   params: Record<string, unknown>,
-  path: ReadonlyArray<PathKey> = at.path,
-  lookup: MessageLookup = at,
   ownMessage?: string,
 ): void {
   run.failed = true;
-  if (SHAPE_CODES.indexOf(code) !== -1) (run.shapes || (run.shapes = [])).push(path);
+  if (SHAPE_CODES.indexOf(code) !== -1) (run.shapes || (run.shapes = [])).push(at.path);
   if (run.trial) return;
   // The field's title, so a message can say `{title} is required`.
-  if (lookup.title !== undefined) params = { ...params, title: lookup.title };
-  let message = chooseMessage(code, params, path, lookup, run.sources, ownMessage);
-  const issue = { message, path, code, params, schema: run.schema };
+  if (at.title !== undefined) params = { ...params, title: at.title };
+  let message = chooseMessage(code, params, at, run.sources, ownMessage);
+  const issue = { message, path: at.path, code, params, schema: run.schema };
   if (run.translate) {
     const translated = run.translate(issue, run.sources.info);
     if (typeof translated === "string") message = translated;
@@ -192,7 +188,7 @@ export function annotationsOf(
   const own = isPlainObject(node.annotations) ? node.annotations : undefined;
   if (typeof node.schema !== "string" || seen.has(node.schema)) return own;
   seen.add(node.schema);
-  const referenced = annotationsOf(nodeOf(resolve, node.schema), resolve, seen);
+  const referenced = annotationsOf(resolve.node(node.schema), resolve, seen);
   return referenced && own ? assignOwn({}, referenced, own) : own || referenced;
 }
 
@@ -206,7 +202,7 @@ export function titleOf(node: unknown, resolve: Resolve): string | undefined {
 export function optionEntry(node: Node, value: unknown): Record<string, unknown> | undefined {
   const options = isPlainObject(node.annotations) ? node.annotations.options : undefined;
   const key = typeof value === "string" ? value : JSON.stringify(value);
-  const entry = isPlainObject(options) && hasOwn(options, key) ? options[key] : undefined;
+  const entry = childOf(options, key);
   return isPlainObject(entry) ? entry : undefined;
 }
 
@@ -219,7 +215,7 @@ function titlesOf(entries: unknown[]): { titles?: string[] } {
 }
 
 /** Schema messages around a field: its own node's, and a referenced schema's root's. */
-export function ownScopes(
+function ownScopes(
   node: unknown,
   base: number,
   resolve: Resolve,
@@ -231,24 +227,21 @@ export function ownScopes(
     scopes.push({ messages: node.messages as SchemaMessages, base });
   if (typeof node.schema === "string" && !seen.has(node.schema)) {
     seen.add(node.schema);
-    ownScopes(nodeOf(resolve, node.schema), base, resolve, scopes, seen);
+    ownScopes(resolve.node(node.schema), base, resolve, scopes, seen);
   }
   return scopes;
 }
 
 /** The node a reference resolves to, through any chain of references. */
-export function resolveNode(
-  node: unknown,
-  resolve: Resolve,
-  seen = new Set<string>(),
-): Node | undefined {
+export function resolveNode(node: unknown, resolve: Resolve, seen?: Set<string>): Node | undefined {
   if (!isPlainObject(node)) return undefined;
-  if (typeof node.schema === "string") {
-    if (seen.has(node.schema)) return undefined;
-    seen.add(node.schema);
-    return resolveNode(nodeOf(resolve, node.schema), resolve, seen);
-  }
-  return node as Node;
+  const key = node.schema;
+  if (typeof key !== "string") return node as Node;
+  // The set of references followed, made only for a node that is one.
+  if (!seen) seen = new Set();
+  else if (seen.has(key)) return undefined;
+  seen.add(key);
+  return resolveNode(resolve.node(key), resolve, seen);
 }
 
 /** The kinds of value a branch takes, or undefined when the branch alone cannot say. */
@@ -280,8 +273,8 @@ export function isConstList(node: Node, resolve: Resolve): boolean {
 
 interface OneOfKinds {
   nodes: (Node | undefined)[];
-  kinds: (Set<string> | undefined)[];
-  disjoint: boolean;
+  /** The branch that takes each kind of value, when no two branches take the same kind. */
+  select?: Map<string, number>;
 }
 
 /** A `oneOf` of consts, which reports `enum` with its values, as an `enum` does. */
@@ -306,31 +299,27 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
   const kindsNow = (): OneOfKinds => {
     const nodes = branchNodes.map((branch) => resolveNode(branch, resolve));
     if (cached && cached.nodes.every((resolved, index) => resolved === nodes[index])) return cached;
-    const kinds = nodes.map((resolved) => (resolved ? branchKinds(resolved, resolve) : undefined));
-    const disjoint =
-      kinds.every(Boolean) &&
-      kinds.every((set, index) =>
-        kinds.every(
-          (other, otherIndex) =>
-            otherIndex === index || !Array.from(set!).some((kind) => other!.has(kind)),
-        ),
-      );
-    cached = { nodes, kinds, disjoint };
+    // Disjoint when every branch can say what it takes and no kind repeats across them.
+    const select = new Map<string, number>();
+    let disjoint = true;
+    for (let index = 0; disjoint && index < nodes.length; index++) {
+      const kinds = branchKinds(nodes[index], resolve);
+      if (!kinds) disjoint = false;
+      else
+        kinds.forEach((kind) => (select.has(kind) ? (disjoint = false) : select.set(kind, index)));
+    }
+    cached = { nodes, select: disjoint ? select : undefined };
     return cached;
   };
 
   return (value, run, at) => {
-    const { kinds, disjoint } = kindsNow();
+    const { select } = kindsNow();
 
-    if (disjoint) {
+    if (select) {
       // The value's type selects a branch, whose own issues are the ones reported.
-      const kind = kindOf(value);
-      const selected = kinds.findIndex((set) => set!.has(kind));
-      if (selected === -1) {
-        report(run, at, "oneOf", { matches: 0 });
-        return;
-      }
-      branches[selected](value, run, at);
+      const selected = select.get(kindOf(value));
+      if (selected === undefined) report(run, at, "oneOf", { matches: 0 });
+      else branches[selected](value, run, at);
       return;
     }
 
@@ -348,7 +337,7 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
  * A schema pattern compiled with `u`, so `.` and negated classes read code
  * points as every SDK's engine does, or null when it does not compile.
  */
-export function compilePattern(source: string): RegExp | null {
+function compilePattern(source: string): RegExp | null {
   try {
     return new RegExp(source, "u");
   } catch {
@@ -365,11 +354,12 @@ function compileString(node: Node, resolve: Resolve): Validate {
 
   return (value, run, at) => {
     const text = value as string;
-    if (format === "date-time" && getPortableTimestamp(text) === null) {
+    if (
+      format === "date-time"
+        ? getPortableTimestamp(text) === null
+        : format === "semver" && !isValidVersion(text)
+    )
       report(run, at, "format", { format });
-    } else if (format === "semver" && !isValidVersion(text)) {
-      report(run, at, "format", { format });
-    }
     if (minLength !== undefined || maxLength !== undefined) {
       const length = codePointLength(text);
       if (minLength !== undefined && length < minLength) {
@@ -380,13 +370,9 @@ function compileString(node: Node, resolve: Resolve): Validate {
       }
     }
     if (source === undefined) return;
-    if (!pattern) {
-      // A pattern that does not compile fails closed, since no value can be shown to match it.
-      resolve.fail?.({ code: "schema_pattern_unsupported", pattern: source });
-      report(run, at, "pattern", { pattern: source });
-    } else if (!pattern.test(text)) {
-      report(run, at, "pattern", { pattern: source });
-    }
+    // A pattern that does not compile fails closed, since no value can be shown to match it.
+    if (!pattern) resolve.fail({ code: "schema_pattern_unsupported", pattern: source });
+    if (!pattern || !pattern.test(text)) report(run, at, "pattern", { pattern: source });
   };
 }
 
@@ -405,6 +391,7 @@ function compileNumber(node: Node): Validate {
 function compileArray(node: Node, resolve: Resolve): Validate {
   const minItems = typeof node.minItems === "number" ? node.minItems : undefined;
   const maxItems = typeof node.maxItems === "number" ? node.maxItems : undefined;
+  const unique = node.uniqueItems === true;
   const items = node.items !== undefined ? compileNode(node.items, resolve) : undefined;
   return (value, run, at) => {
     const list = value as unknown[];
@@ -414,7 +401,7 @@ function compileArray(node: Node, resolve: Resolve): Validate {
     if (maxItems !== undefined && list.length > maxItems) {
       report(run, at, "maxItems", { maxItems, count: list.length });
     }
-    if (node.uniqueItems === true) {
+    if (unique) {
       outer: for (let index = 1; index < list.length; index++) {
         for (let earlier = 0; earlier < index; earlier++) {
           if (sameJson(list[earlier], list[index])) {
@@ -436,9 +423,9 @@ function compileArray(node: Node, resolve: Resolve): Validate {
   };
 }
 
-/** An object's messages for a key it has no field for, which has no title of its own. */
-function untitled(at: Position): MessageLookup {
-  return { mpath: at.mpath, scopes: at.scopes };
+/** Where a key an object has no field for sits, worded by the object's messages, without a title of its own. */
+function untitled(at: Position, key: string): Position {
+  return { path: [...at.path, key], mpath: at.mpath, scopes: at.scopes };
 }
 
 function isPrimitive(value: unknown): boolean {
@@ -451,9 +438,7 @@ function isPrimitive(value: unknown): boolean {
 }
 
 function compileObject(node: Node, resolve: Resolve): Validate {
-  const properties = isPlainObject(node.properties)
-    ? (node.properties as Record<string, unknown>)
-    : undefined;
+  const properties = isPlainObject(node.properties) ? node.properties : undefined;
   const compiledProperties = new Map<string, Validate>();
   if (properties) {
     for (const key of Object.keys(properties))
@@ -464,8 +449,6 @@ function compileObject(node: Node, resolve: Resolve): Validate {
   const compiledAdditional = isPlainObject(additional)
     ? compileNode(additional, resolve)
     : undefined;
-  // Anything but `true` or a schema, `false` included, takes no key beyond `properties`.
-  const closed = additional !== undefined && additional !== true && !compiledAdditional;
 
   return (value, run, at) => {
     const object = value as Record<string, unknown>;
@@ -475,11 +458,13 @@ function compileObject(node: Node, resolve: Resolve): Validate {
         if (hasOwn(object, key) && object[key] !== undefined) continue;
         // A missing key's issue is at the key, worded by the messages for that field, with its title.
         const mpath = [...at.mpath, key];
-        report(run, at, "required", { key }, [...at.path, key], {
+        const missing: Position = {
+          path: [...at.path, key],
           mpath,
           scopes: [...at.scopes, ...ownScopes(properties[key], mpath.length, resolve)],
           title: titleOf(properties[key], resolve),
-        });
+        };
+        report(run, missing, "required", { key });
       }
     }
 
@@ -502,19 +487,13 @@ function compileObject(node: Node, resolve: Resolve): Validate {
           mpath: [...at.mpath, "*"],
           scopes: at.scopes,
         });
-      } else if (properties || closed) {
+      } else if (properties || additional !== undefined) {
+        // Anything but `true` or a schema, `false` included, takes no key beyond `properties`.
         // An extra key has no field of its own, so the object that rejects it words its issue, without a title.
-        report(run, at, "additionalProperties", { key }, [...at.path, key], untitled(at));
+        report(run, untitled(at, key), "additionalProperties", { key });
       } else if (!isPrimitive(child)) {
         // Without `properties` or `additionalProperties`, an object is flat.
-        report(
-          run,
-          at,
-          "type",
-          { type: "primitive", received: kindOf(child) },
-          [...at.path, key],
-          untitled(at),
-        );
+        report(run, untitled(at, key), "type", { type: "primitive", received: kindOf(child) });
       }
     }
   };
@@ -535,7 +514,7 @@ function compileRules(node: Node, resolve: Resolve): Validate {
     return (value, run, at) => {
       const depth = run.depth || 0;
       if (depth >= MAX_REFERENCE_DEPTH) {
-        resolve.fail?.({ code: "schema_reference_depth", schema: run.schema });
+        resolve.fail({ code: "schema_reference_depth", schema: run.schema });
         report(run, at, "refineError", {});
         return;
       }
@@ -601,7 +580,7 @@ function compileTyped(node: Node, resolve: Resolve): Validate {
 }
 
 /** The value at a dot path inside a value, through own keys only, for `input` leaves. */
-export function readInput(value: unknown, path: string): unknown {
+function readInput(value: unknown, path: string): unknown {
   let current = value;
   for (const part of path.split(".")) {
     if (!current || typeof current !== "object" || !hasOwn(current, part)) return undefined;
@@ -653,14 +632,24 @@ function reaches(operation: ReadonlyArray<unknown>, rule: ReadonlyArray<PathKey>
 
 const mutated = new WeakMap<object, Map<string, Node>>();
 
+/** The indexes of the mutations an id such as `0,2,` names, in order. */
+function matchedOf(id: string): number[] {
+  return id.split(",").filter(Boolean).map(Number);
+}
+
+/** Readers for `input` leaves, which read the value at the node whose conditions they answer. */
+function inputReaders(value: unknown): ConditionReaders {
+  return { input: (path) => readInput(value, path) };
+}
+
 /** Which of a node's mutations match the value at it, as an id such as `0,2,`. */
-export function matchingMutations(node: Node, value: unknown, match: Matcher | undefined): string {
+export function matchingMutations(node: Node, value: unknown, match: Matcher): string {
   const mutations = node.mutations as unknown as DatafileSchemaMutation[];
   // `input` reads the value at this node, so a mutation in `address` reads the address's own fields.
-  const readers = { input: (path: string) => readInput(value, path) };
+  const readers = inputReaders(value);
   let id = "";
   for (let index = 0; index < mutations.length; index++) {
-    if (match && match(mutations[index].conditions, readers)) id += `${index},`;
+    if (match(mutations[index].conditions, readers)) id += `${index},`;
   }
   return id;
 }
@@ -674,13 +663,8 @@ export function mutatedRules(node: Node, id: string): Node {
     const mutations = node.mutations as unknown as DatafileSchemaMutation[];
     rules = assignOwn({}, node) as Node;
     delete rules.mutations;
-    for (const index of id.split(",")) {
-      if (index)
-        rules = applyVariableOperations(
-          rules as never,
-          mutations[Number(index)].operations,
-        ) as Node;
-    }
+    for (const index of matchedOf(id))
+      rules = applyVariableOperations(rules as never, mutations[index].operations) as Node;
     byId.set(id, rules);
   }
   return rules;
@@ -701,7 +685,7 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
     if (!variant) {
       try {
         const rules = mutatedRules(node, id);
-        const matched = id.split(",").filter(Boolean).map(Number);
+        const matched = matchedOf(id);
         variant = [compileNode(rules, resolve), rules, matched];
       } catch (error) {
         variant = { error };
@@ -710,23 +694,27 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
     }
     if (!Array.isArray(variant)) {
       // Operations the SDK refuses fail closed: no value can be shown to meet rules nobody can read.
-      resolve.fail?.({ code: "schema_mutation_error", schema: run.schema, error: variant.error });
+      resolve.fail({ code: "schema_mutation_error", schema: run.schema, error: variant.error });
       report(run, at, "refineError", {});
       return;
     }
     const [validate, rules, matched] = variant;
     const start = run.issues.length;
     validate(value, run, at);
-    for (let position = start; position < run.issues.length && matched.length > 0; position++) {
+    // Without a matching mutation, no issue names one.
+    if (matched.length === 0) return;
+    for (let position = start; position < run.issues.length; position++) {
       const issue = run.issues[position] as { mutation?: string } & SchemaIssue;
       // A mutation inside the node applies last, so its claim stands.
       if (issue.mutation !== undefined) continue;
       const [rule, whole] = ruleOf(rules, issue.path.slice(at.path.length), issue.code);
+      // An issue entry's issue sits at its own path, so the mutation is one that changed `issues`.
+      const sets =
+        issue.code === "refine"
+          ? (path: ReadonlyArray<unknown>) => path.indexOf("issues") !== -1
+          : (path: ReadonlyArray<unknown>) => reaches(path, rule, whole);
       for (let index = matched.length - 1; index >= 0; index--) {
         const mutation = mutations[matched[index]];
-        // An issue entry's issue sits at its own path, so the mutation is one that changed `issues`.
-        const sets = (path: ReadonlyArray<unknown>) =>
-          issue.code === "refine" ? path.indexOf("issues") !== -1 : reaches(path, rule, whole);
         if (mutation.operations.some((operation) => sets(operation.path))) {
           issue.mutation = mutation.key;
           break;
@@ -737,7 +725,7 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
 }
 
 /** Calls back with the input paths conditions read, in `input` and `valueFrom`, through every group. */
-export function inputsOf(conditions: unknown, found: (path: unknown) => void): void {
+export function inputsOf(conditions: unknown, found: (path: string) => void): void {
   // Datafiles can carry conditions as JSON text, as features' are.
   if (typeof conditions === "string" && /^[{["]/.test(conditions)) {
     try {
@@ -748,18 +736,10 @@ export function inputsOf(conditions: unknown, found: (path: unknown) => void): v
   }
   if (Array.isArray(conditions)) conditions.forEach((item) => inputsOf(item, found));
   if (!isPlainObject(conditions)) return;
-  found(conditions.input);
-  if (isPlainObject(conditions.valueFrom)) found(conditions.valueFrom.input);
+  const { input, valueFrom } = conditions;
+  if (typeof input === "string") found(input);
+  if (isPlainObject(valueFrom) && typeof valueFrom.input === "string") found(valueFrom.input);
   for (const group of ["and", "or", "not"]) inputsOf(conditions[group], found);
-}
-
-/** Whether `inner`, a path relative to an object, is `outer` or a path inside it. */
-function atOrInside(inner: ReadonlyArray<PathKey>, outer: ReadonlyArray<string>): boolean {
-  if (inner.length < outer.length) return false;
-  for (let index = 0; index < outer.length; index++) {
-    if (String(inner[index]) !== outer[index]) return false;
-  }
-  return true;
 }
 
 /**
@@ -773,36 +753,35 @@ function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate 
   const entries = node.issues as unknown as DatafileSchemaIssueEntry[];
   const waits = entries.map((entry) => {
     const own: string[][] = [entry.path ? entry.path.split(".") : []];
-    inputsOf(entry.conditions, (path) => {
-      if (typeof path === "string") own.push(path.split("."));
-    });
+    inputsOf(entry.conditions, (path) => own.push(path.split(".")));
     return own;
   });
   return (value, run, at) => {
     const before = run.shapes ? run.shapes.length : 0;
     rules(value, run, at);
-    if (!isPlainObject(value) || !run.match) return;
+    if (!isPlainObject(value)) return;
     const found = (run.shapes || []).slice(before).map((path) => path.slice(at.path.length));
     // `input` reads the value at this node, as a mutation's conditions do.
-    const readers = { input: (path: string) => readInput(value, path) };
+    const readers = inputReaders(value);
     for (const [index, entry] of entries.entries()) {
-      if (found.some((path) => waits[index].some((wait) => atOrInside(path, wait)))) continue;
+      if (found.some((path) => waits[index].some((wait) => isAtOrInside(path, wait)))) continue;
       if (!run.match(entry.conditions, readers)) continue;
-      const parts = entry.path ? entry.path.split(".") : [];
+      // The entry's own path, read once with the fields it waits for.
+      const parts = waits[index][0];
       const scopes = [...at.scopes];
       let field: unknown = node;
-      parts.forEach((part, index) => {
-        const properties = resolveNode(field, resolve)?.properties;
-        field =
-          isPlainObject(properties) && hasOwn(properties, part) ? properties[part] : undefined;
-        ownScopes(field, at.mpath.length + index + 1, resolve, scopes);
+      parts.forEach((part, depth) => {
+        field = childOf(resolveNode(field, resolve)?.properties, part);
+        ownScopes(field, at.mpath.length + depth + 1, resolve, scopes);
       });
-      report(run, at, "refine", { refine: entry.key }, [...at.path, ...parts], {
+      const target: Position = {
+        path: [...at.path, ...parts],
         mpath: [...at.mpath, ...parts],
         scopes,
         title: parts.length > 0 ? titleOf(field, resolve) : at.title,
         own: entry.message,
-      });
+      };
+      report(run, target, "refine", { refine: entry.key });
     }
   };
 }

@@ -2241,6 +2241,133 @@ describe("hardening", () => {
   });
 });
 
+describe("keys and answers nobody waits for", () => {
+  test("flattenIssues gives a field named after an Object.prototype member its own list", () => {
+    // JSON reads `__proto__` as an own key, as a request body does.
+    const issues = JSON.parse(
+      '[{"message":"A","path":["constructor"],"code":"additionalProperties","params":{}},' +
+        '{"message":"B","path":["__proto__"],"code":"additionalProperties","params":{}},' +
+        '{"message":"C","path":["constructor"],"code":"additionalProperties","params":{}}]',
+    );
+    const { fieldErrors } = flattenIssues(issues);
+
+    expect(Object.keys(fieldErrors)).toEqual(["constructor", "__proto__"]);
+    expect(fieldErrors.constructor).toEqual(["A", "C"]);
+    expect(Object.getPrototypeOf(fieldErrors)).toBe(Object.prototype);
+  });
+
+  test("a parse error flattens a request's unknown key named constructor", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        closed: {
+          hash: "x1",
+          type: "object",
+          properties: { name: { type: "string" } },
+        },
+      }),
+    );
+    let error: unknown;
+    try {
+      s.parse("closed", JSON.parse('{"constructor":1}'));
+    } catch (thrown) {
+      error = thrown;
+    }
+
+    expect(error).toBeInstanceOf(SchemaError);
+    expect(Object.keys((error as SchemaError).flattened.fieldErrors)).toEqual(["constructor"]);
+  });
+
+  test("a lookup or search under an aborted signal leaves no rejection unhandled", async () => {
+    const unhandled: unknown[] = [];
+    const listener = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", listener);
+    try {
+      const { s } = setup(
+        undefined,
+        datafile({
+          profile: { hash: "p1", type: "object", properties: { city: { type: "string" } } },
+        }),
+      );
+      const city = s
+        .get("profile", {
+          optionSources: [
+            {
+              key: "cities",
+              path: "city",
+              lookup: () => Promise.reject(new Error("down")),
+              search: () => Promise.reject(new Error("down")),
+            },
+          ],
+        })
+        .at("city");
+      const controller = new AbortController();
+      controller.abort("gone");
+
+      await expect(city.lookup("Utrecht", { signal: controller.signal })).rejects.toBe("gone");
+      await expect(city.search("Utr", { signal: controller.signal })).rejects.toBe("gone");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    } finally {
+      process.off("unhandledRejection", listener);
+    }
+
+    expect(unhandled).toEqual([]);
+  });
+
+  test("a field named __proto__ keeps its own constraints and options", () => {
+    const { s } = setup(
+      undefined,
+      datafile(
+        JSON.parse(
+          '{"named":{"hash":"n1","type":"object","properties":{"__proto__":{"type":"string","enum":["a","b"],"minLength":1},"name":{"type":"string"}},"required":["__proto__"]}}',
+        ),
+      ),
+    );
+    const named = s.get("named");
+
+    expect(Object.keys(named.constraints)).toEqual(["__proto__", "name"]);
+    expect((named.constraints as Record<string, unknown>).required).toBeUndefined();
+    expect(Object.keys(named.options)).toEqual(["__proto__"]);
+    expect(Object.getPrototypeOf(named.options)).toBe(Object.prototype);
+  });
+
+  test("an application message that is neither text nor a function is passed over", () => {
+    const closed = datafile({
+      closed: {
+        hash: "x1",
+        type: "object",
+        properties: { name: { type: "string" } },
+      },
+    });
+    const plain = setup(undefined, closed).s.validate("closed", { extra: 1 }).issues;
+    const given = setup({ messages: { additionalProperties: null as never } }, closed).s.validate(
+      "closed",
+      { extra: 1 },
+    ).issues;
+
+    expect(given).toEqual(plain);
+  });
+
+  test("a field whose key starts with a digit is the handle at gives", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        security: {
+          hash: "s1",
+          type: "object",
+          properties: { "2fa": { type: "boolean" }, "2024": { type: "string" } },
+        },
+      }),
+    );
+    const security = s.get("security");
+    const [first, second] = security.fields;
+
+    // `2024` reads as an index, so its handle is its own, while `2fa` reads as a key.
+    expect(first).toBe((security as unknown as { child(key: string): unknown }).child("2024"));
+    expect(second).toBe(security.at("2fa"));
+  });
+});
+
 describe("modules", () => {
   test("context a module adds reaches mutations, issue entries and views, as it reaches flags", () => {
     const seen: unknown[] = [];

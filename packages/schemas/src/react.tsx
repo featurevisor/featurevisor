@@ -12,10 +12,12 @@ import {
   isPromise,
   parseResult,
   readValues,
+  standardProps,
+  validity,
   type CheckWrapper,
   type SchemaHandleImpl,
 } from "./handle.js";
-import { setOwn } from "./paths.js";
+import { assignOwn } from "./paths.js";
 import { createSchemas, getInternals } from "./instance.js";
 import type {
   ChoiceOf,
@@ -109,10 +111,8 @@ const { useSyncExternalStore } = React as Partial<typeof React>;
 function useSchemaVersion(schemas: Schemas<any, any>, key: string): unknown {
   const internals = getInternals(schemas);
   const read = () => internals.version(key);
-  const subscribe = React.useCallback(
-    (changed: () => void) => internals.subscribe(changed),
-    [internals],
-  );
+  // The instance's own listener, the same function for its whole life.
+  const { subscribe } = internals;
 
   if (useSyncExternalStore) return useSyncExternalStore(subscribe, read, read);
 
@@ -140,12 +140,7 @@ function valueKey(value: unknown): string {
  * flag hooks merge theirs. Keys are defined, so `__proto__` stays a key.
  */
 function withScope(scope: Context | undefined, context: Context | undefined): Context | undefined {
-  if (!scope) return context;
-  const merged: Context = {};
-  for (const source of [scope, context || {}]) {
-    for (const key of Object.keys(source)) setOwn(merged, key, source[key]);
-  }
-  return merged;
+  return scope ? assignOwn({}, scope, context) : context;
 }
 
 interface Call {
@@ -237,16 +232,7 @@ class HookHandle {
     /** The enclosing scopes' context where the hook was called, read when validating. */
     private readonly scope: () => Context | undefined,
   ) {
-    this["~standard"] = {
-      ...inner["~standard"],
-      validate: (value, options) => {
-        const libraryOptions = (options && options.libraryOptions) || {};
-        return this.validate(value, {
-          signal: libraryOptions.signal as AbortSignal | undefined,
-          context: libraryOptions.context as ValidateOptions["context"],
-        }) as ReturnType<SchemaHandleImpl["~standard"]["validate"]>;
-      },
-    };
+    this["~standard"] = standardProps(this);
   }
 
   get key() {
@@ -370,6 +356,11 @@ class HookHandle {
 
     const previous = this.current;
     this.current = undefined;
+    const supersede = (next: SchemaResult<unknown> | Promise<SchemaResult<unknown>>) => {
+      if (!previous) return;
+      previous.controller.abort(SUPERSEDED);
+      previous.settleWith(next);
+    };
     let result: SchemaResult<unknown> | Promise<SchemaResult<unknown>>;
     try {
       result = this.inner.validate(value, {
@@ -378,17 +369,11 @@ class HookHandle {
       });
     } catch (error) {
       // The older validation waits on this one, so it fails with it.
-      if (previous) {
-        previous.controller.abort(SUPERSEDED);
-        previous.settleWith(Promise.reject(error));
-      }
+      supersede(Promise.reject(error));
       release();
       throw error;
     }
-    if (previous) {
-      previous.controller.abort(SUPERSEDED);
-      previous.settleWith(result);
-    }
+    supersede(result);
     if (!isPromise(result)) {
       release();
       return result;
@@ -419,8 +404,7 @@ class HookHandle {
   }
 
   isValid(value: unknown, options?: ValidateOptions) {
-    const result = this.validate(value, options);
-    return isPromise(result) ? result.then((settled) => !settled.issues) : !result.issues;
+    return validity(this.validate(value, options));
   }
 
   parse(value: unknown, options?: ValidateOptions) {
@@ -479,17 +463,11 @@ export interface ValidationOptions {
 /** A result, and whether a check in code is still running, which it is only once the rules pass. */
 export type ValidationResult<T> = SchemaResult<T> & { readonly validating: boolean };
 
-interface RulesHandle {
-  readonly key: string;
-  readonly path: string;
-  viewValues?(): unknown;
-  validateRules(value: unknown, options?: ValidateOptions): SchemaResult<unknown>;
-  hasChecks(): boolean;
-  validate(
-    value: unknown,
-    options?: ValidateOptions,
-  ): SchemaResult<unknown> | Promise<SchemaResult<unknown>>;
-}
+/** What the hook needs from a handle to validate. */
+type RulesHandle = Pick<
+  SchemaHandleImpl,
+  "key" | "path" | "viewValues" | "validateRules" | "hasChecks" | "validate"
+>;
 
 /**
  * Validates a value while rendering, for a field checked as the user types. The
@@ -509,7 +487,7 @@ export function useValidation<T = unknown>(
   ) as unknown as RulesHandle;
   const version = useSchemaVersion(schemas, handle.key);
   const scope = useScopeContext();
-  const key = valueKey(value);
+  const valueText = valueKey(value);
 
   // Rules are worked out on every render, so the result holds the value as it is now.
   const rules = handle.validateRules(value, { context: scope });
@@ -525,8 +503,8 @@ export function useValidation<T = unknown>(
   // Checks run again when the value, the datafile, the scope's context, or the field and the
   // view's values change. A handle from `withInput` is a new object on every render, so the
   // handle itself never keys them.
-  const field = valueKey([handle.key, handle.path, handle.viewValues && handle.viewValues()]);
-  const forKey = `${key}\u0000${String(version)}\u0000${valueKey(scope)}\u0000${field}`;
+  const fieldText = valueKey([handle.key, handle.path, handle.viewValues()]);
+  const forKey = `${valueText}\u0000${String(version)}\u0000${valueKey(scope)}\u0000${fieldText}`;
 
   React.useEffect(() => {
     if (!needsChecks) return;
@@ -573,10 +551,7 @@ export interface SearchState<TOption> {
 }
 
 /** What a hook needs from a handle to search. */
-interface SearchHandle {
-  readonly search: SchemaHandleImpl["search"];
-  searchDependencies(): unknown;
-}
+type SearchHandle = Pick<SchemaHandleImpl, "search" | "searchDependencies">;
 
 /**
  * Suggestions for a query from a field's option source, such as cities as

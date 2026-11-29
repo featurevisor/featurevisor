@@ -1,13 +1,13 @@
 import {
+  childOf,
   inputsOf,
   isPlainObject,
   matchingMutations,
   mutatedRules,
-  nodeOf,
   type Matcher,
   type Resolve,
 } from "./engine.js";
-import { assignOwn, hasOwn, type PathStep } from "./paths.js";
+import { assignOwn, type PathStep } from "./paths.js";
 
 type Node = Record<string, unknown>;
 
@@ -29,10 +29,6 @@ export function adjuster(match: Matcher): Adjust {
       return node;
     }
   };
-}
-
-function childOf(value: unknown, key: string): unknown {
-  return isPlainObject(value) && hasOwn(value, key) ? value[key] : undefined;
 }
 
 /**
@@ -81,7 +77,7 @@ export function resolveTree(
       ),
     );
   }
-  const target = seen.indexOf(key) === -1 ? nodeOf(resolve, key) : undefined;
+  const target = seen.indexOf(key) === -1 ? resolve.node(key) : undefined;
   if (!target) return current;
   const inner = resolveTree(target, value, adjust, resolve, [...seen, key]) as Node;
   // The reference's own annotations win over the referenced schema's, as they do outside a view.
@@ -119,12 +115,12 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
       if (!Array.isArray(list)) continue;
       for (const entry of list)
         inputsOf(isPlainObject(entry) && entry.conditions, (path) => {
-          if (typeof path === "string" && reads.indexOf(join(path)) === -1) reads.push(join(path));
+          if (reads.indexOf(join(path)) === -1) reads.push(join(path));
         });
     }
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
-      visit(nodeOf(resolve, key), at, [...seen, key]);
+      visit(resolve.node(key), at, [...seen, key]);
     mapChildren(current, (child, name, many) =>
       visit(child, name ? join(name) : many === "[]" ? `${at}[]` : many ? join(many) : at, seen),
     );

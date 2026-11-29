@@ -1,4 +1,4 @@
-import { formatPath } from "./paths.js";
+import { formatPath, hasOwn, setOwn } from "./paths.js";
 import type { SchemaIssue } from "./types.js";
 
 export interface FlattenedIssues {
@@ -19,8 +19,10 @@ export function flattenIssues(issues: ReadonlyArray<SchemaIssue>): FlattenedIssu
       flattened.formErrors.push(issue.message);
       continue;
     }
+    // Own keys, so a field named `constructor` or `__proto__` from a request body gets its own list.
     const field = formatPath(issue.path);
-    (flattened.fieldErrors[field] ||= []).push(issue.message);
+    if (!hasOwn(flattened.fieldErrors, field)) setOwn(flattened.fieldErrors, field, []);
+    flattened.fieldErrors[field].push(issue.message);
   }
   return flattened;
 }

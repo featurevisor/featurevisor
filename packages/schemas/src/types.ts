@@ -213,21 +213,15 @@ type FieldRefinement<TInput, P, TResult> = P extends string
   : never;
 
 /** A check whose value's type is not known. */
-interface UntypedRefinement<TInput, TResult> {
-  /** Names the check in its issue's params, `{ refine: key }`. */
-  key: string;
+type UntypedRefinement<TInput, TResult> = RefinementBase<unknown> & {
   /**
    * The field it checks, as `at` takes it, such as `username` or `contacts[].email`,
    * which checks every item. Without one, the check gets the whole value.
    */
   path?: string;
-  /** Other fields whose issues hold the check back too, such as `items` for a total. */
-  reads?: ReadonlyArray<string>;
   /** Returns true when the value passes, or a promise of it. */
   check: (value: any, info: CheckInfo<TInput>) => TResult;
-  /** Its own message, which wins over every other. */
-  message?: string;
-}
+};
 
 /** An option a source gives: a value alone, or with its title and what else it carries. */
 export type SourceOption<TValue = unknown> =
@@ -264,20 +258,14 @@ type FieldOptionSource<TInput, P> = P extends string
   : never;
 
 /** A source whose field's type is not known. */
-interface UntypedOptionSource<TInput> {
-  /** Names the source in its issues' params, `{ optionSource: key }`. */
-  key: string;
+type UntypedOptionSource<TInput> = OptionSourceBase<unknown> & {
   /** The field, as `at` takes it, such as `city`, or `reviewers[]` for a multiple select's items. */
   path: string;
-  /** Other fields whose issues hold the lookup back, and whose values a search depends on. */
-  reads?: ReadonlyArray<string>;
   /** Choices for what someone typed, as `{ value, title, ...fields }` or values alone. */
   search?: (query: string, info: SearchInfo<TInput>) => SearchResult<any>;
   /** The choice for a value, or undefined when there is none, or a promise of either. */
   lookup?: (value: any, info: CheckInfo<TInput>) => unknown;
-  /** Its own message when `lookup` finds nothing, which wins over every other. */
-  message?: string;
-}
+};
 
 /**
  * Choices only the application can answer for, such as cities: `search`
@@ -543,7 +531,7 @@ export interface SchemaHandleBase<
    * Validation never reads them. `default` is typed as the field's value.
    */
   readonly annotations: AnnotationsOf<V> & { readonly default?: T };
-  /** An object's fields' handles, the ones its `order` lists first, then the rest in no particular order. None for any other value. */
+  /** An object's fields' handles, the ones its `order` lists first, then the rest in name order by Unicode code point. None for any other value. */
   readonly fields: ReadonlyArray<SchemaHandle<unknown, TAsync, FieldsVocabulary<V>>>;
   /** The value itself on success, or the issues found. Never coerces. */
   validate(value: unknown, options?: ValidateOptions): Awaitable<TAsync, SchemaResult<T>>;

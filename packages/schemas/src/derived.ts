@@ -6,7 +6,7 @@ import {
   resolveNode,
   type Resolve,
 } from "./engine.js";
-import { assignOwn } from "./paths.js";
+import { assignOwn, setOwn } from "./paths.js";
 import type { FieldConstraints, FieldKind, SchemaOption } from "./types.js";
 
 type Node = Record<string, unknown>;
@@ -32,6 +32,15 @@ export function isObjectNode(node: Node | undefined): boolean {
   return Boolean(
     node && (node.type === "object" || (!node.type && isPlainObject(node.properties))),
   );
+}
+
+/**
+ * An option for a value with what is said about it, frozen, since every caller
+ * shares them. The value and the entry's values stay as given. `value` comes
+ * first, as a console shows it, and again last, so an entry never replaces it.
+ */
+export function toOption(value: unknown, entry?: unknown): SchemaOption {
+  return Object.freeze(assignOwn({ value }, entry, { value })) as SchemaOption;
 }
 
 /** Whether a node takes `null`: a `const: null`, an `enum` listing it, or a `oneOf` branch that does. */
@@ -89,24 +98,33 @@ function attributesOf(node: unknown, required: boolean, resolve: Resolve): Field
   return Object.freeze(constraints);
 }
 
-function collectConstraints(
+/**
+ * What `read` finds for each field of an object, by dot path, frozen. Nested
+ * objects are walked too. Arrays stop here, since a row's handle has its own.
+ */
+function byPath<T>(
   node: Node,
-  prefix: string,
   resolve: Resolve,
-  result: Record<string, FieldConstraints>,
-  seen: Set<unknown>,
-): void {
-  if (seen.has(node)) return;
-  seen.add(node);
-  const properties = isPlainObject(node.properties) ? node.properties : {};
-  const required = Array.isArray(node.required) ? (node.required as string[]) : [];
-  for (const key of Object.keys(properties)) {
-    const path = prefix + key;
-    result[path] = attributesOf(properties[key], required.indexOf(key) !== -1, resolve);
-    // Nested objects by dot path. Arrays stop here, since a row's handle has constraints of its own.
-    const child = resolveNode(properties[key], resolve);
-    if (child && isObjectNode(child)) collectConstraints(child, `${path}.`, resolve, result, seen);
-  }
+  read: (property: unknown, required: boolean) => T | undefined,
+): Readonly<Record<string, T>> {
+  const result: Record<string, T> = {};
+  const seen = new Set<unknown>();
+  const visit = (current: Node, prefix: string): void => {
+    if (seen.has(current)) return;
+    seen.add(current);
+    const properties = isPlainObject(current.properties) ? current.properties : {};
+    const required = Array.isArray(current.required) ? current.required : [];
+    for (const key of Object.keys(properties)) {
+      const path = prefix + key;
+      const found = read(properties[key], required.indexOf(key) !== -1);
+      // An own key, so a field named `__proto__` stays a field.
+      if (found !== undefined) setOwn(result, path, found);
+      const child = resolveNode(properties[key], resolve);
+      if (child && isObjectNode(child)) visit(child, `${path}.`);
+    }
+  };
+  visit(node, "");
+  return Object.freeze(result);
 }
 
 /** The HTML validation attributes a node's rules imply: by field path for an object, or its own. */
@@ -117,11 +135,10 @@ export function getConstraints(
   required = false,
 ): Record<string, FieldConstraints> | FieldConstraints {
   const resolved = resolveNode(node, resolve);
-  if (resolved && isObjectNode(resolved)) {
-    const result: Record<string, FieldConstraints> = {};
-    collectConstraints(resolved, "", resolve, result, new Set());
-    return Object.freeze(result);
-  }
+  if (resolved && isObjectNode(resolved))
+    return byPath(resolved, resolve, (property, isRequired) =>
+      attributesOf(property, isRequired, resolve),
+    );
   return attributesOf(node, required, resolve);
 }
 
@@ -141,14 +158,10 @@ function choicesOf(
   const resolved = resolveNode(node, resolve);
   if (!resolved || seen.has(resolved)) return undefined;
   seen.add(resolved);
-  // Frozen, since every caller shares them. Values and the entries' values stay the datafile's own.
-  // `value` comes first, as a console shows it, and again last, so an entry can never replace it.
-  const choice = (value: unknown, entry: Node | undefined) =>
-    Object.freeze(assignOwn({ value }, entry, { value })) as SchemaOption;
   if (Array.isArray(resolved.enum))
-    return resolved.enum.map((value) => choice(value, optionEntry(resolved, value)));
+    return resolved.enum.map((value) => toOption(value, optionEntry(resolved, value)));
   if ("const" in resolved)
-    return [choice(resolved.const, branch ? annotationsOf(node, resolve) : undefined)];
+    return [toOption(resolved.const, branch ? annotationsOf(node, resolve) : undefined)];
   if (Array.isArray(resolved.oneOf)) {
     // Only a list of choices gives its branches' annotations to the choices. Any other branch's are a field's.
     const list = isConstList(resolved, resolve);
@@ -176,12 +189,11 @@ function optionsOf(node: unknown, resolve: Resolve): ReadonlyArray<SchemaOption>
   return choices && Object.freeze(choices);
 }
 
-/** The keys of an object's fields, the ones its `order` lists first, then the rest, here as written, which nothing promises. */
 /**
  * Orders names by their Unicode code points, which every SDK can do whatever
  * its strings' encoding, where JavaScript's own sort compares UTF-16 units.
  */
-export function compareNames(a: string, b: string): number {
+function compareNames(a: string, b: string): number {
   let i = 0;
   let j = 0;
   while (i < a.length && j < b.length) {
@@ -194,40 +206,23 @@ export function compareNames(a: string, b: string): number {
   return (i < a.length ? 1 : 0) - (j < b.length ? 1 : 0);
 }
 
-/** An object's field names: those its `order` lists, then the rest in name order. */
-export function fieldKeys(node: unknown, resolve: Resolve): string[] {
+/** An object's field names, frozen: those its `order` lists, then the rest in name order. */
+export function fieldKeys(node: unknown, resolve: Resolve): ReadonlyArray<string> {
   const resolved = resolveNode(node, resolve);
-  if (!resolved || !isPlainObject(resolved.properties)) return [];
+  if (!resolved || !isPlainObject(resolved.properties)) return Object.freeze([]);
   const keys = Object.keys(resolved.properties);
   const order = annotationsOf(node, resolve)?.order;
   const first = Array.isArray(order)
     ? order.filter((key, index) => keys.indexOf(key) !== -1 && order.indexOf(key) === index)
     : [];
-  return first.concat(keys.filter((key) => first.indexOf(key) === -1).sort(compareNames));
+  return Object.freeze(
+    first.concat(keys.filter((key) => first.indexOf(key) === -1).sort(compareNames)),
+  );
 }
 
 /** A node's annotations, over those of a schema it references, frozen. */
 export function getAnnotations(node: unknown, resolve: Resolve): Readonly<Record<string, unknown>> {
   return Object.freeze(assignOwn({}, annotationsOf(node, resolve)));
-}
-
-function collectOptions(
-  node: Node,
-  prefix: string,
-  resolve: Resolve,
-  result: Record<string, ReadonlyArray<SchemaOption>>,
-  seen: Set<unknown>,
-): void {
-  if (seen.has(node)) return;
-  seen.add(node);
-  const properties = isPlainObject(node.properties) ? node.properties : {};
-  for (const key of Object.keys(properties)) {
-    const path = prefix + key;
-    const options = optionsOf(properties[key], resolve);
-    if (options) result[path] = options;
-    const child = resolveNode(properties[key], resolve);
-    if (child && isObjectNode(child)) collectOptions(child, `${path}.`, resolve, result, seen);
-  }
 }
 
 /** The choices a node allows: by field path for an object, or its own list. */
@@ -236,11 +231,8 @@ export function getOptions(
   resolve: Resolve,
 ): Readonly<Record<string, ReadonlyArray<SchemaOption>>> | ReadonlyArray<SchemaOption> {
   const resolved = resolveNode(node, resolve);
-  if (resolved && isObjectNode(resolved)) {
-    const result: Record<string, ReadonlyArray<SchemaOption>> = {};
-    collectOptions(resolved, "", resolve, result, new Set());
-    return Object.freeze(result);
-  }
+  if (resolved && isObjectNode(resolved))
+    return byPath(resolved, resolve, (property) => optionsOf(property, resolve));
   return optionsOf(node, resolve) || EMPTY_LIST;
 }
 

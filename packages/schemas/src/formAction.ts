@@ -1,8 +1,7 @@
 import type { Context } from "@featurevisor/types";
 
 import { isPlainObject } from "./engine.js";
-import type { FlattenedIssues } from "./flatten.js";
-import { flattenIssues } from "./flatten.js";
+import { flattenIssues, type FlattenedIssues } from "./flatten.js";
 import { expand } from "./handle.js";
 import { parsePath } from "./paths.js";
 import type { FieldPath, PathKey, SchemaHandle, SchemaSuccess } from "./types.js";
@@ -95,12 +94,13 @@ export function formAction<T, TResult extends object | void = void>(
     const read = handle.fromFormData(formData);
     const result = await handle.validate(read, { context });
     if (result.issues) {
-      const values = withoutFiles(read);
-      if (isPlainObject(values)) for (const path of options.omit || []) omitField(values, path);
+      const copy = withoutFiles(read);
+      const values = isPlainObject(copy) ? copy : undefined;
+      if (values) for (const path of options.omit || []) omitField(values, path);
       return {
         ok: false,
         errors: flattenIssues(result.issues),
-        ...(isPlainObject(values) ? { values } : {}),
+        ...(values ? { values } : {}),
       } as unknown as FormActionState<ResultOf<TResult>>;
     }
     const answer = await action((result as SchemaSuccess<T>).value, { formData, previousState });

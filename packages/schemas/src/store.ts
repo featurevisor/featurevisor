@@ -2,26 +2,30 @@ import type { Featurevisor, FeaturevisorModuleApi } from "@featurevisor/sdk";
 import type { Context, DatafileSchema, SchemaMessages } from "@featurevisor/types";
 
 import {
+  childOf,
   compileNode,
   isPlainObject,
   MAX_REFERENCE_DEPTH,
-  nodeOf,
   type Failure,
   type Matcher,
   type Resolve,
   type Validate,
 } from "./engine.js";
-import type { MessageScope } from "./messages.js";
+import type { MessageLookup, MessageScope } from "./messages.js";
 import { hasOwn, type PathStep } from "./paths.js";
+import type { Adjust } from "./view.js";
 
 /** What every schemas instance on one SDK instance shares: its module API and compiled schemas. */
 export interface Store {
-  readonly f: Featurevisor;
   readonly api: FeaturevisorModuleApi;
   /** A schema of the current datafile, compiled, or undefined when the datafile has none. */
   readonly resolve: Resolve;
+  /** A node's validator, compiled once per node object for every handle of the SDK instance. */
+  compile(node: unknown): Validate;
   /** The entry as the datafile holds it. */
   entry(key: string): DatafileSchema | undefined;
+  /** The keys of the schemas the datafile holds. */
+  keys(): string[];
   /** What changes when the schema does, through the schemas it references too, since its hash covers them. */
   version(key: string): unknown;
   /** Reports `schema_not_found` once per key. */
@@ -82,7 +86,9 @@ export function getStore(f: Featurevisor): Store {
   if (existing) return existing;
 
   const api = registerModule(f);
-  const compiled = new Map<string, { entry: DatafileSchema; validate: Validate }>();
+  // Kept per store, never for the module, since two SDK instances can share node
+  // objects while their references resolve to different schemas.
+  const compiled = new WeakMap<object, Validate>();
   const reported = new Set<string>();
 
   const entry = (key: string): DatafileSchema | undefined => {
@@ -90,16 +96,20 @@ export function getStore(f: Featurevisor): Store {
     return isPlainObject(value) ? (value as DatafileSchema) : undefined;
   };
 
-  // Compiled schemas are kept by the entry the datafile holds, so a new datafile
-  // that changes one compiles it again, and references resolve at call time.
-  const resolve: Resolve = (key) => {
+  // Validators are kept by node object. A new datafile that changes a schema compiles
+  // it again, a view's nodes compile once, since they are the same object for the same
+  // mutations, and references resolve at call time.
+  const compile = (node: unknown): Validate => {
+    let validate = compiled.get(node as object);
+    if (!validate) {
+      validate = compileNode(node, resolve);
+      if (isPlainObject(node)) compiled.set(node, validate);
+    }
+    return validate;
+  };
+  const resolve = (key: string) => {
     const node = entry(key);
-    if (!node) return undefined;
-    const cached = compiled.get(key);
-    if (cached && cached.entry === node) return { node, validate: cached.validate };
-    const validate = compileNode(node, resolve);
-    compiled.set(key, { entry: node, validate });
-    return { node, validate };
+    return node && { node, validate: compile(node) };
   };
   // Compiling reads the nodes of the schemas a node references without compiling them.
   resolve.node = entry;
@@ -137,10 +147,11 @@ export function getStore(f: Featurevisor): Store {
   };
 
   const store: Store = {
-    f,
     api,
     resolve,
+    compile,
     entry,
+    keys: () => api.getEntryKeys(SECTION),
     version(key) {
       const node = entry(key);
       return node ? (node.hash ?? node) : undefined;
@@ -184,8 +195,11 @@ export interface FieldLocation {
 export interface Walk {
   readonly value: unknown;
   readonly from: number;
-  readonly adjust: (node: unknown, value: unknown) => unknown;
+  readonly adjust: Adjust;
 }
+
+/** The items of an array without `items`, which are strings, as one object, so its validator is kept. */
+const STRING_ITEMS = Object.freeze({ type: "string" });
 
 /**
  * Follows a path from a node, through references, `properties`, array items and
@@ -197,7 +211,8 @@ export function locate(
   resolve: Resolve,
   root: unknown,
   steps: ReadonlyArray<PathStep>,
-  start: { mpath: string[]; scopes: MessageScope[] } = { mpath: [], scopes: [] },
+  /** Where the root sits: its message path and the messages around it, which are copied. */
+  start: MessageLookup = { mpath: [], scopes: [] },
   walk?: Walk,
 ): FieldLocation | undefined {
   let node = root;
@@ -208,7 +223,9 @@ export function locate(
 
   for (let index = 0; index < steps.length; index++) {
     const step = steps[index];
-    const adjust = walk && index >= walk.from ? walk.adjust : undefined;
+    const inView = walk && index >= walk.from;
+    const adjust = inView ? walk.adjust : undefined;
+    required = false;
     // The node's messages, then those of each schema it references, at the same depth.
     const seen: string[] = [];
     let resolved = adjust ? adjust(node, value) : node;
@@ -220,15 +237,13 @@ export function locate(
       if (typeof key !== "string") break;
       if (seen.indexOf(key) !== -1) return undefined;
       seen.push(key);
-      const target = nodeOf(resolve, key);
+      const target = resolve.node(key);
       resolved = adjust ? adjust(target, value) : target;
     }
     if (Array.isArray(resolved.oneOf)) return undefined;
-    const inView = walk && index >= walk.from;
 
     if (step.kind === "key") {
       const properties = resolved.properties;
-      required = false;
       if (isPlainObject(properties) && hasOwn(properties, step.key)) {
         node = properties[step.key];
         mpath.push(step.key);
@@ -237,12 +252,10 @@ export function locate(
         node = resolved.additionalProperties;
         mpath.push("*");
       } else return undefined;
-      if (inView)
-        value = isPlainObject(value) && hasOwn(value, step.key) ? value[step.key] : undefined;
+      if (inView) value = childOf(value, step.key);
       continue;
     }
 
-    required = false;
     if (step.kind === "values") {
       if (!isPlainObject(resolved.additionalProperties)) return undefined;
       node = resolved.additionalProperties;
@@ -254,7 +267,7 @@ export function locate(
 
     // An index or `[]`: every item of an array is described alike.
     if (resolved.type !== "array") return undefined;
-    node = resolved.items === undefined ? { type: "string" } : resolved.items;
+    node = resolved.items === undefined ? STRING_ITEMS : resolved.items;
     mpath.push("[]");
     if (inView)
       value = step.kind === "index" && Array.isArray(value) ? value[step.index] : undefined;

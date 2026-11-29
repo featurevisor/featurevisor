@@ -1,6 +1,6 @@
 import { isObjectNode, nonNullBranch, takesNull } from "./derived.js";
 import { isPlainObject, resolveNode, type Resolve } from "./engine.js";
-import { hasOwn, parsePath, setOwn, type PathStep } from "./paths.js";
+import { hasOwn, ownValue, parsePath, setOwn, type PathStep } from "./paths.js";
 import { locate } from "./store.js";
 
 type Container = Record<string, unknown> | unknown[];
@@ -22,11 +22,8 @@ function fieldType(node: unknown, resolve: Resolve): string | undefined {
   if (Array.isArray(resolved.enum)) return listedType(resolved.enum);
   if ("const" in resolved) return listedType([resolved.const]);
   if (Array.isArray(resolved.oneOf)) {
-    const types = resolved.oneOf
-      .map((branch) => resolveNode(branch, resolve))
-      .filter((branch) => branch && !("const" in branch && branch.const === null))
-      .map((branch) => branch!.type);
-    if (types.length === 1 && typeof types[0] === "string") return types[0];
+    const branch = nonNullBranch(resolved, resolve);
+    if (branch && typeof branch.type === "string") return branch.type;
   }
   return undefined;
 }
@@ -43,10 +40,6 @@ function readText(raw: FormDataEntryValue, type: string | undefined): unknown {
     if (raw === "false") return false;
   }
   return raw;
-}
-
-function getOwn(holder: Record<string | number, unknown>, key: string | number): unknown {
-  return hasOwn(holder, key) ? holder[key] : undefined;
 }
 
 /** Sets a value at a path, making the objects and arrays on the way. With `keep`, an existing value stays. */
@@ -78,9 +71,9 @@ function setAt(
     const key = step.kind === "index" ? step.index : step.kind === "key" ? step.key : "*";
     const holder = container as Record<string | number, unknown>;
     if (last) {
-      if (!keep || getOwn(holder, key) === undefined) setOwn(holder, key, value);
+      if (!keep || ownValue(holder, key) === undefined) setOwn(holder, key, value);
     } else {
-      const existing = getOwn(holder, key);
+      const existing = ownValue(holder, key);
       const child = (
         typeof existing === "object" && existing !== null ? existing : makeChild()
       ) as Container;
@@ -135,7 +128,7 @@ function settle(node: unknown, value: unknown, resolve: Resolve): unknown {
     setOwn(value, key, settle(child, value[key], resolve));
   }
   for (const key of Object.keys(properties)) {
-    if (getOwn(value, key) !== undefined) continue;
+    if (ownValue(value, key) !== undefined) continue;
     const type = fieldType(properties[key], resolve);
     if (type === "boolean") setOwn(value, key, false);
     else if (type === "array" && required.indexOf(key) !== -1) setOwn(value, key, []);

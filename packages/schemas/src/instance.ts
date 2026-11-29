@@ -1,9 +1,9 @@
 import type { Featurevisor } from "@featurevisor/sdk";
 import type { Context } from "@featurevisor/types";
 
-import { SchemaHandleImpl, type CheckWrapper, type HandleContext } from "./handle.js";
+import { SchemaHandleImpl, type CheckWrapper, type HandleShared } from "./handle.js";
 import { getStore } from "./store.js";
-import type { HandleOptions, SchemaHandle, Schemas, SchemasOptions } from "./types.js";
+import type { HandleOptions, Schemas, SchemasOptions } from "./types.js";
 
 /** An instance's internals, for its framework entries. */
 export interface SchemasInternals {
@@ -17,10 +17,9 @@ export interface SchemasInternals {
   subscribe(callback: () => void): () => void;
   /** What a datafile holds for a key, which changes when the schema does. */
   version(key: string): unknown;
-  readonly f: Featurevisor;
 }
 
-export const INTERNALS = Symbol.for("@featurevisor/schemas/internals");
+const INTERNALS = Symbol.for("@featurevisor/schemas/internals");
 
 /**
  * Validates data against the schemas the SDK instance's datafile carries. The
@@ -46,27 +45,24 @@ export function createSchemas<
       stop();
     };
   };
-  const context: HandleContext = { store, instanceOptions: () => options, listen };
+  const shared: HandleShared = { store, options, listen };
   const plain = new Map<string, SchemaHandleImpl>();
   const withOptions = new WeakMap<object, Map<string, SchemaHandleImpl>>();
 
   const get = (key: string, handleOptions?: HandleOptions<any, any>) => {
-    const handles = handleOptions
-      ? withOptions.get(handleOptions) ||
-        (withOptions.set(handleOptions, new Map()), withOptions.get(handleOptions)!)
-      : plain;
+    let handles = handleOptions ? withOptions.get(handleOptions) : plain;
+    if (!handles) withOptions.set(handleOptions!, (handles = new Map()));
     let handle = handles.get(key);
     if (!handle) {
-      handle = new SchemaHandleImpl(context, key, () => handleOptions);
+      handle = new SchemaHandleImpl(shared, key, () => handleOptions);
       handles.set(key, handle);
     }
     return handle;
   };
 
   const internals: SchemasInternals = {
-    f,
     createHandle: (key, getOptions, wrapCheck) =>
-      new SchemaHandleImpl(context, key, getOptions, [], wrapCheck),
+      new SchemaHandleImpl(shared, key, getOptions, [], wrapCheck),
     subscribe: listen,
     version: (key) => store.version(key),
   };
@@ -79,7 +75,7 @@ export function createSchemas<
       get(key).isValid(value, { context: validationContext }),
     parse: (key: string, value: unknown, validationContext?: Context) =>
       get(key).parse(value, { context: validationContext }),
-    keys: () => store.api.getEntryKeys("schemas"),
+    keys: () => store.keys(),
     has: (key: string) => Boolean(store.entry(key)),
     close() {
       for (const stop of unsubscribes) stop();
@@ -98,5 +94,3 @@ export function getInternals(schemas: Schemas<any, any>): SchemasInternals {
     throw new Error("Expected an instance made by createSchemas from @featurevisor/schemas.");
   return internals;
 }
-
-export type { SchemaHandle };

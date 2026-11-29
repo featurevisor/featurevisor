@@ -8,20 +8,21 @@ import {
   getConstraints,
   getKind,
   getOptions,
+  toOption,
 } from "./derived.js";
 import {
-  compileNode,
   isPlainObject,
   report,
   sameJson,
   titleOf,
   type Position,
+  type Resolve,
   type Run,
   type Validate,
 } from "./engine.js";
 import { valueOf } from "./errors.js";
 import { readFormData } from "./formData.js";
-import type { MessageLookup, MessageScope } from "./messages.js";
+import type { MessageLookup } from "./messages.js";
 import {
   assignOwn,
   formatPath,
@@ -29,6 +30,7 @@ import {
   isAtOrInside,
   matchesSteps,
   parsePath,
+  readsAsKey,
   type PathStep,
 } from "./paths.js";
 import { locate, type Scope, type Store } from "./store.js";
@@ -71,10 +73,11 @@ interface View {
   readonly from: number;
 }
 
-/** What a handle needs from the instance that made it, read each time it validates. */
-export interface HandleContext {
+/** What a handle needs from the instance that made it. */
+export interface HandleShared {
   readonly store: Store;
-  readonly instanceOptions: () => SchemasOptions;
+  /** The instance's options, one object whose members are read each time a handle validates. */
+  readonly options: SchemasOptions;
   /** Calls back on every datafile the SDK instance accepts, until the instance closes or the returned function is called. */
   readonly listen: (callback: () => void) => () => void;
 }
@@ -165,8 +168,8 @@ export function readValues(owner: CheckOwner, input: unknown): unknown[][] {
   );
 }
 
-/** Whether a source's step reaches a handle's: `[]` every index, `*` every key. */
-function reaches(step: PathStep, own: PathStep): boolean {
+/** Whether a source's step covers a handle's: `[]` every index, `*` every key. */
+function covers(step: PathStep, own: PathStep): boolean {
   if (step.kind === "items") return own.kind === "items" || own.kind === "index";
   if (step.kind === "values") return own.kind === "values" || own.kind === "key";
   if (step.kind === "key") return own.kind === "key" && own.key === step.key;
@@ -174,29 +177,47 @@ function reaches(step: PathStep, own: PathStep): boolean {
 }
 
 /** Whether a lookup found a choice: anything but `undefined`, `null` and `false`. */
-function found(answer: unknown): boolean {
+function isFound(answer: unknown): boolean {
   return answer !== undefined && answer !== null && answer !== false;
 }
 
 /** A suggestion as `search` gives it, frozen: `{ value, ...fields }` or a value alone, and undefined for neither. */
 function toSuggestion(item: unknown): SchemaOption | undefined {
-  if (!isPlainObject(item)) return item === undefined ? undefined : Object.freeze({ value: item });
-  if (!hasOwn(item, "value")) return undefined;
-  return Object.freeze(
-    assignOwn({ value: item.value }, item, { value: item.value }),
-  ) as SchemaOption;
+  if (!isPlainObject(item)) return item === undefined ? undefined : toOption(item);
+  return hasOwn(item, "value") ? toOption(item.value, item) : undefined;
 }
 
 /** A looked up choice as `lookup` gives it, frozen, for the value asked for. */
 function toLookedUp(answer: unknown, value: unknown): SchemaOption | undefined {
-  if (isPlainObject(answer))
-    return Object.freeze(assignOwn({ value }, answer, { value })) as SchemaOption;
-  return found(answer) ? Object.freeze({ value }) : undefined;
+  if (isPlainObject(answer)) return toOption(value, answer);
+  return isFound(answer) ? toOption(value) : undefined;
+}
+
+/**
+ * What a source's function answers, read by `then`, abortable. A function that
+ * throws rejects with its error, even when the signal has aborted.
+ */
+function answerOf<T>(
+  call: () => unknown,
+  then: (answer: unknown) => T,
+  signal: AbortSignal,
+): Promise<T> {
+  let outcome: unknown;
+  try {
+    outcome = call();
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  return abortable(Promise.resolve(outcome).then(then), signal);
 }
 
 /** A promise that rejects when the signal aborts, even if what it waits for never listens. */
 function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
+  if (signal.aborted) {
+    // Nobody waits for it any more, so a later failure must not go unhandled.
+    promise.then(undefined, () => {});
+    return Promise.reject(signal.reason);
+  }
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener("abort", abort, { once: true });
@@ -212,6 +233,47 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
       },
     );
   });
+}
+
+/** What validates for Standard Schema's props, a handle or a framework's wrapper of one. */
+interface Validator {
+  validate(
+    value: unknown,
+    options: ValidateOptions,
+  ): SchemaResult<unknown> | Promise<SchemaResult<unknown>>;
+}
+
+/** A handle's Standard Schema props, whose `validate` reads a signal and a context from `libraryOptions`. */
+export function standardProps(handle: Validator): StandardSchemaV1.Props {
+  return {
+    version: 1,
+    vendor: "featurevisor",
+    validate: (value, options) => {
+      const libraryOptions = (options && options.libraryOptions) || {};
+      return handle.validate(value, {
+        signal: libraryOptions.signal as AbortSignal | undefined,
+        context: libraryOptions.context as Context | undefined,
+      }) as StandardSchemaV1.Result<unknown> | Promise<StandardSchemaV1.Result<unknown>>;
+    },
+  };
+}
+
+/** Whether a result has no issues, waiting for a promise when there is one. */
+export function validity(
+  result: SchemaResult<unknown> | Promise<SchemaResult<unknown>>,
+): boolean | Promise<boolean> {
+  return isPromise(result) ? result.then((settled) => !settled.issues) : !result.issues;
+}
+
+/** A step as a path writes it: its key or index, `[]` for every item, or `*` for every value. */
+function stepText(step: PathStep): PathKey {
+  return step.kind === "key"
+    ? step.key
+    : step.kind === "index"
+      ? step.index
+      : step.kind === "items"
+        ? "[]"
+        : "*";
 }
 
 /** The steps of a concrete path, for finding the field it names in a schema. */
@@ -232,7 +294,6 @@ export class SchemaHandleImpl {
 
   private readonly steps: PathStep[];
   private readonly handles = new Map<string, SchemaHandleImpl>();
-  private readonly compiled = new WeakMap<object, Validate>();
   private listed?: { keys: ReadonlyArray<string>; fields: SchemaHandleImpl[] };
   /** The node, in a view resolved, and what members derived from it, until the datafile changes. */
   private memo?: {
@@ -243,7 +304,7 @@ export class SchemaHandleImpl {
   };
 
   constructor(
-    private readonly context: HandleContext,
+    private readonly shared: HandleShared,
     key: string,
     private readonly getOptions: () => HandleOptions<any, any> | undefined,
     steps: PathStep[] = [],
@@ -252,28 +313,8 @@ export class SchemaHandleImpl {
   ) {
     this.key = key;
     this.steps = steps;
-    this.path = formatPath(
-      steps.map((step) =>
-        step.kind === "key"
-          ? step.key
-          : step.kind === "index"
-            ? step.index
-            : step.kind === "items"
-              ? "[]"
-              : "*",
-      ),
-    ).replace(/\.\[\]/g, "[]");
-    this["~standard"] = {
-      version: 1,
-      vendor: "featurevisor",
-      validate: (value, options) => {
-        const libraryOptions = (options && options.libraryOptions) || {};
-        return this.validate(value, {
-          signal: libraryOptions.signal as AbortSignal | undefined,
-          context: libraryOptions.context as Context | undefined,
-        }) as StandardSchemaV1.Result<unknown> | Promise<StandardSchemaV1.Result<unknown>>;
-      },
-    };
+    this.path = formatPath(steps.map(stepText)).replace(/\.\[\]/g, "[]");
+    this["~standard"] = standardProps(this);
   }
 
   /**
@@ -281,11 +322,11 @@ export class SchemaHandleImpl {
    * lacks it. In a view, the fields around it read the view's values, with the
    * value being validated in the field's place.
    */
-  private locate(
+  private field(
     value: unknown,
     run: Run,
   ): ({ validate: Validate; node: unknown } & MessageLookup) | undefined {
-    const { store } = this.context;
+    const { store } = this.shared;
     const root = store.resolve(this.key);
     if (!root) return undefined;
     const view = this.view;
@@ -297,18 +338,12 @@ export class SchemaHandleImpl {
       view && {
         value: place(view.values, this.steps.slice(view.from), value),
         from: view.from,
-        adjust: adjuster(run.match!),
+        adjust: adjuster(run.match),
       },
     );
     if (!field) return undefined;
-    const node = field.node;
-    // Kept per node, and a view's nodes are the same object for the same mutations.
-    let validate = this.compiled.get(node as object);
-    if (!validate) {
-      validate = compileNode(node, store.resolve);
-      if (isPlainObject(node)) this.compiled.set(node, validate);
-    }
-    return { validate, node, mpath: field.mpath, scopes: field.scopes };
+    const { node } = field;
+    return { validate: store.compile(node), node, mpath: field.mpath, scopes: field.scopes };
   }
 
   /**
@@ -316,7 +351,7 @@ export class SchemaHandleImpl {
    * applied at every depth, and whether the object it sits in requires it.
    */
   private describe(view?: View): { node: unknown; required?: boolean } | undefined {
-    const { store } = this.context;
+    const { store } = this.shared;
     const root = store.resolve(this.key);
     if (!root) return undefined;
     if (!view) return locate(store.resolve, root.node, this.steps);
@@ -341,8 +376,11 @@ export class SchemaHandleImpl {
    * What a member derives from the node, kept until the datafile changes, since
    * a field's can come from a referenced schema.
    */
-  private derive<T>(kind: string, make: (node: unknown, required?: boolean) => T): T | undefined {
-    const { store } = this.context;
+  private derive<T>(
+    kind: string,
+    make: (node: unknown, resolve: Resolve, required?: boolean) => T,
+  ): T | undefined {
+    const { store } = this.shared;
     const entry = store.entry(this.key);
     if (!entry) return undefined;
     const revision = store.api.getRevision();
@@ -351,7 +389,10 @@ export class SchemaHandleImpl {
       memo = this.memo = { entry, revision, described: this.describe(this.view), made: new Map() };
     const { made, described } = memo;
     if (!made.has(kind))
-      made.set(kind, make(described && described.node, described && described.required));
+      made.set(
+        kind,
+        make(described && described.node, store.resolve, described && described.required),
+      );
     return made.get(kind) as T;
   }
 
@@ -372,7 +413,7 @@ export class SchemaHandleImpl {
       // fields needs the whole input, which only a view from the schema's root holds.
       if ((reads.length > 0 && !this.inRootView()) || steps.length < this.steps.length) return;
       // A check's `[]` and `*` reach every item and value, so one at an index or a key too.
-      const inside = this.steps.every((own, index) => reaches(steps[index], own));
+      const inside = this.steps.every((own, index) => covers(steps[index], own));
       if (inside) checks.push({ owner, kind, steps: steps.slice(this.steps.length), reads });
     };
     for (const source of options?.optionSources || [])
@@ -402,7 +443,7 @@ export class SchemaHandleImpl {
       const own = this.steps;
       const exact = steps.length === own.length;
       const holder = steps.length === own.length + 1 && steps[own.length].kind === "items";
-      if ((exact || holder) && own.every((step, index) => reaches(steps[index], step)))
+      if ((exact || holder) && own.every((step, index) => covers(steps[index], step)))
         return source as OptionSource;
     }
     return undefined;
@@ -410,17 +451,22 @@ export class SchemaHandleImpl {
 
   /**
    * Runs `callback` with a run in the schema's package evaluation, so modules
-   * see it and its conditions read the context they leave. A view's context
-   * comes first, with one given to the call merged over it.
+   * see it and its conditions read the context they leave.
    */
   private evaluated<T>(given: Context | undefined, callback: (run: Run) => T): T {
+    return this.shared.store.evaluate(this.key, this.contextFor(given), (scope) =>
+      callback(this.run(scope)),
+    );
+  }
+
+  /** The context a call evaluates with: a view's, with one given to the call merged over it. */
+  private contextFor(given: Context | undefined): Context | undefined {
     const own = this.view && this.view.context;
-    if (own) given = given ? assignOwn({}, own, given) : own;
-    return this.context.store.evaluate(this.key, given, (scope) => callback(this.run(scope)));
+    return own ? (given ? assignOwn({}, own, given) : own) : given;
   }
 
   private run(scope: Scope): Run {
-    const instance = this.context.instanceOptions();
+    const instance = this.shared.options;
     return {
       schema: this.key,
       issues: [],
@@ -447,9 +493,9 @@ export class SchemaHandleImpl {
     value: unknown,
     run: Run,
   ): ({ validate: Validate; node: unknown } & MessageLookup) | undefined {
-    const located = this.locate(value, run);
+    const located = this.field(value, run);
     if (!located) {
-      this.context.store.reportMissing(this.key);
+      this.shared.store.reportMissing(this.key);
       const position: Position = { path: [], mpath: [], scopes: [] };
       report(
         run,
@@ -478,7 +524,19 @@ export class SchemaHandleImpl {
       located: this.applyRules(value, run),
     }));
     const checks = located ? this.checks() : [];
-    if (checks.length === 0) return toResult(value, run.issues);
+    return checks.length === 0
+      ? toResult(value, run.issues)
+      : this.runChecks(value, options, run, located!, checks);
+  }
+
+  /** Checks in code after the rules, each where the rules found nothing, with each check's issues in its place. */
+  private runChecks(
+    value: unknown,
+    options: ValidateOptions,
+    run: Run,
+    located: { node: unknown } & MessageLookup,
+    checks: Check[],
+  ): SchemaResult<unknown> | Promise<SchemaResult<unknown>> {
     const context = run.sources.info.context;
     const signal = options.signal || neverAborted();
 
@@ -494,22 +552,22 @@ export class SchemaHandleImpl {
 
     for (const { owner, kind, steps, reads } of checks) {
       // A refinement passes with `true`, and a lookup when it finds a choice, which `enum` reports otherwise.
-      const passes = kind === "refine" ? (answer: unknown) => answer === true : found;
+      const passes = kind === "refine" ? (answer: unknown) => answer === true : isFound;
       const failure = kind === "refine" ? "refine" : "enum";
       const own = (
         kind === "refine" ? (owner as Refinement).check : (owner as OptionSource).lookup!
       ) as CheckFunction;
       const check = this.wrapCheck ? this.wrapCheck(owner, own) : own;
+      // An issue in a field the check reads holds back every target, so it is looked for once.
+      if (reads.some((read) => readIssues.some((issue) => matchesSteps(issue.path, read))))
+        continue;
       for (const target of expand(value, steps)) {
-        const blocked =
-          ruleIssues.some((issue) => isAtOrInside(issue.path, target.path)) ||
-          reads.some((read) => readIssues.some((issue) => matchesSteps(issue.path, read)));
-        if (blocked) continue;
+        if (ruleIssues.some((issue) => isAtOrInside(issue.path, target.path))) continue;
 
         const slot: SchemaIssue[] = [];
         slots.push(slot);
         const fail = (code: "refine" | "enum" | "refineError") =>
-          this.reportCheck(run, located!, slot, code, owner, kind, target.path);
+          this.reportCheck(run, located, slot, code, owner, kind, target.path);
 
         let outcome: unknown;
         try {
@@ -536,7 +594,11 @@ export class SchemaHandleImpl {
     const finish = () => toResult<unknown>(value, ruleIssues.concat(...slots));
     // Checks that answered at once have nothing left to abort.
     if (pending.length === 0) return finish();
-    if (signal.aborted) return Promise.reject(signal.reason);
+    if (signal.aborted) {
+      // Nobody waits for the checks any more, so a later failure must not go unhandled.
+      Promise.all(pending).then(undefined, () => {});
+      return Promise.reject(signal.reason);
+    }
 
     return new Promise((resolve, reject) => {
       const abort = () => reject(signal.reason);
@@ -552,7 +614,7 @@ export class SchemaHandleImpl {
 
   /** The schema's own rules on a whole input, untranslated, for knowing which fields have issues. */
   private rootRuleIssues(input: unknown, context: Context | undefined): SchemaIssue[] {
-    const root = this.context.store.resolve(this.key);
+    const root = this.shared.store.resolve(this.key);
     if (!root) return [];
     return this.evaluated(context, (base) => {
       const run: Run = { ...base, translate: undefined };
@@ -570,27 +632,24 @@ export class SchemaHandleImpl {
     kind: Check["kind"],
     path: PathKey[],
   ): void {
-    const field = locate(this.context.store.resolve, located.node, stepsOf(path), {
-      mpath: [...located.mpath],
-      scopes: [...located.scopes] as MessageScope[],
-    });
-    const lookup: MessageLookup = field
+    const field = locate(this.shared.store.resolve, located.node, stepsOf(path), located);
+    const at: Position = field
       ? {
+          path,
           mpath: field.mpath,
           scopes: field.scopes,
-          title: titleOf(field.node, this.context.store.resolve),
+          title: titleOf(field.node, this.shared.store.resolve),
         }
-      : { mpath: [...located.mpath, ...path.map(String)], scopes: located.scopes };
+      : { path, mpath: [...located.mpath, ...path.map(String)], scopes: located.scopes };
     const own = code === "refineError" ? undefined : owner.message;
     const params = kind === "refine" ? { refine: owner.key } : { optionSource: owner.key };
     const before = run.issues.length;
-    report(run, { path, ...lookup }, code, params, path, lookup, own);
+    report(run, at, code, params, own);
     slot.push(...run.issues.splice(before));
   }
 
   isValid(value: unknown, options?: ValidateOptions): boolean | Promise<boolean> {
-    const result = this.validate(value, options);
-    return isPromise(result) ? result.then((settled) => !settled.issues) : !result.issues;
+    return validity(this.validate(value, options));
   }
 
   parse(value: unknown, options?: ValidateOptions): unknown {
@@ -598,9 +657,9 @@ export class SchemaHandleImpl {
   }
 
   subscribe(listener: () => void): () => void {
-    const { store } = this.context;
+    const { store } = this.shared;
     let version = store.version(this.key);
-    return this.context.listen(() => {
+    return this.shared.listen(() => {
       const next = store.version(this.key);
       if (next === version) return;
       version = next;
@@ -618,7 +677,7 @@ export class SchemaHandleImpl {
    * `*` or `2024`, which a path would read otherwise.
    */
   child(key: string): SchemaHandleImpl {
-    return /^[^.[\]*\d][^.[\]]*$/.test(key)
+    return readsAsKey(key)
       ? this.at(key)
       : this.handle(`\u0000${key}`, () => [{ kind: "key", key }]);
   }
@@ -627,7 +686,7 @@ export class SchemaHandleImpl {
     let field = this.handles.get(id);
     if (!field) {
       field = new SchemaHandleImpl(
-        this.context,
+        this.shared,
         this.key,
         this.getOptions,
         [...this.steps, ...steps()],
@@ -642,14 +701,7 @@ export class SchemaHandleImpl {
   /** Its own key in the object it sits in, such as `city`, or an empty string for the schema itself. */
   get name(): string {
     const step = this.steps[this.steps.length - 1];
-    if (!step) return "";
-    return step.kind === "key"
-      ? step.key
-      : step.kind === "index"
-        ? String(step.index)
-        : step.kind === "items"
-          ? "[]"
-          : "*";
+    return step ? String(stepText(step)) : "";
   }
 
   /**
@@ -659,7 +711,7 @@ export class SchemaHandleImpl {
    */
   withInput(input: unknown, options: ViewOptions = {}): SchemaHandleImpl {
     return new SchemaHandleImpl(
-      this.context,
+      this.shared,
       this.key,
       this.getOptions,
       this.steps,
@@ -674,9 +726,8 @@ export class SchemaHandleImpl {
 
   /** The fields, relative to this handle, that its mutations' and issues' conditions read. */
   get reads(): ReadonlyArray<string> {
-    const { resolve } = this.context.store;
     return (
-      this.derive("reads", () => {
+      this.derive("reads", (_node, resolve) => {
         const base = this.describe();
         return Object.freeze(readsOf(base && base.node, resolve));
       }) || EMPTY_LIST
@@ -685,16 +736,12 @@ export class SchemaHandleImpl {
 
   /** Its annotations, over those of a schema its field references. */
   get annotations(): Readonly<Record<string, unknown>> {
-    const { store } = this.context;
-    return this.derive("annotations", (node) => getAnnotations(node, store.resolve)) || EMPTY;
+    return this.derive("annotations", getAnnotations) || EMPTY;
   }
 
   /** The keys of an object's fields, in its `order`. */
   fieldKeys(): ReadonlyArray<string> {
-    const { store } = this.context;
-    return (
-      this.derive("fields", (node) => Object.freeze(fieldKeys(node, store.resolve))) || EMPTY_LIST
-    );
+    return this.derive("fields", fieldKeys) || EMPTY_LIST;
   }
 
   /** An object's fields' handles, in its `order`, or none for any other value. */
@@ -707,18 +754,12 @@ export class SchemaHandleImpl {
   }
 
   get constraints() {
-    const { store } = this.context;
-    return (
-      this.derive("constraints", (node, required) =>
-        getConstraints(node, store.resolve, required),
-      ) || EMPTY
-    );
+    return this.derive("constraints", getConstraints) || EMPTY;
   }
 
   get options() {
-    const { store } = this.context;
     // An empty list for a missing schema suits both shapes: `options.map` works, and `options.country` is undefined.
-    return this.derive("options", (node) => getOptions(node, store.resolve)) || EMPTY_LIST;
+    return this.derive("options", getOptions) || EMPTY_LIST;
   }
 
   option(value: unknown): SchemaOption | undefined {
@@ -732,7 +773,11 @@ export class SchemaHandleImpl {
   private sourceInfo(options: SearchOptions) {
     return {
       input: this.view ? this.view.values : undefined,
-      context: this.evaluated(options.context, (run) => run.sources.info.context),
+      context: this.shared.store.evaluate(
+        this.key,
+        this.contextFor(options.context),
+        (scope) => scope.context,
+      ),
       signal: options.signal || neverAborted(),
     };
   }
@@ -754,26 +799,23 @@ export class SchemaHandleImpl {
         source,
         run: (query, options = {}) => {
           const info = this.sourceInfo(options);
-          let outcome: unknown;
-          try {
-            outcome = source.search!(query, info as never);
-          } catch (error) {
-            return Promise.reject(error);
-          }
-          const choices = Promise.resolve(outcome).then((answer) => {
-            if (!Array.isArray(answer))
-              throw new TypeError(
-                `The \`search\` of option source \`${source.key}\` must return a list.`,
-              );
-            const suggestions = answer.map(toSuggestion);
-            // An object without a `value`, such as `{ id, name }`, would vanish from the list unseen.
-            if (suggestions.some((item) => !item))
-              throw new TypeError(
-                `The \`search\` of option source \`${source.key}\` must return values, or objects with a \`value\`.`,
-              );
-            return Object.freeze(suggestions as SchemaOption[]);
-          });
-          return abortable(choices, info.signal);
+          return answerOf(
+            () => source.search!(query, info as never),
+            (answer) => {
+              if (!Array.isArray(answer))
+                throw new TypeError(
+                  `The \`search\` of option source \`${source.key}\` must return a list.`,
+                );
+              const suggestions = answer.map(toSuggestion);
+              // An object without a `value`, such as `{ id, name }`, would vanish from the list unseen.
+              if (suggestions.some((item) => !item))
+                throw new TypeError(
+                  `The \`search\` of option source \`${source.key}\` must return values, or objects with a \`value\`.`,
+                );
+              return Object.freeze(suggestions as SchemaOption[]);
+            },
+            info.signal,
+          );
         },
       };
     }
@@ -801,26 +843,20 @@ export class SchemaHandleImpl {
     const info = this.sourceInfo(options);
     const lookup = source.lookup as CheckFunction;
     const call = this.wrapCheck ? this.wrapCheck(source, lookup) : lookup;
-    let outcome: unknown;
-    try {
-      outcome = call(value, info);
-    } catch (error) {
-      return Promise.reject(error);
-    }
-    return abortable(
-      Promise.resolve(outcome).then((answer) => toLookedUp(answer, value)),
+    return answerOf(
+      () => call(value, info),
+      (answer) => toLookedUp(answer, value),
       info.signal,
     );
   }
 
   get kind(): FieldKind | undefined {
-    const { store } = this.context;
-    return this.derive("kind", (node) => getKind(node, store.resolve));
+    return this.derive("kind", getKind);
   }
 
   fromFormData(data: FormData | URLSearchParams): unknown {
     const node = this.derive("node", (described) => described);
-    return readFormData(node, data, this.context.store.resolve);
+    return readFormData(node, data, this.shared.store.resolve);
   }
 }
 

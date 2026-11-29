@@ -5,6 +5,11 @@ export function hasOwn(object: object, key: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
 
+/** A map's own value for a key, or undefined for a key it lacks or only inherits, such as `constructor`. */
+export function ownValue(map: object, key: PropertyKey): unknown {
+  return hasOwn(map, key) ? (map as Record<PropertyKey, unknown>)[key] : undefined;
+}
+
 /** Sets an own property, so a key such as `__proto__` stays a key and never reaches a prototype. */
 export function setOwn(object: object, key: PropertyKey, value: unknown): void {
   Object.defineProperty(object, key, {
@@ -42,6 +47,11 @@ export type PathStep =
 
 const INDEX = /^(0|[1-9][0-9]*)$/;
 
+/** Whether `parsePath` reads a key as that one key, so `2fa` does and `2`, `*` and `a.b` do not. */
+export function readsAsKey(key: string): boolean {
+  return key !== "" && key !== "*" && !INDEX.test(key) && !/[.[\]]/.test(key);
+}
+
 /**
  * Reads a field path as form libraries write it: `address.city`, `items.0.name`,
  * `items[0].name`, `items[].name` or `labels.*`. A number after a dot or in
@@ -52,11 +62,17 @@ export function parsePath(path: string): PathStep[] {
   if (path === "") return steps;
   let index = 0;
   let key = "";
+  // A step's text is `*`, an index or a key, read before a bracket's quotes go, so `["0"]` is the key `0`.
+  const push = (text: string, name = text) =>
+    steps.push(
+      text === "*"
+        ? { kind: "values" }
+        : INDEX.test(text)
+          ? { kind: "index", index: Number(text) }
+          : { kind: "key", key: name },
+    );
   const flushKey = () => {
-    if (key === "") return;
-    if (key === "*") steps.push({ kind: "values" });
-    else if (INDEX.test(key)) steps.push({ kind: "index", index: Number(key) });
-    else steps.push({ kind: "key", key });
+    if (key !== "") push(key);
     key = "";
   };
   while (index < path.length) {
@@ -69,9 +85,7 @@ export function parsePath(path: string): PathStep[] {
       const end = path.indexOf("]", index);
       const inside = end === -1 ? path.slice(index + 1) : path.slice(index + 1, end);
       if (inside === "") steps.push({ kind: "items" });
-      else if (inside === "*") steps.push({ kind: "values" });
-      else if (INDEX.test(inside)) steps.push({ kind: "index", index: Number(inside) });
-      else steps.push({ kind: "key", key: inside.replace(/^["']|["']$/g, "") });
+      else push(inside, inside.replace(/^["']|["']$/g, ""));
       index = end === -1 ? path.length : end + 1;
     } else {
       key += char;
