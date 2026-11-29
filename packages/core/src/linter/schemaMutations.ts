@@ -7,6 +7,7 @@ import { mutationEntries, mutationEntryPath } from "../builder/mutationEntries";
 import { compileVariableMutation } from "../builder/variableOverrideProgram";
 import { getSchemaReferences } from "../targeting";
 import { getInputLeafIssues } from "./conditionSchema";
+import { valueMatchesSchema } from "./featureSchema";
 
 type Node = Record<string, unknown>;
 type Path = (string | number)[];
@@ -199,10 +200,51 @@ export function getSchemaMutationFindings(
     return operations.length === entries.length ? operations : undefined;
   };
 
+  /** Each `default` annotation in a schema that its own node's rules reject, by where it sits. */
+  const failingDefaults = (node: unknown, at: Path, out: Path[] = []): Path[] => {
+    if (!isNode(node)) return out;
+    const annotations = node.annotations;
+    if (
+      isNode(annotations) &&
+      hasOwn(annotations, "default") &&
+      !valueMatchesSchema(node, annotations.default, schemasByKey)
+    ) {
+      out.push([...at, "annotations", "default"]);
+    }
+    if (isNode(node.properties)) {
+      for (const [key, child] of Object.entries(node.properties)) {
+        failingDefaults(child, [...at, "properties", key], out);
+      }
+    }
+    if (isNode(node.items)) failingDefaults(node.items, [...at, "items"], out);
+    if (isNode(node.additionalProperties)) {
+      failingDefaults(node.additionalProperties, [...at, "additionalProperties"], out);
+    }
+    if (Array.isArray(node.oneOf)) {
+      node.oneOf.forEach((branch, index) => failingDefaults(branch, [...at, "oneOf", index], out));
+    }
+    return out;
+  };
+
+  // A default the authored rules reject is the annotations check's to report, and each
+  // other one is reported once, by the first resolved or mutated schema it fails in.
+  const reportedDefaults = new Set(failingDefaults(root, []).map((at) => at.join(".")));
+
   /** Reports a resolved or mutated schema's issues under the entry that made it, and whether it passed. */
   const validate = (schema: unknown, path: Path, what: string): boolean => {
     const result = schemaZodSchema.safeParse(schema);
-    if (result.success) return true;
+    if (result.success) {
+      // A mutation can set a default, or change the rules a default must pass.
+      for (const at of failingDefaults(schema, [])) {
+        if (reportedDefaults.has(at.join("."))) continue;
+        reportedDefaults.add(at.join("."));
+        findings.push({
+          path,
+          message: `${what}, the \`default\` at ${readable(at, at.length)} does not pass its field's rules.`,
+        });
+      }
+      return true;
+    }
     for (const issue of result.error.issues) {
       findings.push({
         path,

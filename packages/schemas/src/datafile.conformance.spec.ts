@@ -74,6 +74,8 @@ describe("schemas on a datafile the CLI built", () => {
       displayName: describeHandle(signUp.at("displayName")),
       taxId: describeHandle(signUp.at("taxId")),
       businessTaxId: describeHandle(business.at("taxId")),
+      newsletter: describeHandle(signUp.at("newsletter")),
+      businessNewsletter: describeHandle(business.at("newsletter")),
       business: describeHandle(business),
       checkout: describeHandle(s.get("checkout")),
       register: describeHandle(s.get("register")),

@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.13.0",
-    "revision": "lKLik9RrAm",
+    "revision": "Qw1wESNyKJ",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -95,7 +95,7 @@
         ]
       },
       "signUp": {
-        "hash": "wLXjboTQnZ",
+        "hash": "bKMCwKxTvT",
         "type": "object",
         "properties": {
           "accountType": {
@@ -106,6 +106,7 @@
             ],
             "annotations": {
               "title": "Account type",
+              "default": "personal",
               "options": {
                 "personal": {
                   "title": "Personal"
@@ -133,6 +134,13 @@
             "annotations": {
               "title": "VAT number"
             }
+          },
+          "newsletter": {
+            "type": "boolean",
+            "annotations": {
+              "title": "Send me product news",
+              "default": true
+            }
           }
         },
         "required": [
@@ -149,7 +157,8 @@
           "order": [
             "accountType",
             "displayName",
-            "taxId"
+            "taxId",
+            "newsletter"
           ]
         },
         "mutations": [
@@ -183,6 +192,16 @@
                 "value": {
                   "pattern": "Enter your VAT number, such as DE123456789"
                 }
+              },
+              {
+                "op": "set",
+                "path": [
+                  "properties",
+                  "newsletter",
+                  "annotations",
+                  "default"
+                ],
+                "value": false
               }
             ]
           }
@@ -526,7 +545,8 @@
       "fieldKeys": [
         "accountType",
         "displayName",
-        "taxId"
+        "taxId",
+        "newsletter"
       ],
       "constraints": {
         "accountType": {
@@ -537,7 +557,8 @@
           "minLength": 2,
           "maxLength": 40
         },
-        "taxId": {}
+        "taxId": {},
+        "newsletter": {}
       },
       "options": {
         "accountType": [
@@ -560,7 +581,8 @@
         "order": [
           "accountType",
           "displayName",
-          "taxId"
+          "taxId",
+          "newsletter"
         ]
       }
     },
@@ -584,6 +606,7 @@
       "reads": [],
       "annotations": {
         "title": "Account type",
+        "default": "personal",
         "options": {
           "personal": {
             "title": "Personal"
@@ -637,12 +660,37 @@
         "title": "VAT number"
       }
     },
+    "newsletter": {
+      "path": "newsletter",
+      "fieldKeys": [],
+      "constraints": {},
+      "options": [],
+      "kind": "boolean",
+      "reads": [],
+      "annotations": {
+        "title": "Send me product news",
+        "default": true
+      }
+    },
+    "businessNewsletter": {
+      "path": "newsletter",
+      "fieldKeys": [],
+      "constraints": {},
+      "options": [],
+      "kind": "boolean",
+      "reads": [],
+      "annotations": {
+        "title": "Send me product news",
+        "default": false
+      }
+    },
     "business": {
       "path": "",
       "fieldKeys": [
         "accountType",
         "displayName",
-        "taxId"
+        "taxId",
+        "newsletter"
       ],
       "constraints": {
         "accountType": {
@@ -655,7 +703,8 @@
         },
         "taxId": {
           "required": true
-        }
+        },
+        "newsletter": {}
       },
       "options": {
         "accountType": [
@@ -678,7 +727,8 @@
         "order": [
           "accountType",
           "displayName",
-          "taxId"
+          "taxId",
+          "newsletter"
         ]
       }
     },

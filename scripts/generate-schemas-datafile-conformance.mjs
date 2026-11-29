@@ -102,6 +102,8 @@ const members = {
   displayName: describe(signUp.at("displayName")),
   taxId: describe(signUp.at("taxId")),
   businessTaxId: describe(business.at("taxId")),
+  newsletter: describe(signUp.at("newsletter")),
+  businessNewsletter: describe(business.at("newsletter")),
   business: describe(business),
   checkout: describe(s.get("checkout")),
   register: describe(s.get("register")),

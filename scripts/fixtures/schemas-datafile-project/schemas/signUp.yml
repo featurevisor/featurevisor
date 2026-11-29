@@ -13,6 +13,7 @@ properties:
       - business
     annotations:
       title: Account type
+      default: personal
       options:
         personal:
           title: Personal
@@ -34,6 +35,12 @@ properties:
     annotations:
       title: VAT number
 
+  newsletter:
+    type: boolean
+    annotations:
+      title: Send me product news
+      default: true
+
 required:
   - accountType
   - displayName
@@ -48,6 +55,7 @@ annotations:
     - accountType
     - displayName
     - taxId
+    - newsletter
 
 mutations:
   - key: business
@@ -60,3 +68,4 @@ mutations:
       properties.taxId.pattern: ^[A-Z]{2}[0-9]{9}$
       properties.taxId.messages:
         pattern: Enter your VAT number, such as DE123456789
+      properties.newsletter.annotations.default: false

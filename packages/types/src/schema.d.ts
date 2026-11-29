@@ -33,12 +33,15 @@ export interface SchemaMessages {
 
 /**
  * Values beside a node's rules, for forms and anything else that presents a
- * schema, which validation never reads. `title`, `examples`, `order` and
- * `options` are built in, and a schema's `annotationsSchema` declares the rest.
+ * schema, which validation never reads. `title`, `default`, `examples`, `order`
+ * and `options` are built in, and a schema's `annotationsSchema` declares the
+ * rest.
  */
 export interface SchemaAnnotations {
   /** A field's or a form's name for people. */
   title?: string;
+  /** The value a form starts with, checked against the field's own rules. Validation never fills it in. */
+  default?: Value;
   /** Values the field could hold, each checked against its own rules. */
   examples?: Value[];
   /** The order of an object's fields. Fields it leaves out come last. */
@@ -156,10 +159,6 @@ export interface Schema {
   properties?: { [key: string]: Schema };
   /** A schema for every key not in `properties`, or `true` for any key with any value. */
   additionalProperties?: Schema | true;
-
-  // Annotations
-  // default?: Value;
-  // examples?: Value[];
 
   // when referencing another Schema by name
   schema?: SchemaKey;

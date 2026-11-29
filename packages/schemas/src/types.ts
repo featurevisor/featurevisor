@@ -440,6 +440,11 @@ type FieldsVocabulary<V> = V extends { readonly fields: unknown }
 export type BuiltInAnnotations = {
   /** A field's or a form's name for people, which issues carry in their params. */
   readonly title?: string;
+  /**
+   * The value a form starts with, checked by lint against the field's own rules
+   * and changed by mutations as any annotation is. Validation never fills it in.
+   */
+  readonly default?: unknown;
   /** Values the field could hold, each checked by lint against its own rules. */
   readonly examples?: ReadonlyArray<unknown>;
   /** The order of an object's fields, which `fields` follows. */
@@ -535,9 +540,9 @@ export interface SchemaHandleBase<
   /**
    * What the schema says beside the field's rules, such as `title`, `order` or
    * a vocabulary's `placeholder`, over those of a schema the field references.
-   * Validation never reads them.
+   * Validation never reads them. `default` is typed as the field's value.
    */
-  readonly annotations: AnnotationsOf<V>;
+  readonly annotations: AnnotationsOf<V> & { readonly default?: T };
   /** An object's fields' handles, the ones its `order` lists first, then the rest in no particular order. None for any other value. */
   readonly fields: ReadonlyArray<SchemaHandle<unknown, TAsync, FieldsVocabulary<V>>>;
   /** The value itself on success, or the issues found. Never coerces. */

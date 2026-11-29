@@ -17,7 +17,7 @@ export interface AnnotationFindings {
 }
 
 /** Annotations Featurevisor uses itself, which no vocabulary can declare. */
-const FIELD_BUILT_INS = ["title", "examples", "order", "options"];
+const FIELD_BUILT_INS = ["title", "default", "examples", "order", "options"];
 /** What every choice can carry, `title`, and the name `options` gives the choice's own value. */
 const OPTION_BUILT_INS = ["title", "value"];
 
@@ -65,7 +65,7 @@ function show(value: unknown): string {
 /**
  * Checks a schema file's annotations against its vocabularies and the built in
  * annotations: `annotationsSchema` for fields and objects, `optionSchema` for
- * choices, `examples` against the field's own rules, `order` against its
+ * choices, `default` and `examples` against the field's own rules, `order` against its
  * fields, and the keys of `options` against its `enum`. It warns when some of
  * a field's choices have a `title` and others do not. Referenced schemas are
  * checked in their own files, with their own vocabularies.
@@ -188,7 +188,14 @@ export function getSchemaAnnotationFindings(
     for (const [name, value] of Object.entries(annotations)) {
       const at = [...path, name];
       if (name === "title") checkTitle(value, at);
-      else if (name === "examples") {
+      else if (name === "default") {
+        if (!valueMatchesSchema(node, value, schemas)) {
+          errors.push({
+            path: at,
+            message: `Default ${show(value)} does not pass the field's own rules.`,
+          });
+        }
+      } else if (name === "examples") {
         if (!Array.isArray(value)) {
           errors.push({ path: at, message: "`examples` must be a list of values." });
           continue;

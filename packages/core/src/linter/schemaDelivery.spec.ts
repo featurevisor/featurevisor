@@ -606,6 +606,73 @@ annotations:
     );
   });
 
+  test("a default passes its field's rules, as authored and as each mutation leaves them", async () => {
+    const errors = await lint({
+      "schemas/signUp.yml": `description: A sign up form
+
+tags:
+  - web
+
+type: object
+
+annotationsSchema:
+  type: object
+  properties:
+    default:
+      type: string
+
+properties:
+  country:
+    type: string
+    enum: [nl, de, be]
+    annotations:
+      title: Country
+      default: nl
+  displayName:
+    type: string
+    minLength: 2
+    annotations:
+      default: A
+  newsletter:
+    type: boolean
+    annotations:
+      default: true
+
+mutations:
+  - key: german
+    conditions:
+      input: newsletter
+      operator: equals
+      value: false
+    mutate:
+      properties.country.annotations.default: de
+  - key: unknown
+    conditions:
+      input: newsletter
+      operator: equals
+      value: false
+    mutate:
+      properties.newsletter.annotations.default: maybe
+  - key: belgian
+    conditions:
+      input: newsletter
+      operator: equals
+      value: false
+    mutate:
+      properties.country.enum: [be]
+`,
+    });
+
+    // The authored default that fails is reported once, by the annotations check, and each
+    // default a mutation breaks once, by the first mutation it fails under. "german" passes.
+    expect(errors.map(({ message }) => message)).toEqual([
+      "`default` is built in, so `annotationsSchema` cannot declare it.",
+      "Default A does not pass the field's own rules.",
+      'With mutation "unknown", the `default` at properties.newsletter.annotations.default does not pass its field\'s rules.',
+      'With mutation "belgian", the `default` at properties.country.annotations.default does not pass its field\'s rules.',
+    ]);
+  });
+
   test("a vocabulary's required names are carried by every node a handle reaches, and by every choice", async () => {
     const errors = await lint({
       "schemas/address.yml": `description: An address

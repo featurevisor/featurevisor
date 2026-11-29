@@ -374,6 +374,8 @@ describe("typed field paths", () => {
     expectExactType<IsExact<typeof email.annotations.placeholder, string | undefined>>(true);
     expectExactType<IsExact<typeof email.annotations.input, "text" | "email" | undefined>>(true);
     expectExactType<IsExact<typeof email.annotations.title, string | undefined>>(true);
+    // A field's default is typed as its value.
+    expectExactType<IsExact<typeof email.annotations.default, string | undefined>>(true);
     // @ts-expect-error an annotation the vocabulary does not declare
     void email.annotations.placeholdr;
 
@@ -385,7 +387,9 @@ describe("typed field paths", () => {
 
     // A schema without vocabularies has the built in annotations only.
     const coupon = s.get("coupon");
-    expectExactType<IsExact<typeof coupon.annotations, BuiltInAnnotations>>(true);
+    expectExactType<
+      IsExact<typeof coupon.annotations, BuiltInAnnotations & { readonly default?: string }>
+    >(true);
     // @ts-expect-error not built in, and no vocabulary declares it
     void coupon.annotations.placeholder;
 
