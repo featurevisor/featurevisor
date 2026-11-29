@@ -34,10 +34,6 @@ function describeIssue(issue: SchemaIssue) {
   };
 }
 
-function describeExpected(issue: ExpectedSchemaIssue): string {
-  return JSON.stringify(issue);
-}
-
 /**
  * Runs a schema's spec: each assertion validates its value with
  * `@featurevisor/schemas`, against the datafile its environment, and target
@@ -103,7 +99,7 @@ export async function testSchema(
       });
       const s = createSchemas(f);
       const validation = s.validate(test.schema, assertion.value);
-      const issues = (validation as { issues?: ReadonlyArray<SchemaIssue> }).issues || [];
+      const issues = validation.issues || [];
       s.close();
       await f.close();
 
@@ -131,7 +127,7 @@ export async function testSchema(
         }
         if (missing.length > 0 || left.length > 0) {
           const lines = [
-            ...missing.map((issue) => `       missing: ${describeExpected(issue)}`),
+            ...missing.map((issue) => `       missing: ${JSON.stringify(issue)}`),
             ...left.map((issue) => `       unexpected: ${JSON.stringify(describeIssue(issue))}`),
           ];
           fail(

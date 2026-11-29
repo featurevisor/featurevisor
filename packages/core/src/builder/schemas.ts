@@ -9,10 +9,17 @@ import type {
 } from "@featurevisor/types";
 import { applyVariableOperations } from "@featurevisor/sdk";
 
-import { compileConditions } from "../datasource/conditions";
+import { compileConditions, getConditionReferences } from "../datasource/conditions";
+import {
+  featureFlagNode,
+  featureVariableNode,
+  segmentNode,
+  variableNode,
+} from "../datasource/dependencies";
 import { visitConditionLocations } from "../datasource/conditionLocations";
-import { getSchemaReferences } from "../targeting";
-import { resolveForEnvironment } from "./environments";
+import { isSchemaNode, mapSchemaChildren } from "../schemaNodes";
+import { getSchemaClosure, getSchemaReferences } from "../targeting";
+import { resolveForEnvironment, type InheritConfig } from "./environments";
 import { generateHashFromString } from "./hashes";
 import { mutationEntries } from "./mutationEntries";
 import { compileVariableMutation } from "./variableOverrideProgram";
@@ -81,6 +88,11 @@ export function compileMutate(mutate: VariableMutations): VariableMutationOperat
   return mutationEntries(mutate).map(([key, value]) => compileVariableMutation(key, value));
 }
 
+/** Whether a schema's root keys its mutations by environment, rather than listing them. */
+export function hasMutationsByEnvironment(schema: unknown): boolean {
+  return isSchemaNode(schema) && isSchemaNode(schema.mutations);
+}
+
 /**
  * A schema as one environment has it: its root's mutations for that
  * environment, inherited as rules are, so an environment without a list uses
@@ -90,11 +102,10 @@ export function compileMutate(mutate: VariableMutations): VariableMutationOperat
 export function resolveSchemaEnvironment(
   schema: Schema,
   environment: string | false | undefined,
-  config: Parameters<typeof resolveForEnvironment>[2],
+  config: InheritConfig,
 ): Schema {
-  const byEnvironment = schema && typeof schema === "object" ? schema.mutations : undefined;
-  if (!byEnvironment || typeof byEnvironment !== "object" || Array.isArray(byEnvironment))
-    return schema;
+  if (!hasMutationsByEnvironment(schema)) return schema;
+  const byEnvironment = schema.mutations as unknown as Record<string, SchemaMutation[]>;
   const base: Schema = { ...schema };
   delete base.mutations;
   const list =
@@ -105,7 +116,7 @@ export function resolveSchemaEnvironment(
 }
 
 /** Conditions that must all match: an entry's and those of the entries it is nested in. */
-export function joinConditions(outer: Conditions | undefined, own: Conditions): Conditions {
+function joinConditions(outer: Conditions | undefined, own: Conditions): Conditions {
   if (outer === undefined || outer === "*") return own;
   if (own === "*") return outer;
   const list = (conditions: Conditions) => (Array.isArray(conditions) ? conditions : [conditions]);
@@ -116,6 +127,36 @@ export function joinConditions(outer: Conditions | undefined, own: Conditions): 
 export interface FlatSchemaMutation {
   mutation: SchemaMutation;
   ancestors: number[];
+}
+
+/**
+ * Walks a list of entries and the lists nested in them under `nestedKey`, in
+ * the order they apply, joining each one's conditions with its parent's.
+ * `toFlat` makes the flat entry for one, or undefined for one that only
+ * groups its children. Each flat entry's `ancestors` are the flat entries
+ * before it that it is nested in.
+ */
+function flattenNested<Flat>(
+  list: unknown,
+  nestedKey: "mutations" | "issues",
+  outer: Conditions | undefined,
+  ancestors: number[],
+  flat: Flat[],
+  toFlat: (entry: any, conditions: Conditions, ancestors: number[]) => Flat | undefined,
+): Flat[] {
+  if (!Array.isArray(list)) return flat;
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object") continue;
+    const conditions = joinConditions(outer, entry.conditions);
+    let chain = ancestors;
+    const own = toFlat(entry, conditions, ancestors);
+    if (own !== undefined) {
+      flat.push(own);
+      chain = [...ancestors, flat.length - 1];
+    }
+    flattenNested(entry[nestedKey], nestedKey, conditions, chain, flat, toFlat);
+  }
+  return flat;
 }
 
 /**
@@ -130,53 +171,52 @@ export function flattenSchemaMutations(
   ancestors: number[] = [],
   flat: FlatSchemaMutation[] = [],
 ): FlatSchemaMutation[] {
-  if (!Array.isArray(list)) return flat;
-  for (const mutation of list as SchemaMutation[]) {
-    if (!mutation || typeof mutation !== "object") continue;
-    const conditions = joinConditions(outer, mutation.conditions);
-    let chain = ancestors;
-    if (mutation.mutate !== undefined) {
-      flat.push({
-        mutation: { key: mutation.key, conditions, mutate: mutation.mutate },
-        ancestors,
-      });
-      chain = [...ancestors, flat.length - 1];
-    }
-    flattenSchemaMutations(mutation.mutations, conditions, chain, flat);
-  }
-  return flat;
+  return flattenNested(
+    list,
+    "mutations",
+    outer,
+    ancestors,
+    flat,
+    (mutation: SchemaMutation, conditions, chain) =>
+      mutation.mutate !== undefined
+        ? {
+            mutation: { key: mutation.key, conditions, mutate: mutation.mutate },
+            ancestors: chain,
+          }
+        : undefined,
+  );
 }
 
 /** A node's issues as a datafile carries them: flat, each nested entry's conditions joined with its parent's. */
-export function flattenSchemaIssues(
+function flattenSchemaIssues(
   list: unknown,
   outer?: Conditions,
   flat: SchemaIssueEntry[] = [],
 ): SchemaIssueEntry[] {
-  if (!Array.isArray(list)) return flat;
-  for (const entry of list as SchemaIssueEntry[]) {
-    if (!entry || typeof entry !== "object") continue;
-    const conditions = joinConditions(outer, entry.conditions);
-    if (entry.message !== undefined) {
-      flat.push({
-        key: entry.key,
-        conditions,
-        ...(entry.path !== undefined ? { path: entry.path } : {}),
-        message: entry.message,
-      });
-    }
-    flattenSchemaIssues(entry.issues, conditions, flat);
-  }
-  return flat;
+  return flattenNested(list, "issues", outer, [], flat, (entry: SchemaIssueEntry, conditions) =>
+    entry.message !== undefined ? compileIssueEntry(entry, conditions) : undefined,
+  );
+}
+
+/** An issue with the fields a datafile carries, in their order, under the given conditions. */
+function compileIssueEntry<C>(
+  entry: SchemaIssueEntry,
+  conditions: C,
+): Omit<SchemaIssueEntry, "conditions"> & { conditions: C } {
+  return {
+    key: entry.key,
+    conditions,
+    ...(entry.path !== undefined ? { path: entry.path } : {}),
+    message: entry.message,
+  } as Omit<SchemaIssueEntry, "conditions"> & { conditions: C };
 }
 
 /** A node with its nested mutations and issues made flat, as a datafile carries them. */
 export function flattenSchemaEntries<T>(node: T): T {
   const record = node as Record<string, unknown> | undefined;
-  if (!record || typeof record !== "object" || Array.isArray(record)) return node;
+  if (!isSchemaNode(record)) return node;
   const nests = (list: unknown, nested: string) =>
-    Array.isArray(list) &&
-    list.some((entry) => entry && typeof entry === "object" && nested in (entry as object));
+    Array.isArray(list) && list.some((entry) => isSchemaNode(entry) && nested in entry);
   if (!nests(record.mutations, "mutations") && !nests(record.issues, "issues")) return node;
   const flat: Record<string, unknown> = { ...record };
   if (Array.isArray(record.mutations))
@@ -211,7 +251,7 @@ export function applyAlwaysMutations<T>(node: T): T {
 }
 
 /** Every `conditions` a schema's mutations hold, at any node. */
-export function getSchemaConditions(schema: unknown): Conditions[] {
+function getSchemaConditions(schema: unknown): Conditions[] {
   const found: Conditions[] = [];
   visitConditionLocations("schema", schema, (_location, conditions) => {
     if (conditions !== undefined) found.push(conditions as Conditions);
@@ -219,46 +259,59 @@ export function getSchemaConditions(schema: unknown): Conditions[] {
   return found;
 }
 
+/**
+ * The dependency roots a schema's conditions read: segments, flags, feature
+ * variables and global variables, in the order its conditions list them.
+ */
+export function getSchemaDependencyRoots(schema: unknown): string[] {
+  const roots: string[] = [];
+  for (const conditions of getSchemaConditions(schema)) {
+    const references = getConditionReferences(conditions);
+    references.segments.forEach((ref) => roots.push(segmentNode(ref)));
+    references.features.forEach((ref) => roots.push(featureFlagNode(ref)));
+    references.featureVariables.forEach(({ feature, variable }) =>
+      roots.push(featureVariableNode(feature, variable)),
+    );
+    references.variables.forEach((ref) => roots.push(variableNode(ref)));
+  }
+  return roots;
+}
+
+/** Mutations compiled, as variable overrides are, so applications apply operations and parse no notation. */
+function compileSchemaMutations(mutations: SchemaMutation[], options: DatafileSchemaOptions) {
+  return mutations.map((mutation) => ({
+    key: mutation.key,
+    conditions: compileConditions(mutation.conditions, options.stringify),
+    operations: compileMutate(mutation.mutate).map((operation) =>
+      "value" in operation
+        ? { ...operation, value: stripNode(operation.value, options) }
+        : operation,
+    ),
+  }));
+}
+
+/** Issues with conditions written as features' are, and no maintainer's description. */
+function compileSchemaIssues(entries: SchemaIssueEntry[], options: DatafileSchemaOptions) {
+  return entries.map((entry) =>
+    compileIssueEntry(entry, compileConditions(entry.conditions, options.stringify)),
+  );
+}
+
 function stripNode(node: unknown, options: DatafileSchemaOptions): unknown {
-  if (!node || typeof node !== "object") return node;
   if (Array.isArray(node)) return node.map((item) => stripNode(item, options));
-  node = applyAlwaysMutations(flattenSchemaEntries(node));
+  if (!isSchemaNode(node)) return node;
+  const record = mapSchemaChildren(applyAlwaysMutations(flattenSchemaEntries(node)), (child) =>
+    stripNode(child, options),
+  );
   const result: Record<string, unknown> = {};
-  const record = node as Record<string, unknown>;
   for (const key of datafileKeys(record)) {
     const value = record[key];
     if (MAINTAINER_FIELDS.includes(key)) continue;
     if (key === "annotations" && options.annotations === false) continue;
-    if (key === "mutations" && Array.isArray(value)) {
-      // Compiled, as variable overrides are, so applications apply operations and parse no notation.
-      result[key] = (value as SchemaMutation[]).map((mutation) => ({
-        key: mutation.key,
-        conditions: compileConditions(mutation.conditions, options.stringify),
-        operations: compileMutate(mutation.mutate).map((operation) =>
-          "value" in operation
-            ? { ...operation, value: stripNode(operation.value, options) }
-            : operation,
-        ),
-      }));
-    } else if (key === "issues" && Array.isArray(value)) {
-      // Conditions written as features' are, and no maintainer's description.
-      result[key] = (value as SchemaIssueEntry[]).map((entry) => ({
-        key: entry.key,
-        conditions: compileConditions(entry.conditions, options.stringify),
-        ...(entry.path !== undefined ? { path: entry.path } : {}),
-        message: entry.message,
-      }));
-    } else if (key === "items" || key === "additionalProperties")
-      result[key] = stripNode(value, options);
-    else if (key === "oneOf")
-      result[key] = (value as unknown[]).map((branch) => stripNode(branch, options));
-    else if (key === "properties" && value && typeof value === "object")
-      result[key] = Object.fromEntries(
-        Object.entries(value as Record<string, unknown>).map(([name, property]) => [
-          name,
-          stripNode(property, options),
-        ]),
-      );
+    if (key === "mutations" && Array.isArray(value))
+      result[key] = compileSchemaMutations(value as SchemaMutation[], options);
+    else if (key === "issues" && Array.isArray(value))
+      result[key] = compileSchemaIssues(value as SchemaIssueEntry[], options);
     else result[key] = value;
   }
   return result;
@@ -293,17 +346,17 @@ export function buildSchemasSection(
   const entries: Record<string, DatafileSchema> = {};
   for (const key of schemaKeys) entries[key] = toDatafileSchema(schemasByKey[key], options);
 
-  const closure = (key: string): string[] => {
-    const seen = new Set<string>();
-    const pending = [key];
-    while (pending.length > 0) {
-      const next = pending.pop()!;
-      if (seen.has(next) || !entries[next]) continue;
-      seen.add(next);
-      for (const reference of getSchemaReferences(entries[next])) pending.push(reference);
+  const referencesOf = new Map<string, string[]>();
+  const getReferences = (key: string) => {
+    let references = referencesOf.get(key);
+    if (!references) {
+      references = [...getSchemaReferences(entries[key])];
+      referencesOf.set(key, references);
     }
-    return [...seen].sort();
+    return references;
   };
+  const closure = (key: string): string[] =>
+    [...getSchemaClosure([key], (name) => entries[name], getReferences)].sort();
 
   const section: Record<string, DatafileSchema> = {};
   for (const key of schemaKeys) {

@@ -10,7 +10,7 @@ import type {
   Schema,
   Target,
 } from "@featurevisor/types";
-import { ZodError as ZodErrorClass, type ZodError } from "zod";
+import { ZodError } from "zod";
 
 import { getAttributeZodSchema } from "./attributeSchema";
 import { getConditionsZodSchema } from "./conditionSchema";
@@ -20,12 +20,12 @@ import { getConditionKindIssues } from "./conditionKinds";
 import { getSegmentZodSchema } from "./segmentSchema";
 import { getFeatureZodSchema } from "./featureSchema";
 import { assertNoLegacyDatasourceGroups } from "../config/removedGroups";
-import { getSchemaPatterns, getSchemaZodSchema } from "./schema";
+import { getSchemaZodSchema } from "./schema";
 import { getMessageWarnings } from "./messageWarnings";
 import { getSchemaAnnotationFindings } from "./schemaAnnotations";
 import { getSchemaMutationFindings } from "./schemaMutations";
 import { getBacktrackingError } from "./regexSafety";
-import { getSchemaPatternError } from "./schemaPatterns";
+import { getSchemaPatternError, getSchemaPatterns } from "./schemaPatterns";
 import { describeReferenceLoop, findReferenceLoop } from "./schemaReferences";
 import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
@@ -1429,7 +1429,6 @@ export async function lintProject(
         if (!result.success && "error" in result) {
           await reportZodValidationError("schema", key, fullPath, result.error);
         } else {
-          // Annotations against the file's vocabularies, which reads values with lint's own value checks.
           // Changes per environment and under conditions, checked with lint's own schema rules.
           const mutationFindings = getSchemaMutationFindings(parsed, {
             projectConfig,
@@ -1437,6 +1436,7 @@ export async function lintProject(
             schemaZodSchema,
             conditionsZodSchema: schemaConditionsZodSchema,
           });
+          // Annotations against the file's vocabularies, which read values with the schemas engine.
           const annotationFindings = getSchemaAnnotationFindings(parsed, schemasByKey);
           const errors: { path: (string | number)[]; message: string; code?: string }[] = [
             ...annotationFindings.errors,
@@ -1456,7 +1456,7 @@ export async function lintProject(
               "schema",
               key,
               fullPath,
-              new ZodErrorClass(
+              new ZodError(
                 errors.map(({ path: at, message, code }) => ({
                   code: "custom" as const,
                   path: at,
@@ -1587,11 +1587,9 @@ export async function lintProject(
     }
   }
 
-  // Schemas that targets deliver to applications: patterns in `includeSchemas` and
-  // `excludeSchemas` must match a schema, schema "2" targets deliver none, and every
-  // `pattern` they deliver is portable and cannot backtrack exponentially, since
-  // applications test untrusted input against it.
-  if (!options.entityType || options.entityType === "target" || options.entityType === "schema") {
+  // Patterns in a target's `includeSchemas` and `excludeSchemas` must match a schema, and
+  // schema "2" targets deliver none. Returns the targets that deliver each schema.
+  async function reportTargetSchemaPatterns() {
     const deliveringTargets = new Map<string, string[]>();
     for (const targetKey of targets) {
       let target = parsedTargets.get(targetKey);
@@ -1647,26 +1645,37 @@ export async function lintProject(
         deliveringTargets.set(schemaKey, [...(deliveringTargets.get(schemaKey) || []), targetKey]);
       }
     }
+    return deliveringTargets;
+  }
 
-    if (!options.entityType || options.entityType === "schema") {
-      for (const [schemaKey, targetKeys] of deliveringTargets) {
-        if (keyPattern && !keyPattern.test(schemaKey)) continue;
-        for (const { pattern, path: patternPath } of getSchemaPatterns(schemasByKey[schemaKey])) {
-          const portableError = getSchemaPatternError(pattern);
-          const backtrackingError = !portableError && getBacktrackingError(pattern);
-          if (!portableError && !backtrackingError) continue;
-          await reportSimpleError({
-            entityType: "schema",
-            key: schemaKey,
-            fullPath: getFullPathFromKey("schema", schemaKey),
-            message: portableError
-              ? `\`pattern\` ${portableError} in the cross-SDK regex subset, since target ${targetKeys.map((targetKey) => `"${targetKey}"`).join(", ")} delivers this schema to applications.`
-              : `\`pattern\` ${backtrackingError}. Target ${targetKeys.map((targetKey) => `"${targetKey}"`).join(", ")} delivers this schema to applications, which test untrusted input against it.`,
-            pathParts: patternPath,
-            code: portableError ? "unportable_regex" : "regex_backtracking",
-          });
-        }
+  // Every `pattern` a target delivers is portable and cannot backtrack exponentially,
+  // since applications test untrusted input against it.
+  async function reportDeliveredSchemaPatterns(deliveringTargets: Map<string, string[]>) {
+    for (const [schemaKey, targetKeys] of deliveringTargets) {
+      if (keyPattern && !keyPattern.test(schemaKey)) continue;
+      for (const { pattern, path: patternPath } of getSchemaPatterns(schemasByKey[schemaKey])) {
+        const portableError = getSchemaPatternError(pattern);
+        const backtrackingError = !portableError && getBacktrackingError(pattern);
+        if (!portableError && !backtrackingError) continue;
+        await reportSimpleError({
+          entityType: "schema",
+          key: schemaKey,
+          fullPath: getFullPathFromKey("schema", schemaKey),
+          message: portableError
+            ? `\`pattern\` ${portableError} in the cross-SDK regex subset, since target ${targetKeys.map((targetKey) => `"${targetKey}"`).join(", ")} delivers this schema to applications.`
+            : `\`pattern\` ${backtrackingError}. Target ${targetKeys.map((targetKey) => `"${targetKey}"`).join(", ")} delivers this schema to applications, which test untrusted input against it.`,
+          pathParts: patternPath,
+          code: portableError ? "unportable_regex" : "regex_backtracking",
+        });
       }
+    }
+  }
+
+  // Schemas that targets deliver to applications.
+  if (!options.entityType || options.entityType === "target" || options.entityType === "schema") {
+    const deliveringTargets = await reportTargetSchemaPatterns();
+    if (!options.entityType || options.entityType === "schema") {
+      await reportDeliveredSchemaPatterns(deliveringTargets);
     }
   }
 

@@ -11,7 +11,8 @@ import type {
 } from "@featurevisor/types";
 import { Dependencies } from "../dependencies";
 import { FeaturevisorCLIError } from "../error";
-import { resolveSchemaEnvironment } from "../builder/schemas";
+import { hasMutationsByEnvironment, resolveSchemaEnvironment } from "../builder/schemas";
+import { isSchemaNode } from "../schemaNodes";
 import { widenSchemaMutations } from "./widenMutations";
 import {
   buildDependencyGraph,
@@ -22,6 +23,7 @@ import {
 import { isComposedVariable } from "../datasource/composition";
 import {
   getTargetSchemaKeys,
+  getTargetsSchemaKeys,
   normalizeOptionValues,
   resolveTargets,
   targetIncludesFeature,
@@ -71,28 +73,25 @@ function buildObjectTypeFromSchema(
   const hasProps = props && typeof props === "object" && Object.keys(props).length > 0;
   const hasAdditional = additional && typeof additional === "object";
 
-  // `additionalProperties: true` allows any other key with any value.
-  if (additional === true) {
-    if (!hasProps) return "Record<string, unknown>";
+  // Each listed property as `name: type`, with `?` when it is not required.
+  const propertyEntries = () => {
     const requiredSet = new Set(schema.required || []);
-    const entries = Object.entries(props as Record<string, Schema>).map(([k, v]) => {
+    return Object.entries(props as Record<string, Schema>).map(([k, v]) => {
       const propType = schemaToTypeScriptType(v as Schema, schemasByKey, schemaTypeNames, position);
       return requiredSet.has(k)
         ? `${formatObjectKey(k)}: ${propType}`
         : `${formatObjectKey(k)}?: ${propType}`;
     });
-    return `{ ${entries.join("; ")}; [key: string]: unknown }`;
+  };
+
+  // `additionalProperties: true` allows any other key with any value.
+  if (additional === true) {
+    if (!hasProps) return "Record<string, unknown>";
+    return `{ ${propertyEntries().join("; ")}; [key: string]: unknown }`;
   }
 
   if (hasProps && hasAdditional) {
-    const requiredSet = new Set(schema.required || []);
-    const propEntries = Object.entries(props as Record<string, Schema>).map(([k, v]) => {
-      const propType = schemaToTypeScriptType(v as Schema, schemasByKey, schemaTypeNames, position);
-      const optional = !requiredSet.has(k);
-      return optional
-        ? `${formatObjectKey(k)}?: ${propType}`
-        : `${formatObjectKey(k)}: ${propType}`;
-    });
+    const propEntries = propertyEntries();
     const propUnion = Object.entries(props as Record<string, Schema>)
       .map(([, v]) => schemaToTypeScriptType(v as Schema, schemasByKey, schemaTypeNames, position))
       .join(" | ");
@@ -106,24 +105,7 @@ function buildObjectTypeFromSchema(
     return `{ ${propEntries.join("; ")}; [key: string]: ${indexType} }`;
   }
 
-  if (hasProps) {
-    const requiredSet = new Set(schema.required || []);
-    const entries = Object.entries(props as Record<string, Schema>)
-      .map(([k, v]) => {
-        const propType = schemaToTypeScriptType(
-          v as Schema,
-          schemasByKey,
-          schemaTypeNames,
-          position,
-        );
-        const optional = !requiredSet.has(k);
-        return optional
-          ? `${formatObjectKey(k)}?: ${propType}`
-          : `${formatObjectKey(k)}: ${propType}`;
-      })
-      .join("; ");
-    return `{ ${entries} }`;
-  }
+  if (hasProps) return `{ ${propertyEntries().join("; ")} }`;
 
   if (hasAdditional) {
     const additionalType = schemaToTypeScriptType(
@@ -360,7 +342,7 @@ function getVariableTypeForFeaturesMap(
 function generateSchemasFileContent(
   schemaKeys: string[],
   schemasByKey: Record<string, Schema>,
-  delivered: {
+  options: {
     keys: string[];
     createSchemas: boolean;
     importSdkPath: string;
@@ -372,10 +354,10 @@ function generateSchemasFileContent(
     schemaTypeNames[k] = getPascalCase(k) + "Schema";
   }
   const lines: string[] = [];
-  if (delivered.createSchemas) {
+  if (options.createSchemas) {
     lines.push(
-      `import { createSchemas as createSchemasBase, type SchemasOptions } from ${JSON.stringify(delivered.importSchemasPath)};`,
-      `import type { Featurevisor } from ${JSON.stringify(delivered.importSdkPath)};`,
+      `import { createSchemas as createSchemasBase, type SchemasOptions } from ${JSON.stringify(options.importSchemasPath)};`,
+      `import type { Featurevisor } from ${JSON.stringify(options.importSdkPath)};`,
       "",
     );
   }
@@ -389,7 +371,7 @@ function generateSchemasFileContent(
 
   // The schemas the selected targets deliver, by key, for typed handles from @featurevisor/schemas.
   lines.push("", "export interface SchemaTypes {");
-  for (const key of delivered.keys) {
+  for (const key of options.keys) {
     lines.push(`  ${formatObjectKey(key)}: ${schemaTypeNames[key]};`);
   }
   lines.push("}");
@@ -400,15 +382,15 @@ function generateSchemasFileContent(
     "/** What each schema's annotationsSchema and optionSchema declare, by key, and the choice fields that follow another. */",
     "export interface SchemaVocabularies {",
   );
-  for (const key of delivered.keys) {
+  const typeOf = (vocabularies: Schema[]) =>
+    vocabularies.length > 0
+      ? vocabularies
+          .map((vocabulary) => schemaToTypeScriptType(vocabulary, schemasByKey, schemaTypeNames))
+          .join(" | ")
+      : "{}";
+  for (const key of options.keys) {
     const schema = schemasByKey[key];
     // Both keys always, `{}` for a vocabulary the schema lacks, so it reads as typed in every compiler mode.
-    const typeOf = (vocabularies: Schema[]) =>
-      vocabularies.length > 0
-        ? vocabularies
-            .map((vocabulary) => schemaToTypeScriptType(vocabulary, schemasByKey, schemaTypeNames))
-            .join(" | ")
-        : "{}";
     const parts = [
       `annotations: ${schema?.annotationsSchema ? typeOf([schema.annotationsSchema]) : "{}"}`,
       // What the root's own choices carry, for a schema that is a list of choices, and `{}` for a form.
@@ -426,7 +408,7 @@ function generateSchemasFileContent(
   }
   lines.push("}");
 
-  if (delivered.createSchemas) {
+  if (options.createSchemas) {
     lines.push(
       "",
       "/** createSchemas from @featurevisor/schemas, with keys, values, annotations and options typed. */",
@@ -437,9 +419,6 @@ function generateSchemasFileContent(
   }
   return lines.join("\n") + "\n";
 }
-
-const isSchemaNode = (value: unknown): value is Schema =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * What a node's choices carry: the `optionSchema` beside them, on the node
@@ -459,7 +438,7 @@ function getChoiceVocabularies(
     if (!referenced || seen.has(node.schema)) return undefined;
     return getChoiceVocabularies(referenced, schemasByKey, new Set([...seen, node.schema]));
   }
-  const own = isSchemaNode(node.optionSchema) ? [node.optionSchema] : [];
+  const own = isSchemaNode(node.optionSchema) ? [node.optionSchema as Schema] : [];
   if (Array.isArray(node.enum)) return own;
   if (Array.isArray(node.oneOf)) {
     const isConst = (branch: unknown) =>
@@ -696,9 +675,7 @@ export async function generateTypeScriptCodeForProject(
     }
   }
   // A schema that varies by environment is typed from one environment's version.
-  const byEnvironment = (schema: Schema) =>
-    !!schema?.mutations && typeof schema.mutations === "object" && !Array.isArray(schema.mutations);
-  if (Object.values(schemasByKey).some(byEnvironment)) {
+  if (Object.values(schemasByKey).some(hasMutationsByEnvironment)) {
     const environment = getTypesEnvironment(projectConfig.environments, options.environment);
     for (const key of Object.keys(schemasByKey)) {
       schemasByKey[key] = resolveSchemaEnvironment(schemasByKey[key], environment, projectConfig);
@@ -714,11 +691,7 @@ export async function generateTypeScriptCodeForProject(
   // Schemas the selected targets deliver, or those with a selected tag, or every schema.
   const deliveredSchemaKeys =
     selectedTargets.length > 0
-      ? schemaKeys.filter((key) =>
-          selectedTargets.some((target) =>
-            getTargetSchemaKeys(target, schemaKeys, schemasByKey).includes(key),
-          ),
-        )
+      ? getTargetsSchemaKeys(selectedTargets, schemaKeys, schemasByKey)
       : selectedTags.length > 0
         ? getTargetSchemaKeys({ tags: { or: selectedTags } }, schemaKeys, schemasByKey)
         : schemaKeys;

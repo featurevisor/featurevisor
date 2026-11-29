@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import type { CustomParser } from "@featurevisor/parsers";
+import type { Schema, Target } from "@featurevisor/types";
 import type { Plugin } from "../cli";
 import { CONFIG_MODULE_NAME, getProjectConfigForSet, type ProjectConfig } from "../config";
 import { FilesystemAdapter } from "../datasource/filesystemAdapter";
@@ -18,7 +19,6 @@ import { DiffGit, diffError, type DiffSelection, type GitFile } from "./git";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import { getTargetSchemaKeys } from "../targeting";
 import { describeSchemaWidening } from "./schemaWidening";
-import type { Schema, Target } from "@featurevisor/types";
 
 const entities = [
   "feature",
@@ -265,8 +265,10 @@ export function diffDefinitions(
       }
       return { schemas, targets };
     };
+    const deliveredBySet = new Map<string | undefined, ReturnType<typeof delivered>>();
     for (const { key, set, reasons } of widened) {
-      const { schemas, targets } = delivered(set);
+      if (!deliveredBySet.has(set)) deliveredBySet.set(set, delivered(set));
+      const { schemas, targets } = deliveredBySet.get(set)!;
       const keys = Object.keys(schemas);
       const delivering = targets
         .filter((target) => getTargetSchemaKeys(target, keys, schemas).includes(key))

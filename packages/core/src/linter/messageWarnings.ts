@@ -1,6 +1,15 @@
 import type { Schema } from "@featurevisor/types";
 
-type Node = Record<string, unknown>;
+import {
+  forEachSchemaChild,
+  hasOwn,
+  isChoiceList,
+  isSchemaNode,
+  resolveSchemaNode,
+  type SchemaNode,
+} from "../schemaNodes";
+
+type Node = SchemaNode;
 type Path = (string | number)[];
 
 export interface MessageWarning {
@@ -23,24 +32,6 @@ const CODE_TYPES: Record<string, string[]> = {
   additionalProperties: ["object"],
 };
 
-function isNode(value: unknown): value is Node {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function resolve(
-  node: unknown,
-  schemas: Record<string, Schema>,
-  seen = new Set<string>(),
-): Node | undefined {
-  if (!isNode(node)) return undefined;
-  if (typeof node.schema === "string") {
-    if (seen.has(node.schema)) return undefined;
-    seen.add(node.schema);
-    return resolve(schemas[node.schema], schemas, seen);
-  }
-  return node;
-}
-
 function kindOfValue(value: unknown): string {
   return value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
 }
@@ -60,7 +51,9 @@ function kindsOf(node: Node | undefined): string[] | undefined {
 
 /** Whether each branch of a `oneOf` takes a type no other branch does, so the value's type selects one. */
 function typeSelectsBranch(node: Node, schemas: Record<string, Schema>): boolean {
-  const kinds = (node.oneOf as unknown[]).map((branch) => kindsOf(resolve(branch, schemas)));
+  const kinds = (node.oneOf as unknown[]).map((branch) =>
+    kindsOf(resolveSchemaNode(branch, schemas)),
+  );
   if (kinds.some((set) => !set)) return false;
   const all = kinds.flat() as string[];
   return new Set(all).size === all.length;
@@ -74,7 +67,7 @@ function nodeTypes(node: Node | undefined, schemas: Record<string, Schema>): str
     if (!typeSelectsBranch(node, schemas)) return [];
     const types: string[] = [];
     for (const branch of node.oneOf) {
-      const resolved = resolve(branch, schemas);
+      const resolved = resolveSchemaNode(branch, schemas);
       if (resolved && typeof resolved.type === "string") types.push(resolved.type);
     }
     return types;
@@ -90,31 +83,18 @@ function field(
 ): Node | undefined {
   if (!node) return undefined;
   const branches = Array.isArray(node.oneOf)
-    ? node.oneOf.map((branch) => resolve(branch, schemas))
+    ? node.oneOf.map((branch) => resolveSchemaNode(branch, schemas))
     : [node];
   for (const branch of branches) {
     if (!branch) continue;
-    if (key === "[]" && branch.type === "array") return resolve(branch.items, schemas);
-    if (key === "*" && isNode(branch.additionalProperties))
-      return resolve(branch.additionalProperties, schemas);
-    if (isNode(branch.properties) && Object.prototype.hasOwnProperty.call(branch.properties, key)) {
-      return resolve(branch.properties[key], schemas);
+    if (key === "[]" && branch.type === "array") return resolveSchemaNode(branch.items, schemas);
+    if (key === "*" && isSchemaNode(branch.additionalProperties))
+      return resolveSchemaNode(branch.additionalProperties, schemas);
+    if (isSchemaNode(branch.properties) && hasOwn(branch.properties, key)) {
+      return resolveSchemaNode(branch.properties[key], schemas);
     }
   }
   return undefined;
-}
-
-/** Whether a node is a `oneOf` whose every branch is a `const`, which reports `enum` as one node. */
-function isChoiceList(node: Node | undefined, schemas: Record<string, Schema>): boolean {
-  return Boolean(
-    node &&
-    Array.isArray(node.oneOf) &&
-    node.oneOf.length > 0 &&
-    node.oneOf.every((branch) => {
-      const resolved = resolve(branch, schemas);
-      return Boolean(resolved && "const" in resolved);
-    }),
-  );
 }
 
 function neverShown(
@@ -164,7 +144,7 @@ export function getMessageWarnings(
             message: `This message never shows: ${reason}.`,
           });
         }
-      } else if (isNode(value)) {
+      } else if (isSchemaNode(value)) {
         checkMap(field(owner, key, schemas), value, [...path, key]);
       }
     }
@@ -177,11 +157,11 @@ export function getMessageWarnings(
     enclosing: Enclosing[],
     inUnselectableBranch: boolean,
   ) => {
-    if (!isNode(node)) return;
-    const messages = isNode(node.messages) ? node.messages : undefined;
+    if (!isSchemaNode(node)) return;
+    const messages = isSchemaNode(node.messages) ? node.messages : undefined;
 
     if (messages) {
-      checkMap(resolve(node, schemas), messages, [...path, "messages"]);
+      checkMap(resolveSchemaNode(node, schemas), messages, [...path, "messages"]);
       for (const [code, value] of Object.entries(messages)) {
         if (typeof value !== "string") continue;
         if (inUnselectableBranch) {
@@ -195,15 +175,12 @@ export function getMessageWarnings(
         }
         // The outermost object that words a field wins, so wording it again here is dead.
         for (const outer of enclosing) {
+          if (outer.fieldPath.length >= fieldPath.length) continue;
           let worded: unknown = outer.messages;
           for (const key of fieldPath.slice(outer.fieldPath.length)) {
-            worded = isNode(worded) ? worded[key] : undefined;
+            worded = isSchemaNode(worded) ? worded[key] : undefined;
           }
-          if (
-            isNode(worded) &&
-            typeof worded[code] === "string" &&
-            outer.fieldPath.length < fieldPath.length
-          ) {
+          if (isSchemaNode(worded) && typeof worded[code] === "string") {
             warnings.push({
               path: [...path, "messages", code],
               code: "message_worded_twice",
@@ -216,35 +193,18 @@ export function getMessageWarnings(
     }
 
     const inner = messages ? [...enclosing, { messages, fieldPath }] : enclosing;
-    if (isNode(node.properties)) {
-      for (const [key, property] of Object.entries(node.properties)) {
-        visit(property, [...path, "properties", key], [...fieldPath, key], inner, false);
+    // A list of choices validates as one node, so its branches' messages never show either.
+    const selects =
+      Array.isArray(node.oneOf) && !isChoiceList(node, schemas) && typeSelectsBranch(node, schemas);
+    forEachSchemaChild(node, (child, part) => {
+      const [keyword, key] = part;
+      if (keyword === "oneOf") {
+        visit(child, [...path, ...part], fieldPath, inner, inUnselectableBranch || !selects);
+        return;
       }
-    }
-    if (isNode(node.items))
-      visit(node.items, [...path, "items"], [...fieldPath, "[]"], inner, false);
-    if (isNode(node.additionalProperties)) {
-      visit(
-        node.additionalProperties,
-        [...path, "additionalProperties"],
-        [...fieldPath, "*"],
-        inner,
-        false,
-      );
-    }
-    if (Array.isArray(node.oneOf)) {
-      // A list of choices validates as one node, so its branches' messages never show either.
-      const selects = !isChoiceList(node, schemas) && typeSelectsBranch(node, schemas);
-      node.oneOf.forEach((branch, index) =>
-        visit(
-          branch,
-          [...path, "oneOf", index],
-          fieldPath,
-          inner,
-          inUnselectableBranch || !selects,
-        ),
-      );
-    }
+      const name = keyword === "properties" ? String(key) : keyword === "items" ? "[]" : "*";
+      visit(child, [...path, ...part], [...fieldPath, name], inner, false);
+    });
   };
 
   visit(root, [], [], [], false);

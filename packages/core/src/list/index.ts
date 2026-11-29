@@ -40,7 +40,7 @@ import {
 import { assertProjectSetJsonSelection, getProjectSetExecutions, printSetHeader } from "../sets";
 import {
   getTargetFeatureKeys,
-  getTargetSchemaKeys,
+  getTargetsSchemaKeys,
   getTargetVariableKeys,
   resolveTargets,
 } from "../targeting";
@@ -348,9 +348,7 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
     const schemasByKey: Record<string, Schema> = {};
     for (const schemaKey of entityKeys)
       schemasByKey[schemaKey] = await datasource.readSchema(schemaKey);
-    targetSchemaKeys = new Set(
-      targets.flatMap((target) => getTargetSchemaKeys(target, entityKeys, schemasByKey)),
-    );
+    targetSchemaKeys = new Set(getTargetsSchemaKeys(targets, entityKeys, schemasByKey));
   }
 
   const metadataFilters = getMetadataFilters(options);
@@ -763,12 +761,14 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
           }
           testAssertions = assertionsAfterApplyingMatrix;
         } else if (testEntityType === "schema") {
-          testAssertions = (testAssertions as unknown as SchemaAssertion[]).flatMap(
-            (authoredAssertion, aIndex) => {
-              const matrixValues = authoredAssertion.matrix
-                ? getMatrixCombinations(authoredAssertion.matrix)
-                : [{}];
-              return getSchemaAssertionsFromMatrix(aIndex, authoredAssertion).map(
+          let assertionsAfterApplyingMatrix: SchemaAssertion[] = [];
+          for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
+            const authoredAssertion = testAssertions[aIndex] as unknown as SchemaAssertion;
+            const matrixValues = authoredAssertion.matrix
+              ? getMatrixCombinations(authoredAssertion.matrix)
+              : [{}];
+            assertionsAfterApplyingMatrix = assertionsAfterApplyingMatrix.concat(
+              getSchemaAssertionsFromMatrix(aIndex, authoredAssertion).map(
                 (assertion, matrixIndex) => ({
                   ...assertion,
                   _case: getTestCaseMetadata(
@@ -781,9 +781,10 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
                     matrixValues[matrixIndex],
                   ),
                 }),
-              );
-            },
-          ) as unknown as typeof testAssertions;
+              ),
+            );
+          }
+          testAssertions = assertionsAfterApplyingMatrix as unknown as typeof testAssertions;
         }
       }
 

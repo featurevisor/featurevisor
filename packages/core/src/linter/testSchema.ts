@@ -1044,17 +1044,18 @@ export function getTestAuthoringShapes(
 
   const schema = z.unknown().superRefine((value, ctx) => {
     const candidate = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-    const schema = Object.prototype.hasOwnProperty.call(candidate, "schema")
-      ? schemaTestZodSchema
-      : Object.prototype.hasOwnProperty.call(candidate, "feature")
-        ? featureTestZodSchema
-        : Object.prototype.hasOwnProperty.call(candidate, "segment")
-          ? segmentTestZodSchema
-          : Object.prototype.hasOwnProperty.call(candidate, "variable")
-            ? variableTestZodSchema
-            : Object.prototype.hasOwnProperty.call(candidate, "scenario")
-              ? scenarioTestZodSchema
-              : z.never();
+    // The first of these keys a spec has decides which kind of spec it is.
+    const shapes: Record<string, z.ZodTypeAny> = {
+      schema: schemaTestZodSchema,
+      feature: featureTestZodSchema,
+      segment: segmentTestZodSchema,
+      variable: variableTestZodSchema,
+      scenario: scenarioTestZodSchema,
+    };
+    const owner = Object.keys(shapes).find((key) =>
+      Object.prototype.hasOwnProperty.call(candidate, key),
+    );
+    const schema = owner ? shapes[owner] : z.never();
     const result = schema.safeParse(value);
     if (!result.success) {
       result.error.issues.forEach((issue) => ctx.addIssue({ ...issue }));

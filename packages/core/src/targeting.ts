@@ -1,6 +1,18 @@
 import type { ParsedFeature, ParsedVariable, Schema, Target } from "@featurevisor/types";
 
 import type { Datasource } from "./datasource";
+import type { VariableMutationOperation, VariableMutations } from "@featurevisor/types";
+
+import { mutationEntries } from "./builder/mutationEntries";
+import { compileVariableMutation } from "./builder/variableOverrideProgram";
+import {
+  forEachSchemaChild,
+  forEachSchemaMutation,
+  isSchemaNode,
+  schemaPathEnd,
+  writtenSchemaNodes,
+  type SchemaNode,
+} from "./schemaNodes";
 
 export type ResolvedTarget = Target & { key: string };
 
@@ -94,23 +106,62 @@ export function targetIncludesSchema(
   return true;
 }
 
-/** The keys a schema references through `schema`, at any depth, not following them. */
+/** A mutation's operations, authored as `mutate` or compiled as a datafile's `operations`. */
+function operationsOf(mutation: SchemaNode): VariableMutationOperation[] {
+  if (Array.isArray(mutation.operations)) return mutation.operations as VariableMutationOperation[];
+  try {
+    return mutationEntries(mutation.mutate as VariableMutations).map(([notation, value]) =>
+      compileVariableMutation(notation, value),
+    );
+  } catch {
+    // Lint reports a `mutate` that does not compile.
+    return [];
+  }
+}
+
+/**
+ * The keys a schema references through `schema`, at any depth, not following
+ * them, including those in the nodes its mutations write, such as a field one
+ * adds with `schema: address`.
+ */
 export function getSchemaReferences(schema: unknown, references = new Set<string>()): Set<string> {
-  if (!schema || typeof schema !== "object") return references;
   if (Array.isArray(schema)) {
     for (const item of schema) getSchemaReferences(item, references);
     return references;
   }
-  const node = schema as Record<string, unknown>;
-  if (typeof node.schema === "string") references.add(node.schema);
-  getSchemaReferences(node.items, references);
-  getSchemaReferences(node.additionalProperties, references);
-  getSchemaReferences(node.oneOf, references);
-  if (node.properties && typeof node.properties === "object") {
-    for (const property of Object.values(node.properties))
-      getSchemaReferences(property, references);
-  }
+  if (!isSchemaNode(schema)) return references;
+  if (typeof schema.schema === "string") references.add(schema.schema);
+  forEachSchemaMutation(schema.mutations, (mutation) => {
+    for (const operation of operationsOf(mutation)) {
+      if (!("value" in operation)) continue;
+      for (const { node } of writtenSchemaNodes(schemaPathEnd(operation.path), operation.value))
+        getSchemaReferences(node, references);
+    }
+  });
+  forEachSchemaChild(schema, (child) => {
+    getSchemaReferences(child, references);
+  });
   return references;
+}
+
+/**
+ * Every key reachable from `keys` through `schema` references, in no
+ * particular order, following only the keys `getNode` finds a schema for.
+ */
+export function getSchemaClosure(
+  keys: string[],
+  getNode: (key: string) => unknown,
+  getReferences: (key: string) => Iterable<string> = (key) => getSchemaReferences(getNode(key)),
+): Set<string> {
+  const seen = new Set<string>();
+  const pending = [...keys];
+  while (pending.length > 0) {
+    const key = pending.pop()!;
+    if (seen.has(key) || !getNode(key)) continue;
+    seen.add(key);
+    for (const reference of getReferences(key)) pending.push(reference);
+  }
+  return seen;
 }
 
 /**
@@ -123,19 +174,26 @@ export function getTargetSchemaKeys(
   schemaKeys: string[],
   schemasByKey: Record<string, Pick<Schema, "tags">>,
 ): string[] {
-  const selected = new Set<string>();
-  const pending: string[] = [];
-  for (const key of schemaKeys) {
-    const schema = schemasByKey[key];
-    if (schema && targetIncludesSchema(target, key, schema)) pending.push(key);
-  }
-  while (pending.length > 0) {
-    const key = pending.pop()!;
-    if (selected.has(key) || !schemasByKey[key]) continue;
-    selected.add(key);
-    for (const reference of getSchemaReferences(schemasByKey[key])) pending.push(reference);
-  }
+  const selected = getSchemaClosure(
+    schemaKeys.filter((key) => {
+      const schema = schemasByKey[key];
+      return schema && targetIncludesSchema(target, key, schema);
+    }),
+    (key) => schemasByKey[key],
+  );
   return schemaKeys.filter((key) => selected.has(key));
+}
+
+/** The schemas any of the targets delivers, in the order of `schemaKeys`. */
+export function getTargetsSchemaKeys(
+  targets: Pick<Target, "tag" | "tags" | "includeSchemas" | "excludeSchemas">[],
+  schemaKeys: string[],
+  schemasByKey: Record<string, Pick<Schema, "tags">>,
+): string[] {
+  const delivered = new Set(
+    targets.flatMap((target) => getTargetSchemaKeys(target, schemaKeys, schemasByKey)),
+  );
+  return schemaKeys.filter((key) => delivered.has(key));
 }
 
 export async function resolveTargets(

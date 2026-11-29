@@ -6,10 +6,19 @@ import type { AllowedConditions } from "../config";
 import { mutationEntries, mutationEntryPath } from "../builder/mutationEntries";
 import { compileVariableMutation } from "../builder/variableOverrideProgram";
 import { getSchemaReferences } from "../targeting";
+import {
+  forEachSchemaChild,
+  hasOwn,
+  isSchemaNode,
+  resolveSchemaNode,
+  schemaPathEnd,
+  writtenSchemaNodes,
+  type SchemaNode,
+} from "../schemaNodes";
 import { getInputLeafIssues } from "./conditionSchema";
 import { valueMatchesSchema } from "./featureSchema";
 
-type Node = Record<string, unknown>;
+type Node = SchemaNode;
 type Path = (string | number)[];
 
 export interface MutationFinding {
@@ -17,28 +26,22 @@ export interface MutationFinding {
   message: string;
 }
 
-function isNode(value: unknown): value is Node {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function hasOwn(object: object, key: PropertyKey): boolean {
-  return Object.prototype.hasOwnProperty.call(object, key);
-}
-
 /** A node's lists of mutations: its list, or at a schema's root its list per environment. */
 function mutationLists(mutations: unknown): unknown[][] {
   if (Array.isArray(mutations)) return [mutations];
-  return isNode(mutations) ? Object.values(mutations).filter(Array.isArray) : [];
+  return isSchemaNode(mutations) ? Object.values(mutations).filter(Array.isArray) : [];
 }
 
 /** Whether a schema has rules that change, by environment or under conditions, at any node. */
 function hasChangingRules(node: unknown): boolean {
-  if (!isNode(node)) return false;
+  if (!isSchemaNode(node)) return false;
   if (mutationLists(node.mutations).some((list) => list.length > 0)) return true;
   if (Array.isArray(node.issues) && node.issues.length > 0) return true;
-  if (isNode(node.properties) && Object.values(node.properties).some(hasChangingRules)) return true;
-  if (Array.isArray(node.oneOf) && node.oneOf.some(hasChangingRules)) return true;
-  return hasChangingRules(node.items) || hasChangingRules(node.additionalProperties);
+  let inside = false;
+  forEachSchemaChild(node, (child) => {
+    inside = inside || hasChangingRules(child);
+  });
+  return inside;
 }
 
 /**
@@ -62,26 +65,14 @@ export function schemaVaries(
   return false;
 }
 
-/**
- * Whether an operation changes a node's `mutations` or `issues`, through its
- * path or in the value it writes. Its path is read as a schema is shaped, so a
- * field named `issues` under `properties` is a field, while `messages`,
- * `annotations` and every keyword leave the schema's nodes behind.
- */
+/** Whether an operation changes a node's `mutations` or `issues`, through its path or in a node it writes. */
 function changesRules(operation: VariableMutationOperation): boolean {
-  let at: "node" | "fields" | "branches" = "node";
-  for (const part of operation.path) {
-    if (at !== "node") at = "node";
-    else if (part === "mutations" || part === "issues") return true;
-    else if (part === "properties") at = "fields";
-    else if (part === "oneOf") at = "branches";
-    else if (part !== "items" && part !== "additionalProperties") return false;
-  }
-  if (!("value" in operation)) return false;
-  const { value } = operation;
-  if (at === "fields") return isNode(value) && Object.values(value).some(hasChangingRules);
-  if (at === "branches" && Array.isArray(value)) return value.some(hasChangingRules);
-  return hasChangingRules(value);
+  const end = schemaPathEnd(operation.path);
+  if (end === "rules") return true;
+  return (
+    "value" in operation &&
+    writtenSchemaNodes(end, operation.value).some(({ node }) => hasChangingRules(node))
+  );
 }
 
 /** The part of an operation's path that a value lacks, or undefined when it reaches. */
@@ -97,13 +88,13 @@ function missingPart(target: unknown, operation: VariableMutationOperation): num
       next = Array.isArray(current)
         ? current.find(
             (item) =>
-              isNode(item) &&
+              isSchemaNode(item) &&
               part.select.values.some((value) => item[part.select.property] === value),
           )
         : undefined;
     } else if (Array.isArray(current) && typeof part === "number") {
       next = current[part];
-    } else if (isNode(current) && typeof part === "string") {
+    } else if (isSchemaNode(current) && typeof part === "string") {
       next = hasOwn(current, part) ? current[part] : undefined;
       if (next === undefined && mayBeNew) return undefined;
     }
@@ -125,6 +116,103 @@ function readable(path: VariableMutationOperation["path"], upTo: number): string
     )
     .join(".")
     .replace(/\.\[/g, "[");
+}
+
+/** Whether conditions read the value validated, through any group. */
+function readsInput(conditions: unknown): boolean {
+  if (Array.isArray(conditions)) return conditions.some(readsInput);
+  if (!isSchemaNode(conditions)) return false;
+  if (typeof conditions.input === "string") return true;
+  return ["and", "or", "not"].some((group) => readsInput(conditions[group]));
+}
+
+/** A copy of the root with the node at a path replaced, so the whole file can be validated. */
+function withNode(root: unknown, path: Path, node: unknown): unknown {
+  if (path.length === 0) return node;
+  const [head, ...rest] = path;
+  if (Array.isArray(root)) {
+    const copy = root.slice();
+    copy[head as number] = withNode(root[head as number], rest, node);
+    return copy;
+  }
+  const record = root as Node;
+  return { ...record, [head]: withNode(record[head as string], rest, node) };
+}
+
+/** Each `default` annotation in a schema that its own node's rules reject, by where it sits. */
+function failingDefaults(
+  node: unknown,
+  at: Path,
+  schemasByKey: Record<string, Schema>,
+  out: Path[] = [],
+): Path[] {
+  if (!isSchemaNode(node)) return out;
+  const annotations = node.annotations;
+  if (
+    isSchemaNode(annotations) &&
+    hasOwn(annotations, "default") &&
+    !valueMatchesSchema(node, annotations.default, schemasByKey)
+  ) {
+    out.push([...at, "annotations", "default"]);
+  }
+  forEachSchemaChild(node, (child, part) =>
+    failingDefaults(child, [...at, ...part], schemasByKey, out),
+  );
+  return out;
+}
+
+/** The field a dot path names in a node, through references, or undefined when there is none. */
+function fieldAt(
+  node: Node,
+  fieldPath: string,
+  schemasByKey: Record<string, Schema>,
+): Node | undefined {
+  let current: Node | undefined = resolveSchemaNode(node, schemasByKey);
+  let field: Node | undefined;
+  for (const part of fieldPath.split(".")) {
+    const properties = current && isSchemaNode(current.properties) ? current.properties : undefined;
+    if (!properties || !hasOwn(properties, part) || !isSchemaNode(properties[part]))
+      return undefined;
+    field = properties[part] as Node;
+    current = resolveSchemaNode(field, schemasByKey);
+  }
+  return field;
+}
+
+function namesField(node: Node, fieldPath: string, schemasByKey: Record<string, Schema>): boolean {
+  return !!fieldAt(node, fieldPath, schemasByKey);
+}
+
+function fieldNames(node: Node, schemasByKey: Record<string, Schema>): string {
+  const own = resolveSchemaNode(node, schemasByKey);
+  return (
+    (own && isSchemaNode(own.properties) ? Object.keys(own.properties) : []).join(", ") || "none"
+  );
+}
+
+/** Calls `visit` with each entry of a list of issues or mutations that is a map, and its path. */
+function forEachEntry(list: unknown, at: Path, visit: (entry: Node, here: Path) => void) {
+  if (!Array.isArray(list)) return;
+  list.forEach((entry, index) => {
+    if (isSchemaNode(entry)) visit(entry, [...at, index]);
+  });
+}
+
+/** Reports a key an issue or a mutation shares with an earlier one in its node, then records it. */
+function checkKey(
+  keys: Set<string>,
+  entry: Node,
+  here: Path,
+  noun: "Issue" | "Mutation",
+  findings: MutationFinding[],
+) {
+  if (keys.has(entry.key as string)) {
+    findings.push({
+      path: [...here, "key"],
+      message: `${noun} key "${entry.key}" is used twice in this node.`,
+    });
+  }
+  keys.add(entry.key as string);
 }
 
 interface MutationLintOptions {
@@ -149,18 +237,7 @@ export function getSchemaMutationFindings(
 ): MutationFinding[] {
   const { projectConfig, schemasByKey, schemaZodSchema, conditionsZodSchema } = options;
   const findings: MutationFinding[] = [];
-  if (!isNode(root)) return findings;
-
-  /** The node a `schema` reference leads to, through any chain of them. */
-  const resolve = (node: unknown, seen = new Set<string>()): Node | undefined => {
-    if (!isNode(node)) return undefined;
-    if (typeof node.schema === "string") {
-      if (seen.has(node.schema)) return undefined;
-      seen.add(node.schema);
-      return resolve(schemasByKey[node.schema], seen);
-    }
-    return node;
-  };
+  if (!isSchemaNode(root)) return findings;
 
   /** Compiles a `mutate`, reporting what does not compile or reach into its target. */
   const compile = (
@@ -231,44 +308,21 @@ export function getSchemaMutationFindings(
     return operations.length === entries.length ? operations : undefined;
   };
 
-  /** Each `default` annotation in a schema that its own node's rules reject, by where it sits. */
-  const failingDefaults = (node: unknown, at: Path, out: Path[] = []): Path[] => {
-    if (!isNode(node)) return out;
-    const annotations = node.annotations;
-    if (
-      isNode(annotations) &&
-      hasOwn(annotations, "default") &&
-      !valueMatchesSchema(node, annotations.default, schemasByKey)
-    ) {
-      out.push([...at, "annotations", "default"]);
-    }
-    if (isNode(node.properties)) {
-      for (const [key, child] of Object.entries(node.properties)) {
-        failingDefaults(child, [...at, "properties", key], out);
-      }
-    }
-    if (isNode(node.items)) failingDefaults(node.items, [...at, "items"], out);
-    if (isNode(node.additionalProperties)) {
-      failingDefaults(node.additionalProperties, [...at, "additionalProperties"], out);
-    }
-    if (Array.isArray(node.oneOf)) {
-      node.oneOf.forEach((branch, index) => failingDefaults(branch, [...at, "oneOf", index], out));
-    }
-    return out;
-  };
-
   // A default the authored rules reject is the annotations check's to report, and each
   // other one is reported once, by the first resolved or mutated schema it fails in.
-  const reportedDefaults = new Set(failingDefaults(root, []).map((at) => at.join(".")));
+  const reportedDefaults = new Set(
+    failingDefaults(root, [], schemasByKey).map((at) => JSON.stringify(at)),
+  );
 
   /** Reports a resolved or mutated schema's issues under the entry that made it, and whether it passed. */
   const validate = (schema: unknown, path: Path, what: string): boolean => {
     const result = schemaZodSchema.safeParse(schema);
     if (result.success) {
       // A mutation can set a default, or change the rules a default must pass.
-      for (const at of failingDefaults(schema, [])) {
-        if (reportedDefaults.has(at.join("."))) continue;
-        reportedDefaults.add(at.join("."));
+      for (const at of failingDefaults(schema, [], schemasByKey)) {
+        // By the parts of the path, since a field's name can hold a dot.
+        if (reportedDefaults.has(JSON.stringify(at))) continue;
+        reportedDefaults.add(JSON.stringify(at));
         findings.push({
           path,
           message: `${what}, the \`default\` at ${readable(at, at.length)} does not pass its field's rules.`,
@@ -285,47 +339,29 @@ export function getSchemaMutationFindings(
     return false;
   };
 
-  /** The field a dot path names in a node, through references, or undefined when there is none. */
-  const fieldAt = (node: Node, fieldPath: string): Node | undefined => {
-    let current: Node | undefined = resolve(node);
-    let field: Node | undefined;
-    for (const part of fieldPath.split(".")) {
-      const properties = current && isNode(current.properties) ? current.properties : undefined;
-      if (!properties || !hasOwn(properties, part) || !isNode(properties[part])) return undefined;
-      field = properties[part] as Node;
-      current = resolve(field);
-    }
-    return field;
-  };
-  const namesField = (node: Node, fieldPath: string): boolean => !!fieldAt(node, fieldPath);
-  const fieldNames = (node: Node): string => {
-    const own = resolve(node);
-    return (own && isNode(own.properties) ? Object.keys(own.properties) : []).join(", ") || "none";
-  };
-
   /** Checks the `input` leaves of a mutation's or an issue's conditions against the fields of its node. */
   const checkInputs = (conditions: unknown, node: Node, path: Path) => {
     const visit = (value: unknown, at: Path) => {
       if (Array.isArray(value)) return value.forEach((child, i) => visit(child, [...at, i]));
-      if (!isNode(value)) return;
+      if (!isSchemaNode(value)) return;
       for (const group of ["and", "or", "not"])
         if (Array.isArray(value[group])) visit(value[group], [...at, group]);
       for (const [field, read] of [
         [["input"], value.input],
-        [["valueFrom", "input"], isNode(value.valueFrom) ? value.valueFrom.input : undefined],
+        [["valueFrom", "input"], isSchemaNode(value.valueFrom) ? value.valueFrom.input : undefined],
       ] as const) {
-        if (typeof read === "string" && !namesField(node, read)) {
+        if (typeof read === "string" && !namesField(node, read, schemasByKey)) {
           findings.push({
             path: [...at, ...field],
-            message: `\`input('${read}')\` names no field of this node, whose fields are ${fieldNames(node)}. Paths are relative to the node a mutation or an issue sits on.`,
+            message: `\`input('${read}')\` names no field of this node, whose fields are ${fieldNames(node, schemasByKey)}. Paths are relative to the node a mutation or an issue sits on.`,
           });
         }
       }
       // The operator and value must suit the field compared, as an attribute's must.
       if (typeof value.input !== "string" || typeof value.operator !== "string") return;
-      const own = fieldAt(node, value.input);
-      const from = isNode(value.valueFrom) ? value.valueFrom.input : undefined;
-      const other = typeof from === "string" ? fieldAt(node, from) : undefined;
+      const own = fieldAt(node, value.input, schemasByKey);
+      const from = isSchemaNode(value.valueFrom) ? value.valueFrom.input : undefined;
+      const other = typeof from === "string" ? fieldAt(node, from, schemasByKey) : undefined;
       if (!own || (typeof from === "string" && !other)) return;
       for (const issue of getInputLeafIssues(
         value as never,
@@ -352,8 +388,8 @@ export function getSchemaMutationFindings(
 
   /** Issues an object reports when their conditions match, after its own rules, nested at any depth. */
   const checkIssues = (node: Node, path: Path) => {
-    const own = resolve(node);
-    if (!own || (own.type !== "object" && !isNode(own.properties))) {
+    const own = resolveSchemaNode(node, schemasByKey);
+    if (!own || (own.type !== "object" && !isSchemaNode(own.properties))) {
       findings.push({
         path: [...path, "issues"],
         message:
@@ -364,17 +400,8 @@ export function getSchemaMutationFindings(
     // Keys are unique across the whole tree, since each is an issue's `params.refine`.
     const keys = new Set<string>();
     const visitEntries = (list: unknown, at: Path, readsAbove: boolean) => {
-      if (!Array.isArray(list)) return;
-      list.forEach((entry, index) => {
-        const here: Path = [...at, index];
-        if (!isNode(entry)) return;
-        if (keys.has(entry.key as string)) {
-          findings.push({
-            path: [...here, "key"],
-            message: `Issue key "${entry.key}" is used twice in this node.`,
-          });
-        }
-        keys.add(entry.key as string);
+      forEachEntry(list, at, (entry, here) => {
+        checkKey(keys, entry, here, "Issue", findings);
         const valid = checkConditions(entry.conditions, node, [...here, "conditions"]);
         // An entry nested under others matches only when they do, so their inputs count too.
         const reads = readsAbove || (valid && readsInput(entry.conditions));
@@ -400,10 +427,10 @@ export function getSchemaMutationFindings(
               "An issue's conditions read at least one `input`, or it would fail every value for everyone they match. They say when a value fails, such as `input('confirmPassword') != input('password')`.",
           });
         }
-        if (typeof entry.path === "string" && !namesField(node, entry.path)) {
+        if (typeof entry.path === "string" && !namesField(node, entry.path, schemasByKey)) {
           findings.push({
             path: [...here, "path"],
-            message: `\`${entry.path}\` names no field of this node, whose fields are ${fieldNames(node)}. An issue's path is relative to the node it sits on.`,
+            message: `\`${entry.path}\` names no field of this node, whose fields are ${fieldNames(node, schemasByKey)}. An issue's path is relative to the node it sits on.`,
           });
         }
         visitEntries(nested, [...here, "issues"], reads);
@@ -427,17 +454,8 @@ export function getSchemaMutationFindings(
       at: Path,
       chain: VariableMutationOperation[][] | undefined,
     ) => {
-      if (!Array.isArray(entries)) return;
-      entries.forEach((mutation, index) => {
-        const here: Path = [...at, index];
-        if (!isNode(mutation)) return;
-        if (keys.has(mutation.key as string)) {
-          findings.push({
-            path: [...here, "key"],
-            message: `Mutation key "${mutation.key}" is used twice in this node.`,
-          });
-        }
-        keys.add(mutation.key as string);
+      forEachEntry(entries, at, (mutation, here) => {
+        checkKey(keys, mutation, here, "Mutation", findings);
         checkConditions(mutation.conditions, node, [...here, "conditions"]);
         const nested = Array.isArray(mutation.mutations) ? mutation.mutations : undefined;
         let next = chain;
@@ -488,7 +506,7 @@ export function getSchemaMutationFindings(
 
   // Mutations under conditions, at any node, applied when validating.
   const visitNode = (node: unknown, path: Path) => {
-    if (!isNode(node)) return;
+    if (!isSchemaNode(node)) return;
     const mutations = node.mutations;
     if (Array.isArray(mutations)) {
       if (path.length === 0 && configured) {
@@ -498,7 +516,7 @@ export function getSchemaMutationFindings(
         });
       }
       checkMutations(node, path, mutations, [...path, "mutations"]);
-    } else if (isNode(mutations)) {
+    } else if (isSchemaNode(mutations)) {
       if (path.length > 0) {
         findings.push({
           path: [...path, "mutations"],
@@ -524,37 +542,9 @@ export function getSchemaMutationFindings(
       }
     }
     if (Array.isArray(node.issues)) checkIssues(node, path);
-    if (isNode(node.properties))
-      for (const [key, property] of Object.entries(node.properties))
-        visitNode(property, [...path, "properties", key]);
-    if (isNode(node.items)) visitNode(node.items, [...path, "items"]);
-    if (isNode(node.additionalProperties))
-      visitNode(node.additionalProperties, [...path, "additionalProperties"]);
-    if (Array.isArray(node.oneOf))
-      node.oneOf.forEach((branch, i) => visitNode(branch, [...path, "oneOf", i]));
+    forEachSchemaChild(node, (child, part) => visitNode(child, [...path, ...part]));
   };
   visitNode(root, []);
 
   return findings;
-}
-
-/** Whether conditions read the value validated, through any group. */
-function readsInput(conditions: unknown): boolean {
-  if (Array.isArray(conditions)) return conditions.some(readsInput);
-  if (!isNode(conditions)) return false;
-  if (typeof conditions.input === "string") return true;
-  return ["and", "or", "not"].some((group) => readsInput(conditions[group]));
-}
-
-/** A copy of the root with the node at a path replaced, so the whole file can be validated. */
-function withNode(root: unknown, path: Path, node: unknown): unknown {
-  if (path.length === 0) return node;
-  const [head, ...rest] = path;
-  if (Array.isArray(root)) {
-    const copy = root.slice();
-    copy[head as number] = withNode(root[head as number], rest, node);
-    return copy;
-  }
-  const record = root as Node;
-  return { ...record, [head]: withNode(record[head as string], rest, node) };
 }

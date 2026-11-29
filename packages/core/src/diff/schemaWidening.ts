@@ -1,8 +1,6 @@
-type Node = Record<string, unknown>;
+import { hasOwn, isSchemaNode, type SchemaNode } from "../schemaNodes";
 
-function isNode(value: unknown): value is Node {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+type Node = SchemaNode;
 
 function label(path: string[], keyword?: string): string {
   const parts = keyword ? [...path, keyword] : path;
@@ -13,22 +11,25 @@ function show(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** A lower bound that dropped or fell, such as `minLength`. */
-function lowered(before: Node, after: Node, keyword: string, path: string[], reasons: string[]) {
+/**
+ * A bound that was removed, or moved the way that lets more values in: a lower
+ * bound such as `minLength` that fell, or an upper bound such as `maxLength`
+ * that rose.
+ */
+function bound(
+  before: Node,
+  after: Node,
+  keyword: string,
+  path: string[],
+  reasons: string[],
+  direction: "lowered" | "raised",
+) {
   const was = before[keyword];
   const now = after[keyword];
   if (typeof was !== "number") return;
   if (typeof now !== "number") reasons.push(`${label(path, keyword)} ${was} removed`);
-  else if (now < was) reasons.push(`${label(path, keyword)} lowered from ${was} to ${now}`);
-}
-
-/** An upper bound that dropped or rose, such as `maxLength`. */
-function raised(before: Node, after: Node, keyword: string, path: string[], reasons: string[]) {
-  const was = before[keyword];
-  const now = after[keyword];
-  if (typeof was !== "number") return;
-  if (typeof now !== "number") reasons.push(`${label(path, keyword)} ${was} removed`);
-  else if (now > was) reasons.push(`${label(path, keyword)} raised from ${was} to ${now}`);
+  else if (direction === "lowered" ? now < was : now > was)
+    reasons.push(`${label(path, keyword)} ${direction} from ${was} to ${now}`);
 }
 
 const STRINGS = { type: "string" };
@@ -41,16 +42,16 @@ type Rule = Node | typeof ANY | typeof REJECTED | typeof PRIMITIVE;
 /** What an object schema does with the value of a key it does not list. */
 function otherKeysRule(node: Node): Rule {
   if (node.additionalProperties === true) return ANY;
-  if (isNode(node.additionalProperties)) return node.additionalProperties;
+  if (isSchemaNode(node.additionalProperties)) return node.additionalProperties;
   // Without `properties` or `additionalProperties`, an object is flat.
-  return isNode(node.properties) ? REJECTED : PRIMITIVE;
+  return isSchemaNode(node.properties) ? REJECTED : PRIMITIVE;
 }
 
 /** What an object schema does with a key's value. */
 function ruleFor(node: Node, key: string): Rule {
   const properties = node.properties;
-  if (isNode(properties) && Object.prototype.hasOwnProperty.call(properties, key)) {
-    return isNode(properties[key]) ? properties[key] : ANY;
+  if (isSchemaNode(properties) && hasOwn(properties, key)) {
+    return isSchemaNode(properties[key]) ? properties[key] : ANY;
   }
   return otherKeysRule(node);
 }
@@ -77,8 +78,8 @@ function describeRuleWidening(
 
 function describeObjectWidening(before: Node, after: Node, path: string[]): string[] {
   const reasons: string[] = [];
-  const beforeProperties = isNode(before.properties) ? before.properties : {};
-  const afterProperties = isNode(after.properties) ? after.properties : {};
+  const beforeProperties = isSchemaNode(before.properties) ? before.properties : {};
+  const afterProperties = isSchemaNode(after.properties) ? after.properties : {};
   const keys = Object.keys(beforeProperties);
   for (const key of Object.keys(afterProperties)) {
     if (!Object.prototype.hasOwnProperty.call(beforeProperties, key)) keys.push(key);
@@ -114,7 +115,7 @@ function describeObjectWidening(before: Node, after: Node, path: string[]): stri
 
 /** The value kind a branch takes, used to pair it with a branch from before. */
 function branchKind(branch: unknown): string | undefined {
-  if (!isNode(branch)) return undefined;
+  if (!isSchemaNode(branch)) return undefined;
   if (typeof branch.schema === "string") return `schema:${branch.schema}`;
   if (typeof branch.type === "string") return `type:${branch.type}`;
   if ("const" in branch) return `const:${show(branch.const)}`;
@@ -153,7 +154,7 @@ export function describeSchemaWidening(
   path: string[] = [],
 ): string[] {
   const reasons: string[] = [];
-  if (!isNode(before) || !isNode(after)) {
+  if (!isSchemaNode(before) || !isSchemaNode(after)) {
     if (JSON.stringify(before) !== JSON.stringify(after)) reasons.push(`${label(path)} changed`);
     return reasons;
   }
@@ -227,12 +228,12 @@ export function describeSchemaWidening(
     }
   }
 
-  lowered(before, after, "minimum", path, reasons);
-  raised(before, after, "maximum", path, reasons);
-  lowered(before, after, "minLength", path, reasons);
-  raised(before, after, "maxLength", path, reasons);
-  lowered(before, after, "minItems", path, reasons);
-  raised(before, after, "maxItems", path, reasons);
+  bound(before, after, "minimum", path, reasons, "lowered");
+  bound(before, after, "maximum", path, reasons, "raised");
+  bound(before, after, "minLength", path, reasons, "lowered");
+  bound(before, after, "maxLength", path, reasons, "raised");
+  bound(before, after, "minItems", path, reasons, "lowered");
+  bound(before, after, "maxItems", path, reasons, "raised");
 
   if (typeof before.pattern === "string" && before.pattern !== after.pattern) {
     reasons.push(

@@ -1,5 +1,7 @@
 import type { Schema } from "@featurevisor/types";
 
+import { isSchemaNode } from "../schemaNodes";
+
 type Path = (string | number)[];
 
 export interface ReferenceLoop {
@@ -7,10 +9,6 @@ export interface ReferenceLoop {
   path: Path;
   /** The schemas the loop passes through before it returns, in order. */
   through: string[];
-}
-
-function isNode(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -25,12 +23,12 @@ export function findReferenceLoop(
   schemasByKey: Record<string, Schema>,
 ): ReferenceLoop | undefined {
   const visit = (node: unknown, path: Path, chain: string[]): ReferenceLoop | undefined => {
-    if (!isNode(node)) return undefined;
+    if (!isSchemaNode(node)) return undefined;
     if (typeof node.schema === "string") {
       const target = node.schema;
       const at = chain.length === 0 ? [...path, "schema"] : path;
       if (target === key) return { path: at, through: chain };
-      if (chain.indexOf(target) !== -1) return undefined;
+      if (chain.includes(target)) return undefined;
       return visit(schemasByKey[target], at, [...chain, target]);
     }
     if (Array.isArray(node.oneOf)) {

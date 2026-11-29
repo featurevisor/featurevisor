@@ -33,6 +33,7 @@ import {
   countZodSchema,
   valueZodSchema,
   propertyTypeEnum,
+  getSchemaReferenceZodSchema,
   getSchemaZodSchema,
   refineEnumMatchesType,
   refineMinimumMaximum,
@@ -42,7 +43,6 @@ import {
   refineArrayItems,
 } from "./schema";
 import { refineWithMessage, UNKNOWN_REFERENCE } from "./zodHelpers";
-import { schemaVaries } from "./schemaMutations";
 import { suggestKey } from "./diagnostics";
 import { getMetadataZodSchema, requiredMetadataChecks } from "./metadataSchema";
 import {
@@ -1726,16 +1726,7 @@ export function getFeatureZodSchema(
               deprecated: z.boolean().optional(),
 
               // Reference to a reusable schema (mutually exclusive with type/properties/required/items)
-              schema: refineWithMessage(
-                z.string(),
-                (value) => availableSchemaKeys.includes(value),
-                (value) => `Unknown schema "${value}"`,
-              )
-                .refine((value) => !schemaVaries(value, schemasByKey), {
-                  message:
-                    "This schema varies by environment or under conditions, and a variable's schema stays the same everywhere and for everyone. Give the variable a schema that does not vary.",
-                })
-                .optional(),
+              schema: getSchemaReferenceZodSchema(availableSchemaKeys, schemasByKey).optional(),
 
               // Inline schema (mutually exclusive with schema)
               type: z.union([z.literal("json"), propertyTypeEnum]).optional(),

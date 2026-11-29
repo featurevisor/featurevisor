@@ -53,7 +53,7 @@ import {
   featureFlagNode,
   variableNode,
 } from "../datasource/dependencies";
-import { getTargetSchemaKeys } from "../targeting";
+import { getTargetSchemaKeys, getTargetsSchemaKeys } from "../targeting";
 
 type ConflictPolicy = "source" | "destination" | "fail";
 type PromotionAuditFormat = "json" | "markdown";
@@ -1293,9 +1293,7 @@ async function getPromotionPlan(
     if (tagSelectors.length > 0 || selectedTargets.length > 0) {
       const byTargets =
         selectedTargets.length > 0
-          ? new Set(
-              selectedTargets.flatMap((target) => getTargetSchemaKeys(target, schemaKeys, schemas)),
-            )
+          ? new Set(getTargetsSchemaKeys(selectedTargets, schemaKeys, schemas))
           : undefined;
       const byTags =
         tagSelectors.length > 0

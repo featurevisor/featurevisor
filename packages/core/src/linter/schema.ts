@@ -4,7 +4,6 @@ import { z } from "zod";
 import type { ProjectConfig } from "../config";
 import { refineWithMessage } from "./zodHelpers";
 import { schemaVaries } from "./schemaMutations";
-import { mutationEntries, mutationEntryPath } from "../builder/mutationEntries";
 import { getMetadataZodSchema, requiredMetadataChecks } from "./metadataSchema";
 import { compileSchemaPattern, toUnicodePattern } from "./schemaPatterns";
 import {
@@ -812,6 +811,28 @@ const issueListZodSchema: z.ZodType<IssueShape[]> = z.lazy(() =>
   ),
 );
 
+/**
+ * A reference to a schema by key. A variable's schema stays the same
+ * everywhere and for everyone, so unless `mayVary`, nothing it references may
+ * vary by environment or under conditions.
+ */
+export function getSchemaReferenceZodSchema(
+  keys: string[],
+  schemasByKey: Record<string, Schema>,
+  mayVary = false,
+) {
+  const known = refineWithMessage(
+    z.string(),
+    (key) => keys.includes(key),
+    (key) => `Unknown schema "${key}"`,
+  );
+  if (mayVary) return known;
+  return known.refine((key) => !schemaVaries(key, schemasByKey), {
+    message:
+      "This schema varies by environment or under conditions, and a variable's schema stays the same everywhere and for everyone. Give the variable a schema that does not vary.",
+  });
+}
+
 export function getSchemaZodSchema(
   schemaKeys: SchemaKey[] = [],
   schemasByKey: Record<string, Schema> = {},
@@ -860,22 +881,8 @@ export function getSchemaZodSchema(
         messages: schemaMessagesZodSchema.optional(),
         // Annotations: default?: Value; examples?: Value[];
 
-        schema: (projectConfig
-          ? refineWithMessage(
-              z.string(),
-              (value) => schemaKeys.includes(value),
-              (value) => `Unknown schema "${value}"`,
-            )
-          : // Inside a variable's schema, nothing it references may vary.
-            refineWithMessage(
-              z.string(),
-              (value) => schemaKeys.includes(value),
-              (value) => `Unknown schema "${value}"`,
-            ).refine((value) => !schemaVaries(value, schemasByKey), {
-              message:
-                "This schema varies by environment or under conditions, and a variable's schema stays the same everywhere and for everyone. Give the variable a schema that does not vary.",
-            })
-        ).optional(),
+        // Inside a variable's schema, nothing it references may vary.
+        schema: getSchemaReferenceZodSchema(schemaKeys, schemasByKey, !!projectConfig).optional(),
         oneOf: z.array(schemaZodSchema).min(2).optional(),
         // Schema files change their rules and report issues under conditions, checked by schemaMutations.ts.
         ...(projectConfig
@@ -932,58 +939,4 @@ export function getSchemaZodSchema(
   const schemaZodSchema: z.ZodType<Schema> = z.lazy(() => node(false));
 
   return projectConfig ? z.lazy(() => node(true)) : schemaZodSchema;
-}
-
-/** Every `pattern` in a schema, with its path, through `properties`, `items`, `additionalProperties` and `oneOf`. */
-export function getSchemaPatterns(
-  schema: unknown,
-  path: (string | number)[] = [],
-  found: { pattern: string; path: (string | number)[] }[] = [],
-): { pattern: string; path: (string | number)[] }[] {
-  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return found;
-  const node = schema as SchemaLike;
-  if (typeof node.pattern === "string")
-    found.push({ pattern: node.pattern, path: [...path, "pattern"] });
-  if (node.items) getSchemaPatterns(node.items, [...path, "items"], found);
-  if (node.additionalProperties && typeof node.additionalProperties === "object")
-    getSchemaPatterns(node.additionalProperties, [...path, "additionalProperties"], found);
-  if (Array.isArray(node.oneOf))
-    node.oneOf.forEach((branch, index) =>
-      getSchemaPatterns(branch, [...path, "oneOf", index], found),
-    );
-  if (node.properties)
-    for (const [key, property] of Object.entries(node.properties))
-      getSchemaPatterns(property, [...path, "properties", key], found);
-  // Patterns that mutations and environments set, whether as a value or inside a node they set.
-  const fromMutate = (mutate: unknown, at: (string | number)[]) => {
-    let entries: [string, unknown][];
-    try {
-      entries = mutationEntries(mutate as never);
-    } catch {
-      return;
-    }
-    entries.forEach(([notation, value], index) => {
-      const entryPath = [...at, ...mutationEntryPath(mutate as never, index, notation)];
-      const target = notation.replace(/:[a-zA-Z]+$/, "");
-      if ((target === "pattern" || target.endsWith(".pattern")) && typeof value === "string")
-        found.push({ pattern: value, path: entryPath });
-      else getSchemaPatterns(value, entryPath, found);
-    });
-  };
-  const fromList = (list: unknown, at: (string | number)[]) => {
-    if (Array.isArray(list))
-      list.forEach((mutation, index) => {
-        const entry = mutation as { mutate?: unknown; mutations?: unknown };
-        fromMutate(entry?.mutate, [...at, index, "mutate"]);
-        // Nested mutations set patterns too.
-        fromList(entry?.mutations, [...at, index, "mutations"]);
-      });
-  };
-  // A list, or a list per environment at a schema's root.
-  const { mutations } = schema as { mutations?: unknown };
-  if (mutations && typeof mutations === "object" && !Array.isArray(mutations))
-    for (const [environment, list] of Object.entries(mutations))
-      fromList(list, [...path, "mutations", environment]);
-  else fromList(mutations, [...path, "mutations"]);
-  return found;
 }

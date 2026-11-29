@@ -1,3 +1,8 @@
+import type { VariableMutationOperation } from "@featurevisor/types";
+
+import { mutationEntries, mutationEntryPath } from "../builder/mutationEntries";
+import { compileVariableMutation } from "../builder/variableOverrideProgram";
+import { schemaPathEnd, writtenSchemaNodes } from "../schemaNodes";
 import { getPortableRegexError } from "./regexSafety";
 
 /**
@@ -195,4 +200,83 @@ export function getSchemaPatternError(pattern: string): string | null {
     }
   }
   return null;
+}
+
+type PatternNode = {
+  pattern?: unknown;
+  items?: unknown;
+  additionalProperties?: unknown;
+  oneOf?: unknown[];
+  properties?: Record<string, unknown>;
+};
+
+/** Every `pattern` in a schema, with its path, through `properties`, `items`, `additionalProperties` and `oneOf`. */
+export function getSchemaPatterns(
+  schema: unknown,
+  path: (string | number)[] = [],
+  found: { pattern: string; path: (string | number)[] }[] = [],
+): { pattern: string; path: (string | number)[] }[] {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return found;
+  const node = schema as PatternNode;
+  if (typeof node.pattern === "string")
+    found.push({ pattern: node.pattern, path: [...path, "pattern"] });
+  if (node.items) getSchemaPatterns(node.items, [...path, "items"], found);
+  if (node.additionalProperties && typeof node.additionalProperties === "object")
+    getSchemaPatterns(node.additionalProperties, [...path, "additionalProperties"], found);
+  if (Array.isArray(node.oneOf))
+    node.oneOf.forEach((branch, index) =>
+      getSchemaPatterns(branch, [...path, "oneOf", index], found),
+    );
+  if (node.properties)
+    for (const [key, property] of Object.entries(node.properties))
+      getSchemaPatterns(property, [...path, "properties", key], found);
+  // Patterns that mutations and environments set, whether as a value or inside a node they set.
+  const fromMutate = (mutate: unknown, at: (string | number)[]) => {
+    let entries: [string, unknown][];
+    try {
+      entries = mutationEntries(mutate as never);
+    } catch {
+      return;
+    }
+    entries.forEach(([notation, value], index) => {
+      const entryPath = [...at, ...mutationEntryPath(mutate as never, index, notation)];
+      let operation: VariableMutationOperation;
+      try {
+        operation = compileVariableMutation(notation, value);
+      } catch {
+        // Lint reports a `mutate` that does not compile.
+        return;
+      }
+      if (!("value" in operation)) return;
+      // A node's own `pattern`, never a message or an annotation of that name.
+      const last = operation.path[operation.path.length - 1];
+      if (last === "pattern" && schemaPathEnd(operation.path.slice(0, -1)) === "node") {
+        if (typeof operation.value === "string")
+          found.push({ pattern: operation.value, path: entryPath });
+        return;
+      }
+      // The nodes it writes, such as a field it adds or `properties` set whole.
+      for (const { node, path } of writtenSchemaNodes(
+        schemaPathEnd(operation.path),
+        operation.value,
+      ))
+        getSchemaPatterns(node, [...entryPath, ...path], found);
+    });
+  };
+  const fromList = (list: unknown, at: (string | number)[]) => {
+    if (Array.isArray(list))
+      list.forEach((mutation, index) => {
+        const entry = mutation as { mutate?: unknown; mutations?: unknown };
+        fromMutate(entry?.mutate, [...at, index, "mutate"]);
+        // Nested mutations set patterns too.
+        fromList(entry?.mutations, [...at, index, "mutations"]);
+      });
+  };
+  // A list, or a list per environment at a schema's root.
+  const { mutations } = schema as { mutations?: unknown };
+  if (mutations && typeof mutations === "object" && !Array.isArray(mutations))
+    for (const [environment, list] of Object.entries(mutations))
+      fromList(list, [...path, "mutations", environment]);
+  else fromList(mutations, [...path, "mutations"]);
+  return found;
 }

@@ -53,7 +53,7 @@ import {
 } from "../linter/comparisonOperators";
 import { Datasource, FilesystemAdapter, getExistingStateFilePath } from "../datasource";
 import { generateHashForDatafile, refreshDatafileHashes } from "./hashes";
-import { buildSchemasSection, getSchemaConditions, resolveSchemaEnvironment } from "./schemas";
+import { buildSchemasSection, getSchemaDependencyRoots, resolveSchemaEnvironment } from "./schemas";
 import { getTargetSchemaKeys } from "../targeting";
 
 import { getTraffic } from "./traffic";
@@ -75,8 +75,6 @@ import {
   findUnavailableCompositionDependency,
   readableDependencyChain,
   featureFlagNode,
-  featureVariableNode,
-  segmentNode,
   variableNode,
 } from "../datasource/dependencies";
 import {
@@ -423,15 +421,7 @@ export async function buildDatafile(
   const variableKeysRequiredStructurally = new Set<VariableKey>();
   const schemaRoots: string[] = [];
   for (const key of deliveredSchemaKeys) {
-    for (const conditions of getSchemaConditions(schemasByKey[key])) {
-      const references = getConditionReferences(conditions);
-      references.segments.forEach((ref) => schemaRoots.push(segmentNode(ref)));
-      references.features.forEach((ref) => schemaRoots.push(featureFlagNode(ref)));
-      references.featureVariables.forEach(({ feature, variable }) =>
-        schemaRoots.push(featureVariableNode(feature, variable)),
-      );
-      references.variables.forEach((ref) => schemaRoots.push(variableNode(ref)));
-    }
+    schemaRoots.push(...getSchemaDependencyRoots(schemasByKey[key]));
   }
   if (schemaRoots.length > 0) {
     const read = await collectDependencyClosure(datasource, schemaRoots, {

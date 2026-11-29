@@ -2,6 +2,7 @@ import type { Featurevisor, FeaturevisorModule, FeaturevisorModuleApi } from "@f
 import type { Schema } from "@featurevisor/types";
 import { createSchemas, type Schemas } from "@featurevisor/schemas";
 
+import { hasOwn, isSchemaNode, mapSchemaChildren } from "../schemaNodes";
 import { toUnicodePattern } from "./schemaPatterns";
 
 /** The key the node being checked goes under, which no schema file can have. */
@@ -23,19 +24,13 @@ const noSchemas: Record<string, Schema> = {};
  * values are not blamed for it.
  */
 function forEngine(node: unknown): unknown {
-  if (!node || typeof node !== "object" || Array.isArray(node)) return node;
+  if (!isSchemaNode(node)) return node;
   const copy: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(node)) {
+  for (const [key, value] of Object.entries(mapSchemaChildren(node, forEngine))) {
     if (key === "type" && value === "json") copy[key] = "string";
     else if (key === "pattern" && typeof value === "string") {
       const unicode = toUnicodePattern(value);
       if (unicode !== undefined) copy[key] = unicode;
-    } else if (key === "items" || key === "additionalProperties") copy[key] = forEngine(value);
-    else if (key === "oneOf" && Array.isArray(value)) copy[key] = value.map(forEngine);
-    else if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
-      const properties: Record<string, unknown> = {};
-      for (const [name, property] of Object.entries(value)) properties[name] = forEngine(property);
-      copy[key] = properties;
     } else copy[key] = value;
   }
   return copy;
@@ -53,9 +48,7 @@ function engineFor(schemasByKey: Record<string, Schema>): Engine {
   for (const key of Object.keys(schemasByKey)) entries[key] = forEngine(schemasByKey[key]);
   const api = {
     getEntry: (section: string, key: string) =>
-      section === "schemas" && Object.prototype.hasOwnProperty.call(entries, key)
-        ? entries[key]
-        : undefined,
+      section === "schemas" && hasOwn(entries, key) ? entries[key] : undefined,
     getEntryKeys: (section: string) => (section === "schemas" ? Object.keys(entries) : []),
     matchConditions: () => false,
     // Lint checks a schema's base rules, so no condition matches and no module runs.

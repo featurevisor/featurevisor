@@ -1329,3 +1329,107 @@ rules:
     ]);
   });
 });
+
+describe("what mutations write", () => {
+  const profile = `description: A profile
+
+tags:
+  - web
+
+type: object
+
+properties:
+  country:
+    type: string
+
+mutations:
+  production:
+    - key: withAddress
+      conditions: input('country') == 'de'
+      mutate:
+        properties.address:
+          schema: address
+`;
+  const address = `description: An address
+
+type: object
+
+properties:
+  city:
+    type: string
+
+required: [city]
+`;
+
+  test("a schema a mutation references is delivered with the one it changes", async () => {
+    const { root, projectConfig, datasource } = createProject({
+      "schemas/profile.yml": profile,
+      "schemas/address.yml": address,
+    });
+    try {
+      const datafile = await getCustomDatafile({
+        projectConfig,
+        datasource,
+        environment: "production",
+        tag: "web",
+        revision: "1",
+      });
+      expect(Object.keys(datafile.schemas!).sort()).toEqual(["address", "profile", "signUp"]);
+
+      const s = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }));
+      expect(s.validate("profile", { country: "de", address: { city: "Berlin" } }).issues).toBe(
+        undefined,
+      );
+      expect(
+        (s.validate("profile", { country: "de", address: {} }).issues || []).map(
+          (issue) => issue.code,
+        ),
+      ).toEqual(["required"]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a mutation that references a schema nobody defines fails lint", async () => {
+    const errors = await lint({ "schemas/profile.yml": profile });
+    expect(errors.filter(({ key }) => key === "profile").length).toBeGreaterThan(0);
+  });
+
+  test("a default a mutation breaks is reported even when another field's path reads the same", async () => {
+    const errors = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  a.properties.b:
+    type: number
+    annotations:
+      default: text
+  a:
+    type: object
+    properties:
+      b:
+        type: string
+        annotations:
+          default: long
+
+mutations:
+  production:
+    - key: short
+      conditions: input('a.b') exists
+      mutate:
+        properties.a.properties.b.maxLength: 1
+`,
+    });
+
+    expect(
+      errors
+        .filter(({ key }) => key === "form")
+        .map(({ message }) => message)
+        .filter((message) => message.includes("does not pass its field's rules")),
+    ).toEqual([
+      'With mutation "short", the `default` at properties.a.properties.b.annotations.default does not pass its field\'s rules.',
+    ]);
+  });
+});

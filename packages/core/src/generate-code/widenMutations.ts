@@ -7,12 +7,9 @@ import {
   flattenSchemaEntries,
   flattenSchemaMutations,
 } from "../builder/schemas";
+import { isSchemaNode, mapSchemaChildren, type SchemaNode } from "../schemaNodes";
 
-type Node = Record<string, unknown>;
-
-function isNode(value: unknown): value is Node {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
+type Node = SchemaNode;
 
 function unique<T>(values: T[]): T[] {
   const seen = new Set<string>();
@@ -59,17 +56,19 @@ function merge(variants: Node[]): Node {
   }
   if (variants.some((variant) => variant.format !== first.format)) delete merged.format;
 
-  if (variants.some((variant) => isNode(variant.properties))) {
+  if (variants.some((variant) => isSchemaNode(variant.properties))) {
     const keys = unique(
       variants.flatMap((variant) =>
-        isNode(variant.properties) ? Object.keys(variant.properties) : [],
+        isSchemaNode(variant.properties) ? Object.keys(variant.properties) : [],
       ),
     );
     merged.properties = Object.fromEntries(
       keys.map((key) => [
         key,
         merge(
-          variants.map((variant) => (variant.properties as Node | undefined)?.[key]).filter(isNode),
+          variants
+            .map((variant) => (variant.properties as Node | undefined)?.[key])
+            .filter(isSchemaNode),
         ),
       ]),
     );
@@ -87,19 +86,19 @@ function merge(variants: Node[]): Node {
     .map((variant) => variant.additionalProperties)
     .filter((x) => x !== undefined);
   if (extra.includes(true)) merged.additionalProperties = true;
-  else if (extra.length > 0) merged.additionalProperties = merge(extra.filter(isNode));
-  const items = variants.map((variant) => variant.items).filter(isNode);
+  else if (extra.length > 0) merged.additionalProperties = merge(extra.filter(isSchemaNode));
+  const items = variants.map((variant) => variant.items).filter(isSchemaNode);
   if (items.length > 0) merged.items = merge(items);
   if (Array.isArray(first.oneOf)) {
     merged.oneOf = first.oneOf.map((_, index) =>
-      merge(variants.map((variant) => (variant.oneOf as unknown[])[index]).filter(isNode)),
+      merge(variants.map((variant) => (variant.oneOf as unknown[])[index]).filter(isSchemaNode)),
     );
   }
   return merged;
 }
 
 function widen(authored: unknown): unknown {
-  if (!isNode(authored)) return authored;
+  if (!isSchemaNode(authored)) return authored;
   // Nested mutations made flat, each knowing the ones that apply before it, as the builder flattens them.
   const flat = flattenSchemaMutations(authored.mutations);
   // Mutations that always apply are the rules a datafile holds, as the builder applies them.
@@ -137,20 +136,10 @@ function widen(authored: unknown): unknown {
       ),
     ];
     if (rest.length > 1) variants.push(apply(rest));
-    current = merge(variants.filter(isNode));
+    current = merge(variants.filter(isSchemaNode));
   }
 
-  const result: Node = { ...current };
-  if (isNode(current.properties)) {
-    result.properties = Object.fromEntries(
-      Object.entries(current.properties).map(([key, property]) => [key, widen(property)]),
-    );
-  }
-  if (isNode(current.items)) result.items = widen(current.items);
-  if (isNode(current.additionalProperties))
-    result.additionalProperties = widen(current.additionalProperties);
-  if (Array.isArray(current.oneOf)) result.oneOf = current.oneOf.map(widen);
-  return result;
+  return mapSchemaChildren(current, widen);
 }
 
 /**
