@@ -1,7 +1,6 @@
 import type { Metadata } from "./metadata";
-import type { Tag } from "./feature";
+import type { Tag, VariableMutations } from "./feature";
 import type { Conditions } from "./condition";
-import type { VariableMutations } from "./feature";
 import type { VariableMutationOperation } from "./variable";
 export type SchemaKey = string;
 

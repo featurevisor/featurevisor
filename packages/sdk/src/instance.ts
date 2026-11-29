@@ -178,12 +178,19 @@ function isSection(value: unknown): value is Section {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** A section of a datafile, or undefined for one it lacks or one of the SDK's own keys. */
+function getSection(datafile: DatafileContent, key: string): Section | undefined {
+  if (hasOwn(DATAFILE_KEYS, key)) return undefined;
+  const value = (datafile as unknown as Record<string, unknown>)[key];
+  return isSection(value) ? value : undefined;
+}
+
 /** The sections of a datafile, by key: top level objects the SDK does not define. */
 function getSections(datafile: DatafileContent): Record<string, Section> {
   const sections: Record<string, Section> = {};
   for (const key of Object.keys(datafile)) {
-    const value = (datafile as unknown as Record<string, unknown>)[key];
-    if (!hasOwn(DATAFILE_KEYS, key) && isSection(value)) sections[key] = value;
+    const section = getSection(datafile, key);
+    if (section) sections[key] = section;
   }
   return sections;
 }
@@ -232,10 +239,7 @@ function isEmptyLookup(value: object | undefined): boolean {
   return true;
 }
 
-function getChangedEntityKeys(
-  previous: Record<string, { hash?: string }>,
-  next: Record<string, { hash?: string }>,
-): string[] {
+function getChangedEntityKeys(previous: Section, next: Section): string[] {
   if (isEmptyLookup(previous)) return Object.keys(next);
   const keys: string[] = [];
   for (const key of Object.keys(previous)) {
@@ -268,10 +272,7 @@ function getChangedSections(
   const sections: Record<string, string[]> = {};
   for (const key of Object.keys(previous).concat(Object.keys(next))) {
     if (hasOwn(sections, key)) continue;
-    sections[key] = getChangedEntityKeys(
-      (previous[key] || {}) as Record<string, { hash?: string }>,
-      (next[key] || {}) as Record<string, { hash?: string }>,
-    );
+    sections[key] = getChangedEntityKeys(previous[key] || {}, next[key] || {});
   }
   return sections;
 }
@@ -504,61 +505,40 @@ export class Featurevisor {
 
     const changed =
       details.features.length > 0 || details.variables.length > 0 || changedSegments.length > 0;
-    if (previousIsEmpty) {
-      // The first datafile reports everything, with no index to keep.
-    } else if (!replace) {
-      const hasFeatureDefinitions = !isEmptyLookup(resolvedDatafile.features);
-      const hasVariableDefinitions = !isEmptyLookup(resolvedDatafile.variables);
-      const hasUnreportedDefinitions =
-        (hasFeatureDefinitions &&
-          hasUnreportedKey({}, resolvedDatafile.features, details.features)) ||
-        (hasVariableDefinitions &&
-          hasUnreportedKey({}, resolvedDatafile.variables || {}, details.variables));
+    // The first datafile reports everything, with no index to keep.
+    if (!previousIsEmpty) {
+      const add = (from: DatafileDependencyIndex) =>
+        addDatafileDependencyChanges(details.features, details.variables, changedSegments, from);
+      if (!replace) {
+        const hasFeatureDefinitions = !isEmptyLookup(resolvedDatafile.features);
+        const hasVariableDefinitions = !isEmptyLookup(resolvedDatafile.variables);
+        const hasUnreportedDefinitions =
+          (hasFeatureDefinitions &&
+            hasUnreportedKey({}, resolvedDatafile.features, details.features)) ||
+          (hasVariableDefinitions &&
+            hasUnreportedKey({}, resolvedDatafile.variables || {}, details.variables));
 
-      if (changed) {
-        if (hasUnreportedDefinitions) {
-          addDatafileDependencyChanges(
-            details.features,
-            details.variables,
-            changedSegments,
-            index || createDatafileDependencyIndex(previous),
-          );
+        if (changed) {
+          if (hasUnreportedDefinitions) add(index || createDatafileDependencyIndex(previous));
+          // Segment updates can change edges even without incoming getter definitions.
+          this.dependencyIndex = createDatafileDependencyIndex(storedDatafile);
+          add(this.dependencyIndex);
+        } else if (!hasFeatureDefinitions && !hasVariableDefinitions) {
+          // Nothing the index holds changed, so it stays.
+          this.dependencyIndex = index;
         }
-        // Segment updates can change edges even without incoming getter definitions.
-        this.dependencyIndex = createDatafileDependencyIndex(storedDatafile);
-        addDatafileDependencyChanges(
-          details.features,
-          details.variables,
-          changedSegments,
-          this.dependencyIndex,
-        );
-      } else if (!hasFeatureDefinitions && !hasVariableDefinitions) {
-        // Nothing the index holds changed, so it stays.
-        this.dependencyIndex = index;
-      }
-    } else if (changed) {
-      if (
-        hasUnreportedKey(previous.features, storedDatafile.features, details.features) ||
-        hasUnreportedKey(
-          previous.variables || {},
-          storedDatafile.variables || {},
-          details.variables,
-        )
-      ) {
-        const previousIndex = index || createDatafileDependencyIndex(previous);
-        const nextIndex = createDatafileDependencyIndex(storedDatafile);
-        addDatafileDependencyChanges(
-          details.features,
-          details.variables,
-          changedSegments,
-          previousIndex,
-        );
-        addDatafileDependencyChanges(
-          details.features,
-          details.variables,
-          changedSegments,
-          nextIndex,
-        );
+      } else if (changed) {
+        if (
+          hasUnreportedKey(previous.features, storedDatafile.features, details.features) ||
+          hasUnreportedKey(
+            previous.variables || {},
+            storedDatafile.variables || {},
+            details.variables,
+          )
+        ) {
+          add(index || createDatafileDependencyIndex(previous));
+          add(createDatafileDependencyIndex(storedDatafile));
+        }
       }
     }
 
@@ -996,12 +976,6 @@ export class Featurevisor {
   }
 
   /**
-   * Whether a diagnostic at this level reaches anyone: a module's handler other
-   * than the reporting module's own, `onDiagnostic` or the console. An error
-   * always does, since it also reaches error listeners. These are the checks
-   * `reportDiagnostic` makes, so callers can skip building details nobody reads.
-   */
-  /**
    * Whether an event's details reach anyone: a listener, or a receiver of the
    * diagnostic the SDK reports with them, at its level.
    */
@@ -1010,6 +984,12 @@ export class Featurevisor {
     return (listeners !== undefined && listeners.length > 0) || this.receivesDiagnostic(level);
   }
 
+  /**
+   * Whether a diagnostic at this level reaches anyone: a module's handler other
+   * than the reporting module's own, `onDiagnostic` or the console. An error
+   * always does, since it also reaches error listeners. These are the checks
+   * `reportDiagnostic` makes, so callers can skip building details nobody reads.
+   */
   private receivesDiagnostic(
     level: FeaturevisorLogLevel,
     sourceModule?: FeaturevisorModule,
@@ -1127,11 +1107,11 @@ export class Featurevisor {
       reportDiagnostic,
       track,
       getEntry: (section: string, key: string) => {
-        const entries = this.getSection(section);
+        const entries = getSection(this.datafile, section);
         return entries && hasOwn(entries, key) ? entries[key] : undefined;
       },
       getEntryKeys: (section: string) => {
-        const entries = this.getSection(section);
+        const entries = getSection(this.datafile, section);
         return entries ? Object.keys(entries) : [];
       },
       evaluate: (request, callback) => {
@@ -1223,13 +1203,6 @@ export class Featurevisor {
       });
       return false;
     }
-  }
-
-  /** A section of the current datafile, or undefined for one it lacks or one of the SDK's own keys. */
-  private getSection(section: string): Section | undefined {
-    if (hasOwn(DATAFILE_KEYS, section)) return undefined;
-    const value = (this.datafile as unknown as Record<string, unknown>)[section];
-    return isSection(value) ? value : undefined;
   }
 
   private clearModuleDiagnosticSubscriptions = (module: FeaturevisorModule): void => {

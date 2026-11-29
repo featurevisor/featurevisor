@@ -20,6 +20,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+function has(value: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
 function hasOnlyKeys(value: Record<string, unknown>, allowed: string[]): boolean {
   return Object.keys(value).every((key) => allowed.includes(key));
 }
@@ -113,7 +117,7 @@ function printComparison(
     return `${subject} ${spelling.form === "symbol" ? spelling.symbol : operator} ${read}`;
   }
   const value = condition.value;
-  const hasValue = Object.prototype.hasOwnProperty.call(condition, "value");
+  const hasValue = has(condition, "value");
   const regexFlags = condition.regexFlags;
   if (regexFlags !== undefined && !REGEX_OPERATORS.includes(operator as Operator)) return undefined;
 
@@ -164,11 +168,11 @@ function printLeaf(value: unknown, options: ExpressionOptions): string | undefin
     if (!hasOnlyKeys(value, ["input", "operator", "value", "valueFrom", "regexFlags"]))
       return undefined;
     const subject = `input(${quoteString(value.input)})`;
-    if (!Object.prototype.hasOwnProperty.call(value, "valueFrom")) {
+    if (!has(value, "valueFrom")) {
       return printComparison(subject, value);
     }
     const from = value.valueFrom;
-    if (Object.prototype.hasOwnProperty.call(value, "value")) return undefined;
+    if (has(value, "value")) return undefined;
     if (!isObject(from) || !hasOnlyKeys(from, ["input"])) return undefined;
     if (typeof from.input !== "string" || from.input === "") return undefined;
     return printComparison(subject, value, `input(${quoteString(from.input)})`);
@@ -202,8 +206,8 @@ function printLeaf(value: unknown, options: ExpressionOptions): string | undefin
       return undefined;
     }
     const subject = `feature(${quoteString(value.feature)})`;
-    const hasEnabled = Object.prototype.hasOwnProperty.call(value, "enabled");
-    const hasVariation = Object.prototype.hasOwnProperty.call(value, "variation");
+    const hasEnabled = has(value, "enabled");
+    const hasVariation = has(value, "variation");
     if (hasVariation) {
       // A disabled feature's variation has no expression form. It stays a tree.
       // `enabled: true` beside a variation adds nothing, since a variation check already needs
@@ -240,9 +244,7 @@ function printGroup(
 
 function printNode(value: unknown, options: ExpressionOptions): Printed | undefined {
   if (isObject(value)) {
-    const groupKeys = ["and", "or", "not"].filter((key) =>
-      Object.prototype.hasOwnProperty.call(value, key),
-    );
+    const groupKeys = ["and", "or", "not"].filter((key) => has(value, key));
     if (groupKeys.length) {
       if (groupKeys.length > 1 || Object.keys(value).length !== 1) return undefined;
       const key = groupKeys[0] as "and" | "or" | "not";
