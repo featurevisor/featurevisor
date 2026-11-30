@@ -70,12 +70,12 @@ describe("schemas on a datafile the CLI built", () => {
     const business = signUp.withInput({ accountType: "business" });
     expect({
       signUp: describeHandle(signUp),
-      accountType: describeHandle(signUp.at("accountType")),
-      displayName: describeHandle(signUp.at("displayName")),
-      taxId: describeHandle(signUp.at("taxId")),
-      businessTaxId: describeHandle(business.at("taxId")),
-      newsletter: describeHandle(signUp.at("newsletter")),
-      businessNewsletter: describeHandle(business.at("newsletter")),
+      accountType: describeHandle(signUp.field("accountType")),
+      displayName: describeHandle(signUp.field("displayName")),
+      taxId: describeHandle(signUp.field("taxId")),
+      businessTaxId: describeHandle(business.field("taxId")),
+      newsletter: describeHandle(signUp.field("newsletter")),
+      businessNewsletter: describeHandle(business.field("newsletter")),
       business: describeHandle(business),
       checkout: describeHandle(s.get("checkout")),
       register: describeHandle(s.get("register")),

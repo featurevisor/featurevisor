@@ -72,7 +72,7 @@ if (result.issues) {
 `s.get(key)` gives a stable handle that reads the current datafile whenever it is used, so hand it to a library once. Its members:
 
 - `validate`, `isValid`, `parse`, and `["~standard"]` for libraries
-- `at(path)` for one field, such as `at('address.city')` or `at('items[].name')`. A field's handle validated with `undefined` reads the field as absent: it passes unless the enclosing object requires the field, and then reports `required`, so form libraries' field validators work
+- `field(path)` for one field, such as `field('address.city')` or `field('items[].name')`. A field's handle validated with `undefined` reads the field as absent: it passes unless the enclosing object requires the field, and then reports `required`, so form libraries' field validators work
 - `fields`, an object's fields in its `order`, each with `name` and `path`
 - `annotations`, `constraints` (HTML attributes such as `required` and `maxLength`, and a field's own match its entry in its object's), `options` and `option(value)` for choices, and `kind`, such as `text`, `select` or `multiselect`
 - `fromFormData(data)`, which reads `FormData` or `URLSearchParams` by the schema's types
@@ -109,7 +109,7 @@ annotations:
 - **Five are built in**, with or without a vocabulary: `title` (also in every issue's `params.title`), `default` (the value a form starts the field with, which must pass the field's rules as written and with each mutation applied, which a mutation can change, and which validation never fills in), `examples` (each must pass the field's rules), `order` (an object's own field names, each once) and `options` (beside an `enum`, keyed by its values).
 - **`order`** lists an object's fields for `fields`, and fields it leaves out come after it in name order, by Unicode code point, the same in every SDK. Every object has its own: a nested object, a referenced schema wherever it is used, and an array's rows with `order` in `items`. An `order` beside a reference orders that use alone, and stays whatever the referenced schema's mutations do. A mutation can replace `annotations.order`, such as a Dutch address asking for the postcode first, and `withInput(values).fields` follows it. Without annotations, as `includeAnnotations: false` delivers, there is no order.
 - **`annotationsSchema`** at the root names the project's own annotations, such as `placeholder` or `help`. **`optionSchema`** beside a list of choices names what each of them carries, such as `flag`. Each is one object schema, inline or by key, closed unless it says `additionalProperties: true`, and never in a datafile. Neither may declare a built in name, and `optionSchema` may not declare `value`.
-- **`optionSchema` sits beside the choices**, on the node with the `enum` or the `oneOf` of consts, where `options` goes: in `items` for a multiple select, on the `enum` branch of a nullable list, and at the root only when the root is the list, as in `country.yml`. Nothing inherits it, so a list without one carries titles only, and its `required` asks only of its own choices. Lint rejects it anywhere else, a `schema` reference included, since a referenced list follows its own. Generated `SchemaVocabularies` list each list under `fields` by path (`plan`, `items[].size`), so `at("plan").option("pro")?.price` is typed.
+- **`optionSchema` sits beside the choices**, on the node with the `enum` or the `oneOf` of consts, where `options` goes: in `items` for a multiple select, on the `enum` branch of a nullable list, and at the root only when the root is the list, as in `country.yml`. Nothing inherits it, so a list without one carries titles only, and its `required` asks only of its own choices. Lint rejects it anywhere else, a `schema` reference included, since a referenced list follows its own. Generated `SchemaVocabularies` list each list under `fields` by path (`plan`, `items[].size`), so `field("plan").option("pro")?.price` is typed.
 - **`required`** in a vocabulary makes lint demand the name on every node a handle reaches, or on every choice. Nothing is required unless the vocabulary says so.
 - **Choices** can also be a `oneOf` of `const` branches, each with its own `annotations`. A list whose choices carry fields of their own, such as countries with flags, makes a schema of its own that forms reference.
 - **`description`** is for maintainers and never reaches a datafile. Help text for users is an annotation.
@@ -166,7 +166,7 @@ const signUp = s.get('signUp', {
 
 A check gets the value at its path and `{ input, context, signal }`, and can return a promise, which makes the handle asynchronous. With [generated types](#typed-code), `input` and the value are typed by the schema.
 
-- **`input`** is the whole value on the schema's handle, and the field's own value on a field's handle such as `signUp.at('displayName')`. A field's handle from a `withInput` view at the root gets the whole input, with the field's value in its place.
+- **`input`** is the whole value on the schema's handle, and the field's own value on a field's handle such as `signUp.field('displayName')`. A field's handle from a `withInput` view at the root gets the whole input, with the field's value in its place.
 - **When it runs:** after the rules, held back only by issues at or inside its `path`, or in the fields its `reads` names. A check without a `path` waits for the whole value. So an order's coupon check runs even when an item's `sku` is wrong, unless `reads: ['items']` makes it wait for the items.
 - **A check that throws** fails closed with `refineError`, and the SDK reports `schema_check_error` with the error, once per schema and check key until the next datafile.
 
@@ -188,8 +188,8 @@ const signUp = s.get('signUp', {
   ],
 })
 
-await signUp.withInput({ country: 'nl' }).at('city').search('ams')
-await signUp.withInput({ country: 'nl' }).at('city').lookup('Utrecht')
+await signUp.withInput({ country: 'nl' }).field('city').search('ams')
+await signUp.withInput({ country: 'nl' }).field('city').lookup('Utrecht')
 ```
 
 - `search(query, info)` returns choices as `{ value, title, ...fields }` or values alone, and an object without a `value` rejects the search. A handle's `search` passes the values given to `withInput` as `input`, `undefined` without them, so guard a source that reads them. It is `undefined` itself on a field without a source that searches.
@@ -289,8 +289,8 @@ mutations:
 - **Plain React.** Read values with `fromFormData(new FormData(form))` on change, and submit to a `formAction` server action, which works before JavaScript loads.
 - **React Hook Form.** `useForm({ resolver: standardSchemaResolver(schema) })` from `@hookform/resolvers/standard-schema`, then `useWatch({ control: form.control, name: schema.reads.map((path) => path.split('[]')[0]) })` so the form renders again only when a field the rules read changes, or the whole list for a row's field, and `schema.withInput(form.getValues())` for rendering. Register a field `reads` names with `deps` of every field, matching a row's `invites.0.admin` as `invites[].admin`, so a changed choice validates the rest at once after a submit. Turn an empty input into `undefined` so `required` reports.
 - **TanStack Form.** `validationLogic: revalidateLogic()` with `validators: { onDynamic: schema }`, or `onDynamicAsync` for a handle with checks in code, since its synchronous slots reject an async validator. `useSelector(form.store, (state) => state.values)` gives the values to render with. It names a row's field `invites[0].email`, where a handle's path is `invites.0.email`.
-- **Lists.** Render a row's fields from `field.at(String(index)).fields` of the list in the `withInput` view, so each row's own mutations show in its constraints.
-- **Checked as people type.** `useValidation(schema.withInput(values).at('displayName'), value, { debounce })` runs checks in code and lookups after the pause, keeps each answer, and runs the schema's rules at once.
+- **Lists.** Render a row's fields from `list.field(String(index)).fields`, where `list` is the list's handle in the `withInput` view, so each row's own mutations show in its constraints.
+- **Checked as people type.** `useValidation(schema.withInput(values).field('displayName'), value, { debounce })` runs checks in code and lookups after the pause, keeps each answer, and runs the schema's rules at once.
 
 ## Typed code
 

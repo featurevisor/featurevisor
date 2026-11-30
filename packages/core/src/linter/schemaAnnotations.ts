@@ -348,7 +348,7 @@ export function getSchemaAnnotationFindings(
 
   /**
    * Walks the file. `reachable` is whether a handle can reach the node, as
-   * `at` and `fields` do, which a required annotation covers: the schema, and
+   * `field` and `fields` do, which a required annotation covers: the schema, and
    * every field, item and value below it, never inside a `oneOf`. `list` is
    * the `optionSchema` of the list of choices a `const` branch belongs to.
    */
@@ -458,7 +458,7 @@ export function getSchemaAnnotationFindings(
           });
         }
       }
-      // `at` stops at a `oneOf`, so nothing inside one is a node a handle reaches.
+      // `field` stops at a `oneOf`, so nothing inside one is a node a handle reaches.
       node.oneOf.forEach((branch, index) =>
         visit(
           branch,

@@ -316,8 +316,8 @@ class HookHandle {
     return this.inner.hasChecks();
   }
 
-  at(path: string): HookHandle {
-    return this.wrap(this.inner.at(path));
+  field(path: string): HookHandle {
+    return this.wrap(this.inner.field(path));
   }
 
   get reads() {
@@ -334,7 +334,7 @@ class HookHandle {
     return this.wrap(this.inner.child(key));
   }
 
-  /** One wrapper per inner handle, so a field from `fields` is the one `at` gives. */
+  /** One wrapper per inner handle, so a field from `fields` is the one `field` gives. */
   private wrap(inner: SchemaHandleImpl): HookHandle {
     let field = this.handles.get(inner);
     if (!field) {
@@ -489,7 +489,7 @@ function scopeFor(handle: unknown, scope: Context | undefined): Context | undefi
 
 /**
  * Validates a value while rendering, for a field checked as the user types. The
- * first argument is a schema's key or a handle, such as `signUp.at("username")`.
+ * first argument is a schema's key or a handle, such as `signUp.field("username")`.
  * It validates with the context of any FeaturevisorScope around it, and a view
  * with the context it was given. Checks in code wait for `debounce`, and the
  * result says when they run.

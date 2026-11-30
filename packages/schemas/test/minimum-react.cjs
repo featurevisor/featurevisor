@@ -61,13 +61,13 @@ async function main() {
     function Form({ username }) {
       assert.ok(++renders <= 40, "hooks failed to settle");
       const signUp = useSchema("signUp");
-      const field = useValidation(signUp.at("username"), username);
+      const field = useValidation(signUp.field("username"), username);
       const coupon = useValidation("coupon", "ABCD1234");
       return React.createElement(
         "output",
         null,
         JSON.stringify({
-          minLength: signUp.at("username").constraints.minLength,
+          minLength: signUp.field("username").constraints.minLength,
           field: (field.issues || []).map((issue) => issue.code),
           coupon: (coupon.issues || []).length,
           valid: signUp.isValid({ username }),

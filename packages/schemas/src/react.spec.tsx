@@ -390,7 +390,7 @@ describe("the hook's handle", () => {
         <SignUp />
       </FeaturevisorProvider>,
     );
-    expect(signUpHandle.at("country").option("NL")).toEqual({ value: "NL" });
+    expect(signUpHandle.field("country").option("NL")).toEqual({ value: "NL" });
 
     const calls: string[] = [];
     const stop = signUpHandle.subscribe(() => calls.push("changed"));
@@ -442,7 +442,7 @@ describe("the hook's handle", () => {
 
     expect(view.container.textContent).toBe("Your profile");
     expect(handle.fields.map((field: any) => field.name)).toEqual(["plan", "name"]);
-    expect(handle.fields[1]).toBe(handle.at("name"));
+    expect(handle.fields[1]).toBe(handle.field("name"));
     expect(handle.fields[1].annotations.title).toBe("Name");
     expect(handle.fields[0].option("pro")).toEqual({ value: "pro", title: "Pro" });
     // The field's handle validates with the scope's context, as the hook's handle does.
@@ -510,7 +510,7 @@ describe("the hook's handle", () => {
     );
 
     expect(() => handle.validate({ username: "fa" })).toThrow("translator broke");
-    expect(() => handle.at("username").validate("fa")).toThrow("translator broke");
+    expect(() => handle.field("username").validate("fa")).toThrow("translator broke");
     // Jest fails a test in which a rejection goes unhandled.
     await wait(10);
   });
@@ -552,7 +552,7 @@ describe("views in React", () => {
       const current = handle.withInput({ accountType });
       return (
         <span data-testid="rules">
-          {JSON.stringify([current.constraints.taxId, current.at("seats").constraints.max])}
+          {JSON.stringify([current.constraints.taxId, current.field("seats").constraints.max])}
         </span>
       );
     }
@@ -566,12 +566,12 @@ describe("views in React", () => {
 
     expect(view.getByTestId("rules").textContent).toBe('[{"required":true},50]');
     expect(handle.reads).toEqual(["accountType"]);
-    expect(handle.withInput({}).at("seats").validate(20).issues).toBeUndefined();
+    expect(handle.withInput({}).field("seats").validate(20).issues).toBeUndefined();
     const free = handle.withInput({}, { context: { plan: "free" } });
-    expect(free.at("seats").constraints.max).toBe(5);
+    expect(free.field("seats").constraints.max).toBe(5);
     expect(
       free
-        .at("seats")
+        .field("seats")
         .validate(20)
         .issues.map((issue: any) => issue.code),
     ).toEqual(["maximum"]);
@@ -600,8 +600,8 @@ describe("views in React", () => {
       const handle = useSchema("team");
       const free = { context: { plan: "free" } };
       seen = {
-        hookView: codes(useValidation(handle.withInput({}, free).at("seats"), 20)),
-        plainView: codes(useValidation(s.get("team").withInput({}, free).at("seats"), 20)),
+        hookView: codes(useValidation(handle.withInput({}, free).field("seats"), 20)),
+        plainView: codes(useValidation(s.get("team").withInput({}, free).field("seats"), 20)),
         hookHandle: codes(useValidation(handle, { seats: 20 })),
         plainHandle: codes(useValidation(s.get("team"), { seats: 20 })),
         key: codes(useValidation("team", { seats: 20 })),
@@ -670,7 +670,7 @@ describe("useValidation", () => {
           },
         ],
       });
-      latest = useValidation(handle.at("username"), name, { debounce: 20 });
+      latest = useValidation(handle.field("username"), name, { debounce: 20 });
       return null;
     }
     render(
@@ -740,7 +740,7 @@ describe("option sources in React", () => {
     function City(props: { query: string; country: string }) {
       const city = useSchema("profile", { optionSources: [cities] })
         .withInput({ country: props.country })
-        .at("city");
+        .field("city");
       const state = useSearch(city, props.query, { debounce: 10, minLength: 2 });
       return (
         <span data-testid="state">
@@ -787,7 +787,7 @@ describe("option sources in React", () => {
     const f = profileSdk();
     const broken = { key: "cities", path: "city", search: () => Promise.reject(new Error("down")) };
     function City(props: { field: "city" | "country" }) {
-      const handle = useSchema("profile", { optionSources: [broken] }).at(props.field);
+      const handle = useSchema("profile", { optionSources: [broken] }).field(props.field);
       const { options, searching, error } = useSearch(handle, "ams");
       return (
         <span data-testid="state">
@@ -828,7 +828,7 @@ describe("option sources in React", () => {
       renders++;
       const field = useSchema("profile", { optionSources: [cities] })
         .withInput({ country: props.country })
-        .at("city");
+        .field("city");
       const result = useValidation(field, props.city);
       return (
         <span data-testid="state">
@@ -882,7 +882,7 @@ describe("option sources in React", () => {
     function City(props: { values: { email: string; country: string; city: string } }) {
       const field = useSchema("contact", { optionSources: [cities] })
         .withInput(props.values)
-        .at("city");
+        .field("city");
       latest = useValidation(field, props.values.city, { debounce: 20 });
       return null;
     }
@@ -923,9 +923,9 @@ describe("option sources in React", () => {
         return [query];
       },
     };
-    const plain = s.get("profile", { optionSources: [cities] }).at("city");
+    const plain = s.get("profile", { optionSources: [cities] }).field("city");
     function City() {
-      const own = useSchema("profile", { optionSources: [cities] }).at("city");
+      const own = useSchema("profile", { optionSources: [cities] }).field("city");
       useSearch(plain, "ams");
       useSearch(own, "rot");
       return null;
@@ -945,7 +945,7 @@ describe("option sources in React", () => {
     const f = profileSdk();
     const cities = { key: "cities", path: "city", search: async () => ["Amsterdam"] };
     function City() {
-      const field = useSchema("profile", { optionSources: [cities] }).at("city");
+      const field = useSchema("profile", { optionSources: [cities] }).field("city");
       const { options, searching } = useSearch(field, undefined, { minLength: 1 });
       return <span data-testid="state">{JSON.stringify([options.length, searching])}</span>;
     }
@@ -981,7 +981,7 @@ describe("option sources in React", () => {
 
     expect((await handle.validate({ city: "Atlantis" })).issues![0].code).toBe("enum");
     expect((await handle.validate({ city: "Atlantis" })).issues![0].code).toBe("enum");
-    expect(await handle.at("city").lookup("Amsterdam")).toEqual({
+    expect(await handle.field("city").lookup("Amsterdam")).toEqual({
       value: "Amsterdam",
       title: "Amsterdam",
     });
@@ -1020,8 +1020,8 @@ describe("StrictMode and older React", () => {
           },
         ],
       });
-      latest = useValidation(handle.at("username"), props.name);
-      return <span data-testid="minLength">{handle.at("username").constraints.minLength}</span>;
+      latest = useValidation(handle.field("username"), props.name);
+      return <span data-testid="minLength">{handle.field("username").constraints.minLength}</span>;
     }
     const tree = (name: string) => (
       <React.StrictMode>
@@ -1062,7 +1062,7 @@ describe("StrictMode and older React", () => {
       function UsernameField(props: { name: string }) {
         const handle = hooks.useSchema("signUp");
         latest = hooks.useValidation("signUp", { username: props.name });
-        return <span data-testid="old">{handle.at("username").constraints.minLength}</span>;
+        return <span data-testid="old">{handle.field("username").constraints.minLength}</span>;
       }
       const tree = (name: string) => (
         <React.StrictMode>

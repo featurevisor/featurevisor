@@ -110,12 +110,12 @@ const signUp = s.get("signUp");
 const business = signUp.withInput({ accountType: "business" });
 const members = {
   signUp: describe(signUp),
-  accountType: describe(signUp.at("accountType")),
-  displayName: describe(signUp.at("displayName")),
-  taxId: describe(signUp.at("taxId")),
-  businessTaxId: describe(business.at("taxId")),
-  newsletter: describe(signUp.at("newsletter")),
-  businessNewsletter: describe(business.at("newsletter")),
+  accountType: describe(signUp.field("accountType")),
+  displayName: describe(signUp.field("displayName")),
+  taxId: describe(signUp.field("taxId")),
+  businessTaxId: describe(business.field("taxId")),
+  newsletter: describe(signUp.field("newsletter")),
+  businessNewsletter: describe(business.field("newsletter")),
   business: describe(business),
   // `billing` and `shipping` both reference `address`, so each lists its own constraints and options.
   checkout: describe(s.get("checkout")),

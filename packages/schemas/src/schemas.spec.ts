@@ -295,9 +295,9 @@ describe("validation", () => {
     ]);
     expect(s.isValid("record", { id: 1 })).toBe(true);
     // A field's handle agrees.
-    expect(codes(labels.at("en").validate(undefined).issues)).toEqual([["required", ""]]);
-    expect(labels.at("nl").validate(undefined).issues).toBeUndefined();
-    expect(labels.at("en").constraints).toEqual({ required: true });
+    expect(codes(labels.field("en").validate(undefined).issues)).toEqual([["required", ""]]);
+    expect(labels.field("nl").validate(undefined).issues).toBeUndefined();
+    expect(labels.field("en").constraints).toEqual({ required: true });
   });
 });
 
@@ -482,27 +482,27 @@ describe("handles", () => {
     expect(handle.isValid({ ...valid, address: { city: "Leiden" } })).toBe(false);
   });
 
-  test("at gives a field's handle, with paths relative to the field and the schema's messages", () => {
+  test("field gives a field's handle, with paths relative to the field and the schema's messages", () => {
     const { s } = setup();
     const signUpHandle = s.get("signUp");
-    const city = signUpHandle.at("address.city");
+    const city = signUpHandle.field("address.city");
 
-    expect(signUpHandle.at("address.city")).toBe(city);
+    expect(signUpHandle.field("address.city")).toBe(city);
     expect(city.path).toBe("address.city");
     expect(city.isValid("Leiden")).toBe(true);
-    expect(signUpHandle.at("items.0.quantity").validate(0).issues![0]).toMatchObject({
+    expect(signUpHandle.field("items.0.quantity").validate(0).issues![0]).toMatchObject({
       message: "Order at least 1",
       path: [],
     });
-    expect(signUpHandle.at("items[].quantity").isValid(2)).toBe(true);
-    expect(signUpHandle.at("displayName").validate("A").issues![0].message).toBe(
+    expect(signUpHandle.field("items[].quantity").isValid(2)).toBe(true);
+    expect(signUpHandle.field("displayName").validate("A").issues![0].message).toBe(
       "Use at least 2 characters",
     );
   });
 
   test("a field the schema lacks fails closed", () => {
     const { s } = setup();
-    const field = s.get("signUp").at("address.street");
+    const field = s.get("signUp").field("address.street");
 
     expect(field.validate("Main St").issues![0]).toMatchObject({
       code: "schemaNotFound",
@@ -526,7 +526,7 @@ describe("handles", () => {
       tags: { multiple: true },
       items: { multiple: true },
     });
-    expect(s.get("signUp").at("items.0").constraints).toEqual({
+    expect(s.get("signUp").field("items.0").constraints).toEqual({
       name: { required: true },
       quantity: { min: 1, step: 1 },
     });
@@ -540,7 +540,7 @@ describe("handles", () => {
       country: [{ value: "GB" }, { value: "NL" }],
       tags: [{ value: "new" }, { value: "vip" }],
     });
-    expect(s.get("signUp").at("country").options).toEqual([{ value: "GB" }, { value: "NL" }]);
+    expect(s.get("signUp").field("country").options).toEqual([{ value: "GB" }, { value: "NL" }]);
     expect(s.get("missing").options).toEqual([]);
   });
 
@@ -581,9 +581,12 @@ describe("handles", () => {
       expect(field.constraints).toEqual((prefs.constraints as Record<string, unknown>)[field.name]);
     }
     const signUpHandle = setup().s.get("signUp");
-    expect(signUpHandle.at("address.city").constraints).toEqual({ required: true, minLength: 1 });
-    expect(signUpHandle.at("items.0.name").constraints).toEqual({ required: true });
-    expect(signUpHandle.at("country").constraints).toEqual({});
+    expect(signUpHandle.field("address.city").constraints).toEqual({
+      required: true,
+      minLength: 1,
+    });
+    expect(signUpHandle.field("items.0.name").constraints).toEqual({ required: true });
+    expect(signUpHandle.field("country").constraints).toEqual({});
   });
 
   test("constraints and options are frozen, and a schema the datafile lacks has none", () => {
@@ -593,14 +596,14 @@ describe("handles", () => {
     expect(Object.isFrozen(signUpHandle.constraints)).toBe(true);
     expect(Object.isFrozen(signUpHandle.constraints.email)).toBe(true);
     expect(Object.isFrozen(signUpHandle.options)).toBe(true);
-    expect(Object.isFrozen(signUpHandle.at("country").options)).toBe(true);
-    expect(Object.isFrozen(signUpHandle.at("country").options[0])).toBe(true);
+    expect(Object.isFrozen(signUpHandle.field("country").options)).toBe(true);
+    expect(Object.isFrozen(signUpHandle.field("country").options[0])).toBe(true);
 
     const missing = s.get("missing");
     expect(missing.options.map((option: { value: unknown }) => option.value)).toEqual([]);
     expect(missing.options.country).toBeUndefined();
     expect(missing.constraints).toEqual({});
-    expect(signUpHandle.at("nope").options).toEqual([]);
+    expect(signUpHandle.field("nope").options).toEqual([]);
   });
 
   test("option finds one choice by value, comparing objects by value", () => {
@@ -616,7 +619,7 @@ describe("handles", () => {
     expect(plan.option({ tier: 2 })).toEqual({ value: { tier: 2 } });
     expect(plan.option(null)).toEqual({ value: null });
     expect(plan.option("paid")).toBeUndefined();
-    expect(setup().s.get("signUp").at("tags").option("vip")).toEqual({ value: "vip" });
+    expect(setup().s.get("signUp").field("tags").option("vip")).toEqual({ value: "vip" });
   });
 
   test("members describe every field that references a schema, and stop where a schema comes back to itself", () => {
@@ -667,18 +670,18 @@ describe("handles", () => {
       "shipping.country": countries,
     });
     expect(checkout.withInput({}).constraints).toEqual(checkout.constraints);
-    expect(checkout.at("shipping").fields.map((field) => field.path)).toEqual([
+    expect(checkout.field("shipping").fields.map((field) => field.path)).toEqual([
       "shipping.city",
       "shipping.country",
     ]);
-    expect(checkout.at("shipping").kind).toBe("object");
-    expect(checkout.at("shipping.country").kind).toBe("select");
-    expect(checkout.at("shipping").annotations).toEqual({ title: "Shipping address" });
-    expect(checkout.at("shipping.country").annotations).toEqual({ title: "Country" });
+    expect(checkout.field("shipping").kind).toBe("object");
+    expect(checkout.field("shipping.country").kind).toBe("select");
+    expect(checkout.field("shipping").annotations).toEqual({ title: "Shipping address" });
+    expect(checkout.field("shipping.country").annotations).toEqual({ title: "Country" });
     // Two branches naming one schema give one choice, and do not hide the others.
     expect(s.get("colour").options).toEqual([{ value: "red" }, { value: "blue" }]);
     expect(s.get("person").constraints).toEqual({ name: {}, parent: {} });
-    expect(s.get("person").at("parent.parent.name").kind).toBe("text");
+    expect(s.get("person").field("parent.parent.name").kind).toBe("text");
   });
 
   test("a field validated alone reads undefined as absent, which fails only where its object requires it", () => {
@@ -697,8 +700,8 @@ describe("handles", () => {
       ],
     });
 
-    expect(signUp.at("nickname").validate(undefined)).toEqual({ value: undefined });
-    expect(signUp.at("address").isValid(undefined)).toBe(true);
+    expect(signUp.field("nickname").validate(undefined)).toEqual({ value: undefined });
+    expect(signUp.field("address").isValid(undefined)).toBe(true);
     // The params and the message validating the whole value gives, at the field.
     expect(s.validate("signUp", { displayName: "Ada" }).issues).toEqual([
       {
@@ -709,7 +712,7 @@ describe("handles", () => {
         schema: "signUp",
       },
     ]);
-    expect(signUp.at("email").validate(undefined).issues).toEqual([
+    expect(signUp.field("email").validate(undefined).issues).toEqual([
       {
         message: "Tell us your email address",
         path: [],
@@ -718,7 +721,7 @@ describe("handles", () => {
         schema: "signUp",
       },
     ]);
-    expect(signUp.at("address.city").validate(undefined).issues).toEqual([
+    expect(signUp.field("address.city").validate(undefined).issues).toEqual([
       {
         message: "Which city should we deliver to?",
         path: [],
@@ -727,7 +730,7 @@ describe("handles", () => {
         schema: "signUp",
       },
     ]);
-    expect(signUp.at("displayName").validate(undefined).issues![0].message).toBe(
+    expect(signUp.field("displayName").validate(undefined).issues![0].message).toBe(
       "Value is required.",
     );
     expect(checked).toBe(0);
@@ -743,12 +746,12 @@ describe("handles", () => {
     const s = createSchemas(f);
     const missing = () => diagnostics.filter((code) => code === "schema_not_found");
 
-    expect(s.get("signUp").at("emial").validate("x").issues![0]).toMatchObject({
+    expect(s.get("signUp").field("emial").validate("x").issues![0]).toMatchObject({
       code: "schemaNotFound",
       params: { schema: "signUp", field: "emial" },
     });
     expect(missing()).toEqual([]);
-    s.get("checkout").at("email").validate("x");
+    s.get("checkout").field("email").validate("x");
     s.validate("checkout", {});
     expect(missing()).toEqual(["schema_not_found"]);
     f.setDatafile(datafile(undefined, "2"));
@@ -838,24 +841,24 @@ describe("annotations", () => {
       order: ["plan", "email", "nope"],
     });
     expect(Object.isFrozen(signUpForm.annotations)).toBe(true);
-    expect(signUpForm.at("email").annotations).toEqual({
+    expect(signUpForm.field("email").annotations).toEqual({
       title: "Email address",
       placeholder: "ada@example.com",
     });
     // The reference's own title wins over the referenced schema's.
-    expect(signUpForm.at("country").annotations).toEqual({ title: "Country of residence" });
+    expect(signUpForm.field("country").annotations).toEqual({ title: "Country of residence" });
     expect(s.get("country").annotations.title).toBe("Country");
-    expect(signUpForm.at("address").annotations).toEqual({
+    expect(signUpForm.field("address").annotations).toEqual({
       title: "Address",
       order: ["postcode", "city"],
     });
-    expect(signUpForm.at("address.city").annotations.title).toBe("City");
-    expect(signUpForm.at("address.city").name).toBe("city");
+    expect(signUpForm.field("address.city").annotations.title).toBe("City");
+    expect(signUpForm.field("address.city").name).toBe("city");
     expect(signUpForm.name).toBe("");
     expect(s.get("missing").annotations).toEqual({});
   });
 
-  test("fields come in order, then the fields it leaves out in name order, and are the handles at gives", () => {
+  test("fields come in order, then the fields it leaves out in name order, and are the handles field gives", () => {
     const { s } = annotated();
     const signUpForm = s.get("form");
 
@@ -869,10 +872,10 @@ describe("annotations", () => {
       "nickname",
       "seats",
     ]);
-    expect(signUpForm.fields[0]).toBe(signUpForm.at("plan"));
+    expect(signUpForm.fields[0]).toBe(signUpForm.field("plan"));
     expect(signUpForm.fields).toBe(signUpForm.fields);
     // A field beside a reference orders the referenced schema's fields for that use only.
-    expect(signUpForm.at("address").fields.map((field) => field.path)).toEqual([
+    expect(signUpForm.field("address").fields.map((field) => field.path)).toEqual([
       "address.postcode",
       "address.city",
       "address.street",
@@ -886,7 +889,7 @@ describe("annotations", () => {
     const dotted = signUpForm.fields[2];
     expect(dotted.name).toBe("a.b");
     expect(codes(dotted.validate(1).issues)).toEqual([["type", ""]]);
-    expect(signUpForm.at("email").fields).toEqual([]);
+    expect(signUpForm.field("email").fields).toEqual([]);
     expect(s.get("missing").fields).toEqual([]);
   });
 
@@ -894,25 +897,25 @@ describe("annotations", () => {
     const { s } = annotated();
     const signUpForm = s.get("form");
 
-    expect(signUpForm.at("plan").options).toEqual([
+    expect(signUpForm.field("plan").options).toEqual([
       { value: "free", title: "Free" },
       { value: "pro", title: "Pro", badge: "popular" },
       { value: "team", title: "Team" },
     ]);
-    expect(signUpForm.at("seats").options).toEqual([
+    expect(signUpForm.field("seats").options).toEqual([
       { value: 1, title: "Just me" },
       { value: 5 },
       { value: null, title: "Not sure" },
     ]);
-    expect(signUpForm.at("country").options).toEqual([
+    expect(signUpForm.field("country").options).toEqual([
       { value: "GB", title: "United Kingdom", flag: "gb" },
       { value: "NL", title: "Netherlands", flag: "nl" },
     ]);
     // A nullable field's branches carry a field's annotations, so they make no choices.
-    expect(signUpForm.at("nickname").options).toEqual([]);
-    expect(signUpForm.at("plan").option("pro")?.badge).toBe("popular");
+    expect(signUpForm.field("nickname").options).toEqual([]);
+    expect(signUpForm.field("plan").option("pro")?.badge).toBe("popular");
     expect(signUpForm.options.plan[1].title).toBe("Pro");
-    expect(Object.isFrozen(signUpForm.at("plan").options[0])).toBe(true);
+    expect(Object.isFrozen(signUpForm.field("plan").options[0])).toBe(true);
   });
 
   test("issues carry the field's title, and an enum's issue its choices' titles when every choice has one", () => {
@@ -1223,10 +1226,10 @@ describe("mutations under conditions", () => {
       ["required", "state"],
     ]);
     // A field's handle applies the mutations inside the field.
-    expect(codes(s.get("signUp").at("address").validate({ country: "US" }).issues)).toEqual([
+    expect(codes(s.get("signUp").field("address").validate({ country: "US" }).issues)).toEqual([
       ["required", "state"],
     ]);
-    expect(s.get("signUp").at("address").validate({ country: "GB" }).issues).toBeUndefined();
+    expect(s.get("signUp").field("address").validate({ country: "GB" }).issues).toBeUndefined();
   });
 
   test("every mutation that matches applies, and each combination answers the same every time", () => {
@@ -1350,7 +1353,7 @@ describe("views for the values typed so far", () => {
       required: true,
     });
     expect(handle.withInput({ accountType: "personal" }).constraints.taxId).toEqual({});
-    expect(handle.withInput({ accountType: "business" }).at("taxId").constraints).toEqual({
+    expect(handle.withInput({ accountType: "business" }).field("taxId").constraints).toEqual({
       required: true,
     });
   });
@@ -1366,11 +1369,11 @@ describe("views for the values typed so far", () => {
 
     expect(view.constraints["billing.state"]).toEqual({ required: true });
     expect(view.constraints["shipping.state"]).toEqual({});
-    expect(view.at("billing").constraints.state).toEqual({ required: true });
-    expect(view.at("pickups.0").constraints.state).toEqual({});
-    expect(view.at("pickups.1").constraints.state).toEqual({ required: true });
+    expect(view.field("billing").constraints.state).toEqual({ required: true });
+    expect(view.field("pickups.0").constraints.state).toEqual({});
+    expect(view.field("pickups.1").constraints.state).toEqual({ required: true });
     // `[]` names no one row, so rows keep their base.
-    expect(view.at("pickups[]").constraints.state).toEqual({});
+    expect(view.field("pickups[]").constraints.state).toEqual({});
   });
 
   test("annotations and the order of fields follow the mutations that match", () => {
@@ -1378,19 +1381,19 @@ describe("views for the values typed so far", () => {
     const billing = s
       .get("order")
       .withInput({ billing: { country: "US" } })
-      .at("billing");
+      .field("billing");
 
     expect(billing.fields.map((field) => field.name)).toEqual(["country", "state", "postcode"]);
-    expect(billing.at("postcode").annotations.title).toBe("ZIP code");
+    expect(billing.field("postcode").annotations.title).toBe("ZIP code");
     // The reference's own annotations still win over the referenced schema's.
     expect(billing.annotations.title).toBe("Billing address");
     expect(
       s
         .get("order")
-        .at("billing")
+        .field("billing")
         .fields.map((field) => field.name),
     ).toEqual(["country", "postcode", "state"]);
-    expect(s.get("order").at("billing.postcode").annotations.title).toBe("Postcode");
+    expect(s.get("order").field("billing.postcode").annotations.title).toBe("Postcode");
   });
 
   test("a field validates as it would inside the values, with the value given in its place", () => {
@@ -1398,15 +1401,15 @@ describe("views for the values typed so far", () => {
     const values = { accountType: "business", billing: { country: "US" } };
     const view = s.get("order").withInput(values);
 
-    expect(codes(view.at("taxId").validate("NL1").issues)).toEqual([["pattern", ""]]);
-    expect(view.at("taxId").validate("NL123456789").issues).toBeUndefined();
-    expect(s.get("order").at("taxId").validate("NL1").issues).toBeUndefined();
-    expect(codes(view.at("billing.postcode").validate("1011 AB").issues)).toEqual([
+    expect(codes(view.field("taxId").validate("NL1").issues)).toEqual([["pattern", ""]]);
+    expect(view.field("taxId").validate("NL123456789").issues).toBeUndefined();
+    expect(s.get("order").field("taxId").validate("NL1").issues).toBeUndefined();
+    expect(codes(view.field("billing.postcode").validate("1011 AB").issues)).toEqual([
       ["pattern", ""],
     ]);
     // A field's own mutations read the value validated, as outside a view.
-    expect(codes(view.at("billing").validate({ country: "GB" }).issues)).toEqual([]);
-    expect(codes(view.at("billing").validate({ country: "US" }).issues)).toEqual([
+    expect(codes(view.field("billing").validate({ country: "GB" }).issues)).toEqual([]);
+    expect(codes(view.field("billing").validate({ country: "US" }).issues)).toEqual([
       ["required", "state"],
     ]);
     // The whole value validates as it always does, reading itself.
@@ -1422,10 +1425,10 @@ describe("views for the values typed so far", () => {
     expect(handle.withInput({}).constraints.seats).toEqual({ min: 1, max: 5, step: 1 });
     const business = handle.withInput({}, { context: { plan: "business" } });
     expect(business.constraints.seats).toEqual({ min: 1, max: 50, step: 1 });
-    expect(business.at("seats").validate(20).issues).toBeUndefined();
-    expect(codes(business.at("seats").validate(20, { context: { plan: "free" } }).issues)).toEqual([
-      ["maximum", ""],
-    ]);
+    expect(business.field("seats").validate(20).issues).toBeUndefined();
+    expect(
+      codes(business.field("seats").validate(20, { context: { plan: "free" } }).issues),
+    ).toEqual([["maximum", ""]]);
     f.setContext({ plan: "business" });
     expect(handle.withInput({}).constraints.seats).toEqual({ min: 1, max: 50, step: 1 });
   });
@@ -1462,7 +1465,7 @@ describe("views for the values typed so far", () => {
       logLevel: "fatal",
       context: { userId: "user-1", country: "de" },
     });
-    const name = createSchemas(f).get("subject").withInput({ name: "Ada" }).at("name");
+    const name = createSchemas(f).get("subject").withInput({ name: "Ada" }).field("name");
 
     expect(name.constraints).toEqual({ maxLength: 10 });
     expect(name.constraints).toBe(name.constraints);
@@ -1477,12 +1480,12 @@ describe("views for the values typed so far", () => {
     const order = s.get("order");
 
     expect(
-      codes(order.withInput({ accountType: "business" }).at("taxId").validate(undefined).issues),
+      codes(order.withInput({ accountType: "business" }).field("taxId").validate(undefined).issues),
     ).toEqual([["required", ""]]);
     expect(
-      order.withInput({ accountType: "personal" }).at("taxId").validate(undefined).issues,
+      order.withInput({ accountType: "personal" }).field("taxId").validate(undefined).issues,
     ).toBeUndefined();
-    expect(order.at("taxId").validate(undefined).issues).toBeUndefined();
+    expect(order.field("taxId").validate(undefined).issues).toBeUndefined();
   });
 
   test("a view keeps what it derives until the datafile changes", () => {
@@ -1515,8 +1518,8 @@ describe("views for the values typed so far", () => {
       "shipping.country",
       "pickups[].country",
     ]);
-    expect(s.get("order").at("billing").reads).toEqual(["country"]);
-    expect(s.get("order").at("taxId").reads).toEqual([]);
+    expect(s.get("order").field("billing").reads).toEqual(["country"]);
+    expect(s.get("order").field("taxId").reads).toEqual([]);
     expect(s.get("postal").reads).toEqual(["country"]);
     expect(s.get("missing").reads).toEqual([]);
   });
@@ -1812,7 +1815,7 @@ describe("issues", () => {
     expect(codes(s.validate("signUp", { ...value, address: postcodeCity }).issues)).toEqual([
       ["refine", "address.postcode"],
     ]);
-    expect(codes(s.get("signUp").at("address").validate(postcodeCity).issues)).toEqual([
+    expect(codes(s.get("signUp").field("address").validate(postcodeCity).issues)).toEqual([
       ["refine", "postcode"],
     ]);
     expect(codes(s.validate("address", postcodeCity).issues)).toEqual([["refine", "postcode"]]);
@@ -2003,8 +2006,8 @@ describe("checks in code", () => {
     });
 
     expect(codes(handle.validate({ en: "Hi" }).issues)).toEqual([["refine", "en"]]);
-    expect(codes(handle.at("en").validate("Hi").issues)).toEqual([["refine", ""]]);
-    expect(handle.at("en").validate("hi").issues).toBeUndefined();
+    expect(codes(handle.field("en").validate("Hi").issues)).toEqual([["refine", ""]]);
+    expect(handle.field("en").validate("hi").issues).toBeUndefined();
   });
 
   test("a field's handle runs its own checks, relative to the field", () => {
@@ -2016,8 +2019,8 @@ describe("checks in code", () => {
       ],
     });
 
-    expect(codes(handle.at("displayName").validate("Taken").issues)).toEqual([["refine", ""]]);
-    expect(handle.at("displayName").isValid("Ada")).toBe(true);
+    expect(codes(handle.field("displayName").validate("Taken").issues)).toEqual([["refine", ""]]);
+    expect(handle.field("displayName").isValid("Ada")).toBe(true);
   });
 
   test("Standard Schema's validate runs the checks too, with a signal from libraryOptions", async () => {
@@ -2048,9 +2051,9 @@ describe("checks in code", () => {
     });
 
     handle.validate(valid);
-    handle.at("displayName").validate("Ada");
+    handle.field("displayName").validate("Ada");
     // A field of a view from the root sees the whole input, with the value in its place.
-    handle.withInput(valid).at("displayName").validate("Grace");
+    handle.withInput(valid).field("displayName").validate("Grace");
     expect(inputs).toEqual([valid, "Ada", { ...valid, displayName: "Grace" }]);
   });
 
@@ -2311,16 +2314,16 @@ describe("option sources", () => {
     });
 
     expect(
-      codes(now(handle.withInput({ country: "nl" }).at("city").validate("Atlantis")).issues),
+      codes(now(handle.withInput({ country: "nl" }).field("city").validate("Atlantis")).issues),
     ).toEqual([["enum", ""]]);
-    expect(now(handle.withInput({ country: "nl" }).at("city").validate("Utrecht"))).toEqual({
+    expect(now(handle.withInput({ country: "nl" }).field("city").validate("Utrecht"))).toEqual({
       value: "Utrecht",
     });
     // A country with an issue of its own holds them back, and outside a view they need the whole value.
     expect(
-      now(handle.withInput({ country: "xx" }).at("city").validate("Atlantis")).issues,
+      now(handle.withInput({ country: "xx" }).field("city").validate("Atlantis")).issues,
     ).toBeUndefined();
-    expect(now(handle.at("city").validate("Atlantis")).issues).toBeUndefined();
+    expect(now(handle.field("city").validate("Atlantis")).issues).toBeUndefined();
     expect(calls).toEqual([
       ["Atlantis", "nl", "nl"],
       ["Utrecht", "nl", "nl"],
@@ -2398,10 +2401,10 @@ describe("option sources", () => {
       ],
     });
 
-    expect(now(handle.at("city").validate("Atlantis"))).toEqual({ value: "Atlantis" });
+    expect(now(handle.field("city").validate("Atlantis"))).toEqual({ value: "Atlantis" });
     expect(
       codes(
-        (handle.at("reviewers").validate(["user-2", "user-3"]) as SchemaResult<unknown>).issues,
+        (handle.field("reviewers").validate(["user-2", "user-3"]) as SchemaResult<unknown>).issues,
       ),
     ).toEqual([["enum", "1"]]);
     expect(
@@ -2415,18 +2418,18 @@ describe("option sources", () => {
   test("search suggests choices for a query from the view's input, as options are shaped", async () => {
     const { s } = profiles();
     const handle = s.get("profile", { optionSources: [citySource()] });
-    const city = handle.withInput({ country: "nl" }).at("city");
+    const city = handle.withInput({ country: "nl" }).field("city");
 
     const suggestions = await city.search!("am");
     expect(suggestions).toEqual([{ value: "Amsterdam" }, { value: "Amersfoort" }]);
     expect(Object.isFrozen(suggestions)).toBe(true);
     expect(Object.isFrozen(suggestions[0])).toBe(true);
     // Without a view, the source gets no input.
-    expect(await handle.at("city").search!("ams")).toEqual([]);
+    expect(await handle.field("city").search!("ams")).toEqual([]);
     // One function while the source stays, and none on a field without a source that searches.
     expect(city.search).toBe(city.search);
-    expect(handle.at("country").search).toBeUndefined();
-    expect(s.get("profile").at("city").search).toBeUndefined();
+    expect(handle.field("country").search).toBeUndefined();
+    expect(s.get("profile").field("city").search).toBeUndefined();
   });
 
   test("search keeps a choice's fields, its value last, and reaches a multiple select from its array", async () => {
@@ -2449,8 +2452,8 @@ describe("option sources", () => {
     });
 
     const expected = [{ value: "user-2", title: "Ada", team: "web" }, { value: "user-3" }];
-    expect(await handle.at("reviewers").search!("a")).toEqual(expected);
-    expect(await handle.at("reviewers[]").search!("a", { context: { locale: "de" } })).toEqual(
+    expect(await handle.field("reviewers").search!("a")).toEqual(expected);
+    expect(await handle.field("reviewers[]").search!("a", { context: { locale: "de" } })).toEqual(
       expected,
     );
     expect(seen).toEqual([
@@ -2470,14 +2473,14 @@ describe("option sources", () => {
     });
 
     const controller = new AbortController();
-    const pending = handle.at("city").search!("ams", { signal: controller.signal });
+    const pending = handle.field("city").search!("ams", { signal: controller.signal });
     controller.abort("superseded");
     await expect(pending).rejects.toBe("superseded");
-    await expect(handle.at("reviewers").search!("a")).rejects.toThrow(
+    await expect(handle.field("reviewers").search!("a")).rejects.toThrow(
       "The `search` of option source `broken` must return a list.",
     );
     // An object without a `value` would vanish from the list unseen.
-    await expect(handle.at("plan").search!("f")).rejects.toThrow(
+    await expect(handle.field("plan").search!("f")).rejects.toThrow(
       "The `search` of option source `unnamed` must return values, or objects with a `value`.",
     );
   });
@@ -2494,18 +2497,18 @@ describe("option sources", () => {
     });
     const view = handle.withInput({ country: "nl" });
 
-    expect(await view.at("city").lookup("Utrecht")).toEqual({
+    expect(await view.field("city").lookup("Utrecht")).toEqual({
       value: "Utrecht",
       title: "Utrecht",
       local: true,
     });
-    expect(await view.at("city").lookup("Atlantis")).toBeUndefined();
-    expect(await handle.at("plan").lookup("free")).toEqual({ value: "free", title: "Free" });
+    expect(await view.field("city").lookup("Atlantis")).toBeUndefined();
+    expect(await handle.field("plan").lookup("free")).toEqual({ value: "free", title: "Free" });
     // A value the schema lists is the schema's choice, title or not, and its source is never asked.
-    expect(await handle.at("plan").lookup("pro")).toEqual({ value: "pro" });
-    expect(await handle.at("reviewers").lookup("user-2")).toEqual({ value: "user-2" });
-    expect(await handle.at("country").lookup("nl")).toEqual({ value: "nl" });
-    expect(await s.get("profile").at("city").lookup("Utrecht")).toBeUndefined();
+    expect(await handle.field("plan").lookup("pro")).toEqual({ value: "pro" });
+    expect(await handle.field("reviewers").lookup("user-2")).toEqual({ value: "user-2" });
+    expect(await handle.field("country").lookup("nl")).toEqual({ value: "nl" });
+    expect(await s.get("profile").field("city").lookup("Utrecht")).toBeUndefined();
     expect(calls).toEqual([
       ["Utrecht", "nl", "nl"],
       ["Atlantis", "nl", "nl"],
@@ -2605,7 +2608,9 @@ describe("the instance", () => {
       expect(s.isValid("first", "a-once")).toBe(true);
       expect(s.isValid("second", "b-once")).toBe(true);
       expect(s.isValid("form", { slug: "c-once" })).toBe(true);
-      expect(s.get("form").withInput({ slug: "d-once" }).at("slug").isValid("d-once")).toBe(true);
+      expect(s.get("form").withInput({ slug: "d-once" }).field("slug").isValid("d-once")).toBe(
+        true,
+      );
       expect(compiled()).toBe(1);
 
       f.setDatafile(datafile({ first: slug("f2") }, "2"));
@@ -2667,11 +2672,15 @@ describe("hardening", () => {
     expect(option.value).toBe("free");
     expect(option.title).toBe("Free");
     // A field's annotations merge over the referenced schema's, and the schema's own are copied.
-    for (const made of [option, s.get("plan").annotations, s.get("plans").at("plan").annotations]) {
+    for (const made of [
+      option,
+      s.get("plan").annotations,
+      s.get("plans").field("plan").annotations,
+    ]) {
       expect(Object.getPrototypeOf(made)).toBe(Object.prototype);
       expect((made as Record<string, unknown>).polluted).toBeUndefined();
     }
-    expect(s.get("plans").at("plan").annotations.title).toBe("Plan");
+    expect(s.get("plans").field("plan").annotations.title).toBe("Plan");
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
@@ -2812,7 +2821,7 @@ describe("keys and answers nobody waits for", () => {
             },
           ],
         })
-        .at("city");
+        .field("city");
       const controller = new AbortController();
       controller.abort("gone");
 
@@ -2857,7 +2866,7 @@ describe("keys and answers nobody waits for", () => {
     expect(Object.keys(view.constraints)).toEqual(["__proto__", "name"]);
     expect(view.constraints.name).toEqual({ required: true, minLength: 2 });
     expect(view.fields.map((field) => field.name)).toEqual(["__proto__", "name"]);
-    expect(view.at("__proto__").constraints).toEqual({ maxLength: 3 });
+    expect(view.field("__proto__").constraints).toEqual({ maxLength: 3 });
     expect(view.kind).toBe("object");
   });
 
@@ -2878,7 +2887,7 @@ describe("keys and answers nobody waits for", () => {
     expect(given).toEqual(plain);
   });
 
-  test("a field whose key starts with a digit is the handle at gives", () => {
+  test("a field whose key starts with a digit is the handle field gives", () => {
     const { s } = setup(
       undefined,
       datafile({
@@ -2894,7 +2903,7 @@ describe("keys and answers nobody waits for", () => {
 
     // `2024` reads as an index, so its handle is its own, while `2fa` reads as a key.
     expect(first).toBe((security as unknown as { child(key: string): unknown }).child("2024"));
-    expect(second).toBe(security.at("2fa"));
+    expect(second).toBe(security.field("2fa"));
   });
 });
 
@@ -2951,7 +2960,7 @@ describe("modules", () => {
     expect(codes(s.validate("signUp", { name: "Ada", taxId: "x" }).issues)).toEqual([
       ["refine", "name"],
     ]);
-    expect(s.get("signUp").withInput({}).at("taxId").constraints.required).toBe(true);
+    expect(s.get("signUp").withInput({}).field("taxId").constraints.required).toBe(true);
     // One evaluation per validation and per view, each the schema's own.
     expect(seen.every(([type, key]) => type === "schema" && key === "signUp")).toBe(true);
   });
@@ -2996,8 +3005,8 @@ describe("schemas that fail closed", () => {
       ["required", "children.0.name"],
     ]);
     const folder = s.get("folder");
-    expect(folder.at("children[].name").constraints.required).toBe(true);
-    expect(folder.at("children[].children[].name").constraints.required).toBe(true);
+    expect(folder.field("children[].name").constraints.required).toBe(true);
+    expect(folder.field("children[].children[].name").constraints.required).toBe(true);
     expect(folder.reads).toEqual([]);
   });
 
@@ -3013,8 +3022,8 @@ describe("schemas that fail closed", () => {
 
     expect(s.isValid("nested", [[], [[]]])).toBe(true);
     expect(s.get("nested").kind).toBe("list");
-    expect(s.get("nested").at("[]").kind).toBe("list");
-    expect(s.get("holder").at("tree").kind).toBe("list");
+    expect(s.get("nested").field("[]").kind).toBe("list");
+    expect(s.get("holder").field("tree").kind).toBe("list");
     expect(s.get("nested").withInput([]).kind).toBe("list");
     expect(s.get("maybe").kind).toBeUndefined();
     expect(s.get("maybe").constraints).toEqual({});
@@ -3072,8 +3081,8 @@ describe("schemas that fail closed", () => {
     expect(codes(s.validate("profile", { name: "Grace" }).issues)).toEqual([["refineError", ""]]);
     expect(diagnostics.map(({ code }) => code)).toEqual(["schema_mutation_error"]);
     const profile = s.get("profile");
-    expect(profile.at("name").constraints.maxLength).toBe(10);
-    expect(profile.withInput({ name: "Ada" }).at("name").constraints.maxLength).toBe(10);
+    expect(profile.field("name").constraints.maxLength).toBe(10);
+    expect(profile.withInput({ name: "Ada" }).field("name").constraints.maxLength).toBe(10);
   });
 
   test("a pattern that does not compile with u fails every value, once reported", () => {
@@ -3112,7 +3121,7 @@ describe("conveniences", () => {
         },
       }),
     );
-    const field = (path: string) => s.get("form").at(path).kind;
+    const field = (path: string) => s.get("form").field(path).kind;
 
     expect(s.get("form").kind).toBe("object");
     expect(field("name")).toBe("text");
@@ -3124,11 +3133,11 @@ describe("conveniences", () => {
     expect(field("nickname")).toBe("text");
     expect(field("payment")).toBeUndefined();
     expect(field("notes")).toBe("list");
-    expect(s.get("signUp").at("country").kind).toBe("select");
-    expect(s.get("signUp").at("marketingConsent").kind).toBe("boolean");
-    expect(s.get("signUp").at("tags").kind).toBe("multiselect");
-    expect(s.get("signUp").at("items").kind).toBe("list");
-    expect(s.get("signUp").at("address").kind).toBe("object");
+    expect(s.get("signUp").field("country").kind).toBe("select");
+    expect(s.get("signUp").field("marketingConsent").kind).toBe("boolean");
+    expect(s.get("signUp").field("tags").kind).toBe("multiselect");
+    expect(s.get("signUp").field("items").kind).toBe("list");
+    expect(s.get("signUp").field("address").kind).toBe("object");
     expect(s.get("missing").kind).toBeUndefined();
   });
 
@@ -3149,9 +3158,9 @@ describe("conveniences", () => {
     );
     const terms = s.get("terms");
 
-    expect(terms.at("acceptTerms").kind).toBe("boolean");
-    expect(terms.at("either").kind).toBe("boolean");
-    expect(terms.at("plan").kind).toBe("select");
+    expect(terms.field("acceptTerms").kind).toBe("boolean");
+    expect(terms.field("either").kind).toBe("boolean");
+    expect(terms.field("plan").kind).toBe("select");
   });
 
   test("a oneOf of consts reports enum, with its values, as an enum does", () => {
@@ -3215,7 +3224,7 @@ describe("conveniences", () => {
     const calls: string[] = [];
     const stopSignUp = s.get("signUp").subscribe(() => calls.push("signUp"));
     s.get("signUp")
-      .at("address.city")
+      .field("address.city")
       .subscribe(() => calls.push("city"));
     s.get("coupon").subscribe(() => calls.push("coupon"));
 

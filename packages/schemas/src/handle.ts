@@ -325,7 +325,7 @@ export class SchemaHandleImpl {
    * lacks it. In a view, the fields around it read the view's values, with the
    * value being validated in the field's place.
    */
-  private field(
+  private locateField(
     value: unknown,
     run: Run,
   ): ({ validate: Validate; node: unknown; required?: boolean } & MessageLookup) | undefined {
@@ -511,7 +511,7 @@ export class SchemaHandleImpl {
     run: Run,
   ): ({ validate: Validate; node: unknown } & MessageLookup) | undefined {
     const { store } = this.shared;
-    const located = this.field(value, run);
+    const located = this.locateField(value, run);
     if (!located) {
       // A field the schema lacks is not a schema the datafile lacks.
       if (!store.entry(this.key)) store.reportMissing(this.key);
@@ -693,18 +693,18 @@ export class SchemaHandleImpl {
     });
   }
 
-  at(path: string): SchemaHandleImpl {
+  field(path: string): SchemaHandleImpl {
     return this.handle(path, () => parsePath(path));
   }
 
   /**
-   * The handle for one of an object's fields by its key, the same handle `at`
+   * The handle for one of an object's fields by its key, the same handle `field`
    * gives when the key reads as itself, and its own for a key such as `a.b`,
    * `*` or `2024`, which a path would read otherwise.
    */
   child(key: string): SchemaHandleImpl {
     return readsAsKey(key)
-      ? this.at(key)
+      ? this.field(key)
       : this.handle(`\u0000${key}`, () => [{ kind: "key", key }]);
   }
 

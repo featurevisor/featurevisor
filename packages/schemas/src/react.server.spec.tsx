@@ -52,12 +52,12 @@ test("useSchema and useValidation render on the server, answering rules and runn
   };
   function Form() {
     const handle = useSchema("signUp", options);
-    const short = useValidation(handle.at("username"), "fa");
-    const free = useValidation(handle.at("username"), "fahad");
+    const short = useValidation(handle.field("username"), "fa");
+    const free = useValidation(handle.field("username"), "fahad");
     const whole = useValidation("signUp", { city: "Utrecht" });
-    const search = useSearch(handle.at("city"), "Ams");
+    const search = useSearch(handle.field("city"), "Ams");
     const shown = [
-      handle.at("username").constraints.minLength,
+      handle.field("username").constraints.minLength,
       short.issues?.[0].code,
       free.validating,
       whole.issues?.[0].code,

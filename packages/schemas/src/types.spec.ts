@@ -97,9 +97,9 @@ describe("vocabularies per field", () => {
 
   test("each list's own vocabulary types its choices, and a list without one carries titles only", () => {
     const handle = order();
-    const plan = handle.at("plan").option("paid");
-    const country = handle.at("country").option("nl");
-    const cycle = handle.at("cycle").option("monthly");
+    const plan = handle.field("plan").option("paid");
+    const country = handle.field("country").option("nl");
+    const cycle = handle.field("cycle").option("monthly");
 
     expectExactType<IsExact<NonNullable<typeof plan>["price"], number | undefined>>(true);
     expectExactType<IsExact<NonNullable<typeof country>["flag"], string | undefined>>(true);
@@ -115,10 +115,10 @@ describe("vocabularies per field", () => {
   test("every form of a path reaches the field's vocabulary, and an object's options read it by key", () => {
     const handle = order();
     const sizes = [
-      handle.at("items[].size").option("s"),
-      handle.at("items.0.size").option("s"),
-      handle.at("items[0].size").option("s"),
-      handle.at("items").at("0.size").option("s"),
+      handle.field("items[].size").option("s"),
+      handle.field("items.0.size").option("s"),
+      handle.field("items[0].size").option("s"),
+      handle.field("items").field("0.size").option("s"),
     ];
 
     const plans = handle.options.plan;
@@ -130,9 +130,9 @@ describe("vocabularies per field", () => {
     void [sizes, plans];
   });
 
-  test("annotations stay typed by the schema, in at and in fields", () => {
+  test("annotations stay typed by the schema, in field and in fields", () => {
     const handle = order();
-    const plan = handle.at("plan");
+    const plan = handle.field("plan");
 
     expectExactType<IsExact<typeof plan.annotations.placeholder, string | undefined>>(true);
     expectExactType<
@@ -149,11 +149,11 @@ describe("vocabularies per field", () => {
 });
 
 describe("typed field paths", () => {
-  test("at takes the fields of the schema, in every form, and types each field's handle", () => {
+  test("field takes the fields of the schema, in every form, and types each field's handle", () => {
     const signUp = typed().get("signUp");
 
     expectExactType<IsExact<typeof signUp, SchemaHandle<SignUp>>>(true);
-    expectExactType<IsExact<ReturnType<typeof signUp.at<"address.city">>, SchemaHandle<string>>>(
+    expectExactType<IsExact<ReturnType<typeof signUp.field<"address.city">>, SchemaHandle<string>>>(
       true,
     );
     expectExactType<IsExact<FieldValue<SignUp, "country">, "GB" | "NL">>(true);
@@ -168,24 +168,24 @@ describe("typed field paths", () => {
     expectExactType<IsExact<FieldValue<SignUp, "labels.*">, string>>(true);
     expectExactType<IsExact<FieldValue<SignUp, "labels.en">, string>>(true);
 
-    signUp.at("address.postcode");
-    signUp.at("items.12.name");
+    signUp.field("address.postcode");
+    signUp.field("items.12.name");
     // @ts-expect-error a field the schema lacks
-    signUp.at("displayNam");
+    signUp.field("displayNam");
     // @ts-expect-error a nullable value is a oneOf, where at stops
-    signUp.at("nickname.length");
+    signUp.field("nickname.length");
     // @ts-expect-error a key an object does not list, when it takes no other keys
-    signUp.at("address.street");
+    signUp.field("address.street");
     // @ts-expect-error an object that takes any other key holds values of no known type
-    signUp.at("extra.anything");
+    signUp.field("extra.anything");
   });
 
   test("a field's own handle takes paths from the field", () => {
-    const address = typed().get("signUp").at("address");
+    const address = typed().get("signUp").field("address");
 
-    expectExactType<IsExact<ReturnType<typeof address.at<"city">>, SchemaHandle<string>>>(true);
+    expectExactType<IsExact<ReturnType<typeof address.field<"city">>, SchemaHandle<string>>>(true);
     // @ts-expect-error paths are relative to the field
-    address.at("address.city");
+    address.field("address.city");
   });
 
   test("a view is the same handle, typed as the one it came from", () => {
@@ -193,12 +193,12 @@ describe("typed field paths", () => {
     const view = signUp.withInput({ country: "NL" }, { context: { plan: "paid" } });
 
     expectExactType<IsExact<typeof view, SchemaHandle<SignUp>>>(true);
-    expectExactType<IsExact<ReturnType<typeof view.at<"address.city">>, SchemaHandle<string>>>(
+    expectExactType<IsExact<ReturnType<typeof view.field<"address.city">>, SchemaHandle<string>>>(
       true,
     );
     expectExactType<IsExact<typeof signUp.reads, ReadonlyArray<string>>>(true);
     // @ts-expect-error a field the schema lacks, in a view as anywhere
-    view.at("displayNam");
+    view.field("displayNam");
   });
 
   test("a value that is not an object or an array has no fields", () => {
@@ -210,8 +210,10 @@ describe("typed field paths", () => {
     const handle = createSchemas(f).get("signUp");
 
     expectExactType<IsExact<FieldPath<unknown>, string>>(true);
-    expectExactType<IsExact<ReturnType<typeof handle.at<"any.path">>, SchemaHandle<unknown>>>(true);
-    expect(handle.at("any.path").path).toBe("any.path");
+    expectExactType<IsExact<ReturnType<typeof handle.field<"any.path">>, SchemaHandle<unknown>>>(
+      true,
+    );
+    expect(handle.field("any.path").path).toBe("any.path");
   });
 
   test("checks are typed by their path, and their reads are field paths", () => {
@@ -289,18 +291,18 @@ describe("typed field paths", () => {
     });
     expectExactType<IsExact<typeof remote, SchemaHandle<SignUp, true>>>(true);
 
-    const suggested = remote.at("address.city").search!("ams");
+    const suggested = remote.field("address.city").search!("ams");
     expectExactType<
       IsExact<Awaited<typeof suggested>, ReadonlyArray<SchemaOption<string, unknown>>>
     >(true);
-    const saved = remote.at("country").lookup("GB");
+    const saved = remote.field("country").lookup("GB");
     expectExactType<IsExact<Awaited<typeof saved>, SchemaOption<"GB" | "NL", unknown> | undefined>>(
       true,
     );
     // A looked up choice's other fields are not typed yet.
     expectExactType<IsExact<NonNullable<Awaited<typeof saved>>["flag"], unknown>>(true);
     // @ts-expect-error a value the field does not allow
-    void remote.at("country").lookup("FR");
+    void remote.field("country").lookup("FR");
 
     s.get("signUp", {
       // @ts-expect-error a path the schema lacks
@@ -323,7 +325,7 @@ describe("typed field paths", () => {
     expectExactType<IsExact<SchemaKey<typeof s>, "signUp" | "coupon">>(true);
     expectExactType<IsExact<typeof signUp.kind, FieldKind | undefined>>(true);
 
-    const country = signUp.at("country");
+    const country = signUp.field("country");
     expectExactType<IsExact<typeof country.options, ReadonlyArray<SchemaOption<"GB" | "NL">>>>(
       true,
     );
@@ -334,7 +336,7 @@ describe("typed field paths", () => {
     // @ts-expect-error a value the field does not allow
     country.option("FR");
 
-    const tags = signUp.at("tags");
+    const tags = signUp.field("tags");
     expectExactType<IsExact<typeof tags.options, ReadonlyArray<SchemaOption<string>>>>(true);
     expect(tags.path).toBe("tags");
 
@@ -369,7 +371,7 @@ describe("typed field paths", () => {
     const f = createFeaturevisor({ logLevel: "fatal" });
     const s = createSchemas<SchemaTypes, Vocabularies>(f);
     const signUp = s.get("signUp");
-    const email = signUp.at("email");
+    const email = signUp.field("email");
 
     expectExactType<IsExact<typeof email.annotations.placeholder, string | undefined>>(true);
     expectExactType<IsExact<typeof email.annotations.input, "text" | "email" | undefined>>(true);
@@ -379,7 +381,7 @@ describe("typed field paths", () => {
     // @ts-expect-error an annotation the vocabulary does not declare
     void email.annotations.placeholdr;
 
-    const choice = signUp.at("country").option("GB");
+    const choice = signUp.field("country").option("GB");
     expectExactType<IsExact<NonNullable<typeof choice>["value"], "GB" | "NL">>(true);
     expectExactType<IsExact<NonNullable<typeof choice>["flag"], string | undefined>>(true);
     // @ts-expect-error a field a choice does not carry
@@ -409,7 +411,7 @@ describe("typed field paths", () => {
     }
     const f = createFeaturevisor({ logLevel: "fatal" });
     const signUp = createSchemas<SchemaTypes, Clashing>(f).get("signUp");
-    const choice = signUp.at("country").option("GB");
+    const choice = signUp.field("country").option("GB");
 
     expectExactType<IsExact<NonNullable<typeof choice>["value"], "GB" | "NL">>(true);
     expectExactType<IsExact<NonNullable<typeof choice>["title"], string | undefined>>(true);

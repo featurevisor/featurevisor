@@ -89,9 +89,10 @@ export interface SchemasOptions {
 export interface CheckInfo<TInput> {
   /**
    * The value the handle validates: the whole value for the schema's handle,
-   * and the field's value for a field's handle from `at`, which runs only the
-   * checks that read no other field. A field of a view from the schema's
-   * root, such as `withInput(values).at("city")`, gets the whole input.
+   * and the field's value for a field's handle, such as `field("city")`,
+   * which runs only the checks that read no other field. A field of a view
+   * from the schema's root, such as `withInput(values).field("city")`, gets
+   * the whole input.
    */
   readonly input: TInput;
   /** The context validation uses: the instance's, with any given to `validate` merged over it. */
@@ -117,7 +118,7 @@ type Shallower = [never, 0, 1, 2, 3, 4, 5, 6];
 
 type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never;
 
-/** The object or array `at` steps into, or never for a leaf, or for a nullable value or a `oneOf`, where `at` stops. */
+/** The object or array `field` steps into, or never for a leaf, or for a nullable value or a `oneOf`, where `field` stops. */
 type Steppable<T> = [T] extends [Primitive]
   ? never
   : true extends IsUnion<T>
@@ -172,7 +173,7 @@ type StepEntries<C, P extends string, D extends number> = [C] extends [never]
             : never);
 
 /**
- * The field paths `at` takes for a value of type `T`, such as `address.city`,
+ * The field paths `field` takes for a value of type `T`, such as `address.city`,
  * `items.0.name`, `items[0].name`, `items[].name` or `labels.*`, typed like
  * React Hook Form's field names. Any string when `T` is unknown.
  */
@@ -209,7 +210,7 @@ type RootRefinement<TInput, TResult> = RefinementBase<TInput> & {
 type FieldRefinement<TInput, P, TResult> = P extends string
   ? RefinementBase<TInput> & {
       /**
-       * The field it checks, as `at` takes it, such as `username` or
+       * The field it checks, as `field` takes it, such as `username` or
        * `contacts[].email`, which checks every item.
        */
       path: P;
@@ -221,7 +222,7 @@ type FieldRefinement<TInput, P, TResult> = P extends string
 /** A check whose value's type is not known. */
 type UntypedRefinement<TInput, TResult> = RefinementBase<unknown> & {
   /**
-   * The field it checks, as `at` takes it, such as `username` or `contacts[].email`,
+   * The field it checks, as `field` takes it, such as `username` or `contacts[].email`,
    * which checks every item. Without one, the check gets the whole value.
    */
   path?: string;
@@ -254,7 +255,7 @@ interface OptionSourceBase<TInput> {
 /** A source for one field, whose values are typed by its path. */
 type FieldOptionSource<TInput, P> = P extends string
   ? OptionSourceBase<TInput> & {
-      /** The field, as `at` takes it, such as `city`, or `reviewers[]` for a multiple select's items. */
+      /** The field, as `field` takes it, such as `city`, or `reviewers[]` for a multiple select's items. */
       path: P;
       /** Choices for what someone typed, as `{ value, title, ...fields }` or values alone. */
       search?: (query: string, info: SearchInfo<TInput>) => SearchResult<FieldValue<TInput, P>>;
@@ -265,7 +266,7 @@ type FieldOptionSource<TInput, P> = P extends string
 
 /** A source whose field's type is not known. */
 type UntypedOptionSource<TInput> = OptionSourceBase<unknown> & {
-  /** The field, as `at` takes it, such as `city`, or `reviewers[]` for a multiple select's items. */
+  /** The field, as `field` takes it, such as `city`, or `reviewers[]` for a multiple select's items. */
   path: string;
   /** Choices for what someone typed, as `{ value, title, ...fields }` or values alone. */
   search?: (query: string, info: SearchInfo<TInput>) => SearchResult<any>;
@@ -388,7 +389,7 @@ type CanonicalStep<Prefix extends string, Step extends string> = Step extends `$
     ? Join<Prefix, `${Name}[]`>
     : Join<Prefix, Step>;
 
-/** A field path as `fields` keys it, from any form `at` takes: `items.0.size` and `items[0].size` are `items[].size`. */
+/** A field path as `fields` keys it, from any form `field` takes: `items.0.size` and `items[0].size` are `items[].size`. */
 type CanonicalPath<
   P extends string,
   Prefix extends string = "",
@@ -409,7 +410,7 @@ type VocabularyBelow<V, F, C extends string> = Omit<V, "options" | "fields"> & {
 };
 
 /**
- * The vocabulary a handle from `at(path)` has: what its own choices carry,
+ * The vocabulary a handle from `field(path)` has: what its own choices carry,
  * from `fields` where it lists the path, and the vocabularies of the fields
  * below it. The same as `V` when it has no `fields`.
  */
@@ -542,10 +543,12 @@ export interface SchemaHandleBase<
   /** The value itself on success, or the issues found. Never coerces. */
   validate(value: unknown, options?: ValidateOptions): Awaitable<TAsync, SchemaResult<T>>;
   /**
-   * The handle for one field, such as `at("displayName")`, `at("items.0")` or
-   * `at("items[].name")`, typed by the field with a typed schema.
+   * The handle for one field, such as `field("displayName")`, `field("items.0")` or
+   * `field("items[].name")`, typed by the field with a typed schema.
    */
-  at<P extends FieldPath<T>>(path: P): SchemaHandle<FieldValue<T, P>, TAsync, VocabularyAt<V, P>>;
+  field<P extends FieldPath<T>>(
+    path: P,
+  ): SchemaHandle<FieldValue<T, P>, TAsync, VocabularyAt<V, P>>;
   /** The HTML validation attributes its rules imply: by field path for an object, or for the value itself. */
   readonly constraints: ConstraintsOf<T>;
   /**
@@ -588,7 +591,7 @@ export interface SchemaHandleBase<
   subscribe(listener: () => void): () => void;
   /**
    * The same handle with an input, such as the values a form has so far. Its
-   * members, `constraints`, `options`, `annotations`, `fields` and `at` included,
+   * members, `constraints`, `options`, `annotations`, `fields` and `field` included,
    * describe the rules with every mutation whose conditions match that input and
    * the context applied, and a field validates as it would inside that input.
    */
