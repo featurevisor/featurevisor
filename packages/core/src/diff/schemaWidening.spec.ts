@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { getProjectConfig } from "../config";
 import { diffDefinitions } from "./index";
-import { describeSchemaWidening } from "./schemaWidening";
+import { describeEnvironmentsWidening, describeSchemaWidening } from "./schemaWidening";
 
 const signUp = {
   type: "object",
@@ -173,6 +173,94 @@ describe("describeSchemaWidening", () => {
   });
 });
 
+describe("mutations and issues", () => {
+  const paying = { key: "paying", conditions: "paying", operations: [] };
+  const differ = {
+    key: "passwordsDiffer",
+    conditions: [
+      { input: "confirmPassword", operator: "notEquals", valueFrom: { input: "password" } },
+    ],
+    path: "confirmPassword",
+    message: "The passwords do not match",
+  };
+
+  test("a mutation added, changed or removed, and an issue removed or changed, cannot be weighed", () => {
+    const before = { type: "object", properties: {}, issues: [differ] };
+    const raised = {
+      ...paying,
+      operations: [{ op: "set", path: ["properties", "name", "maxLength"], value: 80 }],
+    };
+
+    expect(describeSchemaWidening(before, { ...before, mutations: [raised] })).toEqual([
+      'mutations gain "paying"',
+    ]);
+    expect(
+      describeSchemaWidening(
+        { ...before, mutations: [paying] },
+        { ...before, mutations: [{ ...paying, conditions: "free" }] },
+      ),
+    ).toEqual(['mutations change "paying"']);
+    // A mutation removed may have been one that narrowed.
+    expect(
+      describeSchemaWidening({ ...before, mutations: [paying] }, { ...before, mutations: [] }),
+    ).toEqual(['mutations lose "paying"']);
+    expect(describeSchemaWidening(before, { ...before, issues: [] })).toEqual([
+      'issues lose "passwordsDiffer"',
+    ]);
+    expect(
+      describeSchemaWidening(before, {
+        ...before,
+        issues: [{ ...differ, path: "password" }],
+      }),
+    ).toEqual(['issues change "passwordsDiffer"']);
+    expect(
+      describeSchemaWidening(
+        { type: "object", properties: { address: before } },
+        { type: "object", properties: { address: { ...before, issues: [] } } },
+      ),
+    ).toEqual(['address.issues lose "passwordsDiffer"']);
+  });
+
+  test("an issue added and new wording narrow or change nothing", () => {
+    const before = { type: "object", properties: {}, mutations: [paying], issues: [differ] };
+
+    expect(
+      describeSchemaWidening(before, {
+        ...before,
+        issues: [differ, { ...differ, key: "another" }],
+      }),
+    ).toEqual([]);
+    expect(
+      describeSchemaWidening(before, {
+        ...before,
+        issues: [{ ...differ, message: "Type the same password twice" }],
+      }),
+    ).toEqual([]);
+  });
+
+  test("names the environments a reason holds in, unless it holds in all of them", () => {
+    const short = { type: "string", maxLength: 40 };
+    const long = { type: "string", maxLength: 60 };
+    const by: Record<string, [unknown, unknown]> = {
+      dev: [short, long],
+      staging: [short, long],
+      production: [short, short],
+    };
+
+    expect(
+      describeEnvironmentsWidening(["dev", "staging", "production"], (environment) =>
+        environment ? by[environment] : [short, long],
+      ),
+    ).toEqual(["maxLength raised from 40 to 60 in dev and staging"]);
+    expect(describeEnvironmentsWidening(["dev", "production"], () => [short, long])).toEqual([
+      "maxLength raised from 40 to 60",
+    ]);
+    expect(describeEnvironmentsWidening(undefined, () => [short, long])).toEqual([
+      "maxLength raised from 40 to 60",
+    ]);
+  });
+});
+
 describe("diff: widening a delivered schema", () => {
   let root: string;
   const git = (...args: string[]) =>
@@ -228,5 +316,106 @@ describe("diff: widening a delivered schema", () => {
     expect(result.warnings).toEqual([
       'Schema "address" now accepts values it rejected before: city.maxLength raised from 20 to 50. Target "web" delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.',
     ]);
+  });
+
+  test("weighs each environment's datafile, with mutations by environment and issues", () => {
+    write(
+      "featurevisor.config.js",
+      'module.exports = { tags: ["web"], environments: ["dev", "staging", "production"] };\n',
+    );
+    const signUp = (mutations: string, issues: string) =>
+      [
+        "description: Sign up",
+        "tags: [web]",
+        "type: object",
+        "properties:",
+        "  displayName:",
+        "    type: string",
+        "    maxLength: 40",
+        "  password:",
+        "    type: string",
+        "  confirmPassword:",
+        "    type: string",
+        mutations,
+        issues,
+        "",
+      ].join("\n");
+    const differ = [
+      "issues:",
+      "  - key: passwordsDiffer",
+      "    conditions:",
+      "      input: confirmPassword",
+      "      operator: notEquals",
+      "      valueFrom:",
+      "        input: password",
+      "    path: confirmPassword",
+      "    message: The passwords do not match",
+    ].join("\n");
+    write("schemas/signUp.yml", signUp("", differ));
+    const from = commit();
+    write(
+      "schemas/signUp.yml",
+      signUp(
+        [
+          "mutations:",
+          "  dev:",
+          "    - key: longerNames",
+          '      conditions: "*"',
+          "      mutate:",
+          "        properties.displayName.maxLength: 60",
+          "  production:",
+          "    - key: paying",
+          "      conditions: paying",
+          "      mutate:",
+          "        properties.displayName.maxLength: 80",
+        ].join("\n"),
+        "",
+      ),
+    );
+    const to = commit();
+
+    const result = diffDefinitions(root, getProjectConfig(root), { from, to });
+
+    expect(result.warnings).toEqual([
+      'Schema "signUp" now accepts values it rejected before: issues lose "passwordsDiffer", displayName.maxLength raised from 40 to 60 in dev, mutations gain "paying" in production. Target "web" delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.',
+    ]);
+  });
+
+  test("a schema whose conditions are only written another way is rewritten, not changed", () => {
+    write(
+      "featurevisor.config.js",
+      'module.exports = { tags: ["web"], conditionExpressions: true };\n',
+    );
+    const signUp = (conditions: string) =>
+      [
+        "description: Sign up",
+        "tags: [web]",
+        "type: object",
+        "properties:",
+        "  password:",
+        "    type: string",
+        "  confirmPassword:",
+        "    type: string",
+        "issues:",
+        "  - key: passwordsDiffer",
+        `    conditions:${conditions}`,
+        "    path: confirmPassword",
+        "    message: The passwords do not match",
+        "",
+      ].join("\n");
+    write("schemas/signUp.yml", signUp(" input('confirmPassword') != input('password')"));
+    const from = commit();
+    write(
+      "schemas/signUp.yml",
+      signUp(
+        "\n      input: confirmPassword\n      operator: notEquals\n      valueFrom:\n        input: password",
+      ),
+    );
+    const to = commit();
+
+    const result = diffDefinitions(root, getProjectConfig(root), { from, to });
+
+    expect(result.rewritten).toEqual(["schemas/signUp.yml"]);
+    expect(result.changes).toEqual([]);
   });
 });

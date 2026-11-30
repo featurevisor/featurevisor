@@ -1259,6 +1259,115 @@ describe("convert", () => {
       expect(printed).toContain("--exact applies only to --to=expressions.");
     });
 
+    /** A target that delivers the schema, so the checks compare its datafile entry too */
+    const deliverSignUp = () =>
+      write("targets/all.yml", "description: Everything\n\nincludeSchemas:\n  - signUp\n");
+
+    it("writes a schema's conditions too, reading the value it validates", async () => {
+      conditionsProject(
+        "module.exports = {\n  conditionExpressions: true,\n  tags: ['all'],\n};\n",
+      );
+      deliverSignUp();
+      write(
+        "schemas/signUp.yml",
+        [
+          "description: Sign up",
+          "",
+          "tags:",
+          "  - all",
+          "",
+          "type: object",
+          "",
+          "properties:",
+          "  password:",
+          "    type: string",
+          "  confirmPassword:",
+          "    type: string",
+          "  displayName:",
+          "    type: string",
+          "    maxLength: 40",
+          "",
+          "mutations:",
+          "  - key: payingNames",
+          "    conditions: |",
+          "      netherlands",
+          "      and plan == 'paid'",
+          "    mutate:",
+          "      properties.displayName.maxLength: 80",
+          "",
+          "issues:",
+          "  - key: passwordsDiffer",
+          "    conditions: input('confirmPassword') != input('password')",
+          "    path: confirmPassword",
+          "    message: The passwords do not match",
+          "",
+        ].join("\n"),
+      );
+      write(
+        "features/checkout.yml",
+        read("features/checkout.yml").replace(
+          /conditions:\n {6}# Dutch accounts\n {6}- netherlands\n {6}# paying ones\n {6}- attribute: plan\n {8}operator: equals\n {8}value: paid/,
+          "conditions: netherlands and plan == 'paid'",
+        ),
+      );
+      const before = read("schemas/signUp.yml");
+
+      expect(await run({ to: "trees", apply: true })).toBe(0);
+      expect(printed).toContain("Conditions: 3 expressions written as trees");
+      expect(printed).toContain("Every datafile builds the same");
+      expect(read("schemas/signUp.yml")).toContain(
+        [
+          "  - key: passwordsDiffer",
+          "    conditions:",
+          "      input: confirmPassword",
+          "      operator: notEquals",
+          "      valueFrom:",
+          "        input: password",
+        ].join("\n"),
+      );
+      expect(read("schemas/signUp.yml")).toContain(
+        ["    conditions:", "      - netherlands", "      - attribute: plan"].join("\n"),
+      );
+
+      expect(await run({ to: "expressions", exact: true, apply: true })).toBe(0);
+      expect(read("schemas/signUp.yml")).toBe(before);
+    });
+
+    it("simplifies a schema's conditions, which still evaluate the same", async () => {
+      conditionsProject();
+      deliverSignUp();
+      write(
+        "schemas/signUp.yml",
+        [
+          "description: Sign up",
+          "",
+          "tags:",
+          "  - all",
+          "",
+          "type: object",
+          "",
+          "properties:",
+          "  displayName:",
+          "    type: string",
+          "    maxLength: 40",
+          "",
+          "mutations:",
+          "  - key: payingNames",
+          "    conditions:",
+          "      - attribute: plan",
+          "        operator: equals",
+          "        value: paid",
+          "    mutate:",
+          "      properties.displayName.maxLength: 80",
+          "",
+        ].join("\n"),
+      );
+
+      expect(await run({ to: "expressions", apply: true })).toBe(0);
+      expect(printed).toContain("Every datafile evaluates the same");
+      expect(read("schemas/signUp.yml")).toContain("    conditions: plan == 'paid'\n");
+    });
+
     it("changes no lanes", async () => {
       conditionsProject();
       expect(await run({ to: "expressions", keep: "production" })).toBe(2);

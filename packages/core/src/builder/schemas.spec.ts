@@ -1,12 +1,16 @@
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 
 import type { ParsedFeature, Schema } from "@featurevisor/types";
 import { parsers } from "@featurevisor/parsers";
 
 import type { ProjectConfig } from "../config";
+import { getProjectConfig } from "../config/projectConfig";
+import { Datasource } from "../datasource";
 import { getTargetSchemaKeys, targetIncludesSchema } from "../targeting";
-import { buildDatafile } from "./buildDatafile";
-import { generateHashForDatafile } from "./hashes";
+import { buildDatafile, getCustomDatafile } from "./buildDatafile";
+import { generateHashForDatafile, generateHashFromString } from "./hashes";
 import { getKeyOrder } from "../formatter/layout";
 import { buildSchemasSection, toDatafileSchema } from "./schemas";
 
@@ -368,5 +372,321 @@ describe("datafiles", () => {
     const datafile = await build({ tag: "web", withSchemas: false });
 
     expect("schemas" in datafile).toBe(false);
+  });
+});
+
+describe("a mutation that repoints a reference", () => {
+  const repointed: Record<string, Schema> = {
+    form: {
+      tags: ["web"],
+      type: "object",
+      properties: { kind: { type: "string" }, address: { schema: "address" } },
+      mutations: [
+        {
+          key: "rich",
+          conditions: [{ input: "kind", operator: "equals", value: "rich" }] as never,
+          mutate: { "properties.address.schema": "addressNext" },
+        },
+      ],
+    },
+    address: { type: "object", properties: { city: { type: "string" } } },
+    addressNext: { type: "object", properties: { street: { type: "string" } } },
+  };
+  const repointedKeys = Object.keys(repointed);
+
+  test("delivers the schema it points to", () => {
+    expect(getTargetSchemaKeys({ tag: "web" }, repointedKeys, repointed)).toEqual([
+      "form",
+      "address",
+      "addressNext",
+    ]);
+  });
+
+  test("covers the schema it points to in the hash", () => {
+    const before = buildSchemasSection(repointedKeys, repointed);
+    const after = buildSchemasSection(repointedKeys, {
+      ...repointed,
+      addressNext: {
+        type: "object",
+        properties: { street: { type: "string", maxLength: 60 } },
+      },
+    });
+
+    expect(after.form.hash).not.toBe(before.form.hash);
+    expect(after.address.hash).toBe(before.address.hash);
+  });
+});
+
+describe("a schema's hash and what its conditions read", () => {
+  const files: Record<string, string> = {
+    "featurevisor.config.js": `module.exports = ${JSON.stringify({ tags: ["web"] })};`,
+    "attributes/userId.yml": "description: User\ntype: string\n",
+    "attributes/plan.yml": "description: Plan\ntype: string\n",
+    "attributes/country.yml": "description: Country\ntype: string\n",
+    "segments/paying.yml":
+      "description: Paying\nconditions:\n  attribute: plan\n  operator: equals\n  value: paid\n",
+    "segments/dutch.yml":
+      "description: Dutch\nconditions:\n  attribute: country\n  operator: equals\n  value: nl\n",
+    "segments/payingDutch.yml":
+      "description: Paying and Dutch\nconditions:\n  - paying\n  - dutch\n",
+    "features/wideNames.yml":
+      "description: Wide names\nbucketBy: userId\nrules:\n  - key: everyone\n    segments: '*'\n    percentage: 0\n",
+    "variables/nameLimit.yml": "description: Name limit\ntype: integer\ndefaultValue: 40\n",
+    "schemas/order.yml": [
+      "description: An order",
+      "tags: [web]",
+      "type: object",
+      "properties:",
+      "  name:",
+      "    type: string",
+      "  quantity:",
+      "    type: integer",
+      "mutations:",
+      "  - key: payingDutch",
+      "    conditions: payingDutch",
+      "    mutate:",
+      "      properties.name.maxLength: 80",
+      "  - key: wideNames",
+      "    conditions:",
+      "      feature: wideNames",
+      "    mutate:",
+      "      properties.name.maxLength: 120",
+      "issues:",
+      "  - key: tooMany",
+      "    conditions:",
+      "      - variable: nameLimit",
+      "        operator: lessThan",
+      "        value: 50",
+      "      - input: quantity",
+      "        operator: greaterThan",
+      "        value: 9",
+      "    path: quantity",
+      "    message: Order fewer",
+      "",
+    ].join("\n"),
+    "schemas/cart.yml":
+      "description: A cart\ntags: [web]\ntype: object\nproperties:\n  order:\n    schema: order\n",
+    "schemas/plain.yml":
+      "description: Plain\ntags: [web]\ntype: object\nproperties:\n  code:\n    type: string\n    maxLength: 8\n",
+    "targets/web.yml": "description: Web\ntag: web\n",
+  };
+
+  /** The web datafile, its revision from hashes, after the given files change. */
+  async function build(changes: Record<string, string> = {}) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-schema-hashes-"));
+    try {
+      for (const [file, content] of Object.entries({ ...files, ...changes })) {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), content);
+      }
+      const projectConfig = getProjectConfig(root);
+      return await getCustomDatafile({
+        projectConfig,
+        datasource: new Datasource(projectConfig, root),
+        environment: false,
+        tag: "web",
+        revisionFromHash: true,
+      });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  test.each([
+    [
+      "a segment it reads through another segment",
+      "segments/dutch.yml",
+      "description: Dutch\nconditions:\n  attribute: country\n  operator: equals\n  value: be\n",
+    ],
+    [
+      "a feature whose flag it reads, rolled out",
+      "features/wideNames.yml",
+      "description: Wide names\nbucketBy: userId\nrules:\n  - key: everyone\n    segments: '*'\n    percentage: 100\n",
+    ],
+    [
+      "a global variable it reads",
+      "variables/nameLimit.yml",
+      "description: Name limit\ntype: integer\ndefaultValue: 60\n",
+    ],
+  ])("follows %s, in the schema and in one that references it", async (_, file, content) => {
+    const before = await build();
+    const after = await build({ [file]: content });
+
+    // Nothing else in the datafile reads it, so only the schemas' hashes carry the change to the revision.
+    expect(Object.keys(after.features).filter((key) => key !== "wideNames")).toEqual([]);
+    expect(after.schemas!.order.hash).not.toBe(before.schemas!.order.hash);
+    expect(after.schemas!.cart.hash).not.toBe(before.schemas!.cart.hash);
+    expect(after.schemas!.plain.hash).toBe(before.schemas!.plain.hash);
+    expect(after.revision).not.toBe(before.revision);
+  });
+
+  test("a schema whose conditions read nothing keeps the hash of its schemas alone", async () => {
+    const { plain } = (await build()).schemas!;
+    const { hash, ...entry } = plain;
+
+    expect(hash).toBe(
+      generateHashFromString(JSON.stringify({ key: "plain", schemas: [["plain", entry]] })),
+    );
+  });
+});
+
+describe("what mutations write, as a datafile carries it", () => {
+  const always = [{ input: "plan", operator: "exists" }] as never;
+
+  test("only the nodes a mutation writes lose maintainer fields, never messages or annotation values", () => {
+    const form: Schema = {
+      type: "object",
+      properties: { plan: { type: "string" }, notes: { type: "string" } },
+      mutations: [
+        {
+          key: "detailed",
+          conditions: always,
+          mutate: {
+            messages: { description: { maxLength: "Keep the description short" } },
+            "properties.notes.annotations.default": { title: "Notes", description: "kept" },
+            "properties.extra": { type: "string", description: "For maintainers" },
+            properties: {
+              description: { type: "string", promotable: true },
+              plan: { type: "string" },
+            },
+          },
+        },
+      ],
+    };
+
+    expect((toDatafileSchema(form).mutations as any[])[0].operations).toEqual([
+      {
+        op: "set",
+        path: ["messages"],
+        value: { description: { maxLength: "Keep the description short" } },
+      },
+      {
+        op: "set",
+        path: ["properties", "notes", "annotations", "default"],
+        value: { title: "Notes", description: "kept" },
+      },
+      { op: "set", path: ["properties", "extra"], value: { type: "string" } },
+      {
+        op: "set",
+        path: ["properties"],
+        value: { description: { type: "string" }, plan: { type: "string" } },
+      },
+    ]);
+  });
+
+  test("operations that write a key a datafile leaves out of a node are left out", () => {
+    const form: Schema = {
+      tags: ["web"],
+      type: "object",
+      properties: {
+        displayName: {
+          type: "string",
+          mutations: [
+            {
+              key: "short",
+              conditions: always,
+              mutate: { description: "Short for now", maxLength: 3 },
+            },
+          ],
+        },
+        description: { type: "string" },
+      },
+      mutations: [
+        {
+          key: "dutch",
+          conditions: always,
+          mutate: {
+            "properties.displayName.description": "For the Dutch market",
+            "properties.displayName.promotable": true,
+            description: "A Dutch sign up",
+            "tags:append": "nl",
+            "metadata.owner": "team-nl",
+            "properties.description.maxLength": 200,
+            "messages.description.maxLength": "Keep it short",
+            "annotations.description": "Shown under the title",
+          },
+        },
+        {
+          key: "notes",
+          conditions: always,
+          mutate: { "properties.displayName.description": "Only for maintainers" },
+        },
+      ],
+    };
+    const datafileSchema = toDatafileSchema(form);
+
+    // A field, a message and an annotation named description stay.
+    expect(datafileSchema.mutations).toEqual([
+      {
+        key: "dutch",
+        conditions: always,
+        operations: [
+          { op: "set", path: ["properties", "description", "maxLength"], value: 200 },
+          { op: "set", path: ["messages", "description", "maxLength"], value: "Keep it short" },
+          { op: "set", path: ["annotations", "description"], value: "Shown under the title" },
+        ],
+      },
+    ]);
+    expect((datafileSchema.properties as any).displayName.mutations).toEqual([
+      {
+        key: "short",
+        conditions: always,
+        operations: [{ op: "set", path: ["maxLength"], value: 3 }],
+      },
+    ]);
+  });
+
+  test("without annotations, operations that write a node's annotations are left out", () => {
+    const wording = {
+      key: "wording",
+      conditions: always,
+      mutate: { "annotations.title": "Upgrade" },
+    };
+    const form: Schema = {
+      type: "object",
+      properties: {
+        plan: { type: "string", annotations: { title: "Plan" } },
+        seats: { type: "integer" },
+      },
+      mutations: [
+        {
+          key: "paid",
+          conditions: always,
+          mutate: {
+            "properties.seats.maximum": 100,
+            "properties.plan.annotations.title": "Paid plan",
+            "properties.extra": { type: "string", annotations: { title: "Extra" } },
+            "properties.annotations": { type: "string" },
+            "messages.annotations.type": "Annotations are text",
+          },
+        },
+        wording,
+      ],
+    };
+
+    expect(toDatafileSchema(form, { annotations: false }).mutations).toEqual([
+      {
+        key: "paid",
+        conditions: always,
+        operations: [
+          { op: "set", path: ["properties", "seats", "maximum"], value: 100 },
+          { op: "set", path: ["properties", "extra"], value: { type: "string" } },
+          { op: "set", path: ["properties", "annotations"], value: { type: "string" } },
+          {
+            op: "set",
+            path: ["messages", "annotations", "type"],
+            value: "Annotations are text",
+          },
+        ],
+      },
+    ]);
+    expect((toDatafileSchema(form).mutations as any[]).map(({ key }) => key)).toEqual([
+      "paid",
+      "wording",
+    ]);
+    // A node whose every mutation wrote annotations has none left.
+    expect(
+      "mutations" in toDatafileSchema({ ...form, mutations: [wording] }, { annotations: false }),
+    ).toBe(false);
   });
 });

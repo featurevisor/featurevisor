@@ -17,6 +17,8 @@ import {
 } from "../schemaNodes";
 import { getInputLeafIssues } from "./conditionSchema";
 import { valueMatchesSchema } from "./featureSchema";
+import { findReservedSchemaNames } from "./reservedNames";
+import { getSchemaAnnotationFindings } from "./schemaAnnotations";
 
 type Node = SchemaNode;
 type Path = (string | number)[];
@@ -24,6 +26,10 @@ type Path = (string | number)[];
 export interface MutationFinding {
   path: Path;
   message: string;
+  /** A stable code for machine readable output, such as `regex_backtracking`. */
+  code?: string;
+  /** Lint reports it as a warning, which does not fail it. */
+  warning?: boolean;
 }
 
 /** A node's lists of mutations: its list, or at a schema's root its list per environment. */
@@ -75,33 +81,92 @@ function changesRules(operation: VariableMutationOperation): boolean {
   );
 }
 
+type PathPart = VariableMutationOperation["path"][number];
+
+/** What one part of an operation's path reaches in a value, or undefined when it reaches nothing. */
+function step(current: unknown, part: PathPart): unknown {
+  if (typeof part === "object") {
+    return Array.isArray(current)
+      ? current.find(
+          (item) =>
+            isSchemaNode(item) &&
+            part.select.values.some((value) => item[part.select.property] === value),
+        )
+      : undefined;
+  }
+  if (Array.isArray(current) && typeof part === "number") return current[part];
+  if (isSchemaNode(current) && typeof part === "string")
+    return hasOwn(current, part) ? current[part] : undefined;
+  return undefined;
+}
+
 /** The part of an operation's path that a value lacks, or undefined when it reaches. */
 function missingPart(target: unknown, operation: VariableMutationOperation): number | undefined {
   let current = target;
   const last = operation.path.length - 1;
   for (let index = 0; index <= last; index++) {
     const part = operation.path[index];
-    // A new key can be set at the end, as a new property is added. Anything else must exist.
-    const mayBeNew = index === last && operation.op === "set";
-    let next: unknown;
-    if (typeof part === "object") {
-      next = Array.isArray(current)
-        ? current.find(
-            (item) =>
-              isSchemaNode(item) &&
-              part.select.values.some((value) => item[part.select.property] === value),
-          )
-        : undefined;
-    } else if (Array.isArray(current) && typeof part === "number") {
-      next = current[part];
-    } else if (isSchemaNode(current) && typeof part === "string") {
-      next = hasOwn(current, part) ? current[part] : undefined;
-      if (next === undefined && mayBeNew) return undefined;
+    const next = step(current, part);
+    if (next === undefined) {
+      // A new key can be set at the end, as a new property is added. Anything else must exist.
+      const mayBeNew = index === last && operation.op === "set";
+      const addable = Array.isArray(current) || (isSchemaNode(current) && typeof part === "string");
+      return mayBeNew && addable ? undefined : index;
     }
-    if (next === undefined) return mayBeNew && Array.isArray(current) ? undefined : index;
     current = next;
   }
   return undefined;
+}
+
+interface TypeChange {
+  at: PathPart[];
+  from: unknown;
+  to: unknown;
+}
+
+/**
+ * Where a node a mutation writes, or a node inside it, has another `type`
+ * than the node it replaces, following `schema` references on both sides. A
+ * node written where none was is new, so it changes no type.
+ */
+function findTypeChange(
+  target: unknown,
+  operation: VariableMutationOperation,
+  schemasByKey: Record<string, Schema>,
+): TypeChange | undefined {
+  if (operation.op !== "set") return undefined;
+  const compare = (written: unknown, replaced: unknown, at: PathPart[]): TypeChange | undefined => {
+    // A reference that names no schema is reported on its own.
+    const before = resolveSchemaNode(replaced, schemasByKey);
+    const after = resolveSchemaNode(written, schemasByKey);
+    if (!before || !after) return undefined;
+    if (after.type !== before.type) return { at, from: before.type, to: after.type };
+    let found: TypeChange | undefined;
+    // A node that resolves is a node, so its children are the ones it writes.
+    forEachSchemaChild(written as Node, (child, parts) => {
+      found ||= compare(child, parts.reduce<unknown>(step, before), [...at, ...parts]);
+    });
+    return found;
+  };
+  // A node's `schema` pointed at another schema writes that schema in the node's place.
+  const owner = operation.path.slice(0, -1);
+  if (
+    operation.path[operation.path.length - 1] === "schema" &&
+    schemaPathEnd(owner) === "node" &&
+    typeof operation.value === "string"
+  ) {
+    return compare({ schema: operation.value }, owner.reduce<unknown>(step, target), owner);
+  }
+  for (const { node, path } of writtenSchemaNodes(schemaPathEnd(operation.path), operation.value)) {
+    const at = [...operation.path, ...path];
+    const found = compare(node, at.reduce<unknown>(step, target), at);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function describeType(type: unknown): string {
+  return type === undefined ? "no `type`" : `type ${JSON.stringify(type)}`;
 }
 
 function readable(path: VariableMutationOperation["path"], upTo: number): string {
@@ -215,6 +280,44 @@ function checkKey(
   keys.add(entry.key as string);
 }
 
+/** What a finding of a schema says and where, to report each once. */
+function findingKey({ path, message }: { path: Path; message: string }): string {
+  return JSON.stringify([path, message]);
+}
+
+/** One operation of a `mutate`, with the notation it was written in and where that `mutate` sits. */
+interface Step {
+  operation: VariableMutationOperation;
+  notation: string;
+  mutate: Path;
+}
+
+/** Why the SDK cannot apply an operation that compiles and reaches into its node, in lint's words. */
+const NOT_APPLIED: Record<string, string> = {
+  "Variable mutation expected an array": "what it reaches is not a list",
+  "Variable mutation expected an object": "what it reaches is not a map",
+};
+
+/** A node with steps applied in order, or the first step that cannot apply and why. */
+function applySteps(
+  node: unknown,
+  steps: Step[],
+): { value: unknown } | { failed: Step; reason: string } {
+  let value = node;
+  for (const step of steps) {
+    try {
+      value = applyVariableOperations(value as never, [step.operation]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        failed: step,
+        reason: NOT_APPLIED[message] ?? `applying it fails with "${message}"`,
+      };
+    }
+  }
+  return { value };
+}
+
 interface MutationLintOptions {
   projectConfig: { environments?: unknown; allowedConditions?: AllowedConditions };
   schemasByKey: Record<string, Schema>;
@@ -245,7 +348,15 @@ export function getSchemaMutationFindings(
     target: unknown,
     path: Path,
     forbidType: boolean,
-  ): VariableMutationOperation[] | undefined => {
+  ): Step[] | undefined => {
+    if (!isSchemaNode(mutate) && !Array.isArray(mutate)) {
+      findings.push({
+        path,
+        message:
+          "`mutate` must be a map from paths to the values they set, such as `properties.displayName.maxLength: 60`, or a list of such maps.",
+      });
+      return undefined;
+    }
     let entries: [string, unknown][];
     try {
       entries = mutationEntries(mutate as VariableMutations);
@@ -253,7 +364,7 @@ export function getSchemaMutationFindings(
       findings.push({ path, message: (error as Error).message });
       return undefined;
     }
-    const operations: VariableMutationOperation[] = [];
+    const operations: Step[] = [];
     entries.forEach(([notation, value], index) => {
       const at = [...path, ...mutationEntryPath(mutate as VariableMutations, index, notation)];
       let operation: VariableMutationOperation;
@@ -295,15 +406,24 @@ export function getSchemaMutationFindings(
         });
         return;
       }
-      if (forbidType && operation.path[operation.path.length - 1] === "type") {
+      // A node's own `type`, never a message or an annotation of that name, nor a field named so.
+      const typeAtNode =
+        operation.path[operation.path.length - 1] === "type" &&
+        schemaPathEnd(operation.path.slice(0, -1)) === "node";
+      const typeChange =
+        forbidType && !typeAtNode && findTypeChange(target, operation, schemasByKey);
+      if (forbidType && (typeAtNode || typeChange)) {
         findings.push({
           path: at,
           message:
-            "A mutation cannot change a `type`, so a field's type is the same whatever matches, for reading form data and for generated types.",
+            "A mutation cannot change a `type`, so a field's type is the same whatever matches, for reading form data and for generated types." +
+            (typeChange
+              ? ` It writes ${describeType(typeChange.to)} at \`${readable(typeChange.at, typeChange.at.length)}\`, which has ${describeType(typeChange.from)}.`
+              : ""),
         });
         return;
       }
-      operations.push(operation);
+      operations.push({ operation, notation, mutate: path });
     });
     return operations.length === entries.length ? operations : undefined;
   };
@@ -313,9 +433,25 @@ export function getSchemaMutationFindings(
   const reportedDefaults = new Set(
     failingDefaults(root, [], schemasByKey).map((at) => JSON.stringify(at)),
   );
+  // So is every reserved name a mutation writes, and every other annotation finding, by where
+  // it sits and what it says.
+  const reportedNames = new Set(findReservedSchemaNames(root).map(findingKey));
+  const authoredAnnotations = getSchemaAnnotationFindings(root, schemasByKey);
+  const reportedAnnotations = new Set(
+    [...authoredAnnotations.errors, ...authoredAnnotations.warnings].map(findingKey),
+  );
 
   /** Reports a resolved or mutated schema's issues under the entry that made it, and whether it passed. */
   const validate = (schema: unknown, path: Path, what: string): boolean => {
+    for (const reserved of findReservedSchemaNames(schema)) {
+      if (reportedNames.has(findingKey(reserved))) continue;
+      reportedNames.add(findingKey(reserved));
+      findings.push({
+        path,
+        message: `${what}, the schema fails: ${reserved.message} (at ${readable(reserved.path, reserved.path.length)})`,
+        code: "reserved_name",
+      });
+    }
     const result = schemaZodSchema.safeParse(schema);
     if (result.success) {
       // A mutation can set a default, or change the rules a default must pass.
@@ -327,6 +463,26 @@ export function getSchemaMutationFindings(
           path,
           message: `${what}, the \`default\` at ${readable(at, at.length)} does not pass its field's rules.`,
         });
+      }
+      // A mutation can write annotations, or change what they are checked against.
+      const { errors, warnings } = getSchemaAnnotationFindings(schema, schemasByKey);
+      for (const [finding, warning] of [
+        ...errors.filter((finding) => !finding.failingDefault).map((f) => [f, false] as const),
+        ...warnings.map((f) => [f, true] as const),
+      ]) {
+        if (reportedAnnotations.has(findingKey(finding))) continue;
+        reportedAnnotations.add(findingKey(finding));
+        const where = readable(finding.path, finding.path.length) || "the root";
+        findings.push(
+          warning
+            ? {
+                path,
+                message: `${what}: ${finding.message} (at ${where})`,
+                code: "option_without_title",
+                warning,
+              }
+            : { path, message: `${what}, the annotations fail: ${finding.message} (at ${where})` },
+        );
       }
       return true;
     }
@@ -377,13 +533,22 @@ export function getSchemaMutationFindings(
   /** Checks conditions as conditions, and their `input` leaves against the node's fields. */
   const checkConditions = (conditions: unknown, node: Node, at: Path): boolean => {
     const parsed = conditionsZodSchema.safeParse(conditions);
+    let valid = true;
     if (!parsed.success) {
-      for (const issue of parsed.error.issues)
-        findings.push({ path: [...at, ...(issue.path as Path)], message: issue.message });
-      return false;
+      for (const issue of parsed.error.issues) {
+        const { code, warning } =
+          (issue as { params?: { code?: string; warning?: boolean } }).params || {};
+        if (!warning) valid = false;
+        findings.push({
+          path: [...at, ...(issue.path as Path)],
+          message: issue.message,
+          ...(code ? { code } : {}),
+          ...(warning ? { warning } : {}),
+        });
+      }
     }
-    checkInputs(conditions, node, at);
-    return true;
+    if (valid) checkInputs(conditions, node, at);
+    return valid;
   };
 
   /** Issues an object reports when their conditions match, after its own rules, nested at any depth. */
@@ -446,14 +611,13 @@ export function getSchemaMutationFindings(
   const checkMutations = (node: Node, path: Path, list: unknown[], at: Path) => {
     // Keys are unique across the whole tree, since an issue names the mutation by its key.
     const keys = new Set<string>();
-    const all: VariableMutationOperation[][] = [];
+    const all: { key: string; steps: Step[] }[] = [];
     let complete = true;
-    /** `chain` holds the operations of the mutations it is nested in, or undefined when one failed. */
-    const visitList = (
-      entries: unknown,
-      at: Path,
-      chain: VariableMutationOperation[][] | undefined,
-    ) => {
+    /**
+     * `chain` holds the node as the mutations it is nested in leave it, or
+     * undefined when one of them failed.
+     */
+    const visitList = (entries: unknown, at: Path, chain: { value: unknown } | undefined) => {
       forEachEntry(entries, at, (mutation, here) => {
         checkKey(keys, mutation, here, "Mutation", findings);
         checkConditions(mutation.conditions, node, [...here, "conditions"]);
@@ -471,32 +635,42 @@ export function getSchemaMutationFindings(
           complete = false;
         } else {
           // A nested mutation changes what the ones around it leave, so it can reach what they add.
-          const before = chain.length ? applyVariableOperations(node as never, chain.flat()) : node;
-          const operations = compile(mutation.mutate, before, [...here, "mutate"], true);
-          if (!operations) {
+          const steps = compile(mutation.mutate, chain.value, [...here, "mutate"], true);
+          const applied = steps && applySteps(chain.value, steps);
+          if (!steps || !applied || "failed" in applied) {
+            if (applied && "failed" in applied) {
+              findings.push({
+                path: applied.failed.mutate,
+                message: `With mutation "${mutation.key}", \`${applied.failed.notation}\` cannot apply, since ${applied.reason}.`,
+              });
+            }
             complete = false;
             next = undefined;
           } else {
-            all.push(operations);
-            next = [...chain, operations];
-            validate(
-              withNode(root, path, applyVariableOperations(node as never, next.flat())),
-              here,
-              `With mutation "${mutation.key}"`,
-            );
+            all.push({ key: String(mutation.key), steps });
+            next = { value: applied.value };
+            validate(withNode(root, path, applied.value), here, `With mutation "${mutation.key}"`);
           }
         }
         visitList(nested, [...here, "mutations"], next);
       });
     };
-    visitList(list, at, []);
+    visitList(list, at, { value: node });
     // Every mutation can match together, so the rules must hold with all of them applied.
     if (complete && all.length > 1) {
-      validate(
-        withNode(root, path, applyVariableOperations(node as never, all.flat())),
-        at,
-        "With every mutation applied",
+      const applied = applySteps(
+        node,
+        all.flatMap(({ steps }) => steps),
       );
+      if ("failed" in applied) {
+        const owner = all.find(({ steps }) => steps.includes(applied.failed))!;
+        findings.push({
+          path: applied.failed.mutate,
+          message: `With every mutation applied, \`${applied.failed.notation}\` of mutation "${owner.key}" cannot apply, since ${applied.reason}.`,
+        });
+      } else {
+        validate(withNode(root, path, applied.value), at, "With every mutation applied");
+      }
     }
   };
 

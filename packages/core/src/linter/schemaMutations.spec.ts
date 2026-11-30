@@ -62,7 +62,7 @@ mutations:
     - key: dutch
       conditions: country == 'nl'
       mutate:
-        properties.displayName.description: For the Dutch market
+        properties.displayName.minLength: 3
 `;
 
 /** Indents condition lines written for a list at the root by one more level, for a list under an environment. */
@@ -100,6 +100,24 @@ async function lint(files: Record<string, string> = {}) {
     const deps = { rootDirectoryPath: root, projectConfig, datasource, options: {} };
     const result = await lintProject(deps as any, { json: true });
     return result.errors.map(({ key, message, path: at }) => ({ key, at: at.join("."), message }));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+/** Errors with their codes, and where an expression holds them, their place in it. */
+async function lintCoded(files: Record<string, string> = {}) {
+  const { root, projectConfig, datasource } = createProject(files);
+  try {
+    const deps = { rootDirectoryPath: root, projectConfig, datasource, options: {} };
+    const result = await lintProject(deps as any, { json: true });
+    return result.errors.map(({ key, code, message, path: at, line, column }) => ({
+      key,
+      code,
+      at: at.join("."),
+      message,
+      ...(line !== undefined ? { line, column } : {}),
+    }));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -1002,6 +1020,572 @@ ${indent(conditions)}
     ]) {
       expect(await found(conditions)).toEqual([]);
     }
+  });
+
+  test("an input leaf's value and flags take what its operator needs, as an attribute leaf's do", async () => {
+    const leaf = (conditions: string) => ({
+      "schemas/named.yml": `description: A name
+
+type: object
+
+properties:
+  name:
+    type: string
+
+mutations:
+  production:
+    - key: probe
+      conditions:
+${indent(conditions)}
+      mutate:
+        properties.name.maxLength: 10
+`,
+    });
+    const found = async (conditions: string) =>
+      (await lintCoded(leaf(conditions))).map(({ at, message, code }) => ({ at, message, code }));
+    const at = "mutations.production.0.conditions";
+
+    expect(await found("      input: name\n      operator: matches\n      value: (a+)+$")).toEqual([
+      {
+        at: `${at}.value`,
+        message:
+          'when operator is "matches", value repeats the group "(a+)+", whose repetitions can split the same text in many ways. Most SDKs then take exponential time on short inputs. Make each repetition start or end with a distinct character.',
+        code: "regex_backtracking",
+      },
+    ]);
+    expect(
+      await found("      input: name\n      operator: notMatches\n      value: (?<x>a)\\k<x>"),
+    ).toEqual([
+      {
+        at: `${at}.value`,
+        message:
+          'when operator is "notMatches", value must not use lookaround, named groups, noncapturing groups, atomic groups, or inline mode groups in the cross-SDK regex subset',
+        code: "unportable_regex",
+      },
+    ]);
+    expect(
+      await found(
+        "      input: name\n      operator: matches\n      value: ^a\n      regexFlags: gy",
+      ),
+    ).toEqual([
+      {
+        at: `${at}.regexFlags`,
+        message: "regexFlags must contain unique characters from the cross-SDK set: g, i, m, s",
+        code: "custom",
+      },
+    ]);
+    expect(
+      await found("      input: name\n      operator: equals\n      value: a\n      regexFlags: i"),
+    ).toEqual([
+      {
+        at: `${at}.regexFlags`,
+        message: 'when operator is neither "matches" nor "notMatches", regexFlags are not needed',
+        code: "custom",
+      },
+    ]);
+    expect(await found("      input: name\n      operator: in\n      value: abc")).toEqual([
+      {
+        at: `${at}.value`,
+        message: 'when operator is "in", value must be a list of strings or of numbers',
+        code: "custom",
+      },
+    ]);
+    expect(await found("      input: name\n      operator: exists\n      value: abc")).toEqual([
+      {
+        at: `${at}.value`,
+        message: 'when operator is "exists", value is not needed',
+        code: "custom",
+      },
+    ]);
+    // Beside valueFrom, flags are still for the pattern operators only.
+    expect(
+      await found(
+        "      input: name\n      operator: equals\n      valueFrom:\n        input: name\n      regexFlags: i",
+      ),
+    ).toEqual([
+      {
+        at: `${at}.regexFlags`,
+        message: 'when operator is neither "matches" nor "notMatches", regexFlags are not needed',
+        code: "custom",
+      },
+    ]);
+    // Leaves that suit their operators lint clean.
+    for (const conditions of [
+      "      input: name\n      operator: matches\n      value: ^[a-z]+$\n      regexFlags: i",
+      "      input: name\n      operator: in\n      value: [ada, grace]",
+      "      input: name\n      operator: exists",
+    ]) {
+      expect(await found(conditions)).toEqual([]);
+    }
+  });
+
+  test("an input leaf's pattern keeps to the strict rules, in trees and in expressions, and an attribute's does not", async () => {
+    const form = (conditions: string) => ({
+      "schemas/named.yml": `description: A name
+
+type: object
+
+properties:
+  name:
+    type: string
+
+mutations:
+  production:
+    - key: probe
+      conditions: ${conditions}
+      mutate:
+        properties.name.maxLength: 10
+`,
+    });
+    const found = async (conditions: string) =>
+      (await lintCoded(form(conditions))).map(({ code, message, line, column }) => ({
+        code,
+        message,
+        line,
+        column,
+      }));
+    const line = 12;
+    const column = "      conditions: ".length + 1;
+
+    const strict =
+      'repeats the group "(a{1,3})+", whose repetitions can split the same text in many ways. Most SDKs then take exponential time on short inputs. Make each repetition start or end with a distinct character.';
+    expect(await found("{ input: name, operator: matches, value: '^(a{1,3})+$' }")).toEqual([
+      {
+        code: "regex_backtracking",
+        message: `when operator is "matches", value ${strict}`,
+        line: undefined,
+        column: undefined,
+      },
+    ]);
+    // An expression's leaf is reported at its place in the expression.
+    const expression = "input('name') matches /^(a{1,3})+$/";
+    expect(await found(`"${expression}"`)).toEqual([
+      expect.objectContaining({
+        code: "regex_backtracking",
+        line,
+        column: column + 1 + expression.indexOf("/^"),
+      }),
+    ]);
+    expect(await found(`"input('name') matches /(?<x>a)\\\\k<x>/"`)).toEqual([
+      expect.objectContaining({ code: "unportable_regex", line }),
+    ]);
+    // The context is the application's own, so an attribute's pattern keeps the rules features have.
+    expect(await found('"country matches /^(a{1,3})+$/"')).toEqual([]);
+  });
+
+  test("a delivered schema's input leaf patterns keep to what every SDK reads alike, each reported once", async () => {
+    const form = (tags: string, conditions: string) => ({
+      "schemas/named.yml": `description: A name
+${tags}
+type: object
+
+properties:
+  name:
+    type: string
+
+issues:
+  - key: probe
+    conditions: ${conditions}
+    path: name
+    message: Not that name
+`,
+    });
+    const found = async (tags: string, conditions: string) =>
+      (await lintCoded(form(tags, conditions))).map(({ code, at, message, line }) => ({
+        code,
+        at,
+        message,
+        line,
+      }));
+    const web = "\ntags:\n  - web\n";
+
+    // `\\b` is in the conditions' subset, and outside what delivered patterns keep to.
+    const boundary = "\"input('name') matches /\\\\bword\\\\b/\"";
+    expect(await found("", boundary)).toEqual([]);
+    expect(await found(web, boundary)).toEqual([
+      {
+        code: "unportable_regex",
+        at: "issues.0.conditions.value",
+        message:
+          'The pattern of `matches` must not use `\\b`, since SDKs count different characters as letters at a word boundary in the cross-SDK regex subset, since target "web" delivers this schema to applications.',
+        line: 14,
+      },
+    ]);
+    // Condition lint reports a pattern that backtracks, so delivery does not report it again.
+    expect(await found(web, "\"input('name') matches /^(a|b|ab)*c$/\"")).toEqual([
+      expect.objectContaining({ code: "regex_backtracking", at: "issues.0.conditions.value" }),
+    ]);
+  });
+
+  test("a mutation cannot change a node's type, by its own path or in a node it writes", async () => {
+    const errors = await lint({
+      "schemas/product.yml": `description: A product form
+
+type: object
+
+properties:
+  kind:
+    type: string
+    enum: [simple, rich]
+  age:
+    type: string
+  type:
+    type: string
+    enum: [home, work]
+  address:
+    type: object
+    properties:
+      city:
+        type: string
+  home:
+    schema: place
+
+messages:
+  age:
+    type: Enter your age
+
+mutations:
+  production:
+    - key: wording
+      conditions: input('kind') == 'simple'
+      mutate:
+        messages.age.type: Enter your age in years
+    - key: fieldNamedType
+      conditions: input('kind') == 'simple'
+      mutate:
+        properties.type:
+          type: string
+          enum: [home]
+        properties.type.maxLength: 4
+    - key: sameType
+      conditions: input('kind') == 'rich'
+      mutate:
+        properties.age:
+          type: string
+          maxLength: 3
+        properties.home:
+          schema: placeNext
+    - key: ownType
+      conditions: input('kind') == 'rich'
+      mutate:
+        properties.age.type: number
+    - key: field
+      conditions: input('kind') == 'rich'
+      mutate:
+        properties.age:
+          type: number
+    - key: inside
+      conditions: input('kind') == 'rich'
+      mutate:
+        properties.address:
+          type: object
+          properties:
+            city:
+              type: number
+    - key: reference
+      conditions: input('kind') == 'rich'
+      mutate:
+        properties.home.schema: name
+`,
+      "schemas/place.yml":
+        "description: A place\n\ntype: object\n\nproperties:\n  city:\n    type: string\n",
+      "schemas/placeNext.yml":
+        "description: A newer place\n\ntype: object\n\nproperties:\n  city:\n    type: string\n",
+      "schemas/name.yml": "description: A name\n\ntype: string\n",
+    });
+
+    const rule =
+      "A mutation cannot change a `type`, so a field's type is the same whatever matches, for reading form data and for generated types.";
+    expect(errors.filter(({ key }) => key === "product")).toEqual([
+      { key: "product", at: "mutations.production.3.mutate.properties.age.type", message: rule },
+      {
+        key: "product",
+        at: "mutations.production.4.mutate.properties.age",
+        message: `${rule} It writes type "number" at \`properties.age\`, which has type "string".`,
+      },
+      {
+        key: "product",
+        at: "mutations.production.5.mutate.properties.address",
+        message: `${rule} It writes type "number" at \`properties.address.properties.city\`, which has type "string".`,
+      },
+      {
+        key: "product",
+        at: "mutations.production.6.mutate.properties.home.schema",
+        message: `${rule} It writes type "string" at \`properties.home\`, which has type "object".`,
+      },
+    ]);
+  });
+
+  test("a mutation that cannot apply is reported at its mutate, and the rest of the file is still checked", async () => {
+    const errors = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  name:
+    type: string
+    maxLength: 10
+  tags:
+    type: array
+    items:
+      type: string
+
+required: [name]
+
+mutations:
+  production:
+    - key: appendToNumber
+      conditions: input('name') exists
+      mutate:
+        properties.name.maxLength:append: 3
+    - key: keyOfList
+      conditions: input('name') exists
+      mutate:
+        required.first: name
+    - key: nothing
+      conditions: input('name') exists
+      mutate: null
+    - key: number
+      conditions: input('name') exists
+      mutate: 5
+    - key: group
+      conditions: input('name') exists
+      mutate:
+        properties.name.maxLength: 20
+      mutations:
+        - key: appendLater
+          conditions: input('name') exists
+          mutate:
+            properties.name.maxLength:append: 1
+    - key: checkedStill
+      conditions: input('name') exists
+      mutate:
+        properties.tags.minItems: -1
+`,
+    });
+
+    const notMap =
+      "`mutate` must be a map from paths to the values they set, such as `properties.displayName.maxLength: 60`, or a list of such maps.";
+    expect(errors.filter(({ key }) => key === "form")).toEqual([
+      {
+        key: "form",
+        at: "mutations.production.0.mutate",
+        message:
+          'With mutation "appendToNumber", `properties.name.maxLength:append` cannot apply, since what it reaches is not a list.',
+      },
+      {
+        key: "form",
+        at: "mutations.production.1.mutate",
+        message:
+          'With mutation "keyOfList", `required.first` cannot apply, since what it reaches is not a map.',
+      },
+      { key: "form", at: "mutations.production.2.mutate", message: notMap },
+      { key: "form", at: "mutations.production.3.mutate", message: notMap },
+      {
+        key: "form",
+        at: "mutations.production.4.mutations.0.mutate",
+        message:
+          'With mutation "appendLater", `properties.name.maxLength:append` cannot apply, since what it reaches is not a list.',
+      },
+      // The mutations after one that cannot apply are still checked.
+      {
+        key: "form",
+        at: "mutations.production.5",
+        message:
+          'With mutation "checkedStill", the schema fails: Must be a whole number of zero or more. (at properties.tags.minItems)',
+      },
+    ]);
+  });
+
+  test("a mutation that cannot apply after the others is reported at its own mutate", async () => {
+    const errors = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  name:
+    type: string
+    enum: [a, b]
+
+mutations:
+  production:
+    - key: replaced
+      conditions: input('name') exists
+      mutate:
+        properties.name.enum: c
+    - key: appended
+      conditions: input('name') exists
+      mutate:
+        properties.name.enum:append: c
+`,
+    });
+    expect(errors.filter(({ key }) => key === "form")).toEqual([
+      expect.objectContaining({ at: "mutations.production.0" }),
+      {
+        key: "form",
+        at: "mutations.production.1.mutate",
+        message:
+          'With every mutation applied, `properties.name.enum:append` of mutation "appended" cannot apply, since what it reaches is not a list.',
+      },
+    ]);
+  });
+
+  test("a list of mutations that is not one says so", async () => {
+    const errors = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  name:
+    type: string
+    mutations: null
+
+mutations: null
+`,
+    });
+    const message =
+      "`mutations` must be a list of mutations, or at a schema's root a list per environment.";
+    expect(errors.filter(({ key }) => key === "form")).toEqual([
+      { key: "form", at: "properties.name.mutations", message },
+      { key: "form", at: "mutations", message },
+    ]);
+  });
+
+  test("names no path can address or objects inherit are reserved in schemas, and attributes keep their rules", async () => {
+    const errors = await lintCoded({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+annotationsSchema:
+  type: object
+  properties:
+    help.text:
+      type: string
+
+properties:
+  name:
+    type: string
+  "2024":
+    type: string
+  address.city:
+    type: string
+  toString:
+    type: string
+
+mutations:
+  production:
+    - key: v1.2
+      conditions: input('name') exists
+      mutate:
+        properties.valueOf:
+          type: string
+    - key: tags
+      conditions: input('name') exists
+      mutate:
+        properties.tags:
+          type: object
+          properties:
+            "*":
+              type: string
+
+issues:
+  - key: "[name]"
+    conditions: input('name') == 'x'
+    path: name
+    message: Not that name
+`,
+      "schemas/2024.yml": "description: A year\n\ntype: string\n",
+      "schemas/toString.yml": "description: Text\n\ntype: string\n",
+      "schemas/forms/signUp.yml": "description: Namespaced\n\ntype: string\n",
+      "attributes/profile.yml": `description: A profile
+
+type: object
+
+properties:
+  "2024":
+    type: string
+  a*b:
+    type: string
+`,
+    });
+
+    expect(errors.map(({ key, at, code, message }) => ({ key, at, code, message }))).toEqual([
+      {
+        key: "2024",
+        at: "",
+        code: "reserved_name",
+        message:
+          'Schema key "2024" is reserved because a name of digits only reads as a list index in paths, and as a number in YAML. Choose another name.',
+      },
+      {
+        key: "form",
+        at: "properties.2024",
+        code: "reserved_name",
+        message:
+          'Field name "2024" is reserved because a name of digits only reads as a list index in paths, and as a number in YAML. Choose another name.',
+      },
+      {
+        key: "form",
+        at: "properties.address.city",
+        code: "reserved_name",
+        message:
+          'Field name "address.city" is reserved because "." has a meaning of its own in paths, so no path can name it. Choose another name.',
+      },
+      {
+        key: "form",
+        at: "properties.toString",
+        code: "reserved_name",
+        message:
+          'Field name "toString" is reserved because JavaScript objects inherit it. Choose another name.',
+      },
+      {
+        key: "form",
+        at: "annotationsSchema.properties.help.text",
+        code: "reserved_name",
+        message:
+          'Field name "help.text" is reserved because "." has a meaning of its own in paths, so no path can name it. Choose another name.',
+      },
+      {
+        key: "form",
+        at: "mutations.production.0.key",
+        code: "reserved_name",
+        message:
+          'Mutation key "v1.2" is reserved because "." has a meaning of its own in paths, so no path can name it. Choose another name.',
+      },
+      {
+        key: "form",
+        at: "issues.0.key",
+        code: "reserved_name",
+        message:
+          'Issue key "[name]" is reserved because "[" has a meaning of its own in paths, so no path can name it. Choose another name.',
+      },
+      // Fields a mutation adds, by its path or in a node it writes.
+      {
+        key: "form",
+        at: "mutations.production.0",
+        code: "reserved_name",
+        message:
+          'With mutation "v1.2", the schema fails: Field name "valueOf" is reserved because JavaScript objects inherit it. Choose another name. (at properties.valueOf)',
+      },
+      {
+        key: "form",
+        at: "mutations.production.1",
+        code: "reserved_name",
+        message:
+          'With mutation "tags", the schema fails: Field name "*" is reserved because "*" has a meaning of its own in paths, so no path can name it. Choose another name. (at properties.tags.properties.*)',
+      },
+      {
+        key: "toString",
+        at: "",
+        code: "reserved_name",
+        message:
+          'Schema key "toString" is reserved because JavaScript objects inherit it. Choose another name.',
+      },
+    ]);
   });
 
   test("nested mutations and issues lint clean, and reach the datafile flat", async () => {

@@ -121,8 +121,9 @@ function operationsOf(mutation: SchemaNode): VariableMutationOperation[] {
 
 /**
  * The keys a schema references through `schema`, at any depth, not following
- * them, including those in the nodes its mutations write, such as a field one
- * adds with `schema: address`.
+ * them, including those its mutations write: in the nodes they write, such as
+ * a field one adds with `schema: address`, and at a reference they repoint,
+ * such as `properties.address.schema: addressNext`.
  */
 export function getSchemaReferences(schema: unknown, references = new Set<string>()): Set<string> {
   if (Array.isArray(schema)) {
@@ -134,7 +135,12 @@ export function getSchemaReferences(schema: unknown, references = new Set<string
   forEachSchemaMutation(schema.mutations, (mutation) => {
     for (const operation of operationsOf(mutation)) {
       if (!("value" in operation)) continue;
-      for (const { node } of writtenSchemaNodes(schemaPathEnd(operation.path), operation.value))
+      const end = schemaPathEnd(operation.path);
+      if (end === "reference") {
+        if (typeof operation.value === "string") references.add(operation.value);
+        continue;
+      }
+      for (const { node } of writtenSchemaNodes(end, operation.value))
         getSchemaReferences(node, references);
     }
   });

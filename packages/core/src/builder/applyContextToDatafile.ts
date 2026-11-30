@@ -2,7 +2,9 @@ import type { Conditions, DatafileContent, Context } from "@featurevisor/types";
 import { createFeaturevisor } from "@featurevisor/sdk";
 import { applyContextToConditions } from "./applyContextToConditions";
 import { getConditionReferences } from "../datasource/conditions";
-import { refreshDatafileHashes } from "./hashes";
+import { forEachSchemaChild, isSchemaNode } from "../schemaNodes";
+import { createDatafileHasher, refreshDatafileHashes } from "./hashes";
+import { hashSchemasSection } from "./schemas";
 
 export function applyContextToDatafile(
   original: DatafileContent,
@@ -50,8 +52,21 @@ export function applyContextToDatafile(
     for (const override of variable.overrideProgram || variable.overrides || [])
       specialize(override);
   }
+  // A schema's mutations and issues at every node are specialised as features' conditions are,
+  // and the segments they still read stay. Their `input` leaves read the value validated.
+  const specializeSchema = (node: unknown) => {
+    if (!isSchemaNode(node)) return;
+    for (const list of [node.mutations, node.issues])
+      if (Array.isArray(list)) for (const entry of list) if (isSchemaNode(entry)) specialize(entry);
+    forEachSchemaChild(node, specializeSchema);
+  };
+  for (const schema of Object.values(result.schemas || {})) specializeSchema(schema);
   for (const [key, segment] of Object.entries(result.segments)) {
     if (segment.conditions === "*" && !referenced.has(key)) delete result.segments[key];
   }
-  return refreshDatafileHashes(result);
+  refreshDatafileHashes(result);
+  // A schema's hash covers what its conditions read, so it follows the segments and features above.
+  if (result.schemas)
+    result.schemas = hashSchemasSection(result.schemas, createDatafileHasher(result));
+  return result;
 }

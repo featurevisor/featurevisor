@@ -77,9 +77,10 @@ export interface DatafileSchemaMutation {
 
 /**
  * An issue an object reports when its conditions match, as authored: after
- * the node's own rules, unless an issue of shape sits anywhere inside it. Its
- * conditions say when a value fails, so one meant for some users joins their
- * condition and its check with `and`.
+ * the node's own rules, unless an issue of shape sits at or inside its `path`,
+ * or anywhere in the node for an entry without one, or at or inside a field
+ * its conditions read. Its conditions say when a value fails, so one meant
+ * for some users joins their condition and its check with `and`.
  */
 export interface SchemaIssueEntry {
   /** Unique across the node's issues, nested ones included, and the issue's `params.refine`. */
@@ -173,9 +174,10 @@ export interface Schema {
 
   /**
    * Changes to this node's rules when conditions match, at validation time. At
-   * a schema's root in a project with environments, a list per environment.
+   * a schema's root in a project with environments, a list per environment. A
+   * datafile carries them compiled, as `DatafileSchema` types them.
    */
-  mutations?: SchemaMutation[] | SchemaMutationsByEnvironment | DatafileSchemaMutation[];
+  mutations?: SchemaMutation[] | SchemaMutationsByEnvironment;
 
   /** Issues an object reports when their conditions match, after its own rules. */
   issues?: SchemaIssueEntry[] | DatafileSchemaIssueEntry[];

@@ -1611,3 +1611,48 @@ export { every, some };
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 });
+
+describe("generate-code/typescript for a project with schemas only", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-codegen-schemas-"));
+    const files: Record<string, string> = {
+      "featurevisor.config.js": `module.exports = ${JSON.stringify({ tags: ["web"] })};`,
+      "attributes/plan.yml": "description: Plan\ntype: string\n",
+      "schemas/signUp.yml":
+        "description: A sign up form\ntags: [web]\ntype: object\nproperties:\n  email:\n    type: string\nrequired: [email]\n",
+      "targets/web.yml": "description: Web\ntag: web\n",
+    };
+    for (const [file, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), content);
+    }
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("compiles with tsc, though no feature or global variable gives getVariable a key", async () => {
+    const outputPath = path.join(root, "generated");
+    fs.mkdirSync(outputPath, { recursive: true });
+    const projectConfig = getProjectConfig(root);
+    const datasource = new Datasource(projectConfig, root);
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      await generateTypeScriptCodeForProject(
+        { rootDirectoryPath: root, projectConfig, datasource, options: {} } as any,
+        outputPath,
+        { target: "web", schemas: true, react: true },
+      );
+    } finally {
+      log.mockRestore();
+    }
+
+    expect(fs.readFileSync(path.join(outputPath, "functions.ts"), "utf8")).toContain(
+      "  featureKeyOrVariableKey: string,",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+});

@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import type { ProjectConfig } from "../config";
 import { refineWithMessage } from "./zodHelpers";
+import { suggestKey } from "./diagnostics";
+import { FIELD_BUILT_INS, OPTION_BUILT_INS } from "./schemaAnnotations";
 import { schemaVaries } from "./schemaMutations";
 import { getMetadataZodSchema, requiredMetadataChecks } from "./metadataSchema";
 import { compileSchemaPattern, toUnicodePattern } from "./schemaPatterns";
@@ -449,6 +451,46 @@ export function refineStringLengthPattern(
   }
 }
 
+/**
+ * In a schema file, an object that takes no keys beyond its `properties`, as
+ * objects are by default, can require only those: a value could never hold
+ * another. One whose `additionalProperties` allows other keys may require
+ * keys it does not list, and an object without `properties` takes any keys.
+ * A vocabulary also requires `builtIns`, the built in names its annotations
+ * or choices carry, which it cannot declare, such as `title`.
+ */
+export function refineRequiredInClosedObject(
+  schema: SchemaLike & { required?: unknown },
+  ctx: z.RefinementCtx,
+  builtIns: readonly string[] = [],
+): void {
+  const properties = schema.properties;
+  if (
+    schema.schema !== undefined ||
+    (schema.type !== undefined && schema.type !== "object") ||
+    !properties ||
+    typeof properties !== "object" ||
+    !Array.isArray(schema.required) ||
+    (schema.additionalProperties !== undefined && schema.additionalProperties !== false)
+  )
+    return;
+  const fields = Object.keys(properties);
+  schema.required.forEach((name, index) => {
+    if (
+      typeof name !== "string" ||
+      Object.prototype.hasOwnProperty.call(properties, name) ||
+      builtIns.includes(name)
+    )
+      return;
+    const suggestion = suggestKey(name, [...fields, ...builtIns], { transpositions: true });
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Unknown required field "${name}".${suggestion} This object takes no keys beyond its \`properties\`, so no value could have it. Fields: ${fields.join(", ") || "none"}.`,
+      path: ["required", index],
+    });
+  });
+}
+
 /** Deep equality for primitive/array/object values (used for uniqueItems check). */
 function valueDeepEqualForRefine(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -838,8 +880,11 @@ export function getSchemaZodSchema(
   schemasByKey: Record<string, Schema> = {},
   /** Given when parsing a schema definition, whose root alone can have `metadata` */
   projectConfig?: ProjectConfig,
+  /** For a definition other files reference as a vocabulary, the built in names its root may require. */
+  vocabularyBuiltIns: readonly string[] = [],
 ) {
-  const node = (root: boolean): z.ZodType<Schema> =>
+  /** `builtIns` are the names a vocabulary's root may require without listing them. */
+  const node = (root: boolean, builtIns: readonly string[] = []): z.ZodType<Schema> =>
     z
       .object({
         description: z.string().optional(),
@@ -849,7 +894,7 @@ export function getSchemaZodSchema(
               metadata: getMetadataZodSchema(projectConfig).optional(),
               tags: getSchemaTagsZodSchema(projectConfig).optional(),
               // The annotations vocabulary, checked with the annotations it declares (schemaAnnotations.ts).
-              annotationsSchema: schemaZodSchema.optional(),
+              annotationsSchema: fieldVocabularyZodSchema.optional(),
             }
           : {}),
         // Schema files carry annotations at any node, and a choices vocabulary at the root or any
@@ -858,7 +903,7 @@ export function getSchemaZodSchema(
         ...(projectConfig
           ? {
               annotations: z.record(z.string(), z.unknown()).optional(),
-              optionSchema: schemaZodSchema.optional(),
+              optionSchema: optionVocabularyZodSchema.optional(),
             }
           : {}),
         type: propertyTypeEnum.optional(),
@@ -890,7 +935,13 @@ export function getSchemaZodSchema(
               // A list, or at the root a list per environment, as features' rules are, which
               // schemaMutations.ts says, rather than a type error where a field has a map.
               mutations: z
-                .union([mutationListZodSchema, z.record(z.string(), mutationListZodSchema)])
+                .union([mutationListZodSchema, z.record(z.string(), mutationListZodSchema)], {
+                  // A list that fails in its entries reports them, through the union's branches.
+                  error: (issue) =>
+                    issue.input === null || typeof issue.input !== "object"
+                      ? "`mutations` must be a list of mutations, or at a schema's root a list per environment."
+                      : undefined,
+                })
                 .optional(),
               issues: issueListZodSchema.optional(),
             }
@@ -932,11 +983,17 @@ export function getSchemaZodSchema(
       .superRefine((data, ctx) => refineSchemaFormat(data, [], ctx, schemasByKey))
       .superRefine((data, ctx) => refineArrayItems(data, [], ctx))
       .superRefine((data, ctx) => refineSchemaMessages(data, ctx, schemasByKey))
+      // Variables check their schemas' `required` names with their values (featureSchema.ts).
+      .superRefine((data, ctx) => {
+        if (projectConfig) refineRequiredInClosedObject(data, ctx, builtIns);
+      })
       .check(
         ...requiredMetadataChecks(root ? projectConfig : undefined, "schemas"),
       ) as unknown as z.ZodType<Schema>;
 
   const schemaZodSchema: z.ZodType<Schema> = z.lazy(() => node(false));
+  const fieldVocabularyZodSchema: z.ZodType<Schema> = z.lazy(() => node(false, FIELD_BUILT_INS));
+  const optionVocabularyZodSchema: z.ZodType<Schema> = z.lazy(() => node(false, OPTION_BUILT_INS));
 
-  return projectConfig ? z.lazy(() => node(true)) : schemaZodSchema;
+  return projectConfig ? z.lazy(() => node(true, vocabularyBuiltIns)) : schemaZodSchema;
 }

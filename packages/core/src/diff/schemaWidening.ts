@@ -142,11 +142,54 @@ function describeBranchWidening(
   return closest ?? [gained];
 }
 
+/** A node's entries in a list of mutations or issues, by key, as a datafile carries them. */
+function entriesByKey(list: unknown): Map<string, string> {
+  const entries = new Map<string, string>();
+  if (!Array.isArray(list)) return entries;
+  for (const entry of list) {
+    if (!isSchemaNode(entry) || typeof entry.key !== "string") continue;
+    // An issue's wording never decides whether a value passes.
+    const compared: Node = { ...entry };
+    delete compared.message;
+    entries.set(entry.key, JSON.stringify(compared));
+  }
+  return entries;
+}
+
+/**
+ * Mutations a change adds, changes or removes, and issues it removes or
+ * changes, which can each let values through under their conditions and
+ * cannot be weighed. A mutation removed may have been one that narrowed. A
+ * node carries them as a datafile does, with the mutations that always apply
+ * already applied to its rules, which are weighed with them.
+ */
+function describeEntryChanges(before: Node, after: Node, path: string[]): string[] {
+  const reasons: string[] = [];
+  const wasMutations = entriesByKey(before.mutations);
+  const nowMutations = entriesByKey(after.mutations);
+  for (const [key, mutation] of nowMutations) {
+    if (!wasMutations.has(key)) reasons.push(`${label(path, "mutations")} gain ${show(key)}`);
+    else if (wasMutations.get(key) !== mutation)
+      reasons.push(`${label(path, "mutations")} change ${show(key)}`);
+  }
+  for (const key of wasMutations.keys()) {
+    if (!nowMutations.has(key)) reasons.push(`${label(path, "mutations")} lose ${show(key)}`);
+  }
+  const nowIssues = entriesByKey(after.issues);
+  for (const [key, issue] of entriesByKey(before.issues)) {
+    if (!nowIssues.has(key)) reasons.push(`${label(path, "issues")} lose ${show(key)}`);
+    else if (nowIssues.get(key) !== issue)
+      reasons.push(`${label(path, "issues")} change ${show(key)}`);
+  }
+  return reasons;
+}
+
 /**
  * How a schema change lets values through that the schema rejected before,
  * such as a higher `maxLength`, a new `enum` value or a key that is no longer
  * required. Narrowing changes, which only reject more, are not listed. A
- * change it cannot weigh, such as a new `pattern`, is listed as a change.
+ * change it cannot weigh, such as a new `pattern`, a mutation added, changed
+ * or removed, or an issue removed, is listed as a change.
  */
 export function describeSchemaWidening(
   before: unknown,
@@ -158,6 +201,7 @@ export function describeSchemaWidening(
     if (JSON.stringify(before) !== JSON.stringify(after)) reasons.push(`${label(path)} changed`);
     return reasons;
   }
+  reasons.push(...describeEntryChanges(before, after, path));
 
   if (before.schema !== after.schema) {
     if (typeof after.schema === "string") {
@@ -272,4 +316,34 @@ export function describeSchemaWidening(
   }
 
   return reasons;
+}
+
+/** Names in a sentence, such as "dev, staging and production". */
+function inWords(names: string[]): string {
+  return names.length > 1
+    ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
+    : names[0];
+}
+
+/**
+ * How a schema change widens what each environment delivers, from the schema
+ * before and after the change as `delivered` gives them for an environment. A
+ * reason every environment shares is listed once, and any other names the
+ * environments it holds in. Without environments, the schema is weighed once.
+ */
+export function describeEnvironmentsWidening(
+  environments: string[] | false | undefined,
+  delivered: (environment: string | undefined) => [before: unknown, after: unknown],
+): string[] {
+  if (!Array.isArray(environments) || environments.length === 0) {
+    return describeSchemaWidening(...delivered(undefined));
+  }
+  const where = new Map<string, string[]>();
+  for (const environment of environments) {
+    for (const reason of new Set(describeSchemaWidening(...delivered(environment))))
+      where.set(reason, [...(where.get(reason) || []), environment]);
+  }
+  return [...where].map(([reason, names]) =>
+    names.length === environments.length ? reason : `${reason} in ${inWords(names)}`,
+  );
 }

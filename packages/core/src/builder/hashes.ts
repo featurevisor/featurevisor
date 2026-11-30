@@ -173,6 +173,22 @@ export function generateHashForDatafile(datafileContent: DatafileContent): strin
   );
 }
 
+/**
+ * The hash of a feature, global variable or segment in a complete datafile, as
+ * `refreshDatafileHashes` computes it, covering what it reads at any depth,
+ * such as a segment that reads another segment. One memo serves every call.
+ */
+export function createDatafileHasher(
+  datafileContent: DatafileContent,
+): (kind: HashNode[0], key: string) => string {
+  const compute = createHashComputer(
+    datafileContent.features,
+    datafileContent.variables || {},
+    datafileContent.segments,
+  );
+  return (kind, key) => compute([kind, key], new Set()).hash;
+}
+
 /** Refresh against the completed mixed graph with one memo per synchronous pass. */
 export function refreshDatafileHashes(datafileContent: DatafileContent): DatafileContent {
   const compute = createHashComputer(

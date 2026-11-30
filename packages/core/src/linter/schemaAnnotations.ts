@@ -16,6 +16,8 @@ type Path = (string | number)[];
 export interface AnnotationFinding {
   path: Path;
   message: string;
+  /** A `default` its field's own rules reject, which mutation lint words its own way. */
+  failingDefault?: true;
 }
 
 export interface AnnotationFindings {
@@ -25,9 +27,50 @@ export interface AnnotationFindings {
 }
 
 /** Annotations Featurevisor uses itself, which no vocabulary can declare. */
-const FIELD_BUILT_INS = ["title", "default", "examples", "order", "options"];
+export const FIELD_BUILT_INS: readonly string[] = [
+  "title",
+  "default",
+  "examples",
+  "order",
+  "options",
+];
 /** What every choice can carry, `title`, and the name `options` gives the choice's own value. */
-const OPTION_BUILT_INS = ["title", "value"];
+export const OPTION_BUILT_INS: readonly string[] = ["title", "value"];
+
+/**
+ * The built in names each schema that files reference as a vocabulary may
+ * require without listing them, by key: those of annotations for an
+ * `annotationsSchema`, those of a choice for an `optionSchema`, through any
+ * chain of references. A vocabulary written inline is read where it sits.
+ */
+export function getVocabularyBuiltIns(
+  schemasByKey: Record<string, Schema>,
+): Record<string, readonly string[]> {
+  const found: Record<string, Set<string>> = {};
+  const add = (vocabulary: unknown, names: readonly string[]) => {
+    const seen = new Set<string>();
+    let current = vocabulary;
+    while (isSchemaNode(current) && typeof current.schema === "string") {
+      const key = current.schema;
+      if (seen.has(key)) break;
+      seen.add(key);
+      found[key] = found[key] || new Set();
+      names.forEach((name) => found[key].add(name));
+      current = hasOwn(schemasByKey, key) ? schemasByKey[key] : undefined;
+    }
+  };
+  const visit = (node: unknown) => {
+    if (!isSchemaNode(node)) return;
+    add(node.optionSchema, OPTION_BUILT_INS);
+    forEachSchemaChild(node, visit);
+  };
+  for (const schema of Object.values(schemasByKey)) {
+    if (!isSchemaNode(schema)) continue;
+    add(schema.annotationsSchema, FIELD_BUILT_INS);
+    visit(schema);
+  }
+  return Object.fromEntries(Object.entries(found).map(([key, names]) => [key, [...names]]));
+}
 
 /** How a value is shown in a message, and how a choice's value is written as a key of `options`: itself for text, its JSON text otherwise. */
 function show(value: unknown): string {
@@ -54,7 +97,7 @@ export function getSchemaAnnotationFindings(
     owner: Node,
     at: Path,
     field: "annotationsSchema" | "optionSchema",
-    reserved: string[],
+    reserved: readonly string[],
   ) => {
     const given = owner[field];
     if (given === undefined) return undefined;
@@ -155,6 +198,7 @@ export function getSchemaAnnotationFindings(
       errors.push({
         path: at,
         message: `Default ${show(value)} does not pass the field's own rules.`,
+        failingDefault: true,
       });
     }
   };

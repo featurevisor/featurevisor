@@ -223,7 +223,12 @@ function compareDatafiles(
   const more: string[] = [];
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (!ENTRIES.includes(key)) {
-      if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) problems.push(key);
+      // A schema's conditions are simplified with the rest, so schemas compare as entries do.
+      const equal =
+        key === "schemas"
+          ? same(before[key], after[key])
+          : JSON.stringify(before[key]) === JSON.stringify(after[key]);
+      if (!equal) problems.push(key);
       continue;
     }
     const a = before[key] || {};

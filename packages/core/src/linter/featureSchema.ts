@@ -517,25 +517,25 @@ function refineVariableValueObject(
   const schemaProperties = variableSchema.properties;
   const additionalProperties = variableSchema.additionalProperties;
 
-  if (schemaProperties && typeof schemaProperties === "object") {
-    // As in JSON Schema, only keys listed in `required` must be present.
-    // Without the list every property is optional, matching generated types.
-    const requiredKeys = (variableSchema.required || []).filter((k) =>
-      Object.prototype.hasOwnProperty.call(schemaProperties, k),
-    );
-
-    for (const key of requiredKeys) {
-      if (!Object.prototype.hasOwnProperty.call(variableValue, key)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: mutation
-            ? `${subject} is missing required property "${key}".`
-            : `Missing required property "${key}" in variable "${getVariableLabel(variableSchema, variableKey, path)}"`,
-          path: [...path, key],
-        });
-      }
+  // As in JSON Schema, only keys listed in `required` must be present, and each of them must be,
+  // whatever `properties` and `additionalProperties` hold, as `@featurevisor/schemas` reads it.
+  // Without the list every property is optional, matching generated types.
+  const requiredKeys = (
+    Array.isArray(variableSchema.required) ? variableSchema.required : []
+  ).filter((key): key is string => typeof key === "string");
+  for (const key of requiredKeys) {
+    if (!Object.prototype.hasOwnProperty.call(variableValue, key)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: mutation
+          ? `${subject} is missing required property "${key}".`
+          : `Missing required property "${key}" in variable "${getVariableLabel(variableSchema, variableKey, path)}"`,
+        path: [...path, key],
+      });
     }
+  }
 
+  if (schemaProperties && typeof schemaProperties === "object") {
     for (const key of Object.keys(variableValue)) {
       const propSchema = schemaProperties[key];
       // `additionalProperties: true` allows any other key with any value, unchecked.

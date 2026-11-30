@@ -105,9 +105,10 @@ function createProject(files: Record<string, string>) {
   return { root, projectConfig, datasource };
 }
 
-async function run(spec: string) {
+async function run(spec: string, files: Record<string, string> = {}) {
   const { root, projectConfig, datasource } = createProject({
     "tests/schemas/signUp.spec.yml": spec,
+    ...files,
   });
   try {
     const deps = { rootDirectoryPath: root, projectConfig, datasource, options: {} };
@@ -343,5 +344,159 @@ assertions:
         ["assertions.2.expectedToBeValid", "Add `expectedToBeValid` or `expectedIssues`."],
       ]),
     );
+  });
+
+  describe("a mutation that repoints a reference", () => {
+    const form = (next: string) => `description: A form
+
+tags:
+  - web
+
+type: object
+
+properties:
+  kind:
+    type: string
+  address:
+    schema: address
+
+mutations:
+  production:
+    - key: rich
+      conditions:
+        input: kind
+        operator: equals
+        value: rich
+      mutate:
+        properties.address.schema: ${next}
+`;
+    const files = {
+      "schemas/address.yml":
+        "description: An address\n\ntype: object\n\nproperties:\n  city:\n    type: string\n",
+      "schemas/addressNext.yml":
+        "description: The next address\n\ntype: object\n\nproperties:\n  street:\n    type: string\n",
+    };
+
+    test("a target delivers the schema it points to, so a spec with the target passes", async () => {
+      const result = await run(
+        `schema: signUp
+
+assertions:
+  - environment: production
+    value:
+      accountType: personal
+      displayName: Ada
+    expectedToBeValid: true
+`,
+        {
+          ...files,
+          "schemas/form.yml": form("addressNext"),
+          "tests/schemas/form.spec.yml": `schema: form
+
+assertions:
+  - description: A rich form takes the next address
+    environment: production
+    target: web
+    value:
+      kind: rich
+      address:
+        street: Main Street
+    expectedToBeValid: true
+
+  - description: The next address has its own rules
+    environment: production
+    target: web
+    value:
+      kind: rich
+      address:
+        street: 5
+    expectedIssues:
+      - path: [address, street]
+        code: type
+`,
+        },
+      );
+
+      expect(result.lint).toEqual([]);
+      expect(result.assertions).toEqual(Array(3).fill({ passed: true, errors: [] }));
+    });
+
+    test("lint checks the patterns of the schema it points to, which the target delivers", async () => {
+      const { root, projectConfig, datasource } = createProject({
+        ...files,
+        "schemas/addressNext.yml":
+          'description: The next address\n\ntype: object\n\nproperties:\n  street:\n    type: string\n    pattern: "^(?=[A-Z])"\n',
+        "schemas/form.yml": form("addressNext"),
+      });
+      try {
+        const deps = { rootDirectoryPath: root, projectConfig, datasource, options: {} };
+        const lint = await lintProject(deps as any, { json: true });
+
+        expect(lint.errors.map(({ key, code, path: at }) => [key, code, at.join(".")])).toEqual([
+          ["addressNext", "unportable_regex", "properties.street.pattern"],
+        ]);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test("a key no schema has fails lint as an unknown reference", async () => {
+      const result = await run(
+        `schema: signUp
+
+assertions:
+  - environment: production
+    value:
+      accountType: personal
+      displayName: Ada
+    expectedToBeValid: true
+`,
+        { ...files, "schemas/form.yml": form("adressNext") },
+      );
+
+      expect(result.lint).toEqual([
+        [
+          "mutations.production.0",
+          'With mutation "rich", the schema fails: Unknown schema "adressNext" (at properties.address.schema)',
+        ],
+      ]);
+    });
+  });
+
+  test("an assertion whose datafile lacks the schema says why", async () => {
+    const result = await run(
+      `schema: signUp
+
+assertions:
+  - description: A target that builds schema 2
+    environment: production
+    target: legacy
+    value:
+      accountType: personal
+      displayName: Ada
+    expectedToBeValid: true
+`,
+      {
+        "targets/legacy.yml": 'description: Legacy\nschemaVersion: "2"\ntag: web\n',
+        "schemas/broken.yml": "description: Broken\ntype: [object\n",
+        "tests/schemas/broken.spec.yml": `schema: broken
+
+assertions:
+  - description: Without a target
+    environment: production
+    value: {}
+    expectedToBeValid: true
+`,
+      },
+    );
+
+    expect(result.assertions.map(({ errors }) => errors)).toEqual([
+      [
+        'The datafile for environment "production" lacks schema "broken", since its file could not be read. Run lint to see why.',
+      ],
+      [
+        'Target "legacy" builds datafiles with schema "2", which carry no schemas. Test schema "signUp" without a target, or with one that builds schema "4".',
+      ],
+    ]);
   });
 });

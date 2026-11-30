@@ -24,7 +24,7 @@ export interface ConditionsView {
   expressions: boolean;
 }
 
-const KINDS = ["feature", "segment", "variable"];
+const KINDS = ["feature", "segment", "variable", "schema"];
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);

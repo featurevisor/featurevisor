@@ -18,7 +18,8 @@ import {
 import { DiffGit, diffError, type DiffSelection, type GitFile } from "./git";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import { getTargetSchemaKeys } from "../targeting";
-import { describeSchemaWidening } from "./schemaWidening";
+import { describeEnvironmentsWidening } from "./schemaWidening";
+import { resolveSchemaEnvironment, toDatafileSchema } from "../builder/schemas";
 
 const entities = [
   "feature",
@@ -62,6 +63,30 @@ export interface DiffOptions {
   from?: string;
   to?: string;
   set?: string;
+}
+
+/**
+ * A schema as one environment's datafile delivers it, so mutations by
+ * environment and under conditions are weighed as applications receive them,
+ * or the schema as written when it cannot be built, which lint reports.
+ */
+function deliveredSchema(schema: unknown, environment: string | undefined, config: ProjectConfig) {
+  try {
+    // Annotations never decide whether a value passes.
+    return toDatafileSchema(resolveSchemaEnvironment(schema as Schema, environment, config), {
+      annotations: false,
+    });
+  } catch {
+    return schema;
+  }
+}
+
+/** How a schema change widens what each environment's datafile delivers. */
+function describeDeliveredWidening(before: unknown, after: unknown, config: ProjectConfig) {
+  return describeEnvironmentsWidening(config.environments, (environment) => [
+    deliveredSchema(before, environment, config),
+    deliveredSchema(after, environment, config),
+  ]);
 }
 
 export function diffDefinitions(
@@ -228,7 +253,11 @@ export function diffDefinitions(
       entity.entity = "scenario";
     }
     if (entity.entity === "schema" && kind === "changed") {
-      const reasons = describeSchemaWidening(previous, next);
+      const reasons = describeDeliveredWidening(
+        withBuiltConditions("schema", previous, view),
+        withBuiltConditions("schema", next, view),
+        entity.set === undefined ? config : getProjectConfigForSet(config, entity.set),
+      );
       if (reasons.length) widened.push({ key: entity.key, set: entity.set, reasons });
     }
     const inheritance = describeInheritanceChanges(

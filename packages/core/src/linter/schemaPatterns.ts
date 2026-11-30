@@ -208,14 +208,51 @@ type PatternNode = {
   additionalProperties?: unknown;
   oneOf?: unknown[];
   properties?: Record<string, unknown>;
+  issues?: unknown;
 };
 
-/** Every `pattern` in a schema, with its path, through `properties`, `items`, `additionalProperties` and `oneOf`. */
+export interface SchemaPattern {
+  pattern: string;
+  path: (string | number)[];
+  /** For the value of an `input` leaf, the operator that tests it, `matches` or `notMatches`. */
+  operator?: string;
+}
+
+/**
+ * The patterns `input` leaves test what users send against, in conditions as
+ * trees, which expressions expand into, through `and`, `or` and `not`.
+ */
+function getInputPatterns(
+  conditions: unknown,
+  path: (string | number)[],
+  found: SchemaPattern[],
+): void {
+  if (Array.isArray(conditions)) {
+    conditions.forEach((child, index) => getInputPatterns(child, [...path, index], found));
+    return;
+  }
+  if (!conditions || typeof conditions !== "object") return;
+  const leaf = conditions as Record<string, unknown>;
+  for (const group of ["and", "or", "not"])
+    if (Array.isArray(leaf[group])) getInputPatterns(leaf[group], [...path, group], found);
+  if (
+    typeof leaf.input === "string" &&
+    (leaf.operator === "matches" || leaf.operator === "notMatches") &&
+    typeof leaf.value === "string"
+  )
+    found.push({ pattern: leaf.value, path: [...path, "value"], operator: leaf.operator });
+}
+
+/**
+ * Every `pattern` in a schema, with its path, through `properties`, `items`,
+ * `additionalProperties` and `oneOf`, and the patterns of `input` leaves in its
+ * mutations and issues, which name their operator.
+ */
 export function getSchemaPatterns(
   schema: unknown,
   path: (string | number)[] = [],
-  found: { pattern: string; path: (string | number)[] }[] = [],
-): { pattern: string; path: (string | number)[] }[] {
+  found: SchemaPattern[] = [],
+): SchemaPattern[] {
   if (!schema || typeof schema !== "object" || Array.isArray(schema)) return found;
   const node = schema as PatternNode;
   if (typeof node.pattern === "string")
@@ -266,10 +303,19 @@ export function getSchemaPatterns(
   const fromList = (list: unknown, at: (string | number)[]) => {
     if (Array.isArray(list))
       list.forEach((mutation, index) => {
-        const entry = mutation as { mutate?: unknown; mutations?: unknown };
+        const entry = mutation as { conditions?: unknown; mutate?: unknown; mutations?: unknown };
+        getInputPatterns(entry?.conditions, [...at, index, "conditions"], found);
         fromMutate(entry?.mutate, [...at, index, "mutate"]);
         // Nested mutations set patterns too.
         fromList(entry?.mutations, [...at, index, "mutations"]);
+      });
+  };
+  const fromIssues = (list: unknown, at: (string | number)[]) => {
+    if (Array.isArray(list))
+      list.forEach((issue, index) => {
+        const entry = issue as { conditions?: unknown; issues?: unknown };
+        getInputPatterns(entry?.conditions, [...at, index, "conditions"], found);
+        fromIssues(entry?.issues, [...at, index, "issues"]);
       });
   };
   // A list, or a list per environment at a schema's root.
@@ -278,5 +324,6 @@ export function getSchemaPatterns(
     for (const [environment, list] of Object.entries(mutations))
       fromList(list, [...path, "mutations", environment]);
   else fromList(mutations, [...path, "mutations"]);
+  fromIssues(node.issues, [...path, "issues"]);
   return found;
 }

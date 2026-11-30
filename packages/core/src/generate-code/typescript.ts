@@ -998,6 +998,11 @@ export type Variation<F extends FeatureKey> = Features[F] extends { variation: i
     `Variables file written at: ${getRelativePath(rootDirectoryPath, variablesFilePath)}`,
   );
 
+  // With neither features nor global variables, both key types are never, and TypeScript rejects
+  // overloads beside an implementation that takes never (TS2394). The implementation then takes
+  // any key, and the overloads still accept none.
+  const keyParameterType =
+    parsedFeatures.length + parsedVariables.length > 0 ? "FeatureKey | VariableKey" : "string";
   const functionsFileContent = `
 import type { FeatureKey, Variation, FeatureVariableKey, FeatureVariableType } from "./features.js";
 import type { VariableKey, VariableType } from "./variables.js";
@@ -1025,7 +1030,7 @@ export function getVariable<K extends VariableKey>(
   context?: Context,
 ): VariableType<K> | null;
 export function getVariable(
-  featureKeyOrVariableKey: FeatureKey | VariableKey,
+  featureKeyOrVariableKey: ${keyParameterType},
   variableKeyOrContext: string | Context = {},
   context: Context = {},
 ): unknown {
@@ -1099,7 +1104,7 @@ export function useVariable<K extends VariableKey>(
   context?: Context,
 ): VariableType<K> | null;
 export function useVariable(
-  featureKeyOrVariableKey: FeatureKey | VariableKey,
+  featureKeyOrVariableKey: ${keyParameterType},
   variableKeyOrContext: string | Context = {},
   context: Context = {},
 ): unknown {

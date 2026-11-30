@@ -52,7 +52,7 @@ import {
   findDisallowedCheckOperators,
 } from "../linter/comparisonOperators";
 import { Datasource, FilesystemAdapter, getExistingStateFilePath } from "../datasource";
-import { generateHashForDatafile, refreshDatafileHashes } from "./hashes";
+import { createDatafileHasher, generateHashForDatafile, refreshDatafileHashes } from "./hashes";
 import { buildSchemasSection, getSchemaDependencyRoots, resolveSchemaEnvironment } from "./schemas";
 import { getTargetSchemaKeys } from "../targeting";
 
@@ -1052,14 +1052,6 @@ export async function buildDatafile(
     return acc;
   }, {});
 
-  // Datafiles without schemas have no `schemas` key, so their bytes and revisions stay as they were.
-  if (deliveredSchemaKeys.length > 0) {
-    datafileContent.schemas = buildSchemasSection(deliveredSchemaKeys, schemasByKey, {
-      annotations: options.includeAnnotations,
-      stringify: projectConfig.stringify,
-    });
-  }
-
   datafileContent.variables = variables.reduce(
     (acc, variable) => {
       acc[variable.key] = variable.value;
@@ -1076,6 +1068,17 @@ export async function buildDatafile(
       existingState.features[featureKey].hash = datafileContent.features[featureKey].hash;
     }
   });
+
+  // Datafiles without schemas have no `schemas` key, so their bytes and revisions stay as they were.
+  // Schemas come after the other hashes, since a schema's hash covers what its conditions read.
+  if (deliveredSchemaKeys.length > 0) {
+    datafileContent.schemas = buildSchemasSection(
+      deliveredSchemaKeys,
+      schemasByKey,
+      { annotations: options.includeAnnotations, stringify: projectConfig.stringify },
+      createDatafileHasher(datafileContent),
+    );
+  }
 
   if (options.revisionFromHash) {
     const datafileHash = generateHashForDatafile(datafileContent);

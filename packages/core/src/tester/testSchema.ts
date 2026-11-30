@@ -34,6 +34,23 @@ function describeIssue(issue: SchemaIssue) {
   };
 }
 
+/** Why an assertion's datafile lacks the schema it tests, for each way it can. */
+function getUndeliveredSchemaMessage(
+  schemaKey: string,
+  environment: string | false | null | undefined,
+  target: string | null | undefined,
+  datafile: { schemaVersion?: string },
+): string {
+  if (target && datafile.schemaVersion === "2") {
+    return `Target "${target}" builds datafiles with schema "2", which carry no schemas. Test schema "${schemaKey}" without a target, or with one that builds schema "4".`;
+  }
+  if (target) {
+    return `Target "${target}" does not deliver schema "${schemaKey}". Tag the schema for it, or list it in its includeSchemas.`;
+  }
+  // A datafile without a target carries every schema, so this one could not be read.
+  return `The datafile${environment ? ` for environment "${environment}"` : ""} lacks schema "${schemaKey}", since its file could not be read. Run lint to see why.`;
+}
+
 /**
  * Runs a schema's spec: each assertion validates its value with
  * `@featurevisor/schemas`, against the datafile its environment, and target
@@ -87,7 +104,7 @@ export async function testSchema(
       !Object.prototype.hasOwnProperty.call(datafile.schemas, test.schema)
     ) {
       fail(
-        `Target "${assertion.target}" does not deliver schema "${test.schema}". Tag the schema for it, or list it in its includeSchemas.`,
+        getUndeliveredSchemaMessage(test.schema, assertion.environment, assertion.target, datafile),
         test.schema,
         undefined,
       );

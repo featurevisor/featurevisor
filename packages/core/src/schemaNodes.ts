@@ -85,15 +85,17 @@ export function mapSchemaChildren(node: SchemaNode, map: (child: unknown) => unk
 /**
  * Where a mutation's operation path ends, read as a schema is shaped: at a
  * node, at a node's fields under `properties`, at its `oneOf` branches, at a
- * node's `mutations` or `issues`, or outside the schema's nodes, such as at
- * `required`, a message or an annotation. A field named `issues` under
- * `properties` is a field.
+ * node's `schema` reference, at a node's `mutations` or `issues`, or outside
+ * the schema's nodes, such as at `required`, a message or an annotation. A
+ * field named `issues` or `schema` under `properties` is a field.
  */
-export type SchemaPathEnd = "node" | "fields" | "branches" | "rules" | "outside";
+export type SchemaPathEnd = "node" | "fields" | "branches" | "reference" | "rules" | "outside";
 
 export function schemaPathEnd(path: ReadonlyArray<unknown>): SchemaPathEnd {
-  let position: "node" | "fields" | "branches" = "node";
+  let position: "node" | "fields" | "branches" | "reference" = "node";
   for (const part of path) {
+    // A path that goes on past a reference reaches into the key it names, which is no node.
+    if (position === "reference") return "outside";
     if (position !== "node") {
       position = "node";
       continue;
@@ -101,6 +103,7 @@ export function schemaPathEnd(path: ReadonlyArray<unknown>): SchemaPathEnd {
     if (part === "mutations" || part === "issues") return "rules";
     if (part === "properties") position = "fields";
     else if (part === "oneOf") position = "branches";
+    else if (part === "schema") position = "reference";
     else if (part !== "items" && part !== "additionalProperties") return "outside";
   }
   return position;
@@ -109,7 +112,8 @@ export function schemaPathEnd(path: ReadonlyArray<unknown>): SchemaPathEnd {
 /**
  * The schema nodes a value written at an end holds, with the path parts that
  * lead to each from the value: the value itself at a node, each field's at a
- * node's fields, and each branch, or the one appended, at its branches.
+ * node's fields, and each branch, or the one appended, at its branches. A
+ * value written at a reference is a schema's key, which holds no node.
  */
 export function writtenSchemaNodes(
   end: SchemaPathEnd,

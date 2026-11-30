@@ -17,7 +17,7 @@ import {
   variableNode,
 } from "../datasource/dependencies";
 import { visitConditionLocations } from "../datasource/conditionLocations";
-import { isSchemaNode, mapSchemaChildren } from "../schemaNodes";
+import { isSchemaNode, mapSchemaChildren, schemaPathEnd, writtenSchemaNodes } from "../schemaNodes";
 import { getSchemaClosure, getSchemaReferences } from "../targeting";
 import { resolveForEnvironment, type InheritConfig } from "./environments";
 import { generateHashFromString } from "./hashes";
@@ -250,13 +250,32 @@ export function applyAlwaysMutations<T>(node: T): T {
   return (rest.length > 0 ? { ...(rules as object), mutations: rest } : rules) as T;
 }
 
-/** Every `conditions` a schema's mutations hold, at any node. */
-function getSchemaConditions(schema: unknown): Conditions[] {
+/** Every `conditions` a schema's mutations and issues hold, at any node. */
+export function getSchemaConditions(schema: unknown): Conditions[] {
   const found: Conditions[] = [];
   visitConditionLocations("schema", schema, (_location, conditions) => {
     if (conditions !== undefined) found.push(conditions as Conditions);
   });
   return found;
+}
+
+/** What a schema's conditions can read that has a hash of its own: a segment, a feature or a global variable. */
+export type SchemaReadKind = "segment" | "feature" | "variable";
+
+/**
+ * What a schema's conditions read, at any node, by kind and key: segments,
+ * features for their flags and variables, and global variables, as a
+ * feature's hash follows its conditions.
+ */
+function getSchemaReads(schema: unknown): [SchemaReadKind, string][] {
+  const reads: [SchemaReadKind, string][] = [];
+  for (const conditions of getSchemaConditions(schema)) {
+    const references = getConditionReferences(conditions);
+    references.segments.forEach((key) => reads.push(["segment", key]));
+    references.features.forEach((key) => reads.push(["feature", key]));
+    references.variables.forEach((key) => reads.push(["variable", key]));
+  }
+  return reads;
 }
 
 /**
@@ -277,17 +296,81 @@ export function getSchemaDependencyRoots(schema: unknown): string[] {
   return roots;
 }
 
-/** Mutations compiled, as variable overrides are, so applications apply operations and parse no notation. */
-function compileSchemaMutations(mutations: SchemaMutation[], options: DatafileSchemaOptions) {
-  return mutations.map((mutation) => ({
-    key: mutation.key,
-    conditions: compileConditions(mutation.conditions, options.stringify),
-    operations: compileMutate(mutation.mutate).map((operation) =>
-      "value" in operation
-        ? { ...operation, value: stripNode(operation.value, options) }
-        : operation,
-    ),
-  }));
+/** The keys a datafile leaves out of a node: the root's own as well at the root, and annotations when off. */
+function removedKeys(options: DatafileSchemaOptions, root: boolean): string[] {
+  return [
+    ...MAINTAINER_FIELDS,
+    ...(root ? ROOT_ONLY_FIELDS : []),
+    ...(options.annotations === false ? ["annotations"] : []),
+  ];
+}
+
+/**
+ * Whether an operation's path goes through a key the datafile leaves out of
+ * the node it reaches, so applying it would deliver what was left out. A
+ * field, a message or an annotation of that name is no such key. A root's own
+ * keys count only at the root itself.
+ */
+function writesRemovedKey(
+  path: VariableMutationOperation["path"],
+  options: DatafileSchemaOptions,
+  root: boolean,
+): boolean {
+  return path.some(
+    (part, index) =>
+      typeof part === "string" &&
+      removedKeys(options, root && index === 0).includes(part) &&
+      schemaPathEnd(path.slice(0, index)) === "node",
+  );
+}
+
+/**
+ * A value a mutation writes, with the schema nodes it holds as a datafile
+ * carries them and everything else as written, such as a message map or an
+ * annotation's `default`, whose keys may be named like maintainer fields.
+ */
+function compileWrittenValue(
+  path: VariableMutationOperation["path"],
+  value: unknown,
+  options: DatafileSchemaOptions,
+): unknown {
+  const written = writtenSchemaNodes(schemaPathEnd(path), value);
+  if (written.length === 0) return value;
+  // The value is a node itself, or a branch appended, unless it holds fields or branches.
+  if (written[0].path.length === 0) return stripNode(written[0].node, options);
+  const nodes = written.map(({ node, path: [part] }) => [part, stripNode(node, options)] as const);
+  return Array.isArray(value) ? nodes.map(([, node]) => node) : Object.fromEntries(nodes);
+}
+
+/**
+ * Mutations compiled, as variable overrides are, so applications apply
+ * operations and parse no notation. Operations that write a key the datafile
+ * leaves out of a node, such as a `description`, or annotations when they are
+ * off, are left out, and a mutation left with none is left out with them.
+ */
+function compileSchemaMutations(
+  mutations: SchemaMutation[],
+  options: DatafileSchemaOptions,
+  root: boolean,
+) {
+  return mutations.flatMap((mutation) => {
+    const compiled = compileMutate(mutation.mutate);
+    const operations = compiled
+      .filter((operation) => !writesRemovedKey(operation.path, options, root))
+      .map((operation) =>
+        "value" in operation
+          ? { ...operation, value: compileWrittenValue(operation.path, operation.value, options) }
+          : operation,
+      );
+    if (operations.length === 0 && compiled.length > 0) return [];
+    return [
+      {
+        key: mutation.key,
+        conditions: compileConditions(mutation.conditions, options.stringify),
+        operations,
+      },
+    ];
+  });
 }
 
 /** Issues with conditions written as features' are, and no maintainer's description. */
@@ -297,20 +380,23 @@ function compileSchemaIssues(entries: SchemaIssueEntry[], options: DatafileSchem
   );
 }
 
-function stripNode(node: unknown, options: DatafileSchemaOptions): unknown {
+/** A node as a datafile carries it, without the keys `removedKeys` names, at any depth. */
+function stripNode(node: unknown, options: DatafileSchemaOptions, root = false): unknown {
   if (Array.isArray(node)) return node.map((item) => stripNode(item, options));
   if (!isSchemaNode(node)) return node;
   const record = mapSchemaChildren(applyAlwaysMutations(flattenSchemaEntries(node)), (child) =>
     stripNode(child, options),
   );
+  const removed = removedKeys(options, root);
   const result: Record<string, unknown> = {};
   for (const key of datafileKeys(record)) {
     const value = record[key];
-    if (MAINTAINER_FIELDS.includes(key)) continue;
-    if (key === "annotations" && options.annotations === false) continue;
-    if (key === "mutations" && Array.isArray(value))
-      result[key] = compileSchemaMutations(value as SchemaMutation[], options);
-    else if (key === "issues" && Array.isArray(value))
+    if (removed.includes(key)) continue;
+    if (key === "mutations" && Array.isArray(value)) {
+      const mutations = compileSchemaMutations(value as SchemaMutation[], options, root);
+      // Mutations that wrote only annotations leave nothing to apply.
+      if (mutations.length > 0 || value.length === 0) result[key] = mutations;
+    } else if (key === "issues" && Array.isArray(value))
       result[key] = compileSchemaIssues(value as SchemaIssueEntry[], options);
     else result[key] = value;
   }
@@ -326,9 +412,7 @@ export function toDatafileSchema(
   schema: Schema,
   options: DatafileSchemaOptions = {},
 ): DatafileSchema {
-  const stripped = stripNode(schema, options) as Record<string, unknown>;
-  for (const field of ROOT_ONLY_FIELDS) delete stripped[field];
-  return stripped as DatafileSchema;
+  return stripNode(schema, options, true) as DatafileSchema;
 }
 
 /**
@@ -336,15 +420,40 @@ export function toDatafileSchema(
  * every schema they reference. Each entry's `hash` covers the entry and every
  * schema it references at any depth, annotations included, so a change to
  * `address` changes the hash of `signUp` when `signUp` references it, and a
- * change of wording makes `datafile_set` name the schema.
+ * change of wording makes `datafile_set` name the schema. It covers what
+ * their conditions read too, with `hashOf`, as a feature's hash covers its
+ * segments, so a flag rolled out or a segment changed names the schema. A
+ * schema whose conditions read none of these keeps the hash of its schemas
+ * alone.
  */
 export function buildSchemasSection(
   schemaKeys: string[],
   schemasByKey: Record<string, Schema>,
   options: DatafileSchemaOptions = {},
+  /** The hash of a segment, feature or global variable the datafile carries, covering what it reads. */
+  hashOf: (kind: SchemaReadKind, key: string) => string = () => "",
 ): Record<string, DatafileSchema> {
   const entries: Record<string, DatafileSchema> = {};
   for (const key of schemaKeys) entries[key] = toDatafileSchema(schemasByKey[key], options);
+  return hashSchemasSection(entries, hashOf);
+}
+
+/**
+ * A schemas section with each entry's `hash`, as `buildSchemasSection` gives
+ * it, from entries as a datafile carries them. An entry's own `hash`, when it
+ * has one, is replaced, so a datafile whose conditions changed after it was
+ * built can be hashed again.
+ */
+export function hashSchemasSection(
+  section: Record<string, DatafileSchema>,
+  hashOf: (kind: SchemaReadKind, key: string) => string = () => "",
+): Record<string, DatafileSchema> {
+  const entries: Record<string, DatafileSchema> = {};
+  for (const [key, schema] of Object.entries(section)) {
+    const entry = { ...schema };
+    delete entry.hash;
+    entries[key] = entry;
+  }
 
   const referencesOf = new Map<string, string[]>();
   const getReferences = (key: string) => {
@@ -357,14 +466,37 @@ export function buildSchemasSection(
   };
   const closure = (key: string): string[] =>
     [...getSchemaClosure([key], (name) => entries[name], getReferences)].sort();
+  const readsOf = new Map<string, [SchemaReadKind, string][]>();
+  const getReads = (key: string) => {
+    let reads = readsOf.get(key);
+    if (!reads) {
+      reads = getSchemaReads(entries[key]);
+      readsOf.set(key, reads);
+    }
+    return reads;
+  };
 
-  const section: Record<string, DatafileSchema> = {};
-  for (const key of schemaKeys) {
-    const covered = closure(key).map((name) => [name, entries[name]]);
-    section[key] = {
-      hash: generateHashFromString(JSON.stringify({ key, schemas: covered })),
+  const hashed: Record<string, DatafileSchema> = {};
+  for (const key of Object.keys(entries)) {
+    const names = closure(key);
+    const covered = names.map((name) => [name, entries[name]]);
+    // What the conditions of every schema it covers read, once each and in one order.
+    const reads = [
+      ...new Set(names.flatMap((name) => getReads(name).map((read) => JSON.stringify(read)))),
+    ]
+      .sort()
+      .map((text) => {
+        const [kind, read] = JSON.parse(text) as [SchemaReadKind, string];
+        return [kind, read, hashOf(kind, read)];
+      });
+    hashed[key] = {
+      hash: generateHashFromString(
+        JSON.stringify(
+          reads.length > 0 ? { key, schemas: covered, reads } : { key, schemas: covered },
+        ),
+      ),
       ...entries[key],
     };
   }
-  return section;
+  return hashed;
 }

@@ -243,6 +243,235 @@ properties:
     ]);
   });
 
+  test("delivered patterns meet the strict backtracking rules, and segments keep the rules they had", async () => {
+    const strict = `description: Strict
+
+type: object
+
+properties:
+  code:
+    type: string
+    pattern: "^(a{1,3})+$"
+  word:
+    type: string
+    pattern: "^(a|b|ab)*c$"
+  email:
+    type: string
+    pattern: "^[a-z0-9._%+-]+@[a-z0-9.-]+\\\\.[a-z]{2,}$"
+  host:
+    type: string
+    pattern: "^([a-z]+\\\\.)*[a-z]+$"
+  date:
+    type: string
+    pattern: "^\\\\d{4}-\\\\d{2}-\\\\d{2}$"
+  postcode:
+    type: string
+    pattern: "^([A-Z]{2})?[0-9]{5}$"
+`;
+    const errors = await lint({
+      "schemas/strict.yml": strict,
+      "targets/web.yml": "description: Web\n\nincludeSchemas: [strict]\n",
+    });
+    expect(errors.map(({ code, at, message }) => ({ code, at, message }))).toEqual([
+      {
+        code: "regex_backtracking",
+        at: ["properties", "code", "pattern"],
+        message:
+          '`pattern` repeats the group "(a{1,3})+", whose repetitions can split the same text in many ways. Most SDKs then take exponential time on short inputs. Make each repetition start or end with a distinct character. Target "web" delivers this schema to applications, which test untrusted input against it.',
+      },
+      {
+        code: "regex_backtracking",
+        at: ["properties", "word", "pattern"],
+        message:
+          '`pattern` repeats the group "(a|b|ab)*", where one alternative can match the start of another, so its repetitions can split the same text in more than one way. Most SDKs can then take exponential time on short inputs. Give each alternative a different first character. Target "web" delivers this schema to applications, which test untrusted input against it.',
+      },
+    ]);
+
+    // An attribute's pattern in a segment answers as in earlier versions.
+    expect(
+      await lint({
+        "segments/codes.yml": `description: Codes
+
+conditions:
+  - attribute: userId
+    operator: matches
+    value: "^(a{1,3})+$"
+  - attribute: userId
+    operator: notMatches
+    value: "^(a|b|ab)*c$"
+`,
+      }),
+    ).toEqual([]);
+  });
+
+  test("a closed object requires only fields it lists, and an open one may require others", async () => {
+    const errors = await lint({
+      "schemas/signUp.yml": `description: A sign up form
+
+type: object
+
+properties:
+  email:
+    type: string
+  password:
+    type: string
+  address:
+    type: object
+    properties:
+      city:
+        type: string
+    required: [city, country]
+  extras:
+    type: object
+    additionalProperties: true
+    required: [token]
+  labels:
+    type: object
+    additionalProperties:
+      type: string
+    required: [en]
+  flat:
+    type: object
+    required: [anything]
+
+required: [emial, password]
+
+mutations:
+  - key: more
+    conditions:
+      input: email
+      operator: exists
+    mutate:
+      required:appendUnique: pasword
+`,
+    });
+
+    expect(errors.map(({ at, message }) => ({ at: at.join("."), message }))).toEqual([
+      {
+        at: "properties.address.required.1",
+        message:
+          'Unknown required field "country". This object takes no keys beyond its `properties`, so no value could have it. Fields: city.',
+      },
+      {
+        at: "required.0",
+        message:
+          'Unknown required field "emial". Did you mean "email"? This object takes no keys beyond its `properties`, so no value could have it. Fields: email, password, address, extras, labels, flat.',
+      },
+    ]);
+
+    // Once the authored names are fixed, a mutation that requires another is reported under it.
+    const mutated = await lint({
+      "schemas/signUp.yml": `description: A sign up form
+
+type: object
+
+properties:
+  email:
+    type: string
+  password:
+    type: string
+
+required: [email]
+
+mutations:
+  - key: more
+    conditions:
+      input: email
+      operator: exists
+    mutate:
+      required:appendUnique: pasword
+`,
+    });
+    expect(mutated.map(({ at, message }) => ({ at: at.join("."), message }))).toEqual([
+      {
+        at: "mutations.0",
+        message:
+          'With mutation "more", the schema fails: Unknown required field "pasword". Did you mean "password"? This object takes no keys beyond its `properties`, so no value could have it. Fields: email, password. (at required.1)',
+      },
+    ]);
+  });
+
+  test("a vocabulary may require the built in names it cannot declare, and no other unlisted name", async () => {
+    const signUp = (required: string) => `description: A sign up form
+
+type: object
+
+annotationsSchema:
+  type: object
+  properties:
+    help:
+      type: string
+  required: [${required}]
+
+properties:
+  plan:
+    type: string
+    enum: [free, pro]
+    optionSchema:
+      type: object
+      properties:
+        price:
+          type: number
+      required: [title]
+    annotations:
+      title: Plan
+      options:
+        free:
+          title: Free
+        pro:
+          title: Pro
+
+annotations:
+  title: Sign up
+`;
+    const profile = `description: A profile
+
+type: object
+
+annotationsSchema:
+  schema: formAnnotations
+
+properties:
+  name:
+    type: string
+    annotations:
+      title: Name
+
+annotations:
+  title: Profile
+`;
+    const formAnnotations =
+      "description: Annotations for forms\n\ntype: object\n\nproperties:\n  help:\n    type: string\n\nrequired: [title]\n";
+
+    expect(
+      await lint({
+        "schemas/signUp.yml": signUp("title"),
+        "schemas/profile.yml": profile,
+        "schemas/formAnnotations.yml": formAnnotations,
+      }),
+    ).toEqual([]);
+
+    const errors = await lint({
+      "schemas/signUp.yml": signUp("titel"),
+      // A schema no file uses as a vocabulary lists every name it requires.
+      "schemas/plain.yml": formAnnotations,
+    });
+    expect(errors.map(({ key, at, message }) => ({ key, at: at.join("."), message }))).toEqual([
+      {
+        key: "plain",
+        at: "required.0",
+        message:
+          'Unknown required field "title". This object takes no keys beyond its `properties`, so no value could have it. Fields: help.',
+      },
+      {
+        key: "signUp",
+        at: "annotationsSchema.required.0",
+        message:
+          'Unknown required field "titel". Did you mean "title"? This object takes no keys beyond its `properties`, so no value could have it. Fields: help.',
+      },
+    ]);
+  });
+
   test("delivered patterns keep to what every SDK reads alike", async () => {
     const patterns = [
       "\\bword\\b",
@@ -671,6 +900,107 @@ mutations:
       'With mutation "unknown", the `default` at properties.newsletter.annotations.default does not pass its field\'s rules.',
       'With mutation "belgian", the `default` at properties.country.annotations.default does not pass its field\'s rules.',
     ]);
+  });
+
+  test("annotations a mutation writes or leaves are checked as authored ones are, each once", async () => {
+    const root = createProject({
+      "schemas/signUp.yml": `description: A sign up form
+
+tags:
+  - web
+
+type: object
+
+annotationsSchema:
+  type: object
+  properties:
+    placeholder:
+      type: string
+
+properties:
+  name:
+    type: string
+    annotations:
+      title: Name
+  kind:
+    type: string
+    enum: [a, b]
+    annotations:
+      options:
+        a:
+          title: A
+        b:
+          title: B
+
+annotations:
+  order: [name, kind]
+
+mutations:
+  - key: title
+    conditions: { input: name, operator: exists }
+    mutate:
+      properties.name.annotations.title: 5
+  - key: typo
+    conditions: { input: name, operator: exists }
+    mutate:
+      annotations.placeholdr: Typo
+  - key: order
+    conditions: { input: name, operator: exists }
+    mutate:
+      annotations.order: [nope, name]
+  - key: choice
+    conditions: { input: name, operator: exists }
+    mutate:
+      properties.kind.enum:append: c
+`,
+      "targets/web.yml": webTarget,
+    });
+    try {
+      const projectConfig = getProjectConfig(root);
+      const deps = {
+        rootDirectoryPath: root,
+        projectConfig,
+        datasource: new Datasource(projectConfig, root),
+        options: {},
+      };
+      const result = await lintProject(deps as any, { json: true });
+      expect(result.errors.map(({ path: at, message }) => ({ at: at.join("."), message }))).toEqual(
+        [
+          {
+            at: "mutations.0",
+            message:
+              'With mutation "title", the annotations fail: `title` must be text. (at properties.name.annotations.title)',
+          },
+          {
+            at: "mutations.1",
+            message:
+              'With mutation "typo", the annotations fail: Unknown annotation `placeholdr`. `annotationsSchema` declares `placeholder`. (at annotations.placeholdr)',
+          },
+          {
+            at: "mutations.2",
+            message:
+              'With mutation "order", the annotations fail: `order` names nope, which is not a field here. Fields: name, kind. (at annotations.order[0])',
+          },
+        ],
+      );
+      // Every mutation applied together finds nothing new, so each finding is reported once.
+      expect(
+        (result.warnings || []).map(({ code, path: at, message }) => ({
+          code,
+          at: at.join("."),
+          message,
+        })),
+      ).toEqual([
+        {
+          code: "option_without_title",
+          at: "mutations.3",
+          message:
+            'With mutation "choice": Some choices have a `title` and c has none, so a list would show titles beside raw values. Give every choice a title, or none. (at properties.kind.annotations.options)',
+        },
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("a vocabulary's required names are carried by every node a handle reaches, and by every choice", async () => {
