@@ -122,6 +122,8 @@ export interface CatalogTargetMembership {
   variables: string[];
   /** Segments in the Target's datafiles. Without it, segments come from features and variables. */
   segments?: string[];
+  /** Schemas the Target's datafiles carry, for @featurevisor/schemas. */
+  schemas?: string[];
   /** Members the Target does not select itself, held only because selected entities need them. */
   dependencyFeatures?: string[];
   dependencyVariables?: string[];
@@ -395,6 +397,9 @@ type RelationshipMaps = {
   targetFeatures: Record<string, Set<string>>;
   targetVariables: Record<string, Set<string>>;
   targetSegments: Record<string, Set<string>>;
+  targetSchemas: Record<string, Set<string>>;
+  schemaTargets: Record<string, Set<string>>;
+  schemaTests: Record<string, Set<string>>;
   variableFeatures: Record<string, Set<string>>;
   variableSegments: Record<string, Set<string>>;
   variableAttributes: Record<string, Set<string>>;
@@ -409,6 +414,9 @@ type RelationshipMaps = {
   variablesUsedInFeatures: Record<string, Set<string>>;
   variableVariables: Record<string, Set<string>>;
   variablesUsedInVariables: Record<string, Set<string>>;
+  /** Schemas that something uses, whose conditions read the segment or attribute, directly or not. */
+  schemasReadingSegment: Record<string, Set<string>>;
+  schemasReadingAttribute: Record<string, Set<string>>;
 };
 
 interface SourceFileInfo {
@@ -1676,7 +1684,7 @@ function buildUsageLocations(maps: EntityMaps) {
     Map<string, { owner: EntityReference; references: AuthoredReference[] }>
   >();
 
-  for (const type of ["feature", "variable", "segment"] as const) {
+  for (const type of ["feature", "variable", "segment", "schema"] as const) {
     for (const [key, entity] of Object.entries(maps[type])) {
       const ownerId = `${type}:${key}`;
       for (const reference of collectAuthoredReferences(
@@ -1693,7 +1701,7 @@ function buildUsageLocations(maps: EntityMaps) {
     }
   }
 
-  const ownerOrder: CatalogEntityType[] = ["feature", "variable", "segment"];
+  const ownerOrder: CatalogEntityType[] = ["feature", "variable", "segment", "schema"];
   const result = new Map<string, NonNullable<EntityDetail["usedBy"]>>();
 
   for (const [targetId, byOwner] of usage) {
@@ -1855,16 +1863,20 @@ function getUsedByCount(type: CatalogEntityType, key: string, relationships: Rel
     return count(
       relationships.segmentsUsedInFeatures[key],
       relationships.segmentsUsedInVariables[key],
+      relationships.schemasReadingSegment[key],
     );
   if (type === "attribute")
     return count(
       relationships.attributesUsedInFeatures[key],
       relationships.attributesUsedInVariables[key],
+      relationships.schemasReadingAttribute[key],
     );
+  // A schema a Target delivers is used by the applications that load it.
   if (type === "schema")
     return count(
       relationships.schemasUsedInFeatures[key],
       relationships.schemasUsedInVariables[key],
+      relationships.schemaTargets[key],
     );
   return undefined;
 }
@@ -1906,7 +1918,8 @@ function getDependencySummary(
   maps: EntityMaps,
   exists: (node: string) => boolean,
 ) {
-  if (type !== "feature" && type !== "variable" && type !== "segment") return {};
+  if (type !== "feature" && type !== "variable" && type !== "segment" && type !== "schema")
+    return {};
   const id = toNodeId(type, key);
   const references = graph.direct(id, "dependencies").filter(exists);
   const dependsOnDeprecated = [...graph.reach(id, "dependencies").keys()].some(
@@ -2006,6 +2019,9 @@ function buildRelationships(
     targetFeatures: {},
     targetVariables: {},
     targetSegments: {},
+    targetSchemas: {},
+    schemaTargets: {},
+    schemaTests: {},
     variableFeatures: {},
     variableSegments: {},
     variableAttributes: {},
@@ -2020,6 +2036,8 @@ function buildRelationships(
     variablesUsedInFeatures: {},
     variableVariables: {},
     variablesUsedInVariables: {},
+    schemasReadingSegment: {},
+    schemasReadingAttribute: {},
   };
   const exists = createNodeExists(maps);
   const forward: Record<string, Partial<Record<CatalogEntityType, Record<string, Set<string>>>>> = {
@@ -2130,16 +2148,39 @@ function buildRelationships(
     for (const attributeKey of attributes) {
       addToSet(relationships.attributeTargets, attributeKey, targetKey);
     }
+    for (const schemaKey of canonicalMembership.schemas || []) {
+      addToSet(relationships.targetSchemas, targetKey, schemaKey);
+      addToSet(relationships.schemaTargets, schemaKey, targetKey);
+    }
+  }
+
+  // A schema's mutations and issues read segments and attributes as an entity's conditions do. That
+  // counts as use once something uses the schema: a feature or variable, or a Target delivering it.
+  for (const schemaKey of Object.keys(maps.schema)) {
+    if (
+      !relationships.schemasUsedInFeatures[schemaKey]?.size &&
+      !relationships.schemasUsedInVariables[schemaKey]?.size &&
+      !relationships.schemaTargets[schemaKey]?.size
+    )
+      continue;
+    for (const node of graph.reach(toNodeId("schema", schemaKey), "dependencies").keys()) {
+      if (!exists(node)) continue;
+      const reference = fromNodeId(node);
+      if (reference.type === "segment")
+        addToSet(relationships.schemasReadingSegment, reference.key, schemaKey);
+      else if (reference.type === "attribute")
+        addToSet(relationships.schemasReadingAttribute, reference.key, schemaKey);
+    }
   }
 
   for (const [testIdentity, testSpec] of Object.entries(maps.test)) {
     for (const reference of getTestReferences(testSpec.test)) {
-      const index =
-        reference.type === "feature"
-          ? relationships.featureTests
-          : reference.type === "segment"
-            ? relationships.segmentTests
-            : relationships.variableTests;
+      const index = {
+        feature: relationships.featureTests,
+        segment: relationships.segmentTests,
+        schema: relationships.schemaTests,
+        variable: relationships.variableTests,
+      }[reference.type];
       addToSet(index, reference.key, testIdentity);
     }
   }
@@ -2179,6 +2220,7 @@ function getEntityRelationships(
       usedBySegments: sortSet(relationships.segmentsUsedInSegments[key]),
       targets: sortSet(relationships.segmentTargets[key]),
       variables: sortSet(relationships.segmentsUsedInVariables[key]),
+      schemas: sortSet(relationships.schemasReadingSegment[key]),
     };
   }
 
@@ -2188,6 +2230,7 @@ function getEntityRelationships(
       segments: sortSet(relationships.attributesUsedInSegments[key]),
       targets: sortSet(relationships.attributeTargets[key]),
       variables: sortSet(relationships.attributesUsedInVariables[key]),
+      schemas: sortSet(relationships.schemasReadingAttribute[key]),
     };
   }
 
@@ -2196,6 +2239,7 @@ function getEntityRelationships(
       features: sortSet(relationships.targetFeatures[key]),
       variables: sortSet(relationships.targetVariables[key]),
       segments: sortSet(relationships.targetSegments[key]),
+      schemas: sortSet(relationships.targetSchemas[key]),
     };
   }
 
@@ -2203,6 +2247,8 @@ function getEntityRelationships(
     return {
       features: sortSet(relationships.schemasUsedInFeatures[key]),
       variables: sortSet(relationships.schemasUsedInVariables[key]),
+      targets: sortSet(relationships.schemaTargets[key]),
+      tests: getCatalogTestKeys(relationships.schemaTests[key], maps),
     };
   }
 
@@ -2388,14 +2434,14 @@ async function buildSetCatalog(
       );
       const lastModified = getLastModified(context.historyIndex, plan.type, key, set);
       const entityRelationships = getEntityRelationships(plan.type, key, relationships, maps);
-      const testIdentities =
-        plan.type === "feature"
-          ? relationships.featureTests[key]
-          : plan.type === "segment"
-            ? relationships.segmentTests[key]
-            : plan.type === "variable"
-              ? relationships.variableTests[key]
-              : undefined;
+      const testIdentities = (
+        {
+          feature: relationships.featureTests,
+          segment: relationships.segmentTests,
+          variable: relationships.variableTests,
+          schema: relationships.schemaTests,
+        } as Record<string, Record<string, Set<string>> | undefined>
+      )[plan.type]?.[key];
       const entityTests = sortCatalogTestIdentities(testIdentities, maps).map((identity) => {
         const spec = maps.test[identity];
         const report = context.testReport?.specs.get(getReportSpecId(set, spec.source, spec.key));
@@ -2523,7 +2569,9 @@ async function buildSetCatalog(
                   ? sortSet(relationships.attributeTargets[key])
                   : plan.type === "variable"
                     ? sortSet(relationships.variableTargets[key])
-                    : undefined,
+                    : plan.type === "schema"
+                      ? sortSet(relationships.schemaTargets[key])
+                      : undefined,
           ...getDependentCounts(plan.type, key, relationships),
           usedByCount: getUsedByCount(plan.type, key, relationships),
           ...getDependencySummary(plan.type, key, dependencyGraph, maps, nodeExists),

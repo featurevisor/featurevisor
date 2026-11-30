@@ -209,9 +209,10 @@ setInterval(async () => {
 ## Events
 
 ```js
-const unsubscribe = f.on('datafile_set', ({ revision, previousRevision, revisionChanged, features, variables, replaced }) => {
+const unsubscribe = f.on('datafile_set', ({ revision, previousRevision, revisionChanged, features, variables, segments, sections, replaced }) => {
   // features and variables list everything whose result may have changed,
-  // including through segments, conditions and compositions
+  // including through segments, conditions and compositions.
+  // sections lists changed entries of other sections by hash, such as { schemas: ['signUp'] }
 })
 
 f.on('context_set', ({ context, replaced }) => {})
@@ -364,8 +365,10 @@ const remove = f.addModule(myModule)
 ```
 
 - `beforeEvaluation` and `afterEvaluation` run for feature and global variable evaluations. A variable evaluation without `featureKey` is a global variable.
+- `beforeEvaluation` also runs when a schema validates, with `options.type === 'schema'` and the schema's `options.key` instead of a `featureKey`. `afterEvaluation` does not run then. Check `type` before reading the keys, and type stored options as `EvaluationOptions | PackageEvaluationOptions`.
 - **Always return** the options or evaluation from every branch. Returning nothing turns every flag off.
-- Dependency reads from conditions arrive with `options.dependencyPurpose === 'condition'` and `dependencyOf`. Skip them when recording exposure. Reads for a composition arrive with `'composition'` and are real exposures.
+- Dependency reads from conditions arrive with `options.dependencyPurpose === 'condition'` and `dependencyOf`. Skip them when recording exposure. Reads for a composition arrive with `'composition'` and are real exposures. A schema's conditions arrive with `dependencyOf: { type: 'schema', key: 'signUp' }`: `type` is a package's own, or the asking module's name, and `key` the package's entry.
+- **Package evaluations** (experimental, for package authors only, never applications): `setup(api)` gets `getEntry(section, key)` and `getEntryKeys(section)` for a datafile section such as `schemas`, read only, `matchConditions(conditions, context, { type, key, readers })`, where `readers` answer leaves only the package knows, such as `{ input: (path) => ... }`, and `valueFrom: { input: 'email' }` compares two reads, and `evaluate({ type, key, context }, callback)`, which runs every module's `beforeEvaluation` and then `callback(scope)` with `scope.context` and `scope.matchConditions` in one dependency session. The callback must be synchronous, since the session ends when it returns.
 - `bucketKey` and `bucketValue` apply to features only. Global variables are never bucketed.
 
 `await f.close()` removes listeners and closes modules when the application shuts down.

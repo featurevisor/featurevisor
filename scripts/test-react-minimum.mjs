@@ -44,7 +44,9 @@ function npm(args, cwd, timeout) {
 
 try {
   // Consume existing output only. Building here could disrupt another consumer.
-  const tarballs = ["types", "sdk", "signals", "react"].map((name) => {
+  const dependencies = { react: "16.8.0", "react-test-renderer": "16.8.0" };
+  const overrides = {};
+  for (const name of ["types", "sdk", "signals", "react", "schemas"]) {
     const directory = join(root, "packages", name);
     const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
     if (!existsSync(join(directory, manifest.main))) {
@@ -53,9 +55,16 @@ try {
     const [{ filename }] = JSON.parse(
       npm(["pack", "--ignore-scripts", "--json", "--pack-destination", temporary], directory),
     );
-    return join(temporary, filename);
-  });
-  writeFileSync(join(temporary, "package.json"), JSON.stringify({ private: true }));
+    dependencies[manifest.name] = `file:${join(temporary, filename)}`;
+    // Each package resolves to its own tarball through a peer range too, so a range
+    // naming the version being released, as the schemas package's on
+    // @featurevisor/react does, installs before it is published.
+    overrides[manifest.name] = `$${manifest.name}`;
+  }
+  writeFileSync(
+    join(temporary, "package.json"),
+    JSON.stringify({ private: true, dependencies, overrides }),
+  );
   console.log("Installing isolated React 16.8.0 consumer (two minute limit)...");
   npm(
     [
@@ -66,9 +75,6 @@ try {
       "--package-lock=false",
       "--fetch-retries=0",
       "--fetch-timeout=30000",
-      "react@16.8.0",
-      "react-test-renderer@16.8.0",
-      ...tarballs,
     ],
     temporary,
     120_000,
@@ -83,6 +89,11 @@ try {
     join(temporary, "minimum-snapshots.cjs"),
   );
   console.log(run(process.execPath, ["minimum-snapshots.cjs"]).trim());
+  copyFileSync(
+    join(root, "packages", "schemas", "test", "minimum-react.cjs"),
+    join(temporary, "schemas-minimum.cjs"),
+  );
+  console.log(run(process.execPath, ["schemas-minimum.cjs"]).trim());
 } finally {
   rmSync(temporary, { recursive: true, force: true });
 }

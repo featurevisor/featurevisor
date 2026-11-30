@@ -32,6 +32,7 @@ import { getMutationPath, validateMutationKey } from "./mutationNotation";
 import { refineRemovedSchemaType } from "./schemaFormats";
 import {
   countZodSchema,
+  getSchemaReferenceZodSchema,
   getSchemaZodSchema,
   propertyTypeEnum,
   refineArrayItems,
@@ -443,18 +444,14 @@ export function getVariableZodSchema(
           ),
         )
         .optional(),
-      schema: refineWithMessage(
-        z.string(),
-        (key) => schemaKeys.includes(key),
-        (key) => `Unknown schema "${key}"`,
-      ).optional(),
+      schema: getSchemaReferenceZodSchema(schemaKeys, schemasByKey).optional(),
       type: z.union([z.literal("json"), propertyTypeEnum]).optional(),
       items: nestedSchema.optional(),
       properties: z.record(z.string(), nestedSchema).optional(),
-      additionalProperties: nestedSchema.optional(),
+      additionalProperties: z.union([z.literal(true), nestedSchema]).optional(),
       required: z.array(z.string()).optional(),
-      enum: z.array(valueSchema).optional(),
-      const: valueSchema.optional(),
+      enum: z.array(z.union([valueSchema, z.null()])).optional(),
+      const: z.union([valueSchema, z.null()]).optional(),
       oneOf: z.array(nestedSchema).min(2).optional(),
       minimum: z.number().optional(),
       maximum: z.number().optional(),
@@ -526,7 +523,7 @@ export function getVariableZodSchema(
       if (!hasReference) {
         refineEnumMatchesType(variable, [], ctx);
         refineMinimumMaximum(variable, [], ctx);
-        refineStringLengthPattern(variable, [], ctx);
+        refineStringLengthPattern(variable, [], ctx, "warning");
         refineSchemaFormat(variable, [], ctx, schemasByKey);
         refineArrayItems(variable, [], ctx);
         refineRequiredKeysInSchema(variable, [], ctx, schemasByKey);

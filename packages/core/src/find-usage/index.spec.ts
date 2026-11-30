@@ -1,12 +1,15 @@
 import {
   assertFindUsageOptions,
   findAllUsageInFeatures,
+  findAllUsageInSchemas,
   findAllUsageInSegments,
   findAllUsageInVariables,
   findUsageInProject,
   findUnusedAttributes,
   findUnusedSegments,
 } from "./index";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { Datasource } from "../datasource";
 import { getProjectConfig } from "../config";
@@ -703,5 +706,111 @@ describe("core: find usage CLI options", function () {
     await expect(findUnusedAttributes(deps, featureUsage, {}, variableUsage)).resolves.toEqual(
       new Set(["unused"]),
     );
+  });
+
+  test("schemas use what their conditions read, at any node and through segments", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-schema-usage-"));
+    const files: Record<string, string> = {
+      "featurevisor.config.js": `module.exports = ${JSON.stringify({
+        tags: ["web"],
+        environments: ["production"],
+        conditionExpressions: true,
+      })};`,
+      "attributes/userId.yml": "description: User\ntype: string\n",
+      "attributes/plan.yml": "description: Plan\ntype: string\n",
+      "attributes/country.yml": "description: Country\ntype: string\n",
+      "attributes/unused.yml": "description: Unused\ntype: string\n",
+      "segments/dutch.yml": "description: Dutch\nconditions: country == 'nl'\n",
+      "segments/payingDutch.yml":
+        "description: Paying and Dutch\nconditions: dutch and plan == 'paid'\n",
+      "segments/unused.yml": "description: Unused\nconditions: '*'\n",
+      "features/wideNames.yml":
+        "description: Wide names\nbucketBy: userId\nrules:\n  production:\n    - key: everyone\n      segments: '*'\n      percentage: 0\n",
+      "variables/nameLimit.yml": "description: Name limit\ntype: integer\ndefaultValue: 40\n",
+      "schemas/order.yml": [
+        "description: An order",
+        "type: object",
+        "properties:",
+        "  name:",
+        "    type: string",
+        "  address:",
+        "    type: object",
+        "    properties:",
+        "      city:",
+        "        type: string",
+        "    mutations:",
+        "      - key: wideCities",
+        "        conditions: feature('wideNames') == true",
+        "        mutate:",
+        "          properties.city.maxLength: 80",
+        "mutations:",
+        "  production:",
+        "    - key: payingDutch",
+        "      conditions: payingDutch",
+        "      mutate:",
+        "        properties.name.maxLength: 80",
+        "issues:",
+        "  - key: tooLong",
+        "    conditions: variable('nameLimit') < 50 and input('name') exists",
+        "    path: name",
+        "    message: Keep it short",
+        "",
+      ].join("\n"),
+    };
+    for (const [file, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), content);
+    }
+    const projectConfig = getProjectConfig(root);
+    const deps = {
+      rootDirectoryPath: root,
+      projectConfig,
+      datasource: new Datasource(projectConfig, root),
+    } as any;
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      const usageInSchemas = await findAllUsageInSchemas(deps);
+      expect(usageInSchemas.order).toEqual({
+        features: new Set(["wideNames"]),
+        segments: new Set(["payingDutch", "dutch"]),
+        attributes: new Set(["plan", "country"]),
+        variables: new Set(["nameLimit"]),
+      });
+      const usageInFeatures = await findAllUsageInFeatures(deps);
+      const usageInSegments = await findAllUsageInSegments(deps);
+      expect(await findUnusedSegments(deps, usageInFeatures, {}, usageInSchemas)).toEqual(
+        new Set(["unused"]),
+      );
+      expect(
+        await findUnusedAttributes(deps, usageInFeatures, usageInSegments, {}, usageInSchemas),
+      ).toEqual(new Set(["unused"]));
+
+      for (const query of [
+        { segment: "dutch" },
+        { attribute: "plan" },
+        { feature: "wideNames" },
+        { variable: "nameLimit" },
+        { unusedSegments: true },
+        { unusedAttributes: true },
+      ])
+        await findUsageInProject(deps, query);
+      const output = log.mock.calls
+        .flat()
+        .join("\n")
+        .replace(/\x1b\[[0-9;]*m/g, "");
+      for (const line of [
+        'Segment "dutch" is used in these schemas',
+        'Attribute "plan" is used in these schemas',
+        'Feature "wideNames" is used in these schemas',
+        "Conditions in schemas: order",
+        "  • order",
+        "  • unused",
+      ])
+        expect(output).toContain(line);
+      expect(output).not.toContain('Feature "wideNames" is not used by other entities.');
+    } finally {
+      log.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

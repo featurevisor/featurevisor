@@ -11,9 +11,23 @@
  * - a repeated group with a single character alternative and another alternative
  *   made only of those characters, such as `(a|aa)+` or `(\w|\d)*`
  *
+ * Patterns a target delivers in schemas, which applications test request bodies
+ * against, take a strict mode as well, which also reports:
+ *
+ * - a repeated group whose body matches runs of one set of characters in more
+ *   than one length, however small the bound, such as `(a{1,3})+` or `(\d{1,4}-?)+`.
+ *   A fixed count such as `([0-9a-f]{2})+` splits a run one way only, so it stays valid.
+ * - a repeated group where one alternative can match the start of another,
+ *   such as `(a|b|ab)*` or `(a|ab)+`
+ *
  * The pattern must already compile with `new RegExp` and use the portable subset,
  * which has no lookaround, noncapturing groups or backreferences.
  */
+
+export interface BacktrackingOptions {
+  /** The stricter rules for patterns a target delivers in schemas. */
+  strict?: boolean;
+}
 
 const OTHER = 128;
 type CharSet = boolean[];
@@ -249,11 +263,16 @@ function chars(node: Node): CharSet {
 
 const repeats = (item: Item) => item.max === Infinity || item.max >= 10;
 
+/** Whether an item reads characters, and cannot match nothing even when it must occur once. */
+function readsSomething(item: Item): boolean {
+  return !nullable({ ...item, min: 1 }) && !isEmptySet(chars(item.node));
+}
+
 /** The group can split one input across its iterations in more than one way. */
 function ambiguousBody(group: Extract<Node, { kind: "group" }>): boolean {
   for (const alternative of group.alternatives) {
     for (const item of alternative) {
-      if (!repeats(item) || nullable({ ...item, min: 1 }) || isEmptySet(chars(item.node))) continue;
+      if (!repeats(item) || !readsSomething(item)) continue;
       const own = chars(item.node);
       const absorbable = alternative.every(
         (other) => other === item || nullable(other) || subset(chars(other.node), own),
@@ -277,30 +296,278 @@ function ambiguousBody(group: Extract<Node, { kind: "group" }>): boolean {
   );
 }
 
-function findAmbiguousGroup(alternatives: Item[][]): string | undefined {
+/** How many characters a node can match at least and at most. */
+function width(node: Node): [number, number] {
+  if (node.kind === "empty") return [0, 0];
+  if (node.kind === "chars") return [1, 1];
+  let least = Infinity;
+  let most = 0;
+  for (const alternative of node.alternatives) {
+    const [min, max] = sequenceWidth(alternative);
+    least = Math.min(least, min);
+    most = Math.max(most, max);
+  }
+  return [least === Infinity ? 0 : least, most];
+}
+
+function sequenceWidth(items: Item[]): [number, number] {
+  let min = 0;
+  let max = 0;
+  for (const item of items) {
+    const [least, most] = width(item.node);
+    min += item.min * least;
+    // Nothing repeated any number of times is still nothing.
+    max += item.max === 0 || most === 0 ? 0 : item.max * most;
+  }
+  return [min, max];
+}
+
+/**
+ * Strict mode's first rule: an alternative whose other parts can be skipped or
+ * are made of one part's characters, and whose parts of those characters match
+ * runs of more than one length, can split a run across iterations in many ways.
+ */
+function variableRun(alternative: Item[]): boolean {
+  for (const item of alternative) {
+    if (!readsSomething(item)) continue;
+    const own = chars(item.node);
+    const within = alternative.filter((other) => subset(chars(other.node), own));
+    if (!alternative.every((other) => within.includes(other) || nullable(other))) continue;
+    const [min, max] = sequenceWidth(within);
+    if (max > min) return true;
+  }
+  return false;
+}
+
+/** A group's alternatives, through groups that hold nothing else and occur once. */
+function alternativesOf(group: Extract<Node, { kind: "group" }>): Item[][] {
+  const [only] = group.alternatives;
+  if (
+    group.alternatives.length === 1 &&
+    only.length === 1 &&
+    only[0].min === 1 &&
+    only[0].max === 1 &&
+    only[0].node.kind === "group"
+  )
+    return alternativesOf(only[0].node);
+  return group.alternatives;
+}
+
+/** A nondeterministic automaton over character sets, with `null` for a move that reads nothing. */
+interface Automaton {
+  edges: { set: CharSet | null; to: number }[][];
+  start: number;
+  accept: number;
+}
+
+/** Copies of a bounded repeat kept as written. Beyond them, a repeat reads as unbounded, which matches more. */
+const COPIES = 8;
+const STATES = 5000;
+
+class AutomatonBuilder {
+  readonly edges: { set: CharSet | null; to: number }[][] = [];
+
+  state(): number {
+    if (this.edges.length >= STATES) throw new Error("Pattern too large to compare");
+    this.edges.push([]);
+    return this.edges.length - 1;
+  }
+
+  edge(from: number, set: CharSet | null, to: number): void {
+    this.edges[from].push({ set, to });
+  }
+
+  sequence(items: Item[]): [number, number] {
+    const start = this.state();
+    let end = start;
+    for (const item of items) {
+      const [from, to] = this.item(item);
+      this.edge(end, null, from);
+      end = to;
+    }
+    return [start, end];
+  }
+
+  item(item: Item): [number, number] {
+    const start = this.state();
+    let end = start;
+    const copies = Math.min(item.min, COPIES);
+    for (let count = 0; count < copies; count++) {
+      const [from, to] = this.node(item.node);
+      this.edge(end, null, from);
+      end = to;
+    }
+    const after = this.state();
+    if (item.max === Infinity || item.min > COPIES || item.max - item.min > COPIES) {
+      const [from, to] = this.node(item.node);
+      this.edge(end, null, from);
+      this.edge(to, null, from);
+      this.edge(to, null, after);
+    } else {
+      for (let count = item.min; count < item.max; count++) {
+        const [from, to] = this.node(item.node);
+        this.edge(end, null, from);
+        this.edge(end, null, after);
+        end = to;
+      }
+    }
+    this.edge(end, null, after);
+    return [start, after];
+  }
+
+  node(node: Node): [number, number] {
+    if (node.kind === "group") {
+      const start = this.state();
+      const end = this.state();
+      for (const alternative of node.alternatives) {
+        const [from, to] = this.sequence(alternative);
+        this.edge(start, null, from);
+        this.edge(to, null, end);
+      }
+      return [start, end];
+    }
+    const start = this.state();
+    const end = this.state();
+    this.edge(start, node.kind === "chars" ? node.set : null, end);
+    return [start, end];
+  }
+}
+
+function automaton(items: Item[]): Automaton {
+  const builder = new AutomatonBuilder();
+  const [start, accept] = builder.sequence(items);
+  return { edges: builder.edges, start, accept };
+}
+
+function intersects(a: CharSet, b: CharSet): boolean {
+  return a.some((value, index) => value && b[index]);
+}
+
+/** The states that can still reach acceptance. */
+function live(machine: Automaton): boolean[] {
+  const reaches = machine.edges.map(() => false);
+  reaches[machine.accept] = true;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    machine.edges.forEach((edges, state) => {
+      if (reaches[state]) return;
+      if (edges.some(({ set, to }) => reaches[to] && (set === null || !isEmptySet(set)))) {
+        reaches[state] = true;
+        changed = true;
+      }
+    });
+  }
+  return reaches;
+}
+
+/** Whether some text one alternative matches, of one character or more, starts some text the other matches. */
+function startsAnother(first: Item[], second: Item[]): boolean {
+  const a = automaton(first);
+  const b = automaton(second);
+  const alive = live(b);
+  const size = b.edges.length;
+  const seen = new Set<number>();
+  const queue: [number, number, number][] = [[a.start, b.start, 0]];
+  const visit = (x: number, y: number, read: number) => {
+    const key = (x * size + y) * 2 + read;
+    if (seen.has(key)) return;
+    seen.add(key);
+    queue.push([x, y, read]);
+  };
+  while (queue.length > 0) {
+    const [x, y, read] = queue.pop()!;
+    if (read && x === a.accept && alive[y]) return true;
+    for (const edge of a.edges[x]) if (edge.set === null) visit(edge.to, y, read);
+    for (const edge of b.edges[y]) if (edge.set === null) visit(x, edge.to, read);
+    for (const edge of a.edges[x]) {
+      if (edge.set === null) continue;
+      for (const other of b.edges[y]) {
+        if (other.set !== null && intersects(edge.set, other.set)) visit(edge.to, other.to, 1);
+      }
+    }
+  }
+  return false;
+}
+
+/** Strict mode's second rule: one alternative can match the start of another, or the same text. */
+function overlappingAlternatives(group: Extract<Node, { kind: "group" }>): boolean {
+  const alternatives = alternativesOf(group);
+  try {
+    return alternatives.some((first, index) =>
+      alternatives.some((second, other) => other !== index && startsAnother(first, second)),
+    );
+  } catch {
+    // Too large to compare, which the other rules still read.
+    return false;
+  }
+}
+
+type Finding = { source: string; reason: "split" | "overlap" };
+
+function findAmbiguousGroup(alternatives: Item[][], strict: boolean): Finding | undefined {
   for (const alternative of alternatives) {
     for (const item of alternative) {
       if (item.node.kind !== "group") continue;
-      if (repeats(item) && ambiguousBody(item.node)) return item.node.source;
-      const nested = findAmbiguousGroup(item.node.alternatives);
+      if (repeats(item)) {
+        const group = item.node;
+        if (ambiguousBody(group)) return { source: group.source, reason: "split" };
+        if (strict && group.alternatives.some(variableRun))
+          return { source: group.source, reason: "split" };
+        if (strict && overlappingAlternatives(group))
+          return { source: group.source, reason: "overlap" };
+      }
+      const nested = findAmbiguousGroup(item.node.alternatives, strict);
       if (nested) return nested;
     }
   }
   return undefined;
 }
 
-/** Returns the offending group, or undefined for a pattern without exponential backtracking. */
-export function findExponentialBacktracking(pattern: string): string | undefined {
+function find(pattern: string, strict: boolean): Finding | undefined {
   try {
-    return findAmbiguousGroup(new Parser(pattern).parse());
+    return findAmbiguousGroup(new Parser(pattern).parse(), strict);
   } catch {
     return undefined;
   }
 }
 
-export function getBacktrackingError(pattern: string): string | null {
-  const group = findExponentialBacktracking(pattern);
-  return group
-    ? `repeats the group "${group}", whose repetitions can split the same text in many ways. Most SDKs then take exponential time on short inputs. Make each repetition start or end with a distinct character`
-    : null;
+/** Returns the offending group, or undefined for a pattern without exponential backtracking. */
+export function findExponentialBacktracking(
+  pattern: string,
+  { strict = false }: BacktrackingOptions = {},
+): string | undefined {
+  return find(pattern, strict)?.source;
+}
+
+export function getBacktrackingError(
+  pattern: string,
+  { strict = false }: BacktrackingOptions = {},
+): string | null {
+  const found = find(pattern, strict);
+  if (!found) return null;
+  return found.reason === "overlap"
+    ? `repeats the group "${found.source}", where one alternative can match the start of another, so its repetitions can split the same text in more than one way. Most SDKs can then take exponential time on short inputs. Give each alternative a different first character`
+    : `repeats the group "${found.source}", whose repetitions can split the same text in many ways. Most SDKs then take exponential time on short inputs. Make each repetition start or end with a distinct character`;
+}
+
+/** Why a pattern is outside the regular expressions every SDK reads alike, or null when it is inside. */
+export function getPortableRegexError(pattern: string): string | null {
+  try {
+    new RegExp(pattern);
+  } catch {
+    return "must be a valid regular expression";
+  }
+
+  if (/\(\?/.test(pattern)) {
+    return "must not use lookaround, named groups, noncapturing groups, atomic groups, or inline mode groups";
+  }
+  if (/\\(?:[1-9]|k<|k'|g<|g')/.test(pattern)) {
+    return "must not use backreferences";
+  }
+  if (/(?:[?*+]|\{\d+(?:,\d*)?\})\+/.test(pattern)) {
+    return "must not use possessive quantifiers";
+  }
+
+  return null;
 }

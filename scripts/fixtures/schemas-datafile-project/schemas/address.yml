@@ -1,0 +1,16 @@
+description: An address, which checkout uses for billing and for shipping
+
+type: object
+
+properties:
+  city:
+    type: string
+    maxLength: 40
+  country:
+    type: string
+    enum:
+      - GB
+      - NL
+
+required:
+  - city

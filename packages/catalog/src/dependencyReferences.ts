@@ -1,3 +1,4 @@
+import { isNode, walkSchemaNodes } from "./components/schemaNodes";
 import type { CatalogEntityType, DependencyCheck, DirectDependency } from "./types";
 
 /** One reference an entity authors, with where it sits and what it reads. */
@@ -177,12 +178,43 @@ export function collectAuthoredReferences(
     }
   } else if (type === "segment") {
     addConditions(entity.conditions, ["conditions"]);
+  } else if (type === "schema") {
+    // What a schema's mutations and issues read, at any node and in the entries nested under
+    // others. A location says the list, the environment, the node ("at members[]") and the
+    // entry's key, so the Mutations and Issues tabs can be linked to its card.
+    const visitEntries = (
+      entries: unknown,
+      nested: "mutations" | "issues",
+      parts: Array<string | undefined>,
+    ) => {
+      if (!Array.isArray(entries)) return;
+      entries.forEach((entry, index) => {
+        const row = isNode(entry) ? entry : {};
+        addConditions(row.conditions, [
+          ...parts,
+          typeof row.key === "string" ? row.key : `#${index + 1}`,
+        ]);
+        visitEntries(row[nested], nested, parts);
+      });
+    };
+    walkSchemaNodes(entity, (node, _fieldPath, cardPath) => {
+      const where = cardPath ? `at ${cardPath}` : undefined;
+      for (const [environment, list] of byEnvironment(node.mutations))
+        visitEntries(list, "mutations", ["mutations", environment, where]);
+      visitEntries(node.issues, "issues", ["issues", where]);
+    });
   }
 
   return references;
 }
 
-const REFERENCE_TYPE_ORDER: CatalogEntityType[] = ["feature", "variable", "segment", "attribute"];
+const REFERENCE_TYPE_ORDER: CatalogEntityType[] = [
+  "feature",
+  "variable",
+  "segment",
+  "attribute",
+  "schema",
+];
 
 export function compareReferences(
   left: { type: CatalogEntityType; key: string },

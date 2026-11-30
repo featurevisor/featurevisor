@@ -12,6 +12,7 @@ const packageDirectories = [
   "types",
   "expressions",
   "sdk",
+  "schemas",
   "signals",
   "react",
   "vue",
@@ -75,16 +76,24 @@ try {
 
   const consumerDirectory = join(temporaryDirectory, "consumer");
   mkdirSync(consumerDirectory);
+  // Every Featurevisor package resolves to its own tarball, through a peer range
+  // too, so a range naming the version being released installs before it is
+  // published.
+  const dependencies = Object.fromEntries(
+    tarballs.map((tarball) => [
+      JSON.parse(run("tar", ["-xOf", tarball, "package/package.json"], { capture: true })).name,
+      `file:${tarball}`,
+    ]),
+  );
+  const overrides = Object.fromEntries(Object.keys(dependencies).map((name) => [name, "$" + name]));
   writeFileSync(
     join(consumerDirectory, "package.json"),
-    JSON.stringify({ private: true, type: "module" }, null, 2),
+    JSON.stringify({ private: true, type: "module", dependencies, overrides }, null, 2),
   );
 
-  run(
-    "npm",
-    ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--package-lock=false", ...tarballs],
-    { cwd: consumerDirectory },
-  );
+  run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--package-lock=false"], {
+    cwd: consumerDirectory,
+  });
 
   writeFileSync(
     join(consumerDirectory, "consumer.cjs"),
@@ -94,9 +103,13 @@ const react = require("@featurevisor/react");
 const vue = require("@featurevisor/vue");
 const core = require("@featurevisor/core");
 const nodeProvider = require("@featurevisor/openfeature-provider-node");
+const schemas = require("@featurevisor/schemas");
+const schemasReact = require("@featurevisor/schemas/react");
 
 for (const [name, value] of Object.entries({
   createFeaturevisor: sdk.createFeaturevisor,
+  createSchemas: schemas.createSchemas,
+  useSchema: schemasReact.useSchema,
   FeaturevisorProvider: react.FeaturevisorProvider,
   setupApp: vue.setupApp,
   buildDatafile: core.buildDatafile,
@@ -115,9 +128,13 @@ import { createFeaturevisor } from "@featurevisor/sdk";
 import { FeaturevisorProvider, useVariable as useReactVariable } from "@featurevisor/react";
 import { setupApp, useVariable as useVueVariable } from "@featurevisor/vue";
 import { FeaturevisorOpenFeatureProvider } from "@featurevisor/openfeature-provider-web";
+import { createSchemas } from "@featurevisor/schemas";
+import { useSchema } from "@featurevisor/schemas/react";
 
 for (const [name, value] of Object.entries({
   createFeaturevisor,
+  createSchemas,
+  useSchema,
   FeaturevisorProvider,
   useReactVariable,
   setupApp,
@@ -167,6 +184,7 @@ import {
   useVariation as useVueVariation,
 } from "@featurevisor/vue";
 import { FeaturevisorOpenFeatureProvider } from "@featurevisor/openfeature-provider-web";
+import { createSchemas, type SchemaResult } from "@featurevisor/schemas";
 import type { Ref } from "vue";
 
 type IsAny<T> = 0 extends 1 & T ? true : false;
@@ -260,6 +278,10 @@ const variationMock: Featurevisor["getVariation"] = <
 >(): TVariation | null => "control" as TVariation;
 const variableMock: Featurevisor["getVariable"] = <TValue = VariableValue>(): TValue | null =>
   ({ title: "Checkout", maxItems: 5 }) as TValue;
+
+const s = createSchemas(featurevisor);
+const validation: SchemaResult<unknown> = s.validate("signUp", { email: "user-1@example.com" });
+const schemaKeys: string[] = s.keys();
 
 function checkFrameworkTypes() {
   const broadReactVariation = useReactVariation("checkout");
@@ -398,6 +420,8 @@ void oldVariationMethod;
 void oldVariableMethod;
 void variationMock;
 void variableMock;
+void validation;
+void schemaKeys;
 void checkFrameworkTypes;
 void checkUseFeaturevisorTypes;
 void checkMultipleFlagTypes;

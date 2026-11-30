@@ -8,11 +8,14 @@ import type {
 } from "@featurevisor/types";
 import { z } from "zod";
 import {
+  codePointLength,
   formatValueMessage,
   isRemovedSchemaType,
   refineRemovedSchemaType,
   valueMatchesFormat,
 } from "./schemaFormats";
+import { validatesWithEngine } from "./schemaEngine";
+import { compileSchemaPattern } from "./schemaPatterns";
 
 import { DEFAULT_RESERVED_KEYS, ProjectConfig } from "../config";
 import { writesEnvironment } from "../config/environmentSettings";
@@ -30,6 +33,7 @@ import {
   countZodSchema,
   valueZodSchema,
   propertyTypeEnum,
+  getSchemaReferenceZodSchema,
   getSchemaZodSchema,
   refineEnumMatchesType,
   refineMinimumMaximum,
@@ -192,139 +196,16 @@ function schemaUsesTimestampFormat(
 }
 
 /**
- * Returns true if the value matches the given schema (const, enum, type, object properties, array items, or exactly one of oneOf).
- * Used for oneOf validation: value must match exactly one branch.
+ * Whether a value meets a schema's rules, by `@featurevisor/schemas`'s engine,
+ * so lint and the applications that validate with the package always agree.
+ * Used for `oneOf` branches, annotation rules and examples.
  */
 export function valueMatchesSchema(
   schema: { [k: string]: unknown },
   value: unknown,
   schemasByKey?: Record<string, Schema>,
 ): boolean {
-  const resolved = resolveSchemaRefs(schema, schemasByKey) as {
-    type?: string;
-    const?: unknown;
-    enum?: unknown[];
-    oneOf?: unknown[];
-    properties?: Record<string, unknown>;
-    additionalProperties?: unknown;
-    required?: string[];
-    items?: unknown;
-    minimum?: number;
-    maximum?: number;
-    minLength?: number;
-    maxLength?: number;
-    pattern?: string;
-    format?: string;
-    minItems?: number;
-    maxItems?: number;
-    uniqueItems?: boolean;
-  };
-
-  if (resolved.oneOf && Array.isArray(resolved.oneOf) && resolved.oneOf.length > 0) {
-    const matchCount = resolved.oneOf.filter((branch) =>
-      valueMatchesSchema(branch as { [k: string]: unknown }, value, schemasByKey),
-    ).length;
-    return matchCount === 1;
-  }
-
-  if (resolved.const !== undefined) {
-    if (!valueDeepEqual(value, resolved.const)) return false;
-    if (!schemaUsesTimestampFormat(resolved, schemasByKey)) return true;
-  }
-
-  if (resolved.enum !== undefined && Array.isArray(resolved.enum)) {
-    if (!resolved.enum.some((e) => valueDeepEqual(value, e))) return false;
-    if (!schemaUsesTimestampFormat(resolved, schemasByKey)) return true;
-  }
-
-  const type = resolved.type;
-  if (!type) return false;
-
-  if (type === "string") {
-    if (typeof value !== "string") return false;
-    if (!valueMatchesFormat(resolved.format, value)) return false;
-    const s = value as string;
-    if (resolved.minLength !== undefined && s.length < resolved.minLength) return false;
-    if (resolved.maxLength !== undefined && s.length > resolved.maxLength) return false;
-    if (resolved.pattern !== undefined) {
-      try {
-        if (!new RegExp(resolved.pattern).test(s)) return false;
-      } catch {
-        return true;
-      }
-    }
-    return true;
-  }
-  if (type === "boolean") return typeof value === "boolean";
-  if (type === "integer") {
-    if (typeof value !== "number" || !Number.isInteger(value)) return false;
-    if (resolved.minimum !== undefined && (value as number) < resolved.minimum) return false;
-    if (resolved.maximum !== undefined && (value as number) > resolved.maximum) return false;
-    return true;
-  }
-  if (type === "number") {
-    if (typeof value !== "number") return false;
-    if (resolved.minimum !== undefined && (value as number) < resolved.minimum) return false;
-    if (resolved.maximum !== undefined && (value as number) > resolved.maximum) return false;
-    return true;
-  }
-  if (type === "json") return typeof value === "string";
-
-  if (type === "object") {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-    const props = resolved.properties;
-    const additional = resolved.additionalProperties;
-    const obj = value as Record<string, unknown>;
-    if ((!props || typeof props !== "object") && (!additional || typeof additional !== "object")) {
-      return true;
-    }
-    if (!props || typeof props !== "object") {
-      return Object.keys(obj).every((key) =>
-        valueMatchesSchema(additional as { [k: string]: unknown }, obj[key], schemasByKey),
-      );
-    }
-    const required = new Set(resolved.required || []);
-    for (const key of required) {
-      if (!Object.prototype.hasOwnProperty.call(obj, key)) return false;
-      if (!valueMatchesSchema(props[key] as { [k: string]: unknown }, obj[key], schemasByKey))
-        return false;
-    }
-    for (const key of Object.keys(obj)) {
-      const propSchema = props[key];
-      if (propSchema) {
-        if (!valueMatchesSchema(propSchema as { [k: string]: unknown }, obj[key], schemasByKey))
-          return false;
-      } else if (additional && typeof additional === "object") {
-        if (!valueMatchesSchema(additional as { [k: string]: unknown }, obj[key], schemasByKey))
-          return false;
-      } else {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  if (type === "array") {
-    if (!Array.isArray(value)) return false;
-    const arr = value as unknown[];
-    if (resolved.minItems !== undefined && arr.length < resolved.minItems) return false;
-    if (resolved.maxItems !== undefined && arr.length > resolved.maxItems) return false;
-    if (resolved.uniqueItems) {
-      for (let i = 0; i < arr.length; i++) {
-        for (let j = i + 1; j < arr.length; j++) {
-          if (valueDeepEqual(arr[i], arr[j])) return false;
-        }
-      }
-    }
-    const itemSchema = resolved.items;
-    if (!itemSchema || typeof itemSchema !== "object")
-      return arr.every((v) => typeof v === "string");
-    return arr.every((item) =>
-      valueMatchesSchema(itemSchema as { [k: string]: unknown }, item, schemasByKey),
-    );
-  }
-
-  return false;
+  return validatesWithEngine(schema, value, schemasByKey);
 }
 
 /** Deep equality for variable values (primitives, plain objects, arrays). */
@@ -636,27 +517,29 @@ function refineVariableValueObject(
   const schemaProperties = variableSchema.properties;
   const additionalProperties = variableSchema.additionalProperties;
 
-  if (schemaProperties && typeof schemaProperties === "object") {
-    // As in JSON Schema, only keys listed in `required` must be present.
-    // Without the list every property is optional, matching generated types.
-    const requiredKeys = (variableSchema.required || []).filter((k) =>
-      Object.prototype.hasOwnProperty.call(schemaProperties, k),
-    );
-
-    for (const key of requiredKeys) {
-      if (!Object.prototype.hasOwnProperty.call(variableValue, key)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: mutation
-            ? `${subject} is missing required property "${key}".`
-            : `Missing required property "${key}" in variable "${getVariableLabel(variableSchema, variableKey, path)}"`,
-          path: [...path, key],
-        });
-      }
+  // As in JSON Schema, only keys listed in `required` must be present, and each of them must be,
+  // whatever `properties` and `additionalProperties` hold, as `@featurevisor/schemas` reads it.
+  // Without the list every property is optional, matching generated types.
+  const requiredKeys = (
+    Array.isArray(variableSchema.required) ? variableSchema.required : []
+  ).filter((key): key is string => typeof key === "string");
+  for (const key of requiredKeys) {
+    if (!Object.prototype.hasOwnProperty.call(variableValue, key)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: mutation
+          ? `${subject} is missing required property "${key}".`
+          : `Missing required property "${key}" in variable "${getVariableLabel(variableSchema, variableKey, path)}"`,
+        path: [...path, key],
+      });
     }
+  }
 
+  if (schemaProperties && typeof schemaProperties === "object") {
     for (const key of Object.keys(variableValue)) {
       const propSchema = schemaProperties[key];
+      // `additionalProperties: true` allows any other key with any value, unchecked.
+      if (!propSchema && additionalProperties === true) continue;
       if (!propSchema && additionalProperties && typeof additionalProperties === "object") {
         superRefineVariableValue(
           projectConfig,
@@ -688,6 +571,24 @@ function refineVariableValueObject(
           childMutationValueContext(mutation, key),
         );
       }
+    }
+  } else if (additionalProperties === true) {
+    // Any object, with any value under any key.
+  } else if (
+    additionalProperties !== undefined &&
+    (typeof additionalProperties !== "object" ||
+      additionalProperties === null ||
+      Array.isArray(additionalProperties))
+  ) {
+    // Anything but `true` or a schema, `false` included, takes no key beyond `properties`.
+    for (const key of Object.keys(variableValue)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: mutation
+          ? `${subject} has unknown property "${key}" (not in schema).`
+          : `Unknown property "${key}" in variable "${getVariableLabel(variableSchema, variableKey, path)}" (not in schema)`,
+        path: [...path, key],
+      });
     }
   } else if (additionalProperties && typeof additionalProperties === "object") {
     for (const key of Object.keys(variableValue)) {
@@ -866,32 +767,29 @@ export function superRefineVariableValue(
     }
     const strMaxLen = (effectiveSchema as { maxLength?: number }).maxLength;
     const strPattern = (effectiveSchema as { pattern?: string }).pattern;
-    if (strMinLen !== undefined && variableValue.length < strMinLen) {
+    const stringLength = codePointLength(variableValue);
+    if (strMinLen !== undefined && stringLength < strMinLen) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `${typedSubject(subject, "string", mutation)} must be at least ${strMinLen} characters long (\`minLength\`), but has ${variableValue.length}.`,
+        message: `${typedSubject(subject, "string", mutation)} must be at least ${strMinLen} characters long (\`minLength\`), but has ${stringLength}.`,
         path,
       });
     }
-    if (strMaxLen !== undefined && variableValue.length > strMaxLen) {
+    if (strMaxLen !== undefined && stringLength > strMaxLen) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `${typedSubject(subject, "string", mutation)} must be at most ${strMaxLen} characters long (\`maxLength\`), but has ${variableValue.length}.`,
+        message: `${typedSubject(subject, "string", mutation)} must be at most ${strMaxLen} characters long (\`maxLength\`), but has ${stringLength}.`,
         path,
       });
     }
-    if (strPattern !== undefined) {
-      try {
-        if (!new RegExp(strPattern).test(variableValue)) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: `${typedSubject(subject, "string", mutation)} does not match \`pattern\`.`,
-            path,
-          });
-        }
-      } catch {
-        // invalid regex already reported at schema parse time
-      }
+    // A pattern that does not compile has an error of its own, so the value is not blamed.
+    const compiledPattern = strPattern !== undefined ? compileSchemaPattern(strPattern) : undefined;
+    if (compiledPattern && !compiledPattern.test(variableValue)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${typedSubject(subject, "string", mutation)} does not match \`pattern\`.`,
+        path,
+      });
     }
 
     if (
@@ -1828,20 +1726,16 @@ export function getFeatureZodSchema(
               deprecated: z.boolean().optional(),
 
               // Reference to a reusable schema (mutually exclusive with type/properties/required/items)
-              schema: refineWithMessage(
-                z.string(),
-                (value) => availableSchemaKeys.includes(value),
-                (value) => `Unknown schema "${value}"`,
-              ).optional(),
+              schema: getSchemaReferenceZodSchema(availableSchemaKeys, schemasByKey).optional(),
 
               // Inline schema (mutually exclusive with schema)
               type: z.union([z.literal("json"), propertyTypeEnum]).optional(),
               items: schemaZodSchema.optional(),
               properties: z.record(z.string(), schemaZodSchema).optional(),
-              additionalProperties: schemaZodSchema.optional(),
+              additionalProperties: z.union([z.literal(true), schemaZodSchema]).optional(),
               required: z.array(z.string()).optional(),
-              enum: z.array(variableValueZodSchema).optional(),
-              const: variableValueZodSchema.optional(),
+              enum: z.array(variableValueOrNullZodSchema).optional(),
+              const: variableValueOrNullZodSchema.optional(),
               oneOf: z.array(schemaZodSchema).min(1).optional(),
               minimum: z.number().optional(),
               maximum: z.number().optional(),
@@ -2102,6 +1996,7 @@ export function getFeatureZodSchema(
               variableSchema as Parameters<typeof refineStringLengthPattern>[0],
               pathPrefix,
               ctx,
+              "warning",
             );
             refineArrayItems(
               variableSchema as Parameters<typeof refineArrayItems>[0],

@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+import { createFeaturevisor } from "../packages/sdk/node-esm/index.js";
+import { createSchemas } from "../packages/schemas/node-esm/index.js";
+
+// Builds the probe project with the CLI and records @featurevisor/schemas's
+// answers on the datafile it writes, so ports test against what applications
+// receive: conditions as JSON text, default messages, titles and mutations.
+// Run after building the packages. `--check` compares without writing.
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const project = join(root, "scripts", "fixtures", "schemas-datafile-project");
+const output = join(root, "conformance", "schemas-datafile.json");
+
+const cli = (args) =>
+  spawnSync(process.execPath, [join(root, "packages", "cli", "bin.js"), ...args], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 120_000,
+    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+  });
+
+// The fixture must be a project lint accepts, or ports test against a datafile no project builds.
+const lint = cli(["lint", `--root-directory-path=${project}`]);
+assert.equal(lint.status, 0, `The fixture project fails lint:\n${lint.stdout}${lint.stderr}`);
+
+const build = cli([
+  "build",
+  "--print",
+  `--root-directory-path=${project}`,
+  "--environment=production",
+  "--target=web",
+  "--no-state-files",
+  "--revision-from-hash",
+]);
+assert.equal(build.status, 0, build.stderr || build.stdout);
+const datafile = JSON.parse(build.stdout);
+
+const cases = [
+  ["signUp", {}, {}],
+  ["signUp", { accountType: "business", displayName: "A" }, {}],
+  ["signUp", { accountType: "business", displayName: "Ada", taxId: "x" }, {}],
+  ["signUp", { accountType: "business", displayName: "Ada", taxId: "DE123456789" }, {}],
+  ["signUp", { accountType: "personal", displayName: "Ada", extra: 1 }, {}],
+  ["signUp", { accountType: "other", displayName: 5 }, {}],
+  ["signUp", { accountType: "personal", displayName: "😀😀" }, {}],
+  ["checkout", { billingCountry: "nl", shippingCountry: "de" }, { plan: "paid" }],
+  ["checkout", { billingCountry: "nl", shippingCountry: "de" }, { plan: "free" }],
+  ["checkout", { billingCountry: "nl", shippingCountry: "nl" }, { plan: "paid" }],
+  // One schema referenced twice: each use is validated in its own place.
+  [
+    "checkout",
+    {
+      billingCountry: "nl",
+      billing: { city: "Amsterdam", country: "NL" },
+      shipping: { country: "FR" },
+    },
+    {},
+  ],
+  ["register", { password: "short", confirmPassword: "x" }, {}],
+  [
+    "register",
+    {
+      password: "long enough",
+      confirmPassword: "long enough",
+      billingCountry: "nl",
+      shippingCountry: "de",
+    },
+    { country: "nl" },
+  ],
+  [
+    "register",
+    {
+      password: "long enough",
+      confirmPassword: "long enough",
+      billingCountry: "nl",
+      shippingCountry: "de",
+    },
+    { country: "de" },
+  ],
+  ["register", { confirmPassword: "x" }, {}],
+  ["missing", {}, {}],
+];
+
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+const results = cases.map(([schema, value, context]) => {
+  const f = createFeaturevisor({ datafile, context, logLevel: "fatal" });
+  const s = createSchemas(f);
+  const result = s.validate(schema, value);
+  return { schema, value, context, issues: plain(result.issues || []) };
+});
+
+const f = createFeaturevisor({ datafile, logLevel: "fatal" });
+const s = createSchemas(f);
+const describe = (handle) => ({
+  path: handle.path,
+  fieldKeys: plain(handle.fieldKeys()),
+  constraints: plain(handle.constraints),
+  options: plain(handle.options),
+  renderAs: handle.renderAs === undefined ? null : handle.renderAs,
+  reads: plain(handle.reads),
+  annotations: plain(handle.annotations),
+});
+const signUp = s.get("signUp");
+const business = signUp.withInput({ accountType: "business" });
+const members = {
+  signUp: describe(signUp),
+  accountType: describe(signUp.field("accountType")),
+  displayName: describe(signUp.field("displayName")),
+  taxId: describe(signUp.field("taxId")),
+  businessTaxId: describe(business.field("taxId")),
+  newsletter: describe(signUp.field("newsletter")),
+  businessNewsletter: describe(business.field("newsletter")),
+  business: describe(business),
+  // `billing` and `shipping` both reference `address`, so each lists its own constraints and options.
+  checkout: describe(s.get("checkout")),
+  register: describe(s.get("register")),
+  // Fields no order lists come in name order by code point: a UTF-16 sort would put the emoji first.
+  profile: describe(s.get("profile")),
+};
+
+const fixture = {
+  kind: "featurevisor.schemas-datafile",
+  schemaVersion: 1,
+  datafile,
+  cases: results,
+  members,
+};
+const text = `${JSON.stringify(fixture, null, 2)}\n`;
+
+if (process.argv.includes("--check")) {
+  assert.equal(readFileSync(output, "utf8"), text, "conformance/schemas-datafile.json is stale");
+  console.log("conformance/schemas-datafile.json is current");
+} else {
+  writeFileSync(output, text);
+  console.log(`Wrote ${cases.length} cases to conformance/schemas-datafile.json`);
+}

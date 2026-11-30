@@ -10985,6 +10985,774 @@
           "value": "matched"
         }
       }
+    },
+    {
+      "name": "matches: $ matches at the end",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "code",
+              "operator": "matches",
+              "value": "^[A-Z]{2}$"
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "code": "DE"
+      },
+      "expected": {
+        "enabled": true,
+        "reason": "rule"
+      }
+    },
+    {
+      "name": "matches: $ is the end only, never before a final line break",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "code",
+              "operator": "matches",
+              "value": "^[A-Z]{2}$"
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "code": "DE\n"
+      },
+      "expected": {
+        "enabled": false,
+        "reason": "conditions_unmet",
+        "conditions": {
+          "attribute": "code",
+          "operator": "matches",
+          "value": "^[A-Z]{2}$"
+        }
+      }
+    },
+    {
+      "name": "matches: ^ is the start only, never after a line break",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "code",
+              "operator": "matches",
+              "value": "^\\d{5}$"
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "code": "abc\n12345"
+      },
+      "expected": {
+        "enabled": false,
+        "reason": "conditions_unmet",
+        "conditions": {
+          "attribute": "code",
+          "operator": "matches",
+          "value": "^\\d{5}$"
+        }
+      }
+    },
+    {
+      "name": "matches: with the m flag ^ and $ match at every line",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "code",
+              "operator": "matches",
+              "value": "^\\d{5}$",
+              "regexFlags": "m"
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "code": "abc\n12345"
+      },
+      "expected": {
+        "enabled": true,
+        "reason": "rule"
+      }
+    },
+    {
+      "name": "matches: \\s matches a no-break space and the byte order mark",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "code",
+              "operator": "matches",
+              "value": "^a\\sb\\sc$"
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "code": "a\u00a0b\ufeffc"
+      },
+      "expected": {
+        "enabled": true,
+        "reason": "rule"
+      }
+    },
+    {
+      "name": "matches: \\s does not match U+0085 or U+001C",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "code",
+              "operator": "matches",
+              "value": "\\s"
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "code": "a\u0085\u001cb"
+      },
+      "expected": {
+        "enabled": false,
+        "reason": "conditions_unmet",
+        "conditions": {
+          "attribute": "code",
+          "operator": "matches",
+          "value": "\\s"
+        }
+      }
+    },
+    {
+      "name": "matches: \\S does not match a no-break space",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "code",
+              "operator": "matches",
+              "value": "^\\S$"
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "code": "\u00a0"
+      },
+      "expected": {
+        "enabled": false,
+        "reason": "conditions_unmet",
+        "conditions": {
+          "attribute": "code",
+          "operator": "matches",
+          "value": "^\\S$"
+        }
+      }
+    },
+    {
+      "name": "matches: a dot matches U+0085 and a vertical tab",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "code",
+              "operator": "matches",
+              "value": "^..$"
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "code": "\u0085\u000b"
+      },
+      "expected": {
+        "enabled": true,
+        "reason": "rule"
+      }
+    },
+    {
+      "name": "matches: a dot does not match a line separator",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "code",
+              "operator": "matches",
+              "value": "^.$"
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "code": "\u2028"
+      },
+      "expected": {
+        "enabled": false,
+        "reason": "conditions_unmet",
+        "conditions": {
+          "attribute": "code",
+          "operator": "matches",
+          "value": "^.$"
+        }
+      }
+    },
+    {
+      "name": "matches: a dot does not match a carriage return",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "code",
+              "operator": "matches",
+              "value": "^.$"
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "code": "\r"
+      },
+      "expected": {
+        "enabled": false,
+        "reason": "conditions_unmet",
+        "conditions": {
+          "attribute": "code",
+          "operator": "matches",
+          "value": "^.$"
+        }
+      }
+    },
+    {
+      "name": "equals: integers above 2^53 compare as doubles",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "id",
+              "operator": "equals",
+              "value": 9007199254740993
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "id": 9007199254740992
+      },
+      "expected": {
+        "enabled": true,
+        "reason": "rule"
+      }
+    },
+    {
+      "name": "greaterThan: integers above 2^53 compare as doubles",
+      "type": "flag",
+      "feature": "subject",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-conformance",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "gate": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "all",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ],
+            "conditions": {
+              "attribute": "id",
+              "operator": "greaterThan",
+              "value": 9007199254740992
+            }
+          }
+        },
+        "variables": {
+          "policy": {
+            "type": "object",
+            "defaultValue": {
+              "enabled": true
+            }
+          }
+        }
+      },
+      "context": {
+        "userId": "conditions-user",
+        "id": 9007199254740993
+      },
+      "expected": {
+        "enabled": false,
+        "reason": "conditions_unmet",
+        "conditions": {
+          "attribute": "id",
+          "operator": "greaterThan",
+          "value": 9007199254740992
+        }
+      }
     }
   ]
 }

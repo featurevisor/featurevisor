@@ -63,18 +63,23 @@ const fixture = JSON.parse(
 };
 
 /**
- * `segments` in datafile_set and `keys` in context_set are JavaScript's for now,
- * tested in its own suites, and not yet part of the portable fixtures.
+ * The historical stateful cases predate `segments` and `sections` in
+ * datafile_set and `keys` in context_set, which sdk-events.json and
+ * sdk-sections.json pin instead.
  */
-function portable<T extends object>(details: T, field: string): T {
+function portable<T extends object>(details: T, ...fields: string[]): T {
   const copy = { ...details } as Record<string, unknown>;
-  delete copy[field];
+  for (const field of fields) delete copy[field];
   return copy as T;
 }
 
 function subscribe(target: string, instance: StatefulInstance, events: ExpectedEvent[]): void {
   instance.on("datafile_set", (details) =>
-    events.push({ target, name: "datafile_set", details: portable(details, "segments") }),
+    events.push({
+      target,
+      name: "datafile_set",
+      details: portable(details, "segments", "sections"),
+    }),
   );
   instance.on("context_set", (details) =>
     events.push({ target, name: "context_set", details: portable(details, "keys") }),

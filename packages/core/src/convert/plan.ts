@@ -722,16 +722,23 @@ function setsToFlat(builder: Builder, project: Project, keep: string) {
 
 const SETTING = "conditionExpressions";
 
+/** The definitions convert writes conditions in: those fmt --simplify writes, and schemas. */
+const CONVERTED_KINDS = [...CONDITION_KINDS, "schema"];
+
 function convertConditions(builder: Builder, project: Project, to: ConditionForm, exact: boolean) {
   const { plan } = builder;
-  const options = { namespaceCharacter: project.config.namespaceCharacter };
   const allowed = project.config.conditionExpressions === true;
   const kept = new Set<string>();
   const unmarked = new Set<string>();
   let count = 0;
   let simplified = 0;
   for (const file of project.files) {
-    if (!CONDITION_KINDS.includes(file.kind)) continue;
+    if (!CONVERTED_KINDS.includes(file.kind)) continue;
+    // A schema's conditions read the value it validates with `input`, as they read it in lint.
+    const options = {
+      namespaceCharacter: project.config.namespaceCharacter,
+      ...(file.kind === "schema" ? { input: true } : {}),
+    };
     const doc = builder.load(file);
     const write = to === "expressions" ? writeTreesAsExpressions : writeExpressionsAsTrees;
     const result = write(doc, file.kind as ConditionKind, file.value, options);

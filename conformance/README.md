@@ -62,6 +62,9 @@ the condition tag and composition gates running before their sources.
 The fixtures cover every leaf kind, wildcard and mixed groups, recursive
 segments, segment cycles, gate reasons, force and sticky bypasses, rule fall
 through, inherited overrides, composition fallbacks and legacy normalization.
+`matches` cases pin `^`, `$`, `\s` and `.` as `runtime.md` describes them, with
+trailing line breaks, values over several lines, U+00A0, U+FEFF, U+0085 and
+U+2028, and two cases compare integers above 2^53 as doubles.
 Explicit null root gates are distinct from omitted gates in both schema 2 and
 schema 4 inputs. They report conditions_unmet with conditions set to null and
 use a variable's disabledValue. A NOT array containing a null child still
@@ -102,7 +105,9 @@ and each native runner must pass the current Example 1 and composition project.
 Regenerate with `node scripts/generate-sdk-v4-conformance.mjs --write`, after
 building the SDK. Use `--check` to execute all generated runtime cases and check
 freshness. The generator preserves historical JSON lexemes when migrating the
-frozen source fixtures. Neither command writes native repositories.
+frozen source fixtures, and appends the handwritten condition cases in
+`scripts/fixtures/sdk-conditions-patterns.json` as written, since some hold
+integers above 2^53. Neither command writes native repositories.
 
 ## Composition capability
 
@@ -223,10 +228,142 @@ make check-conformance-fixtures
 ```
 
 This optional local check reports missing or changed copies, including Dart's
-package copy. It never rewrites files and is not part of `make check` or CI.
+package copies, where the schemas fixtures sit beside `featurevisor_schemas`.
+It never rewrites files and is not part of `make check` or CI.
 Keep the baseline untouched during this JavaScript migration. After the native
 ports are authorised, review fixture changes deliberately, update every adapter,
 then change the guard to the current contract and rerun native tests.
+
+## Datafile sections
+
+`sdk-sections.json` uses `kind: "featurevisor.sdk-sections"` and
+`schemaVersion: 1`. A datafile can carry top level keys besides the SDK's own,
+such as `schemas` for `@featurevisor/schemas`. Reject an unsupported kind or
+version before running any case.
+
+`evaluationCases` are for every SDK. Create an instance from each case's
+datafile, which may be a JSON string, and context, then evaluate every result
+twice. Sections change no answer, and a decoder never rejects an unknown top
+level key, whatever its value, including a string or a list.
+
+`carriageCases` are for SDKs with the module API of the SDK extension points,
+which every SDK has. Apply the operations in order. After the
+initial datafile and after each operation, compare `sections` in the
+`datafile_set` details, the entry keys and the entries. Compare lists as
+unordered. An entry expected as `null` is absent. A section the instance holds
+or the new datafile has is listed, empty when nothing in it changed.
+
+The native copy guard requires this file in every native SDK.
+
+## Event details
+
+`sdk-events.json` uses `kind: "featurevisor.sdk-events"` and
+`schemaVersion: 1`. It pins the details of `context_set` and `datafile_set`,
+which the stateful fixture compares only in part. Reject an unsupported kind or
+version before running any case.
+
+`contextCases`: create an instance with the case's `context` and no datafile,
+and spawn a child from it with `childContext`, or an empty context. Subscribe
+to `context_set` on both. For each operation, call `setContext` on its
+`target`, `root` or `child`, with its `context` and `replace`, and compare the
+one event it emits with `expect`: the stored `context` afterwards, `replaced`
+and `keys`. `keys` lists the top level keys whose values changed, compared by
+value: objects key by key in any order, arrays item by item, and numbers by
+their numeric value, so `30` and `30.0` are the same. Null is a value, so a key
+set to null where it was absent, or removed where it held null, has changed. A
+merge can change only the keys it carries, and a replace any key of either
+context. A child's own context starts as the parent's with `childContext`
+over it, and its keys compare against that.
+
+`datafileCases`: create an instance with the case's `initial.datafile`, or none,
+and subscribe to `datafile_set`. For each operation, call `setDatafile` with its
+`datafile` and `replace`, and compare the one event it emits with `expect`,
+field by field. `segments` lists the segments whose definitions were added,
+changed or, on a replace, removed. A segment that reads a changed one, as
+`benelux` reads `netherlands`, is listed only when its own definition changed,
+while the features and global variables that read either are in `features` and
+`variables`. The first datafile lists every feature, global variable and
+segment. An instance without a datafile has the revision `unknown`.
+
+Compare `keys`, `features`, `variables`, `segments` and each section's list as
+unordered. The native copy guard requires this file in every native SDK.
+
+## Package conditions
+
+`sdk-package-conditions.json` uses `kind: "featurevisor.sdk-package-conditions"`
+and `schemaVersion: 1`, for SDKs with the module API's `evaluate`. For each case,
+create an instance from the fixture's `datafile` and `context`. When the case
+gives `module`, first add a module whose `beforeEvaluation` merges its
+`context` over the options' context, for every evaluation. Register a module to
+reach the API, and evaluate `{ type: "schema", key: "subject" }` with the case's
+`context`, calling the scope's `matchConditions` with the case's `conditions`,
+twice. When a case gives `input`, pass a reader for `input` leaves that returns
+the value under the path as a key, and reads a missing key as absent, which
+differs from null. Without `input`, pass no readers. Compare the answer with
+`expected`. `runtime.md` describes what the cases pin, under "Package
+conditions".
+
+## Schemas validation
+
+`schemas-validation.json` uses `kind: "featurevisor.schemas-validation"` and
+`schemaVersion: 2`. Each case has a datafile's `schemas` section, the key to
+validate, a value, and the expected issues, each with its `code`, `path` and
+`params`. An empty list means the value passes. Validate every case twice and
+compare issues as an unordered list. Messages are not part of the contract.
+
+Version 2 adds rules that change under conditions. A case can give the
+`segments` its schemas' conditions read and the `context` validation uses.
+Schemas can carry `mutations`, each `{ key, conditions, operations }`, and
+`issues`, each `{ key, conditions, path, message }`, with conditions written
+as trees, `input` leaves reading the value at the node they sit on, and
+`valueFrom` reading the other side of a comparison, as "Package conditions" in
+`runtime.md` describes. An expected issue can name the `mutation` that set or
+changed its rule, and an issue entry reports `code: "refine"` with its key in
+`params.refine`. Compare `mutation` when an expected issue gives it.
+Preserve the raw `2.0` and `1.0` spellings, which check that numbers compare
+by value, and the emoji, whose lengths count code points.
+
+A case can give `diagnostics`, the codes of the error diagnostics validating it
+reports, each once however often it is validated. Compare them unordered when a
+case gives them. They name a schema that fails values closed: a pattern that
+does not compile with JavaScript's `u` flag (`schema_pattern_unsupported`), a
+mutation whose operations cannot be applied (`schema_mutation_error`, with a
+`refineError` issue), and a value nested more than 128 references deep
+(`schema_reference_depth`, with a `refineError` issue). A check in code that
+throws reports `schema_check_error` in the same way, though no case gives one,
+since cases carry no code. Other cases pin
+patterns read with `u` and the `$`, `\s` and `.` rules in `runtime.md`, `-0`
+equal to `0`, numbers as doubles, `format` holding issue entries back,
+`additionalProperties` other than `true` or a schema taking no extra key,
+conditions as JSON text, titles in params, and the rules JavaScript ignores,
+such as rules beside a reference.
+
+`@featurevisor/schemas` runs every case. Lint runs those without mutations,
+issue entries or diagnostics, through both its checks: the yes or no check,
+which validates with the package's engine, and the check that words issues for
+variable values, which must pass and fail alike. Lint reports a schema that
+fails closed as an error of the schema, reads a pattern that compiles only
+without `u` as its rewrite while it warns, and does not blame values for
+either. Native validators run every case.
+
+## Schemas on a built datafile
+
+`schemas-datafile.json` uses `kind: "featurevisor.schemas-datafile"` and
+`schemaVersion: 1`. Its `datafile` is what the CLI builds from the project in
+`scripts/fixtures/schemas-datafile-project`, with conditions as JSON text, as
+Core writes them by default. Each case validates its `value` against `schema`
+with an instance created with its `context`, and compares the issues in order,
+messages included. `members` records what the handles of three schemas and
+their fields describe: `path`, the field keys in order, `constraints`,
+`options`, `kind`, `reads` and `annotations`. After building the packages,
+regenerate it with:
+
+```sh
+node scripts/generate-schemas-datafile-conformance.mjs
+```
+
+and check it is current with `--check`. Native validators run it as their
+differential test against JavaScript.
 
 ## Native CLI runner contract
 

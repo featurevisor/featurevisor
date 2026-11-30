@@ -1,0 +1,324 @@
+import type { Featurevisor, FeaturevisorModuleApi } from "@featurevisor/sdk";
+import type { Context, DatafileSchema, SchemaMessages } from "@featurevisor/types";
+
+import {
+  childOf,
+  compileNode,
+  compilePattern,
+  isPlainObject,
+  MAX_REFERENCE_DEPTH,
+  type Failure,
+  type Matcher,
+  type Resolve,
+  type Validate,
+} from "./engine.js";
+import type { MessageLookup, MessageScope } from "./messages.js";
+import { hasOwn, type PathStep } from "./paths.js";
+import type { Adjust } from "./view.js";
+
+/** What every schemas instance on one SDK instance shares: its module API and compiled schemas. */
+export interface Store {
+  readonly api: FeaturevisorModuleApi;
+  /** A schema of the current datafile, compiled, or undefined when the datafile has none. */
+  readonly resolve: Resolve;
+  /** A node's validator, compiled once per node object for every handle of the SDK instance. */
+  compile(node: unknown): Validate;
+  /** The entry as the datafile holds it. */
+  entry(key: string): DatafileSchema | undefined;
+  /** The keys of the schemas the datafile holds. */
+  keys(): string[];
+  /** What changes when the schema does, through the schemas it references too, since its hash covers them. */
+  version(key: string): unknown;
+  /**
+   * A number that changes when the SDK instance's context or sticky values do,
+   * which a view's conditions read. It counts from its first call.
+   */
+  contextVersion(): number;
+  /** Reports `schema_not_found` once per key and datafile. */
+  reportMissing(key: string): void;
+  /**
+   * Runs `callback` in a package evaluation of the schema, as a getter runs a
+   * flag's: modules' `beforeEvaluation` sees `{ type: "schema", key, context }`,
+   * and every condition reads the context they leave, so a segment or an
+   * attribute means in a schema what it means in a flag.
+   */
+  evaluate<T>(key: string, context: Context | undefined, callback: (scope: Scope) => T): T;
+}
+
+/** What a schema's package evaluation gives: its context and a matcher for its conditions. */
+export interface Scope {
+  readonly context: Context;
+  readonly match: Matcher;
+}
+
+const stores = new WeakMap<Featurevisor, Store>();
+
+const SECTION = "schemas";
+
+/**
+ * Set on an SDK instance once a copy of this package registers its named
+ * module there. Every copy reads it, since one process can load two, such as
+ * the CommonJS and the ES module builds, and the next copy then registers its
+ * own module without the name, which would be a duplicate.
+ */
+const NAMED = Symbol.for("@featurevisor/schemas/module");
+
+/**
+ * The first release of @featurevisor/sdk and @featurevisor/react this package
+ * works with, the one that first ships it. Its peer range on
+ * @featurevisor/react names the same version, which a test keeps in step.
+ */
+export const FIRST_RELEASE = "4.14.0";
+
+function registerModule(f: Featurevisor): FeaturevisorModuleApi {
+  if (typeof (f as Partial<Featurevisor>).addModule !== "function") {
+    throw new Error(
+      "@featurevisor/schemas takes the instance createFeaturevisor returns, not a child. Pass a child's context to validate instead.",
+    );
+  }
+
+  let api: FeaturevisorModuleApi | undefined;
+  const marks = f as unknown as Record<symbol, boolean>;
+  // A frozen module without evaluation hooks costs evaluations nothing.
+  f.addModule(
+    Object.freeze({
+      name: marks[NAMED] ? undefined : "@featurevisor/schemas",
+      setup: (moduleApi: FeaturevisorModuleApi) => {
+        api = moduleApi;
+      },
+    }),
+  );
+  marks[NAMED] = true;
+
+  // Only a closed instance skips a module's setup.
+  if (!api) throw new Error("@featurevisor/schemas cannot use an SDK instance that is closed.");
+  if (typeof api.getEntry !== "function" || typeof api.evaluate !== "function") {
+    throw new Error(
+      `@featurevisor/schemas needs an @featurevisor/sdk whose modules can read datafile sections, ${FIRST_RELEASE} or later.`,
+    );
+  }
+  return api;
+}
+
+/** The store for an SDK instance, created and registered on first use. */
+export function getStore(f: Featurevisor): Store {
+  const existing = stores.get(f);
+  if (existing) return existing;
+
+  const api = registerModule(f);
+  // Kept per store, never for the module, since two SDK instances can share node
+  // objects while their references resolve to different schemas.
+  const compiled = new WeakMap<object, Validate>();
+  // What was reported, and patterns compiled, for the datafile of `revision`, dropped for a new one.
+  const reported = new Set<string>();
+  const patterns = new Map<string, RegExp | null>();
+  let revision: string | undefined;
+  const fresh = () => {
+    if (api.getRevision() === revision) return;
+    revision = api.getRevision();
+    reported.clear();
+    patterns.clear();
+  };
+  type Diagnostic = Parameters<FeaturevisorModuleApi["reportDiagnostic"]>[0];
+  const once = (id: string, diagnostic: Diagnostic) => {
+    fresh();
+    if (reported.has(id)) return;
+    reported.add(id);
+    api.reportDiagnostic(diagnostic);
+  };
+  let contextChanges = 0;
+  let watching = false;
+
+  const entry = (key: string): DatafileSchema | undefined => {
+    const value = api.getEntry(SECTION, key);
+    return isPlainObject(value) ? (value as DatafileSchema) : undefined;
+  };
+
+  // Validators are kept by node object. A new datafile that changes a schema compiles
+  // it again, a view's nodes compile once, since they are the same object for the same
+  // mutations, and references resolve at call time.
+  const compile = (node: unknown): Validate => {
+    let validate = compiled.get(node as object);
+    if (!validate) {
+      validate = compileNode(node, resolve);
+      if (isPlainObject(node)) compiled.set(node, validate);
+    }
+    return validate;
+  };
+  const resolve = (key: string) => {
+    const node = entry(key);
+    return node && { node, validate: compile(node) };
+  };
+  // Compiling reads the nodes of the schemas a node references without compiling them.
+  resolve.node = entry;
+  // A schema that fails values closed says why once per datafile, as an error.
+  resolve.fail = (failure: Failure) => {
+    const { code, schema, pattern, check, path, error } = failure as Failure & Record<string, any>;
+    const name = JSON.stringify(schema);
+    // A pattern fails alike in every schema, so it is reported once whichever carries it.
+    once(JSON.stringify([code, schema, pattern, check]), {
+      level: "error",
+      code,
+      message:
+        code === "schema_pattern_unsupported"
+          ? `Pattern ${JSON.stringify(pattern)} does not compile as a regular expression with the u flag, so it fails every value.`
+          : code === "schema_mutation_error"
+            ? `A mutation of schema ${name} cannot be applied, so the rules it changes fail every value.`
+            : code === "schema_check_error"
+              ? `Check ${JSON.stringify(check)} of schema ${name} threw or rejected, so the value it checks fails closed.`
+              : `Schema ${name} fails the value closed, since the value is nested more than ${MAX_REFERENCE_DEPTH} references deep.`,
+      details:
+        pattern !== undefined
+          ? { pattern }
+          : check !== undefined
+            ? { schemaKey: schema, check, path }
+            : { schemaKey: schema },
+      // The SDK leaves out an `originalError` that is undefined.
+      originalError: error,
+    });
+  };
+  // Each pattern compiles once per datafile, whichever nodes, views and mutations carry it.
+  resolve.pattern = (source: string) => {
+    fresh();
+    let pattern = patterns.get(source);
+    if (pattern === undefined) patterns.set(source, (pattern = compilePattern(source)));
+    return pattern;
+  };
+
+  const store: Store = {
+    api,
+    resolve,
+    compile,
+    entry,
+    keys: () => api.getEntryKeys(SECTION),
+    version(key) {
+      const node = entry(key);
+      return node ? (node.hash ?? node) : undefined;
+    },
+    contextVersion() {
+      // Listening from the first view on, so an instance without one never makes the SDK work out what changed.
+      if (!watching) {
+        watching = true;
+        for (const event of ["context_set", "sticky_features_set", "sticky_variables_set"] as const)
+          f.on(event, () => contextChanges++);
+      }
+      return contextChanges;
+    },
+    evaluate(key, context, callback) {
+      return api.evaluate({ type: "schema", key, context }, (scope) =>
+        callback({
+          context: scope.context,
+          match: (conditions, readers) => scope.matchConditions(conditions as never, { readers }),
+        }),
+      );
+    },
+    reportMissing(key: string) {
+      once(`missing ${key}`, {
+        level: "warn",
+        code: "schema_not_found",
+        message: `Schema "${key}" is not in the datafile. Check that a target delivers it.`,
+        details: { schemaKey: key },
+      });
+    },
+  };
+  stores.set(f, store);
+  return store;
+}
+
+/** A field inside a schema: its node, and the message path and messages around it. */
+export interface FieldLocation {
+  readonly node: unknown;
+  readonly mpath: string[];
+  /** Schema messages of the nodes on the way, not the field's own, which validating it adds. */
+  readonly scopes: MessageScope[];
+  /** The field's value in a view's values. */
+  readonly value?: unknown;
+  /** Whether the object the field sits in requires it, after that object's mutations in a view. */
+  readonly required?: boolean;
+}
+
+/** How a view walks: its values, from which step they apply, and what applies a node's matching mutations. */
+export interface Walk {
+  readonly value: unknown;
+  readonly from: number;
+  readonly adjust: Adjust;
+}
+
+/** The items of an array without `items`, which are strings, as one object, so its validator is kept. */
+const STRING_ITEMS = Object.freeze({ type: "string" });
+
+/**
+ * Follows a path from a node, through references, `properties`, array items and
+ * the values an open object allows. It stops at `oneOf`, and gives undefined for
+ * a path the schema does not describe. In a view, each node on the way, and each
+ * schema it references, has its matching mutations applied for the value there.
+ */
+export function locate(
+  resolve: Resolve,
+  root: unknown,
+  steps: ReadonlyArray<PathStep>,
+  /** Where the root sits: its message path and the messages around it, which are copied. */
+  start: MessageLookup = { mpath: [], scopes: [] },
+  walk?: Walk,
+): FieldLocation | undefined {
+  let node = root;
+  let value = walk && walk.value;
+  let required = false;
+  const mpath = [...start.mpath];
+  const scopes = [...start.scopes];
+
+  for (let index = 0; index < steps.length; index++) {
+    const step = steps[index];
+    const inView = walk && index >= walk.from;
+    const adjust = inView ? walk.adjust : undefined;
+    required = false;
+    // The node's messages, then those of each schema it references, at the same depth.
+    const seen: string[] = [];
+    let resolved = adjust ? adjust(node, value) : node;
+    for (;;) {
+      if (!isPlainObject(resolved)) return undefined;
+      if (isPlainObject(resolved.messages))
+        scopes.push({ messages: resolved.messages as SchemaMessages, base: mpath.length });
+      const key = resolved.schema;
+      if (typeof key !== "string") break;
+      if (seen.indexOf(key) !== -1) return undefined;
+      seen.push(key);
+      const target = resolve.node(key);
+      resolved = adjust ? adjust(target, value) : target;
+    }
+    if (Array.isArray(resolved.oneOf)) return undefined;
+
+    if (step.kind === "key") {
+      const properties = resolved.properties;
+      // A key `required` lists is required whatever `properties` holds.
+      required = Array.isArray(resolved.required) && resolved.required.indexOf(step.key) !== -1;
+      if (isPlainObject(properties) && hasOwn(properties, step.key)) {
+        node = properties[step.key];
+        mpath.push(step.key);
+      } else if (isPlainObject(resolved.additionalProperties)) {
+        node = resolved.additionalProperties;
+        mpath.push("*");
+      } else return undefined;
+      if (inView) value = childOf(value, step.key);
+      continue;
+    }
+
+    if (step.kind === "values") {
+      if (!isPlainObject(resolved.additionalProperties)) return undefined;
+      node = resolved.additionalProperties;
+      mpath.push("*");
+      // `*` names no one value.
+      if (inView) value = undefined;
+      continue;
+    }
+
+    // An index or `[]`: every item of an array is described alike.
+    if (resolved.type !== "array") return undefined;
+    node = resolved.items === undefined ? STRING_ITEMS : resolved.items;
+    mpath.push("[]");
+    if (inView)
+      value = step.kind === "index" && Array.isArray(value) ? value[step.index] : undefined;
+  }
+
+  return { node, mpath, scopes, value, required };
+}

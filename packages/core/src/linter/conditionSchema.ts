@@ -8,7 +8,7 @@ import type {
 } from "@featurevisor/types";
 import { z } from "zod";
 import { getPortableTimestamp, isValidVersion } from "@featurevisor/sdk";
-import { getBacktrackingError } from "./regexSafety";
+import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
 import { getSchemaKind, valueMatchesFormat } from "./schemaFormats";
 
 import { ProjectConfig } from "../config";
@@ -84,26 +84,6 @@ function isMembershipList(value: unknown): boolean {
         (typeof entry === "number" && Number.isFinite(entry)),
     )
   );
-}
-
-function getPortableRegexError(pattern: string): string | null {
-  try {
-    new RegExp(pattern);
-  } catch {
-    return "must be a valid regular expression";
-  }
-
-  if (/\(\?/.test(pattern)) {
-    return "must not use lookaround, named groups, noncapturing groups, atomic groups, or inline mode groups";
-  }
-  if (/\\(?:[1-9]|k<|k'|g<|g')/.test(pattern)) {
-    return "must not use backreferences";
-  }
-  if (/(?:[?*+]|\{\d+(?:,\d*)?\})\+/.test(pattern)) {
-    return "must not use possessive quantifiers";
-  }
-
-  return null;
 }
 
 function valueDeepEqual(a: unknown, b: unknown): boolean {
@@ -559,7 +539,27 @@ function validateAttributeAwareCondition(
   if (!resolvedLeaf) {
     return;
   }
+  validateLeafCondition(
+    { name: data.attribute, operator: data.operator, value: data.value },
+    resolvedLeaf,
+    context,
+    schemasByKey,
+    { noun: "attribute" },
+  );
+}
 
+/**
+ * Checks an operator and its value against the leaf it compares: an
+ * attribute's, or the field of a schema an `input` leaf reads. With
+ * `valueFrom`, the value is another field's, so only the operator is checked.
+ */
+function validateLeafCondition(
+  data: { name: string; operator: string; value?: unknown },
+  resolvedLeaf: ResolvedLeaf,
+  context: z.RefinementCtx,
+  schemasByKey: Record<string, Schema>,
+  { noun, valueFrom = false }: { noun: "attribute" | "field"; valueFrom?: boolean },
+): void {
   const leafType = getLeafType(resolvedLeaf);
   const leafTypes = getLeafTypes(resolvedLeaf, schemasByKey);
 
@@ -567,7 +567,7 @@ function validateAttributeAwareCondition(
     if (leafTypes.length > 0 && !leafTypes.some((type) => emptinessTypes.includes(type))) {
       addIssue(
         context,
-        `Operator "${data.operator}" can only be used with string, array or object attributes.`,
+        `Operator "${data.operator}" can only be used with string, array or object ${noun}s.`,
       );
     }
     return;
@@ -580,7 +580,7 @@ function validateAttributeAwareCondition(
   if (resolvedLeaf.kind === "schema" && leafType === "object") {
     addIssue(
       context,
-      `Attribute "${data.attribute}" resolves to an object. Use a nested attribute path or \`exists\`/\`notExists\` instead.`,
+      `${noun === "attribute" ? "Attribute" : "Field"} "${data.name}" resolves to an object. Use a nested ${noun} path or \`exists\`/\`notExists\` instead.`,
     );
     return;
   }
@@ -591,7 +591,7 @@ function validateAttributeAwareCondition(
   ) {
     addIssue(
       context,
-      `Operator "${data.operator}" can only be used with integer or number attributes.`,
+      `Operator "${data.operator}" can only be used with integer or number ${noun}s.`,
     );
     return;
   }
@@ -600,7 +600,7 @@ function validateAttributeAwareCondition(
     stringOperators.includes(data.operator) &&
     !leafTypes.some((type) => ["string", "semver", "date-time"].includes(type))
   ) {
-    addIssue(context, `Operator "${data.operator}" can only be used with string-like attributes.`);
+    addIssue(context, `Operator "${data.operator}" can only be used with string-like ${noun}s.`);
     return;
   }
 
@@ -610,7 +610,7 @@ function validateAttributeAwareCondition(
   ) {
     addIssue(
       context,
-      `Operator "${data.operator}" can only be used with string attributes, including format: semver.`,
+      `Operator "${data.operator}" can only be used with string ${noun}s, including format: semver.`,
     );
     return;
   }
@@ -621,7 +621,7 @@ function validateAttributeAwareCondition(
   ) {
     addIssue(
       context,
-      `Operator "${data.operator}" can only be used with string attributes, including format: date-time.`,
+      `Operator "${data.operator}" can only be used with string ${noun}s, including format: date-time.`,
     );
     return;
   }
@@ -630,12 +630,12 @@ function validateAttributeAwareCondition(
     if (!supportsMembership(leafTypes)) {
       addIssue(
         context,
-        `Operator "${data.operator}" can only be used with string, integer or number attributes, or nested paths declared as one of them.`,
+        `Operator "${data.operator}" can only be used with string, integer or number ${noun}s, or nested paths declared as one of them.`,
       );
       return;
     }
 
-    if (!Array.isArray(data.value)) {
+    if (valueFrom || !Array.isArray(data.value)) {
       return;
     }
 
@@ -645,7 +645,7 @@ function validateAttributeAwareCondition(
         entryIssue = true;
         addIssue(
           context,
-          `Value at index ${index} does not match the schema of attribute "${data.attribute}".`,
+          `Value at index ${index} does not match the schema of ${noun} "${data.name}".`,
           ["value", index],
         );
       }
@@ -659,7 +659,7 @@ function validateAttributeAwareCondition(
   if ([...arrayOperators, ...arrayListOperators].includes(data.operator)) {
     const itemLeaf = getArrayItemLeaf(resolvedLeaf, schemasByKey);
     if (!itemLeaf) {
-      addIssue(context, `Operator "${data.operator}" can only be used with array attributes.`);
+      addIssue(context, `Operator "${data.operator}" can only be used with array ${noun}s.`);
       return;
     }
 
@@ -669,6 +669,7 @@ function validateAttributeAwareCondition(
       return;
     }
 
+    if (valueFrom) return;
     if (arrayListOperators.includes(data.operator)) {
       let entryIssue = false;
       if (Array.isArray(data.value))
@@ -685,7 +686,7 @@ function validateAttributeAwareCondition(
             entryIssue = true;
             addIssue(
               context,
-              `Value at index ${index} does not match the item schema of attribute "${data.attribute}".`,
+              `Value at index ${index} does not match the item schema of ${noun} "${data.name}".`,
               ["value", index],
             );
           }
@@ -693,20 +694,237 @@ function validateAttributeAwareCondition(
       const mixed = !entryIssue && getMixedListMessage(data.operator, data.value);
       if (mixed) addWarning(context, mixed, "mixed_list");
     } else if (!matchesLeafValue(itemLeaf, data.value, schemasByKey)) {
-      addIssue(context, `Value does not match the item schema of attribute "${data.attribute}".`);
+      addIssue(context, `Value does not match the item schema of ${noun} "${data.name}".`);
     }
 
     return;
   }
 
   if (commonOperators.includes(data.operator)) {
-    if (data.value === null) {
+    if (valueFrom || data.value === null) {
       return;
     }
 
     if (!matchesLeafValue(resolvedLeaf, data.value, schemasByKey)) {
-      addIssue(context, `Value does not match the schema of attribute "${data.attribute}".`);
+      addIssue(context, `Value does not match the schema of ${noun} "${data.name}".`);
     }
+  }
+}
+
+/**
+ * Issues an `input` leaf's operator and value have against the field it
+ * reads, by the rules attribute conditions follow, with paths relative to the
+ * leaf. With `valueFrom`, the other field's type must suit the comparison too.
+ */
+export function getInputLeafIssues(
+  leaf: { input: string; operator: string; value?: unknown; valueFrom?: { input: string } },
+  field: Schema,
+  other: Schema | undefined,
+  schemasByKey: Record<string, Schema>,
+): { path: (string | number)[]; message: string }[] {
+  const issues: { path: (string | number)[]; message: string }[] = [];
+  const context = {
+    addIssue: (issue: {
+      message?: string;
+      path?: (string | number)[];
+      params?: { warning?: boolean };
+    }) => {
+      if (!issue.params?.warning)
+        issues.push({ path: issue.path || [], message: issue.message || "" });
+    },
+  } as unknown as z.RefinementCtx;
+  const valueFrom = leaf.valueFrom !== undefined;
+  validateLeafCondition(
+    { name: leaf.input, operator: leaf.operator, value: leaf.value },
+    { kind: "schema", schema: field as SchemaNode },
+    context,
+    schemasByKey,
+    { noun: "field", valueFrom },
+  );
+  if (issues.length > 0 || !valueFrom || !other) return issues;
+
+  // The other field holds the value compared: an item for membership, a list for list operators.
+  const types = (schema: Schema) =>
+    getLeafTypes({ kind: "schema", schema: schema as SchemaNode }, schemasByKey);
+  const fieldTypes = types(field);
+  const itemOf = (schema: Schema) =>
+    getArrayItemLeaf({ kind: "schema", schema: schema as SchemaNode }, schemasByKey);
+  const otherName = leaf.valueFrom!.input;
+  const mismatch = (expected: string) =>
+    issues.push({
+      path: ["valueFrom", "input"],
+      message: `Field "${otherName}" is ${expected}, so "${leaf.operator}" cannot compare "${leaf.input}" with it.`,
+    });
+  const shares = (left: string[], right: string[]) => {
+    const kind = (type: string) => (type === "integer" ? "number" : type);
+    return left.some((type) => right.map(kind).includes(kind(type)));
+  };
+  if (arrayMembershipOperators.includes(leaf.operator)) {
+    const item = itemOf(other);
+    if (!item) mismatch("not an array");
+    else if (!shares(fieldTypes, getLeafTypes(item, schemasByKey)))
+      mismatch("a list of another type");
+  } else if (arrayListOperators.includes(leaf.operator)) {
+    const item = itemOf(other);
+    const own = itemOf(field);
+    if (!item) mismatch("not an array");
+    else if (own && !shares(getLeafTypes(own, schemasByKey), getLeafTypes(item, schemasByKey)))
+      mismatch("a list of another type");
+  } else if (arrayOperators.includes(leaf.operator)) {
+    const own = itemOf(field);
+    if (own && !shares(getLeafTypes(own, schemasByKey), types(other)))
+      mismatch("of another type than its items");
+  } else if (!shares(fieldTypes, types(other))) {
+    mismatch("of another type");
+  }
+  return issues;
+}
+
+/**
+ * Checks a leaf's `value` and `regexFlags` against its operator, whatever the
+ * leaf compares: the shape each operator takes, and for `matches` and
+ * `notMatches` a pattern inside the portable subset that cannot backtrack
+ * exponentially. `strict` holds a pattern to the stricter rules for patterns
+ * applications test untrusted input against. `unknownLeaf` says whether the
+ * leaf's own type is unknown, so a list's entries have to agree among themselves.
+ */
+function refineLeafValue(
+  data: { operator: string; value?: unknown; regexFlags?: string },
+  context: z.RefinementCtx,
+  { strict = false, unknownLeaf }: { strict?: boolean; unknownLeaf?: () => boolean } = {},
+): void {
+  if (
+    commonOperators.includes(data.operator) &&
+    !(
+      data.value === null ||
+      typeof data.value === "string" ||
+      typeof data.value === "number" ||
+      typeof data.value === "boolean" ||
+      data.value instanceof Date ||
+      data.value === null
+    )
+  ) {
+    addIssue(
+      context,
+      `when operator is "${data.operator}", value has to be either a string, number, boolean, date or null`,
+    );
+  }
+
+  if (numericOperators.includes(data.operator) && typeof data.value !== "number") {
+    addIssue(context, `when operator is "${data.operator}", value must be a number`);
+  }
+
+  if (
+    [...stringOperators, ...semverOperators].includes(data.operator) &&
+    typeof data.value !== "string"
+  ) {
+    addIssue(
+      context,
+      semverOperators.includes(data.operator) && typeof data.value === "number"
+        ? `when operator is "${data.operator}", value must be a string. Quote versions such as '5.5' so YAML keeps them as text.`
+        : `when operator is "${data.operator}", value must be a string`,
+    );
+  } else if (semverOperators.includes(data.operator) && !isValidVersion(data.value)) {
+    // The operators treat an unparseable version as no match, so the condition can never pass.
+    addIssue(
+      context,
+      `when operator is "${data.operator}", value must be a version the operators can compare, such as 5.5.0, 5.5 or v5.5.0`,
+    );
+  }
+
+  if (dateOperators.includes(data.operator)) {
+    if (typeof data.value === "undefined" || data.value === null || data.value === "") {
+      addIssue(context, `when operator is "${data.operator}", value must be provided`);
+    } else if (typeof data.value === "string") {
+      if (!isIsoDateString(data.value)) {
+        addIssue(
+          context,
+          `when operator is "${data.operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
+        );
+      }
+    } else if (data.value instanceof Date) {
+      if (getPortableTimestamp(data.value) === null) {
+        addIssue(context, `when operator is "${data.operator}", value is a Date but invalid`);
+      }
+    } else {
+      addIssue(
+        context,
+        `when operator is "${data.operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
+      );
+    }
+  }
+
+  if (arrayMembershipOperators.includes(data.operator) && !isMembershipList(data.value)) {
+    addIssue(
+      context,
+      `when operator is "${data.operator}", value must be a list of strings or of numbers`,
+    );
+  } else if (arrayMembershipOperators.includes(data.operator) && unknownLeaf?.()) {
+    // Without a known attribute, the list's own types still have to agree.
+    const mixed = getMixedListMessage(data.operator, data.value);
+    if (mixed) addWarning(context, mixed, "mixed_list");
+  }
+
+  if (arrayListOperators.includes(data.operator)) {
+    if (!Array.isArray(data.value)) {
+      addIssue(
+        context,
+        `when operator is "${data.operator}", value must be an array of primitive values`,
+        ["value"],
+      );
+    } else
+      for (let index = 0; index < data.value.length; index++) {
+        const value = data.value[index];
+        if (
+          !isPrimitiveAttributeValue(value) ||
+          (typeof value === "number" && !Number.isFinite(value))
+        )
+          addIssue(
+            context,
+            `when operator is "${data.operator}", each candidate must be a string, number, boolean or null`,
+            ["value", index],
+          );
+      }
+  }
+
+  if (!arrayMembershipOperators.includes(data.operator) && Array.isArray(data.value)) {
+    if (!arrayListOperators.includes(data.operator)) {
+      addIssue(context, `when operator is "${data.operator}", value must not be an array`);
+    }
+  }
+
+  if (regexFlagsRequired(data.operator)) {
+    if (typeof data.value !== "string") {
+      addIssue(context, `when operator is "${data.operator}", value must be a string`);
+    } else {
+      const portableRegexError = getPortableRegexError(data.value);
+      const backtrackingError = !portableRegexError && getBacktrackingError(data.value, { strict });
+      if (portableRegexError) {
+        addIssue(
+          context,
+          `when operator is "${data.operator}", value ${portableRegexError} in the cross-SDK regex subset`,
+          ["value"],
+          "unportable_regex",
+        );
+      } else if (backtrackingError) {
+        addIssue(
+          context,
+          `when operator is "${data.operator}", value ${backtrackingError}.`,
+          ["value"],
+          "regex_backtracking",
+        );
+      }
+    }
+  } else if (data.regexFlags) {
+    addIssue(
+      context,
+      `when operator is neither "matches" nor "notMatches", regexFlags are not needed`,
+      ["regexFlags"],
+    );
+  }
+
+  if (operatorsWithoutValue.includes(data.operator) && data.value !== undefined) {
+    addIssue(context, `when operator is "${data.operator}", value is not needed`);
   }
 }
 
@@ -717,7 +935,32 @@ export function getConditionsZodSchema(
   featuresByKey: Record<string, ParsedFeature> = {},
   variablesByKey: Record<string, ParsedVariable> = {},
   segmentKeys: string[] = [],
+  /** `input` leaves over the value validated, which only a schema's mutations take. */
+  { input = false }: { input?: boolean } = {},
 ) {
+  const regexFlagsZodSchema = z.string().refine(
+    (value) => {
+      if (typeof value === "undefined") {
+        return true;
+      }
+
+      return /^[gims]+$/.test(value) && new Set(value).size === value.length;
+    },
+    {
+      message: `regexFlags must contain unique characters from the cross-SDK set: g, i, m, s`,
+    },
+  );
+  /** Operators the project's configuration disallows, wherever a leaf sits. */
+  const refineAllowedOperator = (data: { operator: string }, context: z.RefinementCtx) => {
+    for (const issue of findDisallowedOperators(data, projectConfig.disallowOperators || [], [])) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: issue.path,
+        message: `Operator "${issue.operator}" is disallowed by project configuration.`,
+      });
+    }
+  };
+
   const plainConditionZodSchema = z
     .object({
       attribute: refineWithMessage(
@@ -741,36 +984,12 @@ export function getConditionsZodSchema(
       value: z
         .union([z.string(), z.array(z.unknown()), z.number(), z.boolean(), z.date(), z.null()])
         .optional(),
-      regexFlags: z
-        .string()
-        .refine(
-          (value) => {
-            if (typeof value === "undefined") {
-              return true;
-            }
-
-            return /^[gims]+$/.test(value) && new Set(value).size === value.length;
-          },
-          {
-            message: `regexFlags must contain unique characters from the cross-SDK set: g, i, m, s`,
-          },
-        )
-        .optional(),
+      regexFlags: regexFlagsZodSchema.optional(),
       compareTo: z.never().optional(),
     })
     .strict()
     .superRefine((data, context) => {
-      for (const issue of findDisallowedOperators(
-        data,
-        projectConfig.disallowOperators || [],
-        [],
-      )) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: issue.path,
-          message: `Operator "${issue.operator}" is disallowed by project configuration.`,
-        });
-      }
+      refineAllowedOperator(data, context);
       const dateOperatorError = getDateOperatorError(
         data.attribute,
         data.operator,
@@ -790,140 +1009,9 @@ export function getConditionsZodSchema(
           return;
         }
       }
-      if (
-        commonOperators.includes(data.operator) &&
-        !(
-          data.value === null ||
-          typeof data.value === "string" ||
-          typeof data.value === "number" ||
-          typeof data.value === "boolean" ||
-          data.value instanceof Date ||
-          data.value === null
-        )
-      ) {
-        addIssue(
-          context,
-          `when operator is "${data.operator}", value has to be either a string, number, boolean, date or null`,
-        );
-      }
-
-      if (numericOperators.includes(data.operator) && typeof data.value !== "number") {
-        addIssue(context, `when operator is "${data.operator}", value must be a number`);
-      }
-
-      if (
-        [...stringOperators, ...semverOperators].includes(data.operator) &&
-        typeof data.value !== "string"
-      ) {
-        addIssue(
-          context,
-          semverOperators.includes(data.operator) && typeof data.value === "number"
-            ? `when operator is "${data.operator}", value must be a string. Quote versions such as '5.5' so YAML keeps them as text.`
-            : `when operator is "${data.operator}", value must be a string`,
-        );
-      } else if (semverOperators.includes(data.operator) && !isValidVersion(data.value)) {
-        // The operators treat an unparseable version as no match, so the condition can never pass.
-        addIssue(
-          context,
-          `when operator is "${data.operator}", value must be a version the operators can compare, such as 5.5.0, 5.5 or v5.5.0`,
-        );
-      }
-
-      if (dateOperators.includes(data.operator)) {
-        if (typeof data.value === "undefined" || data.value === null || data.value === "") {
-          addIssue(context, `when operator is "${data.operator}", value must be provided`);
-        } else if (typeof data.value === "string") {
-          if (!isIsoDateString(data.value)) {
-            addIssue(
-              context,
-              `when operator is "${data.operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-            );
-          }
-        } else if (data.value instanceof Date) {
-          if (getPortableTimestamp(data.value) === null) {
-            addIssue(context, `when operator is "${data.operator}", value is a Date but invalid`);
-          }
-        } else {
-          addIssue(
-            context,
-            `when operator is "${data.operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-          );
-        }
-      }
-
-      if (arrayMembershipOperators.includes(data.operator) && !isMembershipList(data.value)) {
-        addIssue(
-          context,
-          `when operator is "${data.operator}", value must be a list of strings or of numbers`,
-        );
-      } else if (arrayMembershipOperators.includes(data.operator)) {
-        const leaf = resolveAttributePath(data.attribute, attributesByKey, schemasByKey);
-        // Without a known attribute, the list's own types still have to agree.
-        const mixed = !leaf && getMixedListMessage(data.operator, data.value);
-        if (mixed) addWarning(context, mixed, "mixed_list");
-      }
-
-      if (arrayListOperators.includes(data.operator)) {
-        if (!Array.isArray(data.value)) {
-          addIssue(
-            context,
-            `when operator is "${data.operator}", value must be an array of primitive values`,
-            ["value"],
-          );
-        } else
-          for (let index = 0; index < data.value.length; index++) {
-            const value = data.value[index];
-            if (
-              !isPrimitiveAttributeValue(value) ||
-              (typeof value === "number" && !Number.isFinite(value))
-            )
-              addIssue(
-                context,
-                `when operator is "${data.operator}", each candidate must be a string, number, boolean or null`,
-                ["value", index],
-              );
-          }
-      }
-
-      if (!arrayMembershipOperators.includes(data.operator) && Array.isArray(data.value)) {
-        if (!arrayListOperators.includes(data.operator)) {
-          addIssue(context, `when operator is "${data.operator}", value must not be an array`);
-        }
-      }
-
-      if (regexFlagsRequired(data.operator)) {
-        if (typeof data.value !== "string") {
-          addIssue(context, `when operator is "${data.operator}", value must be a string`);
-        } else {
-          const portableRegexError = getPortableRegexError(data.value);
-          const backtrackingError = !portableRegexError && getBacktrackingError(data.value);
-          if (portableRegexError) {
-            addIssue(
-              context,
-              `when operator is "${data.operator}", value ${portableRegexError} in the cross-SDK regex subset`,
-              ["value"],
-              "unportable_regex",
-            );
-          } else if (backtrackingError) {
-            addIssue(
-              context,
-              `when operator is "${data.operator}", value ${backtrackingError}.`,
-              ["value"],
-              "regex_backtracking",
-            );
-          }
-        }
-      } else if (data.regexFlags) {
-        addIssue(
-          context,
-          `when operator is neither "matches" nor "notMatches", regexFlags are not needed`,
-          ["regexFlags"],
-        );
-      }
-
-      if (operatorsWithoutValue.includes(data.operator) && data.value !== undefined) {
-        addIssue(context, `when operator is "${data.operator}", value is not needed`);
-      }
+      refineLeafValue(data, context, {
+        unknownLeaf: () => !resolveAttributePath(data.attribute, attributesByKey, schemasByKey),
+      });
 
       validateAttributeAwareCondition(
         data as {
@@ -936,6 +1024,65 @@ export function getConditionsZodSchema(
         attributesByKey,
         schemasByKey,
       );
+    });
+
+  // An input leaf reads the value a schema validates. `value` is always a value,
+  // and `valueFrom` reads the other side from another input.
+  const inputConditionZodSchema = z
+    .object({
+      input: z.string().min(1),
+      operator: z.enum([
+        ...commonOperators,
+        ...numericOperators,
+        ...stringOperators,
+        ...semverOperators,
+        ...dateOperators,
+        ...arrayMembershipOperators,
+        ...arrayOperators,
+        ...arrayListOperators,
+        ...operatorsWithoutValue,
+      ]),
+      value: z
+        .union([z.string(), z.array(z.unknown()), z.number(), z.boolean(), z.null()], {
+          message:
+            "A value is text, a number, a boolean, null or a list. To compare with another field, use `valueFrom: { input: ... }`.",
+        })
+        .optional(),
+      valueFrom: z
+        .object({ input: z.string().min(1) })
+        .strict()
+        .optional(),
+      regexFlags: regexFlagsZodSchema.optional(),
+    })
+    .strict()
+    .superRefine((data, context) => {
+      refineAllowedOperator(data, context);
+      // A value takes the shape its operator needs, as an attribute leaf's does. Its pattern is
+      // tested against what users send, so it meets the rules for patterns schemas deliver.
+      if (data.valueFrom === undefined) {
+        refineLeafValue(data, context, { strict: true });
+        return;
+      }
+      if (data.regexFlags && !regexFlagsRequired(data.operator)) {
+        addIssue(
+          context,
+          `when operator is neither "matches" nor "notMatches", regexFlags are not needed`,
+          ["regexFlags"],
+        );
+      }
+      if (data.value !== undefined) {
+        addIssue(context, "A condition takes `value` or `valueFrom`, not both.", ["valueFrom"]);
+      } else if (operatorsWithoutValue.includes(data.operator)) {
+        addIssue(context, `when operator is "${data.operator}", valueFrom is not needed`, [
+          "valueFrom",
+        ]);
+      } else if (data.operator === "matches" || data.operator === "notMatches") {
+        addIssue(
+          context,
+          `\`${data.operator}\` never takes its pattern from \`valueFrom\`, since a pattern from a user is one nobody reviewed.`,
+          ["valueFrom"],
+        );
+      }
     });
 
   const featureSchema = getFeatureConditionZodSchema(featuresByKey);
@@ -982,7 +1129,18 @@ export function getConditionsZodSchema(
             })
             .strict();
         else if (owns("variable")) selected = variableSchema;
-        else if (owns("feature")) {
+        else if (owns("input")) {
+          if (!input) {
+            ctx.addIssue({
+              code: "custom",
+              message:
+                "`input` reads the value a schema validates, so it goes only in a schema's mutations and issues.",
+              path: ["input"],
+            });
+            return z.NEVER;
+          }
+          selected = inputConditionZodSchema;
+        } else if (owns("feature")) {
           if (owns("operator")) {
             ctx.addIssue({
               code: "custom",

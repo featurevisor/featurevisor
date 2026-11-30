@@ -60,7 +60,7 @@ Each non JavaScript SDK ships a CLI that runs the project's own specs through th
 # Python
 python -m featurevisor test --project-directory-path=/path/to/featurevisor-project
 
-# Go, after: go build -o featurevisor ./cmd
+# Go, after: cd schemas && GOWORK=off go build -o ../featurevisor ./cmd/featurevisor
 ./featurevisor test --project-directory-path=/path/to/featurevisor-project
 
 # Ruby
@@ -72,21 +72,22 @@ vendor/bin/featurevisor test --project-directory-path=/path/to/featurevisor-proj
 # Swift
 swift run featurevisor test --project-directory-path=/path/to/featurevisor-project
 
-# Java
-mvn -q -pl featurevisor-sdk exec:java -Dexec.mainClass=com.featurevisor.cli.CLI \
+# Java, after: mvn -q install -DskipTests
+mvn -q -pl featurevisor-schemas exec:java -Dexec.mainClass=com.featurevisor.cli.CLI \
   -Dexec.args="test --project-directory-path=/path/to/featurevisor-project"
 
-# Rust, after: cargo install featurevisor --version "^2.0" --features cli
+# Rust, after: cargo install featurevisor-schemas --version "^3.0" --features cli
 featurevisor test --project-directory-path=/path/to/featurevisor-project
 
-# Elixir, after: mix escript.build
-./featurevisor test --project-directory-path=/path/to/featurevisor-project
+# Elixir, after: make escript-schemas
+./schemas/featurevisor test --project-directory-path=/path/to/featurevisor-project
 ```
 
 They also accept `--key-pattern`, `--assertion-pattern`, `--only-failures`, `--quiet`, `--show-datafile` and repeatable `--target`, and provide `benchmark` and `assess-distribution`. Options are kebab case.
 
 - They rely on the Node.js CLI: `npx featurevisor` must work in the project, which needs `@featurevisor/cli` 4 and Node.js 24 or later. Node.js lists specs, expands matrices and builds datafiles. The native SDK evaluates.
 - Point `--project-directory-path` at the Featurevisor project, not the application.
+- Schema specs run too, each value validated with the SDK's schemas package, so build the CLI from that package where the line above says so. A CLI built without it fails each schema spec case and says which package it needs.
 - Checks and scenarios need a runner version that supports them: check the compatibility matrix.
 
 Suggest this when production traffic runs on a non JavaScript SDK, when someone suspects a cross language difference, or when a polyglot organization wants CI proof that one project behaves the same everywhere.

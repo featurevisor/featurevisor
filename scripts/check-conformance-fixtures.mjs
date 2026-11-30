@@ -19,6 +19,12 @@ const fixtures = [
   { name: "sdk-conditions.json", required: true },
   { name: "sdk-composition.json", required: true },
   { name: "openfeature-provider.json", required: true },
+  { name: "sdk-sections.json", required: true },
+  { name: "sdk-package-conditions.json", required: true },
+  { name: "sdk-events.json", required: true },
+  // The schemas package's own, which an SDK keeps beside its package when it has a directory of its own.
+  { name: "schemas-validation.json", required: true, schemas: true },
+  { name: "schemas-datafile.json", required: true, schemas: true },
 ];
 
 const nativeSdks = [
@@ -46,6 +52,7 @@ const nativeSdks = [
     name: "Dart SDK",
     directory: "featurevisor-dart",
     fixtureDirectories: ["conformance", "packages/featurevisor/conformance"],
+    schemasFixtureDirectories: ["conformance", "packages/featurevisor_schemas/conformance"],
   },
   { name: ".NET SDK", directory: "featurevisor-dotnet", fixtureDirectories: ["conformance"] },
 ];
@@ -98,13 +105,20 @@ for (const sdk of nativeSdks) {
     continue;
   }
 
-  for (const fixtureDirectory of sdk.fixtureDirectories) {
-    const copyLabel =
-      sdk.fixtureDirectories.length === 1 ? sdk.name : `${sdk.name} (${fixtureDirectory})`;
+  const directories = new Set([
+    ...sdk.fixtureDirectories,
+    ...(sdk.schemasFixtureDirectories || sdk.fixtureDirectories),
+  ]);
+  for (const fixtureDirectory of directories) {
+    const copyLabel = directories.size === 1 ? sdk.name : `${sdk.name} (${fixtureDirectory})`;
 
     for (const fixture of fixtures) {
       const canonicalContent = canonicalContents.get(fixture.name);
       if (!canonicalContent) continue;
+      const fixtureDirectories = fixture.schemas
+        ? sdk.schemasFixtureDirectories || sdk.fixtureDirectories
+        : sdk.fixtureDirectories;
+      if (!fixtureDirectories.includes(fixtureDirectory)) continue;
 
       const copyPath = join(repositoryPath, fixtureDirectory, fixture.name);
       if (!existsSync(copyPath)) {

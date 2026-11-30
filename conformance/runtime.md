@@ -455,6 +455,9 @@ policy, documented in the test execution protocol.
 Use the portable condition grammar from `sdk-v3.json`. Do not substitute a host
 language parser with a broader date, semantic version or regular expression
 grammar. JSON numbers compare numerically, but booleans do not equal numbers.
+Numbers compare as IEEE 754 doubles, as JavaScript reads them, so
+`9007199254740993` equals `9007199254740992` and is not greater than it. An SDK
+that decodes integers exactly converts both sides before comparing.
 
 ### Version comparisons
 
@@ -533,11 +536,33 @@ validation or test runner errors. Datafile builds do not run these lint checks.
 For case sensitive matching, portable regex classes `\d` and `\w` mean `[0-9]`
 and `[A-Za-z0-9_]`, respectively. `\D` and `\W` are their complements, including inside character
 classes. Escaped backslashes remain literal. Native engines must not broaden
-these classes to Unicode digits or letters. This does not make arbitrary native
-regex syntax portable. Unicode case folding and character counting, word
-boundaries, whitespace and line anchors still depend on the engine beyond the tested subset; use explicit
-classes and shared tests when those distinctions affect targeting. Do not enable
-a global ASCII mode to fix digits if it changes unrelated whitespace matching.
+these classes to Unicode digits or letters. Three more constructs mean what they
+mean in JavaScript, and an SDK whose engine reads them otherwise rewrites them:
+
+- Without the `m` flag, `^` matches at the start of the value only and `$` at
+  its end only, never before a final line break. Many engines let `$` match
+  there, and Ruby's `^` and `$` match at every line. With `m`, both match at
+  every line, as in JavaScript.
+- `\s` matches JavaScript's whitespace: tab, line feed, vertical tab, form
+  feed, carriage return, space, U+00A0, U+1680, U+2000 to U+200A, U+2028,
+  U+2029, U+202F, U+205F, U+3000 and U+FEFF. `\S` matches everything else.
+  U+0085 and U+001C are not whitespace.
+- `.` matches anything but a line feed, a carriage return, U+2028 and U+2029,
+  unless the `s` flag is given.
+
+`sdk-conditions.json` pins each of these. This does not make arbitrary native
+regex syntax portable. Unicode case folding, word boundaries and characters
+beyond U+FFFF, which JavaScript conditions read as two units, still depend on
+the engine. Use explicit classes and shared tests when those distinctions
+affect targeting. Do not enable a global ASCII mode to fix digits if it changes
+unrelated whitespace matching.
+
+Schema patterns in `@featurevisor/schemas` compile with JavaScript's `u` flag,
+so `.` and negated classes read a character beyond U+FFFF as one, as lengths
+count it. The same three rules apply, and lint keeps the patterns targets
+deliver to what every engine reads alike. A pattern a package cannot compile
+fails every value closed, with a `schema_pattern_unsupported` diagnostic.
+`schemas-validation.json` pins these.
 
 ## Null, missing and paths
 
@@ -792,6 +817,81 @@ Use the idiomatic ownership primitive of the language: immutable snapshots and
 locks, actors, processes plus ETS, atomic references, or another mechanism with
 the same observable guarantees. Conformance specifies behaviour, not one memory
 model.
+
+## Package conditions
+
+The module API's `matchConditions(conditions, context, { type, key, readers })`
+answers a package's own conditions, such as a schema's mutations, with the
+instance's engine. JavaScript has it today, and a native SDK gains it with its
+first package. Segments, attributes and groups match as they do in features.
+Feature and variable leaves read through the getters as dependencies, with
+`dependencyOf: { type, key }`, sticky values and modules.
+
+A leaf with a key naming a reader, such as `input`, compares what that reader
+returns for its path. Its `value` is always a value, even an object. Its
+`valueFrom`, such as `{ input: "password" }`, reads the other side through the
+reader it names instead, so two reads can be compared. A `valueFrom` that no
+reader answers, or one with `matches` or `notMatches`, does not match, since a
+pattern read from a value is one nobody reviewed. Without a reader for its key,
+a leaf does not match. A condition that cannot be answered reports
+`evaluation_error` and does not match. Conditions may be JSON text, as Core
+writes them, and text that starts like JSON but does not parse reports
+`conditions_parse_error` and does not match.
+
+A reader tells an absent value from null. A leaf with no `value` and no
+`valueFrom` compares with nothing, as JavaScript compares with `undefined`, so
+`equals` matches only an absent read and `notEquals` only a present one, null
+included. A `valueFrom` that reads nothing never equals a null read.
+
+A package answers its conditions in a package evaluation,
+`evaluate({ type, key, context }, callback)` on the module API, as a getter
+evaluates a flag. The request's context is merged over the instance's, then
+every module's `beforeEvaluation` runs in registration order with the
+package's `type`, such as `schema`, its entry's `key` and that context, so a
+module that adds or changes context does so for every condition the package
+answers, as it does for flags. The callback gets the resulting context and a
+`matchConditions` bound to it and to one dependency session, whose requester is
+the entry, and its result is the evaluation's. `bucketKey`, `bucketValue` and
+`afterEvaluation` do not run, since the result is the package's own, not a
+flag's or a variable's. A feature or variable leaf is evaluated as itself, with
+its own modules, never with the package's key or readers. `matchConditions`
+called outside an evaluation runs no module phases. `sdk-package-conditions.json`
+pins these answers for every SDK with a package, each case answered in a
+package evaluation, some with a module that adds context.
+
+## Schemas validation
+
+`@featurevisor/schemas` and its native ports validate values against a
+datafile's `schemas` section. `schemas-validation.json` pins their rules, and
+these behaviours sit beside them:
+
+- `required` lists keys that must be present whatever `properties` holds, so
+  an object with `additionalProperties` only, or with no `properties` at all,
+  still reports each missing key as `required`.
+- Validation follows at most 128 references inside one another, which limits
+  how deep a value can nest through them. A tree whose nodes each reference
+  the tree's schema can be 128 levels deep, and the node at the 129th fails
+  closed with a `refineError` issue and a `schema_reference_depth`
+  diagnostic. A loop of references at one value, which lint rejects, reaches
+  the limit too.
+- A `type` the package does not know fails every value with a `type` issue.
+- A field's handle given no value, `undefined` in JavaScript, reads the field
+  as absent. It passes unless the object around the field requires it, and
+  then reports `required` with the params validating the whole value gives.
+- A schema that fails values closed says why with an `error` diagnostic, once
+  per datafile revision: a pattern that does not compile
+  (`schema_pattern_unsupported`), a mutation that cannot be applied
+  (`schema_mutation_error`), references nested too deep
+  (`schema_reference_depth`), and a check in code or an option source's
+  lookup that throws or rejects (`schema_check_error`). The last carries
+  `originalError`, and `details` with `schemaKey`, `check`, the check's key,
+  and `path`, the check's path as written. A check that rejects because its
+  validation was aborted reports nothing.
+- A schema the datafile lacks is a `warn` diagnostic, `schema_not_found`, once
+  per key and datafile revision. A field that a schema in the datafile lacks
+  reports none, only its `schemaNotFound` issue.
+- The application's message translator runs last, once mutations have named
+  the issues whose rules they set or changed, so it sees `mutation`.
 
 ## SDK implementation sequence
 

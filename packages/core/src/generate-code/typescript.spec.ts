@@ -32,6 +32,8 @@ function getGeneratedTypeScriptDiagnostics(
       [importSdkPath]: [path.join(repositoryPath, "packages/sdk/src/index.ts")],
       "@featurevisor/vue": [path.join(repositoryPath, "packages/vue/src/index.ts")],
       "@featurevisor/types": [path.join(repositoryPath, "packages/types/src/index.d.ts")],
+      "@featurevisor/schemas": [path.join(repositoryPath, "packages/schemas/src/index.ts")],
+      "@featurevisor/schemas/react": [path.join(repositoryPath, "packages/schemas/src/react.tsx")],
     },
     skipLibCheck: true,
     strict: true,
@@ -1267,6 +1269,390 @@ export { every, some };
     expect(variablesContent).toContain("headerMessage: string;");
     expect(featuresContent).toContain("showHeader: null;");
     expect(featuresContent).not.toContain("discount:");
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+  it("types a schema with mutations as the base with whatever they widen", async () => {
+    fs.writeFileSync(
+      path.join(tempProjectPath, "schemas", "team.yml"),
+      [
+        "description: A team",
+        "tags:",
+        "  - sign-up",
+        "type: object",
+        "properties:",
+        "  plan:",
+        "    type: string",
+        "    enum: [free, pro]",
+        "  phone:",
+        "    type: string",
+        "  taxId:",
+        "    type: string",
+        "  address:",
+        "    type: object",
+        "    properties:",
+        "      country:",
+        "        type: string",
+        "      state:",
+        "        type: string",
+        "    required: [country]",
+        "    mutations:",
+        "      - key: anywhere",
+        "        conditions: '*'",
+        "        mutate:",
+        "          required:removeValue: country",
+        "required: [plan, phone]",
+        "mutations:",
+        "  production:",
+        "    - key: business",
+        "      conditions:",
+        "        - attribute: country",
+        "          operator: equals",
+        "          value: nl",
+        "      mutate:",
+        "        properties.plan.enum:append: business",
+        "        required:appendUnique: taxId",
+        "        properties.nickname:",
+        "          type: string",
+        "      mutations:",
+        "        - key: largeBusiness",
+        "          conditions:",
+        "            - attribute: city",
+        "              operator: equals",
+        "              value: amsterdam",
+        "          mutate:",
+        "            properties.nickname.maxLength: 10",
+        "            properties.plan.enum:append: enterprise",
+        "    - key: phoneOptional",
+        "      conditions:",
+        "        - attribute: country",
+        "          operator: equals",
+        "          value: de",
+        "      mutate:",
+        "        required:removeValue: phone",
+      ].join("\n"),
+      "utf8",
+    );
+    const projectConfig = getProjectConfig(tempProjectPath);
+    const datasource = new Datasource(projectConfig, tempProjectPath);
+
+    await generateTypeScriptCodeForProject(
+      { rootDirectoryPath: tempProjectPath, projectConfig, datasource, options: {} } as any,
+      outputPath,
+      { tag: "sign-up", schemas: true },
+    );
+
+    // A value a mutation adds joins the union, a field it requires stays optional, and one it no longer requires is optional.
+    // A nested mutation applies after its parent, so it reaches the nickname its parent adds.
+    expect(fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8")).toContain(
+      'export type TeamSchema = { plan: "free" | "pro" | "business" | "enterprise"; phone?: string; taxId?: string; address?: { country?: string; state?: string }; nickname?: string };',
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
+  it("types each list of choices by its own vocabulary, a referenced list by the referenced schema's", async () => {
+    fs.writeFileSync(
+      path.join(tempProjectPath, "schemas", "order.yml"),
+      [
+        "description: An order",
+        "tags:",
+        "  - sign-up",
+        "type: object",
+        "properties:",
+        "  country:",
+        "    type: string",
+        "    enum: [GB, NL]",
+        "    optionSchema:",
+        "      type: object",
+        "      properties:",
+        "        flag:",
+        "          type: string",
+        "  plan:",
+        "    type: string",
+        "    enum: [free, pro]",
+        "    optionSchema:",
+        "      type: object",
+        "      properties:",
+        "        price:",
+        "          type: number",
+        "      required: [price]",
+        "  cycle:",
+        "    type: string",
+        "    enum: [monthly, yearly]",
+        "  items:",
+        "    type: array",
+        "    items:",
+        "      type: object",
+        "      properties:",
+        "        size:",
+        "          type: string",
+        "          enum: [s, m]",
+        "          optionSchema:",
+        "            type: object",
+        "            properties:",
+        "              inStock:",
+        "                type: boolean",
+        "  extras:",
+        "    type: array",
+        "    items:",
+        "      type: string",
+        "      enum: [wrap, card]",
+        "      optionSchema:",
+        "        type: object",
+        "        properties:",
+        "          cost:",
+        "            type: number",
+        "  gift:",
+        "    oneOf:",
+        "      - type: string",
+        "        enum: [small, large]",
+        "        optionSchema:",
+        "          type: object",
+        "          properties:",
+        "            emoji:",
+        "              type: string",
+        "      - const: null",
+        "  shipping:",
+        "    schema: carrier",
+      ].join("\n"),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(tempProjectPath, "schemas", "carrier.yml"),
+      [
+        "description: Who delivers an order",
+        "tags:",
+        "  - sign-up",
+        "optionSchema:",
+        "  type: object",
+        "  properties:",
+        "    eta:",
+        "      type: string",
+        "type: string",
+        "enum: [post, courier]",
+      ].join("\n"),
+      "utf8",
+    );
+    const projectConfig = getProjectConfig(tempProjectPath);
+    const datasource = new Datasource(projectConfig, tempProjectPath);
+
+    await generateTypeScriptCodeForProject(
+      { rootDirectoryPath: tempProjectPath, projectConfig, datasource, options: {} } as any,
+      outputPath,
+      { tag: "sign-up", schemas: true },
+    );
+
+    // A form's root has no choices of its own, so a list without a vocabulary, the cycle, is not listed.
+    // A multiple select is listed by its own path and its items', a nullable list by its enum branch's.
+    const content = fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8");
+    expect(content).toContain(
+      '  order: { annotations: {}; options: {}; fields: { "country": { flag?: string }; "plan": { price: number }; "items[].size": { inStock?: boolean }; "extras": { cost?: number }; "extras[]": { cost?: number }; "gift": { emoji?: string }; "shipping": { eta?: string } } };',
+    );
+    expect(content).toContain("  carrier: { annotations: {}; options: { eta?: string } };");
+    fs.writeFileSync(
+      path.join(outputPath, "usage.ts"),
+      [
+        'import type { Featurevisor } from "@featurevisor/sdk";',
+        'import { createSchemas } from "./index.js";',
+        "",
+        "export function prices(f: Featurevisor) {",
+        '  const order = createSchemas(f).get("order");',
+        '  const price: number | undefined = order.field("plan").option("free")?.price;',
+        '  const flag: string | undefined = order.field("country").option("GB")?.flag;',
+        '  const inStock: boolean | undefined = order.field("items.0.size").option("s")?.inStock;',
+        '  const eta: string | undefined = order.field("shipping").option("post")?.eta;',
+        "  // @ts-expect-error the plan's choices carry a price, not a flag",
+        '  order.field("plan").option("free")?.flag;',
+        "  // @ts-expect-error the cycle's choices carry titles only",
+        '  order.field("cycle").option("monthly")?.price;',
+        "  return [price, flag, inStock, eta];",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
+  it("types the schemas a target delivers, with a typed createSchemas and schema hooks", async () => {
+    fs.writeFileSync(
+      path.join(tempProjectPath, "schemas", "signUp.yml"),
+      [
+        "description: A sign up form",
+        "tags:",
+        "  - sign-up",
+        "annotationsSchema:",
+        "  schema: formAnnotations",
+        "type: object",
+        "properties:",
+        "  email:",
+        "    type: string",
+        "    annotations:",
+        "      title: Email address",
+        "      placeholder: ada@example.com",
+        "  country:",
+        "    type: string",
+        "    enum: [GB, NL]",
+        "    optionSchema:",
+        "      type: object",
+        "      properties:",
+        "        flag:",
+        "          type: string",
+        "    annotations:",
+        "      options:",
+        "        GB:",
+        "          title: United Kingdom",
+        "          flag: gb",
+        "        NL:",
+        "          title: Netherlands",
+        "          flag: nl",
+        "  nickname:",
+        "    oneOf:",
+        "      - type: string",
+        "      - const: null",
+        "required: [email]",
+        "additionalProperties: true",
+      ].join("\n"),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(tempProjectPath, "schemas", "formAnnotations.yml"),
+      [
+        "description: What our forms say about a field",
+        "type: object",
+        "properties:",
+        "  placeholder:",
+        "    type: string",
+        "  input:",
+        "    type: string",
+        "    enum: [text, email, select]",
+      ].join("\n"),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(tempProjectPath, "targets", "signUpForms.yml"),
+      ["description: Sign up forms", "tag: sign-up", "includeSchemas:", "  - money"].join("\n"),
+      "utf8",
+    );
+    const projectConfig = getProjectConfig(tempProjectPath);
+    const datasource = new Datasource(projectConfig, tempProjectPath);
+
+    await generateTypeScriptCodeForProject(
+      { rootDirectoryPath: tempProjectPath, projectConfig, datasource, options: {} } as any,
+      outputPath,
+      { target: "signUpForms", schemas: true, react: true },
+    );
+
+    const schemasContent = fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8");
+    expect(schemasContent).toContain(
+      'export type SignUpSchema = { email: string; country?: "GB" | "NL"; nickname?: string | null; [key: string]: unknown };',
+    );
+    expect(schemasContent).toContain(
+      "export interface SchemaTypes {\n  money: MoneySchema;\n  signUp: SignUpSchema;\n}",
+    );
+    // The vocabularies type annotations and options, and never reach a schema's own type.
+    expect(schemasContent).toContain(
+      'export interface SchemaVocabularies {\n  money: { annotations: {}; options: {} };\n  signUp: { annotations: FormAnnotationsSchema; options: {}; fields: { "country": { flag?: string } } };\n}',
+    );
+    expect(schemasContent).toContain(
+      "return createSchemasBase<SchemaTypes, SchemaVocabularies>(f, options);",
+    );
+    expect(fs.existsSync(path.join(outputPath, "schemas-react.ts"))).toBe(true);
+    expect(fs.readFileSync(path.join(outputPath, "index.ts"), "utf8")).toContain(
+      'export * from "./schemas-react.js";',
+    );
+    // Field paths are typed, and a field's handle validates in a hook.
+    fs.writeFileSync(
+      path.join(outputPath, "usage.ts"),
+      [
+        'import type { Featurevisor } from "@featurevisor/sdk";',
+        'import { createSchemas, useSchema, useSearch, useValidation } from "./index.js";',
+        "",
+        'export function countries(f: Featurevisor): Array<"GB" | "NL"> {',
+        '  const signUp = createSchemas(f).get("signUp");',
+        "  // @ts-expect-error a field the schema lacks",
+        '  signUp.field("emial");',
+        "  // @ts-expect-error a value the field does not allow",
+        '  signUp.field("country").option("FR");',
+        '  const placeholder: string | undefined = signUp.field("email").annotations.placeholder;',
+        '  const title: string | undefined = signUp.field("email").annotations.title;',
+        "  // @ts-expect-error an annotation the vocabulary does not declare",
+        '  signUp.field("email").annotations.placeholdr;',
+        '  const flag: string | undefined = signUp.field("country").option("GB")?.flag;',
+        "  // @ts-expect-error a field a choice does not carry",
+        '  signUp.field("country").option("GB")?.flg;',
+        "  void [placeholder, title, flag];",
+        '  return signUp.field("country").options.map((option) => option.value);',
+        "}",
+        "",
+        "export function useEmail(value: string): string | undefined {",
+        '  const result = useValidation(useSchema("signUp").field("email"), value);',
+        "  return result.issues ? undefined : result.value;",
+        "}",
+        "",
+        "const countrySource = {",
+        '  key: "countries",',
+        '  path: "country",',
+        '  search: async (query: string) => (["GB", "NL"] as const).filter((code) => code.startsWith(query)),',
+        '  lookup: async (country: "GB" | "NL") => country === "GB",',
+        "} as const;",
+        "",
+        'export function useCountries(query: string): Array<"GB" | "NL"> {',
+        '  const signUp = useSchema("signUp", { optionSources: [countrySource] });',
+        "  // A lookup makes validation asynchronous.",
+        '  const pending: Promise<unknown> = Promise.resolve(signUp.validate({ email: "user-1@example.com" }));',
+        '  const { options } = useSearch(signUp.field("country"), query, { debounce: 300 });',
+        "  void pending;",
+        "  return options.map((option) => option.value);",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+});
+
+describe("generate-code/typescript for a project with schemas only", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-codegen-schemas-"));
+    const files: Record<string, string> = {
+      "featurevisor.config.js": `module.exports = ${JSON.stringify({ tags: ["web"] })};`,
+      "attributes/plan.yml": "description: Plan\ntype: string\n",
+      "schemas/signUp.yml":
+        "description: A sign up form\ntags: [web]\ntype: object\nproperties:\n  email:\n    type: string\nrequired: [email]\n",
+      "targets/web.yml": "description: Web\ntag: web\n",
+    };
+    for (const [file, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), content);
+    }
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("compiles with tsc, though no feature or global variable gives getVariable a key", async () => {
+    const outputPath = path.join(root, "generated");
+    fs.mkdirSync(outputPath, { recursive: true });
+    const projectConfig = getProjectConfig(root);
+    const datasource = new Datasource(projectConfig, root);
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      await generateTypeScriptCodeForProject(
+        { rootDirectoryPath: root, projectConfig, datasource, options: {} } as any,
+        outputPath,
+        { target: "web", schemas: true, react: true },
+      );
+    } finally {
+      log.mockRestore();
+    }
+
+    expect(fs.readFileSync(path.join(outputPath, "functions.ts"), "utf8")).toContain(
+      "  featureKeyOrVariableKey: string,",
+    );
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 });

@@ -1,0 +1,907 @@
+import type { Context } from "@featurevisor/types";
+
+import {
+  EMPTY,
+  EMPTY_LIST,
+  fieldKeys,
+  getAnnotations,
+  getConstraints,
+  getRenderAs,
+  getOptions,
+  toOption,
+} from "./derived.js";
+import {
+  isPlainObject,
+  missingField,
+  report,
+  sameJson,
+  titleOf,
+  translate,
+  type Position,
+  type Resolve,
+  type Run,
+  type Validate,
+} from "./engine.js";
+import { valueOf } from "./errors.js";
+import { readFormData } from "./formData.js";
+import type { MessageLookup } from "./messages.js";
+import {
+  assignOwn,
+  formatPath,
+  hasOwn,
+  isAtOrInside,
+  matchesSteps,
+  parsePath,
+  readsAsKey,
+  type PathStep,
+} from "./paths.js";
+import { locate, type Scope, type Store } from "./store.js";
+import type { StandardSchemaV1 } from "./standard.js";
+import type {
+  OptionSource,
+  RenderAs,
+  HandleOptions,
+  PathKey,
+  Refinement,
+  SchemaIssue,
+  SchemaOption,
+  SchemaResult,
+  SchemasOptions,
+  SearchOptions,
+  ValidateOptions,
+  ViewOptions,
+} from "./types.js";
+import { adjuster, place, readsOf, resolveTree } from "./view.js";
+
+/** What a check runs for: a refinement, or an option source's lookup. */
+export type CheckOwner = Refinement | OptionSource;
+
+/** A check in code, with its path read once, relative to the handle that runs it. */
+interface Check {
+  readonly owner: CheckOwner;
+  /** A refinement's `check`, or an option source's `lookup`, which passes when it finds a choice. */
+  readonly kind: "refine" | "lookup";
+  readonly steps: PathStep[];
+  readonly reads: PathStep[][];
+}
+
+/** A check's function: a refinement's `check` or a source's `lookup`. */
+type CheckFunction = (value: any, info: any) => unknown;
+
+/** A view's input and context, and the depth of the handle `withInput` was called on, where the input sits. */
+interface View {
+  readonly values: unknown;
+  readonly context?: Context;
+  readonly from: number;
+}
+
+/** What a handle needs from the instance that made it. */
+export interface HandleShared {
+  readonly store: Store;
+  /** The instance's options, one object whose members are read each time a handle validates. */
+  readonly options: SchemasOptions;
+  /** Calls back on every datafile the SDK instance accepts, until the instance closes or the returned function is called. */
+  readonly listen: (callback: () => void) => () => void;
+}
+
+/** How a framework adapts a handle's checks in code and lookups, such as React's kept answers. */
+export type CheckWrapper = (owner: CheckOwner, check: CheckFunction) => CheckFunction;
+
+const neverAborted = (() => {
+  let signal: AbortSignal | undefined;
+  return () => (signal ||= new AbortController().signal);
+})();
+
+/** Whether a signal is the one given when a caller gives none, which never aborts. */
+export function isNeverAborted(signal: AbortSignal): boolean {
+  return signal === neverAborted();
+}
+
+export function isPromise(value: unknown): value is Promise<unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as Promise<unknown>).then === "function"
+  );
+}
+
+function toResult<T>(value: unknown, issues: SchemaIssue[]): SchemaResult<T> {
+  return issues.length > 0 ? { issues } : { value: value as T };
+}
+
+/** The concrete paths a check's steps reach in a value, with the value at each. */
+export function expand(
+  value: unknown,
+  steps: PathStep[],
+  index = 0,
+  path: PathKey[] = [],
+  found: { path: PathKey[]; value: unknown }[] = [],
+): { path: PathKey[]; value: unknown }[] {
+  if (value === undefined) return found;
+  if (index === steps.length) {
+    found.push({ path, value });
+    return found;
+  }
+  const step = steps[index];
+  if (step.kind === "items") {
+    if (Array.isArray(value))
+      value.forEach((item, at) => expand(item, steps, index + 1, [...path, at], found));
+    return found;
+  }
+  if (step.kind === "values") {
+    if (value && typeof value === "object" && !Array.isArray(value))
+      for (const key of Object.keys(value))
+        expand((value as Record<string, unknown>)[key], steps, index + 1, [...path, key], found);
+    return found;
+  }
+  const key = step.kind === "index" ? step.index : step.key;
+  // An inherited key, such as `constructor`, is never a field.
+  if (value && typeof value === "object" && hasOwn(value, key)) {
+    expand(
+      (value as Record<string | number, unknown>)[key],
+      steps,
+      index + 1,
+      [...path, key],
+      found,
+    );
+  }
+  return found;
+}
+
+const parsed = new WeakMap<CheckOwner, { steps: PathStep[]; reads: PathStep[][] }>();
+
+/** A check's path and reads, read once per refinement or source object. */
+function parsedPaths(owner: CheckOwner): { steps: PathStep[]; reads: PathStep[][] } {
+  let paths = parsed.get(owner);
+  if (!paths) {
+    paths = {
+      steps: parsePath(owner.path || ""),
+      reads: ((owner.reads || []) as ReadonlyArray<string>).map(parsePath),
+    };
+    parsed.set(owner, paths);
+  }
+  return paths;
+}
+
+/** The values a check's `reads` name in an input, so its answer can be kept per what it reads. */
+export function readValues(owner: CheckOwner, input: unknown): unknown[][] {
+  return parsedPaths(owner).reads.map((steps) =>
+    expand(input, steps).map((target) => target.value),
+  );
+}
+
+/** Whether a source's step covers a handle's: `[]` every index, `*` every key. */
+function covers(step: PathStep, own: PathStep): boolean {
+  if (step.kind === "items") return own.kind === "items" || own.kind === "index";
+  if (step.kind === "values") return own.kind === "values" || own.kind === "key";
+  if (step.kind === "key") return own.kind === "key" && own.key === step.key;
+  return own.kind === "index" && own.index === step.index;
+}
+
+/** Whether a lookup found a choice: anything but `undefined`, `null` and `false`. */
+function isFound(answer: unknown): boolean {
+  return answer !== undefined && answer !== null && answer !== false;
+}
+
+/** A suggestion as `search` gives it, frozen: `{ value, ...fields }` or a value alone, and undefined for neither. */
+function toSuggestion(item: unknown): SchemaOption | undefined {
+  if (!isPlainObject(item)) return item === undefined ? undefined : toOption(item);
+  return hasOwn(item, "value") ? toOption(item.value, item) : undefined;
+}
+
+/** A looked up choice as `lookup` gives it, frozen, for the value asked for. */
+function toLookedUp(answer: unknown, value: unknown): SchemaOption | undefined {
+  if (isPlainObject(answer)) return toOption(value, answer);
+  return isFound(answer) ? toOption(value) : undefined;
+}
+
+/**
+ * What a source's function answers, read by `then`, abortable. A function that
+ * throws rejects with its error, even when the signal has aborted.
+ */
+function answerOf<T>(
+  call: () => unknown,
+  then: (answer: unknown) => T,
+  signal: AbortSignal,
+): Promise<T> {
+  let outcome: unknown;
+  try {
+    outcome = call();
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  return abortable(Promise.resolve(outcome).then(then), signal);
+}
+
+/** A promise that rejects when the signal aborts, even if what it waits for never listens. */
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    // Nobody waits for it any more, so a later failure must not go unhandled.
+    promise.then(undefined, () => {});
+    return Promise.reject(signal.reason);
+  }
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(
+      (answer) => {
+        signal.removeEventListener("abort", abort);
+        if (signal.aborted) reject(signal.reason);
+        else resolve(answer);
+      },
+      (error) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+  });
+}
+
+/** What validates for Standard Schema's props, a handle or a framework's wrapper of one. */
+interface Validator {
+  validate(
+    value: unknown,
+    options: ValidateOptions,
+  ): SchemaResult<unknown> | Promise<SchemaResult<unknown>>;
+}
+
+/** A handle's Standard Schema props, whose `validate` reads a signal and a context from `libraryOptions`. */
+export function standardProps(handle: Validator): StandardSchemaV1.Props {
+  return {
+    version: 1,
+    vendor: "featurevisor",
+    validate: (value, options) => {
+      const libraryOptions = (options && options.libraryOptions) || {};
+      return handle.validate(value, {
+        signal: libraryOptions.signal as AbortSignal | undefined,
+        context: libraryOptions.context as Context | undefined,
+      }) as StandardSchemaV1.Result<unknown> | Promise<StandardSchemaV1.Result<unknown>>;
+    },
+  };
+}
+
+/** Whether a result has no issues, waiting for a promise when there is one. */
+export function validity(
+  result: SchemaResult<unknown> | Promise<SchemaResult<unknown>>,
+): boolean | Promise<boolean> {
+  return isPromise(result) ? result.then((settled) => !settled.issues) : !result.issues;
+}
+
+/** A step as a path writes it: its key or index, `[]` for every item, or `*` for every value. */
+function stepText(step: PathStep): PathKey {
+  return step.kind === "key"
+    ? step.key
+    : step.kind === "index"
+      ? step.index
+      : step.kind === "items"
+        ? "[]"
+        : "*";
+}
+
+/** The steps of a concrete path, for finding the field it names in a schema. */
+function stepsOf(path: ReadonlyArray<PathKey>): PathStep[] {
+  return path.map((part) =>
+    typeof part === "number" ? { kind: "index", index: part } : { kind: "key", key: part },
+  );
+}
+
+/**
+ * A schema's handle, or a field's. Everything it does reads the current
+ * datafile when it is used, so it stays right for the life of an application.
+ */
+export class SchemaHandleImpl {
+  readonly key: string;
+  readonly path: string;
+  readonly "~standard": StandardSchemaV1.Props;
+
+  private readonly steps: PathStep[];
+  private readonly handles = new Map<string, SchemaHandleImpl>();
+  private listed?: { keys: ReadonlyArray<string>; fields: SchemaHandleImpl[] };
+  /** The node, in a view resolved, and what members derived from it, until the datafile, or a view's context, changes. */
+  private memo?: {
+    entry: unknown;
+    revision: string;
+    context?: number;
+    described?: { node: unknown; required?: boolean };
+    made: Map<string, unknown>;
+  };
+
+  constructor(
+    private readonly shared: HandleShared,
+    key: string,
+    private readonly getOptions: () => HandleOptions<any, any> | undefined,
+    steps: PathStep[] = [],
+    private readonly wrapCheck?: CheckWrapper,
+    private readonly view?: View,
+  ) {
+    this.key = key;
+    this.steps = steps;
+    this.path = formatPath(steps.map(stepText)).replace(/\.\[\]/g, "[]");
+    this["~standard"] = standardProps(this);
+  }
+
+  /**
+   * Where this handle's field sits in its schema, or undefined when the datafile
+   * lacks it. In a view, the fields around it read the view's values, with the
+   * value being validated in the field's place.
+   */
+  private locateField(
+    value: unknown,
+    run: Run,
+  ): ({ validate: Validate; node: unknown; required?: boolean } & MessageLookup) | undefined {
+    const { store } = this.shared;
+    const root = store.resolve(this.key);
+    if (!root) return undefined;
+    const view = this.view;
+    const field = locate(
+      store.resolve,
+      root.node,
+      this.steps,
+      undefined,
+      view && {
+        value: place(view.values, this.steps.slice(view.from), value),
+        from: view.from,
+        adjust: adjuster(run.match),
+      },
+    );
+    if (!field) return undefined;
+    const { node } = field;
+    return {
+      validate: store.compile(node),
+      node,
+      mpath: field.mpath,
+      scopes: field.scopes,
+      required: field.required,
+    };
+  }
+
+  /**
+   * The node this handle describes, in a view with the matching mutations
+   * applied at every depth, and whether the object it sits in requires it.
+   */
+  private describe(view?: View): { node: unknown; required?: boolean } | undefined {
+    const { store } = this.shared;
+    const root = store.resolve(this.key);
+    if (!root) return undefined;
+    if (!view) return locate(store.resolve, root.node, this.steps);
+    // A view's mutations match in the schema's evaluation, with the view's context.
+    return store.evaluate(this.key, view.context, (scope) => {
+      const adjust = adjuster(scope.match);
+      const field = locate(store.resolve, root.node, this.steps, undefined, {
+        value: view.values,
+        from: view.from,
+        adjust,
+      });
+      return field
+        ? {
+            node: resolveTree(field.node, field.value, adjust, store.resolve),
+            required: field.required,
+          }
+        : undefined;
+    });
+  }
+
+  /**
+   * What a member derives from the node, kept until the datafile changes, since
+   * a field's can come from a referenced schema. A view's is kept until the
+   * context or sticky values change too, since its mutations' conditions read them.
+   */
+  private derive<T>(
+    kind: string,
+    make: (node: unknown, resolve: Resolve, required?: boolean) => T,
+  ): T | undefined {
+    const { store } = this.shared;
+    const entry = store.entry(this.key);
+    if (!entry) return undefined;
+    const revision = store.api.getRevision();
+    const context = this.view && store.contextVersion();
+    let memo = this.memo;
+    if (!memo || memo.entry !== entry || memo.revision !== revision || memo.context !== context)
+      memo = this.memo = {
+        entry,
+        revision,
+        context,
+        described: this.describe(this.view),
+        made: new Map(),
+      };
+    const { made, described } = memo;
+    if (!made.has(kind))
+      made.set(
+        kind,
+        make(described && described.node, store.resolve, described && described.required),
+      );
+    return made.get(kind) as T;
+  }
+
+  /**
+   * The checks in code this handle runs, its sources' lookups first, then its
+   * refinements: its own options', or a field's share of them.
+   */
+  private checks(): Check[] {
+    const options = this.getOptions();
+    const checks: Check[] = [];
+    const add = (owner: CheckOwner, kind: Check["kind"]) => {
+      const { steps, reads } = parsedPaths(owner);
+      if (this.steps.length === 0) {
+        checks.push({ owner, kind, steps, reads });
+        return;
+      }
+      // A field's handle carries the checks at or inside it. One that reads other
+      // fields needs the whole input, which only a view from the schema's root holds.
+      if ((reads.length > 0 && !this.inRootView()) || steps.length < this.steps.length) return;
+      // A check's `[]` and `*` reach every item and value, so one at an index or a key too.
+      const inside = this.steps.every((own, index) => covers(steps[index], own));
+      if (inside) checks.push({ owner, kind, steps: steps.slice(this.steps.length), reads });
+    };
+    for (const source of options?.optionSources || [])
+      if (typeof source.lookup === "function") add(source as OptionSource, "lookup");
+    for (const refinement of options?.refine || []) add(refinement, "refine");
+    return checks;
+  }
+
+  /** The values of the view this handle belongs to, for hooks that key work by them, or undefined outside one. */
+  viewValues(): unknown {
+    return this.view && this.view.values;
+  }
+
+  /** Whether this is a field's handle in a view taken at the schema's root, whose values are the whole input. */
+  private inRootView(): boolean {
+    return this.steps.length > 0 && this.view !== undefined && this.view.from === 0;
+  }
+
+  /**
+   * The option source for this handle's field, the first whose path names it,
+   * or names the items of the array it is, that has the function asked for.
+   */
+  private source(has: "search" | "lookup"): OptionSource | undefined {
+    for (const source of this.getOptions()?.optionSources || []) {
+      if (typeof source[has] !== "function") continue;
+      const { steps } = parsedPaths(source as OptionSource);
+      const own = this.steps;
+      const exact = steps.length === own.length;
+      const holder = steps.length === own.length + 1 && steps[own.length].kind === "items";
+      if ((exact || holder) && own.every((step, index) => covers(steps[index], step)))
+        return source as OptionSource;
+    }
+    return undefined;
+  }
+
+  /**
+   * Runs `callback` with a run in the schema's package evaluation, so modules
+   * see it and its conditions read the context they leave.
+   */
+  private evaluated<T>(given: Context | undefined, callback: (run: Run) => T): T {
+    return this.shared.store.evaluate(this.key, this.contextFor(given), (scope) =>
+      callback(this.run(scope)),
+    );
+  }
+
+  /** The context a call evaluates with: a view's, with one given to the call merged over it. */
+  private contextFor(given: Context | undefined): Context | undefined {
+    const own = this.view && this.view.context;
+    return own ? (given ? assignOwn({}, own, given) : own) : given;
+  }
+
+  private run(scope: Scope): Run {
+    const instance = this.shared.options;
+    return {
+      schema: this.key,
+      issues: [],
+      failed: false,
+      match: scope.match,
+      sources: {
+        form: this.getOptions()?.messages,
+        app: instance.messages,
+        info: { context: scope.context },
+      },
+      translate: instance.message,
+    };
+  }
+
+  /** The schema's own rules, without checks in code. */
+  validateRules(value: unknown, options: ValidateOptions = {}): SchemaResult<unknown> {
+    return this.evaluated(options.context, (run) => {
+      this.applyRules(value, run);
+      return toResult(value, run.issues);
+    });
+  }
+
+  private applyRules(
+    value: unknown,
+    run: Run,
+  ): ({ validate: Validate; node: unknown } & MessageLookup) | undefined {
+    const { store } = this.shared;
+    const located = this.locateField(value, run);
+    if (!located) {
+      // A field the schema lacks is not a schema the datafile lacks.
+      if (!store.entry(this.key)) store.reportMissing(this.key);
+      const position: Position = { path: [], mpath: [], scopes: [] };
+      report(
+        run,
+        position,
+        "schemaNotFound",
+        this.steps.length === 0 ? { schema: this.key } : { schema: this.key, field: this.path },
+      );
+    } else if (value === undefined && this.steps.length > 0) {
+      // A field validated alone, as form libraries' field validators do, is absent, and fails only if required.
+      if (located.required)
+        report(
+          run,
+          missingField([], located.mpath, located.scopes, located.node, store.resolve),
+          "required",
+          { key: this.name },
+        );
+    } else located.validate(value, run, { path: [], mpath: located.mpath, scopes: located.scopes });
+    // Last, once mutations have named their issues.
+    translate(run);
+    return located;
+  }
+
+  /** Whether the handle has checks in code, which can make validation wait for an answer. */
+  hasChecks(): boolean {
+    return this.checks().length > 0;
+  }
+
+  validate(
+    value: unknown,
+    options: ValidateOptions = {},
+  ): SchemaResult<unknown> | Promise<SchemaResult<unknown>> {
+    // The rules run in the schema's evaluation, and checks in code after it.
+    const { run, located } = this.evaluated(options.context, (run) => ({
+      run,
+      located: this.applyRules(value, run),
+    }));
+    const checks = located ? this.checks() : [];
+    return checks.length === 0
+      ? toResult(value, run.issues)
+      : this.runChecks(value, options, run, located!, checks);
+  }
+
+  /** Checks in code after the rules, each where the rules found nothing, with each check's issues in its place. */
+  private runChecks(
+    value: unknown,
+    options: ValidateOptions,
+    run: Run,
+    located: { node: unknown } & MessageLookup,
+    checks: Check[],
+  ): SchemaResult<unknown> | Promise<SchemaResult<unknown>> {
+    const context = run.sources.info.context;
+    const signal = options.signal || neverAborted();
+
+    const ruleIssues = run.issues.slice();
+    // In a view from the root, a field's checks see the whole input with the value in its place,
+    // as they would validating the schema, and the issues of the fields they read hold them back.
+    const whole = this.inRootView();
+    const input = whole ? place(this.view!.values, this.steps, value) : value;
+    const readIssues = whole ? this.rootRuleIssues(input, options.context) : ruleIssues;
+    // Each check's issues keep their place, whatever order answers arrive in.
+    const slots: SchemaIssue[][] = [];
+    const pending: Promise<void>[] = [];
+
+    for (const { owner, kind, steps, reads } of checks) {
+      // A refinement passes with `true`, and a lookup when it finds a choice, which `enum` reports otherwise.
+      const passes = kind === "refine" ? (answer: unknown) => answer === true : isFound;
+      const failure = kind === "refine" ? "refine" : "enum";
+      const own = (
+        kind === "refine" ? (owner as Refinement).check : (owner as OptionSource).lookup!
+      ) as CheckFunction;
+      const check = this.wrapCheck ? this.wrapCheck(owner, own) : own;
+      // An issue in a field the check reads holds back every target, so it is looked for once.
+      if (reads.some((read) => readIssues.some((issue) => matchesSteps(issue.path, read))))
+        continue;
+      for (const target of expand(value, steps)) {
+        if (ruleIssues.some((issue) => isAtOrInside(issue.path, target.path))) continue;
+
+        const slot: SchemaIssue[] = [];
+        slots.push(slot);
+        const fail = (code: "refine" | "enum" | "refineError") =>
+          this.reportCheck(run, located, slot, code, owner, kind, target.path);
+        // A check that throws or rejects fails closed, and says why once, unless aborting made it.
+        const broke = (error: unknown) => {
+          if (!signal.aborted)
+            this.shared.store.resolve.fail({
+              code: "schema_check_error",
+              schema: this.key,
+              check: owner.key,
+              path: owner.path || "",
+              error,
+            });
+          fail("refineError");
+        };
+
+        let outcome: unknown;
+        try {
+          outcome = check(target.value, { input, context, signal });
+        } catch (error) {
+          broke(error);
+          continue;
+        }
+        if (isPromise(outcome)) {
+          pending.push(
+            outcome.then((answer) => {
+              if (!passes(answer)) fail(failure);
+            }, broke),
+          );
+        } else if (!passes(outcome)) {
+          fail(failure);
+        }
+      }
+    }
+
+    // In a loop, since spreading every slot into one call fails past about 100,000 of them.
+    const finish = () => {
+      for (const slot of slots) for (const issue of slot) ruleIssues.push(issue);
+      return toResult<unknown>(value, ruleIssues);
+    };
+    // Checks that answered at once have nothing left to abort. Wording an issue can throw
+    // too, such as in a translator, which rejects the validation.
+    return pending.length === 0 ? finish() : abortable(Promise.all(pending).then(finish), signal);
+  }
+
+  /** The schema's own rules on a whole input, untranslated, for knowing which fields have issues. */
+  private rootRuleIssues(input: unknown, context: Context | undefined): SchemaIssue[] {
+    const root = this.shared.store.resolve(this.key);
+    if (!root) return [];
+    return this.evaluated(context, (run) => {
+      root.validate(input, run, { path: [], mpath: [], scopes: [] });
+      return run.issues;
+    });
+  }
+
+  private reportCheck(
+    run: Run,
+    located: { node: unknown } & MessageLookup,
+    slot: SchemaIssue[],
+    code: "refine" | "enum" | "refineError",
+    owner: CheckOwner,
+    kind: Check["kind"],
+    path: PathKey[],
+  ): void {
+    const field = locate(this.shared.store.resolve, located.node, stepsOf(path), located);
+    const at: Position = field
+      ? {
+          path,
+          mpath: field.mpath,
+          scopes: field.scopes,
+          title: titleOf(field.node, this.shared.store.resolve),
+        }
+      : { path, mpath: [...located.mpath, ...path.map(String)], scopes: located.scopes };
+    const own = code === "refineError" ? undefined : owner.message;
+    const params = kind === "refine" ? { refine: owner.key } : { optionSource: owner.key };
+    const before = run.issues.length;
+    report(run, at, code, params, own);
+    translate(run, before);
+    slot.push(...run.issues.splice(before));
+  }
+
+  isValid(value: unknown, options?: ValidateOptions): boolean | Promise<boolean> {
+    return validity(this.validate(value, options));
+  }
+
+  parse(value: unknown, options?: ValidateOptions): unknown {
+    return parseResult(this.key, this.validate(value, options));
+  }
+
+  subscribe(listener: () => void): () => void {
+    const { store } = this.shared;
+    let version = store.version(this.key);
+    return this.shared.listen(() => {
+      const next = store.version(this.key);
+      if (next === version) return;
+      version = next;
+      listener();
+    });
+  }
+
+  field(path: string): SchemaHandleImpl {
+    return this.handle(path, () => parsePath(path));
+  }
+
+  /**
+   * The handle for one of an object's fields by its key, the same handle `field`
+   * gives when the key reads as itself, and its own for a key such as `a.b`,
+   * `*` or `2024`, which a path would read otherwise.
+   */
+  child(key: string): SchemaHandleImpl {
+    return readsAsKey(key)
+      ? this.field(key)
+      : this.handle(`\u0000${key}`, () => [{ kind: "key", key }]);
+  }
+
+  private handle(id: string, steps: () => PathStep[]): SchemaHandleImpl {
+    let field = this.handles.get(id);
+    if (!field) {
+      field = new SchemaHandleImpl(
+        this.shared,
+        this.key,
+        this.getOptions,
+        [...this.steps, ...steps()],
+        this.wrapCheck,
+        this.view,
+      );
+      this.handles.set(id, field);
+    }
+    return field;
+  }
+
+  /** Its own key in the object it sits in, such as `city`, or an empty string for the schema itself. */
+  get name(): string {
+    const step = this.steps[this.steps.length - 1];
+    return step ? String(stepText(step)) : "";
+  }
+
+  /**
+   * The same handle with an input, such as the values a form has so far: its
+   * members describe the rules with every mutation whose conditions match that
+   * input, and the context, applied at every depth.
+   */
+  withInput(input: unknown, options: ViewOptions = {}): SchemaHandleImpl {
+    return new SchemaHandleImpl(
+      this.shared,
+      this.key,
+      this.getOptions,
+      this.steps,
+      this.wrapCheck,
+      {
+        values: input,
+        context: options.context,
+        from: this.steps.length,
+      },
+    );
+  }
+
+  /** The fields, relative to this handle, that its mutations' and issues' conditions read. */
+  get reads(): ReadonlyArray<string> {
+    return (
+      this.derive("reads", (_node, resolve) => {
+        const base = this.describe();
+        return Object.freeze(readsOf(base && base.node, resolve));
+      }) || EMPTY_LIST
+    );
+  }
+
+  /** Its annotations, over those of a schema its field references. */
+  get annotations(): Readonly<Record<string, unknown>> {
+    return this.derive("annotations", getAnnotations) || EMPTY;
+  }
+
+  /** The keys of an object's fields, in its `order`. */
+  fieldKeys(): ReadonlyArray<string> {
+    return this.derive("fields", fieldKeys) || EMPTY_LIST;
+  }
+
+  /** An object's fields' handles, in its `order`, or none for any other value. */
+  get fields(): ReadonlyArray<SchemaHandleImpl> {
+    const keys = this.fieldKeys();
+    if (!this.listed || this.listed.keys !== keys) {
+      this.listed = { keys, fields: keys.map((key) => this.child(key)) };
+    }
+    return this.listed.fields;
+  }
+
+  get constraints() {
+    return this.derive("constraints", getConstraints) || EMPTY;
+  }
+
+  get options() {
+    // An empty list for a missing schema suits both shapes: `options.map` works, and `options.country` is undefined.
+    return this.derive("options", getOptions) || EMPTY_LIST;
+  }
+
+  option(value: unknown): SchemaOption | undefined {
+    const options = this.options;
+    return Array.isArray(options)
+      ? (options as SchemaOption[]).find((option) => sameJson(option.value, value))
+      : undefined;
+  }
+
+  /** What a source's functions get: the view's input, the context and the signal. */
+  private sourceInfo(options: SearchOptions) {
+    return {
+      input: this.view ? this.view.values : undefined,
+      context: this.shared.store.evaluate(
+        this.key,
+        this.contextFor(options.context),
+        (scope) => scope.context,
+      ),
+      signal: options.signal || neverAborted(),
+    };
+  }
+
+  /** The function `search` gives, one per source, so it keeps its identity while the source does. */
+  private searcher?: {
+    source: OptionSource;
+    run: (query: string, options?: SearchOptions) => Promise<ReadonlyArray<SchemaOption>>;
+  };
+
+  /** Suggestions from the field's option source, or undefined without a source that searches. */
+  get search():
+    | ((query: string, options?: SearchOptions) => Promise<ReadonlyArray<SchemaOption>>)
+    | undefined {
+    const source = this.source("search");
+    if (!source) return undefined;
+    if (!this.searcher || this.searcher.source !== source) {
+      this.searcher = {
+        source,
+        run: (query, options = {}) => {
+          const info = this.sourceInfo(options);
+          return answerOf(
+            () => source.search!(query, info as never),
+            (answer) => {
+              if (!Array.isArray(answer))
+                throw new TypeError(
+                  `The \`search\` of option source \`${source.key}\` must return a list.`,
+                );
+              const suggestions = answer.map(toSuggestion);
+              // An object without a `value`, such as `{ id, name }`, would vanish from the list unseen.
+              if (suggestions.some((item) => !item))
+                throw new TypeError(
+                  `The \`search\` of option source \`${source.key}\` must return values, or objects with a \`value\`.`,
+                );
+              return Object.freeze(suggestions as SchemaOption[]);
+            },
+            info.signal,
+          );
+        },
+      };
+    }
+    return this.searcher.run;
+  }
+
+  /**
+   * What a search depends on beside the query: its source's key, and the
+   * values its `reads` name in the view's input. Undefined without a source
+   * that searches.
+   */
+  searchDependencies(): unknown {
+    const source = this.source("search");
+    if (!source) return undefined;
+    const input = this.view ? this.view.values : undefined;
+    return [this.key, this.path, source.key, readValues(source, input)];
+  }
+
+  /**
+   * What this handle's checks depend on beside the value: its key and path,
+   * and the values each check's `reads` name in the view's input, so a hook
+   * checks again only when one of them changes.
+   */
+  checkDependencies(): unknown {
+    const input = this.view ? this.view.values : undefined;
+    return [this.key, this.path, this.checks().map((check) => readValues(check.owner, input))];
+  }
+
+  /** The choice for a value: the schema's own, or else the one the field's option source looks up. */
+  lookup(value: unknown, options: SearchOptions = {}): Promise<SchemaOption | undefined> {
+    const own = this.option(value);
+    if (own) return Promise.resolve(own);
+    const source = this.source("lookup");
+    if (!source) return Promise.resolve(undefined);
+    const info = this.sourceInfo(options);
+    const lookup = source.lookup as CheckFunction;
+    const call = this.wrapCheck ? this.wrapCheck(source, lookup) : lookup;
+    return answerOf(
+      () => call(value, info),
+      (answer) => toLookedUp(answer, value),
+      info.signal,
+    );
+  }
+
+  get renderAs(): RenderAs | undefined {
+    return this.derive("renderAs", (node, resolve) => getRenderAs(node, resolve));
+  }
+
+  fromFormData(data: FormData | URLSearchParams): unknown {
+    const node = this.derive("node", (described) => described);
+    return readFormData(node, data, this.shared.store.resolve);
+  }
+}
+
+/** A validation's value, or a thrown `SchemaError`, waiting for a promise when there is one. */
+export function parseResult(
+  schema: string,
+  result: SchemaResult<unknown> | Promise<SchemaResult<unknown>>,
+): unknown {
+  return isPromise(result)
+    ? result.then((settled) => valueOf(schema, settled))
+    : valueOf(schema, result);
+}

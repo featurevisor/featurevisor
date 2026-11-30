@@ -16,7 +16,7 @@ const packages = [
     entry: path.join(rootDir, "packages/sdk/src/index.ts"),
     fileName: "featurevisor-sdk",
     // Terser plus gzip bytes. Raise deliberately, with the reason in the commit.
-    budget: 15_000,
+    budget: 15_500,
     external: [],
   },
   {
@@ -75,10 +75,29 @@ const packages = [
     external: ["@featurevisor/sdk", "signal-polyfill"],
   },
   {
+    name: "@featurevisor/schemas",
+    entry: path.join(rootDir, "packages/schemas/src/index.ts"),
+    fileName: "featurevisor-schemas",
+    // About five percent above the measured size, as the other budgets, after
+    // mutations by environment, nested rules, option schemas and sources, and
+    // schema conditions evaluated with modules.
+    budget: 13_400,
+    external: ["@featurevisor/sdk"],
+  },
+  {
+    name: "@featurevisor/schemas/react",
+    entry: path.join(rootDir, "packages/schemas/src/react.tsx"),
+    fileName: "featurevisor-schemas-react",
+    budget: 14_750,
+    external: ["react", "react-dom", "@featurevisor/sdk", "@featurevisor/react"],
+  },
+  {
     name: "@featurevisor/openfeature-provider-web",
     entry: path.join(rootDir, "packages/openfeature-provider-web/src/index.ts"),
     fileName: "featurevisor-openfeature-provider-web",
-    budget: 22_600,
+    // Bundles the SDK, so it keeps the SDK's own headroom: the SDK can grow to its
+    // budget before this one fails.
+    budget: 23_600,
     external: [
       // "@openfeature/web-sdk"
     ],

@@ -10,7 +10,7 @@ import type {
   Schema,
   Target,
 } from "@featurevisor/types";
-import type { ZodError } from "zod";
+import { ZodError } from "zod";
 
 import { getAttributeZodSchema } from "./attributeSchema";
 import { getConditionsZodSchema } from "./conditionSchema";
@@ -21,6 +21,13 @@ import { getSegmentZodSchema } from "./segmentSchema";
 import { getFeatureZodSchema } from "./featureSchema";
 import { assertNoLegacyDatasourceGroups } from "../config/removedGroups";
 import { getSchemaZodSchema } from "./schema";
+import { getMessageWarnings } from "./messageWarnings";
+import { getSchemaAnnotationFindings, getVocabularyBuiltIns } from "./schemaAnnotations";
+import { getSchemaMutationFindings } from "./schemaMutations";
+import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
+import { getSchemaPatternError, getSchemaPatterns } from "./schemaPatterns";
+import { describeReferenceLoop, findReferenceLoop } from "./schemaReferences";
+import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
 import { getTargetZodSchema } from "./targetSchema";
 import { describeSchemaV2TargetIssue, findSchemaV2TargetIssues } from "./schemaV2Targets";
@@ -44,7 +51,12 @@ import {
 } from "../datasource/dependencies";
 import { DEFAULT_RESERVED_KEYS } from "../config";
 import { estimateDependencyExpansion } from "./requiredVariableCost";
-import { findInheritedPropertyNames, getInheritedPropertyNameError } from "./reservedNames";
+import {
+  findInheritedPropertyNames,
+  findReservedSchemaNames,
+  getInheritedPropertyNameError,
+  getReservedSchemaNameError,
+} from "./reservedNames";
 import {
   DEPENDENCY_HANDOFF_LIMIT,
   PORTABLE_DEPENDENCY_HANDOFFS,
@@ -1032,7 +1044,7 @@ export async function lintProject(
     }
   }
   async function reportConditionKinds(
-    entityType: "segment" | "feature" | "variable",
+    entityType: "segment" | "feature" | "variable" | "schema",
     key: string,
     fullPath: string,
     definition: unknown,
@@ -1371,6 +1383,32 @@ export async function lintProject(
 
   // lint schemas (schemas and schemasByKey already loaded above for feature linting)
   const schemaZodSchema = getSchemaZodSchema(schemas, schemasByKey, projectConfig);
+  // A schema other files reference as a vocabulary may require the built in names it cannot declare.
+  const vocabularyBuiltIns = getVocabularyBuiltIns(schemasByKey);
+  const vocabularyZodSchemas = new Map<string, typeof schemaZodSchema>();
+  const schemaZodSchemaFor = (key: string) => {
+    const builtIns = Object.prototype.hasOwnProperty.call(vocabularyBuiltIns, key)
+      ? vocabularyBuiltIns[key]
+      : undefined;
+    if (!builtIns) return schemaZodSchema;
+    const id = [...builtIns].sort().join(",");
+    if (!vocabularyZodSchemas.has(id))
+      vocabularyZodSchemas.set(
+        id,
+        getSchemaZodSchema(schemas, schemasByKey, projectConfig, builtIns),
+      );
+    return vocabularyZodSchemas.get(id)!;
+  };
+  // Conditions as features take them, with `input` leaves over the value a schema validates.
+  const schemaConditionsZodSchema = getConditionsZodSchema(
+    projectConfig,
+    attributesByKey,
+    schemasByKey,
+    featuresByKey,
+    variablesByKey,
+    segments,
+    { input: true },
+  );
 
   if (!options.entityType || options.entityType === "schema") {
     await lintReservedNamespaceCharacterInEntityPaths("schema");
@@ -1393,19 +1431,124 @@ export async function lintProject(
           detail: ENTITY_NAME_REGEX_ERROR,
           code: "invalid_name",
         });
+      } else {
+        // A dot separates a key's namespaces.
+        const reservedKey = getReservedSchemaNameError(key, "Schema key", { dots: true });
+        if (reservedKey) {
+          await reportSimpleError({
+            entityType: "schema",
+            key,
+            fullPath,
+            message: reservedKey,
+            code: "reserved_name",
+          });
+        }
       }
 
       try {
         const parsed = await datasource.readSchema(key);
+        // Fields, and keys of mutations and issues, that paths cannot name or objects inherit.
+        for (const reserved of findReservedSchemaNames(parsed)) {
+          await reportSimpleError({
+            entityType: "schema",
+            key,
+            fullPath,
+            message: reserved.message,
+            pathParts: reserved.path,
+            code: "reserved_name",
+          });
+        }
+        // A mutation's conditions can be expressions, so issues inside them point at their text.
+        expressionContext = { fullPath, records: getConditionExpressions(parsed) };
+        await reportConditionExpressions(
+          "schema",
+          key,
+          fullPath,
+          expressionContext.records,
+          parsed,
+        );
 
-        const result = schemaZodSchema.safeParse(parsed, diagnosticParseOptions);
+        const fileZodSchema = schemaZodSchemaFor(key);
+        const result = fileZodSchema.safeParse(parsed, diagnosticParseOptions);
 
         if (!result.success && "error" in result) {
           await reportZodValidationError("schema", key, fullPath, result.error);
+        } else {
+          // Changes per environment and under conditions, checked with lint's own schema rules.
+          const mutationFindings = getSchemaMutationFindings(parsed, {
+            projectConfig,
+            schemasByKey,
+            schemaZodSchema: fileZodSchema,
+            conditionsZodSchema: schemaConditionsZodSchema,
+          });
+          // Annotations against the file's vocabularies, which read values with the schemas engine.
+          const annotationFindings = getSchemaAnnotationFindings(parsed, schemasByKey);
+          const errors: { path: (string | number)[]; message: string; code?: string }[] = [
+            ...annotationFindings.errors,
+            ...mutationFindings.filter((finding) => !finding.warning),
+          ];
+          // A loop of references at the same value fails every value closed in applications.
+          const loop = findReferenceLoop(key, schemasByKey);
+          if (loop) {
+            errors.push({
+              path: loop.path,
+              message: describeReferenceLoop(key, loop),
+              code: "schema_reference_loop",
+            });
+          }
+          if (errors.length > 0) {
+            await reportZodValidationError(
+              "schema",
+              key,
+              fullPath,
+              new ZodError(
+                errors.map(({ path: at, message, code }) => ({
+                  code: "custom" as const,
+                  path: at,
+                  message,
+                  input: undefined,
+                  ...(code ? { params: { code } } : {}),
+                })),
+              ),
+            );
+          }
+          for (const warning of mutationFindings.filter((finding) => finding.warning)) {
+            await reportWarning({
+              filePath: path.relative(process.cwd(), fullPath),
+              entityType: "schema",
+              key,
+              path: warning.path,
+              code: warning.code,
+              message: warning.message,
+            });
+          }
+          for (const warning of annotationFindings.warnings) {
+            await reportWarning({
+              filePath: path.relative(process.cwd(), fullPath),
+              entityType: "schema",
+              key,
+              path: warning.path,
+              code: "option_without_title",
+              message: warning.message,
+            });
+          }
+          for (const warning of getMessageWarnings(parsed, schemasByKey)) {
+            await reportWarning({
+              filePath: path.relative(process.cwd(), fullPath),
+              entityType: "schema",
+              key,
+              path: warning.path,
+              code: warning.code,
+              message: warning.message,
+            });
+          }
         }
         await reportDeadlines("schema", key, fullPath, parsed);
+        await reportConditionKinds("schema", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("schema", key, fullPath, error);
+      } finally {
+        expressionContext = undefined;
       }
     }
   }
@@ -1499,6 +1642,115 @@ export async function lintProject(
     }
   }
 
+  // Patterns in a target's `includeSchemas` and `excludeSchemas` must match a schema, and
+  // schema "2" targets deliver none. Returns the targets that deliver each schema.
+  async function reportTargetSchemaPatterns() {
+    const deliveringTargets = new Map<string, string[]>();
+    for (const targetKey of targets) {
+      let target = parsedTargets.get(targetKey);
+      if (!target) {
+        try {
+          const parsed = await datasource.readTarget(targetKey);
+          if (targetZodSchema.safeParse(parsed, diagnosticParseOptions).success) target = parsed;
+        } catch {
+          // Linting targets reports this.
+        }
+      }
+      if (!target) continue;
+      const reportsTarget =
+        (!options.entityType || options.entityType === "target") &&
+        (!keyPattern || keyPattern.test(targetKey));
+
+      if (reportsTarget) {
+        for (const field of ["includeSchemas", "excludeSchemas"] as const) {
+          const patterns = target[field];
+          if (!Array.isArray(patterns)) continue;
+          for (const [index, pattern] of patterns.entries()) {
+            if (schemas.some((schemaKey) => matchesFeaturePatterns(schemaKey, [pattern]))) continue;
+            await reportSimpleError({
+              entityType: "target",
+              key: targetKey,
+              fullPath: getFullPathFromKey("target", targetKey),
+              message: `"${pattern}" in \`${field}\` matches no schema.`,
+              pathParts: [field, index],
+              code: "unknown_schema",
+            });
+          }
+        }
+      }
+
+      const delivered = getTargetSchemaKeys(target, schemas, schemasByKey);
+      if (delivered.length === 0) continue;
+      if (target.schemaVersion === "2") {
+        if (reportsTarget) {
+          await reportSimpleError({
+            entityType: "target",
+            key: targetKey,
+            fullPath: getFullPathFromKey("target", targetKey),
+            message: `A target with \`schemaVersion: "2"\` cannot deliver schemas, since its datafiles are for the v3 SDK. It selects ${delivered.map((schemaKey) => `"${schemaKey}"`).join(", ")}.`,
+            detail:
+              'Leave the schemas out with `excludeSchemas`, or deliver them from a target with schema "4".',
+            pathParts: ["schemaVersion"],
+            code: "schema_v2_unsupported",
+          });
+        }
+        continue;
+      }
+      for (const schemaKey of delivered) {
+        deliveringTargets.set(schemaKey, [...(deliveringTargets.get(schemaKey) || []), targetKey]);
+      }
+    }
+    return deliveringTargets;
+  }
+
+  // Every `pattern` a target delivers is portable and cannot backtrack exponentially, by the
+  // strict rules, since applications test untrusted input against it. So is every pattern of an
+  // `input` leaf, whose conditions lint already holds to the conditions' subset and those rules.
+  async function reportDeliveredSchemaPatterns(deliveringTargets: Map<string, string[]>) {
+    for (const [schemaKey, targetKeys] of deliveringTargets) {
+      if (keyPattern && !keyPattern.test(schemaKey)) continue;
+      const schema = schemasByKey[schemaKey];
+      const fullPath = getFullPathFromKey("schema", schemaKey);
+      const delivering = targetKeys.map((targetKey) => `"${targetKey}"`).join(", ");
+      // A leaf compiled from an expression is reported at its place in the expression.
+      expressionContext = { fullPath, records: getConditionExpressions(schema) };
+      try {
+        for (const { pattern, path: patternPath, operator } of getSchemaPatterns(schema)) {
+          if (
+            operator &&
+            (getPortableRegexError(pattern) || getBacktrackingError(pattern, { strict: true }))
+          )
+            continue;
+          const portableError = getSchemaPatternError(pattern);
+          const backtrackingError =
+            !portableError && getBacktrackingError(pattern, { strict: true });
+          if (!portableError && !backtrackingError) continue;
+          const what = operator ? `The pattern of \`${operator}\`` : "`pattern`";
+          await reportSimpleError({
+            entityType: "schema",
+            key: schemaKey,
+            fullPath,
+            message: portableError
+              ? `${what} ${portableError} in the cross-SDK regex subset, since target ${delivering} delivers this schema to applications.`
+              : `${what} ${backtrackingError}. Target ${delivering} delivers this schema to applications, which test untrusted input against it.`,
+            pathParts: patternPath,
+            code: portableError ? "unportable_regex" : "regex_backtracking",
+          });
+        }
+      } finally {
+        expressionContext = undefined;
+      }
+    }
+  }
+
+  // Schemas that targets deliver to applications.
+  if (!options.entityType || options.entityType === "target" || options.entityType === "schema") {
+    const deliveringTargets = await reportTargetSchemaPatterns();
+    if (!options.entityType || options.entityType === "schema") {
+      await reportDeliveredSchemaPatterns(deliveringTargets);
+    }
+  }
+
   // Spec files that share a test key stop tests and scenarios from being listed, so lint
   // reports every collision as an issue of its own and checks the specs once they are fixed
   let testKeyCollisionsReported = false;
@@ -1552,6 +1804,7 @@ export async function lintProject(
     variables as [string, ...string[]],
     featuresByKey,
     segmentsByKey,
+    schemas,
   );
 
   if (!options.entityType || options.entityType === "test") {

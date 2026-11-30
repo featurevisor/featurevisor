@@ -1,0 +1,630 @@
+// React server components cannot create a context or use hooks, so this runs on the client.
+"use client";
+
+import * as React from "react";
+import type { Featurevisor } from "@featurevisor/sdk";
+import type { Context } from "@featurevisor/types";
+import { useScopeContext, useSdk } from "@featurevisor/react";
+
+import { EMPTY_LIST } from "./derived.js";
+import {
+  isNeverAborted,
+  isPromise,
+  parseResult,
+  readValues,
+  standardProps,
+  validity,
+  type CheckWrapper,
+  type SchemaHandleImpl,
+} from "./handle.js";
+import { assignOwn } from "./paths.js";
+import { createSchemas, getInternals } from "./instance.js";
+import type {
+  ChoiceOf,
+  CodeMessages,
+  HandleOptions,
+  IsAsync,
+  SchemaHandle,
+  SchemaOption,
+  SchemaResult,
+  Schemas,
+  SchemasOptions,
+  SearchOnlyOptions,
+  SearchOptions,
+  ValidateOptions,
+} from "./types.js";
+
+/** `T` as written, never inferred from where it is used, so options never type the schema. */
+type Uninferred<T> = [T][T extends unknown ? 0 : never];
+
+const SchemasContext = React.createContext<Schemas<any, any> | undefined>(undefined);
+
+/** One instance per SDK instance, for hooks under a FeaturevisorProvider without a SchemasProvider. */
+const fallbacks = new WeakMap<Featurevisor, Schemas<any, any>>();
+
+function fallbackFor(f: Featurevisor): Schemas<any, any> {
+  let schemas = fallbacks.get(f);
+  if (!schemas) {
+    schemas = createSchemas(f);
+    fallbacks.set(f, schemas);
+  }
+  return schemas;
+}
+
+export interface SchemasProviderProps {
+  /** Messages per issue code, for the instance this provider creates. The latest are used. */
+  messages?: CodeMessages;
+  /** The translating function, for the instance this provider creates. The latest is used. */
+  message?: SchemasOptions["message"];
+  /** An instance created elsewhere, which needs no FeaturevisorProvider above. */
+  schemas?: Schemas<any, any>;
+  children: React.ReactNode;
+}
+
+/**
+ * Configures the schemas instance for the hooks below. An application with a
+ * FeaturevisorProvider and nothing to configure needs none.
+ */
+export function SchemasProvider(props: SchemasProviderProps): React.ReactElement {
+  const sdk = useSdk();
+  const latest = React.useRef(props);
+  latest.current = props;
+
+  const schemas = React.useMemo(() => {
+    if (props.schemas) return props.schemas;
+    if (!sdk) return undefined;
+    // Read on every validation, so a language switch takes effect at the next one.
+    return createSchemas(sdk, {
+      get messages() {
+        return latest.current.messages;
+      },
+      get message() {
+        return latest.current.message;
+      },
+    });
+  }, [props.schemas, sdk]);
+
+  return <SchemasContext.Provider value={schemas}>{props.children}</SchemasContext.Provider>;
+}
+
+/**
+ * The schemas instance for the nearest SchemasProvider, or else for the nearest
+ * FeaturevisorProvider's SDK instance. Reads through it do not render the
+ * component again.
+ */
+export function useSchemas<
+  TSchemas extends object = Record<string, unknown>,
+  TVocabularies extends object = Record<string, unknown>,
+>(): Schemas<TSchemas, TVocabularies> {
+  const provided = React.useContext(SchemasContext);
+  const sdk = useSdk();
+  if (provided) return provided as Schemas<TSchemas, TVocabularies>;
+  if (sdk) return fallbackFor(sdk) as Schemas<TSchemas, TVocabularies>;
+  throw new Error(
+    "@featurevisor/schemas/react needs a SchemasProvider or a FeaturevisorProvider above it.",
+  );
+}
+
+const { useSyncExternalStore } = React as Partial<typeof React>;
+
+/** What the datafile holds for a key, read again when a datafile is set. */
+function useSchemaVersion(schemas: Schemas<any, any>, key: string): unknown {
+  const internals = getInternals(schemas);
+  const read = () => internals.version(key);
+  // The instance's own listener, the same function for its whole life.
+  const { subscribe } = internals;
+
+  if (useSyncExternalStore) return useSyncExternalStore(subscribe, read, read);
+
+  // React 16.8 and 17 read while rendering and listen in an effect.
+  const [, refresh] = React.useReducer((count: number) => count + 1, 0);
+  const version = read();
+  React.useEffect(() => {
+    const stop = subscribe(refresh);
+    if (read() !== version) refresh();
+    return stop;
+  }, [subscribe]);
+  return version;
+}
+
+function valueKey(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? "undefined";
+  } catch {
+    return String(value);
+  }
+}
+
+/**
+ * A hook's context: the one given merged over the enclosing scopes', as the
+ * flag hooks merge theirs. Keys are defined, so `__proto__` stays a key.
+ */
+function withScope(scope: Context | undefined, context: Context | undefined): Context | undefined {
+  return scope ? assignOwn({}, scope, context) : context;
+}
+
+interface Call {
+  answered: boolean;
+  answer?: unknown;
+  promise?: Promise<unknown>;
+  controller?: AbortController;
+  waiting: number;
+}
+
+/**
+ * Keeps each check's and each lookup's answer for the component's life, per
+ * value, per the values its `reads` name and per context, and shares one call
+ * between validations waiting on the same answer. A call nobody waits for any
+ * more is aborted, and a call that failed is asked again next time.
+ */
+function createAnswerKeeper(): CheckWrapper {
+  const calls = new Map<string, Call>();
+  return (owner, check) => (value, info) => {
+    const read = readValues(owner, info.input);
+    // A refinement and an option source can share a key, so each kind keeps its own answers.
+    const kind = "check" in owner ? "refine" : "optionSource";
+    const id = [kind, owner.key, value, read, info.context].map(valueKey).join("\u0000");
+    const kept = calls.get(id);
+    if (kept && kept.answered) return kept.answer;
+
+    let call = kept;
+    if (!call) {
+      const controller = new AbortController();
+      const outcome = check(value, { ...info, signal: controller.signal });
+      if (!isPromise(outcome)) {
+        calls.set(id, { answered: true, answer: outcome, waiting: 0 });
+        return outcome;
+      }
+      call = { answered: false, controller, waiting: 0 };
+      const current = call;
+      call.promise = outcome.then(
+        (answer) => {
+          current.answered = true;
+          current.answer = answer;
+          current.promise = undefined;
+          return answer;
+        },
+        (error) => {
+          calls.delete(id);
+          throw error;
+        },
+      );
+      calls.set(id, call);
+    }
+
+    const shared = call;
+    // A caller that can never abort, such as `lookup` without a signal, waits for good.
+    if (isNeverAborted(info.signal)) return shared.promise;
+    shared.waiting++;
+    info.signal.addEventListener(
+      "abort",
+      () => {
+        shared.waiting--;
+        if (shared.waiting === 0 && shared.promise) {
+          calls.delete(id);
+          shared.controller?.abort(info.signal.reason);
+        }
+      },
+      { once: true },
+    );
+    return shared.promise;
+  };
+}
+
+const SUPERSEDED = Symbol("superseded by a newer validation");
+
+/**
+ * A component's handle: the instance's, with the latest validation winning. A
+ * newer validation aborts the older one's checks, and the older one settles
+ * with the newer one's result, so a slow answer never lands after a newer one.
+ */
+class HookHandle {
+  private current?: {
+    controller: AbortController;
+    settleWith: (result: SchemaResult<unknown> | Promise<SchemaResult<unknown>>) => void;
+  };
+  private readonly handles = new Map<SchemaHandleImpl, HookHandle>();
+  private listed?: { keys: ReadonlyArray<string>; fields: HookHandle[] };
+  readonly "~standard": SchemaHandleImpl["~standard"];
+
+  constructor(
+    readonly inner: SchemaHandleImpl,
+    /** The enclosing scopes' context where the hook was called, read when validating. */
+    private readonly scope: () => Context | undefined,
+  ) {
+    this["~standard"] = standardProps(this);
+  }
+
+  get key() {
+    return this.inner.key;
+  }
+  get path() {
+    return this.inner.path;
+  }
+  get constraints() {
+    return this.inner.constraints;
+  }
+  get options() {
+    return this.inner.options;
+  }
+  get renderAs() {
+    return this.inner.renderAs;
+  }
+  get name() {
+    return this.inner.name;
+  }
+  get annotations() {
+    return this.inner.annotations;
+  }
+  get fields(): ReadonlyArray<HookHandle> {
+    const keys = this.inner.fieldKeys();
+    if (!this.listed || this.listed.keys !== keys) {
+      this.listed = { keys, fields: keys.map((key) => this.child(key)) };
+    }
+    return this.listed.fields;
+  }
+  option(value: unknown) {
+    return this.inner.option(value);
+  }
+
+  private searcher?: {
+    inner: NonNullable<SchemaHandleImpl["search"]>;
+    run: NonNullable<SchemaHandleImpl["search"]>;
+  };
+
+  /** The inner handle's search with the enclosing scopes' context, keeping its identity while the source does. */
+  get search() {
+    const inner = this.inner.search;
+    if (!inner) return undefined;
+    if (!this.searcher || this.searcher.inner !== inner) {
+      this.searcher = {
+        inner,
+        run: (query: string, options: SearchOptions = {}) =>
+          inner(query, { ...options, context: withScope(this.scope(), options.context) }),
+      };
+    }
+    return this.searcher.run;
+  }
+
+  lookup(value: unknown, options: SearchOptions = {}) {
+    return this.inner.lookup(value, {
+      ...options,
+      context: withScope(this.scope(), options.context),
+    });
+  }
+
+  searchDependencies() {
+    return this.inner.searchDependencies();
+  }
+  checkDependencies() {
+    return this.inner.checkDependencies();
+  }
+
+  subscribe(listener: () => void) {
+    return this.inner.subscribe(listener);
+  }
+  fromFormData(data: FormData | URLSearchParams) {
+    return this.inner.fromFormData(data);
+  }
+  validateRules(value: unknown, options: ValidateOptions = {}) {
+    return this.inner.validateRules(value, {
+      ...options,
+      context: withScope(this.scope(), options.context),
+    });
+  }
+  hasChecks() {
+    return this.inner.hasChecks();
+  }
+
+  field(path: string): HookHandle {
+    return this.wrap(this.inner.field(path));
+  }
+
+  get reads() {
+    return this.inner.reads;
+  }
+
+  /** A view with the enclosing scopes' context, under one given here, so its own handles add no scope again. */
+  withInput(input: unknown, options: { context?: Context } = {}): HookHandle {
+    const view = this.inner.withInput(input, { context: withScope(this.scope(), options.context) });
+    return new HookHandle(view, () => undefined);
+  }
+
+  child(key: string): HookHandle {
+    return this.wrap(this.inner.child(key));
+  }
+
+  /** One wrapper per inner handle, so a field from `fields` is the one `field` gives. */
+  private wrap(inner: SchemaHandleImpl): HookHandle {
+    let field = this.handles.get(inner);
+    if (!field) {
+      field = new HookHandle(inner, this.scope);
+      this.handles.set(inner, field);
+    }
+    return field;
+  }
+
+  validate(value: unknown, options: ValidateOptions = {}) {
+    const controller = new AbortController();
+    const outer = options.signal;
+    const forward = () => controller.abort(outer!.reason);
+    if (outer) {
+      if (outer.aborted) forward();
+      else outer.addEventListener("abort", forward, { once: true });
+    }
+    const release = () => outer && outer.removeEventListener("abort", forward);
+
+    const previous = this.current;
+    this.current = undefined;
+    // Called once this validation has joined the checks they share, so none is asked twice.
+    const supersede = (next: SchemaResult<unknown> | Promise<SchemaResult<unknown>>) => {
+      if (!previous) return;
+      previous.controller.abort(SUPERSEDED);
+      previous.settleWith(next);
+    };
+    let result: SchemaResult<unknown> | Promise<SchemaResult<unknown>>;
+    try {
+      result = this.inner.validate(value, {
+        context: withScope(this.scope(), options.context),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      // An older validation waits on this one, so it fails with it. The rejection is made only
+      // for one that waits, so none goes unhandled.
+      if (previous) supersede(Promise.reject(error));
+      release();
+      throw error;
+    }
+    if (!isPromise(result)) {
+      supersede(result);
+      release();
+      return result;
+    }
+
+    let settleWith!: (next: SchemaResult<unknown> | Promise<SchemaResult<unknown>>) => void;
+    const settled = new Promise<SchemaResult<unknown>>((resolve, reject) => {
+      settleWith = (next) => {
+        release();
+        Promise.resolve(next).then(resolve, reject);
+      };
+      result.then(
+        (answer) => {
+          release();
+          if (this.current && this.current.controller === controller) this.current = undefined;
+          resolve(answer);
+        },
+        (error) => {
+          // A newer validation settles this one through settleWith.
+          if (error === SUPERSEDED) return;
+          release();
+          reject(error);
+        },
+      );
+    });
+    this.current = { controller, settleWith };
+    // The older validation settles as this one does, which a newer one settles in turn.
+    supersede(settled);
+    return settled;
+  }
+
+  isValid(value: unknown, options?: ValidateOptions) {
+    return validity(this.validate(value, options));
+  }
+
+  parse(value: unknown, options?: ValidateOptions) {
+    return parseResult(this.key, this.validate(value, options));
+  }
+}
+
+/**
+ * The handle for a schema, which renders the component again when the
+ * datafile changes the schema. Options can be written inline: the hook keeps
+ * one handle per key for the component and reads the latest options when it
+ * validates. It validates with the context of any FeaturevisorScope around
+ * it, under a context given to `validate`. Checks in code keep their answers,
+ * share calls and let the latest validation win.
+ */
+export function useSchema<
+  T = unknown,
+  V = unknown,
+  TResult extends boolean | Promise<boolean> = boolean,
+>(
+  key: string,
+  options?: SearchOnlyOptions<Uninferred<T>, TResult>,
+): SchemaHandle<T, IsAsync<TResult>, V>;
+/**
+ * A lookup can answer later, so a handle with one validates asynchronously in
+ * its types, as does a handle typed by hand with a check that can, since its
+ * checks' results are then not inferred.
+ */
+export function useSchema<T = unknown, V = unknown>(
+  key: string,
+  options: HandleOptions<Uninferred<T>>,
+): SchemaHandle<T, true, V>;
+export function useSchema(
+  key: string,
+  options?: HandleOptions<unknown, boolean | Promise<boolean>>,
+): SchemaHandle<unknown, boolean, unknown> {
+  const schemas = useSchemas();
+  const latest = React.useRef(options);
+  latest.current = options;
+  const scope = useScopeContext();
+  const latestScope = React.useRef(scope);
+  latestScope.current = scope;
+
+  const handle = React.useMemo(() => {
+    const internals = getInternals(schemas);
+    const inner = internals.createHandle(key, () => latest.current, createAnswerKeeper());
+    return new HookHandle(inner, () => latestScope.current);
+  }, [schemas, key]);
+
+  useSchemaVersion(schemas, key);
+  return handle as unknown as SchemaHandle<unknown, boolean, unknown>;
+}
+
+export interface ValidationOptions {
+  /** Milliseconds to wait after the value changes before running checks in code. Rules never wait. */
+  debounce?: number;
+}
+
+/** A result, and whether a check in code is still running, which it is only once the rules pass. */
+export type ValidationResult<T> = SchemaResult<T> & { readonly validating: boolean };
+
+/** What the hook needs from a handle to validate. */
+type RulesHandle = Pick<
+  SchemaHandleImpl,
+  "key" | "checkDependencies" | "validateRules" | "hasChecks" | "validate"
+>;
+
+/**
+ * The enclosing scopes' context for a handle that has none of its own: a plain
+ * handle, such as `s.get(key)` gives. A hook's handle adds its own, and a view
+ * holds the context it was given.
+ */
+function scopeFor(handle: unknown, scope: Context | undefined): Context | undefined {
+  return handle instanceof HookHandle || (handle as SchemaHandleImpl).viewValues() !== undefined
+    ? undefined
+    : scope;
+}
+
+/**
+ * Validates a value while rendering, for a field checked as the user types. The
+ * first argument is a schema's key or a handle, such as `signUp.field("username")`.
+ * It validates with the context of any FeaturevisorScope around it, and a view
+ * with the context it was given. Checks in code wait for `debounce`, and the
+ * result says when they run.
+ */
+export function useValidation<T = unknown>(
+  keyOrHandle: string | SchemaHandle<T, boolean, any>,
+  value: unknown,
+  options: ValidationOptions = {},
+): ValidationResult<T> {
+  const schemas = useSchemas();
+  const handle = React.useMemo(
+    () => (typeof keyOrHandle === "string" ? schemas.get(keyOrHandle) : keyOrHandle),
+    [schemas, keyOrHandle],
+  ) as unknown as RulesHandle;
+  const version = useSchemaVersion(schemas, handle.key);
+  const scope = useScopeContext();
+  const valueText = valueKey(value);
+
+  // Rules are worked out on every render, so the result holds the value as it is now.
+  const rules = handle.validateRules(value, { context: scopeFor(handle, scope) });
+  const needsChecks = !rules.issues && handle.hasChecks();
+
+  const [checked, setChecked] = React.useState<
+    { for: string; result: SchemaResult<unknown> } | undefined
+  >();
+  const latestValue = React.useRef(value);
+  latestValue.current = value;
+  const latestHandle = React.useRef(handle);
+  latestHandle.current = handle;
+  // Checks run again when the value, the datafile, the scope's context, the field, or a value
+  // its checks' `reads` name in the view changes, and never for another field typed in. A
+  // handle from `withInput` is a new object on every render, so the handle itself never keys them.
+  const fieldText = valueKey(handle.checkDependencies());
+  const forKey = `${valueText}\u0000${String(version)}\u0000${valueKey(scope)}\u0000${fieldText}`;
+
+  React.useEffect(() => {
+    if (!needsChecks) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      // The scope is current here, since a new scope's context changes forKey.
+      const current = latestHandle.current;
+      const outcome = current.validate(latestValue.current, { context: scopeFor(current, scope) });
+      Promise.resolve(outcome).then(
+        (result) => {
+          if (active) setChecked({ for: forKey, result });
+        },
+        () => {
+          // A newer validation, or an aborted one, settles elsewhere.
+        },
+      );
+    }, options.debounce || 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [forKey, needsChecks, options.debounce]);
+
+  if (!needsChecks) return { ...rules, validating: false } as ValidationResult<T>;
+  if (checked && checked.for === forKey)
+    return { ...checked.result, validating: false } as ValidationResult<T>;
+  return { value, validating: true } as ValidationResult<T>;
+}
+
+export interface SearchHookOptions {
+  /** Milliseconds to wait after the query changes before searching. */
+  debounce?: number;
+  /** The fewest characters a query needs before it searches. A shorter one gives no options. */
+  minLength?: number;
+}
+
+/** What `useSearch` gives: the latest options, and whether a newer search is on its way. */
+export interface SearchState<TOption> {
+  /** The latest search's options, kept while a newer one waits or runs, so a list never flickers empty. */
+  readonly options: ReadonlyArray<TOption>;
+  /** Whether a search is waiting for the pause or running. */
+  readonly searching: boolean;
+  /** Why the latest search failed, or undefined. Its options are then none. */
+  readonly error: unknown;
+}
+
+/** What a hook needs from a handle to search. */
+type SearchHandle = Pick<SchemaHandleImpl, "search" | "searchDependencies">;
+
+/**
+ * Suggestions for a query from a field's option source, such as cities as
+ * someone types. It waits for `debounce`, aborts a search the next query makes
+ * stale, and searches again when the query, the values the source's `reads`
+ * name in the handle's input, or the enclosing scopes' context change.
+ */
+export function useSearch<T>(
+  field: SchemaHandle<T, boolean, any>,
+  query: string | undefined,
+  options: SearchHookOptions = {},
+): SearchState<SchemaOption<ChoiceOf<T>, unknown>> {
+  // A controlled input's value can start undefined, before anything is typed.
+  const text = query ?? "";
+  const handle = field as unknown as SearchHandle;
+  const latest = React.useRef(handle);
+  latest.current = handle;
+  const scope = useScopeContext();
+  const dependencies = handle.searchDependencies();
+  const active = dependencies !== undefined && text.length >= (options.minLength || 0);
+  const forKey = valueKey([dependencies, text, scope]);
+
+  const [state, setState] = React.useState<{
+    for: string;
+    options: ReadonlyArray<SchemaOption>;
+    error: unknown;
+  }>({ for: "", options: EMPTY_LIST, error: undefined });
+
+  React.useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const search = latest.current.search;
+      if (!search) return;
+      search(text, { signal: controller.signal, context: scopeFor(latest.current, scope) }).then(
+        (options) => setState({ for: forKey, options, error: undefined }),
+        (error) => {
+          // A newer query aborted it, and settles on its own.
+          if (!controller.signal.aborted) setState({ for: forKey, options: EMPTY_LIST, error });
+        },
+      );
+    }, options.debounce || 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [forKey, active, options.debounce]);
+
+  if (!active) return { options: EMPTY_LIST, searching: false, error: undefined };
+  const settled = state.for === forKey;
+  return {
+    options: state.options as ReadonlyArray<SchemaOption<ChoiceOf<T>, unknown>>,
+    searching: !settled,
+    error: settled ? state.error : undefined,
+  };
+}

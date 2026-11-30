@@ -1,5 +1,10 @@
 import type { DatafileContent } from "@featurevisor/types";
+import { createFeaturevisor } from "@featurevisor/sdk";
+import { createSchemas } from "@featurevisor/schemas";
+
 import { applyContextToDatafile } from "./applyContextToDatafile";
+import { createDatafileHasher } from "./hashes";
+import { buildSchemasSection } from "./schemas";
 
 describe("core: applyContextToDatafile", function () {
   test("applyContextToDatafile is a function", function () {
@@ -2669,6 +2674,73 @@ describe("core: applyContextToDatafile", function () {
       expect(override?.conditions).toBe("*");
       expect(override?.conditions).toBe("*");
       expect(override?.keyPath).toEqual(["netherlands", "mobile"]);
+    });
+  });
+
+  describe("schemas", function () {
+    const operation = (field: string, maxLength: number) => ({
+      op: "set",
+      path: ["properties", field, "maxLength"],
+      value: maxLength,
+    });
+    function datafile(): DatafileContent {
+      const content = {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {
+          netherlands: { conditions: [{ attribute: "country", operator: "equals", value: "nl" }] },
+          paying: { conditions: [{ attribute: "plan", operator: "equals", value: "paid" }] },
+        },
+        features: {},
+      } as DatafileContent;
+      content.schemas = buildSchemasSection(
+        ["form", "plain"],
+        {
+          form: {
+            type: "object",
+            properties: { name: { type: "string" }, code: { type: "string" } },
+            mutations: [
+              {
+                key: "dutch",
+                conditions: "netherlands",
+                mutate: { "properties.name.maxLength": 2 },
+              },
+              { key: "paying", conditions: "paying", mutate: { "properties.code.maxLength": 4 } },
+            ],
+          },
+          plain: { type: "string", maxLength: 8 },
+        },
+        { stringify: true },
+        createDatafileHasher(content),
+      );
+      return content;
+    }
+
+    test("a segment only a schema reads is specialised, and kept while the schema still reads it", function () {
+      const original = datafile();
+      const result = applyContextToDatafile(original, { country: "nl" });
+
+      // Every Dutch value matches here, so the schema no longer reads netherlands. It still reads paying.
+      expect(Object.keys(result.segments)).toEqual(["paying"]);
+      expect(result.schemas!.form.mutations).toEqual([
+        { key: "dutch", conditions: "*", operations: [operation("name", 2)] },
+        { key: "paying", conditions: "paying", operations: [operation("code", 4)] },
+      ]);
+
+      // Applications of this target need not pass the country the target already has.
+      const codes = (context: Record<string, string>, value: unknown) =>
+        (
+          createSchemas(
+            createFeaturevisor({ datafile: result, context, logLevel: "fatal" }),
+          ).validate("form", value).issues || []
+        ).map((issue) => `${issue.path.join(".")} ${issue.code}`);
+      expect(codes({}, { name: "abcd" })).toEqual(["name maxLength"]);
+      expect(codes({ plan: "paid" }, { name: "ab", code: "abcde" })).toEqual(["code maxLength"]);
+      expect(codes({}, { name: "ab", code: "abcde" })).toEqual([]);
+
+      // Hashes follow the conditions, and a schema without any keeps its own.
+      expect(result.schemas!.form.hash).not.toBe(original.schemas!.form.hash);
+      expect(result.schemas!.plain).toEqual(original.schemas!.plain);
     });
   });
 });

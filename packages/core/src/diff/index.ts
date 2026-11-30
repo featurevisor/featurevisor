@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import type { CustomParser } from "@featurevisor/parsers";
+import type { Schema, Target } from "@featurevisor/types";
 import type { Plugin } from "../cli";
 import { CONFIG_MODULE_NAME, getProjectConfigForSet, type ProjectConfig } from "../config";
 import { FilesystemAdapter } from "../datasource/filesystemAdapter";
@@ -16,6 +17,9 @@ import {
 } from "./details";
 import { DiffGit, diffError, type DiffSelection, type GitFile } from "./git";
 import { isScenarioSpec } from "../datasource/testSpecs";
+import { getTargetSchemaKeys } from "../targeting";
+import { describeEnvironmentsWidening } from "./schemaWidening";
+import { resolveSchemaEnvironment, toDatafileSchema } from "../builder/schemas";
 
 const entities = [
   "feature",
@@ -59,6 +63,30 @@ export interface DiffOptions {
   from?: string;
   to?: string;
   set?: string;
+}
+
+/**
+ * A schema as one environment's datafile delivers it, so mutations by
+ * environment and under conditions are weighed as applications receive them,
+ * or the schema as written when it cannot be built, which lint reports.
+ */
+function deliveredSchema(schema: unknown, environment: string | undefined, config: ProjectConfig) {
+  try {
+    // Annotations never decide whether a value passes.
+    return toDatafileSchema(resolveSchemaEnvironment(schema as Schema, environment, config), {
+      annotations: false,
+    });
+  } catch {
+    return schema;
+  }
+}
+
+/** How a schema change widens what each environment's datafile delivers. */
+function describeDeliveredWidening(before: unknown, after: unknown, config: ProjectConfig) {
+  return describeEnvironmentsWidening(config.environments, (environment) => [
+    deliveredSchema(before, environment, config),
+    deliveredSchema(after, environment, config),
+  ]);
 }
 
 export function diffDefinitions(
@@ -177,7 +205,7 @@ export function diffDefinitions(
     rewritten: [],
   };
   const view: ConditionsView = {
-    options: { namespaceCharacter: config.namespaceCharacter },
+    options: { namespaceCharacter: config.namespaceCharacter, input: true },
     expressions: config.conditionExpressions === true,
   };
   const parse = (file: string, content: string | undefined, endpoint: string): unknown => {
@@ -196,6 +224,7 @@ export function diffDefinitions(
       );
     }
   };
+  const widened: Array<{ key: string; set?: string; reasons: string[] }> = [];
   for (const file of Array.from(identified.keys()).sort()) {
     if (before.get(file) === after.get(file)) continue;
     const previous = parse(file, before.get(file), selection.from.ref);
@@ -223,6 +252,14 @@ export function diffDefinitions(
     if (entity.entity === "test" && isScenarioSpec(next ?? previous)) {
       entity.entity = "scenario";
     }
+    if (entity.entity === "schema" && kind === "changed") {
+      const reasons = describeDeliveredWidening(
+        withBuiltConditions("schema", previous, view),
+        withBuiltConditions("schema", next, view),
+        entity.set === undefined ? config : getProjectConfigForSet(config, entity.set),
+      );
+      if (reasons.length) widened.push({ key: entity.key, set: entity.set, reasons });
+    }
     const inheritance = describeInheritanceChanges(
       entity.entity,
       previous,
@@ -237,6 +274,39 @@ export function diffDefinitions(
       details: describeDefinitionChanges(entity.entity, previous, next, view),
       ...(inheritance.length > 0 ? { inheritance } : {}),
     });
+  }
+  // A delivered schema is a contract with the applications that load it. Values its old
+  // version rejected now pass, which code compiled against its old types may not expect.
+  if (widened.length) {
+    const delivered = (set: string | undefined) => {
+      const schemas: Record<string, Schema> = {};
+      const targets: Array<Target & { key: string }> = [];
+      for (const [file, entity] of identified) {
+        if (entity.set !== set || !after.has(file)) continue;
+        if (entity.entity === "schema") {
+          schemas[entity.key] = parse(file, after.get(file), selection.to.ref) as Schema;
+        } else if (entity.entity === "target") {
+          targets.push({
+            ...(parse(file, after.get(file), selection.to.ref) as Target),
+            key: entity.key,
+          });
+        }
+      }
+      return { schemas, targets };
+    };
+    const deliveredBySet = new Map<string | undefined, ReturnType<typeof delivered>>();
+    for (const { key, set, reasons } of widened) {
+      if (!deliveredBySet.has(set)) deliveredBySet.set(set, delivered(set));
+      const { schemas, targets } = deliveredBySet.get(set)!;
+      const keys = Object.keys(schemas);
+      const delivering = targets
+        .filter((target) => getTargetSchemaKeys(target, keys, schemas).includes(key))
+        .map((target) => `"${target.key}"`);
+      if (!delivering.length) continue;
+      result.warnings.push(
+        `Schema "${key}"${set ? ` in set "${set}"` : ""} now accepts values it rejected before: ${reasons.join(", ")}. Target ${delivering.join(", ")} delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.`,
+      );
+    }
   }
   const currentConfig = git
     .contents([{ path: configPath }], { ref: "working-tree" })
