@@ -46,6 +46,8 @@ const lernaPublish = [
   "from-package",
   "--no-private",
   "--yes",
+  // Without --throttle, Lerna ignores the size and the delay and publishes at once.
+  "--throttle",
   "--throttle-size=1",
   `--throttle-delay=${PACE_SECONDS}`,
 ];
