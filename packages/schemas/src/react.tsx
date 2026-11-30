@@ -247,8 +247,8 @@ class HookHandle {
   get options() {
     return this.inner.options;
   }
-  get kind() {
-    return this.inner.kind;
+  get renderAs() {
+    return this.inner.renderAs;
   }
   get name() {
     return this.inner.name;

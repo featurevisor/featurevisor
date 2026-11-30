@@ -357,7 +357,7 @@ describe("scope context and kept answers", () => {
 });
 
 describe("the hook's handle", () => {
-  test("has kind, option, parse and subscribe, and parses with the scope's context", async () => {
+  test("has renderAs, option, parse and subscribe, and parses with the scope's context", async () => {
     const f = sdk();
     let handle: any;
     function Form() {
@@ -376,7 +376,7 @@ describe("the hook's handle", () => {
       </FeaturevisorProvider>,
     );
 
-    expect(handle.kind).toBe("text");
+    expect(handle.renderAs).toBe("text");
     expect(handle.parse("ABCD1234")).toBe("ABCD1234");
     expect(() => handle.parse("ABCD1234", { context: { country: "de" } })).toThrow(SchemaError);
 

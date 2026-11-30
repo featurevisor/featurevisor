@@ -6,10 +6,10 @@ import type {
   BuiltInAnnotations,
   ConstraintsOf,
   FieldConstraints,
-  FieldKind,
   FieldPath,
   FieldValue,
   InferSchema,
+  RenderAs,
   SchemaHandle,
   SchemaKey,
   SchemaOption,
@@ -315,7 +315,7 @@ describe("typed field paths", () => {
     void [suggested, saved];
   });
 
-  test("parse, options, option, kind and the helpers are typed by the schema", () => {
+  test("parse, options, option, renderAs and the helpers are typed by the schema", () => {
     const s = typed();
     const signUp = s.get("signUp");
 
@@ -323,7 +323,7 @@ describe("typed field paths", () => {
     expectExactType<IsExact<ReturnType<typeof s.parse<"coupon">>, string>>(true);
     expectExactType<IsExact<InferSchema<typeof signUp>, SignUp>>(true);
     expectExactType<IsExact<SchemaKey<typeof s>, "signUp" | "coupon">>(true);
-    expectExactType<IsExact<typeof signUp.kind, FieldKind | undefined>>(true);
+    expectExactType<IsExact<typeof signUp.renderAs, RenderAs | undefined>>(true);
 
     const country = signUp.field("country");
     expectExactType<IsExact<typeof country.options, ReadonlyArray<SchemaOption<"GB" | "NL">>>>(

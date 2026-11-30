@@ -7,7 +7,7 @@ import {
   type Resolve,
 } from "./engine.js";
 import { assignOwn, setOwn } from "./paths.js";
-import type { FieldConstraints, FieldKind, SchemaOption } from "./types.js";
+import type { FieldConstraints, RenderAs, SchemaOption } from "./types.js";
 
 type Node = Record<string, unknown>;
 
@@ -240,13 +240,13 @@ export function getOptions(
   return optionsOf(node, resolve) || EMPTY_LIST;
 }
 
-/** What a node's rules make a field, or undefined for a `oneOf` of shapes. */
-export function getKind(
+/** What a node's rules say a field renders as, or undefined for a `oneOf` of shapes. */
+export function getRenderAs(
   node: unknown,
   resolve: Resolve,
   /** The nodes on the way, so a schema that comes back to itself, such as a list of such lists, stops. */
   seen: unknown[] = [],
-): FieldKind | undefined {
+): RenderAs | undefined {
   const resolved = resolveNode(node, resolve);
   if (!resolved || seen.indexOf(resolved) !== -1) return undefined;
   seen = seen.concat([resolved]);
@@ -255,7 +255,7 @@ export function getKind(
   if (Array.isArray(resolved.oneOf)) {
     // A nullable field is what its other branch is.
     const rules = nonNullBranch(resolved, resolve);
-    return rules ? getKind(rules, resolve, seen) : undefined;
+    return rules ? getRenderAs(rules, resolve, seen) : undefined;
   }
   if (resolved.type === "string")
     return resolved.format === "date-time"
@@ -264,7 +264,7 @@ export function getKind(
         ? "version"
         : "text";
   if (resolved.type === "array")
-    return getKind(resolved.items, resolve, seen) === "select" ? "multiselect" : "list";
+    return getRenderAs(resolved.items, resolve, seen) === "select" ? "multiselect" : "list";
   if (resolved.type === "integer") return "number";
   if (resolved.type === "number" || resolved.type === "boolean") return resolved.type;
   return isObjectNode(resolved) ? "object" : undefined;

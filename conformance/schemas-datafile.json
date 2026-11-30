@@ -662,7 +662,7 @@
           }
         ]
       },
-      "kind": "object",
+      "renderAs": "object",
       "reads": [
         "accountType"
       ],
@@ -692,7 +692,7 @@
           "title": "Business"
         }
       ],
-      "kind": "select",
+      "renderAs": "select",
       "reads": [],
       "annotations": {
         "title": "Account type",
@@ -716,7 +716,7 @@
         "maxLength": 40
       },
       "options": [],
-      "kind": "text",
+      "renderAs": "text",
       "reads": [],
       "annotations": {
         "title": "Display name",
@@ -731,7 +731,7 @@
       "fieldKeys": [],
       "constraints": {},
       "options": [],
-      "kind": "text",
+      "renderAs": "text",
       "reads": [],
       "annotations": {
         "title": "VAT number"
@@ -744,7 +744,7 @@
         "required": true
       },
       "options": [],
-      "kind": "text",
+      "renderAs": "text",
       "reads": [],
       "annotations": {
         "title": "VAT number"
@@ -755,7 +755,7 @@
       "fieldKeys": [],
       "constraints": {},
       "options": [],
-      "kind": "boolean",
+      "renderAs": "boolean",
       "reads": [],
       "annotations": {
         "title": "Send me product news",
@@ -767,7 +767,7 @@
       "fieldKeys": [],
       "constraints": {},
       "options": [],
-      "kind": "boolean",
+      "renderAs": "boolean",
       "reads": [],
       "annotations": {
         "title": "Send me product news",
@@ -808,7 +808,7 @@
           }
         ]
       },
-      "kind": "object",
+      "renderAs": "object",
       "reads": [
         "accountType"
       ],
@@ -872,7 +872,7 @@
           }
         ]
       },
-      "kind": "object",
+      "renderAs": "object",
       "reads": [
         "shippingCountry",
         "billingCountry"
@@ -897,7 +897,7 @@
         "billingCountry": {}
       },
       "options": {},
-      "kind": "object",
+      "renderAs": "object",
       "reads": [
         "confirmPassword",
         "password",
@@ -923,7 +923,7 @@
         "😀": {}
       },
       "options": {},
-      "kind": "object",
+      "renderAs": "object",
       "reads": [],
       "annotations": {}
     }

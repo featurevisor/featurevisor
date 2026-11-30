@@ -102,7 +102,7 @@ const describe = (handle) => ({
   fieldKeys: plain(handle.fieldKeys()),
   constraints: plain(handle.constraints),
   options: plain(handle.options),
-  kind: handle.kind === undefined ? null : handle.kind,
+  renderAs: handle.renderAs === undefined ? null : handle.renderAs,
   reads: plain(handle.reads),
   annotations: plain(handle.annotations),
 });

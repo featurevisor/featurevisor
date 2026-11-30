@@ -674,14 +674,14 @@ describe("handles", () => {
       "shipping.city",
       "shipping.country",
     ]);
-    expect(checkout.field("shipping").kind).toBe("object");
-    expect(checkout.field("shipping.country").kind).toBe("select");
+    expect(checkout.field("shipping").renderAs).toBe("object");
+    expect(checkout.field("shipping.country").renderAs).toBe("select");
     expect(checkout.field("shipping").annotations).toEqual({ title: "Shipping address" });
     expect(checkout.field("shipping.country").annotations).toEqual({ title: "Country" });
     // Two branches naming one schema give one choice, and do not hide the others.
     expect(s.get("colour").options).toEqual([{ value: "red" }, { value: "blue" }]);
     expect(s.get("person").constraints).toEqual({ name: {}, parent: {} });
-    expect(s.get("person").field("parent.parent.name").kind).toBe("text");
+    expect(s.get("person").field("parent.parent.name").renderAs).toBe("text");
   });
 
   test("a field validated alone reads undefined as absent, which fails only where its object requires it", () => {
@@ -1251,7 +1251,7 @@ describe("mutations under conditions", () => {
     }
   });
 
-  test("constraints, options and kinds read the base rules, which no condition changes", () => {
+  test("constraints, options and renderAs read the base rules, which no condition changes", () => {
     const s = mutating();
 
     expect(s.get("signUp").constraints.displayName).toEqual({
@@ -2867,7 +2867,7 @@ describe("keys and answers nobody waits for", () => {
     expect(view.constraints.name).toEqual({ required: true, minLength: 2 });
     expect(view.fields.map((field) => field.name)).toEqual(["__proto__", "name"]);
     expect(view.field("__proto__").constraints).toEqual({ maxLength: 3 });
-    expect(view.kind).toBe("object");
+    expect(view.renderAs).toBe("object");
   });
 
   test("an application message that is neither text nor a function is passed over", () => {
@@ -3010,7 +3010,7 @@ describe("schemas that fail closed", () => {
     expect(folder.reads).toEqual([]);
   });
 
-  test("kind stops where a schema comes back to itself, in a schema's handle, a field's and a view", () => {
+  test("renderAs stops where a schema comes back to itself, in a schema's handle, a field's and a view", () => {
     const { s } = setup(
       undefined,
       datafile({
@@ -3021,11 +3021,11 @@ describe("schemas that fail closed", () => {
     );
 
     expect(s.isValid("nested", [[], [[]]])).toBe(true);
-    expect(s.get("nested").kind).toBe("list");
-    expect(s.get("nested").field("[]").kind).toBe("list");
-    expect(s.get("holder").field("tree").kind).toBe("list");
-    expect(s.get("nested").withInput([]).kind).toBe("list");
-    expect(s.get("maybe").kind).toBeUndefined();
+    expect(s.get("nested").renderAs).toBe("list");
+    expect(s.get("nested").field("[]").renderAs).toBe("list");
+    expect(s.get("holder").field("tree").renderAs).toBe("list");
+    expect(s.get("nested").withInput([]).renderAs).toBe("list");
+    expect(s.get("maybe").renderAs).toBeUndefined();
     expect(s.get("maybe").constraints).toEqual({});
   });
 
@@ -3098,7 +3098,7 @@ describe("schemas that fail closed", () => {
 });
 
 describe("conveniences", () => {
-  test("kind says what a field's rules make it", () => {
+  test("renderAs says what a field's rules render it as", () => {
     const { s } = setup(
       undefined,
       datafile({
@@ -3121,9 +3121,9 @@ describe("conveniences", () => {
         },
       }),
     );
-    const field = (path: string) => s.get("form").field(path).kind;
+    const field = (path: string) => s.get("form").field(path).renderAs;
 
-    expect(s.get("form").kind).toBe("object");
+    expect(s.get("form").renderAs).toBe("object");
     expect(field("name")).toBe("text");
     expect(field("startsAt")).toBe("date-time");
     expect(field("appVersion")).toBe("version");
@@ -3133,15 +3133,15 @@ describe("conveniences", () => {
     expect(field("nickname")).toBe("text");
     expect(field("payment")).toBeUndefined();
     expect(field("notes")).toBe("list");
-    expect(s.get("signUp").field("country").kind).toBe("select");
-    expect(s.get("signUp").field("marketingConsent").kind).toBe("boolean");
-    expect(s.get("signUp").field("tags").kind).toBe("multiselect");
-    expect(s.get("signUp").field("items").kind).toBe("list");
-    expect(s.get("signUp").field("address").kind).toBe("object");
-    expect(s.get("missing").kind).toBeUndefined();
+    expect(s.get("signUp").field("country").renderAs).toBe("select");
+    expect(s.get("signUp").field("marketingConsent").renderAs).toBe("boolean");
+    expect(s.get("signUp").field("tags").renderAs).toBe("multiselect");
+    expect(s.get("signUp").field("items").renderAs).toBe("list");
+    expect(s.get("signUp").field("address").renderAs).toBe("object");
+    expect(s.get("missing").renderAs).toBeUndefined();
   });
 
-  test("a choice between booleans has the kind boolean, for a checkbox", () => {
+  test("a choice between booleans renders as boolean, for a checkbox", () => {
     const { s } = setup(
       undefined,
       datafile({
@@ -3158,9 +3158,9 @@ describe("conveniences", () => {
     );
     const terms = s.get("terms");
 
-    expect(terms.field("acceptTerms").kind).toBe("boolean");
-    expect(terms.field("either").kind).toBe("boolean");
-    expect(terms.field("plan").kind).toBe("select");
+    expect(terms.field("acceptTerms").renderAs).toBe("boolean");
+    expect(terms.field("either").renderAs).toBe("boolean");
+    expect(terms.field("plan").renderAs).toBe("select");
   });
 
   test("a oneOf of consts reports enum, with its values, as an enum does", () => {

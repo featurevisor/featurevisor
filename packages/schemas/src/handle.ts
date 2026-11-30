@@ -6,7 +6,7 @@ import {
   fieldKeys,
   getAnnotations,
   getConstraints,
-  getKind,
+  getRenderAs,
   getOptions,
   toOption,
 } from "./derived.js";
@@ -39,7 +39,7 @@ import { locate, type Scope, type Store } from "./store.js";
 import type { StandardSchemaV1 } from "./standard.js";
 import type {
   OptionSource,
-  FieldKind,
+  RenderAs,
   HandleOptions,
   PathKey,
   Refinement,
@@ -886,8 +886,8 @@ export class SchemaHandleImpl {
     );
   }
 
-  get kind(): FieldKind | undefined {
-    return this.derive("kind", (node, resolve) => getKind(node, resolve));
+  get renderAs(): RenderAs | undefined {
+    return this.derive("renderAs", (node, resolve) => getRenderAs(node, resolve));
   }
 
   fromFormData(data: FormData | URLSearchParams): unknown {

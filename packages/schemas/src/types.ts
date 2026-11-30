@@ -506,10 +506,11 @@ export type OptionsOf<T, V = unknown> = unknown extends T
       : ReadonlyArray<SchemaOption<T, V>>;
 
 /**
- * What a field's rules make it, for a renderer to choose an input by. A
- * nullable field has its other branch's kind, and any other `oneOf` has none.
+ * What a field's rules say it renders as, for a renderer to choose an input by.
+ * A nullable field renders as its other branch, and any other `oneOf` has no
+ * answer.
  */
-export type FieldKind =
+export type RenderAs =
   | "text"
   | "date-time"
   | "version"
@@ -578,8 +579,8 @@ export interface SchemaHandleBase<
     value: ChoiceOf<T>,
     options?: SearchOptions,
   ): Promise<SchemaOption<ChoiceOf<T>, unknown> | undefined>;
-  /** What its rules make the field, such as `text` or `select`. A project's own annotation can say otherwise. */
-  readonly kind: FieldKind | undefined;
+  /** What its rules say the field renders as, such as `text` or `select`. A project's own annotation can say otherwise. */
+  readonly renderAs: RenderAs | undefined;
   /** A value read from `FormData` or `URLSearchParams` by the schema's types, for `validate` to check. */
   fromFormData(data: FormData | URLSearchParams): unknown;
   /** The value, unchanged and typed, or a thrown `SchemaError` with the issues. Never coerces. */
