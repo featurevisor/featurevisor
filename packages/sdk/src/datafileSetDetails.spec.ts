@@ -164,3 +164,35 @@ describe("datafile_set details only when someone receives them", () => {
     }
   });
 });
+
+describe("a failure in the dependency work never rejects the datafile", () => {
+  const broken = (revision: string) =>
+    ({
+      ...datafile(revision),
+      segments: { ...datafile(revision).segments, broken: null },
+    }) as unknown as DatafileContent;
+
+  test.each([true, false])("accepted with a listener %s", (listens) => {
+    const diagnostics: FeaturevisorDiagnostic[] = [];
+    const received: DatafileSetEventDetails[] = [];
+    const f = createFeaturevisor({
+      datafile: datafile("1"),
+      logLevel: "warn",
+      onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+    });
+    if (listens) f.on("datafile_set", (details) => received.push(details));
+
+    expect(f.setDatafile(broken("2"))).toBe(true);
+    expect(f.getRevision()).toBe("2");
+    expect(keepsIndex(f)).toBe(false);
+    if (listens) {
+      expect(received).toHaveLength(1);
+      expect(received[0].segments).toEqual(["broken"]);
+      expect(received[0].revision).toBe("2");
+    }
+    expect(diagnostics.map((d) => d.code)).not.toContain("invalid_datafile");
+    // The next update builds what the failure dropped, once the datafile is sound again.
+    expect(f.setDatafile({ ...datafile("3"), segments: {} } as DatafileContent, true)).toBe(true);
+    expect(f.getRevision()).toBe("3");
+  });
+});

@@ -133,7 +133,9 @@ export interface FeaturevisorModuleApi {
    * module that adds context reaches the package's conditions too. `callback`
    * runs with that context and a `matchConditions` bound to it, and its result
    * is returned. `afterEvaluation` does not run, since the result is the
-   * package's own, not an evaluation of a flag or a variable.
+   * package's own, not an evaluation of a flag or a variable. `callback` must
+   * be synchronous: the evaluation's session ends when it returns, so an async
+   * callback loses the session after its first `await`.
    */
   evaluate: <T>(
     request: PackageEvaluationRequest,

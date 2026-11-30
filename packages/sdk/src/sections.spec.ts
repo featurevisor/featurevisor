@@ -135,4 +135,39 @@ describe("sections", () => {
 
     expect(api.getEntryKeys("schemas")).toEqual(["signUp"]);
   });
+
+  test("reserved names are never sections, and a parsed own __proto__ never reprototypes the merge", () => {
+    const text = (revision: string) =>
+      `{"schemaVersion":"4","revision":"${revision}","segments":{},"features":{},"variables":{},` +
+      `"__proto__":{"polluted":{"hash":"p"}},"constructor":{"x":{"hash":"c"}},` +
+      `"schemas":{"toString":{"hash":"t1"},"__proto__":{"hash":"e"}}}`;
+    const { f, api, changes } = setup();
+
+    f.setDatafile(text("1"));
+    f.setDatafile(text("2"));
+
+    expect(Object.getPrototypeOf(f.getRevision)).toBe(Function.prototype);
+    expect(api.getEntryKeys("__proto__")).toEqual([]);
+    expect(api.getEntryKeys("constructor")).toEqual([]);
+    expect(api.getEntryKeys("prototype")).toEqual([]);
+    expect(api.getEntryKeys("toString")).toEqual([]);
+    expect(api.getEntry("__proto__", "toString")).toBeUndefined();
+    expect(api.getEntry("constructor", "x")).toBeUndefined();
+    expect(api.getEntry("schemas", "toString")).toEqual({ hash: "t1" });
+    expect(api.getEntry("schemas", "hasOwnProperty")).toBeUndefined();
+    expect(Object.keys(changes[0].sections)).toEqual(["schemas"]);
+    expect(changes[0].sections.schemas).toEqual(expect.arrayContaining(["toString", "__proto__"]));
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  test("an inherited name is no section and a section named toString is one", () => {
+    const { f, api, changes } = setup(datafile("1", { toString: { a: { hash: "a1" } } }));
+
+    expect(api.getEntry("valueOf", "call")).toBeUndefined();
+    expect(api.getEntryKeys("hasOwnProperty")).toEqual([]);
+    expect(api.getEntry("toString", "a")).toEqual({ hash: "a1" });
+    f.setDatafile(datafile("2", { toString: { a: { hash: "a2" } } }));
+    expect(changes[0].sections).toEqual({ toString: ["a"] });
+    expect(changes).toHaveLength(1);
+  });
 });

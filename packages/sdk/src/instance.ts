@@ -162,8 +162,15 @@ function assertDatafileContent(datafile: unknown): asserts datafile is DatafileC
   }
 }
 
-/** The datafile's own keys. Every other top level key whose value is an object is a section. */
-const DATAFILE_KEYS: Record<string, true> = {
+/**
+ * The datafile's own keys, and the names that are never sections, since
+ * assigning them would reprototype an object. Every other top level key whose
+ * value is an object is a section.
+ */
+const DATAFILE_KEYS: Record<string, boolean> = {
+  ["__proto__"]: true,
+  constructor: true,
+  prototype: true,
   schemaVersion: true,
   revision: true,
   featurevisorVersion: true,
@@ -180,14 +187,14 @@ function isSection(value: unknown): value is Section {
 
 /** A section of a datafile, or undefined for one it lacks or one of the SDK's own keys. */
 function getSection(datafile: DatafileContent, key: string): Section | undefined {
-  if (hasOwn(DATAFILE_KEYS, key)) return undefined;
+  if (hasOwn(DATAFILE_KEYS, key) || !hasOwn(datafile, key)) return undefined;
   const value = (datafile as unknown as Record<string, unknown>)[key];
   return isSection(value) ? value : undefined;
 }
 
 /** The sections of a datafile, by key: top level objects the SDK does not define. */
 function getSections(datafile: DatafileContent): Record<string, Section> {
-  const sections: Record<string, Section> = {};
+  const sections = createLookup<Section>();
   for (const key of Object.keys(datafile)) {
     const section = getSection(datafile, key);
     if (section) sections[key] = section;
@@ -505,8 +512,13 @@ export class Featurevisor {
 
     const changed =
       details.features.length > 0 || details.variables.length > 0 || changedSegments.length > 0;
-    // The first datafile reports everything, with no index to keep.
-    if (!previousIsEmpty) {
+    // The first datafile reports everything, with no index to keep. A failure
+    // in the dependency work never rejects the datafile: the details then go
+    // without the entities it would have added, and the next update builds
+    // the index again. It reports no diagnostic, which the size budget lacks
+    // the bytes for.
+    try {
+      if (previousIsEmpty) return details;
       const add = (from: DatafileDependencyIndex) =>
         addDatafileDependencyChanges(details.features, details.variables, changedSegments, from);
       if (!replace) {
@@ -540,6 +552,8 @@ export class Featurevisor {
           add(createDatafileDependencyIndex(storedDatafile));
         }
       }
+    } catch {
+      this.dependencyIndex = undefined;
     }
 
     return details;
