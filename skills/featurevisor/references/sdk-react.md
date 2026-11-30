@@ -117,6 +117,7 @@ function CategoryPage({ category, products }) {
 - Reach for it when part of the page knows something the instance context does not: which product, category or other item it shows, so feature conditions can target it, which microfrontend it is when several share one instance, or, in a support tool, which customer it is about. On a client one person sees the whole page, so do not use scopes to preview that person on other plans.
 - In the Next.js App Router, a server component such as a page can render `FeaturevisorScope` around client components, with a context of plain values. `FeaturevisorProvider` needs a client component, because a server component cannot pass it an instance.
 - Keep `userId` out of a scope unless that part is about another user, because it changes bucketing. Tracking modules see the merged context, so they can tell which product an exposure came from.
+- `useScopeContext()` returns what the enclosing scopes add, merged from the outermost in, or `undefined` outside any scope. It is for packages whose hooks evaluate or validate with a context, as `@featurevisor/schemas/react` does.
 
 ### When components render again
 

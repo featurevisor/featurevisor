@@ -106,7 +106,7 @@ foo(?=bar)      lookahead
 foo++           possessive quantifier
 ```
 
-Lint also rejects patterns that backtrack exponentially, such as `(a+)+` or `(a|aa)+`, with `regex_backtracking`. Make each repetition start or end with a character the rest cannot match. Prefer `[0-9]` and `[A-Za-z0-9_]` when exact character classes matter.
+Lint also rejects patterns that backtrack exponentially, such as `(a+)+` or `(a|aa)+`, with `regex_backtracking`. Make each repetition start or end with a character the rest cannot match. Schema patterns and `matches` on `input` leaves are checked more strictly, since applications test untrusted input against them ([schemas-runtime.md](schemas-runtime.md#deliver-a-schema)). Prefer `[0-9]` and `[A-Za-z0-9_]` when exact character classes matter.
 
 ## Arrays
 

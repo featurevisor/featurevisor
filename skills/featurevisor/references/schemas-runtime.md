@@ -38,8 +38,11 @@ excludeSchemas:
 - A delivered schema brings every schema it references with `schema`, at any depth.
 - `includeAnnotations: false` leaves annotations out, for a backend that renders nothing.
 - A target with `schemaVersion: "2"` cannot deliver schemas. Lint says so.
-- Every `pattern` compiles with JavaScript's `u` flag, so write `[a-z_]` rather than `[a-z\_]`. In a delivered schema it must also keep to what every SDK reads alike, with no risk of exponential backtracking: no word boundaries, Unicode properties, `\u`, `\c` or `\0` escapes, `[]`, `[^]` or emoji. Lint checks both.
-- A schema can reference itself only under `properties`, `items` or `additionalProperties`. Lint rejects a reference back to its own schema at the same value, such as in a `oneOf` branch.
+- Every `pattern` compiles with JavaScript's `u` flag, so write `[a-z_]` rather than `[a-z\_]`. In a delivered schema it must also keep to what every SDK reads alike: no lookaround, no named, noncapturing, atomic or inline mode groups (write `(NL|DE)`, never `(?:NL|DE)`), no backreferences, possessive quantifiers or word boundaries, no Unicode properties, no `\u`, `\c` or `\0` escapes, no `[]` or `[^]`, and no characters beyond U+FFFF, such as emoji. Lint fails `unportable_regex` for these.
+- Delivered patterns are checked for backtracking more strictly than attribute conditions, since applications test untrusted input against them: a nested quantifier under an unbounded repeat, such as `^(a+)+$` or `^(a{1,3})+$`, and alternatives that overlap, such as `^(a|b|ab)*c$`, fail with `regex_backtracking`, naming the targets that deliver them. A pattern in `matches` on an `input` leaf is checked the same way, and `input` leaves get the `regexFlags` and value checks attribute leaves get.
+- A schema can reference itself only under `properties`, `items` or `additionalProperties`. Lint rejects a reference back to its own schema at the same value, such as in a `oneOf` branch, with `schema_reference_loop`. A value can nest such a schema at most 128 references deep, a nesting limit: a deeper value fails with `refineError`, and the SDK reports `schema_reference_depth`.
+- **Reserved names.** Lint rejects with `reserved_name`, in field names at any depth, schema keys and the keys of mutations and `issues` entries, every name JavaScript objects inherit (`__proto__`, `constructor`, `prototype`, `toString`, `valueOf`, `hasOwnProperty`, `isPrototypeOf`, `propertyIsEnumerable`, `toLocaleString`, `__defineGetter__`, `__defineSetter__`, `__lookupGetter__`, `__lookupSetter__`, the list attributes use), since they would behave differently across SDKs, and names no path can address: empty, containing `.`, `[`, `]` or `*`, or digits only, such as `2024`.
+- **`required`** applies with or without `properties`, so an object with only `additionalProperties` can require keys. In a closed object, lint checks that each name `required` lists is one of `properties`, so `required: [emial]` fails.
 
 ## Validate
 
@@ -61,7 +64,7 @@ if (result.issues) {
 - `validate` returns `{ value }`, the input unchanged, or `{ issues }`. It never coerces, fills defaults or strips keys. `isValid` returns a boolean. `parse` returns the value or throws a `SchemaError`, whose `flattened` holds the issues by field.
 - Each takes a context as a third argument, merged over the instance's, for conditions, checks in code and messages.
 - Every call reads the datafile the SDK has now, so a new datafile takes effect at the next validation.
-- A key the datafile lacks fails closed with one `schemaNotFound` issue, so a target that forgot a schema is noticed.
+- A key the datafile lacks fails closed with one `schemaNotFound` issue and a `schema_not_found` diagnostic, so a target that forgot a schema is noticed. Other failures fail closed too, with a diagnostic on the SDK instance: `schema_pattern_unsupported`, `schema_mutation_error`, `schema_reference_depth`, and `schema_check_error` for a check or lookup that throws.
 - An issue has `message`, `path`, `code` (the keyword that failed, such as `minLength`), `params` and `schema`. `flattenIssues(issues)` groups messages by field.
 
 ## Handles
@@ -69,11 +72,11 @@ if (result.issues) {
 `s.get(key)` gives a stable handle that reads the current datafile whenever it is used, so hand it to a library once. Its members:
 
 - `validate`, `isValid`, `parse`, and `["~standard"]` for libraries
-- `at(path)` for one field, such as `at('address.city')` or `at('items[].name')`
+- `at(path)` for one field, such as `at('address.city')` or `at('items[].name')`. A field's handle validated with `undefined` reads the field as absent: it passes unless the enclosing object requires the field, and then reports `required`, so form libraries' field validators work
 - `fields`, an object's fields in its `order`, each with `name` and `path`
 - `annotations`, `constraints` (HTML attributes such as `required` and `maxLength`, and a field's own match its entry in its object's), `options` and `option(value)` for choices, and `kind`, such as `text`, `select` or `multiselect`
 - `fromFormData(data)`, which reads `FormData` or `URLSearchParams` by the schema's types
-- `subscribe(listener)`, called when a new datafile changes the schema
+- `subscribe(listener)`, called when a new datafile changes the schema. A schema's `hash` covers the schemas it references and the segments, flags and global variables its conditions read, so a datafile that changes any of them counts
 - `withInput(input, { context })`, the same handle with an input, such as the values typed so far, and `reads`, the fields its conditions read (below)
 - `search(query)` and `lookup(value)` for choices only the application can answer for ([below](#options-from-the-application))
 
@@ -161,7 +164,11 @@ const signUp = s.get('signUp', {
 })
 ```
 
-A check gets the value at its path and `{ input, context, signal }`, runs once the rules at its path pass, and can return a promise, which makes the handle asynchronous. With [generated types](#typed-code), `input` and the value are typed by the schema.
+A check gets the value at its path and `{ input, context, signal }`, and can return a promise, which makes the handle asynchronous. With [generated types](#typed-code), `input` and the value are typed by the schema.
+
+- **`input`** is the whole value on the schema's handle, and the field's own value on a field's handle such as `signUp.at('displayName')`. A field's handle from a `withInput` view at the root gets the whole input, with the field's value in its place.
+- **When it runs:** after the rules, held back only by issues at or inside its `path`, or in the fields its `reads` names. A check without a `path` waits for the whole value. So an order's coupon check runs even when an item's `sku` is wrong, unless `reads: ['items']` makes it wait for the items.
+- **A check that throws** fails closed with `refineError`, and the SDK reports `schema_check_error` with the error, once per schema and check key until the next datafile.
 
 ## Options from the application
 
@@ -187,7 +194,7 @@ await signUp.withInput({ country: 'nl' }).at('city').lookup('Utrecht')
 
 - `search(query, info)` returns choices as `{ value, title, ...fields }` or values alone, and an object without a `value` rejects the search. A handle's `search` passes the values given to `withInput` as `input`, `undefined` without them, so guard a source that reads them. It is `undefined` itself on a field without a source that searches.
 - `lookup(value, info)` returns the choice, `true`, or `undefined` for none. A handle's `lookup(value)` resolves the schema's own choice first, then the source's.
-- Validation runs lookups as checks in code: after the rules, only for a value that is there, held back by `reads`. Not found reports `enum` with `params.optionSource`, worded `Value at "city" is not one of its choices.` by default, and a throw reports `refineError`.
+- Validation runs lookups as checks in code: after the rules, only for a value that is there, held back by `reads`. Not found reports `enum` with `params.optionSource`, worded `Value at "city" is not one of its choices.` by default, and a throw reports `refineError` with a `schema_check_error` diagnostic.
 - A handle with a lookup validates asynchronously in its types. Sources that only search change nothing.
 - On a server, give the same key a `lookup` against the database, so the issues match.
 - `useSearch(field, query, { debounce, minLength })` in React waits for the pause, aborts a stale search, keeps the last options while the next search runs and searches again when a field the source `reads` changes. It takes an undefined query as an empty one. A fetching library can call `field.search` with its own `signal` instead.
@@ -256,21 +263,24 @@ mutations:
 - In a project with `conditionExpressions: true`, write `input('accountType') == 'business'`, or `input('shippingCountry') != input('billingCountry')` for two fields ([expressions.md](expressions.md)).
 - `input` goes only in a schema's mutations and issues. `allowedConditions.schemas` limits the kinds there, `input` included ([conditions.md](conditions.md#allowed-condition-kinds)).
 - A mutation can nest `mutations`, checked only once it matches and applied after its change, so a child can change what its parent adds. A parent with only `mutations` and no `mutate` groups its children under its conditions. Datafiles carry them flat, each child with its parent's conditions joined to its own.
-- Keys are unique within a node, nested mutations included, and no mutation changes a `type`, `mutations` or `issues`, so each mutation and issue sits on the node whose fields its conditions read.
+- Keys are unique within a node, nested mutations included, and no mutation changes a node's `type`, `mutations` or `issues`, so each mutation and issue sits on the node whose fields its conditions read. A message for the `type` code, or a field named `type`, is not a node's `type`, so a mutation may write them. Lint checks the annotations a mutation writes against the file's vocabularies, as written ones are.
 - **Rows of a list.** A mutation in an array's `items` checks each row on its own, its `input` reading that row's fields, and sees nothing past the row. One above the array changes every row alike, through `items` in its paths, such as `properties.invites.items.properties.email.pattern`.
 - An environment's list holds that environment's mutations, so one can start in dev and reach production a pull request later.
 - The segments, flags and global variables a schema's conditions read come along into the datafile, as a feature's dependencies do.
 - Lint checks each operator and value against the field it compares, as it does for attributes, so `input('age') startsWith 'x'` on an integer fails.
 - An issue a mutation set the rule of names it in `issue.mutation`, such as `business` for a missing `taxId`.
 - A mutation reaches annotations too, so `title`, `hidden`, `order` or a vocabulary's own names can change for some values or users, such as showing a VAT number once a business account is chosen. Validation never reads them.
-- A handle's `constraints`, `options`, `kind`, `annotations` and `fields` describe the base rules. `handle.withInput(values)` gives the same members for a form's values, with every matching mutation applied at each node for that node's part of the values, so `signUp.withInput(form.watch()).constraints.taxId.required` turns true once a business account is chosen. Its field handles validate as they would inside those values, checks and lookups that read other fields included. `withInput(values, { context })` suits a server rendering for a request.
+- A handle's `constraints`, `options`, `kind`, `annotations` and `fields` describe the base rules. `handle.withInput(values)` gives the same members for a form's values, with every matching mutation applied at each node for that node's part of the values, so `signUp.withInput(form.watch()).constraints.taxId.required` turns true once a business account is chosen. Its field handles validate as they would inside those values, checks and lookups that read other fields included. A view's `constraints`, `options` and `annotations` follow context changes on the SDK instance, such as `f.setContext({ plan: 'paid' })`. `withInput(values, { context })` suits a server rendering for a request.
 - `reads` lists the fields a handle's mutations and issues read, such as `["accountType", "address.country"]`, for a form to watch or validate again. A row's field reads as `invites[].admin`, for every row, where form libraries name each row by its index.
 - Generated types are the base with whatever a mutation widens: an `enum` value a mutation adds joins the union, and a field a mutation requires or stops requiring is optional.
 
 ## Forms, servers and React
 
-- `formAction(handle, fn, { context, omit })` turns a handle into a server action that reads form data, validates it and answers with the issues by field, or runs `fn` with the value. `initialFormState` is the state before the first submit, and `omit` keeps fields such as a password out of what a failed submit sends back.
-- `@featurevisor/schemas/react` has `useSchema(key, options)`, which renders again when a new datafile changes the schema, `useValidation(keyOrHandle, value, options)`, `useSearch(handle, query, { debounce, minLength })` for an option source's suggestions as `{ options, searching, error }`, and an optional `SchemasProvider`. Under a `FeaturevisorProvider` they need nothing more, and inside a `FeaturevisorScope` they validate with the scope's context ([sdk-react.md](sdk-react.md)).
+- `formAction(handle, fn, { context, omit })` turns a handle into a server action that reads form data, validates it and answers with the issues by field, or runs `fn` with the value. The action takes `(previous, formData)`, as `useActionState` passes them, or `formData` alone, as a plain `<form action>` passes it. `initialFormState` is the state before the first submit, and `omit` keeps fields such as a password out of what a failed submit sends back.
+- `fromFormData` reads `true` for `on` or `true` and `false` for `false`, other text staying text. Unchecked boxes read as `false`, and required lists with nothing chosen as `[]`, at every depth, inside objects no input names too, though an optional object is filled in only when that is all it requires. An entry whose index is not below the number of entries read is dropped, so one field cannot build a huge list.
+- A tRPC or Hono router validates with the instance's context. Once rules read who is asking, such as a `plan`, validate in the handler with the request's context instead.
+- `@featurevisor/schemas/react` has `useSchema(key, options)`, which renders again when a new datafile changes the schema or what its conditions read, never on a context change alone, `useValidation(keyOrHandle, value, options)`, `useSearch(handle, query, { debounce, minLength })` for an option source's suggestions as `{ options, searching, error }`, and an optional `SchemasProvider`. Under a `FeaturevisorProvider` they need nothing more, and inside a `FeaturevisorScope` they validate with the scope's context ([sdk-react.md](sdk-react.md)).
+- One `useSchema` handle with checks serves one stream of values, letting the latest validation win, so validate a batch with `useSchemas().get(key, options)`. `useSchemas()` is the instance itself and ignores `FeaturevisorScope`, so pass it `useScopeContext()` when the scope matters. The handle stays the same object across datafiles, so a field component wrapped in `memo` that takes only the handle keeps its old rules: pass the field from `withInput`, or call `useSchema` inside it.
 
 ## Rendering a form
 
@@ -296,6 +306,6 @@ Schema specs in `tests/schemas/<key>.spec.yml` validate values against the schem
 
 ## Changing a delivered schema
 
-A delivered schema is a contract with every application that loads it, and it changes without them being deployed. Narrowing it, such as a lower `maxLength` or a new required key, only rejects more values. Widening it lets through values that code compiled against its old types may not expect. `npx featurevisor diff` warns when a change widens a delivered schema and names the targets. Regenerate and release the applications' types before such a change. Changing annotations or choices widens nothing.
+A delivered schema is a contract with every application that loads it, and it changes without them being deployed. Narrowing it, such as a lower `maxLength` or a new required key, only rejects more values. Widening it lets through values that code compiled against its old types may not expect. `npx featurevisor diff` warns when a change widens a delivered schema and names the targets: a new `enum` value, a mutation that allows more, in any environment, or an `issues` entry removed. Regenerate and release the applications' types before such a change. Changing annotations or choices widens nothing.
 
 After changing a schema, run `npx featurevisor fmt` and `npx featurevisor lint`, and validate a representative value against the built datafile when the change matters to users.
