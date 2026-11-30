@@ -1059,4 +1059,36 @@ describe("Catalog entity surfaces", () => {
     expect(unused).toContain("unused");
     expect(unused).toContain("only referred to by 1 segment that no feature or variable uses");
   });
+
+  it("counts a segment read by a used schema as used, and one read by an unused schema as unused", () => {
+    const renderOverview = (detail: Record<string, unknown>) =>
+      render(
+        <Routes>
+          <Route element={<Outlet context={{ detail }} />}>
+            <Route path="*" element={<OverviewTab />} />
+          </Route>
+        </Routes>,
+        "/segments/eu",
+      );
+    const used = renderOverview({
+      type: "segment",
+      key: "eu",
+      entity: { conditions: [] },
+      relationships: { features: [], variables: [], schemas: ["signUp"] },
+      usedBy: [{ type: "schema", key: "signUp", locations: ["mutations › strict"] }],
+    });
+    expect(used).toContain("1 schema");
+    expect(used).toContain("directly by 1 schema");
+    expect(used).not.toContain(">unused<");
+
+    const unused = renderOverview({
+      type: "segment",
+      key: "eu",
+      entity: { conditions: [] },
+      relationships: { features: [], variables: [], schemas: [] },
+      usedBy: [{ type: "schema", key: "orphan", locations: ["issues › check"] }],
+    });
+    expect(unused).toContain("unused");
+    expect(unused).toContain("only referred to by 1 schema that no feature or variable uses");
+  });
 });

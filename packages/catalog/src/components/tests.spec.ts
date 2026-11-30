@@ -480,4 +480,28 @@ describe("catalog test presentation", () => {
       expect(html).toContain('aria-label="Link to case 1"');
     },
   );
+
+  it("shows a malformed schema assertion's expected issues as written instead of crashing", () => {
+    const render = (assertion: Record<string, unknown>) =>
+      renderToStaticMarkup(
+        React.createElement(
+          MemoryRouter,
+          {},
+          React.createElement(EntityTests, {
+            tests: [{ schema: "signUp", assertions: [{ value: {}, ...assertion }] }] as never,
+          }),
+        ),
+      );
+
+    expect(render({ expectedIssues: "required" })).toContain("required");
+    expect(render({ expectedIssues: { code: "required" } })).toContain("required");
+    const html = render({
+      expectedIssues: [{ path: "email", code: "pattern", params: "x" }, null, { code: "min" }],
+    });
+    expect(html).toContain("&quot;email&quot; · pattern");
+    expect(html).toContain("min");
+    expect(render({ expectedIssues: [{ path: ["a", "b"], code: "required" }] })).toContain(
+      "a.b · required",
+    );
+  });
 });

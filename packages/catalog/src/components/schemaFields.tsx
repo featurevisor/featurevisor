@@ -216,20 +216,16 @@ function walkIssues(changes: Changes, entries: unknown, fieldPath: string, cardP
 /** Every mutation and issue entry in a schema, by the field paths they change or report on. */
 function collectChanges(schema: Node): Changes {
   const changes: Changes = new Map();
-  walkSchemaNodes(
-    schema,
-    (node, fieldPath, cardPath) => {
-      const lists: [string | undefined, unknown][] = Array.isArray(node.mutations)
-        ? [[undefined, node.mutations]]
-        : isNode(node.mutations)
-          ? Object.entries(node.mutations)
-          : [];
-      for (const [environment, list] of lists)
-        walkMutations(changes, list, environment, fieldPath, cardPath);
-      walkIssues(changes, node.issues, fieldPath, cardPath);
-    },
-    12,
-  );
+  walkSchemaNodes(schema, (node, fieldPath, cardPath) => {
+    const lists: [string | undefined, unknown][] = Array.isArray(node.mutations)
+      ? [[undefined, node.mutations]]
+      : isNode(node.mutations)
+        ? Object.entries(node.mutations)
+        : [];
+    for (const [environment, list] of lists)
+      walkMutations(changes, list, environment, fieldPath, cardPath);
+    walkIssues(changes, node.issues, fieldPath, cardPath);
+  });
   return changes;
 }
 
@@ -494,7 +490,10 @@ function fieldsOf(node: Node, prefix = "", scopes?: Node[]): Field[] {
     ? order.filter((key): key is string => typeof key === "string")
     : [];
   const keys = [
-    ...listed.filter((key, index) => key in properties && listed.indexOf(key) === index),
+    ...listed.filter(
+      (key, index) =>
+        Object.prototype.hasOwnProperty.call(properties, key) && listed.indexOf(key) === index,
+    ),
     ...Object.keys(properties).filter((key) => !listed.includes(key)),
   ];
   const fields = keys
@@ -806,7 +805,7 @@ export function SchemaOverview(props: { schema: Node; setKey?: string }) {
   if (isChoiceList(schema))
     return (
       <OverviewSection title="Choices">
-        <SchemaChoices schema={schema} />
+        <SchemaChoices schema={schema} setKey={setKey} />
       </OverviewSection>
     );
   return (

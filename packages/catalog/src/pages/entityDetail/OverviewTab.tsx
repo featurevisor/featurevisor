@@ -973,7 +973,7 @@ function EntityOverviewMeta(props: {
         </OverviewMetaRow>
       ) : null}
       {usedBy}
-      {detail.type === "segment" && (
+      {(detail.type === "segment" || detail.type === "schema") && (
         <DependencyRows detail={detail} dependencies={dependencies} setKey={setKey} />
       )}
     </OverviewMetaPanel>
@@ -1001,10 +1001,17 @@ function UsedByRow(props: { detail: EntityDetail; dependencies: EntityDependenci
   const reach = [
     ["feature", detail.relationships?.features?.length || 0],
     ["variable", detail.relationships?.variables?.length || 0],
+    // Schemas whose conditions read a segment or an attribute, once something uses the schema.
+    ...(detail.type === "schema"
+      ? []
+      : [["schema", detail.relationships?.schemas?.length || 0] as [CatalogEntityType, number]]),
   ] as Array<[CatalogEntityType, number]>;
   const direct = countUsedBy(detail);
   const directText = formatCounts(
-    (["feature", "variable", "segment"] as const).map((type) => [type, direct[type] || 0]),
+    (["feature", "variable", "segment", "schema"] as const).map((type) => [
+      type,
+      direct[type] || 0,
+    ]),
   );
   const reachText = reach
     .filter(([, count]) => count > 0)
@@ -1019,7 +1026,9 @@ function UsedByRow(props: { detail: EntityDetail; dependencies: EntityDependenci
   const showDirect =
     detail.type !== "schema" &&
     Boolean(directText) &&
-    (props.dependencies.usedIndirectlyBy.length > 0 || Boolean(direct.segment));
+    (props.dependencies.usedIndirectlyBy.length > 0 ||
+      Boolean(direct.segment) ||
+      Boolean(direct.schema));
 
   return (
     <OverviewMetaRow label="Used by">

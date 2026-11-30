@@ -353,10 +353,15 @@ function SegmentAssertionContent(props: { assertion: SegmentAssertion }) {
 /** An issue a schema assertion expects, by the fields it gives, as `path · code` and the rest. */
 function describeExpectedIssue(issue: NonNullable<SchemaAssertion["expectedIssues"]>[number]) {
   return [
-    issue.path ? issue.path.join(".") || "(the value)" : undefined,
+    Array.isArray(issue.path)
+      ? issue.path.join(".") || "(the value)"
+      : issue.path
+        ? JSON.stringify(issue.path)
+        : undefined,
     issue.code,
     issue.mutation && `from ${issue.mutation}`,
     issue.params &&
+      typeof issue.params === "object" &&
       Object.entries(issue.params)
         .map(([name, value]) => `${name} ${JSON.stringify(value)}`)
         .join(", "),
@@ -383,14 +388,20 @@ function SchemaAssertionContent(props: { assertion: SchemaAssertion }) {
         <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
           Expected
         </h4>
-        {assertion.expectedIssues ? (
+        {assertion.expectedIssues && !Array.isArray(assertion.expectedIssues) ? (
+          <ValueDisplay value={assertion.expectedIssues} />
+        ) : assertion.expectedIssues ? (
           <ul className="space-y-1.5">
             {assertion.expectedIssues.map((issue, index) => (
               <li key={index} className="rounded-lg border border-border bg-elevated px-3 py-2">
-                <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">
-                  {describeExpectedIssue(issue)}
-                </code>
-                {issue.message && <p className="mt-1 text-xs text-muted">{issue.message}</p>}
+                {issue && typeof issue === "object" ? (
+                  <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">
+                    {describeExpectedIssue(issue)}
+                  </code>
+                ) : (
+                  <ValueDisplay value={issue} />
+                )}
+                {issue?.message && <p className="mt-1 text-xs text-muted">{issue.message}</p>}
               </li>
             ))}
           </ul>
@@ -669,7 +680,9 @@ export function getAssertionSummary(
     const schema = assertion as SchemaAssertion;
     parts.push(
       schema.expectedIssues
-        ? `expects ${pluralize(schema.expectedIssues.length, "issue")}`
+        ? Array.isArray(schema.expectedIssues)
+          ? `expects ${pluralize(schema.expectedIssues.length, "issue")}`
+          : "expects issues"
         : schema.expectedToBeValid
           ? "expects valid"
           : "expects invalid",

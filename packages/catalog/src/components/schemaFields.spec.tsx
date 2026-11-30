@@ -3,8 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 
 import { generateSchemaExample } from "./insights";
-import { SchemaChoices, SchemaFields, SchemaValue } from "./schemaFields";
+import { SchemaChoices, SchemaFields, SchemaOverview, SchemaValue } from "./schemaFields";
 import { SchemaTable } from "./variables";
+import { getEntityRoute } from "../entityTypes";
 
 function render(element: React.ReactElement) {
   return renderToStaticMarkup(<MemoryRouter>{element}</MemoryRouter>);
@@ -373,5 +374,49 @@ describe("a schema's structure on its Overview", () => {
 
     expect(text(html)).toContain("Path Type Constraints Description");
     expect(html).not.toContain("Annotations");
+  });
+
+  test("the Overview of a list of choices keeps the Set in its links", () => {
+    const html = render(
+      <SchemaOverview
+        schema={{
+          oneOf: [{ const: "free" }, { const: "pro" }],
+          annotationsSchema: { schema: "planAnnotations" },
+        }}
+        setKey="web"
+      />,
+    );
+
+    expect(html).toContain(`href="${getEntityRoute("schema", "planAnnotations", "web")}"`);
+  });
+
+  test("an order key the properties lack, or only inherit, lists no field", () => {
+    const fields = text(
+      render(
+        <SchemaFields
+          schema={{
+            type: "object",
+            annotations: { order: ["toString", "constructor", "name"] },
+            properties: { name: { type: "string" } },
+          }}
+        />,
+      ),
+    );
+
+    expect(fields).toContain("name string");
+    expect(fields).not.toContain("toString");
+  });
+
+  test("the Overview finds mutations however deep the schema goes", () => {
+    let node: Record<string, unknown> = {
+      type: "object",
+      mutations: [{ key: "deepest", conditions: "*", mutate: { "required:appendUnique": "x" } }],
+      properties: { x: { type: "string" } },
+    };
+    for (let depth = 0; depth < 15; depth++) node = { type: "object", properties: { next: node } };
+    const html = render(<SchemaFields schema={node} />);
+
+    expect(html).toContain("#mutation-");
+    expect(html).toContain("deepest");
   });
 });

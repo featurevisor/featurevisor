@@ -37,6 +37,22 @@ function getUsageLocationRoute(
   const parts = location.split(" (inside ")[0].split(" › ");
   const tab = parts[0];
 
+  // A schema's mutation or issue links to its card: "mutations › staging › at members[] › key".
+  if (owner.type === "schema") {
+    if (tab !== "mutations" && tab !== "issues") return ownerRoute;
+    const rest = parts.slice(1);
+    // Only a root list per environment names one, before the node and the key.
+    const environment =
+      tab === "mutations" &&
+      (rest.length === 3 || (rest.length === 2 && !rest[0].startsWith("at ")))
+        ? rest[0]
+        : undefined;
+    const body = environment ? rest.slice(1) : rest;
+    const key = body[body.length - 1];
+    const cardPath = body.length > 1 ? body[0].replace(/^at /, "") : "";
+    return `${ownerRoute}/${tab}${environment ? `/${environment}` : ""}#${tab === "issues" ? "issue" : "mutation"}-${slugifyFragment(`${cardPath} ${key}`)}`;
+  }
+
   // Root conditions and bucketing live on the overview.
   if (["bucketBy", "conditions"].includes(tab)) {
     return ownerRoute;
@@ -89,7 +105,11 @@ export function formatUsageLocation(path: string) {
         ? "entry"
         : parts[0] === "rules"
           ? "rule"
-          : undefined;
+          : parts[0] === "mutations"
+            ? "mutation"
+            : parts[0] === "issues"
+              ? "issue"
+              : undefined;
   return parts
     .filter((part) => part !== "variable overrides")
     .map((part) => (noun && /^#\d+$/.test(part) ? `${noun} ${part.slice(1)}` : part))
@@ -265,7 +285,7 @@ function indirectText(entry: IndirectDependency) {
   return [entry.key, typeName(entry), ...entry.via.map((step) => step.key)].join(" ");
 }
 
-const GROUP_TYPES: CatalogEntityType[] = ["feature", "variable", "segment", "attribute"];
+const GROUP_TYPES: CatalogEntityType[] = ["feature", "variable", "segment", "attribute", "schema"];
 
 function groupByType<T extends EntityReference>(entries: T[]) {
   return GROUP_TYPES.map(
