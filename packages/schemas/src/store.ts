@@ -4,6 +4,7 @@ import type { Context, DatafileSchema, SchemaMessages } from "@featurevisor/type
 import {
   childOf,
   compileNode,
+  compilePattern,
   isPlainObject,
   MAX_REFERENCE_DEPTH,
   type Failure,
@@ -28,7 +29,12 @@ export interface Store {
   keys(): string[];
   /** What changes when the schema does, through the schemas it references too, since its hash covers them. */
   version(key: string): unknown;
-  /** Reports `schema_not_found` once per key. */
+  /**
+   * A number that changes when the SDK instance's context or sticky values do,
+   * which a view's conditions read. It counts from its first call.
+   */
+  contextVersion(): number;
+  /** Reports `schema_not_found` once per key and datafile. */
   reportMissing(key: string): void;
   /**
    * Runs `callback` in a package evaluation of the schema, as a getter runs a
@@ -50,6 +56,14 @@ const stores = new WeakMap<Featurevisor, Store>();
 const SECTION = "schemas";
 
 /**
+ * Set on an SDK instance once a copy of this package registers its named
+ * module there. Every copy reads it, since one process can load two, such as
+ * the CommonJS and the ES module builds, and the next copy then registers its
+ * own module without the name, which would be a duplicate.
+ */
+const NAMED = Symbol.for("@featurevisor/schemas/module");
+
+/**
  * The first release of @featurevisor/sdk and @featurevisor/react this package
  * works with, the one that first ships it. Its peer range on
  * @featurevisor/react names the same version, which a test keeps in step.
@@ -64,15 +78,21 @@ function registerModule(f: Featurevisor): FeaturevisorModuleApi {
   }
 
   let api: FeaturevisorModuleApi | undefined;
-  const setup = (moduleApi: FeaturevisorModuleApi) => {
-    api = moduleApi;
-  };
+  const marks = f as unknown as Record<symbol, boolean>;
   // A frozen module without evaluation hooks costs evaluations nothing.
-  f.addModule(Object.freeze({ name: "@featurevisor/schemas", setup }));
-  // Another copy of this package on the same instance took the name first.
-  if (!api) f.addModule(Object.freeze({ setup }));
+  f.addModule(
+    Object.freeze({
+      name: marks[NAMED] ? undefined : "@featurevisor/schemas",
+      setup: (moduleApi: FeaturevisorModuleApi) => {
+        api = moduleApi;
+      },
+    }),
+  );
+  marks[NAMED] = true;
 
-  if (!api || typeof api.getEntry !== "function" || typeof api.evaluate !== "function") {
+  // Only a closed instance skips a module's setup.
+  if (!api) throw new Error("@featurevisor/schemas cannot use an SDK instance that is closed.");
+  if (typeof api.getEntry !== "function" || typeof api.evaluate !== "function") {
     throw new Error(
       `@featurevisor/schemas needs an @featurevisor/sdk whose modules can read datafile sections, ${FIRST_RELEASE} or later.`,
     );
@@ -89,7 +109,25 @@ export function getStore(f: Featurevisor): Store {
   // Kept per store, never for the module, since two SDK instances can share node
   // objects while their references resolve to different schemas.
   const compiled = new WeakMap<object, Validate>();
+  // What was reported, and patterns compiled, for the datafile of `revision`, dropped for a new one.
   const reported = new Set<string>();
+  const patterns = new Map<string, RegExp | null>();
+  let revision: string | undefined;
+  const fresh = () => {
+    if (api.getRevision() === revision) return;
+    revision = api.getRevision();
+    reported.clear();
+    patterns.clear();
+  };
+  type Diagnostic = Parameters<FeaturevisorModuleApi["reportDiagnostic"]>[0];
+  const once = (id: string, diagnostic: Diagnostic) => {
+    fresh();
+    if (reported.has(id)) return;
+    reported.add(id);
+    api.reportDiagnostic(diagnostic);
+  };
+  let contextChanges = 0;
+  let watching = false;
 
   const entry = (key: string): DatafileSchema | undefined => {
     const value = api.getEntry(SECTION, key);
@@ -113,37 +151,38 @@ export function getStore(f: Featurevisor): Store {
   };
   // Compiling reads the nodes of the schemas a node references without compiling them.
   resolve.node = entry;
-  // A schema that fails values closed says why once, as an error.
+  // A schema that fails values closed says why once per datafile, as an error.
   resolve.fail = (failure: Failure) => {
-    const id =
-      failure.code === "schema_pattern_unsupported"
-        ? `pattern ${failure.pattern}`
-        : `${failure.code} ${failure.schema}`;
-    if (reported.has(id)) return;
-    reported.add(id);
-    if (failure.code === "schema_pattern_unsupported") {
-      api.reportDiagnostic({
-        level: "error",
-        code: failure.code,
-        message: `Pattern ${JSON.stringify(failure.pattern)} does not compile as a regular expression with the u flag, so it fails every value.`,
-        details: { pattern: failure.pattern },
-      });
-    } else if (failure.code === "schema_mutation_error") {
-      api.reportDiagnostic({
-        level: "error",
-        code: failure.code,
-        message: `A mutation of schema ${JSON.stringify(failure.schema)} cannot be applied, so the rules it changes fail every value.`,
-        details: { schemaKey: failure.schema },
-        originalError: failure.error,
-      });
-    } else {
-      api.reportDiagnostic({
-        level: "error",
-        code: failure.code,
-        message: `Schema ${JSON.stringify(failure.schema)} follows references more than ${MAX_REFERENCE_DEPTH} deep, so it fails the value. A schema that references itself must read deeper into the value each time.`,
-        details: { schemaKey: failure.schema },
-      });
-    }
+    const { code, schema, pattern, check, path, error } = failure as Failure & Record<string, any>;
+    const name = JSON.stringify(schema);
+    // A pattern fails alike in every schema, so it is reported once whichever carries it.
+    once(JSON.stringify([code, schema, pattern, check]), {
+      level: "error",
+      code,
+      message:
+        code === "schema_pattern_unsupported"
+          ? `Pattern ${JSON.stringify(pattern)} does not compile as a regular expression with the u flag, so it fails every value.`
+          : code === "schema_mutation_error"
+            ? `A mutation of schema ${name} cannot be applied, so the rules it changes fail every value.`
+            : code === "schema_check_error"
+              ? `Check ${JSON.stringify(check)} of schema ${name} threw or rejected, so the value it checks fails closed.`
+              : `Schema ${name} fails the value closed, since the value is nested more than ${MAX_REFERENCE_DEPTH} references deep.`,
+      details:
+        pattern !== undefined
+          ? { pattern }
+          : check !== undefined
+            ? { schemaKey: schema, check, path }
+            : { schemaKey: schema },
+      // The SDK leaves out an `originalError` that is undefined.
+      originalError: error,
+    });
+  };
+  // Each pattern compiles once per datafile, whichever nodes, views and mutations carry it.
+  resolve.pattern = (source: string) => {
+    fresh();
+    let pattern = patterns.get(source);
+    if (pattern === undefined) patterns.set(source, (pattern = compilePattern(source)));
+    return pattern;
   };
 
   const store: Store = {
@@ -156,6 +195,15 @@ export function getStore(f: Featurevisor): Store {
       const node = entry(key);
       return node ? (node.hash ?? node) : undefined;
     },
+    contextVersion() {
+      // Listening from the first view on, so an instance without one never makes the SDK work out what changed.
+      if (!watching) {
+        watching = true;
+        for (const event of ["context_set", "sticky_features_set", "sticky_variables_set"] as const)
+          f.on(event, () => contextChanges++);
+      }
+      return contextChanges;
+    },
     evaluate(key, context, callback) {
       return api.evaluate({ type: "schema", key, context }, (scope) =>
         callback({
@@ -165,9 +213,7 @@ export function getStore(f: Featurevisor): Store {
       );
     },
     reportMissing(key: string) {
-      if (reported.has(`missing ${key}`)) return;
-      reported.add(`missing ${key}`);
-      api.reportDiagnostic({
+      once(`missing ${key}`, {
         level: "warn",
         code: "schema_not_found",
         message: `Schema "${key}" is not in the datafile. Check that a target delivers it.`,
@@ -244,10 +290,11 @@ export function locate(
 
     if (step.kind === "key") {
       const properties = resolved.properties;
+      // A key `required` lists is required whatever `properties` holds.
+      required = Array.isArray(resolved.required) && resolved.required.indexOf(step.key) !== -1;
       if (isPlainObject(properties) && hasOwn(properties, step.key)) {
         node = properties[step.key];
         mpath.push(step.key);
-        required = Array.isArray(resolved.required) && resolved.required.indexOf(step.key) !== -1;
       } else if (isPlainObject(resolved.additionalProperties)) {
         node = resolved.additionalProperties;
         mpath.push("*");

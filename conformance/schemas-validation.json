@@ -3717,6 +3717,45 @@
       ]
     },
     {
+      "name": "a value nested 128 references deep passes",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "array",
+          "items": {
+            "schema": "subject"
+          }
+        }
+      },
+      "schema": "subject",
+      "value": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],
+      "issues": []
+    },
+    {
+      "name": "a value nested more than 128 references deep fails closed at the 129th",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "array",
+          "items": {
+            "schema": "subject"
+          }
+        }
+      },
+      "schema": "subject",
+      "value": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_reference_depth"
+      ]
+    },
+    {
       "name": "a mutation's conditions can be JSON text",
       "schemas": {
         "subject": {
@@ -4115,7 +4154,7 @@
       "issues": []
     },
     {
-      "name": "required without properties is ignored",
+      "name": "required applies to an object without properties",
       "schemas": {
         "subject": {
           "hash": "subject-1",
@@ -4127,7 +4166,47 @@
       },
       "schema": "subject",
       "value": {},
-      "issues": []
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "a"
+          ],
+          "params": {
+            "key": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "required applies to an object with additionalProperties only",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "required": [
+            "en"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "nl": "Hallo"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "en"
+          ],
+          "params": {
+            "key": "en"
+          }
+        }
+      ]
     },
     {
       "name": "const skips the typed rules",

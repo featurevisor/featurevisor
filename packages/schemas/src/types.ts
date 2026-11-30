@@ -78,15 +78,21 @@ export interface SchemasOptions {
   /** A message per issue code, for every schema, used where neither a form nor a schema words the issue. */
   messages?: CodeMessages;
   /**
-   * The last step for every issue, with the chosen message and the context, for
-   * translating. Returning `undefined` keeps the chosen message.
+   * The last step for every issue, with the chosen message and the context,
+   * for translating. The issue names the mutation that set or changed its
+   * rule, when one did. Returning `undefined` keeps the chosen message.
    */
   message?: (issue: SchemaIssue, info: MessageInfo) => string | undefined;
 }
 
 /** What a check in code gets besides the value at its path. */
 export interface CheckInfo<TInput> {
-  /** The whole value being validated. */
+  /**
+   * The value the handle validates: the whole value for the schema's handle,
+   * and the field's value for a field's handle from `at`, which runs only the
+   * checks that read no other field. A field of a view from the schema's
+   * root, such as `withInput(values).at("city")`, gets the whole input.
+   */
   readonly input: TInput;
   /** The context validation uses: the instance's, with any given to `validate` merged over it. */
   readonly context: Context;

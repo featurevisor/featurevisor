@@ -859,6 +859,40 @@ called outside an evaluation runs no module phases. `sdk-package-conditions.json
 pins these answers for every SDK with a package, each case answered in a
 package evaluation, some with a module that adds context.
 
+## Schemas validation
+
+`@featurevisor/schemas` and its native ports validate values against a
+datafile's `schemas` section. `schemas-validation.json` pins their rules, and
+these behaviours sit beside them:
+
+- `required` lists keys that must be present whatever `properties` holds, so
+  an object with `additionalProperties` only, or with no `properties` at all,
+  still reports each missing key as `required`.
+- Validation follows at most 128 references inside one another, which limits
+  how deep a value can nest through them. A tree whose nodes each reference
+  the tree's schema can be 128 levels deep, and the node at the 129th fails
+  closed with a `refineError` issue and a `schema_reference_depth`
+  diagnostic. A loop of references at one value, which lint rejects, reaches
+  the limit too.
+- A `type` the package does not know fails every value with a `type` issue.
+- A field's handle given no value, `undefined` in JavaScript, reads the field
+  as absent. It passes unless the object around the field requires it, and
+  then reports `required` with the params validating the whole value gives.
+- A schema that fails values closed says why with an `error` diagnostic, once
+  per datafile revision: a pattern that does not compile
+  (`schema_pattern_unsupported`), a mutation that cannot be applied
+  (`schema_mutation_error`), references nested too deep
+  (`schema_reference_depth`), and a check in code or an option source's
+  lookup that throws or rejects (`schema_check_error`). The last carries
+  `originalError`, and `details` with `schemaKey`, `check`, the check's key,
+  and `path`, the check's path as written. A check that rejects because its
+  validation was aborted reports nothing.
+- A schema the datafile lacks is a `warn` diagnostic, `schema_not_found`, once
+  per key and datafile revision. A field that a schema in the datafile lacks
+  reports none, only its `schemaNotFound` issue.
+- The application's message translator runs last, once mutations have named
+  the issues whose rules they set or changed, so it sees `mutation`.
+
 ## SDK implementation sequence
 
 Migrate in this order so each stage has a testable boundary:

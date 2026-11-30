@@ -50,29 +50,35 @@ export type Validate = (value: unknown, run: Run, at: Position) => void;
  */
 export type Matcher = (conditions: unknown, readers: ConditionReaders) => boolean;
 
-/** Why a schema fails values closed, reported once by the store as an error diagnostic. */
+/** Why a schema fails values closed, reported once per datafile by the store as an error diagnostic. */
 export type Failure =
   | { code: "schema_pattern_unsupported"; pattern: string }
   | { code: "schema_mutation_error"; schema: string; error: unknown }
-  | { code: "schema_reference_depth"; schema: string };
+  | { code: "schema_reference_depth"; schema: string }
+  /** A check in code or an option source's lookup that throws or rejects, by its key and its path. */
+  | { code: "schema_check_error"; schema: string; check: string; path: string; error: unknown };
 
 /**
  * A compiled schema by key in the current datafile, for references, or
  * undefined when it has none. `node` reads a schema without compiling it, for
  * what reads a node while compiling, so a schema that references itself
- * compiles. `fail` reports why a schema fails values closed.
+ * compiles. `fail` reports why a schema fails values closed. `pattern` gives
+ * a pattern compiled once per datafile, or null when it does not compile.
  */
 export type Resolve = ((
   key: string,
 ) => { node: DatafileSchema; validate: Validate } | undefined) & {
   node: (key: string) => DatafileSchema | undefined;
   fail: (failure: Failure) => void;
+  pattern: (source: string) => RegExp | null;
 };
 
 /**
- * References a walk follows inside one another. Only a schema that references
- * itself without reading deeper into the value gets this far, so the walk
- * fails closed there.
+ * The most references a validation follows inside one another, which limits
+ * how deep a value can nest through them: a tree whose nodes each reference
+ * the tree's schema can be 128 levels deep. A loop of references at one
+ * value, which lint rejects, reaches the limit too. Past it, the walk fails
+ * closed.
  */
 export const MAX_REFERENCE_DEPTH = 128;
 
@@ -169,13 +175,39 @@ export function report(
   if (run.trial) return;
   // The field's title, so a message can say `{title} is required`.
   if (at.title !== undefined) params = { ...params, title: at.title };
-  let message = chooseMessage(code, params, at, run.sources, ownMessage);
-  const issue = { message, path: at.path, code, params, schema: run.schema };
-  if (run.translate) {
-    const translated = run.translate(issue, run.sources.info);
-    if (typeof translated === "string") message = translated;
+  const message = chooseMessage(code, params, at, run.sources, ownMessage);
+  run.issues.push({ message, path: at.path, code, params, schema: run.schema });
+}
+
+/**
+ * Hands each issue from an index on to the instance's `message`, the last
+ * step of its wording, once mutations have named theirs, so a translator sees
+ * `mutation` too.
+ */
+export function translate(run: Run, from = 0): void {
+  const { translate } = run;
+  if (!translate) return;
+  for (let index = from; index < run.issues.length; index++) {
+    const issue = run.issues[index];
+    const message = translate(issue, run.sources.info);
+    if (typeof message === "string") run.issues[index] = { ...issue, message };
   }
-  run.issues.push(message === issue.message ? issue : { ...issue, message });
+}
+
+/** Where a missing field's issue sits: at the field, worded by the messages for that field, with its title. */
+export function missingField(
+  path: ReadonlyArray<PathKey>,
+  mpath: ReadonlyArray<string>,
+  scopes: ReadonlyArray<MessageScope>,
+  field: unknown,
+  resolve: Resolve,
+): Position {
+  return {
+    path,
+    mpath,
+    scopes: [...scopes, ...ownScopes(field, mpath.length, resolve)],
+    title: titleOf(field, resolve),
+  };
 }
 
 /** A node's annotations, over those of the schema it references, so the reference's own win. */
@@ -337,7 +369,7 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
  * A schema pattern compiled with `u`, so `.` and negated classes read code
  * points as every SDK's engine does, or null when it does not compile.
  */
-function compilePattern(source: string): RegExp | null {
+export function compilePattern(source: string): RegExp | null {
   try {
     return new RegExp(source, "u");
   } catch {
@@ -350,7 +382,7 @@ function compileString(node: Node, resolve: Resolve): Validate {
   const maxLength = typeof node.maxLength === "number" ? node.maxLength : undefined;
   const format = node.format;
   const source = typeof node.pattern === "string" ? node.pattern : undefined;
-  const pattern = source !== undefined ? compilePattern(source) : undefined;
+  const pattern = source !== undefined ? resolve.pattern(source) : undefined;
 
   return (value, run, at) => {
     const text = value as string;
@@ -453,19 +485,16 @@ function compileObject(node: Node, resolve: Resolve): Validate {
   return (value, run, at) => {
     const object = value as Record<string, unknown>;
 
-    if (properties) {
-      for (const key of required) {
-        if (hasOwn(object, key) && object[key] !== undefined) continue;
-        // A missing key's issue is at the key, worded by the messages for that field, with its title.
-        const mpath = [...at.mpath, key];
-        const missing: Position = {
-          path: [...at.path, key],
-          mpath,
-          scopes: [...at.scopes, ...ownScopes(properties[key], mpath.length, resolve)],
-          title: titleOf(properties[key], resolve),
-        };
-        report(run, missing, "required", { key });
-      }
+    // Each key `required` lists must be there, whatever `properties` holds.
+    for (const key of required) {
+      if (hasOwn(object, key) && object[key] !== undefined) continue;
+      const field = childOf(properties, key);
+      report(
+        run,
+        missingField([...at.path, key], [...at.mpath, key], at.scopes, field, resolve),
+        "required",
+        { key },
+      );
     }
 
     for (const key of Object.keys(object)) {
@@ -559,8 +588,12 @@ function compileRules(node: Node, resolve: Resolve): Validate {
 
 /** A node's rules by its type: the type itself, then the keywords that type takes. */
 function compileTyped(node: Node, resolve: Resolve): Validate {
-  const type = typeof node.type === "string" ? node.type : undefined;
-  const check = type ? TYPE_CHECKS[type] : undefined;
+  const type = node.type as string | undefined;
+  // A type it does not know, such as `null` or an inherited name like `constructor`, fails every value.
+  const check: ((value: unknown) => boolean) | undefined =
+    type === undefined
+      ? undefined
+      : (typeof type === "string" && (ownValue(TYPE_CHECKS, type) as never)) || (() => false);
   // With a type, only its own keywords can apply, so only they are compiled.
   const string = !type || type === "string" ? compileString(node, resolve) : undefined;
   const number = !type || type === "integer" || type === "number" ? compileNumber(node) : undefined;

@@ -266,6 +266,39 @@ describe("validation", () => {
       { code: "schema_not_found", details: { schemaKey: "checkout" } },
     ]);
   });
+
+  test("required applies whatever properties holds, an open object's keys included", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        labels: {
+          hash: "l1",
+          type: "object",
+          additionalProperties: { type: "string" },
+          required: ["en"],
+        },
+        record: { hash: "r1", type: "object", required: ["id"] },
+      }),
+    );
+    const labels = s.get("labels");
+
+    expect(codes(s.validate("labels", { nl: "Hallo" }).issues)).toEqual([["required", "en"]]);
+    expect(s.isValid("labels", { en: "Hello" })).toBe(true);
+    expect(s.validate("record", {}).issues).toEqual([
+      {
+        message: 'Value at "id" is required.',
+        path: ["id"],
+        code: "required",
+        params: { key: "id" },
+        schema: "record",
+      },
+    ]);
+    expect(s.isValid("record", { id: 1 })).toBe(true);
+    // A field's handle agrees.
+    expect(codes(labels.at("en").validate(undefined).issues)).toEqual([["required", ""]]);
+    expect(labels.at("nl").validate(undefined).issues).toBeUndefined();
+    expect(labels.at("en").constraints).toEqual({ required: true });
+  });
 });
 
 describe("messages", () => {
@@ -584,6 +617,153 @@ describe("handles", () => {
     expect(plan.option(null)).toEqual({ value: null });
     expect(plan.option("paid")).toBeUndefined();
     expect(setup().s.get("signUp").at("tags").option("vip")).toEqual({ value: "vip" });
+  });
+
+  test("members describe every field that references a schema, and stop where a schema comes back to itself", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        address: {
+          hash: "a1",
+          type: "object",
+          properties: {
+            city: { type: "string", minLength: 2 },
+            country: { type: "string", enum: ["nl", "de"], annotations: { title: "Country" } },
+          },
+          required: ["city"],
+        },
+        checkout: {
+          hash: "c1",
+          type: "object",
+          properties: {
+            billing: { schema: "address" },
+            shipping: { schema: "address", annotations: { title: "Shipping address" } },
+          },
+          required: ["billing", "shipping"],
+        },
+        person: {
+          hash: "p1",
+          type: "object",
+          properties: { name: { type: "string" }, parent: { schema: "person" } },
+        },
+        red: { hash: "r1", const: "red" },
+        blue: { hash: "b1", const: "blue" },
+        colour: { hash: "o1", oneOf: [{ schema: "red" }, { schema: "red" }, { schema: "blue" }] },
+      }),
+    );
+    const checkout = s.get("checkout");
+    const countries = [{ value: "nl" }, { value: "de" }];
+
+    expect(checkout.constraints).toEqual({
+      billing: { required: true },
+      "billing.city": { required: true, minLength: 2 },
+      "billing.country": {},
+      shipping: { required: true },
+      "shipping.city": { required: true, minLength: 2 },
+      "shipping.country": {},
+    });
+    expect(checkout.options).toEqual({
+      "billing.country": countries,
+      "shipping.country": countries,
+    });
+    expect(checkout.withInput({}).constraints).toEqual(checkout.constraints);
+    expect(checkout.at("shipping").fields.map((field) => field.path)).toEqual([
+      "shipping.city",
+      "shipping.country",
+    ]);
+    expect(checkout.at("shipping").kind).toBe("object");
+    expect(checkout.at("shipping.country").kind).toBe("select");
+    expect(checkout.at("shipping").annotations).toEqual({ title: "Shipping address" });
+    expect(checkout.at("shipping.country").annotations).toEqual({ title: "Country" });
+    // Two branches naming one schema give one choice, and do not hide the others.
+    expect(s.get("colour").options).toEqual([{ value: "red" }, { value: "blue" }]);
+    expect(s.get("person").constraints).toEqual({ name: {}, parent: {} });
+    expect(s.get("person").at("parent.parent.name").kind).toBe("text");
+  });
+
+  test("a field validated alone reads undefined as absent, which fails only where its object requires it", () => {
+    const { s } = setup();
+    let checked = 0;
+    const signUp = s.get("signUp", {
+      refine: [
+        {
+          key: "nameFree",
+          path: "displayName",
+          check: () => {
+            checked++;
+            return true;
+          },
+        },
+      ],
+    });
+
+    expect(signUp.at("nickname").validate(undefined)).toEqual({ value: undefined });
+    expect(signUp.at("address").isValid(undefined)).toBe(true);
+    // The params and the message validating the whole value gives, at the field.
+    expect(s.validate("signUp", { displayName: "Ada" }).issues).toEqual([
+      {
+        message: "Tell us your email address",
+        path: ["email"],
+        code: "required",
+        params: { key: "email" },
+        schema: "signUp",
+      },
+    ]);
+    expect(signUp.at("email").validate(undefined).issues).toEqual([
+      {
+        message: "Tell us your email address",
+        path: [],
+        code: "required",
+        params: { key: "email" },
+        schema: "signUp",
+      },
+    ]);
+    expect(signUp.at("address.city").validate(undefined).issues).toEqual([
+      {
+        message: "Which city should we deliver to?",
+        path: [],
+        code: "required",
+        params: { key: "city" },
+        schema: "signUp",
+      },
+    ]);
+    expect(signUp.at("displayName").validate(undefined).issues![0].message).toBe(
+      "Value is required.",
+    );
+    expect(checked).toBe(0);
+  });
+
+  test("a field the schema lacks reports no missing schema, and each datafile reports a missing schema once", () => {
+    const diagnostics: string[] = [];
+    const f = createFeaturevisor({
+      datafile: datafile(),
+      logLevel: "warn",
+      onDiagnostic: (diagnostic) => diagnostics.push(diagnostic.code),
+    });
+    const s = createSchemas(f);
+    const missing = () => diagnostics.filter((code) => code === "schema_not_found");
+
+    expect(s.get("signUp").at("emial").validate("x").issues![0]).toMatchObject({
+      code: "schemaNotFound",
+      params: { schema: "signUp", field: "emial" },
+    });
+    expect(missing()).toEqual([]);
+    s.get("checkout").at("email").validate("x");
+    s.validate("checkout", {});
+    expect(missing()).toEqual(["schema_not_found"]);
+    f.setDatafile(datafile(undefined, "2"));
+    s.validate("checkout", {});
+    expect(missing()).toEqual(["schema_not_found", "schema_not_found"]);
+  });
+
+  test("a handle is kept for a key the datafile has, never for one it lacks", () => {
+    const { s } = setup();
+    const options = { messages: {} };
+
+    expect(s.get("coupon")).toBe(s.get("coupon"));
+    expect(s.get("missing")).not.toBe(s.get("missing"));
+    expect(s.get("missing", options)).not.toBe(s.get("missing", options));
+    expect(s.get("missing").validate("x").issues![0].code).toBe("schemaNotFound");
   });
 });
 
@@ -985,6 +1165,43 @@ describe("mutations under conditions", () => {
     );
   });
 
+  test("the translator sees the mutation an issue names", () => {
+    const seen: unknown[] = [];
+    const { s } = setup(
+      {
+        message: (issue) => {
+          seen.push([issue.path.join("."), issue.mutation]);
+          return issue.mutation ? `Required for ${issue.mutation} accounts` : undefined;
+        },
+      },
+      datafile({ signUp, postal } as Record<string, DatafileSchema>),
+    );
+
+    const business = { accountType: "business", displayName: "A", address: { country: "DE" } };
+
+    expect(s.validate("signUp", business).issues).toEqual([
+      {
+        message: "Required for germanBusiness accounts",
+        path: ["taxId"],
+        code: "required",
+        params: { key: "taxId" },
+        schema: "signUp",
+        mutation: "germanBusiness",
+      },
+      {
+        message: 'Value at "displayName" must be at least 3 characters long (got 1).',
+        path: ["displayName"],
+        code: "minLength",
+        params: { minLength: 3, length: 1 },
+        schema: "signUp",
+      },
+    ]);
+    expect(seen).toEqual([
+      ["taxId", "germanBusiness"],
+      ["displayName", undefined],
+    ]);
+  });
+
   test("context conditions read segments and features through the SDK", () => {
     const s = mutating();
     const longer = { ...personal, displayName: "Ada Lovelace" };
@@ -1213,6 +1430,61 @@ describe("views for the values typed so far", () => {
     expect(handle.withInput({}).constraints.seats).toEqual({ min: 1, max: 50, step: 1 });
   });
 
+  test("a view follows the context and the sticky values its mutations read", () => {
+    const subject = {
+      hash: "c1",
+      type: "object",
+      properties: { name: { type: "string", maxLength: 10 } },
+      mutations: [
+        {
+          key: "dutch",
+          conditions: [{ attribute: "country", operator: "equals", value: "nl" }],
+          operations: [{ op: "set", path: ["properties", "name", "maxLength"], value: 3 }],
+        },
+        {
+          key: "longNames",
+          conditions: [{ feature: "longNames" }],
+          operations: [{ op: "set", path: ["properties", "name", "maxLength"], value: 30 }],
+        },
+      ],
+    } as unknown as DatafileSchema;
+    const f = createFeaturevisor({
+      datafile: {
+        ...datafile({ subject }),
+        features: {
+          longNames: {
+            hash: "l1",
+            bucketBy: "userId",
+            traffic: [{ key: "all", conditions: "*", percentage: 0 }],
+          },
+        },
+      } as unknown as DatafileContent,
+      logLevel: "fatal",
+      context: { userId: "user-1", country: "de" },
+    });
+    const name = createSchemas(f).get("subject").withInput({ name: "Ada" }).at("name");
+
+    expect(name.constraints).toEqual({ maxLength: 10 });
+    expect(name.constraints).toBe(name.constraints);
+    f.setContext({ country: "nl" });
+    expect(name.constraints).toEqual({ maxLength: 3 });
+    f.setStickyFeatures({ longNames: { enabled: true } });
+    expect(name.constraints).toEqual({ maxLength: 30 });
+  });
+
+  test("a field validated alone in a view is required where the view's mutations say", () => {
+    const { s } = viewing();
+    const order = s.get("order");
+
+    expect(
+      codes(order.withInput({ accountType: "business" }).at("taxId").validate(undefined).issues),
+    ).toEqual([["required", ""]]);
+    expect(
+      order.withInput({ accountType: "personal" }).at("taxId").validate(undefined).issues,
+    ).toBeUndefined();
+    expect(order.at("taxId").validate(undefined).issues).toBeUndefined();
+  });
+
   test("a view keeps what it derives until the datafile changes", () => {
     const { f, s } = viewing();
     const view = s.get("order").withInput({ accountType: "business" });
@@ -1319,12 +1591,9 @@ describe("form data", () => {
       ["minimum", "items.1.quantity"],
     ]);
 
-    // A row no input names at all is kept too.
-    const gap = s.get("signUp").fromFormData(new URLSearchParams("items[1].name=Ink")) as Record<
-      string,
-      unknown
-    >;
-    expect(gap.items).toEqual([{}, { name: "Ink" }]);
+    // A row no input names at all is kept too, below the number of entries the form sent.
+    const gap = s.get("signUp").fromFormData(new URLSearchParams("email=a@b.c&items[1].name=Ink"));
+    expect((gap as Record<string, unknown>).items).toEqual([{}, { name: "Ink" }]);
   });
 
   test("a required list with nothing chosen reads as [], and an optional one stays absent", () => {
@@ -1761,6 +2030,166 @@ describe("checks in code", () => {
 
     expect(codes(result.issues as SchemaIssue[])).toEqual([["refine", "displayName"]]);
   });
+
+  test("input is the whole value in the schema's handle, and the field's value in a field's", () => {
+    const { s } = setup();
+    const inputs: unknown[] = [];
+    const handle = s.get("signUp", {
+      refine: [
+        {
+          key: "nameFree",
+          path: "displayName",
+          check: (_name, { input }) => {
+            inputs.push(input);
+            return true;
+          },
+        },
+      ],
+    });
+
+    handle.validate(valid);
+    handle.at("displayName").validate("Ada");
+    // A field of a view from the root sees the whole input, with the value in its place.
+    handle.withInput(valid).at("displayName").validate("Grace");
+    expect(inputs).toEqual([valid, "Ada", { ...valid, displayName: "Grace" }]);
+  });
+
+  test("a check or a lookup that throws or rejects reports schema_check_error once per datafile, unless aborted", async () => {
+    const reported: { code: string; details: unknown; error: unknown }[] = [];
+    const f = createFeaturevisor({
+      datafile: datafile(),
+      logLevel: "error",
+      onDiagnostic: (diagnostic) =>
+        reported.push({
+          code: diagnostic.code,
+          details: diagnostic.details,
+          error: diagnostic.originalError,
+        }),
+    });
+    const s = createSchemas(f);
+    const offline = new Error("offline");
+    const throwing = s.get("signUp", {
+      refine: [
+        {
+          key: "nameFree",
+          path: "displayName",
+          check: () => {
+            throw offline;
+          },
+        },
+      ],
+    });
+
+    expect(codes(throwing.validate(valid).issues)).toEqual([["refineError", "displayName"]]);
+    throwing.validate(valid);
+    expect(reported).toEqual([
+      {
+        code: "schema_check_error",
+        details: { schemaKey: "signUp", check: "nameFree", path: "displayName" },
+        error: offline,
+      },
+    ]);
+    f.setDatafile(datafile(undefined, "2"));
+    throwing.validate(valid);
+    expect(reported).toHaveLength(2);
+
+    const rejecting = s.get("signUp", {
+      optionSources: [
+        {
+          key: "countries",
+          path: "country",
+          lookup: () => Promise.reject(offline),
+        },
+      ],
+    });
+    expect(codes((await rejecting.validate({ ...valid, country: "NL" })).issues)).toEqual([
+      ["refineError", "country"],
+    ]);
+    expect(reported[2]).toEqual({
+      code: "schema_check_error",
+      details: { schemaKey: "signUp", check: "countries", path: "country" },
+      error: offline,
+    });
+
+    // Aborting rejects what a check waits for too, which is not the check failing.
+    const controller = new AbortController();
+    const waiting = s.get("signUp", {
+      refine: [
+        {
+          key: "slow",
+          path: "email",
+          check: (_email, { signal }) =>
+            new Promise<boolean>((_resolve, reject) =>
+              signal.addEventListener("abort", () => reject(signal.reason)),
+            ),
+        },
+      ],
+    });
+    const pending = waiting.validate(valid, { signal: controller.signal });
+    controller.abort(new Error("gone"));
+    await expect(pending).rejects.toThrow("gone");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(reported).toHaveLength(3);
+  });
+
+  test("a check reaches any number of targets", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        list: {
+          hash: "l1",
+          type: "object",
+          properties: {
+            rows: {
+              type: "array",
+              items: { type: "object", properties: { name: { type: "string" } } },
+            },
+          },
+        },
+      }),
+    );
+    const handle = s.get("list", {
+      refine: [{ key: "named", path: "rows[].name", check: (name: string) => name !== "row-7" }],
+    });
+    const rows = Array.from({ length: 150000 }, (_, index) => ({ name: `row-${index}` }));
+
+    expect(codes(handle.validate({ rows }).issues)).toEqual([["refine", "rows.7.name"]]);
+  });
+
+  test("a translator that throws leaves no abort listener behind", async () => {
+    let signal: AbortSignal | undefined;
+    const { s } = setup({
+      message: () => {
+        throw new Error("translator broke");
+      },
+    });
+    const handle = s.get("signUp", {
+      refine: [
+        {
+          key: "free",
+          path: "email",
+          check: async (_email, info) => {
+            signal = info.signal;
+            return false;
+          },
+        },
+      ],
+    });
+    await expect(handle.validate(valid)).rejects.toThrow("translator broke");
+    // The signal a validation gets when it is given none, shared by every validation.
+    const added = jest.spyOn(signal!, "addEventListener");
+    const removed = jest.spyOn(signal!, "removeEventListener");
+
+    try {
+      for (let run = 0; run < 3; run++)
+        await expect(handle.validate(valid)).rejects.toThrow("translator broke");
+      expect(added).toHaveBeenCalledTimes(3);
+      expect(removed).toHaveBeenCalledTimes(3);
+    } finally {
+      added.mockRestore();
+      removed.mockRestore();
+    }
+  });
 });
 
 describe("option sources", () => {
@@ -2124,9 +2553,92 @@ describe("the instance", () => {
     expect(() => createSchemas(f)).not.toThrow();
     expect(createSchemas(f).isValid("coupon", "ABCD1234")).toBe(true);
   });
+
+  test("two copies of the package, such as its CommonJS and ES module builds, share an SDK instance without a duplicate module", () => {
+    const errors: string[] = [];
+    const f = createFeaturevisor({
+      datafile: datafile(),
+      logLevel: "error",
+      onDiagnostic: (diagnostic) => errors.push(diagnostic.code),
+    });
+    let copy: typeof import("./index") | undefined;
+    jest.isolateModules(() => {
+      copy = require("./index");
+    });
+
+    expect(copy!.createSchemas).not.toBe(createSchemas);
+    expect(createSchemas(f).isValid("coupon", "ABCD1234")).toBe(true);
+    expect(copy!.createSchemas(f).isValid("coupon", "ABCD1234")).toBe(true);
+    expect(copy!.createSchemas(f).isValid("coupon", "abcd1234")).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  test("refuses a closed instance, saying so", async () => {
+    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
+    await f.close();
+
+    expect(() => createSchemas(f)).toThrow(
+      "@featurevisor/schemas cannot use an SDK instance that is closed.",
+    );
+  });
+
+  test("a pattern compiles once per datafile, whichever schemas, mutations and views carry it", () => {
+    const source = "^[a-z]+-once$";
+    const slug = (hash: string) => ({ hash, type: "string", pattern: source }) as DatafileSchema;
+    const form = {
+      hash: "o1",
+      type: "object",
+      properties: { slug: { type: "string", pattern: source } },
+      mutations: [
+        {
+          key: "short",
+          conditions: [{ input: "slug", operator: "exists" }],
+          operations: [{ op: "set", path: ["properties", "slug", "maxLength"], value: 20 }],
+        },
+      ],
+    } as unknown as DatafileSchema;
+    const { f, s } = setup(undefined, datafile({ first: slug("f1"), second: slug("s1"), form }));
+    const spy = jest.spyOn(globalThis, "RegExp");
+    const compiled = () => spy.mock.calls.filter(([pattern]) => pattern === source).length;
+
+    try {
+      expect(s.isValid("first", "a-once")).toBe(true);
+      expect(s.isValid("second", "b-once")).toBe(true);
+      expect(s.isValid("form", { slug: "c-once" })).toBe(true);
+      expect(s.get("form").withInput({ slug: "d-once" }).at("slug").isValid("d-once")).toBe(true);
+      expect(compiled()).toBe(1);
+
+      f.setDatafile(datafile({ first: slug("f2") }, "2"));
+      expect(s.isValid("first", "e-once")).toBe(true);
+      expect(compiled()).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("hardening", () => {
+  test("a type the engine does not know fails every value, an inherited name included", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        inherited: { hash: "i1", type: "constructor" } as unknown as DatafileSchema,
+        unknown: { hash: "u1", type: "null" } as unknown as DatafileSchema,
+      }),
+    );
+
+    expect(s.validate("inherited", 42).issues).toEqual([
+      {
+        message: "Value must be constructor (got number).",
+        path: [],
+        code: "type",
+        params: { type: "constructor", received: "number" },
+        schema: "inherited",
+      },
+    ]);
+    expect(codes(s.validate("unknown", null).issues)).toEqual([["type", ""]]);
+  });
+
   test("a required key must be the value's own, never inherited", () => {
     const { s } = setup(
       undefined,
@@ -2331,6 +2843,24 @@ describe("keys and answers nobody waits for", () => {
     expect(Object.getPrototypeOf(named.options)).toBe(Object.prototype);
   });
 
+  test("a view keeps a field named __proto__, and every other field", () => {
+    const { s } = setup(
+      undefined,
+      datafile(
+        JSON.parse(
+          '{"odd":{"hash":"o1","type":"object","properties":{"__proto__":{"type":"string","maxLength":3},"name":{"type":"string","minLength":2}},"required":["name"]}}',
+        ),
+      ),
+    );
+    const view = s.get("odd").withInput({});
+
+    expect(Object.keys(view.constraints)).toEqual(["__proto__", "name"]);
+    expect(view.constraints.name).toEqual({ required: true, minLength: 2 });
+    expect(view.fields.map((field) => field.name)).toEqual(["__proto__", "name"]);
+    expect(view.at("__proto__").constraints).toEqual({ maxLength: 3 });
+    expect(view.kind).toBe("object");
+  });
+
   test("an application message that is neither text nor a function is passed over", () => {
     const closed = datafile({
       closed: {
@@ -2469,6 +2999,58 @@ describe("schemas that fail closed", () => {
     expect(folder.at("children[].name").constraints.required).toBe(true);
     expect(folder.at("children[].children[].name").constraints.required).toBe(true);
     expect(folder.reads).toEqual([]);
+  });
+
+  test("kind stops where a schema comes back to itself, in a schema's handle, a field's and a view", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        nested: { hash: "n1", type: "array", items: { schema: "nested" } },
+        holder: { hash: "h1", type: "object", properties: { tree: { schema: "nested" } } },
+        maybe: { hash: "m1", oneOf: [{ schema: "maybe" }, { const: null }] },
+      }),
+    );
+
+    expect(s.isValid("nested", [[], [[]]])).toBe(true);
+    expect(s.get("nested").kind).toBe("list");
+    expect(s.get("nested").at("[]").kind).toBe("list");
+    expect(s.get("holder").at("tree").kind).toBe("list");
+    expect(s.get("nested").withInput([]).kind).toBe("list");
+    expect(s.get("maybe").kind).toBeUndefined();
+    expect(s.get("maybe").constraints).toEqual({});
+  });
+
+  test("a value nested more than 128 references deep fails closed, and the diagnostic says so", () => {
+    const reported: string[] = [];
+    const f = createFeaturevisor({
+      datafile: datafile({
+        tree: {
+          hash: "t1",
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            children: { type: "array", items: { schema: "tree" } },
+          },
+        },
+      }),
+      logLevel: "error",
+      onDiagnostic: (diagnostic) => reported.push(`${diagnostic.code}: ${diagnostic.message}`),
+    });
+    const s = createSchemas(f);
+    // Each level below the root reaches its node through one reference.
+    const nest = (levels: number) => {
+      let node: Record<string, unknown> = { name: "leaf" };
+      for (let level = 0; level < levels; level++) node = { name: "node", children: [node] };
+      return node;
+    };
+
+    expect(s.isValid("tree", nest(128))).toBe(true);
+    const issues = s.validate("tree", nest(130)).issues!;
+    expect(issues.map(({ code, params }) => [code, params])).toEqual([["refineError", {}]]);
+    expect(issues[0].path).toEqual(Array.from({ length: 129 }, () => ["children", 0]).flat());
+    expect(reported).toEqual([
+      'schema_reference_depth: Schema "tree" fails the value closed, since the value is nested more than 128 references deep.',
+    ]);
   });
 
   test("a mutation that cannot be applied fails validation closed, and leaves what a form sees alone", () => {

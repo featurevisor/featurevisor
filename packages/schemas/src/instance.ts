@@ -55,7 +55,8 @@ export function createSchemas<
     let handle = handles.get(key);
     if (!handle) {
       handle = new SchemaHandleImpl(shared, key, () => handleOptions);
-      handles.set(key, handle);
+      // Only for a key the datafile has, so asking for keys it lacks keeps nothing.
+      if (store.entry(key)) handles.set(key, handle);
     }
     return handle;
   };

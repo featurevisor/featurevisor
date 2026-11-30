@@ -7,7 +7,7 @@ import {
   type Matcher,
   type Resolve,
 } from "./engine.js";
-import { assignOwn, type PathStep } from "./paths.js";
+import { assignOwn, setOwn, type PathStep } from "./paths.js";
 
 type Node = Record<string, unknown>;
 
@@ -40,7 +40,8 @@ function mapChildren(node: Node, map: (child: unknown, key?: string, many?: stri
   const { properties, items, additionalProperties, oneOf } = node;
   if (isPlainObject(properties)) {
     const mapped: Node = {};
-    for (const key of Object.keys(properties)) mapped[key] = map(properties[key], key);
+    // An own key, so a field named `__proto__` stays a field.
+    for (const key of Object.keys(properties)) setOwn(mapped, key, map(properties[key], key));
     copy.properties = mapped;
   }
   if (isPlainObject(items)) copy.items = map(items, undefined, "[]");

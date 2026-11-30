@@ -296,10 +296,10 @@ class HookHandle {
   searchDependencies() {
     return this.inner.searchDependencies();
   }
-
-  viewValues() {
-    return this.inner.viewValues();
+  checkDependencies() {
+    return this.inner.checkDependencies();
   }
+
   subscribe(listener: () => void) {
     return this.inner.subscribe(listener);
   }
@@ -356,6 +356,7 @@ class HookHandle {
 
     const previous = this.current;
     this.current = undefined;
+    // Called once this validation has joined the checks they share, so none is asked twice.
     const supersede = (next: SchemaResult<unknown> | Promise<SchemaResult<unknown>>) => {
       if (!previous) return;
       previous.controller.abort(SUPERSEDED);
@@ -368,13 +369,14 @@ class HookHandle {
         signal: controller.signal,
       });
     } catch (error) {
-      // The older validation waits on this one, so it fails with it.
-      supersede(Promise.reject(error));
+      // An older validation waits on this one, so it fails with it. The rejection is made only
+      // for one that waits, so none goes unhandled.
+      if (previous) supersede(Promise.reject(error));
       release();
       throw error;
     }
-    supersede(result);
     if (!isPromise(result)) {
+      supersede(result);
       release();
       return result;
     }
@@ -400,6 +402,8 @@ class HookHandle {
       );
     });
     this.current = { controller, settleWith };
+    // The older validation settles as this one does, which a newer one settles in turn.
+    supersede(settled);
     return settled;
   }
 
@@ -422,18 +426,21 @@ class HookHandle {
  */
 export function useSchema<
   T = unknown,
-  TResult extends boolean | Promise<boolean> = boolean,
   V = unknown,
+  TResult extends boolean | Promise<boolean> = boolean,
 >(
   key: string,
   options?: SearchOnlyOptions<Uninferred<T>, TResult>,
 ): SchemaHandle<T, IsAsync<TResult>, V>;
-/** A lookup can answer later, so a handle with one validates asynchronously in its types. */
-export function useSchema<
-  T = unknown,
-  TResult extends boolean | Promise<boolean> = boolean,
-  V = unknown,
->(key: string, options: HandleOptions<Uninferred<T>, TResult>): SchemaHandle<T, true, V>;
+/**
+ * A lookup can answer later, so a handle with one validates asynchronously in
+ * its types, as does a handle typed by hand with a check that can, since its
+ * checks' results are then not inferred.
+ */
+export function useSchema<T = unknown, V = unknown>(
+  key: string,
+  options: HandleOptions<Uninferred<T>>,
+): SchemaHandle<T, true, V>;
 export function useSchema(
   key: string,
   options?: HandleOptions<unknown, boolean | Promise<boolean>>,
@@ -466,14 +473,26 @@ export type ValidationResult<T> = SchemaResult<T> & { readonly validating: boole
 /** What the hook needs from a handle to validate. */
 type RulesHandle = Pick<
   SchemaHandleImpl,
-  "key" | "path" | "viewValues" | "validateRules" | "hasChecks" | "validate"
+  "key" | "checkDependencies" | "validateRules" | "hasChecks" | "validate"
 >;
+
+/**
+ * The enclosing scopes' context for a handle that has none of its own: a plain
+ * handle, such as `s.get(key)` gives. A hook's handle adds its own, and a view
+ * holds the context it was given.
+ */
+function scopeFor(handle: unknown, scope: Context | undefined): Context | undefined {
+  return handle instanceof HookHandle || (handle as SchemaHandleImpl).viewValues() !== undefined
+    ? undefined
+    : scope;
+}
 
 /**
  * Validates a value while rendering, for a field checked as the user types. The
  * first argument is a schema's key or a handle, such as `signUp.at("username")`.
- * It validates with the context of any FeaturevisorScope around it. Checks in
- * code wait for `debounce`, and the result says when they run.
+ * It validates with the context of any FeaturevisorScope around it, and a view
+ * with the context it was given. Checks in code wait for `debounce`, and the
+ * result says when they run.
  */
 export function useValidation<T = unknown>(
   keyOrHandle: string | SchemaHandle<T, boolean, any>,
@@ -490,7 +509,7 @@ export function useValidation<T = unknown>(
   const valueText = valueKey(value);
 
   // Rules are worked out on every render, so the result holds the value as it is now.
-  const rules = handle.validateRules(value, { context: scope });
+  const rules = handle.validateRules(value, { context: scopeFor(handle, scope) });
   const needsChecks = !rules.issues && handle.hasChecks();
 
   const [checked, setChecked] = React.useState<
@@ -500,10 +519,10 @@ export function useValidation<T = unknown>(
   latestValue.current = value;
   const latestHandle = React.useRef(handle);
   latestHandle.current = handle;
-  // Checks run again when the value, the datafile, the scope's context, or the field and the
-  // view's values change. A handle from `withInput` is a new object on every render, so the
-  // handle itself never keys them.
-  const fieldText = valueKey([handle.key, handle.path, handle.viewValues()]);
+  // Checks run again when the value, the datafile, the scope's context, the field, or a value
+  // its checks' `reads` name in the view changes, and never for another field typed in. A
+  // handle from `withInput` is a new object on every render, so the handle itself never keys them.
+  const fieldText = valueKey(handle.checkDependencies());
   const forKey = `${valueText}\u0000${String(version)}\u0000${valueKey(scope)}\u0000${fieldText}`;
 
   React.useEffect(() => {
@@ -511,7 +530,8 @@ export function useValidation<T = unknown>(
     let active = true;
     const timer = setTimeout(() => {
       // The scope is current here, since a new scope's context changes forKey.
-      const outcome = latestHandle.current.validate(latestValue.current, { context: scope });
+      const current = latestHandle.current;
+      const outcome = current.validate(latestValue.current, { context: scopeFor(current, scope) });
       Promise.resolve(outcome).then(
         (result) => {
           if (active) setChecked({ for: forKey, result });
@@ -586,7 +606,7 @@ export function useSearch<T>(
     const timer = setTimeout(() => {
       const search = latest.current.search;
       if (!search) return;
-      search(text, { signal: controller.signal }).then(
+      search(text, { signal: controller.signal, context: scopeFor(latest.current, scope) }).then(
         (options) => setState({ for: forKey, options, error: undefined }),
         (error) => {
           // A newer query aborted it, and settles on its own.

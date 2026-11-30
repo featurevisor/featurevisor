@@ -108,6 +108,8 @@ function byPath<T>(
   read: (property: unknown, required: boolean) => T | undefined,
 ): Readonly<Record<string, T>> {
   const result: Record<string, T> = {};
+  // The objects on the way to this one, so a schema that comes back to itself
+  // stops, while one used by two fields, such as an address, is walked for each.
   const seen = new Set<unknown>();
   const visit = (current: Node, prefix: string): void => {
     if (seen.has(current)) return;
@@ -122,6 +124,7 @@ function byPath<T>(
       const child = resolveNode(properties[key], resolve);
       if (child && isObjectNode(child)) visit(child, `${path}.`);
     }
+    seen.delete(current);
   };
   visit(node, "");
   return Object.freeze(result);
@@ -153,11 +156,12 @@ function choicesOf(
   node: unknown,
   resolve: Resolve,
   branch = false,
-  seen = new Set<unknown>(),
+  /** The nodes on the way, so a loop stops while two branches naming one schema both count. */
+  seen: unknown[] = [],
 ): ReadonlyArray<SchemaOption> | undefined {
   const resolved = resolveNode(node, resolve);
-  if (!resolved || seen.has(resolved)) return undefined;
-  seen.add(resolved);
+  if (!resolved || seen.indexOf(resolved) !== -1) return undefined;
+  seen = seen.concat([resolved]);
   if (Array.isArray(resolved.enum))
     return resolved.enum.map((value) => toOption(value, optionEntry(resolved, value)));
   if ("const" in resolved)
@@ -237,15 +241,21 @@ export function getOptions(
 }
 
 /** What a node's rules make a field, or undefined for a `oneOf` of shapes. */
-export function getKind(node: unknown, resolve: Resolve): FieldKind | undefined {
+export function getKind(
+  node: unknown,
+  resolve: Resolve,
+  /** The nodes on the way, so a schema that comes back to itself, such as a list of such lists, stops. */
+  seen: unknown[] = [],
+): FieldKind | undefined {
   const resolved = resolveNode(node, resolve);
-  if (!resolved) return undefined;
+  if (!resolved || seen.indexOf(resolved) !== -1) return undefined;
+  seen = seen.concat([resolved]);
   if (Array.isArray(resolved.enum) || "const" in resolved || isConstList(resolved, resolve))
     return isBooleanChoice(valuesOf(resolved, resolve)) ? "boolean" : "select";
   if (Array.isArray(resolved.oneOf)) {
     // A nullable field is what its other branch is.
     const rules = nonNullBranch(resolved, resolve);
-    return rules ? getKind(rules, resolve) : undefined;
+    return rules ? getKind(rules, resolve, seen) : undefined;
   }
   if (resolved.type === "string")
     return resolved.format === "date-time"
@@ -254,7 +264,7 @@ export function getKind(node: unknown, resolve: Resolve): FieldKind | undefined 
         ? "version"
         : "text";
   if (resolved.type === "array")
-    return getKind(resolved.items, resolve) === "select" ? "multiselect" : "list";
+    return getKind(resolved.items, resolve, seen) === "select" ? "multiselect" : "list";
   if (resolved.type === "integer") return "number";
   if (resolved.type === "number" || resolved.type === "boolean") return resolved.type;
   return isObjectNode(resolved) ? "object" : undefined;

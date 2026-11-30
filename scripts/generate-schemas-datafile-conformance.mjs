@@ -16,25 +16,27 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const project = join(root, "scripts", "fixtures", "schemas-datafile-project");
 const output = join(root, "conformance", "schemas-datafile.json");
 
-const build = spawnSync(
-  process.execPath,
-  [
-    join(root, "packages", "cli", "bin.js"),
-    "build",
-    "--print",
-    `--root-directory-path=${project}`,
-    "--environment=production",
-    "--target=web",
-    "--no-state-files",
-    "--revision-from-hash",
-  ],
-  {
+const cli = (args) =>
+  spawnSync(process.execPath, [join(root, "packages", "cli", "bin.js"), ...args], {
     cwd: root,
     encoding: "utf8",
     timeout: 120_000,
     env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
-  },
-);
+  });
+
+// The fixture must be a project lint accepts, or ports test against a datafile no project builds.
+const lint = cli(["lint", `--root-directory-path=${project}`]);
+assert.equal(lint.status, 0, `The fixture project fails lint:\n${lint.stdout}${lint.stderr}`);
+
+const build = cli([
+  "build",
+  "--print",
+  `--root-directory-path=${project}`,
+  "--environment=production",
+  "--target=web",
+  "--no-state-files",
+  "--revision-from-hash",
+]);
 assert.equal(build.status, 0, build.stderr || build.stdout);
 const datafile = JSON.parse(build.stdout);
 
@@ -49,6 +51,16 @@ const cases = [
   ["checkout", { billingCountry: "nl", shippingCountry: "de" }, { plan: "paid" }],
   ["checkout", { billingCountry: "nl", shippingCountry: "de" }, { plan: "free" }],
   ["checkout", { billingCountry: "nl", shippingCountry: "nl" }, { plan: "paid" }],
+  // One schema referenced twice: each use is validated in its own place.
+  [
+    "checkout",
+    {
+      billingCountry: "nl",
+      billing: { city: "Amsterdam", country: "NL" },
+      shipping: { country: "FR" },
+    },
+    {},
+  ],
   ["register", { password: "short", confirmPassword: "x" }, {}],
   [
     "register",
@@ -105,6 +117,7 @@ const members = {
   newsletter: describe(signUp.at("newsletter")),
   businessNewsletter: describe(business.at("newsletter")),
   business: describe(business),
+  // `billing` and `shipping` both reference `address`, so each lists its own constraints and options.
   checkout: describe(s.get("checkout")),
   register: describe(s.get("register")),
   // Fields no order lists come in name order by code point: a UTF-16 sort would put the emoji first.

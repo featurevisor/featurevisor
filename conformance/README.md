@@ -328,8 +328,10 @@ reports, each once however often it is validated. Compare them unordered when a
 case gives them. They name a schema that fails values closed: a pattern that
 does not compile with JavaScript's `u` flag (`schema_pattern_unsupported`), a
 mutation whose operations cannot be applied (`schema_mutation_error`, with a
-`refineError` issue), and references followed more than 128 deep at the same
-value (`schema_reference_depth`, with a `refineError` issue). Other cases pin
+`refineError` issue), and a value nested more than 128 references deep
+(`schema_reference_depth`, with a `refineError` issue). A check in code that
+throws reports `schema_check_error` in the same way, though no case gives one,
+since cases carry no code. Other cases pin
 patterns read with `u` and the `$`, `\s` and `.` rules in `runtime.md`, `-0`
 equal to `0`, numbers as doubles, `format` holding issue entries back,
 `additionalProperties` other than `true` or a schema taking no extra key,

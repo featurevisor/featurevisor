@@ -53,6 +53,7 @@ function omitField(values: Record<string, unknown>, path: string): void {
 /** What the action gets besides the value, which has passed validation. */
 export interface FormActionInfo<TState> {
   readonly formData: FormData | URLSearchParams;
+  /** The state the last submit left, or `initialFormState` when a form's `action` gives none. */
   readonly previousState: TState;
 }
 
@@ -72,6 +73,8 @@ function withoutFiles(value: unknown): unknown {
  * A server action, or a router action, from a handle: it reads the form data
  * by the schema's types, validates it, and answers with the issues by field,
  * or runs `action` with the value and answers with what it returns merged in.
+ * `useActionState` calls it with the previous state and the form data, and a
+ * form's `action` with the form data alone.
  *
  * ```ts
  * const signUp = formAction(s.get("signUp"), (value) => createAccount(value), {
@@ -84,11 +87,20 @@ export function formAction<T, TResult extends object | void = void>(
   handle: SchemaHandle<T, boolean, any>,
   action: (value: T, info: FormActionInfo<FormActionState>) => TResult | Promise<TResult>,
   options: FormActionOptions<T> = {},
-): (
-  previousState: FormActionState<ResultOf<TResult>>,
-  formData: FormData | URLSearchParams,
-) => Promise<FormActionState<ResultOf<TResult>>> {
-  return async (previousState, formData) => {
+): {
+  /** As a form's `action` calls it, which ignores what it answers. */
+  (formData: FormData | URLSearchParams): Promise<void>;
+  (
+    previousState: FormActionState<ResultOf<TResult>>,
+    formData: FormData | URLSearchParams,
+  ): Promise<FormActionState<ResultOf<TResult>>>;
+} {
+  // Typed by the signatures above, as a form's `action` uses nothing the function answers.
+  return async (first: unknown, second?: FormData | URLSearchParams): Promise<any> => {
+    // A form's `action` passes the form data alone.
+    const alone = !second && typeof (first as FormData).getAll === "function";
+    const formData = (alone ? first : second) as FormData | URLSearchParams;
+    const previousState = (alone ? initialFormState : first) as FormActionState;
     const given = options.context;
     const context = typeof given === "function" ? await given(formData) : given;
     const read = handle.fromFormData(formData);

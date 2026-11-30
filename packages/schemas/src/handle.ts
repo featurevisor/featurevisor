@@ -12,9 +12,11 @@ import {
 } from "./derived.js";
 import {
   isPlainObject,
+  missingField,
   report,
   sameJson,
   titleOf,
+  translate,
   type Position,
   type Resolve,
   type Run,
@@ -295,10 +297,11 @@ export class SchemaHandleImpl {
   private readonly steps: PathStep[];
   private readonly handles = new Map<string, SchemaHandleImpl>();
   private listed?: { keys: ReadonlyArray<string>; fields: SchemaHandleImpl[] };
-  /** The node, in a view resolved, and what members derived from it, until the datafile changes. */
+  /** The node, in a view resolved, and what members derived from it, until the datafile, or a view's context, changes. */
   private memo?: {
     entry: unknown;
     revision: string;
+    context?: number;
     described?: { node: unknown; required?: boolean };
     made: Map<string, unknown>;
   };
@@ -325,7 +328,7 @@ export class SchemaHandleImpl {
   private field(
     value: unknown,
     run: Run,
-  ): ({ validate: Validate; node: unknown } & MessageLookup) | undefined {
+  ): ({ validate: Validate; node: unknown; required?: boolean } & MessageLookup) | undefined {
     const { store } = this.shared;
     const root = store.resolve(this.key);
     if (!root) return undefined;
@@ -343,7 +346,13 @@ export class SchemaHandleImpl {
     );
     if (!field) return undefined;
     const { node } = field;
-    return { validate: store.compile(node), node, mpath: field.mpath, scopes: field.scopes };
+    return {
+      validate: store.compile(node),
+      node,
+      mpath: field.mpath,
+      scopes: field.scopes,
+      required: field.required,
+    };
   }
 
   /**
@@ -374,7 +383,8 @@ export class SchemaHandleImpl {
 
   /**
    * What a member derives from the node, kept until the datafile changes, since
-   * a field's can come from a referenced schema.
+   * a field's can come from a referenced schema. A view's is kept until the
+   * context or sticky values change too, since its mutations' conditions read them.
    */
   private derive<T>(
     kind: string,
@@ -384,9 +394,16 @@ export class SchemaHandleImpl {
     const entry = store.entry(this.key);
     if (!entry) return undefined;
     const revision = store.api.getRevision();
+    const context = this.view && store.contextVersion();
     let memo = this.memo;
-    if (!memo || memo.entry !== entry || memo.revision !== revision)
-      memo = this.memo = { entry, revision, described: this.describe(this.view), made: new Map() };
+    if (!memo || memo.entry !== entry || memo.revision !== revision || memo.context !== context)
+      memo = this.memo = {
+        entry,
+        revision,
+        context,
+        described: this.describe(this.view),
+        made: new Map(),
+      };
     const { made, described } = memo;
     if (!made.has(kind))
       made.set(
@@ -493,9 +510,11 @@ export class SchemaHandleImpl {
     value: unknown,
     run: Run,
   ): ({ validate: Validate; node: unknown } & MessageLookup) | undefined {
+    const { store } = this.shared;
     const located = this.field(value, run);
     if (!located) {
-      this.shared.store.reportMissing(this.key);
+      // A field the schema lacks is not a schema the datafile lacks.
+      if (!store.entry(this.key)) store.reportMissing(this.key);
       const position: Position = { path: [], mpath: [], scopes: [] };
       report(
         run,
@@ -503,9 +522,18 @@ export class SchemaHandleImpl {
         "schemaNotFound",
         this.steps.length === 0 ? { schema: this.key } : { schema: this.key, field: this.path },
       );
-      return undefined;
-    }
-    located.validate(value, run, { path: [], mpath: located.mpath, scopes: located.scopes });
+    } else if (value === undefined && this.steps.length > 0) {
+      // A field validated alone, as form libraries' field validators do, is absent, and fails only if required.
+      if (located.required)
+        report(
+          run,
+          missingField([], located.mpath, located.scopes, located.node, store.resolve),
+          "required",
+          { key: this.name },
+        );
+    } else located.validate(value, run, { path: [], mpath: located.mpath, scopes: located.scopes });
+    // Last, once mutations have named their issues.
+    translate(run);
     return located;
   }
 
@@ -568,22 +596,31 @@ export class SchemaHandleImpl {
         slots.push(slot);
         const fail = (code: "refine" | "enum" | "refineError") =>
           this.reportCheck(run, located, slot, code, owner, kind, target.path);
+        // A check that throws or rejects fails closed, and says why once, unless aborting made it.
+        const broke = (error: unknown) => {
+          if (!signal.aborted)
+            this.shared.store.resolve.fail({
+              code: "schema_check_error",
+              schema: this.key,
+              check: owner.key,
+              path: owner.path || "",
+              error,
+            });
+          fail("refineError");
+        };
 
         let outcome: unknown;
         try {
           outcome = check(target.value, { input, context, signal });
-        } catch {
-          fail("refineError");
+        } catch (error) {
+          broke(error);
           continue;
         }
         if (isPromise(outcome)) {
           pending.push(
-            outcome.then(
-              (answer) => {
-                if (!passes(answer)) fail(failure);
-              },
-              () => fail("refineError"),
-            ),
+            outcome.then((answer) => {
+              if (!passes(answer)) fail(failure);
+            }, broke),
           );
         } else if (!passes(outcome)) {
           fail(failure);
@@ -591,33 +628,21 @@ export class SchemaHandleImpl {
       }
     }
 
-    const finish = () => toResult<unknown>(value, ruleIssues.concat(...slots));
-    // Checks that answered at once have nothing left to abort.
-    if (pending.length === 0) return finish();
-    if (signal.aborted) {
-      // Nobody waits for the checks any more, so a later failure must not go unhandled.
-      Promise.all(pending).then(undefined, () => {});
-      return Promise.reject(signal.reason);
-    }
-
-    return new Promise((resolve, reject) => {
-      const abort = () => reject(signal.reason);
-      signal.addEventListener("abort", abort, { once: true });
-      // Wording an issue can throw too, such as in a translator, which rejects the validation.
-      Promise.all(pending).then(() => {
-        signal.removeEventListener("abort", abort);
-        if (signal.aborted) reject(signal.reason);
-        else resolve(finish());
-      }, reject);
-    });
+    // In a loop, since spreading every slot into one call fails past about 100,000 of them.
+    const finish = () => {
+      for (const slot of slots) for (const issue of slot) ruleIssues.push(issue);
+      return toResult<unknown>(value, ruleIssues);
+    };
+    // Checks that answered at once have nothing left to abort. Wording an issue can throw
+    // too, such as in a translator, which rejects the validation.
+    return pending.length === 0 ? finish() : abortable(Promise.all(pending).then(finish), signal);
   }
 
   /** The schema's own rules on a whole input, untranslated, for knowing which fields have issues. */
   private rootRuleIssues(input: unknown, context: Context | undefined): SchemaIssue[] {
     const root = this.shared.store.resolve(this.key);
     if (!root) return [];
-    return this.evaluated(context, (base) => {
-      const run: Run = { ...base, translate: undefined };
+    return this.evaluated(context, (run) => {
       root.validate(input, run, { path: [], mpath: [], scopes: [] });
       return run.issues;
     });
@@ -645,6 +670,7 @@ export class SchemaHandleImpl {
     const params = kind === "refine" ? { refine: owner.key } : { optionSource: owner.key };
     const before = run.issues.length;
     report(run, at, code, params, own);
+    translate(run, before);
     slot.push(...run.issues.splice(before));
   }
 
@@ -834,6 +860,16 @@ export class SchemaHandleImpl {
     return [this.key, this.path, source.key, readValues(source, input)];
   }
 
+  /**
+   * What this handle's checks depend on beside the value: its key and path,
+   * and the values each check's `reads` name in the view's input, so a hook
+   * checks again only when one of them changes.
+   */
+  checkDependencies(): unknown {
+    const input = this.view ? this.view.values : undefined;
+    return [this.key, this.path, this.checks().map((check) => readValues(check.owner, input))];
+  }
+
   /** The choice for a value: the schema's own, or else the one the field's option source looks up. */
   lookup(value: unknown, options: SearchOptions = {}): Promise<SchemaOption | undefined> {
     const own = this.option(value);
@@ -851,7 +887,7 @@ export class SchemaHandleImpl {
   }
 
   get kind(): FieldKind | undefined {
-    return this.derive("kind", getKind);
+    return this.derive("kind", (node, resolve) => getKind(node, resolve));
   }
 
   fromFormData(data: FormData | URLSearchParams): unknown {

@@ -6,6 +6,7 @@ import type { DatafileContent, DatafileSchema } from "@featurevisor/types";
 
 import { createSchemas, SchemaError } from "./index";
 import { SchemasProvider, useSchema, useSchemas, useSearch, useValidation } from "./react";
+import type { SchemaHandle } from "./types";
 
 const signUp: DatafileSchema = {
   hash: "s1",
@@ -189,6 +190,62 @@ describe("useSchema", () => {
 
     await handle.validate({ username: "fahad" });
     expect(asked).toEqual(["fah", "fahad"]);
+  });
+
+  test("any number of overlapping validations settle with the newest one's result", async () => {
+    const f = sdk();
+    let handle: any;
+    function Form() {
+      handle = useSchema("signUp", {
+        refine: [
+          {
+            key: "usernameFree",
+            path: "username",
+            check: async (username: string) => {
+              await wait(5);
+              return !username.startsWith("taken");
+            },
+          },
+        ],
+      });
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
+    // Each name is new, since a kept answer would settle at once, before the next validation.
+    const names = (...usernames: string[]) => usernames.map((username) => ({ username }));
+
+    const results = await Promise.all(
+      names("fah", "fahad", "fahad1", "taken").map((value) => handle.validate(value)),
+    );
+    expect(results[3].issues[0].params).toEqual({ refine: "usernameFree" });
+    for (const result of results) expect(result).toBe(results[3]);
+
+    // isValid, parse and Standard Schema validate through the same handle, so they settle alike.
+    const valid = await Promise.all(
+      names("taken2", "ada", "ada2").map((value) => handle.isValid(value)),
+    );
+    expect(valid).toEqual([true, true, true]);
+    const parsed = await Promise.all(
+      names("grace", "grace2", "taken3").map((value) =>
+        handle.parse(value).then(
+          () => "parsed",
+          (error: unknown) => (error instanceof SchemaError ? "SchemaError" : error),
+        ),
+      ),
+    );
+    expect(parsed).toEqual(["SchemaError", "SchemaError", "SchemaError"]);
+    const standard = await Promise.all(
+      names("taken4", "alan", "alan2").map((value) => handle["~standard"].validate(value)),
+    );
+    expect(standard).toEqual([
+      { value: { username: "alan2" } },
+      { value: { username: "alan2" } },
+      { value: { username: "alan2" } },
+    ]);
   });
 });
 
@@ -432,6 +489,31 @@ describe("the hook's handle", () => {
     await expect(older).rejects.toThrow("translator broke");
     expect(removed).toEqual(["abort"]);
   });
+
+  test("a validation that throws with no older one waiting leaves no rejection unhandled", async () => {
+    const f = sdk();
+    let handle: any;
+    function Form() {
+      handle = useSchema("signUp");
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <SchemasProvider
+          message={() => {
+            throw new Error("translator broke");
+          }}
+        >
+          <Form />
+        </SchemasProvider>
+      </FeaturevisorProvider>,
+    );
+
+    expect(() => handle.validate({ username: "fa" })).toThrow("translator broke");
+    expect(() => handle.at("username").validate("fa")).toThrow("translator broke");
+    // Jest fails a test in which a rejection goes unhandled.
+    await wait(10);
+  });
 });
 
 describe("views in React", () => {
@@ -502,6 +584,46 @@ describe("views in React", () => {
       </FeaturevisorProvider>,
     );
     expect(view.getByTestId("rules").textContent).toBe("[{},50]");
+  });
+
+  test("useValidation keeps a view's own context inside a FeaturevisorScope, and gives a plain handle the scope's", () => {
+    const f = createFeaturevisor({
+      datafile: datafile({ team }),
+      logLevel: "fatal",
+      context: { userId: "user-1" },
+    });
+    const s = createSchemas(f);
+    const codes = (result: { issues?: ReadonlyArray<{ code: string }> }) =>
+      (result.issues || []).map((issue) => issue.code);
+    let seen: Record<string, string[]> = {};
+    function Seats() {
+      const handle = useSchema("team");
+      const free = { context: { plan: "free" } };
+      seen = {
+        hookView: codes(useValidation(handle.withInput({}, free).at("seats"), 20)),
+        plainView: codes(useValidation(s.get("team").withInput({}, free).at("seats"), 20)),
+        hookHandle: codes(useValidation(handle, { seats: 20 })),
+        plainHandle: codes(useValidation(s.get("team"), { seats: 20 })),
+        key: codes(useValidation("team", { seats: 20 })),
+      };
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <FeaturevisorScope context={{ plan: "business" }}>
+          <Seats />
+        </FeaturevisorScope>
+      </FeaturevisorProvider>,
+    );
+
+    // A free plan allows 5 seats and a business plan 50.
+    expect(seen).toEqual({
+      hookView: ["maximum"],
+      plainView: ["maximum"],
+      hookHandle: [],
+      plainHandle: [],
+      key: [],
+    });
   });
 });
 
@@ -735,6 +857,90 @@ describe("option sources in React", () => {
     expect(renders).toBeLessThan(12);
   });
 
+  test("useValidation checks a field in a view again only for its value or a value its checks read", async () => {
+    const contact: DatafileSchema = {
+      hash: "k1",
+      type: "object",
+      properties: {
+        email: { type: "string" },
+        country: { type: "string", enum: ["nl", "de"] },
+        city: { type: "string" },
+      },
+    };
+    const f = createFeaturevisor({ datafile: datafile({ contact }), logLevel: "fatal" });
+    const calls: string[] = [];
+    const cities = {
+      key: "cities",
+      path: "city",
+      reads: ["country"],
+      lookup: async (city: string, { input }: { input: any }) => {
+        calls.push(`${input.country}:${city}`);
+        return names[input.country]?.includes(city);
+      },
+    };
+    let latest: any;
+    function City(props: { values: { email: string; country: string; city: string } }) {
+      const field = useSchema("contact", { optionSources: [cities] })
+        .withInput(props.values)
+        .at("city");
+      latest = useValidation(field, props.values.city, { debounce: 20 });
+      return null;
+    }
+    const page = (email: string, country: string, city: string) => (
+      <FeaturevisorProvider instance={f}>
+        <City values={{ email, country, city }} />
+      </FeaturevisorProvider>
+    );
+    const view = render(page("a", "nl", "Utrecht"));
+    await act(() => wait(40));
+    expect(latest).toEqual({ value: "Utrecht", validating: false });
+
+    // Typing in a field the lookup never reads keeps the city's result, with no pause.
+    view.rerender(page("ad", "nl", "Utrecht"));
+    expect(latest).toEqual({ value: "Utrecht", validating: false });
+
+    // A value the lookup reads checks again, and so does the city itself.
+    view.rerender(page("ad", "de", "Utrecht"));
+    expect(latest.validating).toBe(true);
+    await act(() => wait(40));
+    expect(latest.issues[0].code).toBe("enum");
+    view.rerender(page("ad", "de", "Berlin"));
+    expect(latest.validating).toBe(true);
+    await act(() => wait(40));
+    expect(latest).toEqual({ value: "Berlin", validating: false });
+    expect(calls).toEqual(["nl:Utrecht", "de:Utrecht", "de:Berlin"]);
+  });
+
+  test("useSearch searches a plain handle with the scope's context, as a hook's handle does", async () => {
+    const f = profileSdk();
+    const s = createSchemas(f);
+    const seen: unknown[] = [];
+    const cities = {
+      key: "cities",
+      path: "city",
+      search: async (query: string, { context }: { context: any }) => {
+        seen.push(context.country);
+        return [query];
+      },
+    };
+    const plain = s.get("profile", { optionSources: [cities] }).at("city");
+    function City() {
+      const own = useSchema("profile", { optionSources: [cities] }).at("city");
+      useSearch(plain, "ams");
+      useSearch(own, "rot");
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <FeaturevisorScope context={{ country: "de" }}>
+          <City />
+        </FeaturevisorScope>
+      </FeaturevisorProvider>,
+    );
+    await act(() => wait(10));
+    expect(seen).toEqual(["de", "de"]);
+  });
+
   test("useSearch takes an undefined query as an empty one", () => {
     const f = profileSdk();
     const cities = { key: "cities", path: "city", search: async () => ["Amsterdam"] };
@@ -781,5 +987,153 @@ describe("option sources in React", () => {
     });
     expect(await handle.validate({ city: "Amsterdam" })).toEqual({ value: { city: "Amsterdam" } });
     expect(calls).toEqual(["Atlantis", "Amsterdam"]);
+  });
+});
+
+describe("StrictMode and older React", () => {
+  const longer = datafile(
+    {
+      signUp: {
+        ...signUp,
+        hash: "s2",
+        properties: { ...signUp.properties, username: { type: "string", minLength: 5 } },
+      },
+      coupon,
+    },
+    "2",
+  );
+
+  test("useSchema and useValidation work in StrictMode, asking a check once per value", async () => {
+    const f = sdk();
+    const asked: string[] = [];
+    let latest: any;
+    function UsernameField(props: { name: string }) {
+      const handle = useSchema("signUp", {
+        refine: [
+          {
+            key: "usernameFree",
+            path: "username",
+            check: async (username: string) => {
+              asked.push(username);
+              return username !== "taken";
+            },
+          },
+        ],
+      });
+      latest = useValidation(handle.at("username"), props.name);
+      return <span data-testid="minLength">{handle.at("username").constraints.minLength}</span>;
+    }
+    const tree = (name: string) => (
+      <React.StrictMode>
+        <FeaturevisorProvider instance={f}>
+          <UsernameField name={name} />
+        </FeaturevisorProvider>
+      </React.StrictMode>
+    );
+    const view = render(tree("fahad"));
+    await act(() => wait(10));
+    expect(latest).toEqual({ value: "fahad", validating: false });
+
+    view.rerender(tree("taken"));
+    await act(() => wait(10));
+    expect(latest.issues[0].params).toEqual({ refine: "usernameFree" });
+    view.rerender(tree("fahad"));
+    await act(() => wait(10));
+    expect(latest).toEqual({ value: "fahad", validating: false });
+    expect(asked).toEqual(["fahad", "taken"]);
+
+    // A datafile that changes the schema renders it again, and its rules apply at once.
+    expect(view.getByTestId("minLength").textContent).toBe("3");
+    act(() => void f.setDatafile(longer));
+    expect(view.getByTestId("minLength").textContent).toBe("5");
+    view.rerender(tree("fahd"));
+    expect(latest.issues[0].code).toBe("minLength");
+  });
+
+  test("renders again when the schema changes without useSyncExternalStore, as React 16.8 and 17 do", () => {
+    jest.isolateModules(() => {
+      // The same React that react-dom renders with, without useSyncExternalStore.
+      jest.doMock("react", () => ({ ...React, useSyncExternalStore: undefined }));
+      const hooks = require("./react") as typeof import("./react");
+      const { FeaturevisorProvider: Provider } =
+        require("@featurevisor/react") as typeof import("@featurevisor/react");
+      const f = sdk();
+      let latest: any;
+      function UsernameField(props: { name: string }) {
+        const handle = hooks.useSchema("signUp");
+        latest = hooks.useValidation("signUp", { username: props.name });
+        return <span data-testid="old">{handle.at("username").constraints.minLength}</span>;
+      }
+      const tree = (name: string) => (
+        <React.StrictMode>
+          <Provider instance={f}>
+            <UsernameField name={name} />
+          </Provider>
+        </React.StrictMode>
+      );
+      const view = render(tree("fahd"));
+      expect(view.getByTestId("old").textContent).toBe("3");
+      expect(latest).toEqual({ value: { username: "fahd" }, validating: false });
+
+      act(() => void f.setDatafile(longer));
+      expect(view.getByTestId("old").textContent).toBe("5");
+      expect(latest.issues[0].code).toBe("minLength");
+      view.unmount();
+    });
+  });
+});
+
+describe("types", () => {
+  type IsAny<T> = 0 extends 1 & T ? true : false;
+  type IsExact<TActual, TExpected> =
+    IsAny<TActual> extends true
+      ? IsAny<TExpected>
+      : [TActual] extends [TExpected]
+        ? [TExpected] extends [TActual]
+          ? true
+          : false
+        : false;
+  function expectExactType<T extends true>(value: T): void {
+    expect(value).toBe(true);
+  }
+  type SignUp = { username: string; country?: "GB" | "NL" };
+
+  test("a handle typed by hand takes an asynchronous check, and inferred handles stay as they were", () => {
+    function Form() {
+      const typed = useSchema<SignUp>("signUp", {
+        refine: [{ key: "free", path: "username", check: async (name) => name.length > 2 }],
+      });
+      expectExactType<IsExact<typeof typed, SchemaHandle<SignUp, true>>>(true);
+      const quick = useSchema<SignUp>("signUp", {
+        refine: [{ key: "long", path: "username", check: (name) => name.length > 2 }],
+      });
+      expectExactType<IsExact<typeof quick, SchemaHandle<SignUp>>>(true);
+      const described = useSchema<SignUp, { annotations: { hint?: string } }>("signUp");
+      expectExactType<
+        IsExact<typeof described, SchemaHandle<SignUp, false, { annotations: { hint?: string } }>>
+      >(true);
+      useSchema<SignUp>("signUp", {
+        // @ts-expect-error a path the schema lacks
+        refine: [{ key: "typo", path: "usernme", check: async () => true }],
+      });
+
+      const inferred = useSchema("signUp", {
+        refine: [{ key: "free", path: "username", check: async (name) => name.length > 2 }],
+      });
+      expectExactType<IsExact<typeof inferred, SchemaHandle<unknown, true>>>(true);
+      const plain = useSchema("signUp");
+      expectExactType<IsExact<typeof plain, SchemaHandle>>(true);
+      const looking = useSchema("signUp", {
+        optionSources: [{ key: "countries", path: "country", lookup: () => true }],
+      });
+      expectExactType<IsExact<typeof looking, SchemaHandle<unknown, true>>>(true);
+      void [typed, quick, described, inferred, plain, looking];
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={sdk()}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
   });
 });

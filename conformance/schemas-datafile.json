@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.13.0",
-    "revision": "Y2jhtKdlDE",
+    "revision": "IvtVCaCgSZ",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -16,8 +16,28 @@
     "features": {},
     "variables": {},
     "schemas": {
+      "address": {
+        "hash": "VGKVaf20da",
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "country": {
+            "type": "string",
+            "enum": [
+              "GB",
+              "NL"
+            ]
+          }
+        },
+        "required": [
+          "city"
+        ]
+      },
       "checkout": {
-        "hash": "gSboXrZWcM",
+        "hash": "CrZt1Can24",
         "type": "object",
         "properties": {
           "billingCountry": {
@@ -34,6 +54,12 @@
           },
           "confirmPassword": {
             "type": "string"
+          },
+          "billing": {
+            "schema": "address"
+          },
+          "shipping": {
+            "schema": "address"
           }
         },
         "required": [
@@ -77,7 +103,7 @@
         }
       },
       "register": {
-        "hash": "XlDf9sip1o",
+        "hash": "FxQEbFSCyQ",
         "type": "object",
         "properties": {
           "password": {
@@ -452,6 +478,49 @@
       "issues": []
     },
     {
+      "schema": "checkout",
+      "value": {
+        "billingCountry": "nl",
+        "billing": {
+          "city": "Amsterdam",
+          "country": "NL"
+        },
+        "shipping": {
+          "country": "FR"
+        }
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"shipping.city\" is required.",
+          "path": [
+            "shipping",
+            "city"
+          ],
+          "code": "required",
+          "params": {
+            "key": "city"
+          },
+          "schema": "checkout"
+        },
+        {
+          "message": "Value at \"shipping.country\" must be one of GB, NL.",
+          "path": [
+            "shipping",
+            "country"
+          ],
+          "code": "enum",
+          "params": {
+            "options": [
+              "GB",
+              "NL"
+            ]
+          },
+          "schema": "checkout"
+        }
+      ]
+    },
+    {
       "schema": "register",
       "value": {
         "password": "short",
@@ -756,10 +825,12 @@
     "checkout": {
       "path": "",
       "fieldKeys": [
+        "billing",
         "billingCountry",
         "confirmPassword",
         "customsDescription",
         "password",
+        "shipping",
         "shippingCountry"
       ],
       "constraints": {
@@ -769,9 +840,38 @@
         "shippingCountry": {},
         "customsDescription": {},
         "password": {},
-        "confirmPassword": {}
+        "confirmPassword": {},
+        "billing": {},
+        "billing.city": {
+          "required": true,
+          "maxLength": 40
+        },
+        "billing.country": {},
+        "shipping": {},
+        "shipping.city": {
+          "required": true,
+          "maxLength": 40
+        },
+        "shipping.country": {}
       },
-      "options": {},
+      "options": {
+        "billing.country": [
+          {
+            "value": "GB"
+          },
+          {
+            "value": "NL"
+          }
+        ],
+        "shipping.country": [
+          {
+            "value": "GB"
+          },
+          {
+            "value": "NL"
+          }
+        ]
+      },
       "kind": "object",
       "reads": [
         "shippingCountry",

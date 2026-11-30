@@ -108,7 +108,7 @@ function defaultMessage(
   const at = subject(path);
   switch (code) {
     case "type":
-      return `${at} must be ${TYPE_NAMES[params.type as string] || String(params.type)} (got ${params.received}).`;
+      return `${at} must be ${ownValue(TYPE_NAMES, params.type as string) || String(params.type)} (got ${params.received}).`;
     case "const":
       return `${at} must equal ${JSON.stringify(params.const)}.`;
     case "enum":

@@ -61,6 +61,7 @@ const packages = [
         SchemasProvider: "function",
         useSchema: "function",
         useSchemas: "function",
+        useSearch: "function",
         useValidation: "function",
       },
     },

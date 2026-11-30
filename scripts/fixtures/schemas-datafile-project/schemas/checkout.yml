@@ -16,14 +16,19 @@ properties:
     type: string
   confirmPassword:
     type: string
+  billing:
+    schema: address
+  shipping:
+    schema: address
 
 required:
   - billingCountry
 
 mutations:
-  - key: shipsAbroad
-    conditions: |
-      input('shippingCountry') != input('billingCountry')
-      and paying
-    mutate:
-      required:appendUnique: customsDescription
+  production:
+    - key: shipsAbroad
+      conditions: |
+        input('shippingCountry') != input('billingCountry')
+        and paying
+      mutate:
+        required:appendUnique: customsDescription
