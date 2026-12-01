@@ -72,6 +72,22 @@ describe("a schema's Mutations and Issues tabs", () => {
     expect(countSchemaIssues({ type: "string" })).toBe(0);
   });
 
+  test("a root's issues by environment count in every environment's list, as its mutations do", () => {
+    const issue = (key: string) => ({
+      key,
+      conditions: { input: "password", operator: "exists" },
+      message: key,
+    });
+    const byEnvironment = {
+      type: "object",
+      properties: { password: { type: "string" } },
+      issues: { staging: [issue("a"), issue("b")], production: [issue("a")] },
+    };
+    expect(getSchemaEntryNodes(byEnvironment).map(({ path }) => path)).toEqual([""]);
+    expect(countSchemaIssues(byEnvironment)).toBe(3);
+    expect(countSchemaIssues({ ...byEnvironment, issues: { production: [] } })).toBe(0);
+  });
+
   test("a schema that embeds counts the mutations and issues of the schemas it embeds", () => {
     const root = { embed: { dev: "next", production: "current" } };
     const embedded = { next: schema, current: { type: "string" } };

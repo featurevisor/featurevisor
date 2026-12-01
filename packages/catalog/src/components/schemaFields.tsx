@@ -113,7 +113,7 @@ interface RuleLink {
   key: string;
   kind: "mutation" | "issue";
   to: { pathname: string; hash: string };
-  /** The environments whose root lists hold it, for a schema with mutations by environment. */
+  /** The environments whose root lists hold it, for a schema with mutations or issues by environment. */
   environments: string[];
 }
 
@@ -200,8 +200,14 @@ function walkMutations(
   }
 }
 
-/** A node's issue entries, and those nested under them. */
-function walkIssues(changes: Changes, entries: unknown, fieldPath: string, cardPath: string) {
+/** A node's issue entries in one environment's list, or in its only list, and those nested under them. */
+function walkIssues(
+  changes: Changes,
+  entries: unknown,
+  environment: string | undefined,
+  fieldPath: string,
+  cardPath: string,
+) {
   if (!Array.isArray(entries)) return;
   for (const entry of entries) {
     if (!isNode(entry) || typeof entry.key !== "string") continue;
@@ -214,29 +220,32 @@ function walkIssues(changes: Changes, entries: unknown, fieldPath: string, cardP
           key: entry.key,
           kind: "issue",
           to: {
-            pathname: "issues",
+            pathname: environment ? `issues/${environment}` : "issues",
             hash: `#issue-${slugifyFragment(`${cardPath} ${entry.key}`)}`,
           },
-          environments: [],
+          environments: environment ? [environment] : [],
         },
       );
     }
-    walkIssues(changes, entry.issues, fieldPath, cardPath);
+    walkIssues(changes, entry.issues, environment, fieldPath, cardPath);
   }
 }
 
 /** Every mutation and issue entry in a schema, by the field paths they change or report on. */
 function collectChanges(schema: Node): Changes {
   const changes: Changes = new Map();
-  walkSchemaNodes(schema, (node, fieldPath, cardPath) => {
-    const lists: [string | undefined, unknown][] = Array.isArray(node.mutations)
-      ? [[undefined, node.mutations]]
-      : isNode(node.mutations)
-        ? Object.entries(node.mutations)
+  // A list, or at the root a list per environment.
+  const lists = (entries: unknown): [string | undefined, unknown][] =>
+    Array.isArray(entries)
+      ? [[undefined, entries]]
+      : isNode(entries)
+        ? Object.entries(entries)
         : [];
-    for (const [environment, list] of lists)
+  walkSchemaNodes(schema, (node, fieldPath, cardPath) => {
+    for (const [environment, list] of lists(node.mutations))
       walkMutations(changes, list, environment, fieldPath, cardPath);
-    walkIssues(changes, node.issues, fieldPath, cardPath);
+    for (const [environment, list] of lists(node.issues))
+      walkIssues(changes, list, environment, fieldPath, cardPath);
   });
   return changes;
 }
@@ -251,7 +260,7 @@ function RuleLinkChip(props: { link: RuleLink }) {
       title={
         link.kind === "mutation"
           ? `Mutation ${link.key}${where}, on the Mutations tab`
-          : `Issue ${link.key}, on the Issues tab`
+          : `Issue ${link.key}${where}, on the Issues tab`
       }
       className="rounded-md border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted transition-colors hover:border-pill hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >

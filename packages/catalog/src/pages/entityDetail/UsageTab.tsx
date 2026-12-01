@@ -43,10 +43,7 @@ function getUsageLocationRoute(
     const rest = parts.slice(1);
     // Only a root list per environment names one, before the node and the key.
     const environment =
-      tab === "mutations" &&
-      (rest.length === 3 || (rest.length === 2 && !rest[0].startsWith("at ")))
-        ? rest[0]
-        : undefined;
+      rest.length === 3 || (rest.length === 2 && !rest[0].startsWith("at ")) ? rest[0] : undefined;
     const body = environment ? rest.slice(1) : rest;
     const key = body[body.length - 1];
     const cardPath = body.length > 1 ? body[0].replace(/^at /, "") : "";
