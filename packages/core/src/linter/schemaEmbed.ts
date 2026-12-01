@@ -42,6 +42,17 @@ export interface SchemaLintView {
   schemasByKey: Record<string, Schema>;
 }
 
+/** Whether any of a project's schemas embeds, worked out once for each set of schemas. */
+const projectsThatEmbed = new WeakMap<object, boolean>();
+function anySchemaEmbeds(schemasByKey: Record<string, Schema>): boolean {
+  let found = projectsThatEmbed.get(schemasByKey);
+  if (found === undefined) {
+    found = Object.values(schemasByKey).some(hasEmbed);
+    projectsThatEmbed.set(schemasByKey, found);
+  }
+  return found;
+}
+
 /**
  * How a schema file's checks read the schemas its references reach. A reference to a schema that
  * embeds reads the schema an environment embeds, as that environment's datafiles hold it, so a
@@ -56,7 +67,8 @@ export function getSchemaLintViews(
   const written = [{ embeds: {}, schemasByKey }];
   const environments = Array.isArray(projectConfig.environments) ? projectConfig.environments : [];
   // A schema that embeds reads nothing through references, and its own entries lint on their own.
-  if (environments.length === 0 || hasEmbed(schemasByKey[key])) return written;
+  if (environments.length === 0 || !anySchemaEmbeds(schemasByKey) || hasEmbed(schemasByKey[key]))
+    return written;
   const roots = [
     ...getSchemaClosure(
       [key],
