@@ -395,8 +395,16 @@ function EntityDetailView() {
     // A schema has no rules as features do: its mutations change its rules, and its issues check fields against each other.
     ...(type === "schema"
       ? [
-          { to: "mutations", label: "Mutations", count: countSchemaMutations(entity) },
-          { to: "issues", label: "Issues", count: countSchemaIssues(entity) },
+          {
+            to: "mutations",
+            label: "Mutations",
+            count: countSchemaMutations(entity, detail.embeddedSchemas),
+          },
+          {
+            to: "issues",
+            label: "Issues",
+            count: countSchemaIssues(entity, detail.embeddedSchemas),
+          },
         ]
       : []),
     ...(type === "feature" || type === "segment" || type === "variable" || type === "schema"

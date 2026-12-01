@@ -12,7 +12,13 @@ import { getTargetSchemaKeys, targetIncludesSchema } from "../targeting";
 import { buildDatafile, getCustomDatafile } from "./buildDatafile";
 import { generateHashForDatafile, generateHashFromString } from "./hashes";
 import { getKeyOrder } from "../formatter/layout";
-import { buildSchemasSection, toDatafileSchema } from "./schemas";
+import {
+  buildSchemasSection,
+  resolveSchemaEnvironment,
+  settleSchema,
+  toDatafileSchema,
+  variesByEnvironment,
+} from "./schemas";
 
 const schemas: Record<string, Schema> = {
   signUp: {
@@ -415,6 +421,35 @@ describe("a mutation that repoints a reference", () => {
     expect(after.form.hash).not.toBe(before.form.hash);
     expect(after.address.hash).toBe(before.address.hash);
   });
+
+  test("delivers nothing for a reference a mutation that always applies replaces", () => {
+    const replaced: Record<string, Schema> = {
+      ...repointed,
+      form: {
+        tags: ["web"],
+        type: "object",
+        properties: { address: { schema: "address" } },
+        mutations: [
+          { key: "next", conditions: "*", mutate: { "properties.address.schema": "addressNext" } },
+        ],
+      },
+    };
+    const settled = Object.fromEntries(
+      Object.entries(replaced).map(([key, schema]) => [key, settleSchema(schema)]),
+    );
+
+    // Settled, the mutation is the rule itself, and only the schema it points to comes along.
+    expect(settled.form).toEqual({
+      tags: ["web"],
+      type: "object",
+      properties: { address: { schema: "addressNext" } },
+    });
+    expect(getTargetSchemaKeys({ tag: "web" }, repointedKeys, settled)).toEqual([
+      "form",
+      "addressNext",
+    ]);
+    expect(toDatafileSchema(settled.form)).toEqual(toDatafileSchema(replaced.form));
+  });
 });
 
 describe("a schema's hash and what its conditions read", () => {
@@ -688,5 +723,46 @@ describe("what mutations write, as a datafile carries it", () => {
     expect(
       "mutations" in toDatafileSchema({ ...form, mutations: [wording] }, { annotations: false }),
     ).toBe(false);
+  });
+});
+
+describe("a schema as one environment has it", () => {
+  const config = { inheritEnvironments: { dev: { from: "staging" } } };
+  const issue = (key: string) => ({
+    key,
+    conditions: [{ input: "name", operator: "exists" }],
+    message: key,
+  });
+  const mutation = (key: string) => ({
+    key,
+    conditions: "*",
+    mutate: { "properties.name.maxLength": 9 },
+  });
+  const base = { type: "object", properties: { name: { type: "string" } } };
+
+  test("lists at the root are the same in every environment", () => {
+    const schema = {
+      ...base,
+      mutations: [mutation("m")],
+      issues: [issue("i")],
+    } as unknown as Schema;
+    expect(variesByEnvironment(schema)).toBe(false);
+    for (const environment of ["dev", "staging", "production"])
+      expect(resolveSchemaEnvironment(schema, environment, config)).toBe(schema);
+  });
+
+  test("lists by environment give each environment its own, inherited, and [] gives none", () => {
+    const schema = {
+      ...base,
+      mutations: [mutation("everywhere")],
+      issues: { staging: [issue("staged")], production: [] },
+    } as unknown as Schema;
+    expect(variesByEnvironment(schema)).toBe(true);
+    const at = (environment: string) => resolveSchemaEnvironment(schema, environment, config);
+    expect(at("staging").issues).toEqual([issue("staged")]);
+    expect(at("dev").issues).toEqual([issue("staged")]);
+    expect(at("production")).not.toHaveProperty("issues");
+    for (const environment of ["dev", "staging", "production"])
+      expect(at(environment).mutations).toEqual([mutation("everywhere")]);
   });
 });

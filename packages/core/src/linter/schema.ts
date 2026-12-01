@@ -895,8 +895,17 @@ export function getSchemaZodSchema(
               tags: getSchemaTagsZodSchema(projectConfig).optional(),
               // The annotations vocabulary, checked with the annotations it declares (schemaAnnotations.ts).
               annotationsSchema: fieldVocabularyZodSchema.optional(),
+              // The schema each environment embeds, checked by schemaEmbed.ts.
+              embed: z.unknown().optional(),
             }
-          : {}),
+          : {
+              embed: z
+                .unknown()
+                .refine((value) => value === undefined, {
+                  message: "`embed` goes only at the root of a schema file.",
+                })
+                .optional(),
+            }),
         // Schema files carry annotations at any node, and a choices vocabulary at the root or any
         // node holding choices, the nearest one winning (schemaAnnotations.ts). Variables' schemas
         // present nothing.
@@ -932,8 +941,8 @@ export function getSchemaZodSchema(
         // Schema files change their rules and report issues under conditions, checked by schemaMutations.ts.
         ...(projectConfig
           ? {
-              // A list, or at the root a list per environment, as features' rules are, which
-              // schemaMutations.ts says, rather than a type error where a field has a map.
+              // A list, or at the root a list per environment instead, which schemaMutations.ts
+              // says, rather than a type error where a field has a map.
               mutations: z
                 .union([mutationListZodSchema, z.record(z.string(), mutationListZodSchema)], {
                   // A list that fails in its entries reports them, through the union's branches.
@@ -943,7 +952,14 @@ export function getSchemaZodSchema(
                       : undefined,
                 })
                 .optional(),
-              issues: issueListZodSchema.optional(),
+              issues: z
+                .union([issueListZodSchema, z.record(z.string(), issueListZodSchema)], {
+                  error: (issue) =>
+                    issue.input === null || typeof issue.input !== "object"
+                      ? "`issues` must be a list of issues, or at a schema's root a list per environment."
+                      : undefined,
+                })
+                .optional(),
             }
           : {}),
       })
@@ -951,7 +967,9 @@ export function getSchemaZodSchema(
       .superRefine((data, ctx) => refineRemovedSchemaType(data, ctx))
       .superRefine((data, ctx) => {
         // Without one, a node takes any value its keywords allow, which applications and lint would read apart.
+        // A schema that embeds takes its rules from the schemas it embeds.
         if (
+          data.embed === undefined &&
           data.type === undefined &&
           data.schema === undefined &&
           data.oneOf === undefined &&

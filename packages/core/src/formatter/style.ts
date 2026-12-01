@@ -154,16 +154,18 @@ export const HOUSE_STYLE = {
     segment: [...LIFECYCLE, "description", "metadata", "conditions"],
     attribute: [...LIFECYCLE, "description", "metadata", ...SCHEMA_KEYS],
     /**
-     * A schema file's root. Only it has `tags` and `annotationsSchema`, and lists its
-     * `mutations` by environment in a project with environments. Only schema files have
-     * `messages`, `optionSchema`, `annotations`, `mutations` and `issues`, after the rules they
-     * word, describe, change and add to.
+     * A schema file's root. Only it has `tags`, `embed` and `annotationsSchema`, and may list
+     * its `mutations` and `issues` by environment in a project with environments. A root that
+     * embeds has nothing after `embed`. Only schema files have `messages`, `optionSchema`,
+     * `annotations`, `mutations` and `issues`, after the rules they word, describe, change and
+     * add to.
      */
     schema: [
       ...LIFECYCLE,
       "description",
       "tags",
       "metadata",
+      "embed",
       "annotationsSchema",
       "optionSchema",
       ...SCHEMA_KEYS,
@@ -292,6 +294,8 @@ export const HOUSE_STYLE = {
     schemaMutations: true,
     /** Between the environments that group a schema's mutations at its root */
     schemaMutationEnvironments: true,
+    /** Between the environments that group a schema's issues at its root */
+    schemaIssueEnvironments: true,
     /** Between the deadlines in a definition's metadata */
     deadlines: true,
     /** Between a spec's assertions */

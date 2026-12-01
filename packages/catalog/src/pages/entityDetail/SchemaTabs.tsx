@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 
 import { EmptyState, EntityKey, MarkdownContent } from "../../components/ui";
 import { ConditionTree } from "../../components/trees";
@@ -7,6 +7,8 @@ import { isNode, mutateEntries, walkSchemaNodes } from "../../components/schemaN
 import type { Node } from "../../components/schemaNodes";
 import { VariableValueView } from "../../components/variables";
 import { useOptionalCatalog } from "../../context/CatalogContext";
+import { getEntityRoute } from "../../entityTypes";
+import { getEmbeddedByEnvironment } from "../../environmentInheritance";
 import { RulePermalink, slugifyFragment, useEntityDetail, useScrollToHash } from "./shared";
 import {
   EnvironmentPills,
@@ -14,6 +16,51 @@ import {
   useInheritEnvironments,
   useSelectedEnvironment,
 } from "./environments";
+
+/**
+ * For a schema that embeds, the schema an environment embeds: its key, the
+ * environment its entry comes from when inherited, and its definition as
+ * written, which the page's detail carries.
+ */
+function useEmbeddedSchema(
+  detail: ReturnType<typeof useEntityDetail>["detail"],
+  environment: string | undefined,
+): { environment: string; key?: string; inheritedFrom?: string; schema?: Node } | undefined {
+  const inherit = useInheritEnvironments();
+  if (!environment) return undefined;
+  const [entry] = getEmbeddedByEnvironment((detail.entity as Node).embed, [environment], inherit);
+  if (!entry?.key) return { environment };
+  return { ...entry, schema: detail.embeddedSchemas?.[entry.key] as Node | undefined };
+}
+
+/** Which schema the selected environment embeds, linked, and where its entry comes from. */
+function EmbeddedSchemaLine(props: {
+  embedded: ReturnType<typeof useEmbeddedSchema>;
+  what: "mutations" | "issues";
+  /** Whether the schema it embeds has none to show. */
+  empty: boolean;
+  setKey?: string;
+}) {
+  const { embedded, setKey } = props;
+  if (!embedded) return null;
+  if (!embedded.key)
+    return <p className="text-sm text-muted">{embedded.environment} embeds no schema.</p>;
+  return (
+    <p className="text-sm text-muted">
+      {embedded.environment} embeds{" "}
+      <Link
+        to={getEntityRoute("schema", embedded.key, setKey)}
+        className="font-mono text-primary hover:underline"
+      >
+        {embedded.key}
+      </Link>
+      {embedded.inheritedFrom ? `, as ${embedded.inheritedFrom} does` : ""}
+      {props.empty
+        ? `, which has no ${props.what} in ${embedded.environment}.`
+        : `. These are its ${props.what}.`}
+    </p>
+  );
+}
 
 /** A schema node with its mutations or issues, and where it sits, such as `address` or `items[]`. */
 interface EntryNode {
@@ -31,14 +78,11 @@ function countNested(list: unknown, nested: string): number {
     : 0;
 }
 
-/** How many mutations a node lists: its list, or at a schema's root its list per environment. */
-function countMutations(mutations: unknown): number {
-  if (Array.isArray(mutations)) return countNested(mutations, "mutations");
-  return isNode(mutations)
-    ? Object.values(mutations).reduce<number>(
-        (count, list) => count + countNested(list, "mutations"),
-        0,
-      )
+/** How many mutations or issues a node lists: its list, or at a schema's root its list per environment. */
+function countEntries(entries: unknown, nested: "mutations" | "issues"): number {
+  if (Array.isArray(entries)) return countNested(entries, nested);
+  return isNode(entries)
+    ? Object.values(entries).reduce<number>((count, list) => count + countNested(list, nested), 0)
     : 0;
 }
 
@@ -46,27 +90,76 @@ function countMutations(mutations: unknown): number {
 export function getSchemaEntryNodes(schema: unknown): EntryNode[] {
   const found: EntryNode[] = [];
   walkSchemaNodes(schema, (node, _fieldPath, path) => {
-    if (
-      countMutations(node.mutations) > 0 ||
-      (Array.isArray(node.issues) && node.issues.length > 0)
-    )
+    if (countEntries(node.mutations, "mutations") > 0 || countEntries(node.issues, "issues") > 0)
       found.push({ path, node });
   });
   return found;
 }
 
+/**
+ * A root's mutations or issues for the selected environment, when it lists them
+ * by environment: its own list, or the one of the environment it inherits from,
+ * as the builder resolves it.
+ */
+function rootListFor(
+  byEnvironment: Node | undefined,
+  selected: string | undefined,
+  inherit: ReturnType<typeof useInheritEnvironments>,
+): { listFrom?: string; list: unknown[] } {
+  const lists = (environment: string | undefined) =>
+    !!byEnvironment &&
+    !!environment &&
+    Object.prototype.hasOwnProperty.call(byEnvironment, environment);
+  const inherited = selected ? inherit?.[selected]?.from : undefined;
+  const listFrom = lists(selected) ? selected : lists(inherited) ? inherited : undefined;
+  const list = byEnvironment && listFrom ? byEnvironment[listFrom] : undefined;
+  return { listFrom, list: Array.isArray(list) ? list : [] };
+}
+
+/** Where the selected environment's root list comes from, when not its own, or that it lists none. */
+function RootListNote(props: {
+  selected?: string;
+  listFrom?: string;
+  empty: boolean;
+  what: "mutations" | "issues";
+}) {
+  const { selected, listFrom, what } = props;
+  if (!selected || (listFrom === selected && !props.empty)) return null;
+  return (
+    <p className="text-sm text-muted">
+      {listFrom && listFrom !== selected
+        ? `${selected} uses the ${what} of ${listFrom}.`
+        : `${selected} lists no ${what} at the root.`}
+    </p>
+  );
+}
+
 /** How many mutations the Mutations tab shows: in every environment's list, nested ones included. */
-export function countSchemaMutations(schema: unknown): number {
+export function countSchemaMutations(
+  schema: unknown,
+  /** For a schema that embeds, the schemas it embeds, whose mutations its tab shows. */
+  embedded?: Record<string, unknown>,
+): number {
+  if (isNode(schema) && schema.embed !== undefined)
+    return Object.values(embedded || {}).reduce<number>(
+      (count, other) => count + countSchemaMutations(other),
+      0,
+    );
   return getSchemaEntryNodes(schema).reduce(
-    (count, { node }) => count + countMutations(node.mutations),
+    (count, { node }) => count + countEntries(node.mutations, "mutations"),
     0,
   );
 }
 
 /** How many issue entries the Issues tab shows, nested ones included. */
-export function countSchemaIssues(schema: unknown): number {
+export function countSchemaIssues(schema: unknown, embedded?: Record<string, unknown>): number {
+  if (isNode(schema) && schema.embed !== undefined)
+    return Object.values(embedded || {}).reduce<number>(
+      (count, other) => count + countSchemaIssues(other),
+      0,
+    );
   return getSchemaEntryNodes(schema).reduce(
-    (count, { node }) => count + countNested(node.issues, "issues"),
+    (count, { node }) => count + countEntries(node.issues, "issues"),
     0,
   );
 }
@@ -243,27 +336,25 @@ function IssueCard(props: { issue: unknown; path: string; index: number; setKey:
 export function SchemaMutationsTab() {
   const { detail, setKey } = useEntityDetail();
   const { environmentKey } = useParams();
-  const schema = detail.entity as Node;
+  const root = detail.entity as Node;
   const configured = useOptionalCatalog()?.manifest.projectConfig.environments;
   const inherit = useInheritEnvironments();
-  const byEnvironment = isNode(schema.mutations) ? schema.mutations : undefined;
-  const environments = byEnvironment
-    ? [...(configured || Object.keys(byEnvironment))].sort(sortEnvironmentKeys)
-    : [];
+  const embeds = root.embed !== undefined;
+  const rootByEnvironment = isNode(root.mutations) ? root.mutations : undefined;
+  // A schema that embeds shows the mutations of the schema each environment embeds.
+  const environments =
+    embeds || rootByEnvironment
+      ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(sortEnvironmentKeys)
+      : [];
   const selected = useSelectedEnvironment(environments, environmentKey);
   useScrollToHash([detail.key]);
-
-  // An environment without a list uses the one it inherits from, as the builder resolves it.
-  const lists = (environment: string | undefined) =>
-    !!byEnvironment &&
-    !!environment &&
-    Object.prototype.hasOwnProperty.call(byEnvironment, environment);
-  const inherited = selected ? inherit?.[selected]?.from : undefined;
-  const listFrom = lists(selected) ? selected : lists(inherited) ? inherited : undefined;
-  const rootList = byEnvironment && listFrom ? byEnvironment[listFrom] : undefined;
+  const embedded = useEmbeddedSchema(detail, embeds ? selected : undefined);
+  const schema = embeds ? embedded?.schema || {} : root;
+  const byEnvironment = isNode(schema.mutations) ? schema.mutations : undefined;
+  const { listFrom, list: rootList } = rootListFor(byEnvironment, selected, inherit);
 
   const mutations = [
-    ...(Array.isArray(rootList) ? rootList : []).map((mutation) => ({ path: "", mutation })),
+    ...rootList.map((mutation) => ({ path: "", mutation })),
     ...getSchemaEntryNodes(schema).flatMap(({ path, node }) =>
       (Array.isArray(node.mutations) ? node.mutations : []).map((mutation) => ({
         path,
@@ -272,7 +363,7 @@ export function SchemaMutationsTab() {
     ),
   ];
 
-  if (!byEnvironment && mutations.length === 0) {
+  if (!embeds && !byEnvironment && mutations.length === 0) {
     return (
       <EmptyState
         title="No mutations"
@@ -288,19 +379,28 @@ export function SchemaMutationsTab() {
         validated. Those that always apply, before any others, are applied when the datafile is
         built.
       </p>
-      {byEnvironment && (
+      {(embeds || byEnvironment) && (
         <>
           <EnvironmentPills
             base="mutations"
             environments={environments}
             selectedEnvironment={selected}
           />
-          {selected && (listFrom !== selected || !Array.isArray(rootList) || !rootList.length) && (
-            <p className="text-sm text-muted">
-              {listFrom && listFrom !== selected
-                ? `${selected} uses the mutations of ${listFrom}.`
-                : `${selected} lists no mutations at the root.`}
-            </p>
+          {embeds && (
+            <EmbeddedSchemaLine
+              embedded={embedded}
+              what="mutations"
+              empty={mutations.length === 0}
+              setKey={setKey}
+            />
+          )}
+          {byEnvironment && (
+            <RootListNote
+              selected={selected}
+              listFrom={listFrom}
+              empty={rootList.length === 0}
+              what="mutations"
+            />
           )}
         </>
       )}
@@ -319,17 +419,36 @@ export function SchemaMutationsTab() {
 
 /**
  * A schema's issues: entries on its objects, each reporting an issue when its
- * conditions match, after the object's own rules.
+ * conditions match, after the object's own rules, at the root listed per
+ * environment when it chooses to.
  */
 export function SchemaIssuesTab() {
   const { detail, setKey } = useEntityDetail();
-  const schema = detail.entity as Node;
+  const { environmentKey } = useParams();
+  const root = detail.entity as Node;
+  const configured = useOptionalCatalog()?.manifest.projectConfig.environments;
+  const inherit = useInheritEnvironments();
+  const embeds = root.embed !== undefined;
+  const rootByEnvironment = isNode(root.issues) ? root.issues : undefined;
+  // A schema that embeds shows the issues of the schema each environment embeds.
+  const environments =
+    embeds || rootByEnvironment
+      ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(sortEnvironmentKeys)
+      : [];
+  const selected = useSelectedEnvironment(environments, environmentKey);
   useScrollToHash([detail.key]);
-  const issues = getSchemaEntryNodes(schema).flatMap(({ path, node }) =>
-    (Array.isArray(node.issues) ? node.issues : []).map((issue) => ({ path, issue })),
-  );
+  const embedded = useEmbeddedSchema(detail, embeds ? selected : undefined);
+  const schema = embeds ? embedded?.schema || {} : root;
+  const byEnvironment = isNode(schema.issues) ? schema.issues : undefined;
+  const { listFrom, list: rootList } = rootListFor(byEnvironment, selected, inherit);
+  const issues = [
+    ...rootList.map((issue) => ({ path: "", issue })),
+    ...getSchemaEntryNodes(schema).flatMap(({ path, node }) =>
+      (Array.isArray(node.issues) ? node.issues : []).map((issue) => ({ path, issue })),
+    ),
+  ];
 
-  if (issues.length === 0) {
+  if (!embeds && !byEnvironment && issues.length === 0) {
     return (
       <EmptyState
         title="No issues"
@@ -344,6 +463,31 @@ export function SchemaIssuesTab() {
         Each issue is reported when its conditions match, after the object's own rules, so its
         conditions say when a value fails.
       </p>
+      {(embeds || byEnvironment) && (
+        <>
+          <EnvironmentPills
+            base="issues"
+            environments={environments}
+            selectedEnvironment={selected}
+          />
+          {embeds && (
+            <EmbeddedSchemaLine
+              embedded={embedded}
+              what="issues"
+              empty={issues.length === 0}
+              setKey={setKey}
+            />
+          )}
+          {byEnvironment && (
+            <RootListNote
+              selected={selected}
+              listFrom={listFrom}
+              empty={rootList.length === 0}
+              what="issues"
+            />
+          )}
+        </>
+      )}
       {issues.map(({ path, issue }, index) => (
         <IssueCard
           key={`${path}:${index}`}

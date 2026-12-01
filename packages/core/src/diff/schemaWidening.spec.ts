@@ -381,6 +381,41 @@ describe("diff: widening a delivered schema", () => {
     ]);
   });
 
+  test("a schema that embeds widens with the schema an environment embeds, and with a moved entry", () => {
+    write(
+      "featurevisor.config.js",
+      'module.exports = { tags: ["web"], environments: ["dev", "staging", "production"] };\n',
+    );
+    const version = (maxLength: number) =>
+      `type: object\nproperties:\n  displayName:\n    type: string\n    maxLength: ${maxLength}\n`;
+    write("schemas/signUp/v1.yml", version(40));
+    write("schemas/signUp/v2.yml", version(60));
+    write(
+      "schemas/signUp.yml",
+      "description: Sign up\ntags: [web]\nembed:\n  dev: signUp.v2\n  staging: signUp.v1\n  production: signUp.v1\n",
+    );
+    const from = commit();
+    // The version dev embeds changes, and staging moves to it.
+    write("schemas/signUp/v2.yml", version(80));
+    const edited = commit();
+
+    expect(diffDefinitions(root, getProjectConfig(root), { from, to: edited }).warnings).toEqual([
+      'Schema "signUp" now accepts values it rejected before: displayName.maxLength raised from 60 to 80 in dev. Target "web" delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.',
+    ]);
+
+    write(
+      "schemas/signUp.yml",
+      "description: Sign up\ntags: [web]\nembed:\n  dev: signUp.v2\n  staging: signUp.v2\n  production: signUp.v1\n",
+    );
+    const moved = commit();
+
+    expect(
+      diffDefinitions(root, getProjectConfig(root), { from: edited, to: moved }).warnings,
+    ).toEqual([
+      'Schema "signUp" now accepts values it rejected before: displayName.maxLength raised from 40 to 80 in staging. Target "web" delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.',
+    ]);
+  });
+
   test("a schema whose conditions are only written another way is rewritten, not changed", () => {
     write(
       "featurevisor.config.js",

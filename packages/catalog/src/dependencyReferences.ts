@@ -199,10 +199,17 @@ export function collectAuthoredReferences(
     };
     walkSchemaNodes(entity, (node, _fieldPath, cardPath) => {
       const where = cardPath ? `at ${cardPath}` : undefined;
-      for (const [environment, list] of byEnvironment(node.mutations))
-        visitEntries(list, "mutations", ["mutations", environment, where]);
-      visitEntries(node.issues, "issues", ["issues", where]);
+      for (const field of ["mutations", "issues"] as const)
+        for (const [environment, list] of byEnvironment(node[field]))
+          visitEntries(list, field, [field, environment, where]);
     });
+    // The schema each environment embeds, whose rules, and so whose reads, it takes.
+    if (isNode(entity.embed)) {
+      for (const [environment, embedded] of Object.entries(entity.embed)) {
+        if (typeof embedded === "string" && embedded)
+          add("schema", embedded, joinUsageLocation(["embed", environment], []));
+      }
+    }
   }
 
   return references;

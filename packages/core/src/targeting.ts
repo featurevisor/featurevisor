@@ -8,6 +8,8 @@ import { compileVariableMutation } from "./builder/variableOverrideProgram";
 import {
   forEachSchemaChild,
   forEachSchemaMutation,
+  getEmbeddedSchemas,
+  hasEmbed,
   isSchemaNode,
   schemaPathEnd,
   writtenSchemaNodes,
@@ -171,9 +173,28 @@ export function getSchemaClosure(
 }
 
 /**
+ * What a schema references, and for one that embeds, what the schemas it
+ * embeds in any environment reference, since their rules are copied into it
+ * and their own keys are not delivered through it.
+ */
+export function getDeliveredSchemaReferences(
+  schema: unknown,
+  schemasByKey: Record<string, unknown>,
+): Set<string> {
+  if (!hasEmbed(schema)) return getSchemaReferences(schema);
+  const references = new Set<string>();
+  for (const embedded of getEmbeddedSchemas(schema))
+    getSchemaReferences(schemasByKey[embedded], references);
+  return references;
+}
+
+/**
  * The schemas a target's datafile carries: those it selects, and every schema
  * they reference at any depth, even an excluded one, so each can be validated
- * on its own. Keys keep the order of `schemaKeys`.
+ * on its own. Keys keep the order of `schemaKeys`. Given schemas as one
+ * environment has them, `embed` is resolved already. Given them as written,
+ * a schema that embeds brings what the schemas it embeds reference in any
+ * environment, but not those schemas themselves.
  */
 export function getTargetSchemaKeys(
   target: Pick<Target, "tag" | "tags" | "includeSchemas" | "excludeSchemas">,
@@ -186,6 +207,7 @@ export function getTargetSchemaKeys(
       return schema && targetIncludesSchema(target, key, schema);
     }),
     (key) => schemasByKey[key],
+    (key) => getDeliveredSchemaReferences(schemasByKey[key], schemasByKey),
   );
   return schemaKeys.filter((key) => selected.has(key));
 }

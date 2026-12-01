@@ -201,7 +201,7 @@ await signUp.withInput({ country: 'nl' }).field('city').lookup('Utrecht')
 
 ## Rules per environment
 
-In a project with environments, a schema's root lists its `mutations` by environment, as a feature lists its rules:
+A schema's root lists its `mutations` and `issues` once, for every environment. In a project with environments, either can be listed by environment instead, as a feature lists its rules:
 
 ```yaml
 mutations:
@@ -223,14 +223,40 @@ mutations:
 
 - `mutate` takes the notation of variable mutations ([variables-schemas.md](variables-schemas.md#mutations)). Each environment's datafile holds the schema with its own list, so applications validate against the same key everywhere.
 - Mutations whose conditions are `"*"`, before any others, are applied when the datafile is built, so the datafile holds the changed rules, handles' `constraints` read them, and their issues name no mutation.
-- Lists inherit as rules do, with `inheritEnvironments`, and `dev: []` lists none. Without environments, the root lists its mutations directly. A field's own mutations are always a list, the same in every environment.
-- Lint checks each key is a configured environment and checks each list as any mutations: every path reaches into the base, since a mutation creates no objects on the way, and the schema stays valid with each mutation and the whole list. Set a whole object to add one, such as `properties.taxId.messages: { pattern: ... }`.
+- Lists inherit as rules do, with `inheritEnvironments`, and `dev: []` lists none. A list at the root applies in every environment, so key it by environment only when environments should differ. Without environments, the root always lists them directly. A field's own mutations and issues are always lists, the same in every environment.
+- The root's `issues` take the same two forms, so a new check between fields can reach staging before production.
+- Lint checks each key is a configured environment and checks each list as any mutations or issues: every path reaches into the base, since a mutation creates no objects on the way, and the schema stays valid with each mutation and the whole list. Set a whole object to add one, such as `properties.taxId.messages: { pattern: ... }`.
 - A variable cannot use a schema that varies, by environment or under conditions.
 - Generated types come from the environment whose name starts with `prod`, or `generate-code --environment`.
 
+## A schema per environment
+
+When an environment needs a whole different version rather than a few changed rules, keep each version in its own file and name one for each environment with `embed`:
+
+```yaml
+# schemas/signUp.yml
+description: The sign up form
+
+tags:
+  - web
+
+embed:
+  dev: signUp.v2
+  staging: signUp.v1
+  production: signUp.v1
+```
+
+- Building each environment's datafile copies the schema it names into `signUp`, as that environment has it, its lists by environment included. List a version's mutations and issues once, for every environment, so every environment that embeds it gets the same rules. Lint warns, with `schema_embed_varies`, when a version's lists by environment differ between environments that embed it. Applications validate against `signUp` everywhere, and `signUp.v1` and `signUp.v2` reach a datafile only when a target selects them or something delivered references them, so give versions no tags.
+- Beside `embed` the root holds only `description`, `tags`, `metadata` and `promotable`. Rules, messages, annotations, mutations and issues all come from the schema it names.
+- Entries inherit with `inheritEnvironments`, and every environment must end with a schema. A version cannot embed in turn, and its own references stay references, coming along where it is embedded.
+- `embed` needs a project with environments and goes only at a schema file's root. For one schema everywhere, reference it with `schema: signUp.v1`.
+- Another schema may reference `signUp`. It then reads each environment's version through that reference, and lint checks paths and values read through it against every version, saying in which environments one fails. To read a field only one version has, reference that version, such as `schema: signUp.v2`, rather than the root.
+- Roll out one environment at a time by moving one line per change, then move the last version's rules into the root and delete the versions, which changes no datafile. Lint warns, with `schema_embed_order`, when a version is embedded in environments that are not one unbroken run of the configuration's order.
+- A schema that embeds varies, so no variable may use it. Generated types and schema specs work as for mutations by environment: types from the `prod` environment, specs naming their `environment`.
+
 ## Rules under conditions
 
-Any node can carry `mutations`, the root's listed by environment in a project with environments, as production's are here. Every one whose conditions match applies, in order, when a value is validated:
+Any node can carry `mutations`, the root's a list for every environment, or listed by environment in a project with environments. Every one whose conditions match applies, in order, when a value is validated:
 
 ```yaml
 mutations:
@@ -265,7 +291,7 @@ mutations:
 - A mutation can nest `mutations`, checked only once it matches and applied after its change, so a child can change what its parent adds. A parent with only `mutations` and no `mutate` groups its children under its conditions. Datafiles carry them flat, each child with its parent's conditions joined to its own.
 - Keys are unique within a node, nested mutations included, and no mutation changes a node's `type`, `mutations` or `issues`, so each mutation and issue sits on the node whose fields its conditions read. A message for the `type` code, or a field named `type`, is not a node's `type`, so a mutation may write them. Lint checks the annotations a mutation writes against the file's vocabularies, as written ones are.
 - **Rows of a list.** A mutation in an array's `items` checks each row on its own, its `input` reading that row's fields, and sees nothing past the row. One above the array changes every row alike, through `items` in its paths, such as `properties.invites.items.properties.email.pattern`.
-- An environment's list holds that environment's mutations, so one can start in dev and reach production a pull request later.
+- With the root's mutations listed by environment, an environment's list holds that environment's mutations, so one can start in dev and reach production a pull request later.
 - The segments, flags and global variables a schema's conditions read come along into the datafile, as a feature's dependencies do.
 - Lint checks each operator and value against the field it compares, as it does for attributes, so `input('age') startsWith 'x'` on an integer fails.
 - An issue a mutation set the rule of names it in `issue.mutation`, such as `business` for a missing `taxId`.

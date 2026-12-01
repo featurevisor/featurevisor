@@ -104,6 +104,18 @@ const cases: Array<{
     suffix: "/issues#issue-address-passwordsdiffer",
   },
   {
+    name: "schema issue in an environment's list at the root",
+    type: "schema",
+    location: "issues › staging › nameTaken",
+    suffix: "/issues/staging#issue-nametaken",
+  },
+  {
+    name: "schema issue in the root's plain list",
+    type: "schema",
+    location: "issues › passwordsDiffer",
+    suffix: "/issues#issue-passwordsdiffer",
+  },
+  {
     name: "segment root conditions",
     type: "segment",
     location: "conditions (inside OR)",

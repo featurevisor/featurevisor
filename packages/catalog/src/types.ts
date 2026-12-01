@@ -253,6 +253,8 @@ export interface EntityDetail<T = Record<string, unknown>> {
   >;
   /** Entities referring to this one directly, with every place they do. */
   usedBy?: DirectDependency[];
+  /** Schemas only: for one that embeds, each schema it embeds, as written. */
+  embeddedSchemas?: Record<string, Record<string, unknown>>;
   /** Attributes only: the conditions reading this attribute, by path and operator. */
   conditionValues?: Array<{
     path: string;

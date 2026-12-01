@@ -53,7 +53,12 @@ import {
 } from "../linter/comparisonOperators";
 import { Datasource, FilesystemAdapter, getExistingStateFilePath } from "../datasource";
 import { createDatafileHasher, generateHashForDatafile, refreshDatafileHashes } from "./hashes";
-import { buildSchemasSection, getSchemaDependencyRoots, resolveSchemaEnvironment } from "./schemas";
+import {
+  buildSchemasSection,
+  getSchemaDependencyRoots,
+  resolveSchemaEnvironment,
+  settleSchema,
+} from "./schemas";
 import { getTargetSchemaKeys } from "../targeting";
 
 import { getTraffic } from "./traffic";
@@ -386,17 +391,30 @@ export async function buildDatafile(
     }
   }
   // Schemas, as the environment being built has them, for variables' schema references and delivery.
+  // A schema that embeds reads the one it embeds as written, so every file is read first.
   const schemaKeys = await datasource.listSchemas();
-  const schemasByKey: Record<string, Schema> = {};
+  const writtenSchemas: Record<string, Schema> = {};
   for (const key of schemaKeys) {
     try {
-      schemasByKey[key] = resolveSchemaEnvironment(
-        await datasource.readSchema(key),
-        options.environment,
-        projectConfig,
-      );
+      writtenSchemas[key] = await datasource.readSchema(key);
     } catch {
       // Schema file may be invalid; skip for datafile build
+    }
+  }
+  const schemasByKey: Record<string, Schema> = {};
+  for (const key of Object.keys(writtenSchemas)) {
+    try {
+      // Settled, so a reference a mutation that always applies replaces brings nothing along.
+      schemasByKey[key] = settleSchema(
+        resolveSchemaEnvironment(
+          writtenSchemas[key],
+          options.environment,
+          projectConfig,
+          writtenSchemas,
+        ),
+      );
+    } catch {
+      // A schema lint reports, such as one embedding a schema that does not exist; skip it.
     }
   }
 

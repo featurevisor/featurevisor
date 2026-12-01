@@ -130,11 +130,16 @@ export function findReservedSchemaNames(
     if (Array.isArray(node.oneOf))
       node.oneOf.forEach((branch, index) => visit(branch, [...at, "oneOf", index]));
     // A list, or at a schema's root a list per environment.
-    if (isMap(node.mutations)) {
-      for (const [environment, list] of Object.entries(node.mutations))
-        entries(list, [...at, "mutations", environment], "Mutation key", "mutations");
-    } else entries(node.mutations, [...at, "mutations"], "Mutation key", "mutations");
-    entries(node.issues, [...at, "issues"], "Issue key", "issues");
+    for (const [field, kind] of [
+      ["mutations", "Mutation key"],
+      ["issues", "Issue key"],
+    ] as const) {
+      const value = node[field];
+      if (isMap(value)) {
+        for (const [environment, list] of Object.entries(value))
+          entries(list, [...at, field, environment], kind, field);
+      } else entries(value, [...at, field], kind, field);
+    }
   };
   visit(schema, path);
   return found;

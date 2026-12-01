@@ -2628,6 +2628,53 @@ describe("promoteProjectSets", function () {
     );
   });
 
+  it("promotes the schemas a schema embeds along with it", async function () {
+    const root = await createProject({
+      configContent: [
+        "module.exports = {",
+        "  sets: true,",
+        "  environments: ['test', 'live'],",
+        "  tags: ['all', 'web'],",
+        "};",
+        "",
+      ].join("\n"),
+    });
+    // The project's feature and its spec are written for sets without environments.
+    for (const set of ["dev", "staging"]) {
+      fs.rmSync(path.join(root, `sets/${set}/features`), { recursive: true });
+      fs.rmSync(path.join(root, `sets/${set}/tests`), { recursive: true });
+    }
+    await writeFile(
+      root,
+      "sets/dev/schemas/signUp.yml",
+      "description: Sign up\ntags:\n  - web\nembed:\n  test: signUp.v2\n  live: signUp.v1\n",
+    );
+    for (const version of ["v1", "v2"])
+      await writeFile(
+        root,
+        `sets/dev/schemas/signUp/${version}.yml`,
+        "description: A version\ntype: string\n",
+      );
+    const projectConfig = getProjectConfig(root);
+    const datasource = new Datasource(projectConfig, root);
+
+    const result = await promoteProjectSets(projectConfig, datasource, {
+      from: "dev",
+      to: "staging",
+      tag: "web",
+      allowEmpty: true,
+      apply: true,
+    });
+
+    expect(result.files.created).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("schemas/signUp.yml"),
+        expect.stringContaining(path.join("schemas", "signUp", "v1.yml")),
+        expect.stringContaining(path.join("schemas", "signUp", "v2.yml")),
+      ]),
+    );
+  });
+
   it("rejects removed Groups in the source set before promotion", async function () {
     const root = await createProject();
     await writeFile(

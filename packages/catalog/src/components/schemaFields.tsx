@@ -3,6 +3,12 @@ import { Link } from "react-router-dom";
 
 import { isNode, mutateEntries, walkSchemaNodes } from "./schemaNodes";
 import { OverviewSection } from "./ui";
+import { getEntityRoute } from "../entityTypes";
+import {
+  getEmbeddedByEnvironment,
+  groupEmbeddedByKey,
+  type InheritEnvironments,
+} from "../environmentInheritance";
 import type { Node } from "./schemaNodes";
 import {
   SchemaRefLink,
@@ -107,13 +113,19 @@ interface RuleLink {
   key: string;
   kind: "mutation" | "issue";
   to: { pathname: string; hash: string };
-  /** The environments whose root lists hold it, for a schema with mutations by environment. */
+  /** The environments whose root lists hold it, for a schema with mutations or issues by environment. */
   environments: string[];
 }
 
 type Changes = Map<string, RuleLink[]>;
 
 const ChangesContext = React.createContext<Changes>(new Map());
+
+/**
+ * Where a card's links to mutations and issues lead: its own schema's tabs, or
+ * another schema's, for a schema shown inside the one that embeds it.
+ */
+const RuleLinkBaseContext = React.createContext<string | undefined>(undefined);
 
 /**
  * The fields a mutation changes, by dot paths relative to its node, `""` for
@@ -188,8 +200,14 @@ function walkMutations(
   }
 }
 
-/** A node's issue entries, and those nested under them. */
-function walkIssues(changes: Changes, entries: unknown, fieldPath: string, cardPath: string) {
+/** A node's issue entries in one environment's list, or in its only list, and those nested under them. */
+function walkIssues(
+  changes: Changes,
+  entries: unknown,
+  environment: string | undefined,
+  fieldPath: string,
+  cardPath: string,
+) {
   if (!Array.isArray(entries)) return;
   for (const entry of entries) {
     if (!isNode(entry) || typeof entry.key !== "string") continue;
@@ -202,43 +220,47 @@ function walkIssues(changes: Changes, entries: unknown, fieldPath: string, cardP
           key: entry.key,
           kind: "issue",
           to: {
-            pathname: "issues",
+            pathname: environment ? `issues/${environment}` : "issues",
             hash: `#issue-${slugifyFragment(`${cardPath} ${entry.key}`)}`,
           },
-          environments: [],
+          environments: environment ? [environment] : [],
         },
       );
     }
-    walkIssues(changes, entry.issues, fieldPath, cardPath);
+    walkIssues(changes, entry.issues, environment, fieldPath, cardPath);
   }
 }
 
 /** Every mutation and issue entry in a schema, by the field paths they change or report on. */
 function collectChanges(schema: Node): Changes {
   const changes: Changes = new Map();
-  walkSchemaNodes(schema, (node, fieldPath, cardPath) => {
-    const lists: [string | undefined, unknown][] = Array.isArray(node.mutations)
-      ? [[undefined, node.mutations]]
-      : isNode(node.mutations)
-        ? Object.entries(node.mutations)
+  // A list, or at the root a list per environment.
+  const lists = (entries: unknown): [string | undefined, unknown][] =>
+    Array.isArray(entries)
+      ? [[undefined, entries]]
+      : isNode(entries)
+        ? Object.entries(entries)
         : [];
-    for (const [environment, list] of lists)
+  walkSchemaNodes(schema, (node, fieldPath, cardPath) => {
+    for (const [environment, list] of lists(node.mutations))
       walkMutations(changes, list, environment, fieldPath, cardPath);
-    walkIssues(changes, node.issues, fieldPath, cardPath);
+    for (const [environment, list] of lists(node.issues))
+      walkIssues(changes, list, environment, fieldPath, cardPath);
   });
   return changes;
 }
 
 function RuleLinkChip(props: { link: RuleLink }) {
   const { link } = props;
+  const base = React.useContext(RuleLinkBaseContext);
   const where = link.environments.length > 0 ? ` in ${link.environments.join(", ")}` : "";
   return (
     <Link
-      to={link.to}
+      to={base ? { ...link.to, pathname: `${base}/${link.to.pathname}` } : link.to}
       title={
         link.kind === "mutation"
           ? `Mutation ${link.key}${where}, on the Mutations tab`
-          : `Issue ${link.key}, on the Issues tab`
+          : `Issue ${link.key}${where}, on the Issues tab`
       }
       className="rounded-md border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted transition-colors hover:border-pill hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
@@ -800,21 +822,79 @@ export function SchemaValue(props: { schema: Node; setKey?: string }) {
 }
 
 /** A schema on its Overview: as choices, as one value, or as fields, whichever reads it best. */
-export function SchemaOverview(props: { schema: Node; setKey?: string }) {
+export function SchemaOverview(props: { schema: Node; setKey?: string; title?: string }) {
   const { schema, setKey } = props;
   if (isChoiceList(schema))
     return (
-      <OverviewSection title="Choices">
+      <OverviewSection title={props.title ?? "Choices"}>
         <SchemaChoices schema={schema} setKey={setKey} />
       </OverviewSection>
     );
   return (
-    <OverviewSection title="Structure">
+    <OverviewSection title={props.title ?? "Structure"}>
       {usesSchemaStructureTable(schema as SchemaLike) ? (
         <SchemaFields schema={schema} setKey={setKey} />
       ) : (
         <SchemaValue schema={schema} setKey={setKey} />
       )}
     </OverviewSection>
+  );
+}
+
+/** Names as a sentence lists them: "dev", "dev and staging", "dev, staging and production". */
+function listed(names: string[]) {
+  return names.length < 2
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
+ * A schema that embeds another in each environment: each schema it embeds,
+ * once, under the environments that embed it, with that schema's card, whose
+ * links lead to that schema's own tabs.
+ */
+export function SchemaEmbedOverview(props: {
+  schema: Node;
+  embedded: Record<string, Node>;
+  environments: string[];
+  inherit?: InheritEnvironments;
+  setKey?: string;
+}) {
+  const { schema, embedded, environments, inherit, setKey } = props;
+  const entries = getEmbeddedByEnvironment(schema.embed, environments, inherit);
+  const groups = groupEmbeddedByKey(entries);
+  const inherited = entries.filter((entry) => entry.inheritedFrom && entry.key);
+  return (
+    <>
+      <OverviewSection title="Embeds">
+        <p className="text-sm text-muted">
+          The schema each environment embeds is copied into this one when its datafiles are built,
+          so applications validate against this key in every environment.
+          {inherited.length > 0 &&
+            ` ${listed(inherited.map((entry) => `${entry.environment} inherits its entry from ${entry.inheritedFrom}`))}.`}
+        </p>
+      </OverviewSection>
+      {groups.map(({ key, environments: where }) => {
+        const route = getEntityRoute("schema", key, setKey);
+        return (
+          <section key={key} className="space-y-2">
+            <p className="text-sm text-text">
+              <span className="font-semibold">{listed(where)}</span>
+              <span className="text-muted"> embed{where.length === 1 ? "s" : ""} </span>
+              <Link to={route} className="font-mono text-primary hover:underline">
+                {key}
+              </Link>
+            </p>
+            {embedded[key] ? (
+              <RuleLinkBaseContext.Provider value={route}>
+                <SchemaOverview schema={embedded[key]} setKey={setKey} />
+              </RuleLinkBaseContext.Provider>
+            ) : (
+              <p className="text-sm text-muted">This schema could not be read.</p>
+            )}
+          </section>
+        );
+      })}
+    </>
   );
 }

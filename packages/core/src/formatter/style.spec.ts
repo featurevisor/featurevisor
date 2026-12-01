@@ -6,6 +6,31 @@ import { formatDefinition } from "./formatDefinition";
 // style.ts. Every other test holds whatever the style is.
 
 describe("the house style", () => {
+  it("places a schema's embed after its metadata, one line per environment in the order written", () => {
+    const source = [
+      "embed:",
+      "  production: signUp.v1",
+      "  dev: signUp.v2",
+      "tags: [web]",
+      "description: Sign up",
+      "",
+    ].join("\n");
+
+    expect(formatDefinition("schema", source, parsers.yml).output).toBe(
+      [
+        "description: Sign up",
+        "",
+        "tags:",
+        "  - web",
+        "",
+        "embed:",
+        "  production: signUp.v1",
+        "  dev: signUp.v2",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("places metadata after a definition's description and tags, and orders each deadline", () => {
     const source = [
       "bucketBy: userId",
@@ -314,6 +339,40 @@ describe("the house style", () => {
         "      - key: shipsElsewhere",
         "        conditions: input('shippingCountry') != input('billingCountry')",
         "        message: Ship to the billing country",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("orders a root's issues by environment as its mutations, with a blank line between environments", () => {
+    const source = [
+      "issues:",
+      "  staging:",
+      "    - message: The passwords do not match",
+      "      conditions: input('confirmPassword') != input('password')",
+      "      key: passwordsDiffer",
+      "    - key: nameIsEmail",
+      "      message: Choose another name",
+      "      conditions: input('name') == input('email')",
+      "  production: []",
+      "type: object",
+      "",
+    ].join("\n");
+
+    expect(formatDefinition("schema", source, parsers.yml).output).toBe(
+      [
+        "type: object",
+        "",
+        "issues:",
+        "  staging:",
+        "    - key: passwordsDiffer",
+        "      conditions: input('confirmPassword') != input('password')",
+        "      message: The passwords do not match",
+        "    - key: nameIsEmail",
+        "      conditions: input('name') == input('email')",
+        "      message: Choose another name",
+        "",
+        "  production: []",
         "",
       ].join("\n"),
     );

@@ -154,3 +154,16 @@ export function forEachSchemaMutation(
     }
   }
 }
+
+/** Whether a schema's root embeds another schema for each environment. */
+export function hasEmbed(schema: unknown): schema is SchemaNode & { embed: unknown } {
+  return isSchemaNode(schema) && schema.embed !== undefined;
+}
+
+/** The schemas a schema embeds in any environment, once each, in the order it names them. */
+export function getEmbeddedSchemas(schema: unknown): string[] {
+  if (!isSchemaNode(schema) || !isSchemaNode(schema.embed)) return [];
+  return [
+    ...new Set(Object.values(schema.embed).filter((key): key is string => typeof key === "string")),
+  ];
+}

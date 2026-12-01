@@ -1,6 +1,8 @@
 import {
+  getEmbeddedByEnvironment,
   getInheritedEnvironments,
   getInheritedFrom,
+  groupEmbeddedByKey,
   withInherited,
   withInheritedEntries,
 } from "./environmentInheritance";
@@ -57,5 +59,26 @@ describe("Catalog environment inheritance", () => {
     expect(getInheritedEnvironments({ rules: { dev: [], staging: [] } }, inherit)).toBeUndefined();
     expect(getInheritedEnvironments({}, inherit)).toBeUndefined();
     expect(getInheritedEnvironments({ rules: { staging: [] } }, undefined)).toBeUndefined();
+  });
+});
+
+describe("embed by environment", () => {
+  test("each environment takes its own entry, or the one it inherits", () => {
+    const entries = getEmbeddedByEnvironment(
+      { staging: "signUp.v2", production: "signUp.v1" },
+      ["dev", "staging", "production", "qa"],
+      { dev: { from: "staging" } },
+    );
+    expect(entries).toEqual([
+      { environment: "dev", key: "signUp.v2", inheritedFrom: "staging" },
+      { environment: "staging", key: "signUp.v2" },
+      { environment: "production", key: "signUp.v1" },
+      { environment: "qa" },
+    ]);
+    expect(groupEmbeddedByKey(entries)).toEqual([
+      { key: "signUp.v2", environments: ["dev", "staging"] },
+      { key: "signUp.v1", environments: ["production"] },
+    ]);
+    expect(getEmbeddedByEnvironment("signUp.v1", ["dev"], undefined)).toEqual([]);
   });
 });

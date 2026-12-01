@@ -27,6 +27,16 @@ import { getSchemaMutationFindings } from "./schemaMutations";
 import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
 import { getSchemaPatternError, getSchemaPatterns } from "./schemaPatterns";
 import { describeReferenceLoop, findReferenceLoop } from "./schemaReferences";
+import {
+  getEmbeddedVersionFindings,
+  getSchemaEmbedFindings,
+  getSchemaLintViews,
+  listed,
+  mergeViewFindings,
+  type SchemaLintView,
+} from "./schemaEmbed";
+import { getEmbeddedSchemaKey } from "../builder/schemas";
+import { hasEmbed } from "../schemaNodes";
 import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
 import { getTargetZodSchema } from "./targetSchema";
@@ -1386,16 +1396,23 @@ export async function lintProject(
   // A schema other files reference as a vocabulary may require the built in names it cannot declare.
   const vocabularyBuiltIns = getVocabularyBuiltIns(schemasByKey);
   const vocabularyZodSchemas = new Map<string, typeof schemaZodSchema>();
-  const schemaZodSchemaFor = (key: string) => {
+  // A view that reads a schema that embeds as the one an environment embeds checks with its own.
+  const schemaZodSchemaFor = (key: string, view?: SchemaLintView) => {
     const builtIns = Object.prototype.hasOwnProperty.call(vocabularyBuiltIns, key)
       ? vocabularyBuiltIns[key]
       : undefined;
-    if (!builtIns) return schemaZodSchema;
-    const id = [...builtIns].sort().join(",");
+    const embeds = view && Object.keys(view.embeds).length > 0 ? view.embeds : undefined;
+    if (!builtIns && !embeds) return schemaZodSchema;
+    const id = JSON.stringify([builtIns ? [...builtIns].sort() : [], embeds ?? {}]);
     if (!vocabularyZodSchemas.has(id))
       vocabularyZodSchemas.set(
         id,
-        getSchemaZodSchema(schemas, schemasByKey, projectConfig, builtIns),
+        getSchemaZodSchema(
+          schemas,
+          embeds ? view!.schemasByKey : schemasByKey,
+          projectConfig,
+          builtIns,
+        ),
       );
     return vocabularyZodSchemas.get(id)!;
   };
@@ -1468,34 +1485,75 @@ export async function lintProject(
           parsed,
         );
 
-        const fileZodSchema = schemaZodSchemaFor(key);
-        const result = fileZodSchema.safeParse(parsed, diagnosticParseOptions);
+        // Checked once, or once for each set of schemas that embed and are reached through
+        // references, as environments read them.
+        const views = getSchemaLintViews(key, schemasByKey, projectConfig);
+        const results = views.map((view) =>
+          schemaZodSchemaFor(key, view).safeParse(parsed, diagnosticParseOptions),
+        );
 
-        if (!result.success && "error" in result) {
-          await reportZodValidationError("schema", key, fullPath, result.error);
+        if (results.some((result) => !result.success)) {
+          const issues = mergeViewFindings(
+            views,
+            results.map((result) =>
+              !result.success && "error" in result ? result.error.issues : [],
+            ),
+          );
+          await reportZodValidationError("schema", key, fullPath, new ZodError(issues));
         } else {
-          // Changes per environment and under conditions, checked with lint's own schema rules.
-          const mutationFindings = getSchemaMutationFindings(parsed, {
-            projectConfig,
-            schemasByKey,
-            schemaZodSchema: fileZodSchema,
-            conditionsZodSchema: schemaConditionsZodSchema,
-          });
-          // Annotations against the file's vocabularies, which read values with the schemas engine.
-          const annotationFindings = getSchemaAnnotationFindings(parsed, schemasByKey);
-          const errors: { path: (string | number)[]; message: string; code?: string }[] = [
-            ...annotationFindings.errors,
-            ...mutationFindings.filter((finding) => !finding.warning),
-          ];
-          // A loop of references at the same value fails every value closed in applications.
-          const loop = findReferenceLoop(key, schemasByKey);
-          if (loop) {
-            errors.push({
-              path: loop.path,
-              message: describeReferenceLoop(key, loop),
-              code: "schema_reference_loop",
+          type Finding = { path: (string | number)[]; message: string; code?: string };
+          const checked = views.map((view) => {
+            // Changes per environment and under conditions, checked with lint's own schema rules.
+            const mutationFindings = getSchemaMutationFindings(parsed, {
+              projectConfig,
+              schemasByKey: view.schemasByKey,
+              schemaZodSchema: schemaZodSchemaFor(key, view),
+              conditionsZodSchema: schemaConditionsZodSchema,
             });
-          }
+            // Annotations against the file's vocabularies, which read values with the schemas engine.
+            const annotationFindings = getSchemaAnnotationFindings(parsed, view.schemasByKey);
+            // A loop of references at the same value fails every value closed in applications.
+            const loop = findReferenceLoop(key, view.schemasByKey);
+            return {
+              errors: [
+                ...annotationFindings.errors,
+                ...mutationFindings.filter((finding) => !finding.warning),
+              ] as Finding[],
+              loops: loop
+                ? [
+                    {
+                      path: loop.path,
+                      message: describeReferenceLoop(key, loop),
+                      code: "schema_reference_loop",
+                    },
+                  ]
+                : [],
+              mutationWarnings: mutationFindings.filter((finding) => finding.warning),
+              annotationWarnings: annotationFindings.warnings,
+              messageWarnings: getMessageWarnings(parsed, view.schemasByKey),
+            };
+          });
+          // The schema each environment embeds, and what embedding it gives each environment, and
+          // for a schema others embed, whether each environment that embeds it gets the same rules.
+          const embedFindings = [
+            ...getSchemaEmbedFindings(key, parsed, {
+              projectConfig,
+              schemaKeys: schemas,
+              schemasByKey,
+            }),
+            ...getEmbeddedVersionFindings(key, parsed, { projectConfig, schemasByKey }),
+          ];
+          const errors: Finding[] = [
+            ...mergeViewFindings(
+              views,
+              checked.map((view) => view.errors),
+            ),
+            ...embedFindings.filter((finding) => !finding.warning),
+            ...mergeViewFindings(
+              views,
+              checked.map((view) => view.loops),
+            ),
+          ];
           if (errors.length > 0) {
             await reportZodValidationError(
               "schema",
@@ -1512,7 +1570,13 @@ export async function lintProject(
               ),
             );
           }
-          for (const warning of mutationFindings.filter((finding) => finding.warning)) {
+          for (const warning of [
+            ...mergeViewFindings(
+              views,
+              checked.map((view) => view.mutationWarnings),
+            ),
+            ...embedFindings.filter((finding) => finding.warning),
+          ]) {
             await reportWarning({
               filePath: path.relative(process.cwd(), fullPath),
               entityType: "schema",
@@ -1522,7 +1586,10 @@ export async function lintProject(
               message: warning.message,
             });
           }
-          for (const warning of annotationFindings.warnings) {
+          for (const warning of mergeViewFindings(
+            views,
+            checked.map((view) => view.annotationWarnings),
+          )) {
             await reportWarning({
               filePath: path.relative(process.cwd(), fullPath),
               entityType: "schema",
@@ -1532,7 +1599,10 @@ export async function lintProject(
               message: warning.message,
             });
           }
-          for (const warning of getMessageWarnings(parsed, schemasByKey)) {
+          for (const warning of mergeViewFindings(
+            views,
+            checked.map((view) => view.messageWarnings),
+          )) {
             await reportWarning({
               filePath: path.relative(process.cwd(), fullPath),
               entityType: "schema",
@@ -1642,6 +1712,12 @@ export async function lintProject(
     }
   }
 
+  // Schemas whose rules reach applications only copied into a delivered schema that embeds them:
+  // for each, the schemas that embed it, with the targets delivering them and where they embed it.
+  const embeddedThrough = new Map<
+    string,
+    Map<string, { targets: Set<string>; environments: Set<string> }>
+  >();
   // Patterns in a target's `includeSchemas` and `excludeSchemas` must match a schema, and
   // schema "2" targets deliver none. Returns the targets that deliver each schema.
   async function reportTargetSchemaPatterns() {
@@ -1698,6 +1774,19 @@ export async function lintProject(
       }
       for (const schemaKey of delivered) {
         deliveringTargets.set(schemaKey, [...(deliveringTargets.get(schemaKey) || []), targetKey]);
+        // A schema that embeds brings each environment's schema's rules, and so its patterns.
+        const root = schemasByKey[schemaKey];
+        if (!hasEmbed(root) || !Array.isArray(projectConfig.environments)) continue;
+        for (const environment of projectConfig.environments) {
+          const { key: embedded } = getEmbeddedSchemaKey(root, environment, projectConfig);
+          if (embedded === undefined || !schemasByKey[embedded]) continue;
+          const roots = embeddedThrough.get(embedded) || new Map();
+          embeddedThrough.set(embedded, roots);
+          const through = roots.get(schemaKey) || { targets: new Set(), environments: new Set() };
+          roots.set(schemaKey, through);
+          through.targets.add(targetKey);
+          through.environments.add(environment);
+        }
       }
     }
     return deliveringTargets;
@@ -1707,11 +1796,24 @@ export async function lintProject(
   // strict rules, since applications test untrusted input against it. So is every pattern of an
   // `input` leaf, whose conditions lint already holds to the conditions' subset and those rules.
   async function reportDeliveredSchemaPatterns(deliveringTargets: Map<string, string[]>) {
-    for (const [schemaKey, targetKeys] of deliveringTargets) {
+    const quoted = (keys: Iterable<string>) => [...keys].map((one) => `"${one}"`).join(", ");
+    // A schema delivered under its own key says so, and one only embedded names what embeds it.
+    const reasons = new Map<string, string>();
+    for (const [schemaKey, targetKeys] of deliveringTargets)
+      reasons.set(schemaKey, `target ${quoted(targetKeys)} delivers this schema`);
+    for (const [schemaKey, roots] of embeddedThrough) {
+      if (reasons.has(schemaKey)) continue;
+      const [[root, { targets, environments }]] = [...roots];
+      const more = roots.size > 1 ? ` and ${roots.size - 1} more` : "";
+      reasons.set(
+        schemaKey,
+        `target ${quoted(targets)} delivers this schema as "${root}"${more} in ${listed([...environments])}`,
+      );
+    }
+    for (const [schemaKey, reason] of reasons) {
       if (keyPattern && !keyPattern.test(schemaKey)) continue;
       const schema = schemasByKey[schemaKey];
       const fullPath = getFullPathFromKey("schema", schemaKey);
-      const delivering = targetKeys.map((targetKey) => `"${targetKey}"`).join(", ");
       // A leaf compiled from an expression is reported at its place in the expression.
       expressionContext = { fullPath, records: getConditionExpressions(schema) };
       try {
@@ -1731,8 +1833,8 @@ export async function lintProject(
             key: schemaKey,
             fullPath,
             message: portableError
-              ? `${what} ${portableError} in the cross-SDK regex subset, since target ${delivering} delivers this schema to applications.`
-              : `${what} ${backtrackingError}. Target ${delivering} delivers this schema to applications, which test untrusted input against it.`,
+              ? `${what} ${portableError} in the cross-SDK regex subset, since ${reason} to applications.`
+              : `${what} ${backtrackingError}. T${reason.slice(1)} to applications, which test untrusted input against it.`,
             pathParts: patternPath,
             code: portableError ? "unportable_regex" : "regex_backtracking",
           });

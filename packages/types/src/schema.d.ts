@@ -109,11 +109,22 @@ export interface DatafileSchemaIssueEntry {
 
 /**
  * A schema's mutations by environment, as features' rules are: at the root of
- * a schema in a project with environments. An environment without a list uses
- * the list of the one it inherits from, and `[]` means none.
+ * a schema in a project with environments, which may instead list them once
+ * for every environment. An environment without a list uses the list of the
+ * one it inherits from, and `[]` means none.
  */
 export interface SchemaMutationsByEnvironment {
   [environment: string]: SchemaMutation[];
+}
+
+/** A schema's issues by environment, at its root, as its mutations can be. */
+export interface SchemaIssuesByEnvironment {
+  [environment: string]: SchemaIssueEntry[];
+}
+
+/** The schema each environment embeds, by key, at the root of a schema in a project with environments. */
+export interface SchemaEmbed {
+  [environment: string]: SchemaKey;
 }
 
 // adapted JSON Schema for Featurevisor
@@ -125,6 +136,14 @@ export interface Schema {
   metadata?: Metadata;
   /** Only at the root. Tag based targets deliver the schema in their datafiles. */
   tags?: Tag[];
+  /**
+   * Only at the root, in a project with environments: the schema each
+   * environment uses, copied into this one when its datafiles are built. A
+   * schema that embeds holds no rules of its own, only `description`, `tags`,
+   * `metadata` and `promotable`. An environment without an entry uses the one
+   * it inherits from.
+   */
+  embed?: SchemaEmbed;
   /** Only at the root: what this file's `annotations` hold, as one object schema, inline or by reference. */
   annotationsSchema?: Schema;
   /**
@@ -173,14 +192,19 @@ export interface Schema {
   annotations?: SchemaAnnotations;
 
   /**
-   * Changes to this node's rules when conditions match, at validation time. At
-   * a schema's root in a project with environments, a list per environment. A
-   * datafile carries them compiled, as `DatafileSchema` types them.
+   * Changes to this node's rules when conditions match, at validation time. A
+   * list applies in every environment. At a schema's root in a project with
+   * environments, a list per environment instead. A datafile carries them
+   * compiled, as `DatafileSchema` types them.
    */
   mutations?: SchemaMutation[] | SchemaMutationsByEnvironment;
 
-  /** Issues an object reports when their conditions match, after its own rules. */
-  issues?: SchemaIssueEntry[] | DatafileSchemaIssueEntry[];
+  /**
+   * Issues an object reports when their conditions match, after its own rules.
+   * A list applies in every environment. At a schema's root in a project with
+   * environments, a list per environment instead.
+   */
+  issues?: SchemaIssueEntry[] | DatafileSchemaIssueEntry[] | SchemaIssuesByEnvironment;
 }
 
 /**
@@ -198,9 +222,13 @@ export type DatafileSchema = Omit<
   | "tags"
   | "annotationsSchema"
   | "optionSchema"
+  | "embed"
   | "mutations"
+  | "issues"
 > & {
   hash?: string;
   /** The environment's list, compiled, with the mutations that always apply already applied. */
   mutations?: DatafileSchemaMutation[];
+  /** The environment's list, flat. */
+  issues?: SchemaIssueEntry[] | DatafileSchemaIssueEntry[];
 };
