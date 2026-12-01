@@ -249,6 +249,7 @@ embed:
 - Beside `embed` the root holds only `description`, `tags`, `metadata` and `promotable`. Rules, messages, annotations, mutations and issues all come from the schema it names.
 - Entries inherit with `inheritEnvironments`, and every environment must end with a schema. A version cannot embed in turn, and its own references stay references, coming along where it is embedded.
 - `embed` needs a project with environments and goes only at a schema file's root. For one schema everywhere, reference it with `schema: signUp.v1`.
+- Another schema may reference `signUp`. It then reads each environment's version through that reference, and lint checks paths and values read through it against every version, saying in which environments one fails.
 - Roll out one environment at a time by moving one line per change, then move the last version's rules into the root and delete the versions, which changes no datafile. Lint warns, with `schema_embed_order`, when a version is embedded in environments that are not one unbroken run of the configuration's order.
 - A schema that embeds varies, so no variable may use it. Generated types and schema specs work as for mutations by environment: types from the `prod` environment, specs naming their `environment`.
 
