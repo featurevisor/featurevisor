@@ -862,7 +862,7 @@ export function SchemaEmbedOverview(props: {
           The schema each environment embeds is copied into this one when its datafiles are built,
           so applications validate against this key in every environment.
           {inherited.length > 0 &&
-            ` ${listed(inherited.map((entry) => `${entry.environment} inherits ${entry.inheritedFrom}'s`))}.`}
+            ` ${listed(inherited.map((entry) => `${entry.environment} inherits its entry from ${entry.inheritedFrom}`))}.`}
         </p>
       </OverviewSection>
       {groups.map(({ key, environments: where }) => {
