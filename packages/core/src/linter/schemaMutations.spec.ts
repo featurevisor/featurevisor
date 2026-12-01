@@ -1837,14 +1837,64 @@ mutations:
     ]);
   });
 
-  test("mutations by environment sit at a schema's root, in a project with environments", async () => {
+  test("mutations and issues are a list for every environment, or at the root a list per environment", async () => {
     const withoutEnvironments = await lint({
       "featurevisor.config.js": `module.exports = ${JSON.stringify({ tags: ["web"], conditionExpressions: true })};`,
-      "schemas/signUp.yml": `description: A sign up form\n\ntype: string\n\nmutations:\n  dev: []\n`,
+      "schemas/signUp.yml": `description: A sign up form\n\ntype: object\n\nmutations:\n  dev: []\n\nissues:\n  dev: []\n`,
     });
     expect(withoutEnvironments.map(({ message }) => message)).toEqual([
-      "Mutations by environment need a project with environments, so this schema's `mutations` are a list. In a project with sets, each set has its own schema files.",
+      "Listing mutations by environment needs a project with environments, so this schema's `mutations` are a list. In a project with sets, each set has its own schema files.",
+      "Listing issues by environment needs a project with environments, so this schema's `issues` are a list. In a project with sets, each set has its own schema files.",
     ]);
+
+    // At the root, a list is the same in every environment, and a map lists them per environment.
+    const lists = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  name:
+    type: string
+  email:
+    type: string
+
+mutations:
+  - key: everywhere
+    conditions: "*"
+    mutate:
+      properties.name.maxLength: 80
+
+issues:
+  - key: nameIsEmail
+    conditions: input('name') == input('email')
+    path: name
+    message: Choose another name
+`,
+      "schemas/account.yml": `description: An account
+
+type: object
+
+properties:
+  name:
+    type: string
+  email:
+    type: string
+
+mutations:
+  production: []
+
+issues:
+  staging:
+    - key: nameIsEmail
+      conditions: input('name') == input('email')
+      path: name
+      message: Choose another name
+
+  production: []
+`,
+    });
+    expect(lists).toEqual([]);
 
     const misplaced = await lint({
       "schemas/form.yml": `description: A form
@@ -1856,23 +1906,58 @@ properties:
     type: string
     mutations:
       production: []
+  address:
+    type: object
+    properties:
+      city:
+        type: string
+    issues:
+      production: []
 
-mutations:
-  - key: everywhere
-    conditions: "*"
-    mutate:
-      properties.name.maxLength: 80
+issues:
+  qa: []
 `,
     });
     expect(misplaced.map(({ at, message }) => [at, message])).toEqual([
-      [
-        "mutations",
-        "In a project with environments, a schema's root `mutations` go under environment names, as features' rules do, such as `mutations: { production: [...] }`. A field's own mutations stay a list.",
-      ],
+      ["issues.qa", 'Unknown environment "qa". Environments: dev, staging, production.'],
       [
         "properties.name.mutations",
         "Only a schema's root lists its mutations by environment. A field's mutations are a list, the same in every environment.",
       ],
+      [
+        "properties.address.issues",
+        "Only a schema's root lists its issues by environment. A field's issues are a list, the same in every environment.",
+      ],
+    ]);
+  });
+
+  test("each environment's list of issues is checked as any list", async () => {
+    const errors = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  name:
+    type: string
+
+issues:
+  staging:
+    - key: nameTaken
+      conditions: input('nickname') exists
+      path: name
+      message: Taken
+
+  production:
+    - key: nameTaken
+      conditions: input('name') == 'Ada'
+      path: nickname
+      message: Taken
+`,
+    });
+    expect(errors.map(({ at }) => at)).toEqual([
+      "issues.staging.0.conditions.input",
+      "issues.production.0.path",
     ]);
   });
 

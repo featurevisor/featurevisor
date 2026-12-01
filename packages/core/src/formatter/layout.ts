@@ -127,12 +127,13 @@ const SHAPES: Record<EntityType, Shape> = {
     metadata,
     // One line per environment, in the order written.
     embed: dict(VALUE),
-    // A list, or at the root a list per environment, as a feature's rules are.
+    // A list, or at the root a list per environment instead.
     mutations: byEnvironment(
       schemaMutation,
       blankLines.schemaMutations,
       blankLines.schemaMutationEnvironments,
     ),
+    issues: byEnvironment(schemaIssue, false, blankLines.schemaIssueEnvironments),
   })),
   segment: file(keyOrder.segment, () => ({ metadata })),
   feature: file(keyOrder.feature, () => ({

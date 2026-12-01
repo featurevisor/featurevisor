@@ -904,8 +904,15 @@ export function planConversion(project: Project, options: ConvertOptions): Plan 
     const varying = project.files
       .filter((file) => file.kind === "schema" && variesByEnvironment(file.value))
       .map((file) => {
-        const value = file.value as { embed?: unknown };
-        const how = value.embed !== undefined ? "`embed`" : "`mutations` per environment";
+        const value = file.value as Record<string, unknown>;
+        const keyed = ["mutations", "issues"].filter(
+          (field) =>
+            value[field] && typeof value[field] === "object" && !Array.isArray(value[field]),
+        );
+        const how =
+          value.embed !== undefined
+            ? "`embed`"
+            : `${keyed.map((field) => `\`${field}\``).join(" and ")} per environment`;
         return `${path.relative(project.rootDirectoryPath, file.filePath)} (${how})`;
       });
     if (varying.length > 0) {

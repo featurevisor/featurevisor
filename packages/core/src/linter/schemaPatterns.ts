@@ -319,11 +319,18 @@ export function getSchemaPatterns(
       });
   };
   // A list, or a list per environment at a schema's root.
-  const { mutations } = schema as { mutations?: unknown };
-  if (mutations && typeof mutations === "object" && !Array.isArray(mutations))
-    for (const [environment, list] of Object.entries(mutations))
-      fromList(list, [...path, "mutations", environment]);
-  else fromList(mutations, [...path, "mutations"]);
-  fromIssues(node.issues, [...path, "issues"]);
+  const byEnvironment = (
+    value: unknown,
+    field: string,
+    from: (list: unknown, at: (string | number)[]) => void,
+  ) => {
+    if (value && typeof value === "object" && !Array.isArray(value))
+      for (const [environment, list] of Object.entries(value))
+        from(list, [...path, field, environment]);
+    else from(value, [...path, field]);
+  };
+  const { mutations, issues } = schema as { mutations?: unknown; issues?: unknown };
+  byEnvironment(mutations, "mutations", fromList);
+  byEnvironment(issues, "issues", fromIssues);
   return found;
 }

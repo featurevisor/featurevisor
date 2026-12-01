@@ -34,17 +34,17 @@ export interface MutationFinding {
   warning?: boolean;
 }
 
-/** A node's lists of mutations: its list, or at a schema's root its list per environment. */
-function mutationLists(mutations: unknown): unknown[][] {
-  if (Array.isArray(mutations)) return [mutations];
-  return isSchemaNode(mutations) ? Object.values(mutations).filter(Array.isArray) : [];
+/** A node's lists of mutations or issues: its list, or at a schema's root its list per environment. */
+function entryLists(entries: unknown): unknown[][] {
+  if (Array.isArray(entries)) return [entries];
+  return isSchemaNode(entries) ? Object.values(entries).filter(Array.isArray) : [];
 }
 
 /** Whether a schema has rules that change, by environment or under conditions, at any node. */
 function hasChangingRules(node: unknown): boolean {
   if (!isSchemaNode(node)) return false;
-  if (mutationLists(node.mutations).some((list) => list.length > 0)) return true;
-  if (Array.isArray(node.issues) && node.issues.length > 0) return true;
+  if (entryLists(node.mutations).some((list) => list.length > 0)) return true;
+  if (entryLists(node.issues).some((list) => list.length > 0)) return true;
   let inside = false;
   forEachSchemaChild(node, (child) => {
     inside = inside || hasChangingRules(child);
@@ -577,16 +577,19 @@ export function getSchemaMutationFindings(
   };
 
   /** Issues an object reports when their conditions match, after its own rules, nested at any depth. */
-  const checkIssues = (node: Node, path: Path) => {
+  /** Whether a node can take issues, which compare an object's fields, reporting it once when not. */
+  const takesIssues = (node: Node, path: Path) => {
     const own = resolveSchemaNode(node, schemasByKey);
-    if (!own || (own.type !== "object" && !isSchemaNode(own.properties))) {
-      findings.push({
-        path: [...path, "issues"],
-        message:
-          "`issues` goes on object nodes only, since its entries compare an object's fields.",
-      });
-      return;
-    }
+    if (own && (own.type === "object" || isSchemaNode(own.properties))) return true;
+    findings.push({
+      path: [...path, "issues"],
+      message: "`issues` goes on object nodes only, since its entries compare an object's fields.",
+    });
+    return false;
+  };
+
+  /** One list of an object's issues, at a path, nested at any depth. */
+  const checkIssues = (node: Node, list: unknown[], at: Path) => {
     // Keys are unique across the whole tree, since each is an issue's `params.refine`.
     const keys = new Set<string>();
     const visitEntries = (list: unknown, at: Path, readsAbove: boolean) => {
@@ -626,7 +629,7 @@ export function getSchemaMutationFindings(
         visitEntries(nested, [...here, "issues"], reads);
       });
     };
-    visitEntries(node.issues, [...path, "issues"], false);
+    visitEntries(list, at, false);
   };
 
   /**
@@ -703,44 +706,52 @@ export function getSchemaMutationFindings(
     ? (projectConfig.environments as string[])
     : undefined;
 
-  // Mutations under conditions, at any node, applied when validating.
-  const visitNode = (node: unknown, path: Path) => {
-    if (!isSchemaNode(node)) return;
-    const mutations = node.mutations;
-    if (Array.isArray(mutations)) {
-      if (path.length === 0 && configured) {
-        findings.push({
-          path: ["mutations"],
-          message: `In a project with environments, a schema's root \`mutations\` go under environment names, as features' rules do, such as \`mutations: { ${configured[configured.length - 1]}: [...] }\`. A field's own mutations stay a list.`,
-        });
-      }
-      checkMutations(node, path, mutations, [...path, "mutations"]);
-    } else if (isSchemaNode(mutations)) {
-      if (path.length > 0) {
-        findings.push({
-          path: [...path, "mutations"],
-          message:
-            "Only a schema's root lists its mutations by environment. A field's mutations are a list, the same in every environment.",
-        });
-      } else if (!configured) {
-        findings.push({
-          path: ["mutations"],
-          message:
-            "Mutations by environment need a project with environments, so this schema's `mutations` are a list. In a project with sets, each set has its own schema files.",
-        });
-      } else {
-        for (const [environment, list] of Object.entries(mutations)) {
-          const at: Path = ["mutations", environment];
-          if (!configured.includes(environment)) {
-            findings.push({
-              path: at,
-              message: `Unknown environment "${environment}". Environments: ${configured.join(", ")}.`,
-            });
-          } else if (Array.isArray(list)) checkMutations(node, path, list, at);
-        }
+  /**
+   * A node's mutations or issues: a list, the same in every environment, or at
+   * a schema's root in a project with environments, a list per environment
+   * instead. Calls `check` with each list to check and where it is.
+   */
+  const visitLists = (
+    node: Node,
+    path: Path,
+    field: "mutations" | "issues",
+    check: (list: unknown[], at: Path) => void,
+  ) => {
+    const value = node[field];
+    if (Array.isArray(value)) {
+      check(value, [...path, field]);
+      return;
+    }
+    if (!isSchemaNode(value)) return;
+    if (path.length > 0) {
+      findings.push({
+        path: [...path, field],
+        message: `Only a schema's root lists its ${field} by environment. A field's ${field} are a list, the same in every environment.`,
+      });
+    } else if (!configured) {
+      findings.push({
+        path: [field],
+        message: `Listing ${field} by environment needs a project with environments, so this schema's \`${field}\` are a list. In a project with sets, each set has its own schema files.`,
+      });
+    } else {
+      for (const [environment, list] of Object.entries(value)) {
+        const at: Path = [field, environment];
+        if (!configured.includes(environment)) {
+          findings.push({
+            path: at,
+            message: `Unknown environment "${environment}". Environments: ${configured.join(", ")}.`,
+          });
+        } else if (Array.isArray(list)) check(list, at);
       }
     }
-    if (Array.isArray(node.issues)) checkIssues(node, path);
+  };
+
+  // Mutations and issues under conditions, at any node, applied when validating.
+  const visitNode = (node: unknown, path: Path) => {
+    if (!isSchemaNode(node)) return;
+    visitLists(node, path, "mutations", (list, at) => checkMutations(node, path, list, at));
+    if (node.issues !== undefined && takesIssues(node, path))
+      visitLists(node, path, "issues", (list, at) => checkIssues(node, list, at));
     forEachSchemaChild(node, (child, part) => visitNode(child, [...path, ...part]));
   };
   visitNode(root, []);

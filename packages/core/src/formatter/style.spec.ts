@@ -344,6 +344,40 @@ describe("the house style", () => {
     );
   });
 
+  it("orders a root's issues by environment as its mutations, with a blank line between environments", () => {
+    const source = [
+      "issues:",
+      "  staging:",
+      "    - message: The passwords do not match",
+      "      conditions: input('confirmPassword') != input('password')",
+      "      key: passwordsDiffer",
+      "    - key: nameIsEmail",
+      "      message: Choose another name",
+      "      conditions: input('name') == input('email')",
+      "  production: []",
+      "type: object",
+      "",
+    ].join("\n");
+
+    expect(formatDefinition("schema", source, parsers.yml).output).toBe(
+      [
+        "type: object",
+        "",
+        "issues:",
+        "  staging:",
+        "    - key: passwordsDiffer",
+        "      conditions: input('confirmPassword') != input('password')",
+        "      message: The passwords do not match",
+        "    - key: nameIsEmail",
+        "      conditions: input('name') == input('email')",
+        "      message: Choose another name",
+        "",
+        "  production: []",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("orders a schema's issue entries, after its mutations", () => {
     const source = [
       "issues:",

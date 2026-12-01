@@ -94,9 +94,15 @@ export function compileMutate(mutate: VariableMutations): VariableMutationOperat
   return mutationEntries(mutate).map(([key, value]) => compileVariableMutation(key, value));
 }
 
-/** Whether a schema's root keys its mutations by environment, rather than listing them. */
-export function hasMutationsByEnvironment(schema: unknown): boolean {
-  return isSchemaNode(schema) && isSchemaNode(schema.mutations);
+/**
+ * The root keys that list entries for every environment or, in a project with
+ * environments, key a list by environment instead.
+ */
+export const ROOT_ENTRY_LISTS = ["mutations", "issues"] as const;
+
+/** Whether a schema's root keys its mutations or its issues by environment, rather than listing them. */
+export function hasEntriesByEnvironment(schema: unknown): boolean {
+  return isSchemaNode(schema) && ROOT_ENTRY_LISTS.some((field) => isSchemaNode(schema[field]));
 }
 
 /**
@@ -105,9 +111,9 @@ export function hasMutationsByEnvironment(schema: unknown): boolean {
  */
 export const EMBEDDING_ROOT_FIELDS = ["description", "tags", "metadata", "promotable"] as const;
 
-/** Whether a schema is different in some environment: it embeds, or keys its root's mutations by environment. */
+/** Whether a schema is different in some environment: it embeds, or keys its root's mutations or issues by environment. */
 export function variesByEnvironment(schema: unknown): boolean {
-  return hasEmbed(schema) || hasMutationsByEnvironment(schema);
+  return hasEmbed(schema) || hasEntriesByEnvironment(schema);
 }
 
 /**
@@ -131,10 +137,10 @@ export function getEmbeddedSchemaKey(
 }
 
 /**
- * A schema as one environment has it: its root's mutations for that
- * environment, inherited as rules are, so an environment without a list uses
- * the one it inherits from and `[]` means none. A schema whose root lists its
- * mutations, or has none, is the same in every environment.
+ * A schema as one environment has it: its root's mutations and issues for
+ * that environment, each inherited as rules are, so an environment without a
+ * list uses the one it inherits from and `[]` means none. A root that lists
+ * them, or has none, is the same in every environment.
  *
  * A schema that embeds becomes the schema it embeds in that environment, as
  * that environment has it, under its own `description`, `tags`, `metadata`
@@ -169,15 +175,19 @@ export function resolveSchemaEnvironment(
     }
     return { ...own, ...rules } as Schema;
   }
-  if (!hasMutationsByEnvironment(schema)) return schema;
-  const byEnvironment = schema.mutations as unknown as Record<string, SchemaMutation[]>;
-  const base: Schema = { ...schema };
-  delete base.mutations;
-  const list =
-    typeof environment === "string"
-      ? resolveForEnvironment(byEnvironment, environment, config).value
-      : undefined;
-  return Array.isArray(list) && list.length > 0 ? { ...base, mutations: list } : base;
+  if (!hasEntriesByEnvironment(schema)) return schema;
+  const resolved: Record<string, unknown> = { ...schema };
+  for (const field of ROOT_ENTRY_LISTS) {
+    const byEnvironment = schema[field];
+    if (!isSchemaNode(byEnvironment)) continue;
+    delete resolved[field];
+    const list =
+      typeof environment === "string"
+        ? resolveForEnvironment(byEnvironment as Record<string, unknown>, environment, config).value
+        : undefined;
+    if (Array.isArray(list) && list.length > 0) resolved[field] = list;
+  }
+  return resolved as Schema;
 }
 
 /**

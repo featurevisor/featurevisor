@@ -941,8 +941,8 @@ export function getSchemaZodSchema(
         // Schema files change their rules and report issues under conditions, checked by schemaMutations.ts.
         ...(projectConfig
           ? {
-              // A list, or at the root a list per environment, as features' rules are, which
-              // schemaMutations.ts says, rather than a type error where a field has a map.
+              // A list, or at the root a list per environment instead, which schemaMutations.ts
+              // says, rather than a type error where a field has a map.
               mutations: z
                 .union([mutationListZodSchema, z.record(z.string(), mutationListZodSchema)], {
                   // A list that fails in its entries reports them, through the union's branches.
@@ -952,7 +952,14 @@ export function getSchemaZodSchema(
                       : undefined,
                 })
                 .optional(),
-              issues: issueListZodSchema.optional(),
+              issues: z
+                .union([issueListZodSchema, z.record(z.string(), issueListZodSchema)], {
+                  error: (issue) =>
+                    issue.input === null || typeof issue.input !== "object"
+                      ? "`issues` must be a list of issues, or at a schema's root a list per environment."
+                      : undefined,
+                })
+                .optional(),
             }
           : {}),
       })

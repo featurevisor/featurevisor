@@ -102,7 +102,7 @@ export function visitConditionLocations(
       });
     const walk = (node: unknown, path: ConditionPath) => {
       if (!isObject(node)) return;
-      // Mutations are a list, or at the root a list per environment.
+      // Mutations and issues are a list, or at the root a list per environment.
       for (const list of ["mutations", "issues"]) visitEntries(node[list], [...path, list], list);
       if (isObject(node.properties))
         for (const [key, property] of Object.entries(node.properties))

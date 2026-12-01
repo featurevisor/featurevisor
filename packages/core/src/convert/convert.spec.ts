@@ -667,12 +667,21 @@ describe("convert", () => {
       "schemas/coupon.yml",
       'type: string\nmutations:\n  staging:\n    - key: longer\n      conditions: "*"\n      mutate:\n        maxLength: 20\n  production: []\n',
     );
+    write(
+      "schemas/form.yml",
+      "type: object\nproperties:\n  name:\n    type: string\nissues:\n  staging:\n    - key: named\n      conditions: input('name') exists\n      message: Named\n  production: []\n",
+    );
+    // Lists at the root are the same in every environment, so nothing stops this one.
+    write(
+      "schemas/plain.yml",
+      'type: string\nmutations:\n  - key: longer\n    conditions: "*"\n    mutate:\n      maxLength: 20\n',
+    );
     const before = snapshot();
     const project = () => readProject(root, config());
 
     for (const options of [{ to: "sets" as const }, { to: "flat" as const, keep: "production" }]) {
       expect(planConversion(project(), options).conflicts).toEqual([
-        `Schemas differ by environment, which convert cannot write ${options.to === "sets" ? "as sets" : "without environments"} yet: schemas/coupon.yml (\`mutations\` per environment), schemas/signUp.yml (\`embed\`). Give each the same rules in every environment first.`,
+        `Schemas differ by environment, which convert cannot write ${options.to === "sets" ? "as sets" : "without environments"} yet: schemas/coupon.yml (\`mutations\` per environment), schemas/form.yml (\`issues\` per environment), schemas/signUp.yml (\`embed\`). Give each the same rules in every environment first.`,
       ]);
     }
     expect(await run({ to: "sets", apply: true })).toBe(2);
