@@ -246,7 +246,7 @@ embed:
   production: signUp.v1
 ```
 
-- Building each environment's datafile copies the schema it names into `signUp`, as that environment has it, its lists by environment included. Give a version one list of mutations and of issues, so every environment that embeds it gets the same rules. Lint warns, with `schema_embed_varies`, when a version's lists by environment differ between environments that embed it. Applications validate against `signUp` everywhere, and `signUp.v1` and `signUp.v2` reach a datafile only when a target selects them or something delivered references them, so give versions no tags.
+- Building each environment's datafile copies the schema it names into `signUp`, as that environment has it, its lists by environment included. List a version's mutations and issues once, for every environment, so every environment that embeds it gets the same rules. Lint warns, with `schema_embed_varies`, when a version's lists by environment differ between environments that embed it. Applications validate against `signUp` everywhere, and `signUp.v1` and `signUp.v2` reach a datafile only when a target selects them or something delivered references them, so give versions no tags.
 - Beside `embed` the root holds only `description`, `tags`, `metadata` and `promotable`. Rules, messages, annotations, mutations and issues all come from the schema it names.
 - Entries inherit with `inheritEnvironments`, and every environment must end with a schema. A version cannot embed in turn, and its own references stay references, coming along where it is embedded.
 - `embed` needs a project with environments and goes only at a schema file's root. For one schema everywhere, reference it with `schema: signUp.v1`.
