@@ -27,7 +27,13 @@ import { getSchemaMutationFindings } from "./schemaMutations";
 import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
 import { getSchemaPatternError, getSchemaPatterns } from "./schemaPatterns";
 import { describeReferenceLoop, findReferenceLoop } from "./schemaReferences";
-import { getSchemaEmbedFindings } from "./schemaEmbed";
+import {
+  getSchemaEmbedFindings,
+  getSchemaLintViews,
+  listed,
+  mergeViewFindings,
+  type SchemaLintView,
+} from "./schemaEmbed";
 import { getEmbeddedSchemaKey } from "../builder/schemas";
 import { hasEmbed } from "../schemaNodes";
 import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
@@ -1389,16 +1395,23 @@ export async function lintProject(
   // A schema other files reference as a vocabulary may require the built in names it cannot declare.
   const vocabularyBuiltIns = getVocabularyBuiltIns(schemasByKey);
   const vocabularyZodSchemas = new Map<string, typeof schemaZodSchema>();
-  const schemaZodSchemaFor = (key: string) => {
+  // A view that reads a schema that embeds as the one an environment embeds checks with its own.
+  const schemaZodSchemaFor = (key: string, view?: SchemaLintView) => {
     const builtIns = Object.prototype.hasOwnProperty.call(vocabularyBuiltIns, key)
       ? vocabularyBuiltIns[key]
       : undefined;
-    if (!builtIns) return schemaZodSchema;
-    const id = [...builtIns].sort().join(",");
+    const embeds = view && Object.keys(view.embeds).length > 0 ? view.embeds : undefined;
+    if (!builtIns && !embeds) return schemaZodSchema;
+    const id = JSON.stringify([builtIns ? [...builtIns].sort() : [], embeds ?? {}]);
     if (!vocabularyZodSchemas.has(id))
       vocabularyZodSchemas.set(
         id,
-        getSchemaZodSchema(schemas, schemasByKey, projectConfig, builtIns),
+        getSchemaZodSchema(
+          schemas,
+          embeds ? view!.schemasByKey : schemasByKey,
+          projectConfig,
+          builtIns,
+        ),
       );
     return vocabularyZodSchemas.get(id)!;
   };
@@ -1471,41 +1484,71 @@ export async function lintProject(
           parsed,
         );
 
-        const fileZodSchema = schemaZodSchemaFor(key);
-        const result = fileZodSchema.safeParse(parsed, diagnosticParseOptions);
+        // Checked once, or once for each set of schemas that embed and are reached through
+        // references, as environments read them.
+        const views = getSchemaLintViews(key, schemasByKey, projectConfig);
+        const results = views.map((view) =>
+          schemaZodSchemaFor(key, view).safeParse(parsed, diagnosticParseOptions),
+        );
 
-        if (!result.success && "error" in result) {
-          await reportZodValidationError("schema", key, fullPath, result.error);
+        if (results.some((result) => !result.success)) {
+          const issues = mergeViewFindings(
+            views,
+            results.map((result) =>
+              !result.success && "error" in result ? result.error.issues : [],
+            ),
+          );
+          await reportZodValidationError("schema", key, fullPath, new ZodError(issues));
         } else {
-          // Changes per environment and under conditions, checked with lint's own schema rules.
-          const mutationFindings = getSchemaMutationFindings(parsed, {
-            projectConfig,
-            schemasByKey,
-            schemaZodSchema: fileZodSchema,
-            conditionsZodSchema: schemaConditionsZodSchema,
+          type Finding = { path: (string | number)[]; message: string; code?: string };
+          const checked = views.map((view) => {
+            // Changes per environment and under conditions, checked with lint's own schema rules.
+            const mutationFindings = getSchemaMutationFindings(parsed, {
+              projectConfig,
+              schemasByKey: view.schemasByKey,
+              schemaZodSchema: schemaZodSchemaFor(key, view),
+              conditionsZodSchema: schemaConditionsZodSchema,
+            });
+            // Annotations against the file's vocabularies, which read values with the schemas engine.
+            const annotationFindings = getSchemaAnnotationFindings(parsed, view.schemasByKey);
+            // A loop of references at the same value fails every value closed in applications.
+            const loop = findReferenceLoop(key, view.schemasByKey);
+            return {
+              errors: [
+                ...annotationFindings.errors,
+                ...mutationFindings.filter((finding) => !finding.warning),
+              ] as Finding[],
+              loops: loop
+                ? [
+                    {
+                      path: loop.path,
+                      message: describeReferenceLoop(key, loop),
+                      code: "schema_reference_loop",
+                    },
+                  ]
+                : [],
+              mutationWarnings: mutationFindings.filter((finding) => finding.warning),
+              annotationWarnings: annotationFindings.warnings,
+              messageWarnings: getMessageWarnings(parsed, view.schemasByKey),
+            };
           });
-          // Annotations against the file's vocabularies, which read values with the schemas engine.
-          const annotationFindings = getSchemaAnnotationFindings(parsed, schemasByKey);
           // The schema each environment embeds, and what embedding it gives each environment.
           const embedFindings = getSchemaEmbedFindings(key, parsed, {
             projectConfig,
             schemaKeys: schemas,
             schemasByKey,
           });
-          const errors: { path: (string | number)[]; message: string; code?: string }[] = [
-            ...annotationFindings.errors,
-            ...mutationFindings.filter((finding) => !finding.warning),
+          const errors: Finding[] = [
+            ...mergeViewFindings(
+              views,
+              checked.map((view) => view.errors),
+            ),
             ...embedFindings.filter((finding) => !finding.warning),
+            ...mergeViewFindings(
+              views,
+              checked.map((view) => view.loops),
+            ),
           ];
-          // A loop of references at the same value fails every value closed in applications.
-          const loop = findReferenceLoop(key, schemasByKey);
-          if (loop) {
-            errors.push({
-              path: loop.path,
-              message: describeReferenceLoop(key, loop),
-              code: "schema_reference_loop",
-            });
-          }
           if (errors.length > 0) {
             await reportZodValidationError(
               "schema",
@@ -1522,9 +1565,13 @@ export async function lintProject(
               ),
             );
           }
-          for (const warning of [...mutationFindings, ...embedFindings].filter(
-            (finding) => finding.warning,
-          )) {
+          for (const warning of [
+            ...mergeViewFindings(
+              views,
+              checked.map((view) => view.mutationWarnings),
+            ),
+            ...embedFindings.filter((finding) => finding.warning),
+          ]) {
             await reportWarning({
               filePath: path.relative(process.cwd(), fullPath),
               entityType: "schema",
@@ -1534,7 +1581,10 @@ export async function lintProject(
               message: warning.message,
             });
           }
-          for (const warning of annotationFindings.warnings) {
+          for (const warning of mergeViewFindings(
+            views,
+            checked.map((view) => view.annotationWarnings),
+          )) {
             await reportWarning({
               filePath: path.relative(process.cwd(), fullPath),
               entityType: "schema",
@@ -1544,7 +1594,10 @@ export async function lintProject(
               message: warning.message,
             });
           }
-          for (const warning of getMessageWarnings(parsed, schemasByKey)) {
+          for (const warning of mergeViewFindings(
+            views,
+            checked.map((view) => view.messageWarnings),
+          )) {
             await reportWarning({
               filePath: path.relative(process.cwd(), fullPath),
               entityType: "schema",
@@ -1654,14 +1707,14 @@ export async function lintProject(
     }
   }
 
-  // Patterns in a target's `includeSchemas` and `excludeSchemas` must match a schema, and
-  // schema "2" targets deliver none. Returns the targets that deliver each schema.
   // Schemas whose rules reach applications only copied into a delivered schema that embeds them:
   // for each, the schemas that embed it, with the targets delivering them and where they embed it.
   const embeddedThrough = new Map<
     string,
     Map<string, { targets: Set<string>; environments: Set<string> }>
   >();
+  // Patterns in a target's `includeSchemas` and `excludeSchemas` must match a schema, and
+  // schema "2" targets deliver none. Returns the targets that deliver each schema.
   async function reportTargetSchemaPatterns() {
     const deliveringTargets = new Map<string, string[]>();
     for (const targetKey of targets) {
@@ -1747,14 +1800,9 @@ export async function lintProject(
       if (reasons.has(schemaKey)) continue;
       const [[root, { targets, environments }]] = [...roots];
       const more = roots.size > 1 ? ` and ${roots.size - 1} more` : "";
-      const where = [...environments];
-      const listedWhere =
-        where.length < 2
-          ? where.join("")
-          : `${where.slice(0, -1).join(", ")} and ${where[where.length - 1]}`;
       reasons.set(
         schemaKey,
-        `target ${quoted(targets)} delivers this schema as "${root}"${more} in ${listedWhere}`,
+        `target ${quoted(targets)} delivers this schema as "${root}"${more} in ${listed([...environments])}`,
       );
     }
     for (const [schemaKey, reason] of reasons) {

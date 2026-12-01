@@ -7,6 +7,7 @@ import {
   resolveSchemaEnvironment,
 } from "../builder/schemas";
 import { forEachSchemaChild, hasEmbed, isSchemaNode } from "../schemaNodes";
+import { getDeliveredSchemaReferences, getSchemaClosure } from "../targeting";
 import { describeReferenceLoop, findReferenceLoop } from "./schemaReferences";
 
 type Path = (string | number)[];
@@ -22,10 +23,102 @@ export interface EmbedFinding {
 }
 
 /** Joins names as a sentence lists them: "a", "a and b", "a, b and c". */
-function listed(names: string[]): string {
+export function listed(names: string[]): string {
   return names.length < 2
     ? names.join("")
     : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** The schemas a schema file's checks read through its references, in some environments. */
+export interface SchemaLintView {
+  /** The environments that read them so, or none when every environment does. */
+  environments?: string[];
+  /** For each schema that embeds and is reached, the schema those environments embed. */
+  embeds: Record<string, string>;
+  schemasByKey: Record<string, Schema>;
+}
+
+/**
+ * How a schema file's checks read the schemas its references reach. A reference to a schema that
+ * embeds reads the schema an environment embeds, as that environment's datafiles hold it, so a
+ * schema reaching one is checked once for each different set of schemas the environments embed.
+ * Any other schema is checked once, with the schemas as written.
+ */
+export function getSchemaLintViews(
+  key: string,
+  schemasByKey: Record<string, Schema>,
+  projectConfig: Pick<ProjectConfig, "environments" | "inheritEnvironments">,
+): SchemaLintView[] {
+  const written = [{ embeds: {}, schemasByKey }];
+  const environments = Array.isArray(projectConfig.environments) ? projectConfig.environments : [];
+  // A schema that embeds reads nothing through references, and its own entries lint on their own.
+  if (environments.length === 0 || hasEmbed(schemasByKey[key])) return written;
+  const roots = [
+    ...getSchemaClosure(
+      [key],
+      (reached) => schemasByKey[reached],
+      (reached) => getDeliveredSchemaReferences(schemasByKey[reached], schemasByKey),
+    ),
+  ].filter((reached) => hasEmbed(schemasByKey[reached]));
+  if (roots.length === 0) return written;
+
+  const views = new Map<string, SchemaLintView & { environments: string[] }>();
+  for (const environment of environments) {
+    const embeds: Record<string, string> = {};
+    for (const root of roots) {
+      const { key: embedded } = getEmbeddedSchemaKey(
+        schemasByKey[root],
+        environment,
+        projectConfig,
+      );
+      // An entry that names nothing usable is reported on the schema that embeds.
+      if (embedded !== undefined && schemasByKey[embedded] && !hasEmbed(schemasByKey[embedded]))
+        embeds[root] = embedded;
+    }
+    const id = JSON.stringify(embeds);
+    const view = views.get(id);
+    if (view) {
+      view.environments.push(environment);
+      continue;
+    }
+    const read = { ...schemasByKey };
+    for (const [root, embedded] of Object.entries(embeds)) read[root] = schemasByKey[embedded];
+    views.set(id, { environments: [environment], embeds, schemasByKey: read });
+  }
+  const all = [...views.values()];
+  return all.length === 1 ? [{ embeds: all[0].embeds, schemasByKey: all[0].schemasByKey }] : all;
+}
+
+/**
+ * Each view's findings, once each. One that only some environments have ends by saying which,
+ * and what they embed.
+ */
+export function mergeViewFindings<
+  T extends { path: readonly PropertyKey[]; message: string; code?: unknown },
+>(views: SchemaLintView[], findings: T[][]): T[] {
+  if (views.length < 2) return findings[0] || [];
+  const merged = new Map<string, { finding: T; seen: Set<number> }>();
+  findings.forEach((list, index) => {
+    for (const finding of list) {
+      const id = JSON.stringify([finding.path.map(String), finding.message, finding.code ?? null]);
+      const found = merged.get(id);
+      if (found) found.seen.add(index);
+      else merged.set(id, { finding, seen: new Set([index]) });
+    }
+  });
+  return [...merged.values()].map(({ finding, seen }) => {
+    if (seen.size === views.length) return finding;
+    const where = [...seen]
+      .sort((a, b) => a - b)
+      .map((index) => {
+        const { environments = [], embeds } = views[index];
+        const reads = Object.entries(embeds).map(
+          ([root, embedded]) => `"${root}" embeds "${embedded}"`,
+        );
+        return `${listed(environments)}${reads.length > 0 ? `, where ${listed(reads)}` : ""}`;
+      });
+    return { ...finding, message: `${finding.message} Only in ${where.join(", and in ")}.` };
+  });
 }
 
 /** Whether a node holds `embed`, itself or at any depth. */

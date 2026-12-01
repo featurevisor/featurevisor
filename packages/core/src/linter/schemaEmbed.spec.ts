@@ -235,6 +235,49 @@ mutations:
     ]);
   });
 
+  test("a schema that references one that embeds reads the schema each environment embeds", async () => {
+    const account = (read: string) =>
+      [
+        "type: object",
+        "properties:",
+        "  owner:",
+        "    type: string",
+        "  form:",
+        "    schema: signUp",
+        "issues:",
+        "  - key: sameName",
+        "    conditions:",
+        "      - input: owner",
+        "        operator: equals",
+        "        valueFrom:",
+        `          input: ${read}`,
+        "    path: owner",
+        "    message: Choose another owner",
+        "",
+      ].join("\n");
+    const root = embed("  dev: signUp.v2\n  staging: signUp.v1\n  production: signUp.v1\n");
+
+    // Every version has `name`.
+    expect(
+      await lint({ "schemas/signUp.yml": root, "schemas/account.yml": account("form.name") }),
+    ).toEqual({ errors: [], warnings: [] });
+
+    // Only dev's version has `country`.
+    const result = await lint({
+      "schemas/signUp.yml": root,
+      "schemas/account.yml": account("form.country"),
+    });
+    expect(result.errors).toEqual([
+      expect.objectContaining({
+        key: "account",
+        at: "issues.0.conditions.0.valueFrom.input",
+        message: expect.stringMatching(
+          /^`input\('form\.country'\)` names no field of this node.* Only in staging and production, where "signUp" embeds "signUp\.v1"\.$/,
+        ),
+      }),
+    ]);
+  });
+
   test("a version embedded by environments that are not one unbroken run warns", async () => {
     const result = await lint({
       "schemas/signUp.yml": embed(
