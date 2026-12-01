@@ -228,6 +228,30 @@ mutations:
 - A variable cannot use a schema that varies, by environment or under conditions.
 - Generated types come from the environment whose name starts with `prod`, or `generate-code --environment`.
 
+## A schema per environment
+
+When an environment needs a whole different version rather than a few changed rules, keep each version in its own file and name one for each environment with `embed`:
+
+```yaml
+# schemas/signUp.yml
+description: The sign up form
+
+tags:
+  - web
+
+embed:
+  dev: signUp.v2
+  staging: signUp.v1
+  production: signUp.v1
+```
+
+- Building each environment's datafile copies the schema it names into `signUp`, as that environment has it, its mutations by environment included. Applications validate against `signUp` everywhere, and `signUp.v1` and `signUp.v2` reach a datafile only when a target selects them or something delivered references them, so give versions no tags.
+- Beside `embed` the root holds only `description`, `tags`, `metadata` and `promotable`. Rules, messages, annotations, mutations and issues all come from the schema it names.
+- Entries inherit with `inheritEnvironments`, and every environment must end with a schema. A version cannot embed in turn, and its own references stay references, coming along where it is embedded.
+- `embed` needs a project with environments and goes only at a schema file's root. For one schema everywhere, reference it with `schema: signUp.v1`.
+- Roll out one environment at a time by moving one line per change, then move the last version's rules into the root and delete the versions, which changes no datafile. Lint warns, with `schema_embed_order`, when a version is embedded in environments that are not one unbroken run of the configuration's order.
+- A schema that embeds varies, so no variable may use it. Generated types and schema specs work as for mutations by environment: types from the `prod` environment, specs naming their `environment`.
+
 ## Rules under conditions
 
 Any node can carry `mutations`, the root's listed by environment in a project with environments, as production's are here. Every one whose conditions match applies, in order, when a value is validated:
