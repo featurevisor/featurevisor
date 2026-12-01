@@ -64,6 +64,7 @@ function EntityRoutes(props: { prefix?: string } = {}) {
       <Route path="mutations" element={<SchemaMutationsTab />} />
       <Route path="mutations/:environmentKey" element={<SchemaMutationsTab />} />
       <Route path="issues" element={<SchemaIssuesTab />} />
+      <Route path="issues/:environmentKey" element={<SchemaIssuesTab />} />
       <Route path="tests" element={<TestsTab />} />
       <Route path="usage" element={<UsageTab />} />
       <Route path="contents" element={<UsageTab />} />

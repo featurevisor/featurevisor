@@ -20,7 +20,7 @@ import {
 import { ConditionTree } from "../../components/trees";
 import { queryHref } from "../../query/link";
 import { whoGetsThisQuery } from "../../query/report";
-import { SchemaOverview } from "../../components/schemaFields";
+import { SchemaEmbedOverview, SchemaOverview } from "../../components/schemaFields";
 import {
   SchemaTable,
   VariableValueView,
@@ -110,10 +110,24 @@ export function OverviewTab() {
         </OverviewSection>
       )}
 
-      {/* A schema reads as fields, or as choices, with its annotations beside its rules. */}
-      {detail.type === "schema" && <SchemaOverview schema={entity} setKey={setKey} />}
-
-      {detail.type === "schema" && <SchemaExample schema={entity} setKey={setKey} />}
+      {/* A schema reads as fields, or as choices, with its annotations beside its rules. One that
+          embeds reads as the schemas it embeds, each under the environments that embed it. */}
+      {detail.type === "schema" && entity.embed !== undefined ? (
+        <SchemaEmbedOverview
+          schema={entity}
+          embedded={(detail.embeddedSchemas || {}) as Record<string, Record<string, unknown>>}
+          environments={manifest.projectConfig.environments || []}
+          inherit={manifest.projectConfig.inheritEnvironments}
+          setKey={setKey}
+        />
+      ) : (
+        detail.type === "schema" && (
+          <>
+            <SchemaOverview schema={entity} setKey={setKey} />
+            <SchemaExample schema={entity} setKey={setKey} />
+          </>
+        )
+      )}
 
       {detail.type === "attribute" && hasSchemaTableRows(entity as SchemaLike) && (
         <OverviewSection title="Structure">
@@ -767,13 +781,16 @@ function DependencyRows(props: {
 
   return (
     <>
-      {/* Segments summarise their users in a count row of their own. */}
-      {detail.type !== "segment" && (requiredBy.length > 0 || indirectUsers > 0) && (
-        <OverviewMetaRow label="Used by">
-          {chips(requiredBy)}
-          <MoreThroughLink count={indirectUsers} alone={requiredBy.length === 0} />
-        </OverviewMetaRow>
-      )}
+      {/* Segments and schemas summarise their users in a count row of their own, and a schema
+          lists the schemas that embed it in an Embedded by row. */}
+      {detail.type !== "segment" &&
+        detail.type !== "schema" &&
+        (requiredBy.length > 0 || indirectUsers > 0) && (
+          <OverviewMetaRow label="Used by">
+            {chips(requiredBy)}
+            <MoreThroughLink count={indirectUsers} alone={requiredBy.length === 0} />
+          </OverviewMetaRow>
+        )}
       {composedBy.length > 0 && (
         <OverviewMetaRow label="Composed by">{chips(composedBy)}</OverviewMetaRow>
       )}
@@ -972,6 +989,15 @@ function EntityOverviewMeta(props: {
           <LinkedEntityChips type="target" values={listedTargets} setKey={setKey} />
         </OverviewMetaRow>
       ) : null}
+      {detail.type === "schema" && detail.relationships?.embeddedBy?.length ? (
+        <OverviewMetaRow label="Embedded by">
+          <LinkedEntityChips
+            type="schema"
+            values={detail.relationships.embeddedBy}
+            setKey={setKey}
+          />
+        </OverviewMetaRow>
+      ) : null}
       {usedBy}
       {(detail.type === "segment" || detail.type === "schema") && (
         <DependencyRows detail={detail} dependencies={dependencies} setKey={setKey} />
@@ -1020,9 +1046,15 @@ function UsedByRow(props: { detail: EntityDetail; dependencies: EntityDependenci
         `${count} ${(count === 1 ? entityLabels[type].singular : entityLabels[type].plural).toLowerCase()}`,
     )
     .join(" · ");
-  // Applications validate with a schema its Targets deliver, which no feature or variable shows.
+  // Applications validate with a schema its Targets deliver, which no feature or variable shows,
+  // and with one a schema that embeds it carries.
   const delivered =
     detail.type === "schema" && !reachText && Boolean(detail.relationships?.targets?.length);
+  const embedded =
+    detail.type === "schema" &&
+    !reachText &&
+    !delivered &&
+    Boolean(detail.relationships?.usedThroughEmbed?.length);
   const showDirect =
     detail.type !== "schema" &&
     Boolean(directText) &&
@@ -1038,6 +1070,8 @@ function UsedByRow(props: { detail: EntityDetail; dependencies: EntityDependenci
         </Link>
       ) : delivered ? (
         <span className="text-sm text-text">Applications, through its Targets</span>
+      ) : embedded ? (
+        <span className="text-sm text-text">Applications, through the schemas that embed it</span>
       ) : (
         <Badge>unused</Badge>
       )}

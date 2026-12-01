@@ -3,6 +3,12 @@ import { Link } from "react-router-dom";
 
 import { isNode, mutateEntries, walkSchemaNodes } from "./schemaNodes";
 import { OverviewSection } from "./ui";
+import { getEntityRoute } from "../entityTypes";
+import {
+  getEmbeddedByEnvironment,
+  groupEmbeddedByKey,
+  type InheritEnvironments,
+} from "../environmentInheritance";
 import type { Node } from "./schemaNodes";
 import {
   SchemaRefLink,
@@ -114,6 +120,12 @@ interface RuleLink {
 type Changes = Map<string, RuleLink[]>;
 
 const ChangesContext = React.createContext<Changes>(new Map());
+
+/**
+ * Where a card's links to mutations and issues lead: its own schema's tabs, or
+ * another schema's, for a schema shown inside the one that embeds it.
+ */
+const RuleLinkBaseContext = React.createContext<string | undefined>(undefined);
 
 /**
  * The fields a mutation changes, by dot paths relative to its node, `""` for
@@ -231,10 +243,11 @@ function collectChanges(schema: Node): Changes {
 
 function RuleLinkChip(props: { link: RuleLink }) {
   const { link } = props;
+  const base = React.useContext(RuleLinkBaseContext);
   const where = link.environments.length > 0 ? ` in ${link.environments.join(", ")}` : "";
   return (
     <Link
-      to={link.to}
+      to={base ? { ...link.to, pathname: `${base}/${link.to.pathname}` } : link.to}
       title={
         link.kind === "mutation"
           ? `Mutation ${link.key}${where}, on the Mutations tab`
@@ -800,21 +813,79 @@ export function SchemaValue(props: { schema: Node; setKey?: string }) {
 }
 
 /** A schema on its Overview: as choices, as one value, or as fields, whichever reads it best. */
-export function SchemaOverview(props: { schema: Node; setKey?: string }) {
+export function SchemaOverview(props: { schema: Node; setKey?: string; title?: string }) {
   const { schema, setKey } = props;
   if (isChoiceList(schema))
     return (
-      <OverviewSection title="Choices">
+      <OverviewSection title={props.title ?? "Choices"}>
         <SchemaChoices schema={schema} setKey={setKey} />
       </OverviewSection>
     );
   return (
-    <OverviewSection title="Structure">
+    <OverviewSection title={props.title ?? "Structure"}>
       {usesSchemaStructureTable(schema as SchemaLike) ? (
         <SchemaFields schema={schema} setKey={setKey} />
       ) : (
         <SchemaValue schema={schema} setKey={setKey} />
       )}
     </OverviewSection>
+  );
+}
+
+/** Names as a sentence lists them: "dev", "dev and staging", "dev, staging and production". */
+function listed(names: string[]) {
+  return names.length < 2
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
+ * A schema that embeds another in each environment: each schema it embeds,
+ * once, under the environments that embed it, with that schema's card, whose
+ * links lead to that schema's own tabs.
+ */
+export function SchemaEmbedOverview(props: {
+  schema: Node;
+  embedded: Record<string, Node>;
+  environments: string[];
+  inherit?: InheritEnvironments;
+  setKey?: string;
+}) {
+  const { schema, embedded, environments, inherit, setKey } = props;
+  const entries = getEmbeddedByEnvironment(schema.embed, environments, inherit);
+  const groups = groupEmbeddedByKey(entries);
+  const inherited = entries.filter((entry) => entry.inheritedFrom && entry.key);
+  return (
+    <>
+      <OverviewSection title="Embeds">
+        <p className="text-sm text-muted">
+          The schema each environment embeds is copied into this one when its datafiles are built,
+          so applications validate against this key in every environment.
+          {inherited.length > 0 &&
+            ` ${listed(inherited.map((entry) => `${entry.environment} inherits ${entry.inheritedFrom}'s`))}.`}
+        </p>
+      </OverviewSection>
+      {groups.map(({ key, environments: where }) => {
+        const route = getEntityRoute("schema", key, setKey);
+        return (
+          <section key={key} className="space-y-2">
+            <p className="text-sm text-text">
+              <span className="font-semibold">{listed(where)}</span>
+              <span className="text-muted"> embed{where.length === 1 ? "s" : ""} </span>
+              <Link to={route} className="font-mono text-primary hover:underline">
+                {key}
+              </Link>
+            </p>
+            {embedded[key] ? (
+              <RuleLinkBaseContext.Provider value={route}>
+                <SchemaOverview schema={embedded[key]} setKey={setKey} />
+              </RuleLinkBaseContext.Provider>
+            ) : (
+              <p className="text-sm text-muted">This schema could not be read.</p>
+            )}
+          </section>
+        );
+      })}
+    </>
   );
 }

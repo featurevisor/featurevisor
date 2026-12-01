@@ -400,6 +400,11 @@ type RelationshipMaps = {
   targetSchemas: Record<string, Set<string>>;
   schemaTargets: Record<string, Set<string>>;
   schemaTests: Record<string, Set<string>>;
+  /** For a schema that embeds, the schemas it embeds in any environment, and the reverse. */
+  schemaEmbeds: Record<string, Set<string>>;
+  schemaEmbeddedBy: Record<string, Set<string>>;
+  /** Schemas that embed this one and are used, so it reaches applications through them. */
+  schemaUsedThroughEmbed: Record<string, Set<string>>;
   variableFeatures: Record<string, Set<string>>;
   variableSegments: Record<string, Set<string>>;
   variableAttributes: Record<string, Set<string>>;
@@ -1871,12 +1876,14 @@ function getUsedByCount(type: CatalogEntityType, key: string, relationships: Rel
       relationships.attributesUsedInVariables[key],
       relationships.schemasReadingAttribute[key],
     );
-  // A schema a Target delivers is used by the applications that load it.
+  // A schema a Target delivers is used by the applications that load it, and so is one a used
+  // schema embeds.
   if (type === "schema")
     return count(
       relationships.schemasUsedInFeatures[key],
       relationships.schemasUsedInVariables[key],
       relationships.schemaTargets[key],
+      relationships.schemaUsedThroughEmbed[key],
     );
   return undefined;
 }
@@ -2022,6 +2029,9 @@ function buildRelationships(
     targetSchemas: {},
     schemaTargets: {},
     schemaTests: {},
+    schemaEmbeds: {},
+    schemaEmbeddedBy: {},
+    schemaUsedThroughEmbed: {},
     variableFeatures: {},
     variableSegments: {},
     variableAttributes: {},
@@ -2154,14 +2164,31 @@ function buildRelationships(
     }
   }
 
+  // A schema that embeds others has their rules copied into it, so they reach applications
+  // whenever it does, though their own keys never do.
+  const usedDirectly = (schemaKey: string) =>
+    Boolean(
+      relationships.schemasUsedInFeatures[schemaKey]?.size ||
+      relationships.schemasUsedInVariables[schemaKey]?.size ||
+      relationships.schemaTargets[schemaKey]?.size,
+    );
+  for (const [schemaKey, schema] of Object.entries(maps.schema)) {
+    const embed = (schema as { embed?: unknown }).embed;
+    if (!embed || typeof embed !== "object" || Array.isArray(embed)) continue;
+    for (const embedded of new Set(Object.values(embed as Record<string, unknown>))) {
+      if (typeof embedded !== "string" || !maps.schema[embedded]) continue;
+      addToSet(relationships.schemaEmbeds, schemaKey, embedded);
+      addToSet(relationships.schemaEmbeddedBy, embedded, schemaKey);
+      if (usedDirectly(schemaKey))
+        addToSet(relationships.schemaUsedThroughEmbed, embedded, schemaKey);
+    }
+  }
+
   // A schema's mutations and issues read segments and attributes as an entity's conditions do. That
-  // counts as use once something uses the schema: a feature or variable, or a Target delivering it.
+  // counts as use once something uses the schema: a feature or variable, a Target delivering it,
+  // or a used schema that embeds it.
   for (const schemaKey of Object.keys(maps.schema)) {
-    if (
-      !relationships.schemasUsedInFeatures[schemaKey]?.size &&
-      !relationships.schemasUsedInVariables[schemaKey]?.size &&
-      !relationships.schemaTargets[schemaKey]?.size
-    )
+    if (!usedDirectly(schemaKey) && !relationships.schemaUsedThroughEmbed[schemaKey]?.size)
       continue;
     for (const node of graph.reach(toNodeId("schema", schemaKey), "dependencies").keys()) {
       if (!exists(node)) continue;
@@ -2249,6 +2276,9 @@ function getEntityRelationships(
       variables: sortSet(relationships.schemasUsedInVariables[key]),
       targets: sortSet(relationships.schemaTargets[key]),
       tests: getCatalogTestKeys(relationships.schemaTests[key], maps),
+      embeds: sortSet(relationships.schemaEmbeds[key]),
+      embeddedBy: sortSet(relationships.schemaEmbeddedBy[key]),
+      usedThroughEmbed: sortSet(relationships.schemaUsedThroughEmbed[key]),
     };
   }
 
@@ -2514,6 +2544,16 @@ async function buildSetCatalog(
             : undefined,
         tests: entityTests?.length ? entityTests : undefined,
         usedBy: usageLocations.get(`${plan.type}:${key}`),
+        // The schemas a schema embeds, as written, so its pages can show each environment's.
+        embeddedSchemas:
+          plan.type === "schema" && relationships.schemaEmbeds[key]?.size
+            ? Object.fromEntries(
+                sortSet(relationships.schemaEmbeds[key]).map((embedded) => [
+                  embedded,
+                  maps.schema[embedded] as unknown as Record<string, unknown>,
+                ]),
+              )
+            : undefined,
         conditionValues: plan.type === "attribute" ? attributeConditionValues.get(key) : undefined,
         observedRules:
           plan.type === "feature" && verification === "current"

@@ -72,6 +72,14 @@ describe("a schema's Mutations and Issues tabs", () => {
     expect(countSchemaIssues({ type: "string" })).toBe(0);
   });
 
+  test("a schema that embeds counts the mutations and issues of the schemas it embeds", () => {
+    const root = { embed: { dev: "next", production: "current" } };
+    const embedded = { next: schema, current: { type: "string" } };
+    expect(countSchemaMutations(root, embedded)).toBe(3);
+    expect(countSchemaIssues(root, embedded)).toBe(2);
+    expect(countSchemaMutations(root)).toBe(0);
+  });
+
   test("an input leaf reads as a field, compared with a value or another field", () => {
     expect(
       describeConditions(

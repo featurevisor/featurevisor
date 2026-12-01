@@ -65,3 +65,38 @@ export function getInheritedEnvironments(
   );
   return environments.length > 0 ? environments : undefined;
 }
+
+/**
+ * The schema a schema's `embed` names in each environment: its own entry, or the one of the
+ * environment it inherits from, as the builder resolves it. An environment that resolves to
+ * none has no `key`, which lint reports.
+ */
+export function getEmbeddedByEnvironment(
+  embed: unknown,
+  environments: string[],
+  inherit: InheritEnvironments | undefined,
+): Array<{ environment: string; key?: string; inheritedFrom?: string }> {
+  if (!embed || typeof embed !== "object" || Array.isArray(embed)) return [];
+  const entries = embed as Record<string, unknown>;
+  return environments.map((environment) => {
+    const inheritedFrom = getInheritedFrom(entries, environment, inherit);
+    const value = entries[inheritedFrom ?? environment];
+    return {
+      environment,
+      ...(typeof value === "string" ? { key: value } : {}),
+      ...(inheritedFrom ? { inheritedFrom } : {}),
+    };
+  });
+}
+
+/** The schemas a schema's `embed` names, once each, with the environments that embed each. */
+export function groupEmbeddedByKey(
+  embedded: Array<{ environment: string; key?: string }>,
+): Array<{ key: string; environments: string[] }> {
+  const groups = new Map<string, string[]>();
+  for (const { environment, key } of embedded) {
+    if (key === undefined) continue;
+    groups.set(key, [...(groups.get(key) || []), environment]);
+  }
+  return [...groups].map(([key, environments]) => ({ key, environments }));
+}

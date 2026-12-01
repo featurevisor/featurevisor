@@ -3541,6 +3541,73 @@ describe("catalog export", () => {
     }
   });
 
+  it("counts the schemas a used schema embeds as used, and links each to what embeds it", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-schema-embed-"));
+    const schemas: Record<string, unknown> = {
+      signUp: { tags: ["web"], embed: { staging: "next", production: "current" } },
+      next: {
+        type: "object",
+        properties: { name: { type: "string" } },
+        mutations: [{ key: "dutch", conditions: ["dutch"], mutate: { required: ["name"] } }],
+      },
+      current: { type: "object", properties: { name: { type: "string" } } },
+      leftover: { type: "string" },
+      unusedRoot: { embed: { staging: "leftover", production: "leftover" } },
+    };
+    const datasource = {
+      ...createDatasource(),
+      listSegments: async () => ["dutch"],
+      readSegment: async (key: string) => ({
+        key,
+        conditions: [{ attribute: "country", operator: "equals", value: "NL" }],
+      }),
+      listAttributes: async () => ["country"],
+      listSchemas: async () => Object.keys(schemas),
+      readSchema: async (key: string) => ({ description: key, ...(schemas[key] as object) }),
+      listFeatures: async () => [],
+      listVariables: async () => [],
+    };
+    const memberships = {
+      premiumWeb: { features: [], variables: [], schemas: ["signUp"] },
+      mobile: { features: [], variables: [] },
+    };
+
+    try {
+      await exportCatalog(
+        createRuntime(memberships as never),
+        root,
+        createProjectConfig(root),
+        datasource,
+        { compactStorage: false, copyAssets: false },
+      );
+      const read = (...parts: string[]) =>
+        JSON.parse(fs.readFileSync(path.join(root, "catalog", "data", "root", ...parts), "utf8"));
+      const detail = (type: string, key: string) => read("entities", type, `${key}.json`);
+      const summary = (type: string, key: string) =>
+        read("index.json").entities[type].find((entity: any) => entity.key === key);
+
+      expect(detail("schema", "signUp").relationships.embeds).toEqual(["current", "next"]);
+      expect(Object.keys(detail("schema", "signUp").embeddedSchemas)).toEqual(["current", "next"]);
+      expect(detail("schema", "next").relationships).toMatchObject({
+        embeddedBy: ["signUp"],
+        usedThroughEmbed: ["signUp"],
+      });
+      expect(detail("schema", "next").usedBy).toEqual([
+        { type: "schema", key: "signUp", locations: ["embed › staging"] },
+      ]);
+      // A version a delivered schema embeds is used, and so is what its conditions read, by the
+      // version and by the schema that reaches it through the version.
+      expect(summary("schema", "next").usedByCount).toBe(1);
+      expect(summary("schema", "current").usedByCount).toBe(1);
+      expect(detail("segment", "dutch").relationships.schemas).toEqual(["next", "signUp"]);
+      // One only an unused schema embeds is not.
+      expect(summary("schema", "leftover").usedByCount).toBe(0);
+      expect(detail("schema", "leftover").relationships.usedThroughEmbed).toEqual([]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("counts what a schema's conditions read, at every depth, as use once the schema is used", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-schema-usage-"));
     const segments: Record<string, unknown> = {
