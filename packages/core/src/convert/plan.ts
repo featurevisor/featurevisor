@@ -12,6 +12,7 @@ import {
   writesEnvironment,
 } from "../config/environmentSettings";
 import { getExistingStateFilePath } from "../datasource/filesystemAdapter";
+import { variesByEnvironment } from "../builder/schemas";
 import type { Kind } from "../rewrite/files";
 import { BUILT_IN_PARSERS, lineEndings, same } from "../rewrite/lines";
 import { editConfig, quote } from "./config";
@@ -896,6 +897,23 @@ export function planConversion(project: Project, options: ConvertOptions): Plan 
   if (options.exact) {
     plan.conflicts.push("--exact applies only to --to=expressions.");
     return plan;
+  }
+
+  // Schemas copy over unchanged, so one that differs by environment has nothing to become.
+  if (from === "environments") {
+    const varying = project.files
+      .filter((file) => file.kind === "schema" && variesByEnvironment(file.value))
+      .map((file) => {
+        const value = file.value as { embed?: unknown };
+        const how = value.embed !== undefined ? "`embed`" : "`mutations` per environment";
+        return `${path.relative(project.rootDirectoryPath, file.filePath)} (${how})`;
+      });
+    if (varying.length > 0) {
+      plan.conflicts.push(
+        `${varying.length === 1 ? "A schema differs" : "Schemas differ"} by environment, which convert cannot write ${options.to === "sets" ? "as sets" : "without environments"} yet: ${varying.join(", ")}. Give ${varying.length === 1 ? "it" : "each"} the same rules in every environment first.`,
+      );
+      return plan;
+    }
   }
 
   const conversions: Record<string, () => void> = {

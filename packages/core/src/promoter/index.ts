@@ -45,6 +45,7 @@ import { getCheckReferences } from "../tester/checks";
 import type { Plugin } from "../cli";
 import { applyCombinationToValue, getMatrixCombinations } from "../list/matrix";
 import { extractSchemaReferences } from "../utils/schemaReferences";
+import { getEmbeddedSchemas } from "../schemaNodes";
 import { classifyTestSpec } from "../datasource/testSpecs";
 import { conditionLeaves, definitionConditionLeaves } from "../utils/conditionReferences";
 import {
@@ -1399,6 +1400,8 @@ async function getPromotionPlan(
 
     const beforeSize = promotedSchemaKeys.size;
     extractSchemaReferences(schema).forEach((key) => promotedSchemaKeys.add(key));
+    // A schema that embeds needs the schemas it embeds, or the next set fails lint.
+    getEmbeddedSchemas(schema).forEach((key) => promotedSchemaKeys.add(key));
 
     if (promotedSchemaKeys.size > beforeSize) {
       pendingSchemas.push(

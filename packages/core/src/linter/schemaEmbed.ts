@@ -1,0 +1,196 @@
+import type { Schema } from "@featurevisor/types";
+
+import type { ProjectConfig } from "../config";
+import {
+  EMBEDDING_ROOT_FIELDS,
+  getEmbeddedSchemaKey,
+  resolveSchemaEnvironment,
+} from "../builder/schemas";
+import { forEachSchemaChild, hasEmbed, isSchemaNode } from "../schemaNodes";
+import { describeReferenceLoop, findReferenceLoop } from "./schemaReferences";
+
+type Path = (string | number)[];
+
+/** A schema embedded by environments that are not one unbroken run of the configuration's order. */
+const ORDER_WARNING = { warning: true, code: "schema_embed_order" } as const;
+
+export interface EmbedFinding {
+  path: Path;
+  message: string;
+  code?: string;
+  warning?: boolean;
+}
+
+/** Joins names as a sentence lists them: "a", "a and b", "a, b and c". */
+function listed(names: string[]): string {
+  return names.length < 2
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** Whether a node holds `embed`, itself or at any depth. */
+export function containsEmbed(node: unknown): boolean {
+  if (!isSchemaNode(node)) return false;
+  if (node.embed !== undefined) return true;
+  let inside = false;
+  forEachSchemaChild(node, (child) => {
+    inside = inside || containsEmbed(child);
+  });
+  return inside;
+}
+
+/**
+ * What lint says about a schema file's `embed`: where it can be, what it
+ * names, that every environment ends with a schema, that nothing else beside
+ * it holds rules, that no environment's result loops back to the schema, and
+ * a warning when a schema it names is embedded in environments that are not
+ * one unbroken run of the configuration's order.
+ */
+export function getSchemaEmbedFindings(
+  key: string,
+  schema: unknown,
+  options: {
+    projectConfig: Pick<ProjectConfig, "environments" | "inheritEnvironments">;
+    schemaKeys: string[];
+    schemasByKey: Record<string, Schema>;
+  },
+): EmbedFinding[] {
+  const { projectConfig, schemaKeys, schemasByKey } = options;
+  const findings: EmbedFinding[] = [];
+  if (!hasEmbed(schema)) return findings;
+  const environments = Array.isArray(projectConfig.environments)
+    ? projectConfig.environments
+    : undefined;
+  const reference = (name: unknown) =>
+    `\`schema: ${typeof name === "string" && name ? name : "<key>"}\``;
+
+  if (!environments) {
+    const named = isSchemaNode(schema.embed) ? Object.values(schema.embed)[0] : schema.embed;
+    findings.push({
+      path: ["embed"],
+      message: `\`embed\` picks a schema for each environment, and this project has no environments. Reference the schema with ${reference(named)}, or write its rules here.`,
+    });
+    return findings;
+  }
+  if (!isSchemaNode(schema.embed)) {
+    findings.push({
+      path: ["embed"],
+      message: `\`embed\` maps each environment to the schema it embeds, such as \`${environments[environments.length - 1]}: ${typeof schema.embed === "string" ? schema.embed : "<key>"}\`. For one schema in every environment, reference it with ${reference(schema.embed)}.`,
+    });
+    return findings;
+  }
+
+  // Rules beside `embed`: everything an environment accepts comes from the schema it embeds.
+  for (const field of Object.keys(schema)) {
+    if (field === "embed" || (EMBEDDING_ROOT_FIELDS as readonly string[]).includes(field)) continue;
+    findings.push({
+      path: [field],
+      message: `A schema that embeds takes its rules from the schema it embeds, so \`${field}\` cannot sit beside \`embed\`. Write it in the schemas \`embed\` names, or remove \`embed\`.`,
+    });
+  }
+
+  let entriesValid = true;
+  for (const [environment, named] of Object.entries(schema.embed)) {
+    const at = ["embed", environment];
+    if (!environments.includes(environment)) {
+      findings.push({
+        path: at,
+        message: `Unknown environment "${environment}". Environments: ${environments.join(", ")}.`,
+      });
+      entriesValid = false;
+      continue;
+    }
+    if (typeof named !== "string" || named.length === 0) {
+      findings.push({ path: at, message: "Name the schema to embed by its key." });
+      entriesValid = false;
+      continue;
+    }
+    if (named === key) {
+      findings.push({ path: at, message: "A schema cannot embed itself." });
+      entriesValid = false;
+      continue;
+    }
+    if (!schemaKeys.includes(named)) {
+      findings.push({ path: at, message: `Unknown schema "${named}".`, code: "unknown_schema" });
+      entriesValid = false;
+      continue;
+    }
+    const embedded = schemasByKey[named];
+    if (hasEmbed(embedded)) {
+      findings.push({
+        path: at,
+        message: `Schema "${named}" embeds schemas of its own, and embedding goes one step. Name the schema it embeds for ${environment} here instead.`,
+      });
+      entriesValid = false;
+    }
+  }
+
+  // Every environment ends with a schema, its own entry or an inherited one.
+  const used = new Map<string, string>();
+  for (const environment of environments) {
+    const { key: named } = getEmbeddedSchemaKey(schema, environment, projectConfig);
+    if (named === undefined) {
+      findings.push({
+        path: ["embed"],
+        message: `No schema to embed in ${environment}. Name one under \`embed.${environment}\`, or make ${environment} inherit from an environment that has one.`,
+      });
+      entriesValid = false;
+    } else used.set(environment, named);
+  }
+  if (!entriesValid) return findings;
+
+  // A loop of references in an environment's result fails every value closed in applications.
+  const loops = new Map<string, { path: Path; environments: string[] }>();
+  for (const environment of environments) {
+    let resolved: Schema;
+    try {
+      resolved = resolveSchemaEnvironment(
+        schema as Schema,
+        environment,
+        projectConfig,
+        schemasByKey,
+      );
+    } catch {
+      continue;
+    }
+    const loop = findReferenceLoop(key, { ...schemasByKey, [key]: resolved });
+    if (!loop) continue;
+    const { inheritedFrom } = getEmbeddedSchemaKey(schema, environment, projectConfig);
+    const message = describeReferenceLoop(key, loop);
+    const found = loops.get(message);
+    if (found) found.environments.push(environment);
+    else
+      loops.set(message, {
+        path: ["embed", inheritedFrom ?? environment],
+        environments: [environment],
+      });
+  }
+  for (const [message, { path, environments: where }] of loops) {
+    findings.push({
+      path,
+      message: `${message} It does in ${listed(where)}, where it embeds "${used.get(where[0])}".`,
+      code: "schema_reference_loop",
+    });
+  }
+
+  // Changes reach environments in the configuration's order, so a schema serves one unbroken run.
+  const reported = new Set<string>();
+  for (const [index, environment] of environments.entries()) {
+    const named = used.get(environment)!;
+    if (reported.has(named)) continue;
+    const previous = environments.slice(0, index).filter((other) => used.get(other) === named);
+    if (previous.length === 0 || used.get(environments[index - 1]) === named) continue;
+    const last = environments.indexOf(previous[previous.length - 1]);
+    const between = environments.slice(last + 1, index);
+    reported.add(named);
+    const { inheritedFrom } = getEmbeddedSchemaKey(schema, environment, projectConfig);
+    findings.push({
+      path: Object.prototype.hasOwnProperty.call(schema.embed, environment)
+        ? ["embed", environment]
+        : ["embed", inheritedFrom ?? environment],
+      message: `"${named}" is embedded in ${listed([...previous, environment])}, but not in ${listed(between)} between them. Changes reach environments in the order the configuration lists them: ${environments.join(", ")}.`,
+      ...ORDER_WARNING,
+    });
+  }
+  return findings;
+}

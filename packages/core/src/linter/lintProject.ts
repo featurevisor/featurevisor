@@ -27,6 +27,9 @@ import { getSchemaMutationFindings } from "./schemaMutations";
 import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
 import { getSchemaPatternError, getSchemaPatterns } from "./schemaPatterns";
 import { describeReferenceLoop, findReferenceLoop } from "./schemaReferences";
+import { getSchemaEmbedFindings } from "./schemaEmbed";
+import { getEmbeddedSchemaKey } from "../builder/schemas";
+import { hasEmbed } from "../schemaNodes";
 import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
 import { getTargetZodSchema } from "./targetSchema";
@@ -1483,9 +1486,16 @@ export async function lintProject(
           });
           // Annotations against the file's vocabularies, which read values with the schemas engine.
           const annotationFindings = getSchemaAnnotationFindings(parsed, schemasByKey);
+          // The schema each environment embeds, and what embedding it gives each environment.
+          const embedFindings = getSchemaEmbedFindings(key, parsed, {
+            projectConfig,
+            schemaKeys: schemas,
+            schemasByKey,
+          });
           const errors: { path: (string | number)[]; message: string; code?: string }[] = [
             ...annotationFindings.errors,
             ...mutationFindings.filter((finding) => !finding.warning),
+            ...embedFindings.filter((finding) => !finding.warning),
           ];
           // A loop of references at the same value fails every value closed in applications.
           const loop = findReferenceLoop(key, schemasByKey);
@@ -1512,7 +1522,9 @@ export async function lintProject(
               ),
             );
           }
-          for (const warning of mutationFindings.filter((finding) => finding.warning)) {
+          for (const warning of [...mutationFindings, ...embedFindings].filter(
+            (finding) => finding.warning,
+          )) {
             await reportWarning({
               filePath: path.relative(process.cwd(), fullPath),
               entityType: "schema",
@@ -1644,6 +1656,12 @@ export async function lintProject(
 
   // Patterns in a target's `includeSchemas` and `excludeSchemas` must match a schema, and
   // schema "2" targets deliver none. Returns the targets that deliver each schema.
+  // Schemas whose rules reach applications only copied into a delivered schema that embeds them:
+  // for each, the schemas that embed it, with the targets delivering them and where they embed it.
+  const embeddedThrough = new Map<
+    string,
+    Map<string, { targets: Set<string>; environments: Set<string> }>
+  >();
   async function reportTargetSchemaPatterns() {
     const deliveringTargets = new Map<string, string[]>();
     for (const targetKey of targets) {
@@ -1698,6 +1716,19 @@ export async function lintProject(
       }
       for (const schemaKey of delivered) {
         deliveringTargets.set(schemaKey, [...(deliveringTargets.get(schemaKey) || []), targetKey]);
+        // A schema that embeds brings each environment's schema's rules, and so its patterns.
+        const root = schemasByKey[schemaKey];
+        if (!hasEmbed(root) || !Array.isArray(projectConfig.environments)) continue;
+        for (const environment of projectConfig.environments) {
+          const { key: embedded } = getEmbeddedSchemaKey(root, environment, projectConfig);
+          if (embedded === undefined || !schemasByKey[embedded]) continue;
+          const roots = embeddedThrough.get(embedded) || new Map();
+          embeddedThrough.set(embedded, roots);
+          const through = roots.get(schemaKey) || { targets: new Set(), environments: new Set() };
+          roots.set(schemaKey, through);
+          through.targets.add(targetKey);
+          through.environments.add(environment);
+        }
       }
     }
     return deliveringTargets;
@@ -1707,11 +1738,29 @@ export async function lintProject(
   // strict rules, since applications test untrusted input against it. So is every pattern of an
   // `input` leaf, whose conditions lint already holds to the conditions' subset and those rules.
   async function reportDeliveredSchemaPatterns(deliveringTargets: Map<string, string[]>) {
-    for (const [schemaKey, targetKeys] of deliveringTargets) {
+    const quoted = (keys: Iterable<string>) => [...keys].map((one) => `"${one}"`).join(", ");
+    // A schema delivered under its own key says so, and one only embedded names what embeds it.
+    const reasons = new Map<string, string>();
+    for (const [schemaKey, targetKeys] of deliveringTargets)
+      reasons.set(schemaKey, `target ${quoted(targetKeys)} delivers this schema`);
+    for (const [schemaKey, roots] of embeddedThrough) {
+      if (reasons.has(schemaKey)) continue;
+      const [[root, { targets, environments }]] = [...roots];
+      const more = roots.size > 1 ? ` and ${roots.size - 1} more` : "";
+      const where = [...environments];
+      const listedWhere =
+        where.length < 2
+          ? where.join("")
+          : `${where.slice(0, -1).join(", ")} and ${where[where.length - 1]}`;
+      reasons.set(
+        schemaKey,
+        `target ${quoted(targets)} delivers this schema as "${root}"${more} in ${listedWhere}`,
+      );
+    }
+    for (const [schemaKey, reason] of reasons) {
       if (keyPattern && !keyPattern.test(schemaKey)) continue;
       const schema = schemasByKey[schemaKey];
       const fullPath = getFullPathFromKey("schema", schemaKey);
-      const delivering = targetKeys.map((targetKey) => `"${targetKey}"`).join(", ");
       // A leaf compiled from an expression is reported at its place in the expression.
       expressionContext = { fullPath, records: getConditionExpressions(schema) };
       try {
@@ -1731,8 +1780,8 @@ export async function lintProject(
             key: schemaKey,
             fullPath,
             message: portableError
-              ? `${what} ${portableError} in the cross-SDK regex subset, since target ${delivering} delivers this schema to applications.`
-              : `${what} ${backtrackingError}. Target ${delivering} delivers this schema to applications, which test untrusted input against it.`,
+              ? `${what} ${portableError} in the cross-SDK regex subset, since ${reason} to applications.`
+              : `${what} ${backtrackingError}. T${reason.slice(1)} to applications, which test untrusted input against it.`,
             pathParts: patternPath,
             code: portableError ? "unportable_regex" : "regex_backtracking",
           });

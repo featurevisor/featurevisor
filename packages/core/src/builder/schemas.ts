@@ -17,7 +17,13 @@ import {
   variableNode,
 } from "../datasource/dependencies";
 import { visitConditionLocations } from "../datasource/conditionLocations";
-import { isSchemaNode, mapSchemaChildren, schemaPathEnd, writtenSchemaNodes } from "../schemaNodes";
+import {
+  hasEmbed,
+  isSchemaNode,
+  mapSchemaChildren,
+  schemaPathEnd,
+  writtenSchemaNodes,
+} from "../schemaNodes";
 import { getSchemaClosure, getSchemaReferences } from "../targeting";
 import { resolveForEnvironment, type InheritConfig } from "./environments";
 import { generateHashFromString } from "./hashes";
@@ -33,9 +39,9 @@ const MAINTAINER_FIELDS = ["description", "promotable", "optionSchema"];
 /**
  * Fields only a schema's root has, never delivered. The annotations
  * vocabulary never reaches a datafile, since lint has checked every
- * annotation against it.
+ * annotation against it, and `embed` is resolved before a schema is.
  */
-const ROOT_ONLY_FIELDS = ["metadata", "tags", "annotationsSchema"];
+const ROOT_ONLY_FIELDS = ["metadata", "tags", "annotationsSchema", "embed"];
 
 /**
  * The order a datafile writes a schema's keys in, whatever order its file has,
@@ -94,16 +100,75 @@ export function hasMutationsByEnvironment(schema: unknown): boolean {
 }
 
 /**
+ * The keys a schema that embeds keeps of its own. Everything else comes from
+ * the schema it embeds, whose own values of these keys stay behind.
+ */
+export const EMBEDDING_ROOT_FIELDS = ["description", "tags", "metadata", "promotable"] as const;
+
+/** Whether a schema is different in some environment: it embeds, or keys its root's mutations by environment. */
+export function variesByEnvironment(schema: unknown): boolean {
+  return hasEmbed(schema) || hasMutationsByEnvironment(schema);
+}
+
+/**
+ * The schema a schema embeds in an environment: its own entry, or else the
+ * entry of the environment it inherits from, as rules are.
+ */
+export function getEmbeddedSchemaKey(
+  schema: unknown,
+  environment: string,
+  config: InheritConfig,
+): { key?: string; inheritedFrom?: string } {
+  if (!isSchemaNode(schema) || !isSchemaNode(schema.embed)) return {};
+  const { value, inheritedFrom } = resolveForEnvironment(
+    schema.embed as Record<string, unknown>,
+    environment,
+    config,
+  );
+  return typeof value === "string"
+    ? { key: value, ...(inheritedFrom ? { inheritedFrom } : {}) }
+    : {};
+}
+
+/**
  * A schema as one environment has it: its root's mutations for that
  * environment, inherited as rules are, so an environment without a list uses
  * the one it inherits from and `[]` means none. A schema whose root lists its
  * mutations, or has none, is the same in every environment.
+ *
+ * A schema that embeds becomes the schema it embeds in that environment, as
+ * that environment has it, under its own `description`, `tags`, `metadata`
+ * and `promotable`, so targets select it by its own tags. `schemasByKey` holds
+ * the project's schemas as written, to read it from. Embedding goes one step,
+ * and lint reports a schema it cannot resolve, so this throws for one.
  */
 export function resolveSchemaEnvironment(
   schema: Schema,
   environment: string | false | undefined,
   config: InheritConfig,
+  schemasByKey: Record<string, Schema> = {},
 ): Schema {
+  if (hasEmbed(schema)) {
+    if (typeof environment !== "string")
+      throw new Error("A schema that embeds needs a project with environments.");
+    const { key } = getEmbeddedSchemaKey(schema, environment, config);
+    const embedded = key !== undefined ? schemasByKey[key] : undefined;
+    if (!embedded || hasEmbed(embedded))
+      throw new Error(
+        key === undefined
+          ? `No schema to embed in "${environment}".`
+          : `Schema "${key}", embedded in "${environment}", cannot be embedded.`,
+      );
+    const rules: Record<string, unknown> = {
+      ...resolveSchemaEnvironment(embedded, environment, config),
+    };
+    const own: Record<string, unknown> = {};
+    for (const field of EMBEDDING_ROOT_FIELDS) {
+      delete rules[field];
+      if (schema[field] !== undefined) own[field] = schema[field];
+    }
+    return { ...own, ...rules } as Schema;
+  }
   if (!hasMutationsByEnvironment(schema)) return schema;
   const byEnvironment = schema.mutations as unknown as Record<string, SchemaMutation[]>;
   const base: Schema = { ...schema };

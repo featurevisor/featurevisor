@@ -125,6 +125,8 @@ const SHAPES: Record<EntityType, Shape> = {
   schema: file(keyOrder.schema, () => ({
     ...schemaChildren(),
     metadata,
+    // One line per environment, in the order written.
+    embed: dict(VALUE),
     // A list, or at the root a list per environment, as a feature's rules are.
     mutations: byEnvironment(
       schemaMutation,

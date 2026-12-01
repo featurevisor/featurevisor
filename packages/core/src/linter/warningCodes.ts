@@ -21,6 +21,7 @@ export const LINT_WARNING_CODES = [
   "mutation_order_changed",
   "option_without_title",
   "pattern_without_unicode",
+  "schema_embed_order",
   "untyped_condition",
 ] as const;
 

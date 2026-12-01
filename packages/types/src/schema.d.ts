@@ -116,6 +116,11 @@ export interface SchemaMutationsByEnvironment {
   [environment: string]: SchemaMutation[];
 }
 
+/** The schema each environment embeds, by key, at the root of a schema in a project with environments. */
+export interface SchemaEmbed {
+  [environment: string]: SchemaKey;
+}
+
 // adapted JSON Schema for Featurevisor
 export interface Schema {
   // Basic metadata
@@ -125,6 +130,14 @@ export interface Schema {
   metadata?: Metadata;
   /** Only at the root. Tag based targets deliver the schema in their datafiles. */
   tags?: Tag[];
+  /**
+   * Only at the root, in a project with environments: the schema each
+   * environment uses, copied into this one when its datafiles are built. A
+   * schema that embeds holds no rules of its own, only `description`, `tags`,
+   * `metadata` and `promotable`. An environment without an entry uses the one
+   * it inherits from.
+   */
+  embed?: SchemaEmbed;
   /** Only at the root: what this file's `annotations` hold, as one object schema, inline or by reference. */
   annotationsSchema?: Schema;
   /**
@@ -198,6 +211,7 @@ export type DatafileSchema = Omit<
   | "tags"
   | "annotationsSchema"
   | "optionSchema"
+  | "embed"
   | "mutations"
 > & {
   hash?: string;

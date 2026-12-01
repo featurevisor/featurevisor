@@ -391,20 +391,30 @@ export async function buildDatafile(
     }
   }
   // Schemas, as the environment being built has them, for variables' schema references and delivery.
+  // A schema that embeds reads the one it embeds as written, so every file is read first.
   const schemaKeys = await datasource.listSchemas();
-  const schemasByKey: Record<string, Schema> = {};
+  const writtenSchemas: Record<string, Schema> = {};
   for (const key of schemaKeys) {
+    try {
+      writtenSchemas[key] = await datasource.readSchema(key);
+    } catch {
+      // Schema file may be invalid; skip for datafile build
+    }
+  }
+  const schemasByKey: Record<string, Schema> = {};
+  for (const key of Object.keys(writtenSchemas)) {
     try {
       // Settled, so a reference a mutation that always applies replaces brings nothing along.
       schemasByKey[key] = settleSchema(
         resolveSchemaEnvironment(
-          await datasource.readSchema(key),
+          writtenSchemas[key],
           options.environment,
           projectConfig,
+          writtenSchemas,
         ),
       );
     } catch {
-      // Schema file may be invalid; skip for datafile build
+      // A schema lint reports, such as one embedding a schema that does not exist; skip it.
     }
   }
 

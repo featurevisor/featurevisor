@@ -6,6 +6,31 @@ import { formatDefinition } from "./formatDefinition";
 // style.ts. Every other test holds whatever the style is.
 
 describe("the house style", () => {
+  it("places a schema's embed after its metadata, one line per environment in the order written", () => {
+    const source = [
+      "embed:",
+      "  production: signUp.v1",
+      "  dev: signUp.v2",
+      "tags: [web]",
+      "description: Sign up",
+      "",
+    ].join("\n");
+
+    expect(formatDefinition("schema", source, parsers.yml).output).toBe(
+      [
+        "description: Sign up",
+        "",
+        "tags:",
+        "  - web",
+        "",
+        "embed:",
+        "  production: signUp.v1",
+        "  dev: signUp.v2",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("places metadata after a definition's description and tags, and orders each deadline", () => {
     const source = [
       "bucketBy: userId",

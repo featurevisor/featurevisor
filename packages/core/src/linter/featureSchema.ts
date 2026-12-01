@@ -50,6 +50,7 @@ import {
   refineRemovedConditionFields,
   refineRequiredConditions,
 } from "./removedConditionFields";
+import { hasEmbed } from "../schemaNodes";
 
 // Weights have up to three decimals, so compare without floating point noise.
 function weightsSumTo100(weights: number[]): boolean {
@@ -676,7 +677,8 @@ export function superRefineVariableValue(
     return;
   }
 
-  if (!effectiveSchema) {
+  // A schema that embeds has no rules of its own, and its reference already reports that it varies.
+  if (!effectiveSchema || hasEmbed(effectiveSchema)) {
     return;
   }
 

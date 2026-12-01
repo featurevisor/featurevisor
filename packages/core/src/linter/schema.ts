@@ -895,8 +895,17 @@ export function getSchemaZodSchema(
               tags: getSchemaTagsZodSchema(projectConfig).optional(),
               // The annotations vocabulary, checked with the annotations it declares (schemaAnnotations.ts).
               annotationsSchema: fieldVocabularyZodSchema.optional(),
+              // The schema each environment embeds, checked by schemaEmbed.ts.
+              embed: z.unknown().optional(),
             }
-          : {}),
+          : {
+              embed: z
+                .unknown()
+                .refine((value) => value === undefined, {
+                  message: "`embed` goes only at the root of a schema file.",
+                })
+                .optional(),
+            }),
         // Schema files carry annotations at any node, and a choices vocabulary at the root or any
         // node holding choices, the nearest one winning (schemaAnnotations.ts). Variables' schemas
         // present nothing.
@@ -951,7 +960,9 @@ export function getSchemaZodSchema(
       .superRefine((data, ctx) => refineRemovedSchemaType(data, ctx))
       .superRefine((data, ctx) => {
         // Without one, a node takes any value its keywords allow, which applications and lint would read apart.
+        // A schema that embeds takes its rules from the schemas it embeds.
         if (
+          data.embed === undefined &&
           data.type === undefined &&
           data.schema === undefined &&
           data.oneOf === undefined &&

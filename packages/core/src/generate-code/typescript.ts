@@ -11,7 +11,7 @@ import type {
 } from "@featurevisor/types";
 import { Dependencies } from "../dependencies";
 import { FeaturevisorCLIError } from "../error";
-import { hasMutationsByEnvironment, resolveSchemaEnvironment } from "../builder/schemas";
+import { resolveSchemaEnvironment, variesByEnvironment } from "../builder/schemas";
 import { isSchemaNode } from "../schemaNodes";
 import { widenSchemaMutations } from "./widenMutations";
 import {
@@ -674,11 +674,23 @@ export async function generateTypeScriptCodeForProject(
       // Schema file may be invalid; skip for code gen
     }
   }
-  // A schema that varies by environment is typed from one environment's version.
-  if (Object.values(schemasByKey).some(hasMutationsByEnvironment)) {
+  // A schema that varies by environment, or embeds one per environment, is typed from one
+  // environment's version.
+  if (Object.values(schemasByKey).some(variesByEnvironment)) {
     const environment = getTypesEnvironment(projectConfig.environments, options.environment);
-    for (const key of Object.keys(schemasByKey)) {
-      schemasByKey[key] = resolveSchemaEnvironment(schemasByKey[key], environment, projectConfig);
+    const written = { ...schemasByKey };
+    for (const key of Object.keys(written)) {
+      try {
+        schemasByKey[key] = resolveSchemaEnvironment(
+          written[key],
+          environment,
+          projectConfig,
+          written,
+        );
+      } catch {
+        // A schema that embeds one lint reports; skip it for code gen
+        delete schemasByKey[key];
+      }
     }
   }
   // Any mutation can match when a value is validated, so types hold whatever one widens.

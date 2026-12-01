@@ -8,6 +8,7 @@ import { compileVariableMutation } from "../builder/variableOverrideProgram";
 import { getSchemaReferences } from "../targeting";
 import {
   forEachSchemaChild,
+  hasEmbed,
   hasOwn,
   isSchemaNode,
   resolveSchemaNode,
@@ -19,6 +20,7 @@ import { getInputLeafIssues } from "./conditionSchema";
 import { valueMatchesSchema } from "./featureSchema";
 import { findReservedSchemaNames } from "./reservedNames";
 import { getSchemaAnnotationFindings } from "./schemaAnnotations";
+import { containsEmbed } from "./schemaEmbed";
 
 type Node = SchemaNode;
 type Path = (string | number)[];
@@ -64,7 +66,8 @@ export function schemaVaries(
   seen.add(key);
   const schema = schemasByKey[key];
   if (!schema) return false;
-  if (hasChangingRules(schema)) return true;
+  // A schema that embeds is the schema each environment names, even one schema everywhere.
+  if (hasChangingRules(schema) || hasEmbed(schema)) return true;
   for (const reference of getSchemaReferences(schema)) {
     if (schemaVaries(reference, schemasByKey, seen)) return true;
   }
@@ -78,6 +81,19 @@ function changesRules(operation: VariableMutationOperation): boolean {
   return (
     "value" in operation &&
     writtenSchemaNodes(end, operation.value).some(({ node }) => hasChangingRules(node))
+  );
+}
+
+/** Whether an operation writes `embed` on a node, through its path or in a node it writes. */
+function writesEmbed(operation: VariableMutationOperation): boolean {
+  const { path } = operation;
+  if (
+    path.some((part, index) => part === "embed" && schemaPathEnd(path.slice(0, index)) === "node")
+  )
+    return true;
+  return (
+    "value" in operation &&
+    writtenSchemaNodes(schemaPathEnd(path), operation.value).some(({ node }) => containsEmbed(node))
   );
 }
 
@@ -372,6 +388,15 @@ export function getSchemaMutationFindings(
         operation = compileVariableMutation(notation, value);
       } catch (error) {
         findings.push({ path: at, message: (error as Error).message });
+        return;
+      }
+      // `embed` is resolved before a datafile is built, so nothing applied later can write it.
+      if (writesEmbed(operation)) {
+        findings.push({
+          path: at,
+          message:
+            "`embed` goes only at the root of a schema file, and a mutation cannot write it. Name the schemas to embed in the root's `embed`.",
+        });
         return;
       }
       // A datafile carries a node's mutations and issues compiled, and the values a mutation writes as written.
