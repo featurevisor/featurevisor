@@ -28,6 +28,7 @@ import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
 import { getSchemaPatternError, getSchemaPatterns } from "./schemaPatterns";
 import { describeReferenceLoop, findReferenceLoop } from "./schemaReferences";
 import {
+  getEmbeddedVersionFindings,
   getSchemaEmbedFindings,
   getSchemaLintViews,
   listed,
@@ -1532,12 +1533,16 @@ export async function lintProject(
               messageWarnings: getMessageWarnings(parsed, view.schemasByKey),
             };
           });
-          // The schema each environment embeds, and what embedding it gives each environment.
-          const embedFindings = getSchemaEmbedFindings(key, parsed, {
-            projectConfig,
-            schemaKeys: schemas,
-            schemasByKey,
-          });
+          // The schema each environment embeds, and what embedding it gives each environment, and
+          // for a schema others embed, whether each environment that embeds it gets the same rules.
+          const embedFindings = [
+            ...getSchemaEmbedFindings(key, parsed, {
+              projectConfig,
+              schemaKeys: schemas,
+              schemasByKey,
+            }),
+            ...getEmbeddedVersionFindings(key, parsed, { projectConfig, schemasByKey }),
+          ];
           const errors: Finding[] = [
             ...mergeViewFindings(
               views,

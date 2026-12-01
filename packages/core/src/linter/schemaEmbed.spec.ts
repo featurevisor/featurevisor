@@ -278,6 +278,44 @@ mutations:
     ]);
   });
 
+  test("a version embedded where its lists by environment differ warns", async () => {
+    const root = embed("  dev: signUp.v1\n  staging: signUp.v2\n  production: signUp.v2\n");
+    const v2 = (mutations: string) =>
+      `type: object\nproperties:\n  name:\n    type: string\nmutations:\n${mutations}`;
+    const longer = (indent: string) =>
+      [
+        `${indent}- key: longer`,
+        `${indent}  conditions: "*"`,
+        `${indent}  mutate:`,
+        `${indent}    properties.name.maxLength: 80`,
+        "",
+      ].join("\n");
+
+    const differs = await lint({
+      "schemas/signUp.yml": root,
+      "schemas/signUp/v2.yml": v2(`  staging:\n${longer("    ")}  production: []\n`),
+    });
+    expect(differs.errors).toEqual([]);
+    expect(differs.warnings).toEqual([
+      {
+        key: "signUp.v2",
+        code: "schema_embed_varies",
+        at: "mutations",
+        message:
+          '"signUp" embeds this schema in staging and production, and its `mutations` differ between them, so an environment pointed at it does not get what another one tried. Write one list for every environment, or embed a different version where they should differ.',
+      },
+    ]);
+
+    // One list for every environment, or the same list in each, gives every environment the same rules.
+    for (const mutations of [
+      longer("  "),
+      `  staging:\n${longer("    ")}  production:\n${longer("    ")}`,
+    ])
+      expect(
+        await lint({ "schemas/signUp.yml": root, "schemas/signUp/v2.yml": v2(mutations) }),
+      ).toEqual({ errors: [], warnings: [] });
+  });
+
   test("a version embedded by environments that are not one unbroken run warns", async () => {
     const result = await lint({
       "schemas/signUp.yml": embed(

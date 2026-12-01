@@ -4,7 +4,9 @@ import type { ProjectConfig } from "../config";
 import {
   EMBEDDING_ROOT_FIELDS,
   getEmbeddedSchemaKey,
+  hasEntriesByEnvironment,
   resolveSchemaEnvironment,
+  ROOT_ENTRY_LISTS,
 } from "../builder/schemas";
 import { forEachSchemaChild, hasEmbed, isSchemaNode } from "../schemaNodes";
 import { getDeliveredSchemaReferences, getSchemaClosure } from "../targeting";
@@ -14,6 +16,8 @@ type Path = (string | number)[];
 
 /** A schema embedded by environments that are not one unbroken run of the configuration's order. */
 const ORDER_WARNING = { warning: true, code: "schema_embed_order" } as const;
+/** A schema embedded by environments whose own lists of mutations or issues differ. */
+const VARIES_WARNING = { warning: true, code: "schema_embed_varies" } as const;
 
 export interface EmbedFinding {
   path: Path;
@@ -284,6 +288,49 @@ export function getSchemaEmbedFindings(
       message: `"${named}" is embedded in ${listed([...previous, environment])}, but not in ${listed(between)} between them. Changes reach environments in the order the configuration lists them: ${environments.join(", ")}.`,
       ...ORDER_WARNING,
     });
+  }
+  return findings;
+}
+
+/**
+ * What lint says about a schema others embed: a warning for each of its root's
+ * `mutations` and `issues` that it keys by environment and that differs between
+ * the environments a schema embeds it in. Pointing an environment at a version
+ * should bring the rules another environment tried, so a version lists them
+ * once for every environment.
+ */
+export function getEmbeddedVersionFindings(
+  key: string,
+  schema: unknown,
+  options: {
+    projectConfig: Pick<ProjectConfig, "environments" | "inheritEnvironments">;
+    schemasByKey: Record<string, Schema>;
+  },
+): EmbedFinding[] {
+  const { projectConfig, schemasByKey } = options;
+  const environments = Array.isArray(projectConfig.environments) ? projectConfig.environments : [];
+  const findings: EmbedFinding[] = [];
+  if (environments.length < 2 || hasEmbed(schema) || !hasEntriesByEnvironment(schema))
+    return findings;
+  for (const [rootKey, root] of Object.entries(schemasByKey)) {
+    if (!hasEmbed(root)) continue;
+    const where = environments.filter(
+      (environment) => getEmbeddedSchemaKey(root, environment, projectConfig).key === key,
+    );
+    if (where.length < 2) continue;
+    const resolved = where.map((environment) =>
+      resolveSchemaEnvironment(schema as Schema, environment, projectConfig),
+    );
+    for (const field of ROOT_ENTRY_LISTS) {
+      if (!isSchemaNode((schema as Record<string, unknown>)[field])) continue;
+      const lists = new Set(resolved.map((one) => JSON.stringify(one[field] ?? [])));
+      if (lists.size < 2) continue;
+      findings.push({
+        path: [field],
+        message: `"${rootKey}" embeds this schema in ${listed(where)}, and its \`${field}\` differ between them, so an environment pointed at it does not get what another one tried. Write one list for every environment, or embed a different version where they should differ.`,
+        ...VARIES_WARNING,
+      });
+    }
   }
   return findings;
 }
