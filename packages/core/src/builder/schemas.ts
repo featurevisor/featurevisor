@@ -115,6 +115,22 @@ export function resolveSchemaEnvironment(
   return Array.isArray(list) && list.length > 0 ? { ...base, mutations: list } : base;
 }
 
+/**
+ * A schema with what its datafile entry settles at build time already
+ * settled, at every node: nested mutations and issues made flat, and the
+ * leading run of mutations that always apply applied to the rules. Everything
+ * else, `tags` and maintainers' fields included, stays. The builder reads
+ * references from it, so a reference such a mutation replaces no longer
+ * brings its schema into a datafile.
+ */
+export function settleSchema<T>(node: T): T {
+  if (Array.isArray(node)) return node.map((item) => settleSchema(item)) as T;
+  if (!isSchemaNode(node)) return node;
+  return mapSchemaChildren(applyAlwaysMutations(flattenSchemaEntries(node)), (child) =>
+    settleSchema(child),
+  ) as T;
+}
+
 /** Conditions that must all match: an entry's and those of the entries it is nested in. */
 function joinConditions(outer: Conditions | undefined, own: Conditions): Conditions {
   if (outer === undefined || outer === "*") return own;

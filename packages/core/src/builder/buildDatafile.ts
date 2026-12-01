@@ -53,7 +53,12 @@ import {
 } from "../linter/comparisonOperators";
 import { Datasource, FilesystemAdapter, getExistingStateFilePath } from "../datasource";
 import { createDatafileHasher, generateHashForDatafile, refreshDatafileHashes } from "./hashes";
-import { buildSchemasSection, getSchemaDependencyRoots, resolveSchemaEnvironment } from "./schemas";
+import {
+  buildSchemasSection,
+  getSchemaDependencyRoots,
+  resolveSchemaEnvironment,
+  settleSchema,
+} from "./schemas";
 import { getTargetSchemaKeys } from "../targeting";
 
 import { getTraffic } from "./traffic";
@@ -390,10 +395,13 @@ export async function buildDatafile(
   const schemasByKey: Record<string, Schema> = {};
   for (const key of schemaKeys) {
     try {
-      schemasByKey[key] = resolveSchemaEnvironment(
-        await datasource.readSchema(key),
-        options.environment,
-        projectConfig,
+      // Settled, so a reference a mutation that always applies replaces brings nothing along.
+      schemasByKey[key] = settleSchema(
+        resolveSchemaEnvironment(
+          await datasource.readSchema(key),
+          options.environment,
+          projectConfig,
+        ),
       );
     } catch {
       // Schema file may be invalid; skip for datafile build

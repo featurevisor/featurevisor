@@ -12,7 +12,7 @@ import { getTargetSchemaKeys, targetIncludesSchema } from "../targeting";
 import { buildDatafile, getCustomDatafile } from "./buildDatafile";
 import { generateHashForDatafile, generateHashFromString } from "./hashes";
 import { getKeyOrder } from "../formatter/layout";
-import { buildSchemasSection, toDatafileSchema } from "./schemas";
+import { buildSchemasSection, settleSchema, toDatafileSchema } from "./schemas";
 
 const schemas: Record<string, Schema> = {
   signUp: {
@@ -414,6 +414,35 @@ describe("a mutation that repoints a reference", () => {
 
     expect(after.form.hash).not.toBe(before.form.hash);
     expect(after.address.hash).toBe(before.address.hash);
+  });
+
+  test("delivers nothing for a reference a mutation that always applies replaces", () => {
+    const replaced: Record<string, Schema> = {
+      ...repointed,
+      form: {
+        tags: ["web"],
+        type: "object",
+        properties: { address: { schema: "address" } },
+        mutations: [
+          { key: "next", conditions: "*", mutate: { "properties.address.schema": "addressNext" } },
+        ],
+      },
+    };
+    const settled = Object.fromEntries(
+      Object.entries(replaced).map(([key, schema]) => [key, settleSchema(schema)]),
+    );
+
+    // Settled, the mutation is the rule itself, and only the schema it points to comes along.
+    expect(settled.form).toEqual({
+      tags: ["web"],
+      type: "object",
+      properties: { address: { schema: "addressNext" } },
+    });
+    expect(getTargetSchemaKeys({ tag: "web" }, repointedKeys, settled)).toEqual([
+      "form",
+      "addressNext",
+    ]);
+    expect(toDatafileSchema(settled.form)).toEqual(toDatafileSchema(replaced.form));
   });
 });
 
