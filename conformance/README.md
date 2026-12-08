@@ -326,14 +326,27 @@ writes it, and `--check` verifies it.
 
 ## Conditions with valueFrom
 
-`conditions-value-from.json` version 1 holds instance cases. Create an
+`conditions-value-from.json` version 2 holds instance cases. Create an
 instance from each case's `datafile`, evaluate the flag or global variable
 named `subject` with the case's `context` twice, and compare the fields of
 `expected`. Collect `condition_unsupported` diagnostics and compare their
 `code`, `level` and the `details` each expected diagnostic lists. Their
 message and `construct` are free text. The `unsupported` group pins
 conditions an SDK does not know failing closed, as `runtime.md` describes
-under "Conditions an SDK does not know". The same generator writes it.
+under "Conditions an SDK does not know". Collect at `warn`: any other warn or
+error diagnostic fails the case, except an error where `expected.reason` is
+`error`.
+
+Version 2 adds `updates`, in the `update` group. After its first two
+evaluations, a case applies each update's `datafile` in turn with
+`setDatafile`, merging it, or replacing when `replace` is true, then evaluates
+`subject` twice again and compares that update's `expected`, and the
+`condition_unsupported` diagnostics reported since it began, its loading
+included, with its `diagnostics`. They pin that an update reports again only
+for the entities it replaced, on first read for schema "4" and on loading for
+schema "2", that a segment's cached "reads attributes alone" follows an update
+that makes it read a variable, and that what `valueFrom` reads follows an
+update to its variable or feature. The same generator writes it.
 
 ## Schemas validation
 

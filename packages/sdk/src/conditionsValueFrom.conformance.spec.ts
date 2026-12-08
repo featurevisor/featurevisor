@@ -9,6 +9,15 @@ const fixture = JSON.parse(
   readFileSync(resolve(__dirname, "../../../conformance/conditions-value-from.json"), "utf8"),
 );
 
+type Diagnostics = Array<{ code: string; level: string; details: Record<string, unknown> }>;
+
+interface Update {
+  datafile: DatafileContent;
+  replace: boolean;
+  expected: Record<string, unknown>;
+  diagnostics: Diagnostics;
+}
+
 interface Case {
   name: string;
   group: string;
@@ -16,17 +25,21 @@ interface Case {
   datafile: DatafileContent;
   context: Context;
   expected: Record<string, unknown>;
-  diagnostics: Array<{ code: string; level: string; details: Record<string, unknown> }>;
+  diagnostics: Diagnostics;
+  /** Datafiles applied in turn after the first evaluations, each followed by two more. */
+  updates?: Update[];
 }
 
 describe("portable conditions with valueFrom", () => {
   test("names every case once", () => {
-    expect(fixture.version).toBe(1);
+    expect(fixture.version).toBe(2);
     expect(new Set(fixture.cases.map((entry: Case) => entry.name)).size).toBe(fixture.cases.length);
   });
 
   test.each(fixture.cases as Case[])("$name", (testCase) => {
-    const diagnostics: FeaturevisorDiagnostic[] = [];
+    // Diagnostics go to the step running now: the case itself, then each of its updates.
+    let step: { expected: Record<string, unknown>; diagnostics: Diagnostics } = testCase;
+    let diagnostics: FeaturevisorDiagnostic[] = [];
     const others: string[] = [];
     const f = createFeaturevisor({
       datafile: testCase.datafile,
@@ -34,35 +47,44 @@ describe("portable conditions with valueFrom", () => {
       onDiagnostic: (diagnostic) => {
         if (diagnostic.code === "condition_unsupported") diagnostics.push(diagnostic);
         // Anything else failed the case for another reason, unless it expects an error.
-        else if (!(testCase.expected.reason === "error" && diagnostic.level === "error"))
+        else if (!(step.expected.reason === "error" && diagnostic.level === "error"))
           others.push(diagnostic.code);
       },
     });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const evaluation =
-        testCase.type === "flag"
-          ? f.evaluateFlag("subject", testCase.context)
-          : f.evaluateVariable("subject", testCase.context);
-      const observed = Object.fromEntries(
-        Object.keys(testCase.expected).map((key) => [
-          key,
-          (evaluation as unknown as Record<string, unknown>)[key],
-        ]),
-      );
-      expect(observed).toEqual(testCase.expected);
-    }
-    expect(
-      diagnostics.map((diagnostic) => ({
-        code: diagnostic.code,
-        level: diagnostic.level,
-        details: Object.fromEntries(
-          Object.keys(testCase.diagnostics[0]?.details || {}).map((key) => [
+    const check = () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const evaluation =
+          testCase.type === "flag"
+            ? f.evaluateFlag("subject", testCase.context)
+            : f.evaluateVariable("subject", testCase.context);
+        const observed = Object.fromEntries(
+          Object.keys(step.expected).map((key) => [
             key,
-            diagnostic.details[key],
+            (evaluation as unknown as Record<string, unknown>)[key],
           ]),
-        ),
-      })),
-    ).toEqual(testCase.diagnostics);
+        );
+        expect(observed).toEqual(step.expected);
+      }
+      expect(
+        diagnostics.map((diagnostic) => ({
+          code: diagnostic.code,
+          level: diagnostic.level,
+          details: Object.fromEntries(
+            Object.keys(step.diagnostics[0]?.details || {}).map((key) => [
+              key,
+              diagnostic.details[key],
+            ]),
+          ),
+        })),
+      ).toEqual(step.diagnostics);
+    };
+    check();
+    for (const update of testCase.updates || []) {
+      step = update;
+      diagnostics = [];
+      f.setDatafile(update.datafile, update.replace);
+      check();
+    }
     expect(others).toEqual([]);
     void f.close();
   });

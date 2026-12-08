@@ -154,7 +154,9 @@ function datafileOf({ segments = {}, rules, variables = {}, features = {} }) {
 }
 
 function evaluateCase(testCase) {
-  const diagnostics = [];
+  // Diagnostics go to the step running now: the case itself, then each of its updates.
+  let diagnostics = [];
+  let expected = testCase.expected;
   const f = createFeaturevisor({
     datafile: clone(testCase.datafile),
     logLevel: "warn",
@@ -162,7 +164,7 @@ function evaluateCase(testCase) {
       // Any other warning or error means the case failed for another reason than its own,
       // unless the case expects an evaluation error.
       if (diagnostic.code !== "condition_unsupported") {
-        if (testCase.expected.reason === "error" && diagnostic.level === "error") return;
+        if (expected.reason === "error" && diagnostic.level === "error") return;
         throw new Error(`${testCase.name}: unexpected ${diagnostic.code}`);
       }
       diagnostics.push({
@@ -176,18 +178,26 @@ function evaluateCase(testCase) {
       });
     },
   });
-  const observed = [];
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const evaluation =
-      testCase.type === "flag"
-        ? f.evaluateFlag("subject", clone(testCase.context))
-        : f.evaluateVariable("subject", clone(testCase.context));
-    observed.push(
-      Object.fromEntries(Object.keys(testCase.expected).map((key) => [key, evaluation[key]])),
-    );
+  const evaluateTwice = () => {
+    const observed = [];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const evaluation =
+        testCase.type === "flag"
+          ? f.evaluateFlag("subject", clone(testCase.context))
+          : f.evaluateVariable("subject", clone(testCase.context));
+      observed.push(Object.fromEntries(Object.keys(expected).map((key) => [key, evaluation[key]])));
+    }
+    return observed;
+  };
+  const result = { observed: evaluateTwice(), diagnostics, updates: [] };
+  for (const update of testCase.updates || []) {
+    diagnostics = [];
+    expected = update.expected;
+    f.setDatafile(clone(update.datafile), update.replace);
+    result.updates.push({ observed: evaluateTwice(), diagnostics });
   }
   void f.close();
-  return { observed, diagnostics };
+  return result;
 }
 
 /** A flag case: `matches` says whether the rule named `subject` matched. */
@@ -220,9 +230,14 @@ function flagCase(
 }
 
 function record(testCase) {
-  const { observed, diagnostics } = evaluateCase(testCase);
+  const { observed, diagnostics, updates } = evaluateCase(testCase);
   for (const entry of observed) assert.deepEqual(entry, testCase.expected, testCase.name);
   assert.deepEqual(diagnostics, testCase.diagnostics, `${testCase.name}: diagnostics`);
+  (testCase.updates || []).forEach((update, index) => {
+    const step = `${testCase.name}: update ${index + 1}`;
+    for (const entry of updates[index].observed) assert.deepEqual(entry, update.expected, step);
+    assert.deepEqual(updates[index].diagnostics, update.diagnostics, `${step}: diagnostics`);
+  });
   valueFromCases.push(testCase);
 }
 
@@ -845,10 +860,220 @@ for (const [name, conditions, context] of [
     variables: threshold,
   });
 
+// Updates: after its first evaluations, a case may apply datafiles in turn, each merged or
+// replacing, evaluating the subject twice after each. What each update reports is what that
+// update made the SDK read again: an entity it replaced, never one it kept.
+function partialOf({ segments = {}, features = {}, variables = {} }) {
+  return {
+    schemaVersion: "4",
+    revision: "update",
+    featurevisorVersion: FEATUREVISOR_VERSION,
+    segments,
+    features,
+    variables,
+  };
+}
+const off = { enabled: false, ruleKey: "fallback" };
+const on = { enabled: true, ruleKey: "subject" };
+const reported = (entityType, entityKey) => ({
+  code: "condition_unsupported",
+  level: "warn",
+  details: { entityType, entityKey, featurevisorVersion: FEATUREVISOR_VERSION },
+});
+
+const unknownSubject = datafileOf({ rules: [{ key: "subject", conditions: unknownOperator }] });
+record({
+  name: "update: a feature reports again only when an update replaces it",
+  group: "update",
+  type: "flag",
+  datafile: unknownSubject,
+  context: { userId: "user-1", country: "nl" },
+  expected: off,
+  diagnostics: [reported("feature", "subject")],
+  updates: [
+    { datafile: partialOf({}), replace: false, expected: off, diagnostics: [] },
+    {
+      datafile: partialOf({ features: { subject: unknownSubject.features.subject } }),
+      replace: false,
+      expected: off,
+      diagnostics: [reported("feature", "subject")],
+    },
+    {
+      datafile: unknownSubject,
+      replace: true,
+      expected: off,
+      diagnostics: [reported("feature", "subject")],
+    },
+  ],
+});
+
+const unknownSegment = datafileOf({
+  segments: { future: { conditions: [unknownOperator] } },
+  rules: [{ key: "subject", conditions: "future" }],
+});
+record({
+  name: "update: a segment it keeps does not report again when the feature reading it is replaced",
+  group: "update",
+  type: "flag",
+  datafile: unknownSegment,
+  context: { userId: "user-1", country: "nl" },
+  expected: off,
+  diagnostics: [reported("segment", "future")],
+  updates: [
+    {
+      datafile: partialOf({ features: { subject: unknownSegment.features.subject } }),
+      replace: false,
+      expected: off,
+      diagnostics: [],
+    },
+    {
+      datafile: partialOf({ segments: { future: unknownSegment.segments.future } }),
+      replace: false,
+      expected: off,
+      diagnostics: [reported("segment", "future")],
+    },
+  ],
+});
+
+// Schema "2" datafiles are checked as they load, so an update reports on loading.
+const schema2 = (segments, features) => ({
+  schemaVersion: "2",
+  revision: "conditions-value-from",
+  featurevisorVersion: FEATUREVISOR_VERSION,
+  segments,
+  features,
+});
+const subject2 = {
+  bucketBy: "userId",
+  traffic: [
+    { key: "subject", segments: "future", percentage: 100000 },
+    { key: "fallback", segments: "*", percentage: 0 },
+  ],
+};
+const future2 = { conditions: [unknownOperator] };
+record({
+  name: "update: a schema 2 segment reports again on loading only when an update replaces it",
+  group: "update",
+  type: "flag",
+  datafile: schema2({ future: future2 }, { subject: subject2 }),
+  context: { userId: "user-1", country: "nl" },
+  expected: off,
+  diagnostics: [reported("segment", "future")],
+  updates: [
+    { datafile: schema2({}, {}), replace: false, expected: off, diagnostics: [] },
+    {
+      datafile: schema2({ future: future2 }, {}),
+      replace: false,
+      expected: off,
+      diagnostics: [reported("segment", "future")],
+    },
+  ],
+});
+
+// An SDK may keep whether a segment reads attributes alone. An update that makes it read a
+// variable must drop what it kept, whichever way the variable then answers.
+const gate = { gate: { type: "boolean", defaultValue: false } };
+const dutchOnly = datafileOf({
+  segments: { dutch: { conditions: [dutch] } },
+  rules: [{ key: "subject", conditions: "dutch" }],
+  variables: gate,
+});
+record({
+  name: "update: a segment that read attributes alone and now reads a variable",
+  group: "update",
+  type: "flag",
+  datafile: dutchOnly,
+  context: { userId: "user-1", country: "nl" },
+  expected: on,
+  diagnostics: [],
+  updates: [
+    {
+      datafile: partialOf({
+        segments: {
+          dutch: { conditions: [dutch, { variable: "gate", operator: "equals", value: true }] },
+        },
+      }),
+      replace: false,
+      expected: off,
+      diagnostics: [],
+    },
+    {
+      datafile: partialOf({
+        segments: {
+          dutch: { conditions: [dutch, { variable: "gate", operator: "equals", value: false }] },
+        },
+      }),
+      replace: false,
+      expected: on,
+      diagnostics: [],
+    },
+    {
+      datafile: partialOf({ segments: dutchOnly.segments }),
+      replace: false,
+      expected: on,
+      diagnostics: [],
+    },
+  ],
+});
+
+// What a comparison reads on its other side follows updates to the variable or feature it reads.
+const readsThreshold = datafileOf({
+  rules: [{ key: "subject", conditions: atLeastThreshold }],
+  variables: threshold,
+});
+record({
+  name: "update: a global variable read through valueFrom changes",
+  group: "update",
+  type: "flag",
+  datafile: readsThreshold,
+  context: { userId: "user-1", cartTotal: 5000 },
+  expected: on,
+  diagnostics: [],
+  updates: [
+    {
+      datafile: partialOf({
+        variables: { freeShippingThreshold: { type: "integer", defaultValue: 6000 } },
+      }),
+      replace: false,
+      expected: off,
+      diagnostics: [],
+    },
+    { datafile: readsThreshold, replace: true, expected: on, diagnostics: [] },
+  ],
+});
+const readsFeatureThreshold = datafileOf({
+  rules: [{ key: "subject", conditions: atLeastFeatureThreshold }],
+  features: freeShipping,
+});
+record({
+  name: "update: a feature's variable read through valueFrom changes",
+  group: "update",
+  type: "flag",
+  datafile: readsFeatureThreshold,
+  context: { userId: "user-1", cartTotal: 4500, country: "nl" },
+  expected: on,
+  diagnostics: [],
+  updates: [
+    {
+      datafile: partialOf({
+        features: {
+          freeShipping: {
+            ...freeShipping.freeShipping,
+            variablesSchema: { threshold: { type: "integer", defaultValue: 5000 } },
+          },
+        },
+      }),
+      replace: false,
+      expected: off,
+      diagnostics: [],
+    },
+  ],
+});
+
 const valueFromFixture = {
-  version: 1,
+  version: 2,
   description:
-    "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text. No other warn or error diagnostic may appear, except an error where expected.reason is error.",
+    "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text. No other warn or error diagnostic may appear, except an error where expected.reason is error. A case with updates then applies each update's datafile in turn with setDatafile, merging it or replacing when replace is true, evaluates the subject twice again and compares that update's expected and the condition_unsupported diagnostics reported since the update began, its loading included.",
   cases: valueFromCases,
 };
 

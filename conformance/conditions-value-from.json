@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "description": "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text. No other warn or error diagnostic may appear, except an error where expected.reason is error.",
+  "version": 2,
+  "description": "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text. No other warn or error diagnostic may appear, except an error where expected.reason is error. A case with updates then applies each update's datafile in turn with setDatafile, merging it or replacing when replace is true, evaluates the subject twice again and compares that update's expected and the condition_unsupported diagnostics reported since the update began, its loading included.",
   "cases": [
     {
       "name": "unsupported: an unknown operator does not match",
@@ -4800,6 +4800,854 @@
         "ruleKey": "subject"
       },
       "diagnostics": []
+    },
+    {
+      "name": "update: a feature reports again only when an update replaces it",
+      "group": "update",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equalsIgnoringCase",
+                  "value": "NL"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "feature",
+            "entityKey": "subject",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ],
+      "updates": [
+        {
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "update",
+            "featurevisorVersion": "4.99.0",
+            "segments": {},
+            "features": {},
+            "variables": {}
+          },
+          "replace": false,
+          "expected": {
+            "enabled": false,
+            "ruleKey": "fallback"
+          },
+          "diagnostics": []
+        },
+        {
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "update",
+            "featurevisorVersion": "4.99.0",
+            "segments": {},
+            "features": {
+              "subject": {
+                "bucketBy": "userId",
+                "traffic": [
+                  {
+                    "key": "subject",
+                    "conditions": {
+                      "attribute": "country",
+                      "operator": "equalsIgnoringCase",
+                      "value": "NL"
+                    },
+                    "percentage": 100000
+                  },
+                  {
+                    "key": "fallback",
+                    "conditions": "*",
+                    "percentage": 0
+                  }
+                ]
+              }
+            },
+            "variables": {}
+          },
+          "replace": false,
+          "expected": {
+            "enabled": false,
+            "ruleKey": "fallback"
+          },
+          "diagnostics": [
+            {
+              "code": "condition_unsupported",
+              "level": "warn",
+              "details": {
+                "entityType": "feature",
+                "entityKey": "subject",
+                "featurevisorVersion": "4.99.0"
+              }
+            }
+          ]
+        },
+        {
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "conditions-value-from",
+            "featurevisorVersion": "4.99.0",
+            "segments": {},
+            "features": {
+              "subject": {
+                "bucketBy": "userId",
+                "traffic": [
+                  {
+                    "key": "subject",
+                    "conditions": {
+                      "attribute": "country",
+                      "operator": "equalsIgnoringCase",
+                      "value": "NL"
+                    },
+                    "percentage": 100000
+                  },
+                  {
+                    "key": "fallback",
+                    "conditions": "*",
+                    "percentage": 0
+                  }
+                ]
+              }
+            },
+            "variables": {}
+          },
+          "replace": true,
+          "expected": {
+            "enabled": false,
+            "ruleKey": "fallback"
+          },
+          "diagnostics": [
+            {
+              "code": "condition_unsupported",
+              "level": "warn",
+              "details": {
+                "entityType": "feature",
+                "entityKey": "subject",
+                "featurevisorVersion": "4.99.0"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "update: a segment it keeps does not report again when the feature reading it is replaced",
+      "group": "update",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "future": {
+            "conditions": [
+              {
+                "attribute": "country",
+                "operator": "equalsIgnoringCase",
+                "value": "NL"
+              }
+            ]
+          }
+        },
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": "future",
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "segment",
+            "entityKey": "future",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ],
+      "updates": [
+        {
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "update",
+            "featurevisorVersion": "4.99.0",
+            "segments": {},
+            "features": {
+              "subject": {
+                "bucketBy": "userId",
+                "traffic": [
+                  {
+                    "key": "subject",
+                    "conditions": "future",
+                    "percentage": 100000
+                  },
+                  {
+                    "key": "fallback",
+                    "conditions": "*",
+                    "percentage": 0
+                  }
+                ]
+              }
+            },
+            "variables": {}
+          },
+          "replace": false,
+          "expected": {
+            "enabled": false,
+            "ruleKey": "fallback"
+          },
+          "diagnostics": []
+        },
+        {
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "update",
+            "featurevisorVersion": "4.99.0",
+            "segments": {
+              "future": {
+                "conditions": [
+                  {
+                    "attribute": "country",
+                    "operator": "equalsIgnoringCase",
+                    "value": "NL"
+                  }
+                ]
+              }
+            },
+            "features": {},
+            "variables": {}
+          },
+          "replace": false,
+          "expected": {
+            "enabled": false,
+            "ruleKey": "fallback"
+          },
+          "diagnostics": [
+            {
+              "code": "condition_unsupported",
+              "level": "warn",
+              "details": {
+                "entityType": "segment",
+                "entityKey": "future",
+                "featurevisorVersion": "4.99.0"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "update: a schema 2 segment reports again on loading only when an update replaces it",
+      "group": "update",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "2",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "future": {
+            "conditions": [
+              {
+                "attribute": "country",
+                "operator": "equalsIgnoringCase",
+                "value": "NL"
+              }
+            ]
+          }
+        },
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "segments": "future",
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "segments": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "segment",
+            "entityKey": "future",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ],
+      "updates": [
+        {
+          "datafile": {
+            "schemaVersion": "2",
+            "revision": "conditions-value-from",
+            "featurevisorVersion": "4.99.0",
+            "segments": {},
+            "features": {}
+          },
+          "replace": false,
+          "expected": {
+            "enabled": false,
+            "ruleKey": "fallback"
+          },
+          "diagnostics": []
+        },
+        {
+          "datafile": {
+            "schemaVersion": "2",
+            "revision": "conditions-value-from",
+            "featurevisorVersion": "4.99.0",
+            "segments": {
+              "future": {
+                "conditions": [
+                  {
+                    "attribute": "country",
+                    "operator": "equalsIgnoringCase",
+                    "value": "NL"
+                  }
+                ]
+              }
+            },
+            "features": {}
+          },
+          "replace": false,
+          "expected": {
+            "enabled": false,
+            "ruleKey": "fallback"
+          },
+          "diagnostics": [
+            {
+              "code": "condition_unsupported",
+              "level": "warn",
+              "details": {
+                "entityType": "segment",
+                "entityKey": "future",
+                "featurevisorVersion": "4.99.0"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "update: a segment that read attributes alone and now reads a variable",
+      "group": "update",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": [
+              {
+                "attribute": "country",
+                "operator": "equals",
+                "value": "nl"
+              }
+            ]
+          }
+        },
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": "dutch",
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "gate": {
+            "type": "boolean",
+            "defaultValue": false
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": [],
+      "updates": [
+        {
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "update",
+            "featurevisorVersion": "4.99.0",
+            "segments": {
+              "dutch": {
+                "conditions": [
+                  {
+                    "attribute": "country",
+                    "operator": "equals",
+                    "value": "nl"
+                  },
+                  {
+                    "variable": "gate",
+                    "operator": "equals",
+                    "value": true
+                  }
+                ]
+              }
+            },
+            "features": {},
+            "variables": {}
+          },
+          "replace": false,
+          "expected": {
+            "enabled": false,
+            "ruleKey": "fallback"
+          },
+          "diagnostics": []
+        },
+        {
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "update",
+            "featurevisorVersion": "4.99.0",
+            "segments": {
+              "dutch": {
+                "conditions": [
+                  {
+                    "attribute": "country",
+                    "operator": "equals",
+                    "value": "nl"
+                  },
+                  {
+                    "variable": "gate",
+                    "operator": "equals",
+                    "value": false
+                  }
+                ]
+              }
+            },
+            "features": {},
+            "variables": {}
+          },
+          "replace": false,
+          "expected": {
+            "enabled": true,
+            "ruleKey": "subject"
+          },
+          "diagnostics": []
+        },
+        {
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "update",
+            "featurevisorVersion": "4.99.0",
+            "segments": {
+              "dutch": {
+                "conditions": [
+                  {
+                    "attribute": "country",
+                    "operator": "equals",
+                    "value": "nl"
+                  }
+                ]
+              }
+            },
+            "features": {},
+            "variables": {}
+          },
+          "replace": false,
+          "expected": {
+            "enabled": true,
+            "ruleKey": "subject"
+          },
+          "diagnostics": []
+        }
+      ]
+    },
+    {
+      "name": "update: a global variable read through valueFrom changes",
+      "group": "update",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "cartTotal",
+                  "operator": "greaterThanOrEquals",
+                  "valueFrom": {
+                    "variable": "freeShippingThreshold"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "cartTotal": 5000
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": [],
+      "updates": [
+        {
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "update",
+            "featurevisorVersion": "4.99.0",
+            "segments": {},
+            "features": {},
+            "variables": {
+              "freeShippingThreshold": {
+                "type": "integer",
+                "defaultValue": 6000
+              }
+            }
+          },
+          "replace": false,
+          "expected": {
+            "enabled": false,
+            "ruleKey": "fallback"
+          },
+          "diagnostics": []
+        },
+        {
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "conditions-value-from",
+            "featurevisorVersion": "4.99.0",
+            "segments": {},
+            "features": {
+              "subject": {
+                "bucketBy": "userId",
+                "traffic": [
+                  {
+                    "key": "subject",
+                    "conditions": {
+                      "attribute": "cartTotal",
+                      "operator": "greaterThanOrEquals",
+                      "valueFrom": {
+                        "variable": "freeShippingThreshold"
+                      }
+                    },
+                    "percentage": 100000
+                  },
+                  {
+                    "key": "fallback",
+                    "conditions": "*",
+                    "percentage": 0
+                  }
+                ]
+              }
+            },
+            "variables": {
+              "freeShippingThreshold": {
+                "type": "integer",
+                "defaultValue": 5000,
+                "overrides": [
+                  {
+                    "key": "nl",
+                    "conditions": {
+                      "attribute": "country",
+                      "operator": "equals",
+                      "value": "nl"
+                    },
+                    "value": 4000
+                  }
+                ]
+              },
+              "plans": {
+                "type": "object",
+                "defaultValue": {
+                  "pro": {
+                    "seats": 5
+                  },
+                  "minimumAppVersion": "5.10.0"
+                }
+              },
+              "allowedCountries": {
+                "type": "array",
+                "defaultValue": [
+                  "nl",
+                  "de"
+                ]
+              },
+              "maxSeats": {
+                "type": "integer",
+                "defaultValue": 5
+              },
+              "nothing": {
+                "type": "string",
+                "defaultValue": null
+              }
+            }
+          },
+          "replace": true,
+          "expected": {
+            "enabled": true,
+            "ruleKey": "subject"
+          },
+          "diagnostics": []
+        }
+      ]
+    },
+    {
+      "name": "update: a feature's variable read through valueFrom changes",
+      "group": "update",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "freeShipping": {
+            "bucketBy": "userId",
+            "variablesSchema": {
+              "threshold": {
+                "type": "integer",
+                "defaultValue": 4000
+              }
+            },
+            "traffic": [
+              {
+                "key": "germany",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "de"
+                },
+                "percentage": 100000,
+                "variables": {
+                  "threshold": 6000
+                }
+              },
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "cartTotal",
+                  "operator": "greaterThanOrEquals",
+                  "valueFrom": {
+                    "feature": "freeShipping",
+                    "variable": "threshold"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "cartTotal": 4500,
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": [],
+      "updates": [
+        {
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "update",
+            "featurevisorVersion": "4.99.0",
+            "segments": {},
+            "features": {
+              "freeShipping": {
+                "bucketBy": "userId",
+                "variablesSchema": {
+                  "threshold": {
+                    "type": "integer",
+                    "defaultValue": 5000
+                  }
+                },
+                "traffic": [
+                  {
+                    "key": "germany",
+                    "conditions": {
+                      "attribute": "country",
+                      "operator": "equals",
+                      "value": "de"
+                    },
+                    "percentage": 100000,
+                    "variables": {
+                      "threshold": 6000
+                    }
+                  },
+                  {
+                    "key": "everyone",
+                    "conditions": "*",
+                    "percentage": 100000
+                  }
+                ]
+              }
+            },
+            "variables": {}
+          },
+          "replace": false,
+          "expected": {
+            "enabled": false,
+            "ruleKey": "fallback"
+          },
+          "diagnostics": []
+        }
+      ]
     }
   ]
 }
