@@ -311,7 +311,8 @@ differs from null. Without `input`, pass no readers. Compare the answer with
 `condition_unsupported` fails the case, and the `entityType` and `entityKey`
 of the `condition_unsupported` ones, in order, must equal `reports`, none when
 it is absent. Run the cases given as objects as JSON text too, where the SDK
-takes both.
+takes both, each form with a fresh instance. Cases with `calls` run as objects
+only, since a patch changes an object.
 
 Version 2 adds `reports` and `calls`. A case with `calls` makes them in turn,
 once each, on one instance and one conditions object of the runner's own,
