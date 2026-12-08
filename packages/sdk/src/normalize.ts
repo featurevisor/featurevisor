@@ -10,6 +10,7 @@ import type {
   RequiredFeatures,
 } from "@featurevisor/types";
 import type { FeaturevisorDiagnostic, FeaturevisorDiagnosticHandler } from "./diagnostics.js";
+import { findUnsupportedCondition, unsupportedDiagnostic } from "./supported.js";
 
 export const invalidConditions: Conditions = { or: [] };
 export const entityKinds = ["features", "segments", "variables"] as const;
@@ -77,32 +78,41 @@ function legacySegments(value: Conditions): Conditions {
   return value;
 }
 
-/** Normalize one definition. Diagnostics are returned so callers can cache before reporting. */
+/**
+ * Normalize one definition. Diagnostics are returned so callers can cache before reporting.
+ * Conditions holding a construct this SDK does not know become `invalidConditions`, so they
+ * never match, with one `condition_unsupported` diagnostic for the definition.
+ */
 export function normalizeEntity(
   kind: number,
   key: string,
   value: DatafileEntity,
   legacy = false,
+  featurevisorVersion?: string,
 ): { value: DatafileEntity; errors?: FeaturevisorDiagnostic[] } {
   let errors: FeaturevisorDiagnostic[] | undefined;
+  let unsupported: string | undefined;
+  const entityType = ["feature", "segment", "variable"][kind];
   const parse = (conditions: Conditions): Conditions => {
-    if (typeof conditions !== "string" || !/^\s*[{[\"]/.test(conditions)) return conditions;
-    try {
-      return JSON.parse(conditions);
-    } catch (originalError) {
-      (errors || (errors = [])).push({
-        level: "error",
-        code: "conditions_parse_error",
-        message: "Error parsing conditions",
-        originalError,
-        details: {
-          conditions,
-          entityType: ["feature", "segment", "variable"][kind],
-          entityKey: key,
-        },
-      });
-      return invalidConditions;
+    let parsed = conditions;
+    if (typeof conditions === "string" && /^\s*[{[\"]/.test(conditions)) {
+      try {
+        parsed = JSON.parse(conditions);
+      } catch (originalError) {
+        (errors || (errors = [])).push({
+          level: "error",
+          code: "conditions_parse_error",
+          message: "Error parsing conditions",
+          originalError,
+          details: { conditions, entityType, entityKey: key },
+        });
+        return invalidConditions;
+      }
     }
+    const found = findUnsupportedCondition(parsed);
+    if (found === undefined) return parsed;
+    unsupported = unsupported || found;
+    return invalidConditions;
   };
   const select = <T extends Selectable>(entry: T, old = false): T => selectors(entry, old, parse);
   const withOverrides = <T extends { variableOverrides?: Record<string, Selectable[]> }>(
@@ -145,6 +155,10 @@ export function normalizeEntity(
         : {}),
     } as DatafileVariable;
   }
+  if (unsupported !== undefined)
+    (errors || (errors = [])).push(
+      unsupportedDiagnostic(entityType, key, unsupported, featurevisorVersion),
+    );
   return { value: result, errors };
 }
 
@@ -164,6 +178,7 @@ export function normalizeDatafile(
         key,
         datafile[name]![key],
         datafile.schemaVersion === "2",
+        datafile.featurevisorVersion,
       );
       definitions[key] = normalized.value;
       for (const diagnostic of normalized.errors || []) reportDiagnostic?.(diagnostic);

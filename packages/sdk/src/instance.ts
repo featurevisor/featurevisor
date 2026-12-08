@@ -69,6 +69,7 @@ import { getValueByType, type VariableGetter } from "./variable.js";
 import { getStickyChangeKeys } from "./keys.js";
 import { recordSegment, recordVariable, track } from "./reads.js";
 import { matchGroup } from "./groups.js";
+import { findUnsupportedCondition, unsupportedDiagnostic } from "./supported.js";
 import {
   entityKinds,
   invalidConditions,
@@ -356,6 +357,8 @@ export class Featurevisor {
    * keyed by conditions find it again.
    */
   private packageConditions = new Map<string, Conditions>();
+  /** Package conditions checked for constructs this SDK does not know, empty when it knows all. */
+  private packageSupport = new WeakMap<object, string>();
   /** Every added module, in the order added. */
   private registeredModules: FeaturevisorModule[] = [];
   /** The added modules with evaluation hooks, which evaluations iterate. */
@@ -624,7 +627,13 @@ export class Featurevisor {
     if (cached) return cached;
     const definitions = this.datafile[entityKinds[kind]];
     if (!definitions || !hasOwn(definitions, key)) return undefined;
-    const result = normalizeEntity(kind, key, definitions[key]);
+    const result = normalizeEntity(
+      kind,
+      key,
+      definitions[key],
+      false,
+      this.datafile.featurevisorVersion,
+    );
     // Cache before callbacks so diagnostic handlers can safely reenter getters.
     cache[key] = result.value;
     for (const diagnostic of result.errors || []) this.reportDiagnostic(diagnostic);
@@ -1206,6 +1215,7 @@ export class Featurevisor {
           this.packageConditions.set(conditions as string, parsed);
         }
       }
+      if (this.packageConditionsUnsupported(parsed, dependencies.readers, type, key)) return false;
       return this.conditionsAreMatched(parsed, dependencies);
     } catch (error) {
       this.reportDiagnostic({
@@ -1217,6 +1227,32 @@ export class Featurevisor {
       });
       return false;
     }
+  }
+
+  /**
+   * Whether a package's conditions hold a construct neither this SDK nor the package's readers
+   * know, reported once for each conditions object. A package passes the same readers for the
+   * same conditions.
+   */
+  private packageConditionsUnsupported(
+    conditions: Conditions,
+    readers: EvaluateDependencies["readers"],
+    type: string,
+    key: string | undefined,
+  ): boolean {
+    if (!conditions || typeof conditions !== "object") return false;
+    let found = this.packageSupport.get(conditions);
+    if (found === undefined) {
+      this.packageSupport.set(
+        conditions,
+        (found = findUnsupportedCondition(conditions, readers) || ""),
+      );
+      if (found)
+        this.reportDiagnostic(
+          unsupportedDiagnostic(type, key, found, this.datafile.featurevisorVersion),
+        );
+    }
+    return found !== "";
   }
 
   private clearModuleDiagnosticSubscriptions = (module: FeaturevisorModule): void => {

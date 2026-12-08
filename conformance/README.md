@@ -317,6 +317,17 @@ missing attribute, while `notIn`, `notIncludes`, `notContains`,
 anything else in a condition engine. `scripts/generate-conditions-conformance.mjs`
 writes it, and `--check` verifies it.
 
+## Conditions with valueFrom
+
+`conditions-value-from.json` version 1 holds instance cases. Create an
+instance from each case's `datafile`, evaluate the flag or global variable
+named `subject` with the case's `context` twice, and compare the fields of
+`expected`. Collect `condition_unsupported` diagnostics and compare their
+`code`, `level` and the `details` each expected diagnostic lists. Their
+message and `construct` are free text. The `unsupported` group pins
+conditions an SDK does not know failing closed, as `runtime.md` describes
+under "Conditions an SDK does not know". The same generator writes it.
+
 ## Schemas validation
 
 `schemas-validation.json` uses `kind: "featurevisor.schemas-validation"` and

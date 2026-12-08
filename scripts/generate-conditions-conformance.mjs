@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
-import { allConditionsAreMatched } from "../packages/sdk/node-esm/index.js";
+import { allConditionsAreMatched, createFeaturevisor } from "../packages/sdk/node-esm/index.js";
 
 // conditions-today.json pins how every operator answers a literal comparison
 // today, with the attribute present, missing, null and of another type. Its
@@ -122,7 +122,225 @@ const fixture = {
   cases,
 };
 
-const outputs = new Map([["conditions-today.json", fixture]]);
+// conditions-value-from.json pins comparisons whose other side is read through
+// valueFrom, and conditions an SDK does not know failing closed. Every case
+// states what it expects, and the generator asserts the JavaScript SDK agrees.
+
+const FEATUREVISOR_VERSION = "4.99.0";
+const valueFromCases = [];
+
+function datafileOf({ segments = {}, rules, variables = {} }) {
+  return {
+    schemaVersion: "4",
+    revision: "conditions-value-from",
+    featurevisorVersion: FEATUREVISOR_VERSION,
+    segments,
+    features: {
+      subject: {
+        bucketBy: "userId",
+        traffic: [
+          ...rules.map((rule) => ({
+            key: rule.key,
+            conditions: rule.conditions,
+            percentage: 100000,
+          })),
+          { key: "fallback", conditions: "*", percentage: 0 },
+        ],
+      },
+    },
+    variables,
+  };
+}
+
+function evaluateCase(testCase) {
+  const diagnostics = [];
+  const f = createFeaturevisor({
+    datafile: clone(testCase.datafile),
+    logLevel: "warn",
+    onDiagnostic: (diagnostic) => {
+      if (diagnostic.code !== "condition_unsupported") return;
+      diagnostics.push({
+        code: diagnostic.code,
+        level: diagnostic.level,
+        details: {
+          entityType: diagnostic.details.entityType,
+          entityKey: diagnostic.details.entityKey,
+          featurevisorVersion: diagnostic.details.featurevisorVersion,
+        },
+      });
+    },
+  });
+  const observed = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const evaluation =
+      testCase.type === "flag"
+        ? f.evaluateFlag("subject", clone(testCase.context))
+        : f.evaluateVariable("subject", clone(testCase.context));
+    observed.push(
+      Object.fromEntries(Object.keys(testCase.expected).map((key) => [key, evaluation[key]])),
+    );
+  }
+  void f.close();
+  return { observed, diagnostics };
+}
+
+/** A flag case: `matches` says whether the rule named `subject` matched. */
+function flagCase(group, name, { conditions, segments, context, matches, unsupported = [] }) {
+  const testCase = {
+    name: `${group}: ${name}`,
+    group,
+    type: "flag",
+    datafile: datafileOf({ segments, rules: [{ key: "subject", conditions }] }),
+    context: { userId: "user-1", ...context },
+    expected: matches
+      ? { enabled: true, ruleKey: "subject" }
+      : { enabled: false, ruleKey: "fallback" },
+    diagnostics: unsupported.map(([entityType, entityKey]) => ({
+      code: "condition_unsupported",
+      level: "warn",
+      details: { entityType, entityKey, featurevisorVersion: FEATUREVISOR_VERSION },
+    })),
+  };
+  record(testCase);
+}
+
+function record(testCase) {
+  const { observed, diagnostics } = evaluateCase(testCase);
+  for (const entry of observed) assert.deepEqual(entry, testCase.expected, testCase.name);
+  assert.deepEqual(diagnostics, testCase.diagnostics, `${testCase.name}: diagnostics`);
+  valueFromCases.push(testCase);
+}
+
+const unknownOperator = { attribute: "country", operator: "equalsIgnoringCase", value: "NL" };
+const dutch = { attribute: "country", operator: "equals", value: "nl" };
+const subject = [["feature", "subject"]];
+
+flagCase("unsupported", "an unknown operator does not match", {
+  conditions: unknownOperator,
+  context: { country: "nl" },
+  matches: false,
+  unsupported: subject,
+});
+flagCase("unsupported", "an unknown operator does not match under not", {
+  conditions: { not: [unknownOperator] },
+  context: { country: "nl" },
+  matches: false,
+  unsupported: subject,
+});
+flagCase("unsupported", "an unknown kind of comparison does not match", {
+  conditions: { not: [{ session: "pages", operator: "greaterThan", value: 3 }] },
+  context: { country: "nl" },
+  matches: false,
+  unsupported: subject,
+});
+flagCase("unsupported", "an unknown key on a known comparison does not match", {
+  conditions: { attribute: "country", operator: "notEquals", value: "de", caseInsensitive: true },
+  context: { country: "nl" },
+  matches: false,
+  unsupported: subject,
+});
+flagCase("unsupported", "an unknown key beside a group does not match", {
+  conditions: { and: [dutch], label: "Dutch" },
+  context: { country: "nl" },
+  matches: false,
+  unsupported: subject,
+});
+flagCase("unsupported", "an unknown valueFrom source does not match", {
+  conditions: { attribute: "country", operator: "notEquals", valueFrom: { session: "country" } },
+  context: { country: "nl" },
+  matches: false,
+  unsupported: subject,
+});
+flagCase("unsupported", "an unknown valueFrom modifier does not match", {
+  conditions: {
+    attribute: "country",
+    operator: "equals",
+    valueFrom: { attribute: "billingCountry", caseInsensitive: true },
+  },
+  context: { country: "nl", billingCountry: "nl" },
+  matches: false,
+  unsupported: subject,
+});
+flagCase("unsupported", "a segment with an unknown construct does not match where it is used", {
+  segments: { future: { conditions: unknownOperator } },
+  conditions: { not: ["future"] },
+  context: { country: "nl" },
+  matches: false,
+  unsupported: [["segment", "future"]],
+});
+flagCase("unsupported", "the known parts of other rules still match", {
+  segments: { dutch: { conditions: dutch } },
+  conditions: ["dutch"],
+  context: { country: "nl" },
+  matches: true,
+});
+record({
+  name: "unsupported: a rule after one with an unknown construct still matches",
+  group: "unsupported",
+  type: "flag",
+  datafile: datafileOf({
+    rules: [
+      { key: "unknown", conditions: unknownOperator },
+      { key: "subject", conditions: dutch },
+    ],
+  }),
+  context: { userId: "user-1", country: "nl" },
+  expected: { enabled: true, ruleKey: "subject" },
+  diagnostics: [
+    {
+      code: "condition_unsupported",
+      level: "warn",
+      details: {
+        entityType: "feature",
+        entityKey: "subject",
+        featurevisorVersion: FEATUREVISOR_VERSION,
+      },
+    },
+  ],
+});
+record({
+  name: "unsupported: an override with an unknown construct does not apply",
+  group: "unsupported",
+  type: "variable",
+  datafile: datafileOf({
+    rules: [],
+    variables: {
+      subject: {
+        type: "string",
+        defaultValue: "default",
+        overrides: [
+          { key: "unknown", conditions: { not: [unknownOperator] }, value: "unknown" },
+          { key: "dutch", conditions: dutch, value: "dutch" },
+        ],
+      },
+    },
+  }),
+  context: { userId: "user-1", country: "nl" },
+  expected: { variableValue: "dutch", variableOverrideKey: "dutch" },
+  diagnostics: [
+    {
+      code: "condition_unsupported",
+      level: "warn",
+      details: {
+        entityType: "variable",
+        entityKey: "subject",
+        featurevisorVersion: FEATUREVISOR_VERSION,
+      },
+    },
+  ],
+});
+
+const valueFromFixture = {
+  version: 1,
+  description:
+    "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text.",
+  cases: valueFromCases,
+};
+
+const outputs = new Map([
+  ["conditions-today.json", fixture],
+  ["conditions-value-from.json", valueFromFixture],
+]);
 
 if (process.argv.includes("--check") || process.argv.includes("--write")) {
   for (const [name, value] of outputs) {

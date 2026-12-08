@@ -1,0 +1,631 @@
+{
+  "version": 1,
+  "description": "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text.",
+  "cases": [
+    {
+      "name": "unsupported: an unknown operator does not match",
+      "group": "unsupported",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equalsIgnoringCase",
+                  "value": "NL"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "feature",
+            "entityKey": "subject",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unsupported: an unknown operator does not match under not",
+      "group": "unsupported",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "attribute": "country",
+                      "operator": "equalsIgnoringCase",
+                      "value": "NL"
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "feature",
+            "entityKey": "subject",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unsupported: an unknown kind of comparison does not match",
+      "group": "unsupported",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "session": "pages",
+                      "operator": "greaterThan",
+                      "value": 3
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "feature",
+            "entityKey": "subject",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unsupported: an unknown key on a known comparison does not match",
+      "group": "unsupported",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "notEquals",
+                  "value": "de",
+                  "caseInsensitive": true
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "feature",
+            "entityKey": "subject",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unsupported: an unknown key beside a group does not match",
+      "group": "unsupported",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "and": [
+                    {
+                      "attribute": "country",
+                      "operator": "equals",
+                      "value": "nl"
+                    }
+                  ],
+                  "label": "Dutch"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "feature",
+            "entityKey": "subject",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unsupported: an unknown valueFrom source does not match",
+      "group": "unsupported",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "notEquals",
+                  "valueFrom": {
+                    "session": "country"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "feature",
+            "entityKey": "subject",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unsupported: an unknown valueFrom modifier does not match",
+      "group": "unsupported",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "valueFrom": {
+                    "attribute": "billingCountry",
+                    "caseInsensitive": true
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl",
+        "billingCountry": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "feature",
+            "entityKey": "subject",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unsupported: a segment with an unknown construct does not match where it is used",
+      "group": "unsupported",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "future": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equalsIgnoringCase",
+              "value": "NL"
+            }
+          }
+        },
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    "future"
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "segment",
+            "entityKey": "future",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unsupported: the known parts of other rules still match",
+      "group": "unsupported",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": [
+                  "dutch"
+                ],
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "unsupported: a rule after one with an unknown construct still matches",
+      "group": "unsupported",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "unknown",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equalsIgnoringCase",
+                  "value": "NL"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "feature",
+            "entityKey": "subject",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unsupported: an override with an unknown construct does not apply",
+      "group": "unsupported",
+      "type": "variable",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "subject": {
+            "type": "string",
+            "defaultValue": "default",
+            "overrides": [
+              {
+                "key": "unknown",
+                "conditions": {
+                  "not": [
+                    {
+                      "attribute": "country",
+                      "operator": "equalsIgnoringCase",
+                      "value": "NL"
+                    }
+                  ]
+                },
+                "value": "unknown"
+              },
+              {
+                "key": "dutch",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": "dutch"
+              }
+            ]
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "variableValue": "dutch",
+        "variableOverrideKey": "dutch"
+      },
+      "diagnostics": [
+        {
+          "code": "condition_unsupported",
+          "level": "warn",
+          "details": {
+            "entityType": "variable",
+            "entityKey": "subject",
+            "featurevisorVersion": "4.99.0"
+          }
+        }
+      ]
+    }
+  ]
+}

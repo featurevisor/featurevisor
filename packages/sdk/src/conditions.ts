@@ -83,6 +83,10 @@ export function conditionIsMatched(
 }
 
 /** Shared comparisons for context conditions and evaluated variable requirements. */
+/** Every operator valueIsMatched knows, as space separated text, beside it so gzip shares the names. */
+export const OPERATORS =
+  " equals notEquals exists notExists isNull notNull empty notEmpty greaterThan greaterThanOrEquals lessThan lessThanOrEquals contains notContains startsWith endsWith semverEquals semverNotEquals semverGreaterThan semverGreaterThanOrEquals semverLessThan semverLessThanOrEquals before after includes notIncludes includesAny notIncludesAny matches notMatches in notIn ";
+
 export function valueIsMatched(
   contextValueFromPath: unknown,
   condition: Pick<PlainCondition, "operator" | "value" | "regexFlags">,

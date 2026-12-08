@@ -103,6 +103,63 @@ describe("matchConditions on the module API", () => {
     ).toBe(false);
   });
 
+  test("does not match conditions holding a construct neither the SDK nor its readers know", () => {
+    let api: FeaturevisorModuleApi | undefined;
+    const diagnostics: Array<{ code: string; details: Record<string, unknown> }> = [];
+    const f = createFeaturevisor({
+      datafile: { ...datafile, featurevisorVersion: "4.99.0" } as DatafileContent,
+      logLevel: "warn",
+      onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+    });
+    f.addModule(
+      Object.freeze({
+        name: "@featurevisor/schemas",
+        setup: (moduleApi: FeaturevisorModuleApi) => void (api = moduleApi),
+      }),
+    );
+    const readers = { input: (path: string) => ({ total: 5 })[path as "total"] };
+    const unknownKey = {
+      not: [{ input: "total", operator: "equals", value: 5, caseInsensitive: true }],
+    };
+    // Under `not`, ignoring the key would match. The whole block does not match instead.
+    expect(api!.matchConditions(unknownKey as never, {}, { readers })).toBe(false);
+    expect(api!.matchConditions(unknownKey as never, {}, { readers })).toBe(false);
+    expect(
+      api!.matchConditions(
+        { not: [{ input: "total", operator: "atLeast", value: 9 }] } as never,
+        {},
+        { readers },
+      ),
+    ).toBe(false);
+    // Known reads still match beside them.
+    expect(
+      api!.matchConditions(
+        { input: "total", operator: "equals", value: 5 } as never,
+        {},
+        { readers },
+      ),
+    ).toBe(true);
+    expect(diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.details])).toEqual([
+      [
+        "condition_unsupported",
+        {
+          entityType: "@featurevisor/schemas",
+          construct: "key caseInsensitive",
+          featurevisorVersion: "4.99.0",
+        },
+      ],
+      [
+        "condition_unsupported",
+        {
+          entityType: "@featurevisor/schemas",
+          construct: "operator atLeast",
+          featurevisorVersion: "4.99.0",
+        },
+      ],
+    ]);
+    void f.close();
+  });
+
   test("feature leaves reach modules as dependencies of the package's entry", () => {
     const seen: unknown[] = [];
     const { api } = setup([
