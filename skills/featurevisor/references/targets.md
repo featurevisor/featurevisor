@@ -95,6 +95,23 @@ context:
 
 Serve such a datafile only to users matching that context. Its results assume it, so a German user evaluated against it would be treated as Dutch.
 
+## Applications on older SDKs
+
+A newer CLI can write conditions an SDK released before it reads wrongly, such as `valueFrom` ([conditions.md](conditions.md#comparing-with-another-value)). A target read by such applications names the lowest Featurevisor release their SDKs support:
+
+```yaml
+description: iOS app
+
+tag: ios
+
+engines:
+  featurevisor: ">=4.16"
+```
+
+- Lint refuses, in every definition the target delivers, anything released after that floor, naming what needs a newer release. The build does not check it, so lint before building.
+- Only the lower bound counts. `">=4.16"`, `"^4.16"` and `"4.16"` mean the same. Upper bounds, ranges below 4.0 and releases newer than the CLI are lint errors, and so is `engines` beside `schemaVersion: "2"`.
+- A target without `engines` may use everything the CLI supports. Set it on targets that native SDK applications read until those SDKs support the release.
+
 ## Applications on the v3 SDK
 
 Releases still on `@featurevisor/sdk` v3 read schema version "2" datafiles. Keep the target they already load, so their datafile URL stays the same, and set its schema version to "2", in quotes:
@@ -111,7 +128,7 @@ Give releases on the v4 SDK a new target, such as `targets/ios-v4.yml`, without 
 
 The build converts the schema version "2" target's datafiles for `@featurevisor/sdk` 3.8, the latest v3 JavaScript SDK. Lint checks every definition that target carries, dependencies included, and reports on the definition's own file anything schema version "2" cannot express:
 
-- variable conditions
+- variable conditions, and comparisons with `valueFrom`
 - feature conditions in rules, force entries or segments, or under `or` and `not`
 - root conditions that compare attributes or segments
 - `isNull`, `notNull`, `empty`, `notEmpty`, `includesAny` and `notIncludesAny`

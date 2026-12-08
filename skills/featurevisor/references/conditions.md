@@ -33,12 +33,12 @@ conditions:
     value: Buy now
 ```
 
-| Leaf      | Fields                                                                                                             |
-| --------- | ------------------------------------------------------------------------------------------------------------------ |
-| Attribute | `attribute`, `operator`, `value` (omitted for unary operators), optional `regexFlags`                              |
-| Segment   | a bare string naming the segment                                                                                   |
-| Feature   | `feature`, optional `enabled` (default `true`), optional `variation`                                               |
-| Variable  | `variable`, optional `feature` for a feature variable, optional `path`, `operator`, `value`, optional `regexFlags` |
+| Leaf      | Fields                                                                                                                            |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Attribute | `attribute`, `operator`, `value` or `valueFrom` (omitted for unary operators), optional `regexFlags`                              |
+| Segment   | a bare string naming the segment                                                                                                  |
+| Feature   | `feature`, optional `enabled` (default `true`), optional `variation`                                                              |
+| Variable  | `variable`, optional `feature` for a feature variable, optional `path`, `operator`, `value` or `valueFrom`, optional `regexFlags` |
 
 A bare string is never a feature key. Lint catches the mistake: `Unknown segment "checkout". "checkout" is a feature: use { feature: checkout }.`
 
@@ -75,6 +75,53 @@ conditions:
 - Operands must suit the value's type, but need not satisfy its enum, minimum or pattern. A threshold can sit outside the variable's allowed range.
 - Lint warns, with `untyped_condition`, about a condition reading a value without declared types: a `json` variable, read directly, through an alias or through a composed path, or a path inside an object declared without `properties` or `additionalProperties`. Declare the shape, such as `type: object` with `properties`, to compare what it holds. Presence and emptiness checks on such an object itself still work.
 
+### Comparing with another value
+
+A comparison takes a literal `value`, or `valueFrom` naming where its other side is read. Write facts the application knows and keep the rule in the project, rather than passing a conclusion such as `shipsAbroad: true`.
+
+```yaml
+conditions:
+  # Another attribute of the same context
+  - attribute: shippingCountry
+    operator: notEquals
+    valueFrom:
+      attribute: billingCountry
+
+  # A global variable, which can differ by market through its overrides
+  - attribute: cartTotal
+    operator: greaterThanOrEquals
+    valueFrom:
+      variable: freeShippingThreshold
+
+  # A path inside a global variable
+  - attribute: seatsUsed
+    operator: lessThan
+    valueFrom:
+      variable: plans
+      path: pro.seats
+
+  # A feature's variable, so a variation decides the threshold
+  - attribute: cartTotal
+    operator: greaterThanOrEquals
+    valueFrom:
+      feature: freeShipping
+      variable: threshold
+
+  # A variable on the left, compared with an attribute
+  - variable: maxSeats
+    operator: greaterThan
+    valueFrom:
+      attribute: seatsUsed
+```
+
+- `valueFrom` reads one of `attribute`, `variable` (with `path`) or `feature` with `variable` (with `path`). A schema's mutations and issues also read `input`. Nothing else goes beside them.
+- A comparison takes `value` or `valueFrom`, never both. Literal comparisons behave exactly as before.
+- Both sides compare as written, and lint checks both suit the operator: numbers with numbers, a list for `in`, `includes` and `includesAny`. `equals` and `notEquals` never compare lists or objects, which are compared by reference. Two versions compare only with the `semver` operators, such as `semverLessThan`.
+- A missing side never matches a positive operator. When only the other side is missing, each negative operator (`notEquals`, `notIn`, `notIncludes`, `notIncludesAny`, `notContains`, `semverNotEquals`) matches. So `userId` compared with `ownerId` never matches two missing values.
+- `matches` and `notMatches` never read their pattern, and a feature's flag and variation take no `valueFrom`.
+- There is no clock and no arithmetic. Pass dates the application computes, such as `currentDate`, as full timestamps.
+- An SDK released before this reads `valueFrom` wrongly. A target read by such applications sets `engines.featurevisor` to the lowest release they support, and lint then refuses `valueFrom` in what it delivers ([targets.md](targets.md)).
+
 ### Input leaves
 
 `input` reads the value a schema validates in an application, so it goes only in a schema's `mutations` and `issues` ([schemas-runtime.md](schemas-runtime.md#rules-under-conditions)). Its path is relative to the node they sit on, with dots into objects:
@@ -92,8 +139,9 @@ conditions:
       input: billingCountry
 ```
 
-- `value` is always a value, even an object. `valueFrom` names another field, and a leaf takes one of the two, never both.
+- `value` is always a value, even an object. `valueFrom` names another field, or an attribute or a variable as any comparison reads them, and a leaf takes one of the two, never both.
 - `matches` and `notMatches` never take their pattern from `valueFrom`, since a pattern a user typed is one nobody reviewed.
+- Two fields keep their own rule for a missing side: two missing fields are equal. An input compared with an attribute or a variable follows the rule above, so when the application leaves out the attribute an issue's comparison does not match and the value passes.
 - Each path must name a field of the node, which lint checks.
 - Anywhere else, lint fails with `` `input` reads the value a schema validates, so it goes only in a schema's mutations and issues. `` Features, segments and global variables read the context, which already carries what an application knows.
 
@@ -215,4 +263,5 @@ To test a definition whose conditions depend on another feature or variable, fix
 
 - A missing or invalid date in context makes `before` and `after` false. `not` can turn that false into a match, so do not use `not` as the opposite of a date comparison.
 - In the JavaScript SDK, malformed stringified selector JSON reports `conditions_parse_error` and the whole selector returns false, even under `not`. Other entities keep working. See [sdk-javascript.md](sdk-javascript.md#diagnostics).
+- A condition written for a newer release than the SDK, such as an operator or a key it does not know, reports `condition_unsupported` and makes its whole selector false the same way, so `not` cannot turn it into a match.
 - SDK getters never throw. Evaluation errors return `false` or `null` and report a diagnostic.
