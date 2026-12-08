@@ -444,8 +444,11 @@ of the first construct found, and featurevisorVersion when the datafile has
 one. Package conditions are checked the first time each conditions object is
 matched with each set of reader names, since a leaf only a reader answers is
 unknown without that reader, and report the same code with the package's
-type, and its key when given, as entityType and entityKey. An SDK may check
-and report them again after its datafile changes.
+type, and its key when given, as entityType and entityKey. Each entry
+reports a construct at most once per conditions object and set of reader
+names, and an SDK may report it once per entry, readers and construct
+instead, so the same construct in several conditions of one entry reports
+once. An SDK may check and report them again after its datafile changes.
 `conditions-value-from.json` pins these cases.
 
 Normalize schema version "2" datafiles eagerly on loading and store their
