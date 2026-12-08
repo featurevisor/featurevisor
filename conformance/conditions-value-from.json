@@ -2767,6 +2767,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -2847,6 +2851,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -2927,6 +2935,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -3012,6 +3024,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -3095,6 +3111,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -3175,6 +3195,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -3259,6 +3283,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -3339,12 +3367,100 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
       "context": {
         "userId": "user-1",
         "seatsUsed": 4
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "variable: a variable whose value is null is a present null, read after read",
+      "group": "variable",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "seatsUsed",
+                  "operator": "equals",
+                  "valueFrom": {
+                    "variable": "nothing"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "seatsUsed": null
       },
       "expected": {
         "enabled": true,
@@ -3419,6 +3535,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -4149,6 +4269,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -4254,6 +4378,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -4360,6 +4488,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -4470,6 +4602,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },
@@ -4571,6 +4707,10 @@
           "maxSeats": {
             "type": "integer",
             "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
           }
         }
       },

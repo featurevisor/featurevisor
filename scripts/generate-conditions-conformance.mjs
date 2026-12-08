@@ -607,6 +607,8 @@ const threshold = {
   },
   allowedCountries: { type: "array", defaultValue: ["nl", "de"] },
   maxSeats: { type: "integer", defaultValue: 5 },
+  // A variable whose value is null has a value: it reads as present null, not as missing.
+  nothing: { type: "string", defaultValue: null },
 };
 const atLeastThreshold = {
   attribute: "cartTotal",
@@ -662,6 +664,12 @@ for (const [name, conditions, context, matches] of [
     "a global variable on the left, an attribute on the other side",
     { variable: "maxSeats", operator: "greaterThan", valueFrom: { attribute: "seatsUsed" } },
     { seatsUsed: 4 },
+    true,
+  ],
+  [
+    "a variable whose value is null is a present null, read after read",
+    { attribute: "seatsUsed", operator: "equals", valueFrom: { variable: "nothing" } },
+    { seatsUsed: null },
     true,
   ],
   [
