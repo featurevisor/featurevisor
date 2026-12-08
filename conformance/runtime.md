@@ -486,6 +486,23 @@ Feature leaves evaluate enabled state and, when present, variation.
 Variable leaves call the ordinary feature variable or global variable
 getter, then apply their compiled path and condition operator.
 
+### Malformed comparisons
+
+Lint refuses comparisons that are written wrongly, and Core never writes one,
+but a datafile written by hand or a package's conditions built in code can
+still hold one: a comparison with no `operator` or one that is not text, an
+attribute named by something other than text, a feature leaf whose `enabled`
+is not true or false or whose `variation` is not text, a group whose value is
+not a list, a variable path with a negative number or a fraction in it, or a
+read of a variable that does not exist. Such a comparison does not match, and
+it never fails the evaluation: the next rule, override or condition is tried,
+as for any comparison that does not match, and `not` around it matches. An SDK
+may warn about it, with `condition_match_error` or `variable_not_found`, or
+not. Other shapes lint refuses, such as `exists` beside a `value` or `equals`
+with no `value`, have no portable answer beyond this: they never fail the
+evaluation, but SDKs may answer them differently. `conditions-value-from.json`
+pins these cases in its `malformed` group.
+
 ### Comparing two reads
 
 An attribute or variable comparison takes a literal `value`, or `valueFrom`

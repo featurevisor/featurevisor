@@ -342,7 +342,7 @@ writes it, and `--check` verifies it.
 
 ## Conditions with valueFrom
 
-`conditions-value-from.json` version 2 holds instance cases. Create an
+`conditions-value-from.json` version 3 holds instance cases. Create an
 instance from each case's `datafile`, evaluate the flag or global variable
 named `subject` with the case's `context` twice, and compare the fields of
 `expected`. Collect `condition_unsupported` diagnostics and compare their
@@ -363,6 +363,14 @@ for the entities it replaced, on first read for schema "4" and on loading for
 schema "2", that a segment's cached "reads attributes alone" follows an update
 that makes it read a variable, and that what `valueFrom` reads follows an
 update to its variable or feature. The same generator writes it.
+
+Version 3 adds the `malformed` group: comparisons lint refuses and Core never
+writes, such as one with no `operator`, a group whose value is not a list, or a
+negative number in a variable's path. Each does not match and never fails the
+evaluation, so the flag's next rule is tried, and `not` around it matches, as
+`runtime.md` says under "Malformed comparisons". A case may list `tolerated`
+codes: a warn diagnostic with one of them may appear any number of times, or
+not at all, since whether to warn is each SDK's choice.
 
 ## Schemas validation
 

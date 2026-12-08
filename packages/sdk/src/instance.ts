@@ -719,7 +719,8 @@ export class Featurevisor {
       ("attribute" in conditions &&
         (conditions.valueFrom === undefined ||
           typeof (conditions.valueFrom as { attribute?: unknown }).attribute === "string")) ||
-      (children !== undefined &&
+      // A group whose value is not a list matches nothing, as matchGroup answers it.
+      (Array.isArray(children) &&
         children.every((condition) => this.isAttributeOnly(condition)) &&
         !("feature" in conditions || "variable" in conditions));
     this.attributeConditions.set(conditions, result);

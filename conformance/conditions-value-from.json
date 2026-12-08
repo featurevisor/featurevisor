@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "description": "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text. No other warn or error diagnostic may appear, except an error where expected.reason is error. A case with updates then applies each update's datafile in turn with setDatafile, merging it or replacing when replace is true, evaluates the subject twice again and compares that update's expected and the condition_unsupported diagnostics reported since the update began, its loading included.",
+  "version": 3,
+  "description": "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text. No other warn or error diagnostic may appear, except an error where expected.reason is error, and a warn diagnostic whose code a case lists in tolerated, which may appear any number of times or not at all. A case with updates then applies each update's datafile in turn with setDatafile, merging it or replacing when replace is true, evaluates the subject twice again and compares that update's expected and the condition_unsupported diagnostics reported since the update began, its loading included.",
   "cases": [
     {
       "name": "unsupported: an unknown operator does not match",
@@ -4800,6 +4800,2814 @@
         "ruleKey": "subject"
       },
       "diagnostics": []
+    },
+    {
+      "name": "malformed: a comparison with no operator does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "value": "nl"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a comparison with no operator under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "attribute": "country",
+                      "value": "nl"
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a comparison whose operator is not text does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": 5,
+                  "value": "nl"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a comparison whose operator is not text under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "attribute": "country",
+                      "operator": 5,
+                      "value": "nl"
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: an attribute named by a number does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": 5,
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [],
+      "tolerated": [
+        "condition_match_error"
+      ]
+    },
+    {
+      "name": "malformed: an attribute named by a number under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "attribute": 5,
+                      "operator": "equals",
+                      "value": "nl"
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": [],
+      "tolerated": [
+        "condition_match_error"
+      ]
+    },
+    {
+      "name": "malformed: a feature leaf whose enabled is text does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "feature": "checkout",
+                  "enabled": "yes"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a feature leaf whose enabled is text under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "feature": "checkout",
+                      "enabled": "yes"
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a feature leaf whose variation is a number does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "feature": "checkout",
+                  "variation": 5
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a feature leaf whose variation is a number under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "feature": "checkout",
+                      "variation": 5
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: an and whose value is not a list does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "and": "dutch"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: an and whose value is not a list under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "and": "dutch"
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: an or whose value is an object does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "or": {
+                    "attribute": "country",
+                    "operator": "equals",
+                    "value": "nl"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: an or whose value is an object under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "or": {
+                        "attribute": "country",
+                        "operator": "equals",
+                        "value": "nl"
+                      }
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a not whose value is null does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": null
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a not whose value is null under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "not": null
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a negative number in a variable's path does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "variable": "allowedCountries",
+                  "path": [
+                    -1
+                  ],
+                  "operator": "equals",
+                  "value": "de"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a negative number in a variable's path under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "variable": "allowedCountries",
+                      "path": [
+                        -1
+                      ],
+                      "operator": "equals",
+                      "value": "de"
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a fraction in a variable's path does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "variable": "allowedCountries",
+                  "path": [
+                    0.5
+                  ],
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a fraction in a variable's path under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "variable": "allowedCountries",
+                      "path": [
+                        0.5
+                      ],
+                      "operator": "equals",
+                      "value": "nl"
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "malformed: a feature's variable that does not exist does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "feature": "checkout",
+                  "variable": "missing",
+                  "operator": "equals",
+                  "value": 1
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [],
+      "tolerated": [
+        "variable_not_found"
+      ]
+    },
+    {
+      "name": "malformed: a feature's variable that does not exist under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "feature": "checkout",
+                      "variable": "missing",
+                      "operator": "equals",
+                      "value": 1
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": [],
+      "tolerated": [
+        "variable_not_found"
+      ]
+    },
+    {
+      "name": "malformed: the subject's own variable that does not exist does not match, and the next rule is tried",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "feature": "subject",
+                  "variable": "missing",
+                  "operator": "equals",
+                  "value": 1
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": [],
+      "tolerated": [
+        "variable_not_found"
+      ]
+    },
+    {
+      "name": "malformed: the subject's own variable that does not exist under not matches",
+      "group": "malformed",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {
+          "dutch": {
+            "conditions": {
+              "attribute": "country",
+              "operator": "equals",
+              "value": "nl"
+            }
+          }
+        },
+        "features": {
+          "checkout": {
+            "bucketBy": "userId",
+            "variations": [
+              {
+                "value": "control"
+              }
+            ],
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000,
+                "allocation": [
+                  {
+                    "variation": "control",
+                    "range": [
+                      0,
+                      100000
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "not": [
+                    {
+                      "feature": "subject",
+                      "variable": "missing",
+                      "operator": "equals",
+                      "value": 1
+                    }
+                  ]
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          },
+          "nothing": {
+            "type": "string",
+            "defaultValue": null
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": [],
+      "tolerated": [
+        "variable_not_found"
+      ]
     },
     {
       "name": "update: a feature reports again only when an update replaces it",

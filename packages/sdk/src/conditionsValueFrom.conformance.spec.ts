@@ -28,11 +28,13 @@ interface Case {
   diagnostics: Diagnostics;
   /** Datafiles applied in turn after the first evaluations, each followed by two more. */
   updates?: Update[];
+  /** Warn diagnostics an SDK may report about the case, or not. */
+  tolerated?: string[];
 }
 
 describe("portable conditions with valueFrom", () => {
   test("names every case once", () => {
-    expect(fixture.version).toBe(2);
+    expect(fixture.version).toBe(3);
     expect(new Set(fixture.cases.map((entry: Case) => entry.name)).size).toBe(fixture.cases.length);
   });
 
@@ -47,6 +49,8 @@ describe("portable conditions with valueFrom", () => {
       onDiagnostic: (diagnostic) => {
         if (diagnostic.code === "condition_unsupported") diagnostics.push(diagnostic);
         // Anything else failed the case for another reason, unless it expects an error.
+        else if (diagnostic.level === "warn" && testCase.tolerated?.includes(diagnostic.code))
+          return;
         else if (!(step.expected.reason === "error" && diagnostic.level === "error"))
           others.push(diagnostic.code);
       },

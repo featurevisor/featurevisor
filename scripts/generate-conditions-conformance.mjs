@@ -165,6 +165,7 @@ function evaluateCase(testCase) {
       // unless the case expects an evaluation error.
       if (diagnostic.code !== "condition_unsupported") {
         if (expected.reason === "error" && diagnostic.level === "error") return;
+        if (diagnostic.level === "warn" && testCase.tolerated?.includes(diagnostic.code)) return;
         throw new Error(`${testCase.name}: unexpected ${diagnostic.code}`);
       }
       diagnostics.push({
@@ -204,7 +205,7 @@ function evaluateCase(testCase) {
 function flagCase(
   group,
   name,
-  { conditions, segments, variables, features, context, matches, unsupported = [] },
+  { conditions, segments, variables, features, context, matches, unsupported = [], tolerated },
 ) {
   const testCase = {
     name: `${group}: ${name}`,
@@ -225,6 +226,7 @@ function flagCase(
       level: "warn",
       details: { entityType, entityKey, featurevisorVersion: FEATUREVISOR_VERSION },
     })),
+    ...(tolerated ? { tolerated } : {}),
   };
   record(testCase);
 }
@@ -860,6 +862,75 @@ for (const [name, conditions, context] of [
     variables: threshold,
   });
 
+// Malformed comparisons: shapes lint refuses and Core never writes, which a datafile written
+// by hand or a package's conditions built in code can still hold. Such a comparison does not
+// match, and never fails the evaluation, so the next rule is tried. `not` around it matches.
+// Whether an SDK warns about it is its own choice, so those warnings are tolerated.
+const checkout = {
+  checkout: {
+    bucketBy: "userId",
+    variations: [{ value: "control" }],
+    traffic: [
+      {
+        key: "everyone",
+        conditions: "*",
+        percentage: 100000,
+        allocation: [{ variation: "control", range: [0, 100000] }],
+      },
+    ],
+  },
+};
+for (const [name, leaf, tolerated] of [
+  ["a comparison with no operator", { attribute: "country", value: "nl" }],
+  ["a comparison whose operator is not text", { attribute: "country", operator: 5, value: "nl" }],
+  [
+    "an attribute named by a number",
+    { attribute: 5, operator: "equals", value: "nl" },
+    ["condition_match_error"],
+  ],
+  ["a feature leaf whose enabled is text", { feature: "checkout", enabled: "yes" }],
+  ["a feature leaf whose variation is a number", { feature: "checkout", variation: 5 }],
+  ["an and whose value is not a list", { and: "dutch" }],
+  ["an or whose value is an object", { or: dutch }],
+  ["a not whose value is null", { not: null }],
+  [
+    "a negative number in a variable's path",
+    { variable: "allowedCountries", path: [-1], operator: "equals", value: "de" },
+  ],
+  [
+    "a fraction in a variable's path",
+    { variable: "allowedCountries", path: [0.5], operator: "equals", value: "nl" },
+  ],
+  [
+    "a feature's variable that does not exist",
+    { feature: "checkout", variable: "missing", operator: "equals", value: 1 },
+    ["variable_not_found"],
+  ],
+  [
+    "the subject's own variable that does not exist",
+    { feature: "subject", variable: "missing", operator: "equals", value: 1 },
+    ["variable_not_found"],
+  ],
+]) {
+  const shared = {
+    segments: { dutch: { conditions: dutch } },
+    features: checkout,
+    variables: threshold,
+    context: { country: "nl" },
+    tolerated,
+  };
+  flagCase("malformed", `${name} does not match, and the next rule is tried`, {
+    ...shared,
+    conditions: leaf,
+    matches: false,
+  });
+  flagCase("malformed", `${name} under not matches`, {
+    ...shared,
+    conditions: { not: [leaf] },
+    matches: true,
+  });
+}
+
 // Updates: after its first evaluations, a case may apply datafiles in turn, each merged or
 // replacing, evaluating the subject twice after each. What each update reports is what that
 // update made the SDK read again: an entity it replaced, never one it kept.
@@ -1071,9 +1142,9 @@ record({
 });
 
 const valueFromFixture = {
-  version: 2,
+  version: 3,
   description:
-    "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text. No other warn or error diagnostic may appear, except an error where expected.reason is error. A case with updates then applies each update's datafile in turn with setDatafile, merging it or replacing when replace is true, evaluates the subject twice again and compares that update's expected and the condition_unsupported diagnostics reported since the update began, its loading included.",
+    "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text. No other warn or error diagnostic may appear, except an error where expected.reason is error, and a warn diagnostic whose code a case lists in tolerated, which may appear any number of times or not at all. A case with updates then applies each update's datafile in turn with setDatafile, merging it or replacing when replace is true, evaluates the subject twice again and compares that update's expected and the condition_unsupported diagnostics reported since the update began, its loading included.",
   cases: valueFromCases,
 };
 
