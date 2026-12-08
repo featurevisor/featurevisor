@@ -114,13 +114,13 @@ conditions:
       attribute: seatsUsed
 ```
 
-- `valueFrom` reads one of `attribute`, `variable` (with `path`) or `feature` with `variable` (with `path`). A schema's mutations and issues also read `input`. Nothing else goes beside them.
-- A comparison takes `value` or `valueFrom`, never both. Literal comparisons behave exactly as before.
+- `valueFrom` reads one of `attribute`, `variable`, optionally with `path`, or `feature` with `variable`, optionally with `path`. A schema's mutations and issues also read `input`. Nothing else goes beside them.
+- A comparison takes `value` or `valueFrom`, never both. A comparison with a literal `value` keeps its own rule for a missing attribute: `country != 'nl'` matches a missing `country`, while `country != homeCountry` does not.
 - Both sides compare as written, and lint checks both suit the operator: numbers with numbers, a list for `in`, `includes` and `includesAny`. `equals` and `notEquals` never compare lists or objects, which are compared by reference. Two versions compare only with the `semver` operators, such as `semverLessThan`.
-- A missing side never matches a positive operator. When only the other side is missing, each negative operator (`notEquals`, `notIn`, `notIncludes`, `notIncludesAny`, `notContains`, `semverNotEquals`) matches. So `userId` compared with `ownerId` never matches two missing values.
-- `matches` and `notMatches` never read their pattern, and a feature's flag and variation take no `valueFrom`.
+- When the left side is missing, nothing matches, not even a negative operator. When only the other side is missing, each negative operator (`notEquals`, `notIn`, `notIncludes`, `notIncludesAny`, `notContains`, `semverNotEquals`) matches, and every other one does not. So `userId` compared with `ownerId` never matches two missing values. A variable with no value, such as a disabled feature's, is missing too.
+- `matches` and `notMatches` never take their pattern from `valueFrom`, and a feature's flag and variation take no `valueFrom`.
 - There is no clock and no arithmetic. Pass dates the application computes, such as `currentDate`, as full timestamps.
-- An SDK released before this reads `valueFrom` wrongly. A target read by such applications sets `engines.featurevisor` to the lowest release they support, and lint then refuses `valueFrom` in what it delivers ([targets.md](targets.md)).
+- SDKs released before `valueFrom` read it wrongly. A target read by such applications sets `engines.featurevisor` to the lowest release they support, and lint then refuses `valueFrom` in what it delivers ([targets.md](targets.md#applications-on-older-sdks)).
 
 ### Input leaves
 
@@ -141,7 +141,7 @@ conditions:
 
 - `value` is always a value, even an object. `valueFrom` names another field, or an attribute or a variable as any comparison reads them, and a leaf takes one of the two, never both.
 - `matches` and `notMatches` never take their pattern from `valueFrom`, since a pattern a user typed is one nobody reviewed.
-- Two fields keep their own rule for a missing side: two missing fields are equal. An input compared with an attribute or a variable follows the rule above, so when the application leaves out the attribute an issue's comparison does not match and the value passes.
+- Two fields keep their own rule for a missing side: two missing fields are equal. A field compared with an attribute or a variable, either way round, follows the rule above. So when the application leaves out the attribute, an issue's positive comparison does not match and the value passes, while a negative one matches and raises the issue.
 - Each path must name a field of the node, which lint checks.
 - Anywhere else, lint fails with `` `input` reads the value a schema validates, so it goes only in a schema's mutations and issues. `` Features, segments and global variables read the context, which already carries what an application knows.
 

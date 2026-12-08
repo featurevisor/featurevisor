@@ -53,7 +53,7 @@ conditions: |
 
 - `==`, `!=`, `>`, `>=`, `<` and `<=` compare. Every other operator keeps its own name between the subject and the value: `plan in ['paid', 'enterprise']`, `email endsWith '@example.com'`, `permissions includesAny ['write', 'admin']`. Presence and emptiness operators follow the subject with no value: `userId exists`, `permissions notEmpty`.
 - Strings use single quotes, with `\'`, `\\`, `\n`, `\t` and `\uXXXX` escapes. Numbers are written as in JSON. A list holds one type, with `null` allowed beside it, and lint warns about a mix with `mixed_list`.
-- Versions compare with `semver(...)`: `version >= semver('5.5.0')`. Without it, `==` compares text. `semver(...)` also wraps one read: `appVersion < semver(minimumAppVersion)`.
+- Versions compare with `semver(...)`: `version >= semver('5.5.0')`. Without it, `==` compares text. `semver(...)` also wraps one read, an attribute or a call: `appVersion > semver(lastSeenVersion)`.
 - After an operator, a bare name reads an attribute, as before one, and `variable('...')`, `feature('...').name` and `input('...')` read the rest. They compile to `valueFrom` ([conditions.md](conditions.md#comparing-with-another-value)). Quote text: `country == nl` compares with an attribute called `nl`, and lint says to quote it.
 - Timestamps are text compared with `before` and `after`: `signupDate after '2026-01-01T00:00:00Z'`.
 - Patterns follow `matches` or `notMatches` as literals with flags: `account.locale matches /^(nl|be)-/i`.

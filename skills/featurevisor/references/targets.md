@@ -97,7 +97,7 @@ Serve such a datafile only to users matching that context. Its results assume it
 
 ## Applications on older SDKs
 
-A newer CLI can write conditions an SDK released before it reads wrongly, such as `valueFrom` ([conditions.md](conditions.md#comparing-with-another-value)). A target read by such applications names the lowest Featurevisor release their SDKs support:
+SDKs released before a construct, such as `valueFrom` ([conditions.md](conditions.md#comparing-with-another-value)), read it wrongly. A target read by such applications names the lowest Featurevisor release their SDKs support:
 
 ```yaml
 description: iOS app
@@ -108,8 +108,8 @@ engines:
   featurevisor: ">=4.16"
 ```
 
-- Lint refuses, in every definition the target delivers, anything released after that floor, naming what needs a newer release. The build does not check it, so lint before building.
-- Only the lower bound counts. `">=4.16"`, `"^4.16"` and `"4.16"` mean the same. Upper bounds, ranges below 4.0 and releases newer than the CLI are lint errors, and so is `engines` beside `schemaVersion: "2"`.
+- Lint builds the target's datafile for every environment and refuses anything in it released after that floor, naming what needs a newer release and where it is written. A comparison the target's `context` folds away needs nothing. The build does not check it, so lint before building.
+- Only the lower bound counts. `">=4.16"`, `"^4.16"` and `"4.16"` mean the same, and `">=4"` means 4.0. Upper bounds, prereleases, releases below 4.0 or newer than the CLI are lint errors, and so is `engines` beside `schemaVersion: "2"`. Quote the release, since YAML reads `4.16` as a number.
 - A target without `engines` may use everything the CLI supports. Set it on targets that native SDK applications read until those SDKs support the release.
 
 ## Applications on the v3 SDK
