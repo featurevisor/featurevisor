@@ -22,6 +22,9 @@ const lookup = (list: string): Lookup => {
 
 const KNOWN_OPERATORS = lookup(OPERATORS);
 
+const GROUPS = ["and", "or", "not"];
+const KINDS = ["attribute", "variable", "feature"];
+
 /** The keys each kind of comparison may have. */
 const KEYS: Record<string, Lookup> = {
   attribute: lookup("attribute operator value valueFrom regexFlags"),
@@ -39,6 +42,19 @@ const SOURCES: Record<string, Lookup> = {
 /** A package's reads, such as `input`, take these beside their own key. */
 const READER_KEYS = lookup("operator value valueFrom regexFlags");
 
+/**
+ * A bit for each kind of comparison, 1, 2 and 4 in the order kinds are tried, and 8 for a
+ * group. `ALLOWED` gives every key the bits of what may have it, and `KIND` each kind's own key
+ * its bit, so one pass over a record's keys tells whether its shape is a common one.
+ */
+const ALLOWED: Record<string, number> = Object.create(null);
+const KIND: Record<string, number> = Object.create(null);
+KINDS.forEach((kind, index) => {
+  KIND[kind] = 1 << index;
+  for (const key in KEYS[kind]) ALLOWED[key] |= 1 << index;
+});
+for (const group of GROUPS) ALLOWED[group] = 8;
+
 const NONE: Lookup = Object.create(null);
 
 const hasOwn = (value: object, key: string) => Object.prototype.hasOwnProperty.call(value, key);
@@ -53,8 +69,6 @@ function firstKey(record: Record<string, unknown>, names: string[], readers?: ob
   return undefined;
 }
 
-const GROUPS = ["and", "or", "not"];
-const KINDS = ["attribute", "variable", "feature"];
 // `{ feature, variable }` reads a feature's variable, so `feature` decides first.
 const SOURCE_KINDS = ["feature", "attribute", "variable"];
 
@@ -75,12 +89,39 @@ export function findUnsupportedCondition(
   if (!conditions || typeof conditions !== "object") return undefined;
   if (Array.isArray(conditions)) {
     for (let index = 0; index < conditions.length; index++) {
-      const found = findUnsupportedCondition(conditions[index], readers);
+      const item = conditions[index];
+      const found = item && typeof item === "object" && findUnsupportedCondition(item, readers);
       if (found) return found;
     }
     return undefined;
   }
   const record = conditions as Record<string, unknown>;
+  const keys = Object.keys(record);
+  let allowed = 15;
+  let present = 0;
+  for (let index = 0; index < keys.length; index++) {
+    allowed &= ALLOWED[keys[index]];
+    present |= KIND[keys[index]];
+  }
+  // A group alone, and a comparison its kind takes every key of, with a known operator and
+  // nothing to read, are almost every record a datafile holds. They answer here, in one pass
+  // and with nothing built, since first reads pay for this. Anything else is described below.
+  if (keys.length === 1 && allowed & 8) return findUnsupportedCondition(record[keys[0]], readers);
+  const kind = present & -present;
+  if (
+    allowed & kind &&
+    record.valueFrom === undefined &&
+    (typeof record.operator !== "string" || KNOWN_OPERATORS[record.operator])
+  )
+    return undefined;
+  return describeUnsupported(record, readers);
+}
+
+/** The first construct in a record this SDK does not know, as `findUnsupportedCondition`. */
+function describeUnsupported(
+  record: Record<string, unknown>,
+  readers?: Record<string, unknown>,
+): string | undefined {
   const group = firstKey(record, GROUPS);
   if (group) {
     const other = unknownKey(record, NONE, group);

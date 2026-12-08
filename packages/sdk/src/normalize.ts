@@ -14,6 +14,7 @@ import { findUnsupportedCondition, unsupportedDiagnostic } from "./supported.js"
 
 export const invalidConditions: Conditions = { or: [] };
 export const entityKinds = ["features", "segments", "variables"] as const;
+const entityTypes = ["feature", "segment", "variable"];
 export type DatafileEntity = Feature | Segment | DatafileVariable;
 
 type Selectable = {
@@ -92,7 +93,7 @@ export function normalizeEntity(
 ): { value: DatafileEntity; errors?: FeaturevisorDiagnostic[] } {
   let errors: FeaturevisorDiagnostic[] | undefined;
   let unsupported: string | undefined;
-  const entityType = ["feature", "segment", "variable"][kind];
+  const entityType = entityTypes[kind];
   const parse = (conditions: Conditions): Conditions => {
     let parsed = conditions;
     if (typeof conditions === "string" && /^\s*[{[\"]/.test(conditions)) {
@@ -109,8 +110,9 @@ export function normalizeEntity(
         return invalidConditions;
       }
     }
-    const found = findUnsupportedCondition(parsed);
-    if (found === undefined) return parsed;
+    // Text left as it is, a segment key or `*`, holds nothing to check.
+    const found = typeof parsed === "object" && findUnsupportedCondition(parsed);
+    if (!found) return parsed;
     unsupported = unsupported || found;
     return invalidConditions;
   };

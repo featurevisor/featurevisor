@@ -45,4 +45,27 @@ describe("sdk: findUnsupportedCondition", () => {
       findUnsupportedCondition({ ...leaf, valueFrom: { input: "confirm", trim: true } }, readers),
     ).toBe("valueFrom input,trim");
   });
+
+  // Common shapes answer in one pass over their keys, and every other shape is described the
+  // slower way. Each of these looks common at a glance, so the two must agree on it.
+  it("answers shapes close to the common ones as a full walk does", () => {
+    const inherited = Object.create({ attribute: "a" });
+    inherited.operator = "equals";
+    for (const [conditions, expected] of [
+      [{ and: [], or: [] }, "key or"],
+      [{}, "comparison "],
+      [{ attribute: "a", variable: "b", operator: "equals" }, "key variable"],
+      [{ variable: "v", feature: "f", enabled: true }, "key enabled"],
+      [{ attribute: "a", operator: 5 }, undefined],
+      [inherited, "comparison operator"],
+      [{ attribute: "a", operator: "equals", valueFrom: { attribute: "b" } }, undefined],
+      [
+        { attribute: "a", operator: "equals", valueFrom: { attribute: "b", extra: 1 } },
+        "valueFrom attribute,extra",
+      ],
+      [JSON.parse('{"__proto__": 1, "attribute": "a", "operator": "equals"}'), "key __proto__"],
+      [["seg", { not: [{ attribute: "a", operator: "atLeast" }] }], "operator atLeast"],
+    ] as const)
+      expect(findUnsupportedCondition(conditions)).toBe(expected);
+  });
 });
