@@ -75,14 +75,27 @@ function specialize(
   }
   if (typeof conditions !== "object" || !("attribute" in conditions) || !context)
     return { value: undefined, conditions };
+  // Missing paths are unknown because a Target supplies only part of the context. A comparison
+  // reading its other side resolves only when the context holds that attribute too.
+  const from = conditions.valueFrom as { attribute?: unknown } | undefined;
+  if (
+    !suppliedBy(context, conditions.attribute) ||
+    (from !== undefined &&
+      (typeof from.attribute !== "string" || !suppliedBy(context, from.attribute)))
+  )
+    return { value: undefined, conditions };
+  return constant(allConditionsAreMatched(conditions, context));
+}
+
+/** Whether a Target's context holds the value at an attribute's path. */
+function suppliedBy(context: Context, attribute: string): boolean {
   let value: unknown = context;
-  // Missing paths are unknown because a Target supplies only part of the context.
-  for (const key of conditions.attribute.split(".")) {
+  for (const key of attribute.split(".")) {
     if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, key))
-      return { value: undefined, conditions };
+      return false;
     value = (value as Record<string, unknown>)[key];
   }
-  return constant(allConditionsAreMatched(conditions, context));
+  return true;
 }
 
 export function applyContextToConditions(

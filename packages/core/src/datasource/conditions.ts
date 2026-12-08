@@ -55,9 +55,15 @@ export function compileConditions(
     if ("and" in entry) return { and: entry.and.map((child) => compile(child) as Condition) };
     if ("or" in entry) return { or: entry.or.map((child) => compile(child) as Condition) };
     if ("not" in entry) return { not: entry.not.map((child) => compile(child) as Condition) };
-    if ("variable" in entry && entry.path !== undefined)
-      return { ...entry, path: compileConditionPath(entry.path) };
-    return { ...entry };
+    const compiled: Record<string, unknown> =
+      "variable" in entry && entry.path !== undefined
+        ? { ...entry, path: compileConditionPath(entry.path) }
+        : { ...entry };
+    // What `valueFrom` reads in a variable takes a compiled path too.
+    const from = (entry as { valueFrom?: { path?: VariableCondition["path"] } }).valueFrom;
+    if (from && typeof from === "object" && from.path !== undefined)
+      compiled.valueFrom = { ...from, path: compileConditionPath(from.path) };
+    return compiled as unknown as Condition;
   };
   const compiled = compile(value);
   return stringify && typeof compiled !== "string" ? JSON.stringify(compiled) : compiled;

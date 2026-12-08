@@ -44,11 +44,47 @@ function withPathLists(value: unknown): unknown {
   return result;
 }
 
+/** The operator that means the same with the two sides of a comparison swapped */
+const FLIPPED: Record<string, string> = {
+  equals: "equals",
+  notEquals: "notEquals",
+  greaterThan: "lessThan",
+  greaterThanOrEquals: "lessThanOrEquals",
+  lessThan: "greaterThan",
+  lessThanOrEquals: "greaterThanOrEquals",
+  before: "after",
+  after: "before",
+  semverEquals: "semverEquals",
+  semverNotEquals: "semverNotEquals",
+  semverGreaterThan: "semverLessThan",
+  semverGreaterThanOrEquals: "semverLessThanOrEquals",
+  semverLessThan: "semverGreaterThan",
+  semverLessThanOrEquals: "semverGreaterThanOrEquals",
+};
+
+/**
+ * Comparisons of two reads with their sides in one order, so `seatsUsed < variable('maxSeats')`
+ * and `variable('maxSeats') > seatsUsed`, which evaluate the same, compare equal.
+ */
+function withOrderedSides(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withOrderedSides);
+  if (!isObject(value)) return value;
+  if (!isObject(value.valueFrom) || typeof value.operator !== "string")
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [key, withOrderedSides(child)]),
+    );
+  const { operator, valueFrom, ...left } = value;
+  const flipped = FLIPPED[operator];
+  if (!flipped || "value" in left || "regexFlags" in left) return value;
+  if (JSON.stringify(valueFrom) >= JSON.stringify(left)) return value;
+  return { ...valueFrom, operator: flipped, valueFrom: left };
+}
+
 /** The tree a `conditions` value builds, with its expressions expanded, in its simplest form */
 function built(value: unknown, view: ConditionsView): unknown {
   if (value === undefined) return value;
   return simplestConditions(
-    withPathLists(expandConditions(value as Conditions, view.options).conditions),
+    withOrderedSides(withPathLists(expandConditions(value as Conditions, view.options).conditions)),
   );
 }
 

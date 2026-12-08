@@ -1,10 +1,43 @@
-import { withBuiltConditions, type ConditionsView } from "./conditions";
+import { sameConditions, withBuiltConditions, type ConditionsView } from "./conditions";
 import { describeDefinitionChanges, formatDetails } from "./details";
 
 const rule = (key: string, percentage = 100) => ({ key, conditions: "*", percentage });
 const feature = (rules: unknown) => ({ rules });
 const report = (before: unknown, after: unknown, entity = "feature") =>
   formatDetails(describeDefinitionChanges(entity, before, after)).join("\n");
+
+describe("core: diff reads a flipped comparison of two reads as the same", () => {
+  const view: ConditionsView = { options: {}, expressions: false };
+  it("orders the sides, flipping the operator", () => {
+    const before = {
+      attribute: "seatsUsed",
+      operator: "lessThan",
+      valueFrom: { variable: "maxSeats" },
+    };
+    const after = {
+      variable: "maxSeats",
+      operator: "greaterThan",
+      valueFrom: { attribute: "seatsUsed" },
+    };
+    expect(sameConditions(before, after, view)).toBe(true);
+    expect(sameConditions(before, { ...after, operator: "lessThan" }, view)).toBe(false);
+    expect(
+      sameConditions(
+        { attribute: "a", operator: "before", valueFrom: { attribute: "b" } },
+        { attribute: "b", operator: "after", valueFrom: { attribute: "a" } },
+        view,
+      ),
+    ).toBe(true);
+    // A comparison that has no flipped form keeps its sides.
+    expect(
+      sameConditions(
+        { attribute: "a", operator: "contains", valueFrom: { attribute: "b" } },
+        { attribute: "b", operator: "contains", valueFrom: { attribute: "a" } },
+        view,
+      ),
+    ).toBe(false);
+  });
+});
 
 describe("core: Featurevisor diff details", () => {
   it("reports metadata by owner, each deadline by its type, then the project's keys", () => {
