@@ -1,5 +1,5 @@
 import { getComparisonReads } from "@featurevisor/expressions";
-import type { Schema } from "@featurevisor/types";
+import type { ReadKind, Schema } from "@featurevisor/types";
 
 import { resolveSchemaAtPath } from "./mutationNotation";
 import { getSchemaKind } from "./schemaFormats";
@@ -54,10 +54,7 @@ function resolve(schema: Schema, schemasByKey: Record<string, Schema>): Schema {
 }
 
 /** Every kind a schema can hold, one per branch of a `oneOf`. Integers count as numbers. */
-export function kindsOf(
-  schema: Schema | undefined,
-  schemasByKey: Record<string, Schema>,
-): string[] {
+function kindsOf(schema: Schema | undefined, schemasByKey: Record<string, Schema>): string[] {
   if (!schema) return [];
   const resolved = resolve(schema, schemasByKey);
   if ("oneOf" in resolved && Array.isArray(resolved.oneOf) && resolved.oneOf.length)
@@ -116,8 +113,8 @@ export function getValueFromShapeIssues(leaf: {
 }
 
 /**
- * Issues comparing two reads with an operator. A read whose type is not declared passes, as a
- * literal compared with it does.
+ * Issues comparing two reads with an operator: each side must suit the operator, and the two
+ * each other. A read whose type is not declared passes, as a literal compared with it does.
  */
 export function getReadComparisonIssues(
   operator: string,
@@ -132,6 +129,28 @@ export function getReadComparisonIssues(
   const issue = (message: string): ReadIssue[] => [{ message, path: at }];
   const shape = (kinds: string[]) =>
     kinds.includes("array") ? "a list" : kinds.includes("object") ? "an object" : undefined;
+  // The left side's own type, for a variable, which nothing else checks before this.
+  const leftIs = (allowed: string[], what: string): ReadIssue[] | undefined =>
+    leftKinds.length && !leftKinds.some((kind) => allowed.includes(kind))
+      ? [
+          {
+            message: `${left.label} is not ${what}, so \`${operator}\` cannot compare it.`,
+            path: ["operator"],
+          },
+        ]
+      : undefined;
+  // Dates compare as dates only, as a date-time attribute or variable does with a literal.
+  if (
+    leftKinds.length &&
+    leftKinds.every((kind) => kind === "date-time") &&
+    !dateOperators.includes(operator)
+  )
+    return [
+      {
+        message: `${left.label} is a date-time, so \`${operator}\` cannot compare it. Compare dates with before or after.`,
+        path: ["operator"],
+      },
+    ];
 
   if (operator === "equals" || operator === "notEquals") {
     const structured = shape(leftKinds) || shape(otherKinds);
@@ -150,26 +169,41 @@ export function getReadComparisonIssues(
       return issue(
         `Both sides are versions. Use \`${VERSION_OPERATORS[operator]}\`, which is \`semver(...)\` around the read in an expression, to compare them as versions.`,
       );
+    const own = leftIs(["number"], "a number");
+    if (own) return own;
     if (otherKinds.length && !otherKinds.includes("number"))
       return issue(`${other.label} is not a number, so \`${operator}\` cannot compare with it.`);
     return [];
   }
   if (stringOperators.includes(operator)) {
+    const own = leftIs(STRING_LIKE, "text");
+    if (own) return own;
     if (otherKinds.length && !textual(otherKinds))
       return issue(`${other.label} is not text, so \`${operator}\` cannot compare with it.`);
     return [];
   }
   if (semverOperators.includes(operator)) {
+    const own = leftIs(["string", "semver"], "a version");
+    if (own) return own;
     if (otherKinds.length && !otherKinds.some((kind) => ["string", "semver"].includes(kind)))
       return issue(`${other.label} is not a version, so \`${operator}\` cannot compare with it.`);
     return [];
   }
   if (dateOperators.includes(operator)) {
+    const own = leftIs(["string", "date-time"], "a date");
+    if (own) return own;
     if (otherKinds.length && !otherKinds.some((kind) => ["string", "date-time"].includes(kind)))
       return issue(`${other.label} is not a date, so \`${operator}\` cannot compare with it.`);
     return [];
   }
   if (membershipOperators.includes(operator)) {
+    if (shape(leftKinds))
+      return [
+        {
+          message: `${left.label} is ${shape(leftKinds)}, so \`${operator}\` cannot look for it in a list. Use \`includesAny\` to compare two lists.`,
+          path: ["operator"],
+        },
+      ];
     if (!otherKinds.length) return [];
     if (!otherKinds.includes("array"))
       return issue(`${other.label} is not a list, so \`${operator}\` cannot look in it.`);
@@ -177,6 +211,10 @@ export function getReadComparisonIssues(
     if (leftKinds.length && items.length && !share(leftKinds, items))
       return issue(`${other.label} is a list of another type than ${left.label}.`);
     return [];
+  }
+  if (arrayOperators.includes(operator) || arrayListOperators.includes(operator)) {
+    const own = leftIs(["array"], "a list");
+    if (own) return own;
   }
   if (arrayOperators.includes(operator)) {
     const items = kindsOf(itemOf(left.schema, schemasByKey), schemasByKey);
@@ -230,8 +268,8 @@ export function getSelfComparisonWarning(
   };
 }
 
-/** The modifiers each source of `valueFrom` takes beside its own key. */
-export const VALUE_FROM_MODIFIERS: Record<string, string[]> = {
+/** The modifiers each source of `valueFrom` takes beside its own key, for every kind of read. */
+const VALUE_FROM_MODIFIERS: Record<ReadKind, string[]> = {
   attribute: [],
   variable: ["path"],
   feature: ["variable", "path"],
@@ -249,7 +287,10 @@ export function getValueFromSource(
   if (!valueFrom || typeof valueFrom !== "object" || Array.isArray(valueFrom))
     return { message: `valueFrom names what to read: ${sources}.`, path: ["valueFrom"] };
   const record = valueFrom as Record<string, unknown>;
-  const source = ["feature", "attribute", "variable", "input"].find((key) => key in record);
+  // `{ feature, variable }` reads a feature's variable, so `feature` decides first.
+  const source = (["feature", "attribute", "variable", "input"] as const).find(
+    (key) => key in record,
+  );
   if (!source) return { message: `valueFrom names what to read: ${sources}.`, path: ["valueFrom"] };
   if (source === "input" && !input)
     return {

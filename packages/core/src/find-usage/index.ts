@@ -472,14 +472,13 @@ export function assertFindUsageOptions(options: FindUsageOptions) {
   }
 }
 
+/** Whether a leaf reads the global variable, on either side of its comparison. */
+function readsVariable(leaf: unknown, key: string) {
+  return getComparisonReads(leaf).some((read) => read.kind === "variable" && read.key === key);
+}
+
 function requiresVariable(value: unknown, key: string) {
-  return conditionLeaves(value).some(
-    (required) =>
-      typeof required !== "string" &&
-      "variable" in required &&
-      !required.feature &&
-      required.variable === key,
-  );
+  return conditionLeaves(value).some((leaf) => readsVariable(leaf, key));
 }
 
 type MarkArchived = (type: "feature" | "segment" | "variable", key: string) => string;
@@ -520,15 +519,7 @@ async function findVariableReferenceSites(
 
   for (const featureKey of await deps.datasource.listFeatures()) {
     const feature = await deps.datasource.readFeature(featureKey);
-    if (
-      definitionConditionLeaves(feature).some(
-        (leaf) =>
-          typeof leaf !== "string" &&
-          "variable" in leaf &&
-          !leaf.feature &&
-          leaf.variable === variableKey,
-      )
-    ) {
+    if (definitionConditionLeaves(feature).some((leaf) => readsVariable(leaf, variableKey))) {
       requiredByFeatures.add(featureKey);
     }
     const collect = (overrides: Record<string, VariableOverride[]> | undefined, site: string) => {

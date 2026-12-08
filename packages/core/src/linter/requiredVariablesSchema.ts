@@ -689,7 +689,6 @@ export function resolveVariableRead(
 /** What a comparison's `valueFrom` reads, resolved by the caller that knows every source. */
 export type ReadOther = (
   valueFrom: unknown,
-  left?: string,
 ) => { read: Read } | { issue: ReadIssue & { params?: Record<string, unknown> } } | { stop: true };
 
 /** The variable comparison's own read, as the other side of a comparison is compared with it. */
@@ -708,9 +707,10 @@ export function variableReadOf(
 export function getVariableConditionZodSchema(
   featuresByKey: Record<string, ParsedFeature>,
   variablesByKey: Record<string, ParsedVariable>,
-  schemasByKey: Record<string, Schema> = {},
-  projectConfig?: Pick<ProjectConfig, "disallowOperators">,
-  readOther?: ReadOther,
+  schemasByKey: Record<string, Schema>,
+  projectConfig: Pick<ProjectConfig, "disallowOperators"> | undefined,
+  /** Reads what `valueFrom` names, so both sides of a comparison are checked. */
+  readOther: ReadOther,
 ) {
   const leafSchema = z
     .object({
@@ -751,9 +751,9 @@ export function getVariableConditionZodSchema(
       const { selected } = read;
       if (leaf.valueFrom !== undefined) {
         // The other side is read, so the operator is checked against both reads instead of a value.
-        for (const issue of getValueFromShapeIssues(leaf))
-          addValueIssue(ctx, issue.message, issue.path);
-        if (!readOther || getValueFromShapeIssues(leaf).length) return;
+        const shape = getValueFromShapeIssues(leaf);
+        for (const issue of shape) addValueIssue(ctx, issue.message, issue.path);
+        if (shape.length) return;
         const other = readOther(leaf.valueFrom);
         if ("stop" in other) return;
         if ("issue" in other) {

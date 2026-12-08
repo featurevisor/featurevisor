@@ -36,16 +36,18 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Every kind a leaf reads, with where it sits. A string is a segment key. `{ feature, variable }`
- * reads a feature, so it is a feature. A comparison counts what its `valueFrom` reads too.
+ * Every kind a leaf reads, once each, with where it first sits. A string is a segment key.
+ * `{ feature, variable }` reads a feature, so it is a feature. A comparison counts what its
+ * `valueFrom` reads too, so `shippingCountry != billingCountry` is one attribute condition.
  */
 function getConditionKinds(leaf: unknown): Array<{ kind: ConditionKind; at: Path }> {
   if (typeof leaf === "string") return [{ kind: "segment", at: [] }];
   if (!isObject(leaf)) return [];
-  return getComparisonReads(leaf).map((read) => ({
-    kind: read.kind,
-    at: read.side === "other" ? ["valueFrom"] : [],
-  }));
+  const kinds: Array<{ kind: ConditionKind; at: Path }> = [];
+  for (const read of getComparisonReads(leaf))
+    if (!kinds.some((entry) => entry.kind === read.kind))
+      kinds.push({ kind: read.kind, at: read.side === "other" ? ["valueFrom"] : [] });
+  return kinds;
 }
 
 /**

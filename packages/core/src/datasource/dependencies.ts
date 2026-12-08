@@ -1,6 +1,5 @@
 import type {
   Conditions,
-  VariableCondition,
   ParsedFeature,
   ParsedVariable,
   ParsedVariableOverride,
@@ -44,11 +43,6 @@ export const featureVariableNode = (feature: FeatureKey, variable: string) =>
   dependencyNodeId(["feature-variable", feature, variable]);
 export const variableNode = (variable: VariableKey) => dependencyNodeId(["variable", variable]);
 export const segmentNode = (segment: string) => dependencyNodeId(["segment", segment]);
-export function variableConditionIdentity(condition: VariableCondition): string {
-  return condition.feature !== undefined
-    ? featureVariableNode(condition.feature, condition.variable)
-    : variableNode(condition.variable);
-}
 type Graph = Map<string, Set<string>>;
 type Paths = Map<string, Map<string, (string | number)[]>>;
 const dependencyLocations = new WeakMap<Graph, Paths>();

@@ -174,7 +174,7 @@ describe("lint: valueFrom", () => {
     ).toEqual([
       [
         "valueFrom.attribute",
-        "No attribute is called \"nl\". To compare with text, quote it: country == 'nl', or write it as `value` in YAML.",
+        "No attribute is called \"nl\". To compare with text, quote it as 'nl', or write it as `value` in YAML.",
       ],
     ]);
   });
@@ -219,7 +219,7 @@ describe("lint: valueFrom", () => {
         valueFrom: { attribute: "cartTotal" },
       }),
     ).toEqual([
-      ["value", 'Operator "greaterThan" can only be used with integer or number attributes.'],
+      ["operator", 'Operator "greaterThan" can only be used with integer or number attributes.'],
     ]);
     expect(
       issues({ attribute: "userId", operator: "equals", valueFrom: { attribute: "cartTotal" } }),
@@ -265,6 +265,48 @@ describe("lint: valueFrom", () => {
     );
   });
 
+  it("checks a variable on the left against the operator, as an attribute is", () => {
+    const variable = (name: string, operator: string, attribute: string) =>
+      issues({ variable: name, operator, valueFrom: { attribute } });
+    expect(variable("minimumAppVersion", "greaterThan", "cartTotal")).toEqual([
+      [
+        "operator",
+        'global variable "minimumAppVersion" is not a number, so `greaterThan` cannot compare it.',
+      ],
+    ]);
+    expect(variable("maxSeats", "startsWith", "country")).toEqual([
+      ["operator", 'global variable "maxSeats" is not text, so `startsWith` cannot compare it.'],
+    ]);
+    expect(variable("allowedCountries", "in", "roles")).toEqual([
+      [
+        "operator",
+        'global variable "allowedCountries" is a list, so `in` cannot look for it in a list. Use `includesAny` to compare two lists.',
+      ],
+    ]);
+    expect(variable("maxSeats", "includes", "seatsUsed")).toEqual([
+      ["operator", 'global variable "maxSeats" is not a list, so `includes` cannot compare it.'],
+    ]);
+  });
+
+  it("says both sides are versions with an attribute on the left too", () => {
+    for (const valueFrom of [{ attribute: "minimumAppVersion" }, { variable: "minimumAppVersion" }])
+      expect(issues({ attribute: "appVersion", operator: "lessThan", valueFrom })).toEqual([
+        [
+          "valueFrom",
+          "Both sides are versions. Use `semverLessThan`, which is `semver(...)` around the read in an expression, to compare them as versions.",
+        ],
+      ]);
+    expect(
+      issues({
+        attribute: "appVersion",
+        operator: "lessThan",
+        valueFrom: { attribute: "cartTotal" },
+      }),
+    ).toEqual([
+      ["operator", 'attribute "appVersion" is not a number, so `lessThan` cannot compare it.'],
+    ]);
+  });
+
   it("warns for a read compared with itself, and a bare name that is one of the values", () => {
     expect(
       issues({ attribute: "country", operator: "equals", valueFrom: { attribute: "country" } }),
@@ -295,16 +337,49 @@ describe("lint: valueFrom", () => {
       expect.arrayContaining([
         [
           "valueFrom.attribute",
-          '"free" is one of the values attribute "plan" takes, and also an attribute. To compare with that text, quote it: plan == \'free\', or write it as `value` in YAML.',
+          '"free" is one of the values attribute "plan" takes, and also an attribute. To compare with that text, quote it as \'free\', or write it as `value` in YAML.',
           "value_from_enum",
         ],
       ]),
     );
   });
 
+  it("warns for a bare name that is one of a list's item values, with includes", () => {
+    const withRoles = getConditionsZodSchema(
+      projectConfig,
+      {
+        ...attributes,
+        roles: {
+          description: "Roles",
+          type: "array",
+          items: { type: "string", enum: ["admin", "editor"] },
+        },
+        admin: { description: "Whether an admin", type: "string" },
+      },
+      {},
+      features,
+      variables,
+    );
+    const result = withRoles.safeParse({
+      attribute: "roles",
+      operator: "includes",
+      valueFrom: { attribute: "admin" },
+    });
+    expect(result.success ? [] : result.error.issues.map((issue) => issue.message)).toEqual([
+      expect.stringContaining('"admin" is one of the values attribute "roles" takes'),
+    ]);
+  });
+
   it("refuses valueFrom on flag and variation comparisons", () => {
     expect(
-      issues({ feature: "freeShipping", variation: "a", valueFrom: { attribute: "plan" } }).length,
-    ).toBeGreaterThan(0);
+      issues({ feature: "freeShipping", variation: "a", valueFrom: { attribute: "plan" } }),
+    ).toEqual(
+      expect.arrayContaining([
+        [
+          "valueFrom",
+          "A flag or a variation compares with a value written beside it, so it takes no valueFrom. To compare one of the feature's variables, name it with `variable` beside `feature`.",
+        ],
+      ]),
+    );
   });
 });

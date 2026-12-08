@@ -1,4 +1,5 @@
 import type { Schema, VariableMutationOperation, VariableMutations } from "@featurevisor/types";
+import { getComparisonReads } from "@featurevisor/expressions";
 import { getReadComparisonIssues } from "./readTypes";
 import type { ReadOther } from "./requiredVariablesSchema";
 import { applyVariableOperations } from "@featurevisor/sdk";
@@ -201,11 +202,11 @@ function readable(path: VariableMutationOperation["path"], upTo: number): string
     .replace(/\.\[/g, "[");
 }
 
-/** Whether conditions read the value validated, through any group. */
+/** Whether conditions read the value validated, on either side of a comparison, through any group. */
 function readsInput(conditions: unknown): boolean {
   if (Array.isArray(conditions)) return conditions.some(readsInput);
   if (!isSchemaNode(conditions)) return false;
-  if (typeof conditions.input === "string") return true;
+  if (getComparisonReads(conditions).some((read) => read.kind === "input")) return true;
   return ["and", "or", "not"].some((group) => readsInput(conditions[group]));
 }
 
@@ -542,10 +543,30 @@ export function getSchemaMutationFindings(
           });
         }
       }
-      // The operator and value must suit the field compared, as an attribute's must.
-      if (typeof value.input !== "string" || typeof value.operator !== "string") return;
-      const own = fieldAt(node, value.input, schemasByKey);
+      if (typeof value.operator !== "string") return;
       const from = isSchemaNode(value.valueFrom) ? value.valueFrom.input : undefined;
+      // An attribute or a variable compared with a field: both reads suit each other.
+      if (typeof value.input !== "string") {
+        const field = typeof from === "string" ? fieldAt(node, from, schemasByKey) : undefined;
+        // The left side, in the shape `valueFrom` names a read.
+        const shape = Object.fromEntries(
+          ["attribute", "feature", "variable", "path"]
+            .filter((key) => value[key] !== undefined)
+            .map((key) => [key, value[key]]),
+        );
+        const left = field ? options.readOther?.(shape) : undefined;
+        if (!left || !("read" in left)) return;
+        for (const issue of getReadComparisonIssues(
+          value.operator,
+          left.read,
+          { label: `field "${from}"`, schema: field as Schema },
+          schemasByKey,
+        ))
+          findings.push({ path: [...at, ...issue.path], message: issue.message });
+        return;
+      }
+      // The operator and value must suit the field compared, as an attribute's must.
+      const own = fieldAt(node, value.input, schemasByKey);
       const other = typeof from === "string" ? fieldAt(node, from, schemasByKey) : undefined;
       if (!own || (typeof from === "string" && !other)) return;
       // A field compared with an attribute or a variable: the operator suits the field, and
@@ -553,7 +574,14 @@ export function getSchemaMutationFindings(
       if (value.valueFrom !== undefined && typeof from !== "string") {
         const read = options.readOther?.(value.valueFrom);
         if (!read || !("read" in read)) return;
-        const issues = getInputLeafIssues(value as never, own as never, undefined, schemasByKey);
+        // A version with a numeric operator is left to the reads, which may both be versions.
+        const version =
+          ["greaterThan", "greaterThanOrEquals", "lessThan", "lessThanOrEquals"].includes(
+            value.operator,
+          ) && (own as { format?: unknown }).format === "semver";
+        const issues = version
+          ? []
+          : getInputLeafIssues(value as never, own as never, undefined, schemasByKey);
         if (!issues.length)
           issues.push(
             ...getReadComparisonIssues(

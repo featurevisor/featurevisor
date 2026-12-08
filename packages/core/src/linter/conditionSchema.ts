@@ -958,7 +958,7 @@ export function createReadOther(
   variablesByKey: Record<string, ParsedVariable>,
   { input = false }: { input?: boolean } = {},
 ): ReadOther {
-  return (valueFrom, left) => {
+  return (valueFrom) => {
     const found = getValueFromSource(valueFrom, { input });
     if ("message" in found) return { issue: found };
     const from = valueFrom as Record<string, string>;
@@ -968,9 +968,7 @@ export function createReadOther(
       if (!leaf)
         return {
           issue: {
-            message: `No attribute is called "${name}". To compare with text, quote it${
-              left ? `: ${left} == '${name}'` : ""
-            }, or write it as \`value\` in YAML.${suggestKey(name, Object.keys(attributesByKey))}`,
+            message: `No attribute is called "${name}". To compare with text, quote it as '${name}', or write it as \`value\` in YAML.${suggestKey(name, Object.keys(attributesByKey))}`,
             path: ["valueFrom", "attribute"],
             params: UNKNOWN_REFERENCE,
           },
@@ -1048,12 +1046,18 @@ export function getConditionsZodSchema(
     if (!left || !other) return;
     if (left.kind !== "attribute" || other.kind !== "attribute") return;
     const resolved = resolveAttributePath(left.key, attributesByKey, schemasByKey);
-    const values =
-      resolved?.kind === "schema" ? (resolved.schema as { enum?: unknown[] }).enum : undefined;
-    if (Array.isArray(values) && values.includes(other.key))
+    // A list's items take the values `includes` looks for.
+    const own = resolved?.kind === "schema" ? resolveSchemaRefs(resolved.schema, schemasByKey) : {};
+    const items = (own as { items?: SchemaNode }).items;
+    const values = (
+      ["includes", "notIncludes"].includes(String(data.operator)) && items
+        ? resolveSchemaRefs(items, schemasByKey)
+        : own
+    ) as { enum?: unknown[] };
+    if (Array.isArray(values.enum) && values.enum.includes(other.key))
       addWarning(
         context,
-        `"${other.key}" is one of the values attribute "${left.key}" takes, and also an attribute. To compare with that text, quote it: ${left.key} == '${other.key}', or write it as \`value\` in YAML.`,
+        `"${other.key}" is one of the values attribute "${left.key}" takes, and also an attribute. To compare with that text, quote it as '${other.key}', or write it as \`value\` in YAML.`,
         "value_from_enum",
         ["valueFrom", "attribute"],
       );
@@ -1061,22 +1065,21 @@ export function getConditionsZodSchema(
 
   /**
    * Checks a comparison that reads its other side: the shape, the read, and that both reads
-   * suit the operator and each other. Returns whether it read the other side.
+   * suit the operator and each other.
    */
   const refineValueFrom = (
     data: { operator: string; value?: unknown; valueFrom?: unknown; regexFlags?: string },
     left: Read | undefined,
-    leftName: string,
     context: z.RefinementCtx,
-  ): boolean => {
-    if (data.valueFrom === undefined) return false;
+  ): void => {
+    if (data.valueFrom === undefined) return;
     const shape = getValueFromShapeIssues(data);
     for (const issue of shape) addIssue(context, issue.message, issue.path);
     if (data.regexFlags)
       addIssue(context, "regexFlags are only allowed with matches or notMatches.", ["regexFlags"]);
-    if (shape.length) return true;
-    const other = readOther(data.valueFrom, leftName);
-    if ("stop" in other || !left) return true;
+    if (shape.length) return;
+    const other = readOther(data.valueFrom);
+    if ("stop" in other || !left) return;
     if ("issue" in other) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
@@ -1084,11 +1087,10 @@ export function getConditionsZodSchema(
         path: other.issue.path,
         ...(other.issue.params ? { params: other.issue.params } : {}),
       });
-      return true;
+      return;
     }
     for (const issue of getReadComparisonIssues(data.operator, left, other.read, schemasByKey))
       addIssue(context, issue.message, issue.path);
-    return true;
   };
 
   const plainConditionZodSchema = z
@@ -1134,16 +1136,26 @@ export function getConditionsZodSchema(
       if (data.valueFrom !== undefined) {
         const resolved = resolveAttributePath(data.attribute, attributesByKey, schemasByKey);
         // The operator must suit the attribute, as with a value, before the reads are compared.
+        // A version with a numeric operator is left to the reads, which may both be versions.
+        const version =
+          numericOperators.includes(data.operator) &&
+          !!resolved &&
+          getLeafTypes(resolved, schemasByKey).includes("semver");
         let operatorIssue = false;
-        if (resolved && getValueFromShapeIssues(data).length === 0)
+        if (resolved && !version && getValueFromShapeIssues(data).length === 0)
           validateLeafCondition(
             { name: data.attribute, operator: data.operator },
             resolved,
             {
               ...context,
+              // A comparison reading its other side has no `value`, so the operator is at fault.
               addIssue: (issue: Parameters<z.RefinementCtx["addIssue"]>[0]) => {
                 operatorIssue = true;
-                context.addIssue(issue);
+                context.addIssue(
+                  typeof issue === "string"
+                    ? { code: "custom", message: issue, path: ["operator"] }
+                    : { ...issue, path: ["operator"] },
+                );
               },
             } as z.RefinementCtx,
             schemasByKey,
@@ -1158,7 +1170,6 @@ export function getConditionsZodSchema(
                 ...(resolved.kind === "schema" ? { schema: resolved.schema as Schema } : {}),
               }
             : undefined,
-          data.attribute,
           context,
         );
         refineValueFromNames(data, context);

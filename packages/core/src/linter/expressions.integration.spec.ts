@@ -185,7 +185,7 @@ describe("lint with expressions", () => {
     ).toEqual([
       {
         message:
-          "No attribute is called \"nl\". To compare with text, quote it: country == 'nl', or write it as `value` in YAML.",
+          "No attribute is called \"nl\". To compare with text, quote it as 'nl', or write it as `value` in YAML.",
         line: 3,
         column: 16,
         endColumn: 18,

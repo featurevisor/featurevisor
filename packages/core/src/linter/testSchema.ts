@@ -9,6 +9,7 @@ import { applyCombinationToValue, getMatrixCombinations } from "../list/matrix";
 import { scenarioToExecution } from "../list/scenarios";
 import { classifyTestSpec } from "../datasource/testSpecs";
 import { findDisallowedOperators } from "./comparisonOperators";
+import { readsFeatureOrVariable } from "../utils/conditionReferences";
 
 // Mirrors the SDK EvaluationReason union. Test specs compare these strings exactly.
 const evaluationReasons = [
@@ -627,23 +628,9 @@ export function getTestAuthoringShapes(
     })
     .strict()
     .superRefine((spec, ctx) => {
-      function hasDependency(expression: unknown, seen = new Set<string>()): boolean {
-        if (typeof expression === "string") {
-          if (expression === "*" || seen.has(expression)) return false;
-          return hasDependency(
-            segmentsByKey[expression]?.conditions,
-            new Set(seen).add(expression),
-          );
-        }
-        if (Array.isArray(expression))
-          return expression.some((child) => hasDependency(child, seen));
-        if (!expression || typeof expression !== "object") return false;
-        if ("feature" in expression || "variable" in expression) return true;
-        return ["and", "or", "not"].some((key) => hasDependency(expression[key], seen));
-      }
       if (
         Array.isArray(projectConfig.environments) &&
-        hasDependency(segmentsByKey[spec.segment]?.conditions)
+        readsFeatureOrVariable(spec.segment, (key) => segmentsByKey[key]?.conditions)
       ) {
         spec.assertions.forEach((assertion, index) => {
           if (assertion.environment === undefined)

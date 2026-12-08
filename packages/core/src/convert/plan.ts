@@ -1,4 +1,3 @@
-import { getComparisonReads } from "@featurevisor/expressions";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -40,6 +39,7 @@ import {
 import { directoriesOf, type DefinitionFile, type Project, type Shape } from "./project";
 import { mergeSpecs, specForLane, specForLanes, specKind } from "./tests";
 import { getFormatExpressionOptions } from "../formatter/expressions";
+import { readsFeatureOrVariable } from "../utils/conditionReferences";
 
 /** How a project writes its conditions, which convert also changes */
 export type ConditionForm = "expressions" | "trees";
@@ -383,26 +383,6 @@ class Builder {
   }
 }
 
-/** Whether a segment depends on a feature or a variable, directly or through other segments */
-function dependsOnEntities(key: string, segments: Map<string, unknown>, seen = new Set<string>()) {
-  if (seen.has(key)) return false;
-  seen.add(key);
-  const visit = (value: unknown): boolean => {
-    if (typeof value === "string")
-      return segments.has(value) && dependsOnEntities(value, segments, seen);
-    if (Array.isArray(value)) return value.some(visit);
-    if (!value || typeof value !== "object") return false;
-    const record = value as Record<string, unknown>;
-    // Either side of a comparison, so a variable read through `valueFrom` counts.
-    if (
-      getComparisonReads(record).some((read) => read.kind === "feature" || read.kind === "variable")
-    )
-      return true;
-    return ["and", "or", "not"].some((group) => visit(record[group]));
-  };
-  return visit((segments.get(key) as { conditions?: unknown })?.conditions);
-}
-
 /** Segments by key, from their paths in the segments directory */
 function segmentsOf(files: DefinitionFile[], extension: string, namespace: string) {
   return new Map(
@@ -421,7 +401,10 @@ function segmentsOf(files: DefinitionFile[], extension: string, namespace: strin
 /** Whether a spec's assertions need an environment once the project has environments */
 function needsEnvironment(value: unknown, segments: Map<string, unknown>): boolean {
   if (specKind(value) !== "segment") return true;
-  return dependsOnEntities(String((value as { segment: string }).segment), segments);
+  return readsFeatureOrVariable(
+    String((value as { segment: string }).segment),
+    (key) => (segments.get(key) as { conditions?: unknown } | undefined)?.conditions,
+  );
 }
 
 // Environments to sets

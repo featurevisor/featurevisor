@@ -1,4 +1,3 @@
-import { getComparisonReads } from "@featurevisor/expressions";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -24,7 +23,7 @@ import type {
   Variation,
 } from "@featurevisor/types";
 
-import { containsExpression } from "@featurevisor/expressions";
+import { containsExpression, getComparisonReads } from "@featurevisor/expressions";
 import type { CustomParser } from "@featurevisor/parsers";
 
 import type { ProjectConfig } from "../config";

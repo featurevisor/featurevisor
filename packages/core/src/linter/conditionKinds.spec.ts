@@ -44,6 +44,26 @@ describe("allowed condition kinds", () => {
     expect(paths("feature", rule("*"), { rules: [] })).toEqual([]);
   });
 
+  it("counts what valueFrom reads, each kind once per comparison", () => {
+    const rule = (conditions: unknown) => ({ rules: [{ key: "all", conditions }] });
+    const twoAttributes = {
+      attribute: "shippingCountry",
+      operator: "notEquals",
+      valueFrom: { attribute: "billingCountry" },
+    };
+    const threshold = {
+      attribute: "cartTotal",
+      operator: "greaterThanOrEquals",
+      valueFrom: { variable: "freeShippingThreshold" },
+    };
+    expect(paths("feature", rule([twoAttributes]), { rules: ["segment"] })).toEqual([
+      ["rules", 0, "conditions", 0],
+    ]);
+    expect(paths("feature", rule([threshold]), { rules: ["attribute"] })).toEqual([
+      ["rules", 0, "conditions", 0, "valueFrom"],
+    ]);
+  });
+
   it("checks each feature location against its own key", () => {
     const override = (conditions: unknown) => ({ conditions, value: "x" });
     const feature = {

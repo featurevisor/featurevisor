@@ -419,6 +419,28 @@ ${conditions}
         message: expect.stringContaining('No attribute is called "missing".'),
       },
     ]);
+    // An attribute or a variable on the left, a field on the other side, is an issue's
+    // read of the value too, and both types are checked.
+    expect(
+      await found(
+        "      attribute: maxGuests\n      operator: lessThan\n      valueFrom:\n        input: guests",
+      ),
+    ).toEqual([]);
+    expect(
+      await found(
+        "      variable: maxNights\n      operator: lessThan\n      valueFrom:\n        input: nights",
+      ),
+    ).toEqual([]);
+    expect(
+      await found(
+        "      attribute: maxGuests\n      operator: lessThan\n      valueFrom:\n        input: checkIn",
+      ),
+    ).toEqual([
+      {
+        at: `${at}.valueFrom`,
+        message: expect.stringContaining('field "checkIn"'),
+      },
+    ]);
   });
 
   test("valueFrom reaches the datafile as written", async () => {

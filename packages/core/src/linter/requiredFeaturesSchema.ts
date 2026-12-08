@@ -21,9 +21,17 @@ export function getFeatureConditionZodSchema(
       feature: featureKeySchema,
       enabled: z.boolean().optional(),
       variation: z.string().min(1).optional(),
+      valueFrom: z.unknown().optional(),
     })
     .strict()
     .superRefine((required, ctx) => {
+      if (required.valueFrom !== undefined)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "A flag or a variation compares with a value written beside it, so it takes no valueFrom. To compare one of the feature's variables, name it with `variable` beside `feature`.",
+          path: ["valueFrom"],
+        });
       if (typeof required.variation === "undefined") return;
       // An unknown feature is reported once, by the key itself.
       if (!Object.prototype.hasOwnProperty.call(featuresByKey, required.feature)) return;
