@@ -17,8 +17,9 @@ jobs:
   ci:
     name: Publish
     runs-on: ubuntu-latest
-    # Publishing tries again after a failure and waits for npm to serve what it published
-    timeout-minutes: 30
+    # Publishing tries again for as long as attempts publish something, and waits for npm to
+    # serve what it published
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -62,9 +63,10 @@ jobs:
           npx lerna version --conventional-commits --conventional-graduate --exact --yes --no-push
 
       - name: Publish
-        # In dependency order, without a pause between packages, trying again half a minute
-        # after a failure (scripts/publish-packages.mjs). It publishes only versions missing
-        # from npm, so a job that still fails can be resumed by running it again.
+        # In dependency order, without a pause between packages, trying again after a failure
+        # for as long as attempts publish something (scripts/publish-packages.mjs). It publishes
+        # only versions missing from npm, so a job that still fails can be resumed by running
+        # it again.
         run: |
           unset NODE_AUTH_TOKEN
           rm -f .npmrc

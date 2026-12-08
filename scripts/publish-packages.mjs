@@ -1,24 +1,32 @@
 // Publishes the packages whose versions npm does not have yet, for the Publish workflow after
 // `lerna version`. `--dry-run` says what it would publish, and publishes nothing.
 //
-// Publishing every package in one go kept stopping part way: v4.12.0, with catalog, core and
-// cli to publish, took four runs of the workflow, each publishing a single package. The cause
-// was provenance, not npm: Lerna's signing gives each upload to Sigstore's log a few seconds,
-// retries once it is slow, and the retry collides with the entry the first try stored
-// (TLOG_CREATE_ENTRY_ERROR, 409). It strikes a package at random, however far apart packages
-// go, and a fresh run, signing with a fresh key, gets past it. So this script:
+// Publishing every package in one go keeps stopping part way. The cause is provenance, not
+// npm: Lerna gives each upload to Sigstore's log five seconds, retries once it is slower, and
+// the retry collides with the entry the first try stored (TLOG_CREATE_ENTRY_ERROR, 409). It
+// strikes packages at random, 9 of 21 signings over three minutes for v4.16.0, and a package
+// that fails holds back every package depending on it, so on a slow day no single run gets
+// through them all. Lerna hands npm settings on as text, which npm's fetch refuses as a
+// timeout, so the five seconds cannot be raised from here. So this script:
 //
 // - publishes in dependency order, as many at once as Lerna runs, without a pause between
-//   packages: a pause of two minutes made v4.14.0 and v4.15.0 take 25 minutes to publish where
-//   the packages themselves took about two, and npm documents no limit it would keep under,
+//   packages,
 // - after a failure, waits half a minute and publishes again, which skips what npm already has
-//   and signs provenance with a fresh key, rather than leave the whole job to be rerun,
+//   and signs provenance with a fresh key. It keeps going while attempts publish something,
+//   and gives up only once eight in a row publish nothing, so a failure that repeats, such as
+//   a broken package, takes about seven minutes to give up on,
+// - gives each attempt an empty npm cache. Lerna would otherwise read the versions npm listed
+//   before the first attempt, which npm lets it keep for five minutes, and sign again what an
+//   earlier attempt published, each signing one more chance of the same failure,
 // - before each attempt, puts back the package.json files a failed attempt left changed, since
 //   Lerna will not start on a changed working tree,
 // - stops at once when npm answers E404, its answer to a publish it does not authorise, such as
 //   a package whose trusted publisher is missing, which no later attempt can change, and
 // - once everything is published, waits until npm serves every new version.
 import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -29,9 +37,9 @@ function setting(name, fallback) {
   return process.env[name] !== undefined && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
-/** Runs of `lerna publish` before giving up */
-const ATTEMPTS = Math.max(1, setting("PUBLISH_ATTEMPTS", 4));
-/** The pause after a failed run, before the next */
+/** Attempts in a row that publish nothing before giving up */
+const IDLE_ATTEMPTS = Math.max(1, setting("PUBLISH_IDLE_ATTEMPTS", 8));
+/** The pause after a failed attempt, before the next */
 const RETRY_WAIT_SECONDS = setting("PUBLISH_RETRY_WAIT_SECONDS", 30);
 /**
  * A pause after each package before the next, none unless set. Kept for a registry that ever
@@ -82,10 +90,17 @@ function restoreManifests() {
   console.log(`Put back ${changed.join(", ")}, which the failed attempt left changed.`);
 }
 
-/** Runs `lerna publish`, showing its output as it comes and keeping it to read afterwards */
+/**
+ * Runs `lerna publish` with an empty npm cache, showing its output as it comes and keeping it to
+ * read afterwards
+ */
 function runLernaPublish() {
+  const cache = mkdtempSync(join(tmpdir(), "lerna-publish-cache-"));
   return new Promise((resolve) => {
-    const child = spawn("npx", lernaPublish, { stdio: ["inherit", "pipe", "pipe"] });
+    const child = spawn("npx", lernaPublish, {
+      stdio: ["inherit", "pipe", "pipe"],
+      env: { ...process.env, npm_config_cache: cache },
+    });
     let output = "";
     child.stdout.on("data", (chunk) => {
       process.stdout.write(chunk);
@@ -97,7 +112,14 @@ function runLernaPublish() {
     });
     child.on("close", (status) => resolve({ status, output }));
     child.on("error", (error) => resolve({ status: 1, output: String(error) }));
-  });
+  }).finally(() => rmSync(cache, { recursive: true, force: true }));
+}
+
+/** The packages Lerna published, as name@version */
+function publishedPackages(output) {
+  return [...output.matchAll(/success published (\S+) (\S+)/g)].map(
+    (match) => `${match[1]}@${match[2]}`,
+  );
 }
 
 /** The packages npm refused with E404, or an empty list when it refused none */
@@ -149,13 +171,14 @@ async function waitUntilServed(packages) {
 
 async function main() {
   const packages = publicPackages();
+  let idle = 0;
   for (let attempt = 1; ; attempt++) {
     const missing = await notServed(packages);
     if (missing.length === 0) {
       console.log("npm has every package's version.");
       return;
     }
-    console.log(`Publishing ${named(missing)}, attempt ${attempt} of ${ATTEMPTS}.`);
+    console.log(`Publishing ${named(missing)}, attempt ${attempt}.`);
     if (dryRun) {
       console.log(`Would run: npx ${lernaPublish.join(" ")}`);
       return;
@@ -181,12 +204,18 @@ async function main() {
       process.exit(1);
     }
 
-    if (attempt >= ATTEMPTS) {
-      console.log(`::error::Publishing failed ${ATTEMPTS} times. Rerun the job to try again.`);
+    const published = publishedPackages(output);
+    idle = published.length > 0 ? 0 : idle + 1;
+    if (idle >= IDLE_ATTEMPTS) {
+      console.log(
+        `::error::Publishing failed, the last ${IDLE_ATTEMPTS} attempts publishing nothing. Rerun the job to try again.`,
+      );
       process.exit(1);
     }
     console.log(
-      `::warning::Publishing failed on attempt ${attempt} of ${ATTEMPTS}. Trying again in ${duration(RETRY_WAIT_SECONDS)}.`,
+      published.length > 0
+        ? `::warning::Attempt ${attempt} published ${published.join(", ")}, then failed. Trying again in ${duration(RETRY_WAIT_SECONDS)}.`
+        : `::warning::Attempt ${attempt} published nothing, ${idle} in a row of the ${IDLE_ATTEMPTS} allowed. Trying again in ${duration(RETRY_WAIT_SECONDS)}.`,
     );
     await delay(RETRY_WAIT_SECONDS * 1000);
   }
