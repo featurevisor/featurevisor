@@ -186,13 +186,75 @@
       "expected": false
     },
     {
-      "name": "a source no reader answers does not match",
+      "name": "valueFrom reads an attribute from the context",
+      "conditions": {
+        "input": "country",
+        "operator": "equals",
+        "valueFrom": {
+          "attribute": "country"
+        }
+      },
+      "input": {
+        "country": "nl"
+      },
+      "expected": true
+    },
+    {
+      "name": "valueFrom reads an attribute that differs",
       "conditions": {
         "input": "confirm",
         "operator": "equals",
         "valueFrom": {
           "attribute": "country"
         }
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "a missing attribute on the other side follows the safe rule",
+      "conditions": {
+        "input": "confirm",
+        "operator": "notEquals",
+        "valueFrom": {
+          "attribute": "billingCountry"
+        }
+      },
+      "input": {
+        "confirm": "a"
+      },
+      "expected": true
+    },
+    {
+      "name": "a missing input compared with an attribute matches nothing",
+      "conditions": {
+        "input": "missing",
+        "operator": "notEquals",
+        "valueFrom": {
+          "attribute": "country"
+        }
+      },
+      "input": {
+        "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "a source the SDK does not know does not match",
+      "conditions": {
+        "not": [
+          {
+            "input": "confirm",
+            "operator": "equals",
+            "valueFrom": {
+              "session": "country"
+            }
+          }
+        ]
       },
       "input": {
         "accountType": "business",
