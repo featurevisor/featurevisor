@@ -762,6 +762,7 @@ export class Featurevisor {
         this.readOther(conditions.valueFrom as Record<string, unknown>, dependencies),
         conditions,
         (pattern, flags) => this.getRegex(pattern, flags),
+        this.reportDiagnostic,
       );
     }
     if ("variable" in conditions) {
@@ -776,6 +777,7 @@ export class Featurevisor {
           this.readOther(conditions.valueFrom as Record<string, unknown>, dependencies),
           conditions,
           getRegex,
+          this.reportDiagnostic,
         );
       } catch (error) {
         throw error instanceof DependencyError ? error : new DependencyError(String(error));
@@ -818,6 +820,7 @@ export class Featurevisor {
           this.readOther(from, dependencies),
           { operator: leaf.operator },
           getRegex,
+          this.reportDiagnostic,
         );
       // Two of a package's reads keep the answers they have had since 4.14. A pattern read from
       // a value is one nobody reviewed, so it never runs.

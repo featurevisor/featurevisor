@@ -78,6 +78,7 @@ export function conditionIsMatched(
   condition: PlainCondition,
   context: Context,
   getRegex: GetRegex,
+  reportDiagnostic?: FeaturevisorDiagnosticReporter,
 ): boolean {
   const value = getValueFromContext(context, condition.attribute);
   const from = condition.valueFrom as { attribute?: string } | undefined;
@@ -85,7 +86,13 @@ export function conditionIsMatched(
   // Only an attribute is read from the context alone. Instances answer the other reads.
   return (
     typeof from.attribute === "string" &&
-    readsAreMatched(value, getValueFromContext(context, from.attribute), condition, getRegex)
+    readsAreMatched(
+      value,
+      getValueFromContext(context, from.attribute),
+      condition,
+      getRegex,
+      reportDiagnostic,
+    )
   );
 }
 
@@ -102,7 +109,16 @@ export function readsAreMatched(
   other: unknown,
   condition: Pick<PlainCondition, "operator">,
   getRegex: GetRegex,
+  reportDiagnostic?: FeaturevisorDiagnosticReporter,
 ): boolean {
+  // Debug only, and only built when a side is missing.
+  if (value === undefined || other === undefined)
+    reportDiagnostic?.({
+      level: "debug",
+      code: "condition_read_missing",
+      message: "A comparison read nothing on one side",
+      details: { condition, side: value === undefined ? "left" : "other" },
+    });
   if (value === undefined || /atches$/.test(condition.operator)) return false;
   if (other === undefined) return NEGATIVES.indexOf(` ${condition.operator} `) !== -1;
   return valueIsMatched(value, { operator: condition.operator, value: other as never }, getRegex);
@@ -313,7 +329,7 @@ export function allConditionsAreMatched(
 
   if ("attribute" in conditions) {
     try {
-      return conditionIsMatched(conditions, context, getRegex);
+      return conditionIsMatched(conditions, context, getRegex, reportDiagnostic);
     } catch (e) {
       reportDiagnostic?.({
         level: "warn",

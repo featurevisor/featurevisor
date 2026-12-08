@@ -9,6 +9,7 @@ import { Datasource } from "./datasource";
 import { buildTargetDatafile } from "./builder/buildProject";
 import { lintProject } from "./linter/lintProject";
 import { testProject } from "./tester/testProject";
+import { probeConditions } from "./evaluate/probeConditions";
 
 /**
  * A project whose conditions read their other side through valueFrom: it lints, builds with
@@ -242,6 +243,34 @@ describe("valueFrom in a project", () => {
       ),
     );
     expect((await build()).features.freeShippingBanner.hash).not.toBe(before);
+  });
+
+  it("explains what each side resolved to, and where it came from", async () => {
+    const datafile = await build();
+    const rule = datafile.features.freeShippingBanner.traffic[0];
+    const conditions =
+      typeof rule.conditions === "string" ? JSON.parse(rule.conditions) : rule.conditions;
+    const leafOf = (probe: ReturnType<typeof probeConditions>) =>
+      probe.expression.kind === "leaf" ? probe.expression : probe.expression.children![0];
+    expect(
+      leafOf(
+        probeConditions(datafile, { userId: "user-1", cartTotal: 4500, country: "nl" }, conditions),
+      ),
+    ).toMatchObject({
+      passed: true,
+      attribute: "cartTotal",
+      operand: 4500,
+      operator: "greaterThanOrEquals",
+      expected: 4000,
+      expectedFrom: "variable freeShippingThreshold, override nl",
+    });
+    expect(
+      leafOf(probeConditions(datafile, { userId: "user-1", cartTotal: 4500 }, conditions)),
+    ).toMatchObject({
+      passed: false,
+      expected: 5000,
+      expectedFrom: "variable freeShippingThreshold",
+    });
   });
 
   it("passes its tests", async () => {

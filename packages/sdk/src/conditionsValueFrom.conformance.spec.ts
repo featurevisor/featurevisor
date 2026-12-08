@@ -62,3 +62,54 @@ describe("portable conditions with valueFrom", () => {
     void f.close();
   });
 });
+
+describe("a missing side of a comparison", () => {
+  const datafile = {
+    schemaVersion: "4",
+    revision: "1",
+    segments: {},
+    features: {
+      subject: {
+        bucketBy: "userId",
+        traffic: [
+          {
+            key: "abroad",
+            conditions: [
+              {
+                attribute: "shippingCountry",
+                operator: "notEquals",
+                valueFrom: { attribute: "billingCountry" },
+              },
+            ],
+            percentage: 100000,
+          },
+        ],
+      },
+    },
+  } as unknown as DatafileContent;
+
+  test("is reported at debug, and only to someone listening there", () => {
+    const seen: FeaturevisorDiagnostic[] = [];
+    const debug = createFeaturevisor({
+      datafile,
+      logLevel: "debug",
+      onDiagnostic: (diagnostic) => {
+        if (diagnostic.code === "condition_read_missing") seen.push(diagnostic);
+      },
+    });
+    expect(debug.isEnabled("subject", { userId: "user-1", shippingCountry: "nl" })).toBe(true);
+    expect(seen.map((diagnostic) => [diagnostic.level, diagnostic.details.side])).toEqual([
+      ["debug", "other"],
+    ]);
+    seen.length = 0;
+    const quiet = createFeaturevisor({
+      datafile,
+      logLevel: "info",
+      onDiagnostic: (diagnostic) => {
+        if (diagnostic.code === "condition_read_missing") seen.push(diagnostic);
+      },
+    });
+    expect(quiet.isEnabled("subject", { userId: "user-1", billingCountry: "nl" })).toBe(false);
+    expect(seen).toEqual([]);
+  });
+});

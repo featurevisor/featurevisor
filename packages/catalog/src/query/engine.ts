@@ -671,7 +671,12 @@ export function getComparedValues(
       if (Array.isArray(conditions)) return conditions.forEach(walk);
       if (!conditions || typeof conditions !== "object") return;
       const leaf = conditions as Record<string, unknown>;
-      if (typeof leaf.attribute === "string" && EXACT_OPERATORS.includes(String(leaf.operator))) {
+      // Literal values only: a comparison with another read names no value to try.
+      if (
+        typeof leaf.attribute === "string" &&
+        "value" in leaf &&
+        EXACT_OPERATORS.includes(String(leaf.operator))
+      ) {
         for (const value of Array.isArray(leaf.value) ? leaf.value : [leaf.value]) {
           add(leaf.attribute, value);
         }

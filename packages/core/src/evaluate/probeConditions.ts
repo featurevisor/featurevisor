@@ -24,6 +24,8 @@ export interface ConditionProbeNode {
   operator?: string;
   expectedPresent?: boolean;
   expected?: unknown;
+  /** Where the expected value was read, for a comparison with `valueFrom`, such as `variable plans`. */
+  expectedFrom?: string;
   regexFlags?: string;
   error?: string;
 }
@@ -35,6 +37,35 @@ export interface ConditionsProbe {
   passed: boolean;
   expression: ConditionProbeNode;
   reliable: boolean;
+}
+
+/** The value at an attribute's dotted path in a context, or undefined. */
+function valueAt(context: Context, attribute: string): unknown {
+  let value: unknown = context;
+  for (const part of attribute.split(".")) {
+    value =
+      value !== null && typeof value === "object" && own(value, part)
+        ? (value as Record<string, unknown>)[part]
+        : undefined;
+  }
+  return value;
+}
+
+/** What a leaf compares with: its literal value, or what its `valueFrom` read and where. */
+function expectedOf(
+  item: object,
+  other: { value: unknown; from: string } | undefined,
+): Pick<ConditionProbeNode, "expectedPresent" | "expected" | "expectedFrom"> {
+  if (other)
+    return {
+      expectedPresent: other.value !== undefined,
+      ...(other.value !== undefined && { expected: other.value }),
+      expectedFrom: other.from,
+    };
+  return {
+    expectedPresent: own(item, "value"),
+    ...(own(item, "value") && { expected: (item as { value?: unknown }).value }),
+  };
 }
 
 /** Supplementary checks of every leaf, not an SDK execution trace. */
@@ -71,6 +102,34 @@ export function probeConditions(
     },
   });
   const active = new Set<string>();
+  /** What a `valueFrom` reads in this context, and where it came from in words. */
+  const readOther = (from: Record<string, unknown>): { value: unknown; from: string } => {
+    if (typeof from.attribute === "string")
+      return { value: valueAt(context, from.attribute), from: `attribute ${from.attribute}` };
+    const variable = String(from.variable);
+    const feature = typeof from.feature === "string" ? from.feature : undefined;
+    let value: unknown = feature
+      ? sdk.getVariable(feature, variable, context)
+      : sdk.getVariable(variable, context);
+    if (from.path !== undefined)
+      value = getRequiredVariableValueAtPath(value, from.path as (string | number)[]);
+    const override = feature
+      ? sdk.evaluateVariable(feature, variable, context).variableOverrideKey
+      : sdk.evaluateVariable(variable, context).variableOverrideKey;
+    const path = Array.isArray(from.path) && from.path.length ? ` at ${from.path.join(".")}` : "";
+    return {
+      value,
+      from: `variable ${feature ? `${feature}.` : ""}${variable}${path}${override !== undefined ? `, override ${override}` : ""}`,
+    };
+  };
+  /** Both reads compared as the SDK compares them, with its rule for a missing side. */
+  const compareReads = (operator: string, operand: unknown, other: unknown) =>
+    allConditionsAreMatched(
+      { attribute: "operand", operator, valueFrom: { attribute: "other" } } as never,
+      { operand, other } as Context,
+      undefined,
+      (entry) => errors.push(entry.message),
+    );
   const compare = (condition: AttributeCondition, operand: unknown) =>
     allConditionsAreMatched(
       { ...condition, attribute: "operand" },
@@ -134,7 +193,12 @@ export function probeConditions(
           ? sdk.getVariable(item.feature, item.variable, context)
           : sdk.getVariable(item.variable, context);
         if (item.path !== undefined) operand = getRequiredVariableValueAtPath(operand, item.path);
-        passed = compare({ ...item, attribute: "operand" }, operand);
+        const other = item.valueFrom
+          ? readOther(item.valueFrom as Record<string, unknown>)
+          : undefined;
+        passed = other
+          ? compareReads(item.operator, operand, other.value)
+          : compare({ ...item, attribute: "operand" }, operand);
         details = {
           leafKind: "variable",
           variable: item.variable,
@@ -143,29 +207,26 @@ export function probeConditions(
           operandPresent: operand !== undefined,
           ...(operand !== undefined && { operand }),
           operator: item.operator,
-          expectedPresent: own(item, "value"),
-          ...(own(item, "value") && { expected: item.value }),
+          ...expectedOf(item, other),
           ...(item.regexFlags !== undefined && { regexFlags: item.regexFlags }),
         };
       } else if ("attribute" in item) {
-        let operand: unknown = context;
-        for (const part of item.attribute.split(".")) {
-          operand =
-            operand !== null && typeof operand === "object" && own(operand, part)
-              ? operand[part]
-              : undefined;
-        }
-        passed = allConditionsAreMatched(item, context, undefined, (entry) =>
-          errors.push(entry.message),
-        );
+        const operand = valueAt(context, item.attribute);
+        const other = item.valueFrom
+          ? readOther(item.valueFrom as Record<string, unknown>)
+          : undefined;
+        passed = other
+          ? compareReads(item.operator, operand, other.value)
+          : allConditionsAreMatched(item, context, undefined, (entry) =>
+              errors.push(entry.message),
+            );
         details = {
           leafKind: "attribute",
           attribute: item.attribute,
           operator: item.operator,
           operandPresent: operand !== undefined,
           ...(operand !== undefined && { operand }),
-          expectedPresent: own(item, "value"),
-          ...(own(item, "value") && { expected: item.value }),
+          ...expectedOf(item, other),
         };
       } else if ("feature" in item) {
         const enabled = sdk.isEnabled(item.feature, context);

@@ -737,9 +737,14 @@ export function printExplanation(
             : node.leafKind === "segment"
               ? String(node.passed)
               : "<missing path>";
-          const expected = node.expectedPresent ? ` ${compact(node.expected)}` : "";
+          const expected = node.expectedPresent
+            ? ` ${compact(node.expected)}`
+            : node.expectedFrom
+              ? " <missing>"
+              : "";
+          const from = node.expectedFrom ? ` (${node.expectedFrom})` : "";
           console.log(
-            `${prefix}${identity}: ${operand}${node.operator ? ` ${node.operator}` : ""}${expected}${error}`,
+            `${prefix}${identity}: ${operand}${node.operator ? ` ${node.operator}` : ""}${expected}${from}${error}`,
           );
         }
       }

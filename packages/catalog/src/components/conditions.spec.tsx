@@ -114,6 +114,42 @@ describe("condition outline", () => {
     }
   });
 
+  it("shows what valueFrom reads as a second linked chip, and in words", () => {
+    const describe = (conditions: unknown) => describeConditions(parseConditions(conditions)!);
+    const conditions = [
+      {
+        attribute: "shippingCountry",
+        operator: "notEquals",
+        valueFrom: { attribute: "billing.country" },
+      },
+      {
+        attribute: "seatsUsed",
+        operator: "lessThan",
+        valueFrom: { variable: "plans", path: ["pro", "seats"] },
+      },
+      {
+        attribute: "cartTotal",
+        operator: "greaterThanOrEquals",
+        valueFrom: { feature: "freeShipping", variable: "threshold" },
+      },
+      { variable: "maxSeats", operator: "greaterThan", valueFrom: { attribute: "seatsUsed" } },
+    ];
+    const html = render(<ConditionTree conditions={conditions as any} />);
+    for (const [type, key, suffix] of [
+      ["attribute", "billing", ""],
+      ["variable", "plans", ""],
+      ["feature", "freeShipping", "/variables#threshold"],
+      ["attribute", "seatsUsed", ""],
+    ] as const)
+      expect(html).toContain(`href="${getEntityRoute(type, key)}${suffix}"`);
+    expect(describe(conditions[0])).toBe("shippingCountry notEquals attribute billing.country");
+    expect(describe(conditions[1])).toBe("seatsUsed lessThan variable plans.pro.seats");
+    expect(describe(conditions[2])).toBe(
+      "cartTotal greaterThanOrEquals variable freeShipping › threshold",
+    );
+    expect(describe(conditions[3])).toBe("maxSeats greaterThan attribute seatsUsed");
+  });
+
   it("says what a feature leaf requires", () => {
     const describe = (conditions: unknown) => describeConditions(parseConditions(conditions)!);
     expect(describe({ feature: "chat" })).toBe("chat is enabled");
