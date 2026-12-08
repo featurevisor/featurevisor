@@ -168,6 +168,32 @@ describe("lint with expressions", () => {
     ]);
   });
 
+  it("reads a bare name after an operator as an attribute, and says to quote a value", async () => {
+    write(
+      "segments/broken.yml",
+      ["description: Broken", "conditions:", "  - country == nl", ""].join("\n"),
+    );
+    const errors = pick((await lint()).errors);
+    expect(
+      errors.map(({ message, line, column, endColumn, path }) => ({
+        message,
+        line,
+        column,
+        endColumn,
+        path,
+      })),
+    ).toEqual([
+      {
+        message:
+          "No attribute is called \"nl\". To compare with text, quote it: country == 'nl', or write it as `value` in YAML.",
+        line: 3,
+        column: 16,
+        endColumn: 18,
+        path: ["conditions", 0, "valueFrom", "attribute"],
+      },
+    ]);
+  });
+
   it("explains a name that is not a segment in the terms of expressions", async () => {
     write(
       "segments/names.yml",

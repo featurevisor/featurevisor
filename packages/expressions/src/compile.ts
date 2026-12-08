@@ -9,6 +9,7 @@ import type {
   ExpressionNode,
   ExpressionOptions,
   ExpressionPath,
+  ExpressionReadValue,
   ExpressionValue,
 } from "./types.js";
 
@@ -29,10 +30,29 @@ function toConditionValue(value: ExpressionValue): ConditionValue {
     case "semver":
       return value.version;
     case "input":
-      // The parser keeps `input(...)` out of lists, and a comparison's own compiles to `valueFrom`.
-      throw new Error("`input(...)` reads a field, so it is never a value.");
+    case "attribute":
+    case "variable":
+    case "semverRead":
+      // The parser keeps reads out of lists, and a comparison's own compiles to `valueFrom`.
+      throw new Error("A read is never a value. It compiles to `valueFrom`.");
     default:
       return value.value;
+  }
+}
+
+/** What `valueFrom` names for a read on the value side, in the shape YAML writes it. */
+function toValueFrom(read: ExpressionReadValue): Record<string, unknown> {
+  switch (read.type) {
+    case "input":
+      return { input: read.path };
+    case "attribute":
+      return { attribute: read.attribute };
+    case "variable":
+      return {
+        ...(read.feature !== undefined ? { feature: read.feature } : {}),
+        variable: read.variable,
+        ...(read.path.length ? { path: read.path } : {}),
+      };
   }
 }
 
@@ -81,8 +101,14 @@ export function compile(source: string, options: CompileOptions = {}): Expressio
                 };
         const { operator, value } = node.comparison;
         condition.operator = operator;
-        if (value?.type === "input") {
-          condition.valueFrom = { input: value.path };
+        if (value?.type === "semverRead") {
+          condition.valueFrom = toValueFrom(value.read);
+        } else if (
+          value?.type === "input" ||
+          value?.type === "attribute" ||
+          value?.type === "variable"
+        ) {
+          condition.valueFrom = toValueFrom(value);
         } else if (value) {
           condition.value = toConditionValue(value);
           if (value.type === "regex" && value.flags) condition.regexFlags = value.flags;
