@@ -186,6 +186,19 @@ describe("matchConditions on the module API", () => {
     for (const key of ["signUp", "signUp", "checkout"])
       api!.matchConditions(unknown as never, {}, { type: "schema", key });
     expect(reported).toEqual(["signUp", "checkout"]);
+    // The same readers in another order are the same set, so nothing is reported again.
+    const read = () => undefined;
+    api!.matchConditions(
+      unknown as never,
+      {},
+      { type: "schema", key: "cart", readers: { input: read, item: read } },
+    );
+    api!.matchConditions(
+      unknown as never,
+      {},
+      { type: "schema", key: "cart", readers: { item: read, input: read } },
+    );
+    expect(reported).toEqual(["signUp", "checkout", "cart"]);
     void f.close();
   });
 

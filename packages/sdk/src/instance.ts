@@ -1307,7 +1307,7 @@ export class Featurevisor {
     let checked = this.packageSupport.get(conditions);
     if (!checked) this.packageSupport.set(conditions, (checked = {}));
     // Each entry reports its own, so two entries with the same conditions both say so.
-    const names = (readers ? Object.keys(readers).join() : "") + "\n" + type + "\n" + key;
+    const names = (readers ? Object.keys(readers).sort().join() : "") + "\n" + type + "\n" + key;
     let found = checked[names];
     if (found === undefined) {
       checked[names] = found = findUnsupportedCondition(conditions, readers) || "";
