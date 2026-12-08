@@ -80,15 +80,24 @@ export function conditionIsMatched(
   getRegex: GetRegex,
   reportDiagnostic?: FeaturevisorDiagnosticReporter,
 ): boolean {
-  const value = getValueFromContext(context, condition.attribute);
-  const from = condition.valueFrom as { attribute?: string } | undefined;
-  if (from === undefined) return valueIsMatched(value, condition, getRegex);
-  // Only an attribute is read from the context alone. Instances answer the other reads.
+  return condition.valueFrom === undefined
+    ? valueIsMatched(getValueFromContext(context, condition.attribute), condition, getRegex)
+    : attributesAreMatched(condition, context, getRegex, reportDiagnostic);
+}
+
+/** Two attributes compared. Only an attribute is read from the context alone. */
+function attributesAreMatched(
+  condition: PlainCondition,
+  context: Context,
+  getRegex: GetRegex,
+  reportDiagnostic?: FeaturevisorDiagnosticReporter,
+): boolean {
+  const from = (condition.valueFrom as { attribute?: string }).attribute;
   return (
-    typeof from.attribute === "string" &&
+    typeof from === "string" &&
     readsAreMatched(
-      value,
-      getValueFromContext(context, from.attribute),
+      getValueFromContext(context, condition.attribute),
+      getValueFromContext(context, from),
       condition,
       getRegex,
       reportDiagnostic,

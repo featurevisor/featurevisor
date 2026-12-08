@@ -8,27 +8,46 @@ import type { FeaturevisorDiagnostic } from "./diagnostics.js";
  * block does not match instead, as unparseable conditions do.
  *
  * Only shapes a newer release could write count. Segment keys, `*` and values that are not
- * objects keep the answers they have always had. Lists are space separated text, which keeps
- * the bundle small.
+ * objects keep the answers they have always had. Lists are written as space separated text,
+ * which keeps the bundle small, and turned into lookups once, which keeps the check cheap.
  */
 
-/** The keys each kind of comparison may have. A package's reads take theirs beside their own key. */
-const KEYS: Record<string, string> = {
-  attribute: " attribute operator value valueFrom regexFlags ",
-  variable: " variable feature path operator value valueFrom regexFlags ",
-  feature: " feature enabled variation ",
+type Lookup = Record<string, 1>;
+
+const lookup = (list: string): Lookup => {
+  const result: Lookup = Object.create(null);
+  for (const name of list.split(" ")) if (name) result[name] = 1;
+  return result;
 };
 
-/** What `valueFrom` reads, with the keys each source takes. A package's reads take their own key. */
-const SOURCES: Record<string, string> = {
-  attribute: " attribute ",
-  variable: " variable path ",
-  feature: " feature variable path ",
-};
-const READER_KEYS = " operator value valueFrom regexFlags ";
+const KNOWN_OPERATORS = lookup(OPERATORS);
 
-const lists = (list: string, name: string) => list.indexOf(` ${name} `) !== -1;
+/** The keys each kind of comparison may have. */
+const KEYS: Record<string, Lookup> = {
+  attribute: lookup("attribute operator value valueFrom regexFlags"),
+  variable: lookup("variable feature path operator value valueFrom regexFlags"),
+  feature: lookup("feature enabled variation"),
+};
+
+/** What `valueFrom` reads, with the keys each source takes. */
+const SOURCES: Record<string, Lookup> = {
+  attribute: lookup("attribute"),
+  variable: lookup("variable path"),
+  feature: lookup("feature variable path"),
+};
+
+/** A package's reads, such as `input`, take these beside their own key. */
+const READER_KEYS = lookup("operator value valueFrom regexFlags");
+
+const NONE: Lookup = Object.create(null);
+
 const hasOwn = (value: object, key: string) => Object.prototype.hasOwnProperty.call(value, key);
+
+/** The first own key of a record a lookup does not list, besides `own`. */
+function unknownKey(record: Record<string, unknown>, known: Lookup, own?: string) {
+  for (const key in record) if (hasOwn(record, key) && key !== own && !known[key]) return key;
+  return undefined;
+}
 
 /**
  * The first construct in `conditions` this SDK does not know, described for a diagnostic, or
@@ -40,47 +59,56 @@ export function findUnsupportedCondition(
 ): string | undefined {
   if (!conditions || typeof conditions !== "object") return undefined;
   if (Array.isArray(conditions)) {
-    for (const entry of conditions) {
-      const found = findUnsupportedCondition(entry, readers);
+    for (let index = 0; index < conditions.length; index++) {
+      const found = findUnsupportedCondition(conditions[index], readers);
       if (found) return found;
     }
     return undefined;
   }
   const record = conditions as Record<string, unknown>;
-  const keys = Object.keys(record);
   const group = hasOwn(record, "and")
     ? "and"
     : hasOwn(record, "or")
       ? "or"
       : hasOwn(record, "not")
         ? "not"
-        : "";
-  const kind = group
-    ? group
-    : ["attribute", "variable", "feature"].find((name) => hasOwn(record, name)) ||
-      (readers && keys.find((key) => hasOwn(readers, key)));
-  if (!kind) return `comparison ${keys}`;
-  const allowed = group ? ` ${group} ` : KEYS[kind] || ` ${kind}${READER_KEYS}`;
-  for (const key of keys) if (!lists(allowed, key)) return `key ${key}`;
-  if (group) return findUnsupportedCondition(record[group], readers);
-  if (typeof record.operator === "string" && !lists(OPERATORS, record.operator))
+        : undefined;
+  if (group) {
+    const other = unknownKey(record, NONE, group);
+    return other !== undefined ? `key ${other}` : findUnsupportedCondition(record[group], readers);
+  }
+  let kind = hasOwn(record, "attribute")
+    ? "attribute"
+    : hasOwn(record, "variable")
+      ? "variable"
+      : hasOwn(record, "feature")
+        ? "feature"
+        : undefined;
+  if (!kind && readers) for (const key in record) if (hasOwn(readers, key)) kind = kind || key;
+  if (!kind) return `comparison ${Object.keys(record)}`;
+  const other = KEYS[kind] ? unknownKey(record, KEYS[kind]) : unknownKey(record, READER_KEYS, kind);
+  if (other !== undefined) return `key ${other}`;
+  if (typeof record.operator === "string" && !KNOWN_OPERATORS[record.operator])
     return `operator ${record.operator}`;
   const from = record.valueFrom;
-  if (from !== undefined) {
-    const read = from && typeof from === "object" ? (from as Record<string, unknown>) : {};
-    const sources = Object.keys(read);
-    const source =
-      ["feature", "attribute", "variable"].find((name) => hasOwn(read, name)) ||
-      (readers && sources.find((key) => hasOwn(readers, key)));
-    const allowed = source && (SOURCES[source] || ` ${source} `);
-    if (
-      !allowed ||
-      sources.some((key) => !lists(allowed, key)) ||
-      (source === "feature" && typeof read.variable !== "string")
-    )
-      return `valueFrom ${sources}`;
-  }
-  return undefined;
+  if (from === undefined) return undefined;
+  const read = from && typeof from === "object" ? (from as Record<string, unknown>) : {};
+  let source = hasOwn(read, "feature")
+    ? "feature"
+    : hasOwn(read, "attribute")
+      ? "attribute"
+      : hasOwn(read, "variable")
+        ? "variable"
+        : undefined;
+  if (!source && readers) for (const key in read) if (hasOwn(readers, key)) source = source || key;
+  const fits = source
+    ? SOURCES[source]
+      ? unknownKey(read, SOURCES[source]) === undefined
+      : unknownKey(read, NONE, source) === undefined
+    : false;
+  return fits && (source !== "feature" || typeof read.variable === "string")
+    ? undefined
+    : `valueFrom ${Object.keys(read)}`;
 }
 
 /** The warning for conditions with a construct this SDK does not know. */

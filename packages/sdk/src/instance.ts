@@ -755,30 +755,15 @@ export class Featurevisor {
     // Attribute expressions never allocate or enter the dependency session.
     if (this.isAttributeOnly(conditions))
       return this.allConditionsAreMatched(conditions, dependencies.context);
-    if ("attribute" in conditions) {
-      // Its other side reads a variable or a feature's variable, through the session.
-      return readsAreMatched(
-        getValueFromContext(dependencies.context, conditions.attribute),
-        this.readOther(conditions.valueFrom as Record<string, unknown>, dependencies),
-        conditions,
-        (pattern, flags) => this.getRegex(pattern, flags),
-        this.reportDiagnostic,
-      );
-    }
+    // Comparisons that read their other side through the session stay out of this hot path.
+    if ("valueFrom" in conditions && ("attribute" in conditions || "variable" in conditions))
+      return this.matchReads(conditions as unknown as Record<string, never>, dependencies);
     if ("variable" in conditions) {
       try {
         let value: unknown = this.evaluateRequiredVariable(conditions, dependencies);
         if (conditions.path !== undefined)
           value = getRequiredVariableValueAtPath(value, conditions.path);
-        const getRegex = (pattern: string, flags: string) => this.getRegex(pattern, flags);
-        if (conditions.valueFrom === undefined) return valueIsMatched(value, conditions, getRegex);
-        return readsAreMatched(
-          value,
-          this.readOther(conditions.valueFrom as Record<string, unknown>, dependencies),
-          conditions,
-          getRegex,
-          this.reportDiagnostic,
-        );
+        return valueIsMatched(value, conditions, (pattern, flags) => this.getRegex(pattern, flags));
       } catch (error) {
         throw error instanceof DependencyError ? error : new DependencyError(String(error));
       }
@@ -797,43 +782,78 @@ export class Featurevisor {
     const readers = dependencies.readers;
     const leaf = conditions as unknown as Record<string, never>;
     const kind = readers && Object.keys(leaf).find((name) => hasOwn(readers, name));
-    if (kind) {
-      // `value` is always a value. `valueFrom` reads the other side, such as another input.
-      const from = leaf.valueFrom as Record<string, never> | undefined;
-      const getRegex = (pattern: string, flags: string) => this.getRegex(pattern, flags);
-      const read = readers![kind](leaf[kind]);
-      if (from === undefined)
-        return valueIsMatched(
-          read,
-          { operator: leaf.operator, value: leaf.value, regexFlags: leaf.regexFlags },
-          getRegex,
-        );
-      const other =
-        from && typeof from === "object"
-          ? Object.keys(from).find((name) => hasOwn(readers!, name))
-          : undefined;
-      // An attribute, a variable or a feature's variable is read as any comparison reads them,
-      // with the safe rule for a missing side.
-      if (!other)
-        return readsAreMatched(
-          read,
-          this.readOther(from, dependencies),
-          { operator: leaf.operator },
-          getRegex,
-          this.reportDiagnostic,
-        );
-      // Two of a package's reads keep the answers they have had since 4.14. A pattern read from
-      // a value is one nobody reviewed, so it never runs.
-      if (/atches$/.test(leaf.operator)) return false;
-      return valueIsMatched(
-        read,
-        { operator: leaf.operator, value: readers![other](from[other]) as never },
-        getRegex,
-      );
-    }
+    if (kind) return this.matchReaders(leaf, kind, readers!, dependencies);
     return matchGroup(
       conditions as Condition[] | { and?: Condition[]; or?: Condition[]; not?: Condition[] },
       (condition: Condition) => this.matchConditions(condition, dependencies),
+    );
+  }
+
+  /**
+   * An attribute, a variable or a feature's variable compared with what its `valueFrom` reads,
+   * with the safe rule for a missing side.
+   */
+  private matchReads(leaf: Record<string, never>, dependencies: EvaluateDependencies): boolean {
+    let value: unknown;
+    if (typeof leaf.attribute === "string")
+      value = getValueFromContext(dependencies.context, leaf.attribute);
+    else
+      try {
+        value = this.evaluateRequiredVariable(
+          leaf as unknown as Pick<VariableCondition, "feature" | "variable">,
+          dependencies,
+        );
+        if (leaf.path !== undefined) value = getRequiredVariableValueAtPath(value, leaf.path);
+      } catch (error) {
+        throw error instanceof DependencyError ? error : new DependencyError(String(error));
+      }
+    return readsAreMatched(
+      value,
+      this.readOther(leaf.valueFrom, dependencies),
+      leaf as unknown as Pick<VariableCondition, "operator">,
+      (pattern, flags) => this.getRegex(pattern, flags),
+      this.reportDiagnostic,
+    );
+  }
+
+  /** A leaf a package's reader answers, compared with a value or what its `valueFrom` reads. */
+  private matchReaders(
+    leaf: Record<string, never>,
+    kind: string,
+    readers: NonNullable<EvaluateDependencies["readers"]>,
+    dependencies: EvaluateDependencies,
+  ): boolean {
+    // `value` is always a value. `valueFrom` reads the other side, such as another input.
+    const from = leaf.valueFrom as Record<string, never> | undefined;
+    const getRegex = (pattern: string, flags: string) => this.getRegex(pattern, flags);
+    const read = readers[kind](leaf[kind]);
+    if (from === undefined)
+      return valueIsMatched(
+        read,
+        { operator: leaf.operator, value: leaf.value, regexFlags: leaf.regexFlags },
+        getRegex,
+      );
+    const other =
+      from && typeof from === "object"
+        ? Object.keys(from).find((name) => hasOwn(readers, name))
+        : undefined;
+    // An attribute, a variable or a feature's variable is read as any comparison reads them,
+    // with the safe rule for a missing side.
+    if (!other)
+      return readsAreMatched(
+        read,
+        this.readOther(from, dependencies),
+        { operator: leaf.operator },
+        getRegex,
+        this.reportDiagnostic,
+      );
+    // Two of a package's reads keep the answers they have had since 4.14. A pattern read from
+    // a value is one nobody reviewed, so it never runs.
+    if (/atches$/.test(leaf.operator)) return false;
+    return valueIsMatched(
+      read,
+      { operator: leaf.operator, value: readers[other](from[other]) as never },
+      getRegex,
     );
   }
 
