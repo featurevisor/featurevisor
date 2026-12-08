@@ -41,6 +41,8 @@ import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
 import { getTargetZodSchema } from "./targetSchema";
 import { describeSchemaV2TargetIssue, findSchemaV2TargetIssues } from "./schemaV2Targets";
+import { describeEnginesIssue, findEnginesIssues } from "../engines";
+import { getFeaturevisorVersion } from "../utils/featurevisorVersion";
 import { getVariableZodSchema } from "./variableSchema";
 
 import { getLintIssuesFromZodError } from "./printError";
@@ -1708,6 +1710,29 @@ export async function lintProject(
         pathParts: issue.path,
         code: "schema_v2_unsupported",
         value: { targets: issue.targets, environments: issue.environments },
+      });
+    }
+
+    // Constructs newer than a target's engines, in the definitions it delivers.
+    const enginesIssues = await findEnginesIssues(
+      projectConfig,
+      datasource,
+      [...parsedTargets]
+        .filter(([key]) => !byTarget || !keyPattern || keyPattern.test(key))
+        .map(([key, target]) => ({ ...target, key })),
+      getFeaturevisorVersion(),
+    );
+    for (const issue of enginesIssues) {
+      if (!byTarget && options.entityType && options.entityType !== issue.entityType) continue;
+      if (!byTarget && keyPattern && !keyPattern.test(issue.key)) continue;
+      await reportSimpleError({
+        entityType: issue.entityType,
+        key: issue.key,
+        fullPath: getFullPathFromKey(issue.entityType, issue.key),
+        message: describeEnginesIssue(issue),
+        pathParts: issue.path,
+        code: "engines_unsupported",
+        value: { construct: issue.construct, targets: issue.targets },
       });
     }
   }

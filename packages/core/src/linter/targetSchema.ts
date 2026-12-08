@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { ProjectConfig } from "../config";
 import { refineWithMessage } from "./zodHelpers";
 import { getMetadataZodSchema, requiredMetadataChecks } from "./metadataSchema";
+import { parseEnginesFloor } from "../engines/constructs";
+import { getFeaturevisorVersion } from "../utils/featurevisorVersion";
 
 const targetTagSchema = (projectConfig: ProjectConfig) =>
   refineWithMessage(
@@ -44,6 +46,15 @@ export function getTargetZodSchema(projectConfig: ProjectConfig) {
       excludeSchemas: entityPatternsSchema.optional(),
       includeAnnotations: z.boolean().optional(),
       context: z.record(z.string(), z.unknown()).optional(),
+      engines: z
+        .object({
+          featurevisor: z.string().superRefine((range, context) => {
+            const parsed = parseEnginesFloor(range, getFeaturevisorVersion());
+            if ("error" in parsed) context.addIssue({ code: "custom", message: parsed.error });
+          }),
+        })
+        .strict()
+        .optional(),
       schemaVersion: z
         .enum(["2", "4"], {
           error: () => 'schemaVersion must be the string "2" or "4", in quotes',
@@ -55,5 +66,10 @@ export function getTargetZodSchema(projectConfig: ProjectConfig) {
     .refine((target) => !(target.tag && target.tags), {
       message: 'Only one of "tag" or "tags" can be defined',
       path: ["tags"],
+    })
+    .refine((target) => !(target.engines && target.schemaVersion === "2"), {
+      message:
+        'A target with schemaVersion "2" takes no engines, since its datafiles are for the v3 SDK and its conversion already refuses what that SDK cannot read.',
+      path: ["engines"],
     });
 }

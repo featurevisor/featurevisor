@@ -36,6 +36,10 @@ const SERVE_TIMEOUT_SECONDS = setting("PUBLISH_SERVE_TIMEOUT_SECONDS", 600);
 
 const dryRun = process.argv.includes("--dry-run");
 
+// Core's table of constructs names the release each first reads in, for engines on targets.
+// The release commit stamps it, so a table still saying "next" was not released by Lerna.
+execFileSync("node", ["scripts/stamp-since.mjs", "--check"], { stdio: "inherit" });
+
 // Lerna's throttle publishes one package at a time, starting the next one the given number of
 // seconds after the one before ends. Packages go in dependency order, and `from-package` skips
 // versions npm already has. A version npm took but does not show yet is tried again, and Lerna

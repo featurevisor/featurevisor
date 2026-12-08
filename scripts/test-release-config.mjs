@@ -44,6 +44,23 @@ async function main() {
     assert.equal(result.level, expected, message);
   }
   console.log("Release preset recognises fixes, features, breaking headers and breaking footers.");
+
+  // Lerna runs the root version script before the release commit, which stamps the release
+  // into Core's table of constructs for engines on targets.
+  const root = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(root.scripts.version, "node scripts/stamp-since.mjs");
+  const { stampSince, hasUnstamped, releaseOf } = await import("./stamp-since.mjs");
+  const table = readFileSync(
+    new URL("../packages/core/src/engines/constructs.ts", import.meta.url),
+    "utf8",
+  );
+  const stamped = stampSince(table, "4.16.0");
+  assert.ok(!hasUnstamped(stamped), "every construct names its release once stamped");
+  assert.ok(!stamped.includes('since: "4.16.0"'));
+  assert.equal(releaseOf("4.16.0"), "4.16");
+  assert.equal(releaseOf("4.16.2"), "4.16.2");
+  assert.ok(hasUnstamped('{ since: "next" }'));
+  console.log("The release version script stamps constructs for engines.");
 }
 
 main().catch((error) => {

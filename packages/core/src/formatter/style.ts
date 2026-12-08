@@ -206,6 +206,7 @@ export const HOUSE_STYLE = {
       "excludeSchemas",
       "includeAnnotations",
       "context",
+      "engines",
       "schemaVersion",
     ],
     /**

@@ -18,6 +18,10 @@ export type TargetFeatures = "*" | FeatureKey[];
 export type TargetVariables = "*" | VariableKey[];
 export type TargetSchemas = "*" | SchemaKey[];
 
+export interface TargetEngines {
+  featurevisor: string;
+}
+
 export interface Target {
   key?: TargetKey;
   promotable?: boolean;
@@ -36,6 +40,11 @@ export interface Target {
   /** False leaves annotations out of delivered schemas, for a target that only serves a backend. True by default. */
   includeAnnotations?: boolean;
   context?: Context;
+  /**
+   * The lowest Featurevisor release the SDKs reading this target's datafiles support, as a
+   * lower bound such as ">=4.16". Lint refuses newer constructs in what the target delivers.
+   */
+  engines?: TargetEngines;
   /**
    * Datafile schema to write. "4" by default. "2" writes datafiles that the
    * latest v3 JavaScript SDK, @featurevisor/sdk 3.8, can read.
