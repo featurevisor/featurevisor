@@ -25,6 +25,16 @@
             }
           ]
         }
+      },
+      "future": {
+        "hash": "u1",
+        "conditions": [
+          {
+            "attribute": "country",
+            "operator": "equalsIgnoringCase",
+            "value": "NL"
+          }
+        ]
       }
     },
     "features": {
@@ -321,6 +331,15 @@
         "accountType": "business",
         "password": "a",
         "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "a segment holding a construct the SDK does not know fails the whole block, even under not",
+      "conditions": {
+        "not": [
+          "future"
+        ]
       },
       "expected": false
     },

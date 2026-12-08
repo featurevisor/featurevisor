@@ -700,12 +700,14 @@ for incompatible operands, support literal and resolved candidate arrays, and
 do not invert comparison errors through logical NOT. Missing check paths retain
 their existing false predicate behaviour. Older SDKs do not understand these
 operators. Upgrade SDKs before adopting new CLI syntax and keep using
-`disallowOperators` until every consumer supports the new operators. Unknown
-operators or leaf kinds have no uniform compatibility behaviour: most SDKs
-return false, which logical NOT can turn into a match; Java errors on unknown
-variable operators; Swift rejects a datafile containing unknown object form
-leaves and fails the selector when it is stringified. This is rollout guidance,
-not a portable runtime validation policy for unknown syntax.
+`disallowOperators` until every consumer supports the new operators. SDKs that
+report `condition_unsupported` fail closed on unknown operators and leaf kinds,
+as "Conditions an SDK does not know" describes, and a target's `engines` keeps
+newer syntax from older applications. SDKs released before that have no
+uniform behaviour: most return false, which logical NOT can turn into a match,
+Java errors on unknown variable operators, and Swift rejects a datafile
+containing unknown object form leaves and fails the selector when it is
+stringified.
 
 ## Emptiness operators
 
