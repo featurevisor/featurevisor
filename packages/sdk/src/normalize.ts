@@ -23,6 +23,30 @@ type Selectable = {
   requiredFeatures?: RequiredFeatures;
 };
 
+/**
+ * A copy of conditions given as objects, lists and plain objects copied and every other value
+ * kept, with an own `__proto__` key kept as an own key, as JSON.parse keeps it.
+ */
+function copyConditions(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(copyConditions);
+  if (!value || typeof value !== "object") return value;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
+  const copy: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    const item = copyConditions((value as Record<string, unknown>)[key]);
+    if (key === "__proto__")
+      Object.defineProperty(copy, key, {
+        value: item,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    else copy[key] = item;
+  }
+  return copy;
+}
+
 /** Convert released v3 feature prerequisite leaves without changing caller objects. */
 function legacyFeatures(value: RequiredFeature): Condition {
   if (typeof value === "string") return { feature: value };
@@ -95,7 +119,10 @@ export function normalizeEntity(
   let unsupported: string | undefined;
   const entityType = entityTypes[kind];
   const parse = (conditions: Conditions): Conditions => {
-    let parsed = conditions;
+    // Conditions given as objects are copied, so every tree the SDK evaluates is its own and
+    // it may keep facts about their shape on them, as it does on what it parses from text.
+    let parsed =
+      typeof conditions === "object" ? (copyConditions(conditions) as Conditions) : conditions;
     if (typeof conditions === "string" && /^\s*[{[\"]/.test(conditions)) {
       try {
         parsed = JSON.parse(conditions);

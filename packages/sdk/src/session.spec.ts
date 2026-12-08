@@ -7,7 +7,8 @@ import type {
 import { createFeaturevisor, type Featurevisor } from "./instance";
 import { createDatafile, createFeature } from "./instance.test-fixtures";
 import type { EvaluationOptions, EvaluateOptions } from "./evaluate";
-import type { DependencyOf } from "./session";
+import type { FeaturevisorModule } from "./modules";
+import { sessionAssociations, sessionFrameOf, type DependencyOf } from "./session";
 
 const requirement = (variable: string, value: number = 1): Condition => ({
   variable,
@@ -466,9 +467,8 @@ describe("request evaluation sessions", () => {
   test.each([false, true])(
     "releases all retained module option aliases on completion (throws: %s)",
     (throws) => {
-      const associations = jest.spyOn(WeakMap.prototype, "set");
       const retained: object[] = [];
-      try {
+      {
         const f = createFeaturevisor({
           logLevel: "fatal",
           datafile: createDatafile({
@@ -508,19 +508,48 @@ describe("request evaluation sessions", () => {
         });
         f.getVariable("root");
         f.isEnabled("flag");
-        let checked = 0;
-        associations.mock.calls.forEach(([key], index) => {
-          if (retained.indexOf(key) !== -1) {
-            expect(associations.mock.contexts[index].has(key)).toBe(false);
-            checked++;
-          }
-        });
-        expect(checked).toBeGreaterThan(0);
-      } finally {
-        associations.mockRestore();
+        // Plumbing is kept apart from the options and let go of when the evaluation
+        // completes, so nothing a module kept is still associated with any.
+        expect(retained.length).toBeGreaterThan(0);
+        for (const kept of retained) expect(sessionFrameOf(kept)).toBeUndefined();
       }
     },
   );
+
+  test("every kind of evaluation lets go of its session when it ends", () => {
+    // Sessions are kept apart from the objects they belong to, in a list, so one that never
+    // ended would stay listed and slow every later lookup.
+    let api: Parameters<NonNullable<FeaturevisorModule["setup"]>>[0] | undefined;
+    const f = createFeaturevisor({
+      logLevel: "fatal",
+      datafile: createDatafile({
+        features: { flag: createFeature({ conditions: [requirement("root")] }) },
+        segments: {
+          dutch: { conditions: { attribute: "country", operator: "equals", value: "nl" } },
+        },
+        variables: { root: variable([requirement("leaf")]), leaf: variable() },
+      }),
+      modules: [
+        { name: "package", setup: (moduleApi) => (api = moduleApi) },
+        { beforeEvaluation: (o) => ({ ...o }) },
+      ],
+    });
+    const before = sessionAssociations();
+    const context = { country: "nl" };
+    const reads = [{ variable: "root", operator: "equals", value: 1 }, "dutch"] as never;
+    for (let i = 0; i < 50; i++) {
+      f.isEnabled("flag", context);
+      f.getVariable("root", context);
+      api!.matchConditions(reads, context, { type: "schema", key: "s" });
+      api!.matchConditions(JSON.stringify(reads), context, {
+        type: "schema",
+        key: "s",
+        readers: { input: () => 1 },
+      });
+      api!.evaluate({ type: "schema", key: "s", context }, (scope) => scope.matchConditions(reads));
+    }
+    expect(sessionAssociations()).toBe(before);
+  });
 
   test.each([{}, { at: new Date("2026-01-01") }])(
     "memoises variable diamonds with context %j",
