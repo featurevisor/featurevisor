@@ -1099,6 +1099,137 @@
           }
         }
       ]
+    },
+    {
+      "name": "a changed variable or feature lists the features that read it through valueFrom",
+      "initial": {
+        "datafile": {
+          "schemaVersion": "4",
+          "revision": "1",
+          "segments": {},
+          "features": {
+            "freeShipping": {
+              "hash": "freeShipping-1",
+              "bucketBy": "userId",
+              "variablesSchema": {
+                "threshold": {
+                  "type": "integer",
+                  "defaultValue": 4000
+                }
+              },
+              "traffic": [
+                {
+                  "key": "all",
+                  "conditions": "*",
+                  "percentage": 100000
+                }
+              ]
+            },
+            "freeShippingBanner": {
+              "hash": "freeShippingBanner-1",
+              "bucketBy": "userId",
+              "traffic": [
+                {
+                  "key": "overThreshold",
+                  "conditions": "[{\"attribute\":\"cartTotal\",\"operator\":\"greaterThanOrEquals\",\"valueFrom\":{\"variable\":\"freeShippingThreshold\"}}]",
+                  "percentage": 100000
+                }
+              ]
+            },
+            "expressBadge": {
+              "hash": "expressBadge-1",
+              "bucketBy": "userId",
+              "traffic": [
+                {
+                  "key": "overMinimum",
+                  "conditions": "[{\"attribute\":\"cartTotal\",\"operator\":\"greaterThanOrEquals\",\"valueFrom\":{\"feature\":\"freeShipping\",\"variable\":\"threshold\"}}]",
+                  "percentage": 100000
+                }
+              ]
+            }
+          },
+          "variables": {
+            "freeShippingThreshold": {
+              "hash": "freeShippingThreshold-1",
+              "type": "integer",
+              "defaultValue": 5000
+            }
+          }
+        }
+      },
+      "operations": [
+        {
+          "replace": false,
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "2",
+            "segments": {},
+            "features": {},
+            "variables": {
+              "freeShippingThreshold": {
+                "hash": "freeShippingThreshold-2",
+                "type": "integer",
+                "defaultValue": 4500
+              }
+            }
+          },
+          "expect": {
+            "revision": "2",
+            "previousRevision": "1",
+            "revisionChanged": true,
+            "features": [
+              "freeShippingBanner"
+            ],
+            "variables": [
+              "freeShippingThreshold"
+            ],
+            "segments": [],
+            "sections": {},
+            "replaced": false
+          }
+        },
+        {
+          "replace": false,
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "3",
+            "segments": {},
+            "features": {
+              "freeShipping": {
+                "hash": "freeShipping-2",
+                "bucketBy": "userId",
+                "variablesSchema": {
+                  "threshold": {
+                    "type": "integer",
+                    "defaultValue": 3500
+                  }
+                },
+                "traffic": [
+                  {
+                    "key": "all",
+                    "conditions": "*",
+                    "percentage": 100000
+                  }
+                ]
+              }
+            },
+            "variables": {}
+          },
+          "expect": {
+            "revision": "3",
+            "previousRevision": "2",
+            "revisionChanged": true,
+            "features": [
+              "freeShipping",
+              "expressBadge"
+            ],
+            "variables": [],
+            "segments": [],
+            "sections": {},
+            "replaced": false
+          }
+        }
+      ]
     }
   ]
 }

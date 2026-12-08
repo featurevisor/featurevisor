@@ -66,7 +66,12 @@ function visit(
           : conditions.not;
     if (Array.isArray(children))
       for (const child of children) visit(child, dependent, segmentMap, featureMap, variableMap);
+    return;
   }
+  // What a comparison reads through `valueFrom` is a dependency too.
+  const from = (conditions as { valueFrom?: { feature?: unknown; variable?: unknown } }).valueFrom;
+  if (from && typeof from.feature === "string") add(featureMap, from.feature, dependent);
+  else if (from && typeof from.variable === "string") add(variableMap, from.variable, dependent);
 }
 
 /** Stored v3 definitions are already converted; v4 conditions may still be stringified. */
