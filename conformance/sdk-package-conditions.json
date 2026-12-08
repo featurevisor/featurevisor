@@ -444,6 +444,33 @@
       "expected": false
     },
     {
+      "name": "a leaf compared with nothing includes nothing, even from a list holding null",
+      "conditions": {
+        "input": "tags",
+        "operator": "includes"
+      },
+      "input": {
+        "tags": [
+          null,
+          "a"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "a leaf compared with nothing does not notInclude either",
+      "conditions": {
+        "input": "tags",
+        "operator": "notIncludes"
+      },
+      "input": {
+        "tags": [
+          "a"
+        ]
+      },
+      "expected": false
+    },
+    {
       "name": "valueFrom compares numbers",
       "conditions": {
         "input": "guests",
