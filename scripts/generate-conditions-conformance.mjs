@@ -129,13 +129,14 @@ const fixture = {
 const FEATUREVISOR_VERSION = "4.99.0";
 const valueFromCases = [];
 
-function datafileOf({ segments = {}, rules, variables = {} }) {
+function datafileOf({ segments = {}, rules, variables = {}, features = {} }) {
   return {
     schemaVersion: "4",
     revision: "conditions-value-from",
     featurevisorVersion: FEATUREVISOR_VERSION,
     segments,
     features: {
+      ...features,
       subject: {
         bucketBy: "userId",
         traffic: [
@@ -185,12 +186,21 @@ function evaluateCase(testCase) {
 }
 
 /** A flag case: `matches` says whether the rule named `subject` matched. */
-function flagCase(group, name, { conditions, segments, context, matches, unsupported = [] }) {
+function flagCase(
+  group,
+  name,
+  { conditions, segments, variables, features, context, matches, unsupported = [] },
+) {
   const testCase = {
     name: `${group}: ${name}`,
     group,
     type: "flag",
-    datafile: datafileOf({ segments, rules: [{ key: "subject", conditions }] }),
+    datafile: datafileOf({
+      segments,
+      variables,
+      features,
+      rules: [{ key: "subject", conditions }],
+    }),
     context: { userId: "user-1", ...context },
     expected: matches
       ? { enabled: true, ruleKey: "subject" }
@@ -329,6 +339,280 @@ record({
     },
   ],
 });
+
+// Attribute against attribute. Every new read follows one rule for a missing side: no operator
+// matches a missing left side, and with only the other side missing each negative operator
+// matches. A literal notEquals, by contrast, matches a missing attribute.
+const compare = (attribute, operator, other) => ({
+  attribute,
+  operator,
+  valueFrom: { attribute: other },
+});
+for (const [name, conditions, context, matches] of [
+  [
+    "equals, both equal",
+    compare("userId", "equals", "ownerId"),
+    { userId: "user-1", ownerId: "user-1" },
+    true,
+  ],
+  [
+    "equals, different",
+    compare("userId", "equals", "ownerId"),
+    { userId: "user-1", ownerId: "user-2" },
+    false,
+  ],
+  ["equals, both missing", compare("visitorId", "equals", "ownerId"), {}, false],
+  [
+    "notEquals, different",
+    compare("shippingCountry", "notEquals", "billingCountry"),
+    { shippingCountry: "de", billingCountry: "nl" },
+    true,
+  ],
+  [
+    "notEquals, equal",
+    compare("shippingCountry", "notEquals", "billingCountry"),
+    { shippingCountry: "nl", billingCountry: "nl" },
+    false,
+  ],
+  [
+    "notEquals, left missing",
+    compare("shippingCountry", "notEquals", "billingCountry"),
+    { billingCountry: "nl" },
+    false,
+  ],
+  [
+    "notEquals, other missing",
+    compare("shippingCountry", "notEquals", "billingCountry"),
+    { shippingCountry: "nl" },
+    true,
+  ],
+  ["notEquals, both missing", compare("shippingCountry", "notEquals", "billingCountry"), {}, false],
+  ["equals, null equals null", compare("a", "equals", "b"), { a: null, b: null }, true],
+  ["equals, number and text are not equal", compare("a", "equals", "b"), { a: 5, b: "5" }, false],
+  [
+    "in, a list read from the context",
+    compare("country", "in", "allowedCountries"),
+    { country: "nl", allowedCountries: ["nl", "de"] },
+    true,
+  ],
+  ["in, other missing", compare("country", "in", "allowedCountries"), { country: "nl" }, false],
+  [
+    "notIn, other missing",
+    compare("country", "notIn", "allowedCountries"),
+    { country: "nl" },
+    true,
+  ],
+  [
+    "notIn, left missing",
+    compare("country", "notIn", "allowedCountries"),
+    { allowedCountries: ["nl"] },
+    false,
+  ],
+  [
+    "includes",
+    compare("roles", "includes", "requiredRole"),
+    { roles: ["admin", "editor"], requiredRole: "editor" },
+    true,
+  ],
+  [
+    "notIncludes, other missing",
+    compare("roles", "notIncludes", "requiredRole"),
+    { roles: ["admin"] },
+    true,
+  ],
+  [
+    "includesAny",
+    compare("roles", "includesAny", "requiredRoles"),
+    { roles: ["admin"], requiredRoles: ["owner", "admin"] },
+    true,
+  ],
+  ["lessThan", compare("seatsUsed", "lessThan", "seats"), { seatsUsed: 3, seats: 5 }, true],
+  [
+    "greaterThanOrEquals, equal",
+    compare("cartTotal", "greaterThanOrEquals", "threshold"),
+    { cartTotal: 50, threshold: 50 },
+    true,
+  ],
+  ["lessThan, other missing", compare("seatsUsed", "lessThan", "seats"), { seatsUsed: 3 }, false],
+  [
+    "before",
+    compare("currentDate", "before", "trialEndsAt"),
+    { currentDate: "2026-12-07T00:00:00Z", trialEndsAt: "2026-12-24T00:00:00Z" },
+    true,
+  ],
+  [
+    "after, other missing",
+    compare("currentDate", "after", "trialEndsAt"),
+    { currentDate: "2026-12-07T00:00:00Z" },
+    false,
+  ],
+  [
+    "semverLessThan",
+    compare("appVersion", "semverLessThan", "minimumAppVersion"),
+    { appVersion: "5.4.0", minimumAppVersion: "5.10.0" },
+    true,
+  ],
+  [
+    "semverNotEquals, other missing",
+    compare("appVersion", "semverNotEquals", "lastSeenVersion"),
+    { appVersion: "5.4.0" },
+    true,
+  ],
+  [
+    "contains",
+    compare("email", "contains", "domain"),
+    { email: "user-1@example.com", domain: "example" },
+    true,
+  ],
+  [
+    "notContains, other missing",
+    compare("email", "notContains", "domain"),
+    { email: "user-1@example.com" },
+    true,
+  ],
+  [
+    "startsWith",
+    compare("url", "startsWith", "baseUrl"),
+    { url: "https://example.com/a", baseUrl: "https://example.com" },
+    true,
+  ],
+  ["endsWith, other missing", compare("url", "endsWith", "suffix"), { url: "a" }, false],
+  [
+    "dotted paths read into objects",
+    compare("shipping.country", "notEquals", "billing.country"),
+    { shipping: { country: "de" }, billing: { country: "nl" } },
+    true,
+  ],
+  [
+    "matches never reads its pattern",
+    compare("email", "matches", "pattern"),
+    { email: "a", pattern: "a" },
+    false,
+  ],
+])
+  flagCase("attribute", name, { conditions, context, matches });
+
+flagCase("attribute", "a literal notEquals still matches a missing attribute", {
+  conditions: { attribute: "shippingCountry", operator: "notEquals", value: "nl" },
+  context: {},
+  matches: true,
+});
+
+// Global variables and a feature's variables, read through the dependency session.
+const threshold = {
+  freeShippingThreshold: {
+    type: "integer",
+    defaultValue: 5000,
+    overrides: [
+      {
+        key: "nl",
+        conditions: { attribute: "country", operator: "equals", value: "nl" },
+        value: 4000,
+      },
+    ],
+  },
+  plans: {
+    type: "object",
+    defaultValue: { pro: { seats: 5 }, minimumAppVersion: "5.10.0" },
+  },
+  allowedCountries: { type: "array", defaultValue: ["nl", "de"] },
+  maxSeats: { type: "integer", defaultValue: 5 },
+};
+const atLeastThreshold = {
+  attribute: "cartTotal",
+  operator: "greaterThanOrEquals",
+  valueFrom: { variable: "freeShippingThreshold" },
+};
+for (const [name, conditions, context, matches] of [
+  ["attribute against a global variable", atLeastThreshold, { cartTotal: 5000 }, true],
+  ["below a global variable", atLeastThreshold, { cartTotal: 4500 }, false],
+  [
+    "a global variable's override applies",
+    atLeastThreshold,
+    { cartTotal: 4500, country: "nl" },
+    true,
+  ],
+  [
+    "a path into a global variable",
+    {
+      attribute: "seatsUsed",
+      operator: "lessThan",
+      valueFrom: { variable: "plans", path: ["pro", "seats"] },
+    },
+    { seatsUsed: 4 },
+    true,
+  ],
+  [
+    "a version read from a global variable",
+    {
+      attribute: "appVersion",
+      operator: "semverLessThan",
+      valueFrom: { variable: "plans", path: ["minimumAppVersion"] },
+    },
+    { appVersion: "5.9.0" },
+    true,
+  ],
+  [
+    "a list read from a global variable",
+    { attribute: "country", operator: "in", valueFrom: { variable: "allowedCountries" } },
+    { country: "de" },
+    true,
+  ],
+  [
+    "a path that reads nothing is a missing other side",
+    {
+      attribute: "seatsUsed",
+      operator: "notEquals",
+      valueFrom: { variable: "plans", path: ["team", "seats"] },
+    },
+    { seatsUsed: 4 },
+    true,
+  ],
+  [
+    "a global variable on the left, an attribute on the other side",
+    { variable: "maxSeats", operator: "greaterThan", valueFrom: { attribute: "seatsUsed" } },
+    { seatsUsed: 4 },
+    true,
+  ],
+  [
+    "a global variable on the left, the other side missing",
+    { variable: "maxSeats", operator: "greaterThan", valueFrom: { attribute: "seatsUsed" } },
+    {},
+    false,
+  ],
+])
+  flagCase("variable", name, { conditions, context, matches, variables: threshold });
+
+const freeShipping = {
+  freeShipping: {
+    bucketBy: "userId",
+    variablesSchema: { threshold: { type: "integer", defaultValue: 4000 } },
+    traffic: [
+      {
+        key: "germany",
+        conditions: { attribute: "country", operator: "equals", value: "de" },
+        percentage: 100000,
+        variables: { threshold: 6000 },
+      },
+      { key: "everyone", conditions: "*", percentage: 100000 },
+    ],
+  },
+};
+const atLeastFeatureThreshold = {
+  attribute: "cartTotal",
+  operator: "greaterThanOrEquals",
+  valueFrom: { feature: "freeShipping", variable: "threshold" },
+};
+for (const [name, context, matches] of [
+  ["a feature's variable, from its default", { cartTotal: 4500, country: "nl" }, true],
+  ["a feature's variable, from the rule that matched", { cartTotal: 4500, country: "de" }, false],
+])
+  flagCase("feature", name, {
+    conditions: atLeastFeatureThreshold,
+    context,
+    matches,
+    features: freeShipping,
+  });
 
 const valueFromFixture = {
   version: 1,

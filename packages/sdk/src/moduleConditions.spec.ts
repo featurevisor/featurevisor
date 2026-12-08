@@ -79,7 +79,7 @@ describe("matchConditions on the module API", () => {
         { readers },
       ),
     ).toBe(false);
-    // A pattern read from a value never runs, nor a source no reader answers.
+    // A pattern read from a value never runs.
     expect(
       api.matchConditions(
         { input: "confirm", operator: "matches", valueFrom: { input: "password" } } as never,
@@ -87,13 +87,18 @@ describe("matchConditions on the module API", () => {
         { readers },
       ),
     ).toBe(false);
-    expect(
-      api.matchConditions(
-        { input: "confirm", operator: "equals", valueFrom: { attribute: "country" } } as never,
-        {},
-        { readers },
-      ),
-    ).toBe(false);
+    // An attribute on the other side is read from the context, with the safe rule for a missing
+    // side, while two inputs keep the answers they have had since 4.14.
+    const country = { input: "country", operator: "equals", valueFrom: { attribute: "country" } };
+    value.country = "nl";
+    expect(api.matchConditions(country as never, { country: "nl" }, { readers })).toBe(true);
+    expect(api.matchConditions(country as never, { country: "de" }, { readers })).toBe(false);
+    const abroad = { input: "country", operator: "notEquals", valueFrom: { attribute: "billing" } };
+    expect(api.matchConditions(abroad as never, {}, { readers })).toBe(true);
+    delete value.country;
+    expect(api.matchConditions(abroad as never, { billing: "nl" }, { readers })).toBe(false);
+    const bothMissing = { input: "a", operator: "equals", valueFrom: { input: "b" } };
+    expect(api.matchConditions(bothMissing as never, {}, { readers })).toBe(true);
     // Without a reader for its kind, a leaf does not match.
     expect(
       api.matchConditions(

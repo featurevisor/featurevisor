@@ -14,9 +14,16 @@ import type { FeaturevisorDiagnostic } from "./diagnostics.js";
 
 /** The keys each kind of comparison may have. A package's reads take theirs beside their own key. */
 const KEYS: Record<string, string> = {
-  attribute: " attribute operator value regexFlags ",
-  variable: " variable feature path operator value regexFlags ",
+  attribute: " attribute operator value valueFrom regexFlags ",
+  variable: " variable feature path operator value valueFrom regexFlags ",
   feature: " feature enabled variation ",
+};
+
+/** What `valueFrom` reads, with the keys each source takes. A package's reads take their own key. */
+const SOURCES: Record<string, string> = {
+  attribute: " attribute ",
+  variable: " variable path ",
+  feature: " feature variable path ",
 };
 const READER_KEYS = " operator value valueFrom regexFlags ";
 
@@ -60,8 +67,17 @@ export function findUnsupportedCondition(
     return `operator ${record.operator}`;
   const from = record.valueFrom;
   if (from !== undefined) {
-    const sources = from && typeof from === "object" ? Object.keys(from) : [];
-    if (sources.length !== 1 || !readers || !hasOwn(readers, sources[0]))
+    const read = from && typeof from === "object" ? (from as Record<string, unknown>) : {};
+    const sources = Object.keys(read);
+    const source =
+      ["feature", "attribute", "variable"].find((name) => hasOwn(read, name)) ||
+      (readers && sources.find((key) => hasOwn(readers, key)));
+    const allowed = source && (SOURCES[source] || ` ${source} `);
+    if (
+      !allowed ||
+      sources.some((key) => !lists(allowed, key)) ||
+      (source === "feature" && typeof read.variable !== "string")
+    )
       return `valueFrom ${sources}`;
   }
   return undefined;

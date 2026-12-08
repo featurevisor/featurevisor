@@ -79,7 +79,33 @@ export function conditionIsMatched(
   context: Context,
   getRegex: GetRegex,
 ): boolean {
-  return valueIsMatched(getValueFromContext(context, condition.attribute), condition, getRegex);
+  const value = getValueFromContext(context, condition.attribute);
+  const from = condition.valueFrom as { attribute?: string } | undefined;
+  if (from === undefined) return valueIsMatched(value, condition, getRegex);
+  // Only an attribute is read from the context alone. Instances answer the other reads.
+  return (
+    typeof from.attribute === "string" &&
+    readsAreMatched(value, getValueFromContext(context, from.attribute), condition, getRegex)
+  );
+}
+
+/** Operators that match when only the other side of a comparison is missing. */
+const NEGATIVES = " notEquals notIn notIncludes notIncludesAny notContains semverNotEquals ";
+
+/**
+ * Compares two reads, the left side and what `valueFrom` reads. A missing side follows one safe
+ * rule: no operator matches a missing left side, and with only the other side missing, each
+ * negative operator matches as the complement of its positive one. Patterns are never read.
+ */
+export function readsAreMatched(
+  value: unknown,
+  other: unknown,
+  condition: Pick<PlainCondition, "operator">,
+  getRegex: GetRegex,
+): boolean {
+  if (value === undefined || /atches$/.test(condition.operator)) return false;
+  if (other === undefined) return NEGATIVES.indexOf(` ${condition.operator} `) !== -1;
+  return valueIsMatched(value, { operator: condition.operator, value: other as never }, getRegex);
 }
 
 /** Shared comparisons for context conditions and evaluated variable requirements. */

@@ -626,6 +626,2278 @@
           }
         }
       ]
+    },
+    {
+      "name": "attribute: equals, both equal",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "userId",
+                  "operator": "equals",
+                  "valueFrom": {
+                    "attribute": "ownerId"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "ownerId": "user-1"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: equals, different",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "userId",
+                  "operator": "equals",
+                  "valueFrom": {
+                    "attribute": "ownerId"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "ownerId": "user-2"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: equals, both missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "visitorId",
+                  "operator": "equals",
+                  "valueFrom": {
+                    "attribute": "ownerId"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: notEquals, different",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "shippingCountry",
+                  "operator": "notEquals",
+                  "valueFrom": {
+                    "attribute": "billingCountry"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "shippingCountry": "de",
+        "billingCountry": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: notEquals, equal",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "shippingCountry",
+                  "operator": "notEquals",
+                  "valueFrom": {
+                    "attribute": "billingCountry"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "shippingCountry": "nl",
+        "billingCountry": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: notEquals, left missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "shippingCountry",
+                  "operator": "notEquals",
+                  "valueFrom": {
+                    "attribute": "billingCountry"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "billingCountry": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: notEquals, other missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "shippingCountry",
+                  "operator": "notEquals",
+                  "valueFrom": {
+                    "attribute": "billingCountry"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "shippingCountry": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: notEquals, both missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "shippingCountry",
+                  "operator": "notEquals",
+                  "valueFrom": {
+                    "attribute": "billingCountry"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: equals, null equals null",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "a",
+                  "operator": "equals",
+                  "valueFrom": {
+                    "attribute": "b"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "a": null,
+        "b": null
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: equals, number and text are not equal",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "a",
+                  "operator": "equals",
+                  "valueFrom": {
+                    "attribute": "b"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "a": 5,
+        "b": "5"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: in, a list read from the context",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "in",
+                  "valueFrom": {
+                    "attribute": "allowedCountries"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl",
+        "allowedCountries": [
+          "nl",
+          "de"
+        ]
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: in, other missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "in",
+                  "valueFrom": {
+                    "attribute": "allowedCountries"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: notIn, other missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "notIn",
+                  "valueFrom": {
+                    "attribute": "allowedCountries"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: notIn, left missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "notIn",
+                  "valueFrom": {
+                    "attribute": "allowedCountries"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "allowedCountries": [
+          "nl"
+        ]
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: includes",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "roles",
+                  "operator": "includes",
+                  "valueFrom": {
+                    "attribute": "requiredRole"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "roles": [
+          "admin",
+          "editor"
+        ],
+        "requiredRole": "editor"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: notIncludes, other missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "roles",
+                  "operator": "notIncludes",
+                  "valueFrom": {
+                    "attribute": "requiredRole"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "roles": [
+          "admin"
+        ]
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: includesAny",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "roles",
+                  "operator": "includesAny",
+                  "valueFrom": {
+                    "attribute": "requiredRoles"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "roles": [
+          "admin"
+        ],
+        "requiredRoles": [
+          "owner",
+          "admin"
+        ]
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: lessThan",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "seatsUsed",
+                  "operator": "lessThan",
+                  "valueFrom": {
+                    "attribute": "seats"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "seatsUsed": 3,
+        "seats": 5
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: greaterThanOrEquals, equal",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "cartTotal",
+                  "operator": "greaterThanOrEquals",
+                  "valueFrom": {
+                    "attribute": "threshold"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "cartTotal": 50,
+        "threshold": 50
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: lessThan, other missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "seatsUsed",
+                  "operator": "lessThan",
+                  "valueFrom": {
+                    "attribute": "seats"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "seatsUsed": 3
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: before",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "currentDate",
+                  "operator": "before",
+                  "valueFrom": {
+                    "attribute": "trialEndsAt"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "currentDate": "2026-12-07T00:00:00Z",
+        "trialEndsAt": "2026-12-24T00:00:00Z"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: after, other missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "currentDate",
+                  "operator": "after",
+                  "valueFrom": {
+                    "attribute": "trialEndsAt"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "currentDate": "2026-12-07T00:00:00Z"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: semverLessThan",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "appVersion",
+                  "operator": "semverLessThan",
+                  "valueFrom": {
+                    "attribute": "minimumAppVersion"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "appVersion": "5.4.0",
+        "minimumAppVersion": "5.10.0"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: semverNotEquals, other missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "appVersion",
+                  "operator": "semverNotEquals",
+                  "valueFrom": {
+                    "attribute": "lastSeenVersion"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "appVersion": "5.4.0"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: contains",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "email",
+                  "operator": "contains",
+                  "valueFrom": {
+                    "attribute": "domain"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "email": "user-1@example.com",
+        "domain": "example"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: notContains, other missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "email",
+                  "operator": "notContains",
+                  "valueFrom": {
+                    "attribute": "domain"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "email": "user-1@example.com"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: startsWith",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "url",
+                  "operator": "startsWith",
+                  "valueFrom": {
+                    "attribute": "baseUrl"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "url": "https://example.com/a",
+        "baseUrl": "https://example.com"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: endsWith, other missing",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "url",
+                  "operator": "endsWith",
+                  "valueFrom": {
+                    "attribute": "suffix"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "url": "a"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: dotted paths read into objects",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "shipping.country",
+                  "operator": "notEquals",
+                  "valueFrom": {
+                    "attribute": "billing.country"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "shipping": {
+          "country": "de"
+        },
+        "billing": {
+          "country": "nl"
+        }
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: matches never reads its pattern",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "email",
+                  "operator": "matches",
+                  "valueFrom": {
+                    "attribute": "pattern"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "email": "a",
+        "pattern": "a"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: a literal notEquals still matches a missing attribute",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "shippingCountry",
+                  "operator": "notEquals",
+                  "value": "nl"
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "variable: attribute against a global variable",
+      "group": "variable",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "cartTotal",
+                  "operator": "greaterThanOrEquals",
+                  "valueFrom": {
+                    "variable": "freeShippingThreshold"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "cartTotal": 5000
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "variable: below a global variable",
+      "group": "variable",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "cartTotal",
+                  "operator": "greaterThanOrEquals",
+                  "valueFrom": {
+                    "variable": "freeShippingThreshold"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "cartTotal": 4500
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "variable: a global variable's override applies",
+      "group": "variable",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "cartTotal",
+                  "operator": "greaterThanOrEquals",
+                  "valueFrom": {
+                    "variable": "freeShippingThreshold"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "cartTotal": 4500,
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "variable: a path into a global variable",
+      "group": "variable",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "seatsUsed",
+                  "operator": "lessThan",
+                  "valueFrom": {
+                    "variable": "plans",
+                    "path": [
+                      "pro",
+                      "seats"
+                    ]
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "seatsUsed": 4
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "variable: a version read from a global variable",
+      "group": "variable",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "appVersion",
+                  "operator": "semverLessThan",
+                  "valueFrom": {
+                    "variable": "plans",
+                    "path": [
+                      "minimumAppVersion"
+                    ]
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "appVersion": "5.9.0"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "variable: a list read from a global variable",
+      "group": "variable",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "in",
+                  "valueFrom": {
+                    "variable": "allowedCountries"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "country": "de"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "variable: a path that reads nothing is a missing other side",
+      "group": "variable",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "seatsUsed",
+                  "operator": "notEquals",
+                  "valueFrom": {
+                    "variable": "plans",
+                    "path": [
+                      "team",
+                      "seats"
+                    ]
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "seatsUsed": 4
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "variable: a global variable on the left, an attribute on the other side",
+      "group": "variable",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "variable": "maxSeats",
+                  "operator": "greaterThan",
+                  "valueFrom": {
+                    "attribute": "seatsUsed"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1",
+        "seatsUsed": 4
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "variable: a global variable on the left, the other side missing",
+      "group": "variable",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "variable": "maxSeats",
+                  "operator": "greaterThan",
+                  "valueFrom": {
+                    "attribute": "seatsUsed"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {
+          "freeShippingThreshold": {
+            "type": "integer",
+            "defaultValue": 5000,
+            "overrides": [
+              {
+                "key": "nl",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                },
+                "value": 4000
+              }
+            ]
+          },
+          "plans": {
+            "type": "object",
+            "defaultValue": {
+              "pro": {
+                "seats": 5
+              },
+              "minimumAppVersion": "5.10.0"
+            }
+          },
+          "allowedCountries": {
+            "type": "array",
+            "defaultValue": [
+              "nl",
+              "de"
+            ]
+          },
+          "maxSeats": {
+            "type": "integer",
+            "defaultValue": 5
+          }
+        }
+      },
+      "context": {
+        "userId": "user-1"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "feature: a feature's variable, from its default",
+      "group": "feature",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "freeShipping": {
+            "bucketBy": "userId",
+            "variablesSchema": {
+              "threshold": {
+                "type": "integer",
+                "defaultValue": 4000
+              }
+            },
+            "traffic": [
+              {
+                "key": "germany",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "de"
+                },
+                "percentage": 100000,
+                "variables": {
+                  "threshold": 6000
+                }
+              },
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "cartTotal",
+                  "operator": "greaterThanOrEquals",
+                  "valueFrom": {
+                    "feature": "freeShipping",
+                    "variable": "threshold"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "cartTotal": 4500,
+        "country": "nl"
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "feature: a feature's variable, from the rule that matched",
+      "group": "feature",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "freeShipping": {
+            "bucketBy": "userId",
+            "variablesSchema": {
+              "threshold": {
+                "type": "integer",
+                "defaultValue": 4000
+              }
+            },
+            "traffic": [
+              {
+                "key": "germany",
+                "conditions": {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "de"
+                },
+                "percentage": 100000,
+                "variables": {
+                  "threshold": 6000
+                }
+              },
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 100000
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "cartTotal",
+                  "operator": "greaterThanOrEquals",
+                  "valueFrom": {
+                    "feature": "freeShipping",
+                    "variable": "threshold"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "cartTotal": 4500,
+        "country": "de"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
     }
   ]
 }

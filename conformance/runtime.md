@@ -471,6 +471,26 @@ Feature leaves evaluate enabled state and, when present, variation.
 Variable leaves call the ordinary feature variable or global variable
 getter, then apply their compiled path and condition operator.
 
+### Comparing two reads
+
+An attribute or variable comparison takes a literal `value`, or `valueFrom`
+naming where its other side is read: `{ attribute }` from the context, with
+dots into objects, `{ variable, path? }` for a global variable, or
+`{ feature, variable, path? }` for a feature's variable. Variables are read
+through the getters as dependencies, as a variable leaf reads its own, with
+the compiled path. A comparison with only attributes on both sides needs no
+dependency session.
+
+Both sides compare as written, through the same operator as a literal, with
+one rule for a missing side: no operator matches when the left side is
+missing, and when only the other side is missing, `notEquals`, `notIn`,
+`notIncludes`, `notIncludesAny`, `notContains` and `semverNotEquals` match
+and every other operator does not. A null read is present. `matches` and
+`notMatches` never read their pattern, so they do not match. Comparisons with
+a literal `value` keep the answers `conditions-today.json` pins, where a
+`notEquals` does match a missing attribute. `conditions-value-from.json` pins
+these answers.
+
 Track active prerequisite identities for the complete evaluation chain. A cycle
 is an evaluation error, not a null value and not an unmet prerequisite which a
 NOT group may invert. Errors while traversing a compiled prerequisite path or
@@ -874,6 +894,11 @@ A reader tells an absent value from null. A leaf with no `value` and no
 `valueFrom` compares with nothing, as JavaScript compares with `undefined`, so
 `equals` matches only an absent read and `notEquals` only a present one, null
 included. A `valueFrom` that reads nothing never equals a null read.
+
+A reader's leaf may also compare with an attribute, a global variable or a
+feature's variable through `valueFrom`, read as "Comparing two reads"
+describes, with its rule for a missing side. Two of a package's reads keep
+the answers above.
 
 A package answers its conditions in a package evaluation,
 `evaluate({ type, key, context }, callback)` on the module API, as a getter
