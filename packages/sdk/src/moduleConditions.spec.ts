@@ -165,6 +165,20 @@ describe("matchConditions on the module API", () => {
     void f.close();
   });
 
+  test("checks the same conditions again when they come with other readers", () => {
+    const { f, api } = setup();
+    const total = { input: "total", operator: "equals", value: 5 };
+    const readers = { input: (path: string) => ({ total: 5 })[path as "total"] };
+    // Without readers an input leaf is unknown, which must not decide later calls with them.
+    expect(api.matchConditions(total as never, {})).toBe(false);
+    expect(api.matchConditions(total as never, {}, { readers })).toBe(true);
+    // And the other way round: with readers first, a call without them still fails closed.
+    const negated = { not: [{ input: "total", operator: "equals", value: 9 }] };
+    expect(api.matchConditions(negated as never, {}, { readers })).toBe(true);
+    expect(api.matchConditions(negated as never, {})).toBe(false);
+    void f.close();
+  });
+
   test("feature leaves reach modules as dependencies of the package's entry", () => {
     const seen: unknown[] = [];
     const { api } = setup([

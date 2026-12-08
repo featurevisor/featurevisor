@@ -82,14 +82,13 @@ export function conditionIsMatched(
 ): boolean {
   return condition.valueFrom === undefined
     ? valueIsMatched(getValueFromContext(context, condition.attribute), condition, getRegex)
-    : attributesAreMatched(condition, context, getRegex, reportDiagnostic);
+    : attributesAreMatched(condition, context, reportDiagnostic);
 }
 
 /** Two attributes compared. Only an attribute is read from the context alone. */
 function attributesAreMatched(
   condition: PlainCondition,
   context: Context,
-  getRegex: GetRegex,
   reportDiagnostic?: FeaturevisorDiagnosticReporter,
 ): boolean {
   const from = (condition.valueFrom as { attribute?: string }).attribute;
@@ -99,7 +98,6 @@ function attributesAreMatched(
       getValueFromContext(context, condition.attribute),
       getValueFromContext(context, from),
       condition,
-      getRegex,
       reportDiagnostic,
     )
   );
@@ -117,7 +115,6 @@ export function readsAreMatched(
   value: unknown,
   other: unknown,
   condition: Pick<PlainCondition, "operator">,
-  getRegex: GetRegex,
   reportDiagnostic?: FeaturevisorDiagnosticReporter,
 ): boolean {
   // Debug only, and only built when a side is missing.
@@ -130,14 +127,19 @@ export function readsAreMatched(
     });
   if (value === undefined || /atches$/.test(condition.operator)) return false;
   if (other === undefined) return NEGATIVES.indexOf(` ${condition.operator} `) !== -1;
-  return valueIsMatched(value, { operator: condition.operator, value: other as never }, getRegex);
+  // Patterns returned above, so valueIsMatched never asks for a regular expression here.
+  return valueIsMatched(
+    value,
+    { operator: condition.operator, value: other as never },
+    undefined as never,
+  );
 }
 
-/** Shared comparisons for context conditions and evaluated variable requirements. */
 /** Every operator valueIsMatched knows, as space separated text, beside it so gzip shares the names. */
 export const OPERATORS =
   " equals notEquals exists notExists isNull notNull empty notEmpty greaterThan greaterThanOrEquals lessThan lessThanOrEquals contains notContains startsWith endsWith semverEquals semverNotEquals semverGreaterThan semverGreaterThanOrEquals semverLessThan semverLessThanOrEquals before after includes notIncludes includesAny notIncludesAny matches notMatches in notIn ";
 
+/** Shared comparisons for context conditions and evaluated variable requirements. */
 export function valueIsMatched(
   contextValueFromPath: unknown,
   condition: Pick<PlainCondition, "operator" | "value" | "regexFlags">,

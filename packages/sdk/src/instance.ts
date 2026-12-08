@@ -359,8 +359,11 @@ export class Featurevisor {
    * keyed by conditions find it again.
    */
   private packageConditions = new Map<string, Conditions>();
-  /** Package conditions checked for constructs this SDK does not know, empty when it knows all. */
-  private packageSupport = new WeakMap<object, string>();
+  /**
+   * Package conditions checked for constructs this SDK does not know, by the names of the
+   * readers they were checked with, empty when it knows all.
+   */
+  private packageSupport = new WeakMap<object, Record<string, string>>();
   /** Every added module, in the order added. */
   private registeredModules: FeaturevisorModule[] = [];
   /** The added modules with evaluation hooks, which evaluations iterate. */
@@ -714,11 +717,11 @@ export class Featurevisor {
     // A comparison whose other side reads a variable or a feature needs the dependency session.
     const result =
       ("attribute" in conditions &&
-        (!("valueFrom" in conditions) ||
+        (conditions.valueFrom === undefined ||
           typeof (conditions.valueFrom as { attribute?: unknown }).attribute === "string")) ||
       (children !== undefined &&
         children.every((condition) => this.isAttributeOnly(condition)) &&
-        !("attribute" in conditions || "feature" in conditions || "variable" in conditions));
+        !("feature" in conditions || "variable" in conditions));
     this.attributeConditions.set(conditions, result);
     return result;
   }
@@ -755,18 +758,27 @@ export class Featurevisor {
     // Attribute expressions never allocate or enter the dependency session.
     if (this.isAttributeOnly(conditions))
       return this.allConditionsAreMatched(conditions, dependencies.context);
-    // Comparisons that read their other side through the session stay out of this hot path.
-    if ("valueFrom" in conditions && ("attribute" in conditions || "variable" in conditions))
-      return this.matchReads(conditions as unknown as Record<string, never>, dependencies);
+    const leaf = conditions as unknown as Record<string, never>;
+    // An attribute, a variable or a feature's variable compared with what its `valueFrom`
+    // reads, with the safe rule for a missing side. Nothing on the right is read when the
+    // left side is missing, since nothing can match.
+    if (leaf.valueFrom !== undefined && ("attribute" in leaf || "variable" in leaf)) {
+      const value = this.read(leaf, dependencies);
+      return readsAreMatched(
+        value,
+        value === undefined ? undefined : this.read(leaf.valueFrom, dependencies),
+        leaf as never,
+        this.reportDiagnostic,
+      );
+    }
     if ("variable" in conditions) {
-      try {
-        let value: unknown = this.evaluateRequiredVariable(conditions, dependencies);
-        if (conditions.path !== undefined)
-          value = getRequiredVariableValueAtPath(value, conditions.path);
-        return valueIsMatched(value, conditions, (pattern, flags) => this.getRegex(pattern, flags));
-      } catch (error) {
-        throw error instanceof DependencyError ? error : new DependencyError(String(error));
-      }
+      const value = this.read(leaf, dependencies);
+      // A variable with no value has always compared as null with a literal.
+      return valueIsMatched(
+        value === undefined && conditions.path === undefined ? null : value,
+        conditions,
+        (pattern, flags) => this.getRegex(pattern, flags),
+      );
     }
     if ("feature" in conditions) {
       const enabled =
@@ -780,39 +792,11 @@ export class Featurevisor {
     }
     // A leaf only a package knows, such as `input`, is read through the package's reader.
     const readers = dependencies.readers;
-    const leaf = conditions as unknown as Record<string, never>;
     const kind = readers && Object.keys(leaf).find((name) => hasOwn(readers, name));
     if (kind) return this.matchReaders(leaf, kind, readers!, dependencies);
     return matchGroup(
       conditions as Condition[] | { and?: Condition[]; or?: Condition[]; not?: Condition[] },
       (condition: Condition) => this.matchConditions(condition, dependencies),
-    );
-  }
-
-  /**
-   * An attribute, a variable or a feature's variable compared with what its `valueFrom` reads,
-   * with the safe rule for a missing side.
-   */
-  private matchReads(leaf: Record<string, never>, dependencies: EvaluateDependencies): boolean {
-    let value: unknown;
-    if (typeof leaf.attribute === "string")
-      value = getValueFromContext(dependencies.context, leaf.attribute);
-    else
-      try {
-        value = this.evaluateRequiredVariable(
-          leaf as unknown as Pick<VariableCondition, "feature" | "variable">,
-          dependencies,
-        );
-        if (leaf.path !== undefined) value = getRequiredVariableValueAtPath(value, leaf.path);
-      } catch (error) {
-        throw error instanceof DependencyError ? error : new DependencyError(String(error));
-      }
-    return readsAreMatched(
-      value,
-      this.readOther(leaf.valueFrom, dependencies),
-      leaf as unknown as Pick<VariableCondition, "operator">,
-      (pattern, flags) => this.getRegex(pattern, flags),
-      this.reportDiagnostic,
     );
   }
 
@@ -826,52 +810,43 @@ export class Featurevisor {
     // `value` is always a value. `valueFrom` reads the other side, such as another input.
     const from = leaf.valueFrom as Record<string, never> | undefined;
     const getRegex = (pattern: string, flags: string) => this.getRegex(pattern, flags);
-    const read = readers[kind](leaf[kind]);
-    if (from === undefined)
-      return valueIsMatched(
-        read,
-        { operator: leaf.operator, value: leaf.value, regexFlags: leaf.regexFlags },
-        getRegex,
-      );
-    const other =
-      from && typeof from === "object"
-        ? Object.keys(from).find((name) => hasOwn(readers, name))
-        : undefined;
+    const value = readers[kind](leaf[kind]);
+    if (from === undefined) return valueIsMatched(value, leaf as never, getRegex);
+    const other = Object.keys(from).find((name) => hasOwn(readers, name));
     // An attribute, a variable or a feature's variable is read as any comparison reads them,
     // with the safe rule for a missing side.
     if (!other)
       return readsAreMatched(
-        read,
-        this.readOther(from, dependencies),
-        { operator: leaf.operator },
-        getRegex,
+        value,
+        value === undefined ? undefined : this.read(from, dependencies),
+        leaf as never,
         this.reportDiagnostic,
       );
     // Two of a package's reads keep the answers they have had since 4.14. A pattern read from
     // a value is one nobody reviewed, so it never runs.
     if (/atches$/.test(leaf.operator)) return false;
     return valueIsMatched(
-      read,
+      value,
       { operator: leaf.operator, value: readers[other](from[other]) as never },
       getRegex,
     );
   }
 
   /**
-   * What a `valueFrom` reads: an attribute from the context, or a global or feature's variable
-   * through the dependency session, with its path, as a variable comparison reads its own.
+   * What one side of a comparison reads: an attribute from the context, a key a package's
+   * reader answers, or a global or feature's variable through the dependency session, with its
+   * path. A variable with no value reads as missing.
    */
-  private readOther(from: Record<string, unknown>, dependencies: EvaluateDependencies): unknown {
-    if (typeof from.attribute === "string")
-      return getValueFromContext(dependencies.context, from.attribute);
+  private read(source: Record<string, never>, dependencies: EvaluateDependencies): unknown {
+    if (typeof source.attribute === "string")
+      return getValueFromContext(dependencies.context, source.attribute);
+    const readers = dependencies.readers;
+    if (readers)
+      for (const name in source) if (hasOwn(readers, name)) return readers[name](source[name]);
+    if (typeof source.variable !== "string") return undefined;
     try {
-      let value: unknown = this.evaluateRequiredVariable(
-        from as Pick<VariableCondition, "feature" | "variable">,
-        dependencies,
-      );
-      if (from.path !== undefined)
-        value = getRequiredVariableValueAtPath(value, from.path as (string | number)[]);
-      return value;
+      const value = this.evaluateRequiredVariable(source as never, dependencies);
+      return source.path === undefined ? value : getRequiredVariableValueAtPath(value, source.path);
     } catch (error) {
       throw error instanceof DependencyError ? error : new DependencyError(String(error));
     }
@@ -1308,8 +1283,7 @@ export class Featurevisor {
 
   /**
    * Whether a package's conditions hold a construct neither this SDK nor the package's readers
-   * know, reported once for each conditions object. A package passes the same readers for the
-   * same conditions.
+   * know, reported once for each conditions object and set of readers.
    */
   private packageConditionsUnsupported(
     conditions: Conditions,
@@ -1318,12 +1292,12 @@ export class Featurevisor {
     key: string | undefined,
   ): boolean {
     if (!conditions || typeof conditions !== "object") return false;
-    let found = this.packageSupport.get(conditions);
+    let checked = this.packageSupport.get(conditions);
+    if (!checked) this.packageSupport.set(conditions, (checked = {}));
+    const names = readers ? Object.keys(readers).join() : "";
+    let found = checked[names];
     if (found === undefined) {
-      this.packageSupport.set(
-        conditions,
-        (found = findUnsupportedCondition(conditions, readers) || ""),
-      );
+      checked[names] = found = findUnsupportedCondition(conditions, readers) || "";
       if (found)
         this.reportDiagnostic(
           unsupportedDiagnostic(type, key, found, this.datafile.featurevisorVersion),
@@ -1468,11 +1442,22 @@ export class Featurevisor {
     );
   }
 
+  /** A variable a composition borrows, null when it has no value. */
+  private evaluateRequiredVariable(
+    required: Pick<VariableCondition, "feature" | "variable">,
+    dependencies: EvaluateDependencies,
+    borrowed: true,
+  ): VariableValue | null;
+  /** A variable a comparison reads, undefined when it has no value. */
+  private evaluateRequiredVariable(
+    required: Pick<VariableCondition, "feature" | "variable">,
+    dependencies: EvaluateDependencies,
+  ): VariableValue | null | undefined;
   private evaluateRequiredVariable(
     required: Pick<VariableCondition, "feature" | "variable">,
     dependencies: EvaluateDependencies,
     borrowed = false,
-  ): VariableValue | null {
+  ): VariableValue | null | undefined {
     // A package's entry key and readers stay with the package, so the variable is evaluated as itself.
     const options = Object.assign({}, dependencies, {
       type: "variable" as const,
@@ -1495,7 +1480,8 @@ export class Featurevisor {
             : evaluateWithModules(options as typeof options & { featureKey: FeatureKey });
         if (evaluation.error instanceof DependencyError) throw evaluation.error;
         const value = evaluation.variableValue;
-        if (value === undefined) return null;
+        // Compositions hold null for a variable with no value. A comparison reads it as missing.
+        if (value === undefined) return borrowed ? null : undefined;
         if (
           (evaluation.variableSchema?.type === "json" || evaluation.variable?.type === "json") &&
           typeof value === "string" &&

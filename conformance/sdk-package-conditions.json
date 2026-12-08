@@ -51,7 +51,12 @@
         ]
       }
     },
-    "variables": {}
+    "variables": {
+      "maxGuests": {
+        "type": "integer",
+        "defaultValue": 4
+      }
+    }
   },
   "context": {
     "country": "nl"
@@ -240,6 +245,62 @@
       },
       "input": {
         "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "an attribute compared with an input reads the input",
+      "conditions": {
+        "attribute": "country",
+        "operator": "equals",
+        "valueFrom": {
+          "input": "country"
+        }
+      },
+      "input": {
+        "country": "nl"
+      },
+      "expected": true
+    },
+    {
+      "name": "an attribute against a missing input follows the safe rule",
+      "conditions": {
+        "attribute": "country",
+        "operator": "notEquals",
+        "valueFrom": {
+          "input": "missing"
+        }
+      },
+      "input": {
+        "confirm": "a"
+      },
+      "expected": true
+    },
+    {
+      "name": "a global variable compared with an input reads the input",
+      "conditions": {
+        "variable": "maxGuests",
+        "operator": "lessThan",
+        "valueFrom": {
+          "input": "guests"
+        }
+      },
+      "input": {
+        "guests": 5
+      },
+      "expected": true
+    },
+    {
+      "name": "a global variable against an input that is not more",
+      "conditions": {
+        "variable": "maxGuests",
+        "operator": "lessThan",
+        "valueFrom": {
+          "input": "guests"
+        }
+      },
+      "input": {
+        "guests": 4
       },
       "expected": false
     },

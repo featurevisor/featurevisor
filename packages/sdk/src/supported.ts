@@ -43,6 +43,21 @@ const NONE: Lookup = Object.create(null);
 
 const hasOwn = (value: object, key: string) => Object.prototype.hasOwnProperty.call(value, key);
 
+/**
+ * The first of `names` a record has as its own key, in that order, or else the first key a
+ * package's reader answers.
+ */
+function firstKey(record: Record<string, unknown>, names: string[], readers?: object) {
+  for (const name of names) if (hasOwn(record, name)) return name;
+  if (readers) for (const key in record) if (hasOwn(readers, key)) return key;
+  return undefined;
+}
+
+const GROUPS = ["and", "or", "not"];
+const KINDS = ["attribute", "variable", "feature"];
+// `{ feature, variable }` reads a feature's variable, so `feature` decides first.
+const SOURCE_KINDS = ["feature", "attribute", "variable"];
+
 /** The first own key of a record a lookup does not list, besides `own`. */
 function unknownKey(record: Record<string, unknown>, known: Lookup, own?: string) {
   for (const key in record) if (hasOwn(record, key) && key !== own && !known[key]) return key;
@@ -66,25 +81,12 @@ export function findUnsupportedCondition(
     return undefined;
   }
   const record = conditions as Record<string, unknown>;
-  const group = hasOwn(record, "and")
-    ? "and"
-    : hasOwn(record, "or")
-      ? "or"
-      : hasOwn(record, "not")
-        ? "not"
-        : undefined;
+  const group = firstKey(record, GROUPS);
   if (group) {
     const other = unknownKey(record, NONE, group);
     return other !== undefined ? `key ${other}` : findUnsupportedCondition(record[group], readers);
   }
-  let kind = hasOwn(record, "attribute")
-    ? "attribute"
-    : hasOwn(record, "variable")
-      ? "variable"
-      : hasOwn(record, "feature")
-        ? "feature"
-        : undefined;
-  if (!kind && readers) for (const key in record) if (hasOwn(readers, key)) kind = kind || key;
+  const kind = firstKey(record, KINDS, readers);
   if (!kind) return `comparison ${Object.keys(record)}`;
   const other = KEYS[kind] ? unknownKey(record, KEYS[kind]) : unknownKey(record, READER_KEYS, kind);
   if (other !== undefined) return `key ${other}`;
@@ -93,22 +95,14 @@ export function findUnsupportedCondition(
   const from = record.valueFrom;
   if (from === undefined) return undefined;
   const read = from && typeof from === "object" ? (from as Record<string, unknown>) : {};
-  let source = hasOwn(read, "feature")
-    ? "feature"
-    : hasOwn(read, "attribute")
-      ? "attribute"
-      : hasOwn(read, "variable")
-        ? "variable"
-        : undefined;
-  if (!source && readers) for (const key in read) if (hasOwn(readers, key)) source = source || key;
-  const fits = source
-    ? SOURCES[source]
-      ? unknownKey(read, SOURCES[source]) === undefined
-      : unknownKey(read, NONE, source) === undefined
-    : false;
-  return fits && (source !== "feature" || typeof read.variable === "string")
-    ? undefined
-    : `valueFrom ${Object.keys(read)}`;
+  const source = firstKey(read, SOURCE_KINDS, readers);
+  // A source names what it reads in text, and a feature's source always names its variable.
+  const fits =
+    source !== undefined &&
+    typeof read[source] === "string" &&
+    unknownKey(read, SOURCES[source] || NONE, SOURCES[source] ? undefined : source) === undefined &&
+    (source !== "feature" || typeof read.variable === "string");
+  return fits ? undefined : `valueFrom ${Object.keys(read)}`;
 }
 
 /** The warning for conditions with a construct this SDK does not know. */

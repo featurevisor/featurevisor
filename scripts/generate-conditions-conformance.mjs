@@ -489,6 +489,79 @@ for (const [name, conditions, context, matches] of [
     { email: "a", pattern: "a" },
     false,
   ],
+  [
+    "notMatches never reads its pattern either",
+    compare("email", "notMatches", "pattern"),
+    { email: "a", pattern: "b" },
+    false,
+  ],
+  [
+    "greaterThan",
+    compare("cartTotal", "greaterThan", "threshold"),
+    { cartTotal: 50, threshold: 40 },
+    true,
+  ],
+  [
+    "lessThanOrEquals, equal",
+    compare("seatsUsed", "lessThanOrEquals", "seats"),
+    { seatsUsed: 5, seats: 5 },
+    true,
+  ],
+  [
+    "semverEquals",
+    compare("appVersion", "semverEquals", "latestVersion"),
+    { appVersion: "5.4.0", latestVersion: "5.4.0" },
+    true,
+  ],
+  [
+    "semverGreaterThan",
+    compare("appVersion", "semverGreaterThan", "minimumAppVersion"),
+    { appVersion: "5.10.0", minimumAppVersion: "5.9.0" },
+    true,
+  ],
+  [
+    "semverGreaterThanOrEquals, equal",
+    compare("appVersion", "semverGreaterThanOrEquals", "minimumAppVersion"),
+    { appVersion: "5.4.0", minimumAppVersion: "5.4.0" },
+    true,
+  ],
+  [
+    "semverLessThanOrEquals",
+    compare("appVersion", "semverLessThanOrEquals", "latestVersion"),
+    { appVersion: "5.4.0", latestVersion: "5.4.1" },
+    true,
+  ],
+  [
+    "includesAny, other missing",
+    compare("roles", "includesAny", "requiredRoles"),
+    { roles: ["admin"] },
+    false,
+  ],
+  [
+    "notIncludesAny",
+    compare("roles", "notIncludesAny", "blockedRoles"),
+    { roles: ["admin"], blockedRoles: ["guest"] },
+    true,
+  ],
+  [
+    "notIncludesAny, other missing",
+    compare("roles", "notIncludesAny", "blockedRoles"),
+    { roles: ["admin"] },
+    true,
+  ],
+  ["startsWith, other missing", compare("url", "startsWith", "baseUrl"), { url: "a" }, false],
+  [
+    "notEquals, a null other side is a value",
+    compare("shippingCountry", "notEquals", "billingCountry"),
+    { shippingCountry: "nl", billingCountry: null },
+    true,
+  ],
+  [
+    "notIn, a null other side is a value, not a list",
+    compare("country", "notIn", "allowedCountries"),
+    { country: "nl", allowedCountries: null },
+    false,
+  ],
 ])
   flagCase("attribute", name, { conditions, context, matches });
 
@@ -614,6 +687,110 @@ for (const [name, context, matches] of [
     features: freeShipping,
   });
 
+flagCase("feature", "a feature's variable on the left, an attribute on the other side", {
+  conditions: {
+    feature: "freeShipping",
+    variable: "threshold",
+    operator: "lessThanOrEquals",
+    valueFrom: { attribute: "cartTotal" },
+  },
+  context: { cartTotal: 4500, country: "nl" },
+  matches: true,
+  features: freeShipping,
+});
+
+// A disabled feature's variable has no value, so it reads as missing, with or without a path.
+const disabled = {
+  closed: {
+    bucketBy: "userId",
+    variablesSchema: {
+      threshold: { type: "integer", defaultValue: 4000 },
+      limits: { type: "object", defaultValue: { threshold: 4000 } },
+    },
+    traffic: [{ key: "everyone", conditions: "*", percentage: 0 }],
+  },
+};
+for (const [name, valueFrom, operator, matches] of [
+  [
+    "a disabled feature's variable is a missing other side",
+    { feature: "closed", variable: "threshold" },
+    "notEquals",
+    true,
+  ],
+  [
+    "a disabled feature's variable matches no positive operator",
+    { feature: "closed", variable: "threshold" },
+    "lessThan",
+    false,
+  ],
+  [
+    "a disabled feature's variable read through a path is missing too",
+    { feature: "closed", variable: "limits", path: ["threshold"] },
+    "notEquals",
+    true,
+  ],
+])
+  flagCase("feature", name, {
+    conditions: { attribute: "cartTotal", operator, valueFrom },
+    context: { cartTotal: 4500 },
+    matches,
+    features: disabled,
+  });
+
+// A feature whose rule reads its own variable never finishes. The error is the answer, and
+// `not` around it does not turn it into a match.
+const ownThreshold = {
+  attribute: "cartTotal",
+  operator: "greaterThanOrEquals",
+  valueFrom: { feature: "loop", variable: "threshold" },
+};
+record({
+  name: "feature: a feature reading its own variable is an error, even under not",
+  group: "feature",
+  type: "flag",
+  datafile: datafileOf({
+    features: {
+      loop: {
+        bucketBy: "userId",
+        variablesSchema: { threshold: { type: "integer", defaultValue: 4000 } },
+        traffic: [{ key: "own", conditions: ownThreshold, percentage: 100000 }],
+      },
+    },
+    rules: [{ key: "subject", conditions: { not: [ownThreshold] } }],
+  }),
+  context: { userId: "user-1", cartTotal: 5000 },
+  expected: { reason: "error" },
+  diagnostics: [],
+});
+
+// Shapes every SDK knows, which must keep matching and never count as unknown.
+for (const [name, conditions, context] of [
+  [
+    "regexFlags beside a pattern",
+    { attribute: "email", operator: "matches", value: "^USER", regexFlags: "i" },
+    { email: "user-1@example.com" },
+  ],
+  ["a feature leaf with enabled", { feature: "freeShipping", enabled: true }, {}],
+  [
+    "a feature's variable compared with a value",
+    { feature: "freeShipping", variable: "threshold", operator: "equals", value: 4000 },
+    { country: "nl" },
+  ],
+  [
+    "a path into a global variable compared with a value",
+    { variable: "plans", path: ["pro", "seats"], operator: "equals", value: 5 },
+    {},
+  ],
+  ["conditions written as JSON text", JSON.stringify([dutch]), { country: "nl" }],
+])
+  flagCase("known", name, {
+    conditions,
+    context,
+    matches: true,
+    features: freeShipping,
+    variables: threshold,
+  });
+
 const valueFromFixture = {
   version: 1,
   description:
@@ -634,6 +811,14 @@ if (process.argv.includes("--check") || process.argv.includes("--write")) {
       assert.equal(readFileSync(url, "utf8"), source, `${name} differs from its generator`);
       console.log(`Checked ${name}`);
     } else {
+      if (value === fixture) {
+        // Today's answers never change, so a regenerated case must keep the answer it pinned.
+        const pinned = JSON.parse(readFileSync(url, "utf8")).cases;
+        for (const entry of pinned) {
+          const now = cases.find((candidate) => candidate.name === entry.name);
+          if (now) assert.equal(now.expected, entry.expected, `${entry.name} changed its answer`);
+        }
+      }
       writeFileSync(url, source);
       console.log(`Generated ${name}`);
     }

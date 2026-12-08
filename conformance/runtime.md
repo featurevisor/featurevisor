@@ -420,14 +420,20 @@ not know when any of its objects has:
   `feature`, or a reader's key in package conditions), and no `and`, `or` or
   `not`
 - a key its kind does not list. An attribute comparison lists `attribute`,
-  `operator`, `value` and `regexFlags`. A variable comparison lists
-  `variable`, `feature`, `path`, `operator`, `value` and `regexFlags`. A
-  feature comparison lists `feature`, `enabled` and `variation`. A reader's
-  comparison lists its key, `operator`, `value`, `valueFrom` and `regexFlags`.
-  A group lists only its own `and`, `or` or `not`
+  `operator`, `value`, `valueFrom` and `regexFlags`. A variable comparison
+  lists `variable`, `feature`, `path`, `operator`, `value`, `valueFrom` and
+  `regexFlags`. A feature comparison lists `feature`, `enabled` and
+  `variation`. A reader's comparison lists its key, `operator`, `value`,
+  `valueFrom` and `regexFlags`. A group lists only its own `and`, `or` or
+  `not`. The kind is the first of `attribute`, `variable` and `feature` the
+  object has, so `{ feature, variable }` is a variable comparison
 - an `operator` string the SDK does not know
-- a `valueFrom` that is not an object with exactly one key naming a source the
-  SDK reads
+- a `valueFrom` that is not an object naming one source the SDK reads, as
+  text, with only that source's keys. The source is the first of `feature`,
+  `attribute` and `variable` it has, or else a reader's key, so
+  `{ feature, variable }` reads a feature's variable. `{ attribute }` and a
+  reader's key take nothing beside them, `{ variable }` takes `path`, and
+  `{ feature }` takes `variable`, which it needs, and `path`
 
 Segment keys, `*`, null and other values that are not objects keep the answers
 they have always had. Check each selector when its entity is normalized, on
@@ -436,7 +442,8 @@ nothing. Report `condition_unsupported` at warn level once per entity load,
 with details holding entityType, entityKey, construct, a free text description
 of the first construct found, and featurevisorVersion when the datafile has
 one. Package conditions are checked the first time each conditions object is
-matched with a set of readers, and report the same code with the package's
+matched with each set of reader names, since a leaf only a reader answers is
+unknown without that reader, and report the same code with the package's
 type, and its key when given, as entityType and entityKey.
 `conditions-value-from.json` pins these cases.
 
@@ -478,8 +485,12 @@ naming where its other side is read: `{ attribute }` from the context, with
 dots into objects, `{ variable, path? }` for a global variable, or
 `{ feature, variable, path? }` for a feature's variable. Variables are read
 through the getters as dependencies, as a variable leaf reads its own, with
-the compiled path. A comparison with only attributes on both sides needs no
-dependency session.
+the compiled path. A variable with no value, such as a disabled feature's
+variable without a `disabledValue`, is missing, with or without a path, though
+a variable leaf compared with a literal `value` keeps comparing it as null. A
+comparison with only attributes on both sides needs no dependency session.
+When the left side is missing nothing can match, so an SDK need not read the
+other side.
 
 Both sides compare as written, through the same operator as a literal, with
 one rule for a missing side: no operator matches when the left side is
@@ -490,6 +501,12 @@ and every other operator does not. A null read is present. `matches` and
 a literal `value` keep the answers `conditions-today.json` pins, where a
 `notEquals` does match a missing attribute. `conditions-value-from.json` pins
 these answers.
+
+When a side is missing, an SDK with debug diagnostics may report
+`condition_read_missing` at debug level, with the condition and the side,
+`left` or `other`, in its details. The evaluation's own debug diagnostic,
+which follows, names the entity and rule. Nothing depends on it, so a port
+may leave it out.
 
 Track active prerequisite identities for the complete evaluation chain. A cycle
 is an evaluation error, not a null value and not an unmet prerequisite which a
@@ -882,11 +899,13 @@ Feature and variable leaves read through the getters as dependencies, with
 A leaf with a key naming a reader, such as `input`, compares what that reader
 returns for its path. Its `value` is always a value, even an object. Its
 `valueFrom`, such as `{ input: "password" }`, reads the other side through the
-reader it names instead, so two reads can be compared. A `valueFrom` that no
-reader answers, or one with `matches` or `notMatches`, does not match, since a
-pattern read from a value is one nobody reviewed. Without a reader for its key,
-a leaf does not match. A condition that cannot be answered reports
-`evaluation_error` and does not match. Conditions may be JSON text, as Core
+reader it names instead, so two reads can be compared. With `matches` or
+`notMatches` such a leaf does not match, since a pattern read from a value is
+one nobody reviewed. A leaf whose key no reader names, or a `valueFrom` naming
+a source neither the SDK nor a reader knows, is a construct the SDK does not
+know, so the whole conditions fail closed as "Conditions an SDK does not know"
+describes. A condition that cannot be answered reports `evaluation_error` and
+does not match. Conditions may be JSON text, as Core
 writes them, and text that starts like JSON but does not parse reports
 `conditions_parse_error` and does not match.
 
@@ -896,9 +915,11 @@ A reader tells an absent value from null. A leaf with no `value` and no
 included. A `valueFrom` that reads nothing never equals a null read.
 
 A reader's leaf may also compare with an attribute, a global variable or a
-feature's variable through `valueFrom`, read as "Comparing two reads"
-describes, with its rule for a missing side. Two of a package's reads keep
-the answers above.
+feature's variable through `valueFrom`, and an attribute, a variable or a
+feature's variable may compare with a reader's key, such as
+`{ attribute: "cartTotal", operator: "lessThan", valueFrom: { input: "total" } }`.
+Both are read as "Comparing two reads" describes, with its rule for a missing
+side. Two of a package's reads keep the answers above.
 
 A package answers its conditions in a package evaluation,
 `evaluate({ type, key, context }, callback)` on the module API, as a getter
