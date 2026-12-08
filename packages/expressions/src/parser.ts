@@ -24,6 +24,7 @@ import type {
   ExpressionReadValue,
   ExpressionValue,
 } from "./types.js";
+import { isReadValue } from "./types.js";
 
 export const DEFAULT_MAX_LENGTH = 10000;
 export const DEFAULT_MAX_DEPTH = 64;
@@ -381,25 +382,26 @@ class Parser {
       if (name === "feature" || name === "variable") return this.parseRead(name, start);
       if (name === "input") return this.parseInput(start);
       if (name === "semver") {
+        // `semver(read) > name` says the same as `read > semver(name)`, and a version written
+        // in quotes stays in semver(...), so `semver('5.5.0') < name` is `name > semver('5.5.0')`.
+        const written =
+          /^\(\s*((?:[^()'\n]|'[^'\n]*'|\([^()\n]*\))+?)\s*\)\s*(==|!=|<=|>=|<|>)\s*([a-zA-Z_][\w./-]*)(?![\w(])/.exec(
+            this.source.slice(nameEnd),
+          );
+        const flipped = written && { "<": ">", ">": "<", "<=": ">=", ">=": "<=" }[written[2]];
         this.fail(
           "expression_semver_subject",
           "`semver(...)` goes on the value side of a comparison.",
           start,
           nameEnd,
-          "Compare a version like this: appVersion >= semver('5.5.0').",
+          !written
+            ? "Compare a version like this: appVersion >= semver('5.5.0')."
+            : written[1].startsWith("'")
+              ? `Write ${written[3]} ${flipped || written[2]} semver(${written[1]}).`
+              : `Write ${written[1]} ${written[2]} semver(${written[3]}).`,
         );
       }
-      // a segment and an attribute are named without a call
-      const inside = /^\(\s*'([^'\n]*)'\s*\)/.exec(this.source.slice(nameEnd));
-      const hint =
-        name === "segment" && inside
-          ? `A segment is named on its own: ${inside[1]}.`
-          : name === "attribute" && inside
-            ? `An attribute is named on its own before its operator: ${inside[1]} == ...`
-            : this.options.input
-              ? "The calls are feature('...'), variable('...'), input('...') and semver('...')."
-              : "The calls are feature('...'), variable('...') and semver('...').";
-      this.fail("expression_unknown_call", `Unknown call \`${name}(\`.`, start, nameEnd + 1, hint);
+      this.unknownCall(name, start, nameEnd, false);
     }
 
     if (name === "and" || name === "or") {
@@ -447,6 +449,58 @@ class Parser {
     };
     this.lastLeaf = node;
     return node;
+  }
+
+  /** A call no expression knows, on either side of a comparison. */
+  private unknownCall(name: string, start: number, nameEnd: number, valueSide: boolean): never {
+    // A segment and an attribute are named without a call.
+    const inside = /^\(\s*'([^'\n]*)'\s*\)/.exec(this.source.slice(nameEnd));
+    const hint =
+      name === "segment" && inside && !valueSide
+        ? `A segment is named on its own: ${inside[1]}.`
+        : name === "attribute" && inside
+          ? valueSide
+            ? `An attribute is named on its own after an operator too: ... == ${inside[1]}`
+            : `An attribute is named on its own before its operator: ${inside[1]} == ...`
+          : this.options.input
+            ? "The calls are feature('...'), variable('...'), input('...') and semver('...')."
+            : "The calls are feature('...'), variable('...') and semver('...').";
+    this.fail("expression_unknown_call", `Unknown call \`${name}(\`.`, start, nameEnd + 1, hint);
+  }
+
+  /**
+   * A read named on the value side, `name` having been scanned from `start`: a bare name reads
+   * an attribute, and `variable(...)`, `feature(...)` and `input(...)` read as they do before an
+   * operator. A keyword in another case fails here, as it does on the left, so print and parse
+   * agree on every bare name.
+   */
+  private scanRead(name: string, start: number): ExpressionReadValue {
+    if (this.peek() === "(") {
+      if (name === "variable") return this.scanVariableValue(start);
+      if (name === "feature") return this.scanFeatureValue(start);
+      if (name === "input") return this.scanInputValue(start);
+      this.unknownCall(name, start, this.pos, true);
+    }
+    const keyword = KEYWORDS.find((word) => word === name.toLowerCase());
+    if (keyword && keyword !== name) {
+      this.fail(
+        "expression_keyword_case",
+        `\`${name}\` is written in lowercase: \`${keyword}\`.`,
+        start,
+        this.pos,
+      );
+    }
+    if (keyword) {
+      this.fail(
+        "expression_unquoted_value",
+        "Values are quoted.",
+        start,
+        this.pos,
+        `Write ${quote(name)}.`,
+      );
+    }
+    // Lint, which knows every attribute, catches a value that was meant to be quoted.
+    return { type: "attribute", attribute: name, start, end: this.pos };
   }
 
   /** The quoted argument of a call such as `feature('checkout')`, with the position after `)`. */
@@ -526,21 +580,21 @@ class Parser {
   }
 
   /** `input(...)` after an operator, which compares one field with another. */
-  private scanInputValue(start: number): ExpressionValue {
+  private scanInputValue(start: number): ExpressionReadValue {
     this.checkInputAllowed(start);
     const path = this.scanCallArgument("input", start, "path", "password");
     return { type: "input", path, start, end: this.pos };
   }
 
   /** `variable('...')` after an operator, with its path, which compiles to `valueFrom`. */
-  private scanVariableValue(start: number): ExpressionValue {
+  private scanVariableValue(start: number): ExpressionReadValue {
     const variable = this.scanCallArgument("variable", start, "key", "freeShippingThreshold");
     const path = this.parsePath();
     return { type: "variable", variable, path, start, end: this.pos };
   }
 
   /** `feature('...').name` after an operator, which reads one of the feature's variables. */
-  private scanFeatureValue(start: number): ExpressionValue {
+  private scanFeatureValue(start: number): ExpressionReadValue {
     const feature = this.scanCallArgument("feature", start, "key", "plan");
     const accessorStart = this.pos;
     const accessor = this.parseAccessor(false);
@@ -668,6 +722,16 @@ class Parser {
           start,
           end: value.end,
         });
+      }
+      if (comparison.operator === "equals" && value?.type === "attribute") {
+        // A variation name, not an attribute: a variation never compares with a read.
+        this.fail(
+          "expression_unquoted_value",
+          "Values are quoted.",
+          value.start,
+          value.end,
+          `Write ${subject} == ${quote(value.attribute)}.`,
+        );
       }
       const sample = value?.type === "string" ? quote(value.value) : "'control'";
       this.fail(
@@ -965,7 +1029,7 @@ class Parser {
 
   private checkSymbolValue(symbol: Symbol, value: ExpressionValue, subject: string) {
     // A value read from elsewhere, of whatever type lint finds it has.
-    if (["input", "attribute", "variable", "semverRead"].includes(value.type)) return;
+    if (isReadValue(value) || value.type === "semverRead") return;
     if (value.type === "list") {
       this.fail(
         "expression_list_value",
@@ -1003,13 +1067,16 @@ class Parser {
 
   private checkWordValue(operator: Operator, value: ExpressionValue, subject: string) {
     const text = this.source.slice(value.start, value.end);
-    if (value.type === "input" || value.type === "attribute" || value.type === "variable") {
+    if (isReadValue(value)) {
       if (REGEX_OPERATORS.includes(operator)) {
         this.fail(
           value.type === "input" ? "expression_input_pattern" : "expression_read_pattern",
           `\`${operator}\` never takes its pattern from ${value.type === "input" ? "`input(...)`" : "a read"}, since a pattern from a user is one nobody reviewed.`,
           value.start,
           value.end,
+          value.type === "attribute"
+            ? `Write a pattern, such as ${subject} ${operator} /${value.attribute}/.`
+            : undefined,
         );
       }
       // A value read from elsewhere, a list for list operators, of whatever type it has.
@@ -1112,37 +1179,16 @@ class Parser {
         start + 1,
       );
     }
-    if (/[a-zA-Z]/.test(character)) {
+    // A name on the value side starts with a letter or `_`, since a digit or `-` starts a number.
+    if (/[a-zA-Z_]/.test(character)) {
       const name = this.scanName();
       if (name === "true" || name === "false") {
         return { type: "boolean", value: name === "true", start, end: this.pos };
       }
       if (name === "null") return { type: "null", value: null, start, end: this.pos };
       if (name === "semver" && this.peek() === "(") return this.scanSemver(start);
-      if (name === "input" && this.peek() === "(") return this.scanInputValue(start);
-      if (name === "variable" && this.peek() === "(") return this.scanVariableValue(start);
-      if (name === "feature" && this.peek() === "(") return this.scanFeatureValue(start);
-      const keyword = ["true", "false", "null"].find((word) => word === name.toLowerCase());
-      if (keyword) {
-        this.fail(
-          "expression_keyword_case",
-          `\`${name}\` is written in lowercase: \`${keyword}\`.`,
-          start,
-          this.pos,
-        );
-      }
-      if (KEYWORDS.includes(name) || this.peek() === "(") {
-        this.fail(
-          "expression_unquoted_value",
-          "Values are quoted.",
-          start,
-          this.pos,
-          `Write ${quote(name)}.`,
-        );
-      }
-      // A bare name reads an attribute, as it does before an operator. Lint, which knows every
-      // attribute, catches a value that was meant to be quoted.
-      return { type: "attribute", attribute: name, start, end: this.pos };
+      // A bare name reads an attribute, as it does before an operator.
+      return this.scanRead(name, start);
     }
     if (character === "(" && operator && LIST_OPERATORS.includes(operator)) {
       // SQL writes a list in parentheses
@@ -1407,12 +1453,11 @@ class Parser {
     if (this.peek() !== "'") {
       // A read compared as a version: a bare name, variable(...), feature(...).name or input(...).
       const readStart = this.pos;
-      // A name starts with a letter. A number written without quotes is a version left unquoted.
+      // A name starts with a letter or `_`. A number without quotes is a version left unquoted.
       const name = /[a-zA-Z_]/.test(this.peek()) ? this.scanName() : "";
       const calls = ["variable", "feature", "input"];
       if (
         !name ||
-        name === "semver" ||
         KEYWORDS.includes(name.toLowerCase()) ||
         (this.peek() === "(" && !calls.includes(name))
       ) {
@@ -1424,20 +1469,13 @@ class Parser {
           "Write it like this: semver('5.5.0'), semver(minimumAppVersion) or semver(variable('minimumAppVersion')).",
         );
       }
-      const read =
-        name === "variable" && this.peek() === "("
-          ? this.scanVariableValue(readStart)
-          : name === "feature" && this.peek() === "("
-            ? this.scanFeatureValue(readStart)
-            : name === "input" && this.peek() === "("
-              ? this.scanInputValue(readStart)
-              : ({ type: "attribute", attribute: name, start: readStart, end: this.pos } as const);
+      const read = this.scanRead(name, readStart);
       this.skipTrivia();
       if (this.peek() !== ")") {
         this.fail("expression_read_close", "Missing `)` after the read.", start, this.pos);
       }
       this.pos++;
-      return { type: "semverRead", read: read as ExpressionReadValue, start, end: this.pos };
+      return { type: "semverRead", read, start, end: this.pos };
     }
     const version = this.scanString();
     this.skipTrivia();

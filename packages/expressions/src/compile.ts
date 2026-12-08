@@ -12,6 +12,7 @@ import type {
   ExpressionReadValue,
   ExpressionValue,
 } from "./types.js";
+import { isReadValue } from "./types.js";
 
 export interface CompileOptions extends ExpressionOptions {
   /**
@@ -48,12 +49,17 @@ function toValueFrom(read: ExpressionReadValue): Record<string, unknown> {
     case "attribute":
       return { attribute: read.attribute };
     case "variable":
-      return {
-        ...(read.feature !== undefined ? { feature: read.feature } : {}),
-        variable: read.variable,
-        ...(read.path.length ? { path: read.path } : {}),
-      };
+      return variableRead(read);
   }
+}
+
+/** A global or feature's variable read, on either side, with its path when it has one. */
+function variableRead(read: { feature?: string; variable: string; path: ExpressionPath }) {
+  return {
+    ...(read.feature !== undefined ? { feature: read.feature } : {}),
+    variable: read.variable,
+    ...(read.path.length ? { path: read.path } : {}),
+  };
 }
 
 /** Compiles one expression into the condition tree it stands for. */
@@ -94,20 +100,12 @@ export function compile(source: string, options: CompileOptions = {}): Expressio
             ? { attribute: node.attribute }
             : node.kind === "input"
               ? { input: node.input }
-              : {
-                  ...(node.feature !== undefined ? { feature: node.feature } : {}),
-                  variable: node.variable,
-                  ...(node.path.length ? { path: node.path } : {}),
-                };
+              : variableRead(node);
         const { operator, value } = node.comparison;
         condition.operator = operator;
         if (value?.type === "semverRead") {
           condition.valueFrom = toValueFrom(value.read);
-        } else if (
-          value?.type === "input" ||
-          value?.type === "attribute" ||
-          value?.type === "variable"
-        ) {
+        } else if (isReadValue(value)) {
           condition.valueFrom = toValueFrom(value);
         } else if (value) {
           condition.value = toConditionValue(value);

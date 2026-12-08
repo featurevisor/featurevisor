@@ -395,6 +395,31 @@ describe("treeToExpression", () => {
     expect(treeToExpression(["a", "plan = 'x'"])).toBeUndefined();
   });
 
+  it("writes reads on the value side, and keeps ones that would build differently", () => {
+    const threshold = {
+      attribute: "cartTotal",
+      operator: "greaterThanOrEquals",
+      valueFrom: { variable: "plans", path: ["pro", "threshold"] },
+    };
+    expect(treeToExpression(["a", threshold] as Conditions)).toBe(
+      "a\nand cartTotal >= variable('plans').pro.threshold",
+    );
+    // A dotted path builds as the same list, so it is written the same way.
+    expect(
+      treeToExpression([
+        "a",
+        { ...threshold, valueFrom: { variable: "plans", path: "pro.threshold" } },
+      ] as Conditions),
+    ).toBe("a\nand cartTotal >= variable('plans').pro.threshold");
+    // A feature's variable written with `variable` first builds in another key order.
+    expect(
+      treeToExpression([
+        "a",
+        { ...threshold, valueFrom: { variable: "threshold", feature: "freeShipping" } },
+      ] as Conditions),
+    ).toBeUndefined();
+  });
+
   it("keeps a tree whose comments have no condition to sit above", () => {
     expect(treeToExpression(["a", "b"], { comments: [{ path: [5], text: " x" }] })).toBeUndefined();
     expect(

@@ -1175,6 +1175,31 @@ describe("reads on the value side", () => {
         valueFrom: { attribute: "seatsUsed" },
       },
     ],
+    [
+      "variable('minimumOrder') <= feature('freeShipping').threshold",
+      {
+        variable: "minimumOrder",
+        operator: "lessThanOrEquals",
+        valueFrom: { feature: "freeShipping", variable: "threshold" },
+      },
+    ],
+    ["x == _private", { attribute: "x", operator: "equals", valueFrom: { attribute: "_private" } }],
+    [
+      "appVersion >= semver(semver)",
+      {
+        attribute: "appVersion",
+        operator: "semverGreaterThanOrEquals",
+        valueFrom: { attribute: "semver" },
+      },
+    ],
+    [
+      "x == variable('v')['a.b'][0]",
+      { attribute: "x", operator: "equals", valueFrom: { variable: "v", path: ["a.b", 0] } },
+    ],
+    [
+      "x == feature('f')['variation']",
+      { attribute: "x", operator: "equals", valueFrom: { feature: "f", variable: "variation" } },
+    ],
   ];
 
   it.each(cases)("compiles %s and prints it back", (source, expected) => {
@@ -1204,5 +1229,35 @@ describe("reads on the value side", () => {
     expect(error("x == feature('a').variation").code).toBe("expression_feature_value");
     expect(error("x == and").code).toBe("expression_unquoted_value");
     expect(error("x contains semver(y)").code).toBe("expression_semver_operator");
+  });
+
+  it("gives the hint each mistake needs", () => {
+    expect(error("feature('checkout').variation == treatment")).toMatchObject({
+      code: "expression_unquoted_value",
+      hint: "Write feature('checkout').variation == 'treatment'.",
+    });
+    expect(error("x == attribute('y')")).toMatchObject({
+      code: "expression_unknown_call",
+      hint: "An attribute is named on its own after an operator too: ... == y",
+    });
+    expect(error("x == y(").code).toBe("expression_unknown_call");
+    expect(error("email matches admin").hint).toBe(
+      "Write a pattern, such as email matches /admin/.",
+    );
+    // A keyword in another case is refused on both sides, as print refuses it.
+    expect(error("x == NOT").code).toBe("expression_keyword_case");
+    expect(error("x == semver(y").code).toBe("expression_read_close");
+    // semver(...) moves to the other side, keeping the operator, or keeping a quoted version.
+    expect(error("semver(variable('x')) > appVersion").hint).toBe(
+      "Write variable('x') > semver(appVersion).",
+    );
+    expect(error("semver('5.5.0') < appVersion").hint).toBe("Write appVersion > semver('5.5.0').");
+  });
+
+  it("keeps a read as a tree when its name would not parse back", () => {
+    for (const attribute of ["3d", "-a", "NOT"])
+      expect(
+        print([{ attribute: "x", operator: "equals", valueFrom: { attribute } }] as never),
+      ).toBeUndefined();
   });
 });

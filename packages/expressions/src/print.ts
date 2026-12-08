@@ -74,6 +74,13 @@ function printRegex(pattern: unknown, flags: unknown): string | undefined {
   return `/${pattern.replace(/\//g, "\\/")}/${flags ?? ""}`;
 }
 
+/** One key of a path: `.name` when it reads bare, and `['...']` otherwise. */
+function printKey(key: string): string {
+  return /^[a-zA-Z0-9_-]+$/.test(key) && !/^(0|[1-9]\d*)$/.test(key)
+    ? `.${key}`
+    : `[${quoteString(key)}]`;
+}
+
 function printPath(path: unknown): string | undefined {
   if (path === undefined) return "";
   const segments =
@@ -86,12 +93,8 @@ function printPath(path: unknown): string | undefined {
     if (typeof segment === "number") {
       if (!Number.isInteger(segment) || segment < 0) return undefined;
       result += `[${segment}]`;
-    } else if (typeof segment === "string") {
-      result +=
-        /^[a-zA-Z0-9_-]+$/.test(segment) && !/^(0|[1-9]\d*)$/.test(segment)
-          ? `.${segment}`
-          : `[${quoteString(segment)}]`;
-    } else return undefined;
+    } else if (typeof segment === "string") result += printKey(segment);
+    else return undefined;
   }
   return result;
 }
@@ -103,7 +106,13 @@ function printPath(path: unknown): string | undefined {
 function printRead(from: unknown, options: ExpressionOptions): string | undefined {
   if (!isObject(from)) return undefined;
   if (typeof from.attribute === "string") {
-    if (!hasOnlyKeys(from, ["attribute"]) || !isBareName(from.attribute, options)) return undefined;
+    // After an operator, a digit or `-` starts a number, so a name starts with a letter or `_`.
+    if (
+      !hasOnlyKeys(from, ["attribute"]) ||
+      !isBareName(from.attribute, options) ||
+      !/^[a-zA-Z_]/.test(from.attribute)
+    )
+      return undefined;
     return from.attribute;
   }
   if (typeof from.input === "string") {
@@ -124,12 +133,8 @@ function printVariableRead(feature: unknown, variable: string, path: unknown): s
   if (printedPath === undefined) return undefined;
   if (feature === undefined) return `variable(${quoteString(variable)})${printedPath}`;
   if (typeof feature !== "string" || feature === "") return undefined;
-  const key =
-    /^[a-zA-Z0-9_-]+$/.test(variable) &&
-    !/^(0|[1-9]\d*)$/.test(variable) &&
-    variable !== "variation"
-      ? `.${variable}`
-      : `[${quoteString(variable)}]`;
+  // `.variation` reads the variation, so a variable named so is written in brackets.
+  const key = variable === "variation" ? `[${quoteString(variable)}]` : printKey(variable);
   return `feature(${quoteString(feature)})${key}${printedPath}`;
 }
 

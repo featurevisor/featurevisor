@@ -70,6 +70,11 @@ export type ExpressionReadValue = Extract<
   { type: "input" } | { type: "attribute" } | { type: "variable" }
 >;
 
+/** Whether a value side reads from elsewhere instead of writing a literal. */
+export function isReadValue(value: ExpressionValue | undefined): value is ExpressionReadValue {
+  return value?.type === "input" || value?.type === "attribute" || value?.type === "variable";
+}
+
 export interface ExpressionComparison {
   operator: Operator;
   /** Where the operator is written. */
