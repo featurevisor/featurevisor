@@ -914,10 +914,17 @@ reader it names instead, so two reads can be compared. With `matches` or
 one nobody reviewed. A leaf whose key no reader names, or a `valueFrom` naming
 a source neither the SDK nor a reader knows, is a construct the SDK does not
 know, so the whole conditions fail closed as "Conditions an SDK does not know"
-describes. A condition that cannot be answered reports `evaluation_error` and
-does not match. Conditions may be JSON text, as Core
-writes them, and text that starts like JSON but does not parse reports
-`conditions_parse_error` and does not match.
+describes. A condition that cannot be answered does not match and reports
+`condition_match_error` or `evaluation_error`. Conditions may be JSON text, as
+Core writes them, whitespace first included, and text that starts like JSON
+but does not parse reports `conditions_parse_error` and does not match.
+
+A package may keep its conditions as an object and change values in it
+between matches: each match answers the object as it is then, never a copy an
+SDK kept from an earlier match. An SDK may cache by the object's identity what
+its shape says, such as whether it holds a construct the SDK does not know and
+whether it reads attributes alone. So a package that changes what kind of
+leaf an entry is, or adds keys, passes a new object.
 
 A reader tells an absent value from null. A leaf with no `value` and no
 `valueFrom` compares with nothing, as JavaScript compares with `undefined`, so

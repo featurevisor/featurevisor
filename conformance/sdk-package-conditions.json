@@ -1,6 +1,6 @@
 {
   "kind": "featurevisor.sdk-package-conditions",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "datafile": {
     "schemaVersion": "4",
     "revision": "1",
@@ -398,7 +398,13 @@
         "password": "a",
         "confirm": "a"
       },
-      "expected": false
+      "expected": false,
+      "reports": [
+        {
+          "entityType": "schema",
+          "entityKey": "subject"
+        }
+      ]
     },
     {
       "name": "a segment holding a construct the SDK does not know fails the whole block, even under not",
@@ -407,7 +413,13 @@
           "future"
         ]
       },
-      "expected": false
+      "expected": false,
+      "reports": [
+        {
+          "entityType": "segment",
+          "entityKey": "future"
+        }
+      ]
     },
     {
       "name": "without a reader for its kind, a leaf does not match",
@@ -416,7 +428,13 @@
         "operator": "equals",
         "value": "business"
       },
-      "expected": false
+      "expected": false,
+      "reports": [
+        {
+          "entityType": "schema",
+          "entityKey": "subject"
+        }
+      ]
     },
     {
       "name": "an absent read does not exist",
@@ -690,6 +708,195 @@
         "confirm": "a"
       },
       "expected": true
+    },
+    {
+      "name": "conditions as JSON text may start with whitespace",
+      "conditions": "  {\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}",
+      "expected": true
+    },
+    {
+      "name": "conditions as JSON text may start with a new line",
+      "conditions": "\n[{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}]",
+      "expected": true
+    },
+    {
+      "name": "calls: a package that changes values in its conditions gets answers for them as they are now",
+      "conditions": {
+        "or": [
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "nl"
+          },
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "be"
+          }
+        ]
+      },
+      "calls": [
+        {
+          "expected": true
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                0,
+                "value"
+              ],
+              "value": "de"
+            }
+          ],
+          "expected": false
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                1,
+                "operator"
+              ],
+              "value": "notEquals"
+            }
+          ],
+          "expected": true
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                1
+              ],
+              "value": {
+                "attribute": "country",
+                "operator": "in",
+                "value": [
+                  "de",
+                  "fr"
+                ]
+              }
+            }
+          ],
+          "expected": false
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                1,
+                "value",
+                1
+              ],
+              "value": "nl"
+            }
+          ],
+          "expected": true
+        }
+      ]
+    },
+    {
+      "name": "calls: a construct the SDK does not know reports once for each entry",
+      "conditions": {
+        "attribute": "country",
+        "operator": "atLeast",
+        "value": 1
+      },
+      "calls": [
+        {
+          "key": "signUp",
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "signUp"
+            }
+          ]
+        },
+        {
+          "key": "signUp",
+          "expected": false
+        },
+        {
+          "key": "checkout",
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "checkout"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "calls: the same readers in another order are one set of readers",
+      "conditions": {
+        "attribute": "country",
+        "operator": "atLeast",
+        "value": 1
+      },
+      "input": {},
+      "calls": [
+        {
+          "readers": [
+            "input",
+            "item"
+          ],
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "subject"
+            }
+          ]
+        },
+        {
+          "readers": [
+            "item",
+            "input"
+          ],
+          "expected": false
+        }
+      ]
+    },
+    {
+      "name": "calls: conditions checked without a reader are checked again with it",
+      "conditions": {
+        "input": "total",
+        "operator": "equals",
+        "value": 5
+      },
+      "input": {
+        "total": 5
+      },
+      "calls": [
+        {
+          "readers": [],
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "subject"
+            }
+          ]
+        },
+        {
+          "readers": [
+            "input"
+          ],
+          "expected": true
+        },
+        {
+          "readers": [],
+          "expected": false
+        }
+      ]
     }
   ]
 }

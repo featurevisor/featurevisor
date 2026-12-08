@@ -5,6 +5,23 @@ import type { Context, DatafileContent } from "@featurevisor/types";
 import { createFeaturevisor } from "./index";
 import type { FeaturevisorModuleApi } from "./modules";
 
+interface Report {
+  entityType: string;
+  entityKey: string;
+}
+
+interface Call {
+  /** The entry's key, `subject` when absent. */
+  key?: string;
+  /** Reader names in the order passed, each reading `input`. Absent: `input` if the case has one. */
+  readers?: string[];
+  /** Values set in the case's one conditions object before this call, at each path. */
+  patch?: Array<{ path: Array<string | number>; value: unknown }>;
+  expected: boolean;
+  /** What this call reports as condition_unsupported, none when absent. */
+  reports?: Report[];
+}
+
 interface Case {
   name: string;
   conditions: unknown;
@@ -13,7 +30,11 @@ interface Case {
   input?: Record<string, unknown>;
   /** A module whose `beforeEvaluation` merges this context over every evaluation's. */
   module?: { context: Context };
-  expected: boolean;
+  expected?: boolean;
+  /** What both rounds report as condition_unsupported together, none when absent. */
+  reports?: Report[];
+  /** Calls made in turn on one instance and one conditions object, in place of the two rounds. */
+  calls?: Call[];
 }
 
 const fixture = JSON.parse(
@@ -29,20 +50,27 @@ const fixture = JSON.parse(
 describe("portable package conditions", () => {
   test("is the version this runner knows", () => {
     expect(fixture.kind).toBe("featurevisor.sdk-package-conditions");
-    expect(fixture.schemaVersion).toBe(1);
+    expect(fixture.schemaVersion).toBe(2);
     expect(fixture.cases.length).toBeGreaterThan(0);
   });
 
-  test.each(fixture.cases)("$name", (testCase) => {
+  // A fresh instance for each form, so each reports what it reports on its own.
+  function run(testCase: Case, given: unknown) {
     let api: FeaturevisorModuleApi | undefined;
     // Any warning or error other than an unknown construct failed the case for another reason.
     const others: string[] = [];
+    const reports: Report[] = [];
     const f = createFeaturevisor({
       datafile: fixture.datafile,
       context: fixture.context,
       logLevel: "warn",
       onDiagnostic: (diagnostic) => {
         if (diagnostic.code !== "condition_unsupported") others.push(diagnostic.code);
+        else
+          reports.push({
+            entityType: diagnostic.details.entityType as string,
+            entityKey: diagnostic.details.entityKey as string,
+          });
       },
     });
     const added = testCase.module?.context;
@@ -55,23 +83,43 @@ describe("portable package conditions", () => {
     f.addModule({ name: "package", setup: (moduleApi) => void (api = moduleApi) });
     const input = testCase.input;
     // An absent key reads as nothing, which differs from null.
-    const options = input
-      ? {
-          readers: {
-            input: (path: string) =>
-              Object.prototype.hasOwnProperty.call(input, path) ? input[path] : undefined,
-          },
-        }
-      : undefined;
-
-    // Twice, so a cached answer is the answer, each in a package evaluation as a package makes one.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const matched = api!.evaluate(
-        { type: "schema", key: "subject", context: testCase.context || {} },
-        (scope) => scope.matchConditions(testCase.conditions as never, options),
+    const read = (path: string) =>
+      input && Object.prototype.hasOwnProperty.call(input, path) ? input[path] : undefined;
+    const optionsFor = (names: string[]) =>
+      names.length ? { readers: Object.fromEntries(names.map((name) => [name, read])) } : undefined;
+    const match = (conditions: unknown, key: string, names: string[]) =>
+      api!.evaluate({ type: "schema", key, context: testCase.context || {} }, (scope) =>
+        scope.matchConditions(conditions as never, optionsFor(names)),
       );
-      expect(matched).toBe(testCase.expected);
+
+    if (!testCase.calls) {
+      // Twice, so a cached answer is the answer, each in a package evaluation as a package makes one.
+      for (let attempt = 0; attempt < 2; attempt++)
+        expect(match(given, "subject", input ? ["input"] : [])).toBe(testCase.expected);
+      expect(reports).toEqual(testCase.reports || []);
+    } else {
+      // One conditions object the package keeps and changes, as a package holding its own may.
+      const conditions = JSON.parse(JSON.stringify(testCase.conditions));
+      for (const call of testCase.calls) {
+        for (const { path, value } of call.patch || []) {
+          let target = conditions;
+          for (const step of path.slice(0, -1)) target = target[step];
+          target[path[path.length - 1]] = JSON.parse(JSON.stringify(value));
+        }
+        reports.length = 0;
+        expect(
+          match(conditions, call.key || "subject", call.readers || (input ? ["input"] : [])),
+        ).toBe(call.expected);
+        expect(reports).toEqual(call.reports || []);
+      }
     }
     expect(others).toEqual([]);
+  }
+
+  test.each(fixture.cases)("$name", (testCase) => {
+    run(testCase, testCase.conditions);
+    // Conditions given as objects answer the same as the JSON text Core would write for them.
+    if (!testCase.calls && typeof testCase.conditions === "object")
+      run(testCase, JSON.stringify(testCase.conditions));
   });
 });
