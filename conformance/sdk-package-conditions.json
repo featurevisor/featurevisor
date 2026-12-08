@@ -169,6 +169,72 @@
       "expected": false
     },
     {
+      "name": "two reads: notIn needs a list on the other side, so text never matches",
+      "conditions": {
+        "input": "a",
+        "operator": "notIn",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": "nl",
+        "b": "de"
+      },
+      "expected": false
+    },
+    {
+      "name": "two reads: notIn with a list on the other side",
+      "conditions": {
+        "input": "a",
+        "operator": "notIn",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": "nl",
+        "b": [
+          "de"
+        ]
+      },
+      "expected": true
+    },
+    {
+      "name": "two reads: notIncludes looks for one value, so a list never matches",
+      "conditions": {
+        "input": "a",
+        "operator": "notIncludes",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": [
+          "x"
+        ],
+        "b": [
+          "y"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "two reads: notIncludes needs a list on the left, so text never matches",
+      "conditions": {
+        "input": "a",
+        "operator": "notIncludes",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": "x",
+        "b": "y"
+      },
+      "expected": false
+    },
+    {
       "name": "value is always a value, even an object naming a reader",
       "conditions": {
         "input": "confirm",
