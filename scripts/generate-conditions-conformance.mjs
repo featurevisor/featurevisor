@@ -762,6 +762,21 @@ for (const [name, valueFrom, operator, matches] of [
     features: disabled,
   });
 
+// A second read of a variable with no value comes from the dependency memo, and must stay missing.
+// `notIn` tells missing, which it matches, from null, which it does not, where `notEquals` matches
+// both (found from the Dart port).
+const notInClosed = {
+  attribute: "cartTotal",
+  operator: "notIn",
+  valueFrom: { feature: "closed", variable: "threshold" },
+};
+flagCase("feature", "a variable with no value stays missing, read after read", {
+  conditions: [notInClosed, notInClosed],
+  context: { cartTotal: 4500 },
+  matches: true,
+  features: disabled,
+});
+
 // A literal comparison keeps its answers: a variable with no value compares as null when read
 // whole, whether it has no path or an empty one.
 for (const [name, conditions] of [

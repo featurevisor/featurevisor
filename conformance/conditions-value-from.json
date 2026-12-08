@@ -3978,6 +3978,83 @@
       "diagnostics": []
     },
     {
+      "name": "feature: a variable with no value stays missing, read after read",
+      "group": "feature",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "closed": {
+            "bucketBy": "userId",
+            "variablesSchema": {
+              "threshold": {
+                "type": "integer",
+                "defaultValue": 4000
+              },
+              "limits": {
+                "type": "object",
+                "defaultValue": {
+                  "threshold": 4000
+                }
+              }
+            },
+            "traffic": [
+              {
+                "key": "everyone",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          },
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": [
+                  {
+                    "attribute": "cartTotal",
+                    "operator": "notIn",
+                    "valueFrom": {
+                      "feature": "closed",
+                      "variable": "threshold"
+                    }
+                  },
+                  {
+                    "attribute": "cartTotal",
+                    "operator": "notIn",
+                    "valueFrom": {
+                      "feature": "closed",
+                      "variable": "threshold"
+                    }
+                  }
+                ],
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "cartTotal": 4500
+      },
+      "expected": {
+        "enabled": true,
+        "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
       "name": "feature: a literal comparison reads a variable with no value as null",
       "group": "feature",
       "type": "flag",
