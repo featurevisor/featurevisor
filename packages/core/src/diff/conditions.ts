@@ -44,10 +44,13 @@ function withPathLists(value: unknown): unknown {
   return result;
 }
 
-/** The operator that means the same with the two sides of a comparison swapped */
+/**
+ * The operator that means the same with the two sides of a comparison swapped. Negative
+ * operators are left out: with only the other side missing they match, and with the left side
+ * missing they do not, so swapping the sides changes the answer.
+ */
 const FLIPPED: Record<string, string> = {
   equals: "equals",
-  notEquals: "notEquals",
   greaterThan: "lessThan",
   greaterThanOrEquals: "lessThanOrEquals",
   lessThan: "greaterThan",
@@ -55,7 +58,6 @@ const FLIPPED: Record<string, string> = {
   before: "after",
   after: "before",
   semverEquals: "semverEquals",
-  semverNotEquals: "semverNotEquals",
   semverGreaterThan: "semverLessThan",
   semverGreaterThanOrEquals: "semverLessThanOrEquals",
   semverLessThan: "semverGreaterThan",
@@ -76,7 +78,10 @@ function withOrderedSides(value: unknown): unknown {
   const { operator, valueFrom, ...left } = value;
   const flipped = FLIPPED[operator];
   if (!flipped || "value" in left || "regexFlags" in left) return value;
-  if (JSON.stringify(valueFrom) >= JSON.stringify(left)) return value;
+  // Ordered by their keys sorted, so the order a read's keys are written in changes nothing.
+  const canonical = (read: Record<string, unknown>) =>
+    JSON.stringify(read, Object.keys(read).sort());
+  if (canonical(valueFrom) >= canonical(left)) return value;
   return { ...valueFrom, operator: flipped, valueFrom: left };
 }
 

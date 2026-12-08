@@ -36,6 +36,29 @@ describe("core: diff reads a flipped comparison of two reads as the same", () =>
         view,
       ),
     ).toBe(false);
+    // A negative operator answers differently with a side missing, so flipped it is a change.
+    expect(
+      sameConditions(
+        { attribute: "country", operator: "notEquals", valueFrom: { attribute: "homeCountry" } },
+        { attribute: "homeCountry", operator: "notEquals", valueFrom: { attribute: "country" } },
+        view,
+      ),
+    ).toBe(false);
+    // The order a read's keys are written in changes nothing.
+    expect(
+      sameConditions(
+        { variable: "m", path: "x", operator: "lessThan", valueFrom: { variable: "a" } },
+        { path: "x", variable: "m", operator: "lessThan", valueFrom: { variable: "a" } },
+        view,
+      ),
+    ).toBe(true);
+    expect(
+      sameConditions(
+        { feature: "f", variable: "v", operator: "lessThan", valueFrom: { attribute: "a" } },
+        { variable: "v", feature: "f", operator: "lessThan", valueFrom: { attribute: "a" } },
+        view,
+      ),
+    ).toBe(true);
   });
 });
 

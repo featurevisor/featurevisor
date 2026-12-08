@@ -271,6 +271,10 @@ describe("valueFrom in a project", () => {
       expected: 5000,
       expectedFrom: "variable freeShippingThreshold",
     });
+    // A missing side is an answer, not an error, so the explanation stays reliable.
+    const missing = probeConditions(datafile, { userId: "user-1" }, conditions);
+    expect(leafOf(missing)).toMatchObject({ passed: false, operandPresent: false, reliable: true });
+    expect(missing.reliable).toBe(true);
   });
 
   it("passes its tests", async () => {

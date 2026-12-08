@@ -39,6 +39,17 @@ export interface ConditionsProbe {
   reliable: boolean;
 }
 
+/** What a `valueFrom` reads, in words, such as `variable freeShipping.threshold at pro`. */
+export function describeRead(from: unknown): string {
+  if (!from || typeof from !== "object") return String(from);
+  const read = from as Record<string, unknown>;
+  if (typeof read.attribute === "string") return `attribute ${read.attribute}`;
+  if (typeof read.input === "string") return `input ${read.input}`;
+  const path = Array.isArray(read.path) ? read.path.map(String).join(".") : read.path;
+  const feature = typeof read.feature === "string" ? `${read.feature}.` : "";
+  return `variable ${feature}${String(read.variable)}${path ? ` at ${path}` : ""}`;
+}
+
 /** The value at an attribute's dotted path in a context, or undefined. */
 function valueAt(context: Context, attribute: string): unknown {
   let value: unknown = context;
@@ -102,24 +113,34 @@ export function probeConditions(
     },
   });
   const active = new Set<string>();
-  /** What a `valueFrom` reads in this context, and where it came from in words. */
+  /**
+   * What a `valueFrom` reads in this context, and where it came from in words. A variable with
+   * no value is missing, as the SDK reads it, and a json variable's text is read as its value.
+   */
   const readOther = (from: Record<string, unknown>): { value: unknown; from: string } => {
     if (typeof from.attribute === "string")
-      return { value: valueAt(context, from.attribute), from: `attribute ${from.attribute}` };
+      return { value: valueAt(context, from.attribute), from: describeRead(from) };
     const variable = String(from.variable);
     const feature = typeof from.feature === "string" ? from.feature : undefined;
-    let value: unknown = feature
-      ? sdk.getVariable(feature, variable, context)
-      : sdk.getVariable(variable, context);
+    const evaluation = feature
+      ? sdk.evaluateVariable(feature, variable, context)
+      : sdk.evaluateVariable(variable, context);
+    let value: unknown = evaluation.variableValue;
+    const json =
+      evaluation.variableSchema?.type === "json" ||
+      (evaluation.variable as { type?: string } | undefined)?.type === "json";
+    if (typeof value === "string" && json)
+      try {
+        value = JSON.parse(value);
+      } catch {
+        value = null;
+      }
     if (from.path !== undefined)
       value = getRequiredVariableValueAtPath(value, from.path as (string | number)[]);
-    const override = feature
-      ? sdk.evaluateVariable(feature, variable, context).variableOverrideKey
-      : sdk.evaluateVariable(variable, context).variableOverrideKey;
-    const path = Array.isArray(from.path) && from.path.length ? ` at ${from.path.join(".")}` : "";
+    const override = evaluation.variableOverrideKey;
     return {
       value,
-      from: `variable ${feature ? `${feature}.` : ""}${variable}${path}${override !== undefined ? `, override ${override}` : ""}`,
+      from: `${describeRead(from)}${override !== undefined ? `, override ${override}` : ""}`,
     };
   };
   /** Both reads compared as the SDK compares them, with its rule for a missing side. */
@@ -128,7 +149,8 @@ export function probeConditions(
       { attribute: "operand", operator, valueFrom: { attribute: "other" } } as never,
       { operand, other } as Context,
       undefined,
-      (entry) => errors.push(entry.message),
+      // A missing side is an answer, which the SDK says only at debug, not an error.
+      (entry) => entry.level !== "debug" && errors.push(entry.message),
     );
   const compare = (condition: AttributeCondition, operand: unknown) =>
     allConditionsAreMatched(
