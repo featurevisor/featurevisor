@@ -22,6 +22,8 @@ const fixtures = [
   { name: "sdk-sections.json", required: true },
   { name: "sdk-package-conditions.json", required: true },
   { name: "sdk-events.json", required: true },
+  // Optional until the native SDKs port the condition improvements.
+  { name: "conditions-today.json", required: false },
   // The schemas package's own, which an SDK keeps beside its package when it has a directory of its own.
   { name: "schemas-validation.json", required: true, schemas: true },
   { name: "schemas-datafile.json", required: true, schemas: true },

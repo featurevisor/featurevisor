@@ -303,6 +303,20 @@ differs from null. Without `input`, pass no readers. Compare the answer with
 `expected`. `runtime.md` describes what the cases pin, under "Package
 conditions".
 
+## Conditions today
+
+`conditions-today.json` version 1 pins how every operator answers a comparison
+with a literal `value`, with the attribute present and matching, present and
+not matching, of another type, missing and null, plus a few values an operator
+reads specially, such as empty lists and plain dates. Run each case with the
+SDK's condition matcher, as `sdk-v3.json` runs `conditionCases`, and compare
+the answer with `expected`. These answers never change: a comparison with a
+literal keeps them whatever is added beside it. A literal `notEquals` matches a
+missing attribute, while `notIn`, `notIncludes`, `notContains`,
+`notIncludesAny` and `notMatches` do not. Pass this fixture before changing
+anything else in a condition engine. `scripts/generate-conditions-conformance.mjs`
+writes it, and `--check` verifies it.
+
 ## Schemas validation
 
 `schemas-validation.json` uses `kind: "featurevisor.schemas-validation"` and

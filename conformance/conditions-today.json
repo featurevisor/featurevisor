@@ -1,0 +1,2016 @@
+{
+  "version": 1,
+  "description": "How every operator answers a comparison with a literal value today, with the attribute present, missing, null and of another type. Comparisons with a literal value keep these answers in every SDK. Run each case with the SDK's condition matcher, as sdk-v3.json conditionCases run.",
+  "cases": [
+    {
+      "name": "equals: matching (\"nl\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "equals",
+        "value": "nl"
+      },
+      "context": {
+        "subject": "nl"
+      },
+      "expected": true
+    },
+    {
+      "name": "equals: not matching (\"de\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "equals",
+        "value": "nl"
+      },
+      "context": {
+        "subject": "de"
+      },
+      "expected": false
+    },
+    {
+      "name": "equals: of another type (1)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "equals",
+        "value": "nl"
+      },
+      "context": {
+        "subject": 1
+      },
+      "expected": false
+    },
+    {
+      "name": "equals: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "equals",
+        "value": "nl"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "equals: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "equals",
+        "value": "nl"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "notEquals: matching (\"de\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEquals",
+        "value": "nl"
+      },
+      "context": {
+        "subject": "de"
+      },
+      "expected": true
+    },
+    {
+      "name": "notEquals: not matching (\"nl\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEquals",
+        "value": "nl"
+      },
+      "context": {
+        "subject": "nl"
+      },
+      "expected": false
+    },
+    {
+      "name": "notEquals: of another type (1)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEquals",
+        "value": "nl"
+      },
+      "context": {
+        "subject": 1
+      },
+      "expected": true
+    },
+    {
+      "name": "notEquals: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEquals",
+        "value": "nl"
+      },
+      "context": {},
+      "expected": true
+    },
+    {
+      "name": "notEquals: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEquals",
+        "value": "nl"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": true
+    },
+    {
+      "name": "exists: matching (\"nl\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "exists"
+      },
+      "context": {
+        "subject": "nl"
+      },
+      "expected": true
+    },
+    {
+      "name": "exists: not matching (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "exists"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "exists: of another type (0)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "exists"
+      },
+      "context": {
+        "subject": 0
+      },
+      "expected": true
+    },
+    {
+      "name": "exists: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "exists"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": true
+    },
+    {
+      "name": "notExists: matching (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notExists"
+      },
+      "context": {},
+      "expected": true
+    },
+    {
+      "name": "notExists: not matching (\"nl\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notExists"
+      },
+      "context": {
+        "subject": "nl"
+      },
+      "expected": false
+    },
+    {
+      "name": "notExists: of another type (0)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notExists"
+      },
+      "context": {
+        "subject": 0
+      },
+      "expected": false
+    },
+    {
+      "name": "notExists: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notExists"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "isNull: matching (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "isNull"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": true
+    },
+    {
+      "name": "isNull: not matching (\"nl\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "isNull"
+      },
+      "context": {
+        "subject": "nl"
+      },
+      "expected": false
+    },
+    {
+      "name": "isNull: of another type (0)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "isNull"
+      },
+      "context": {
+        "subject": 0
+      },
+      "expected": false
+    },
+    {
+      "name": "isNull: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "isNull"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "notNull: matching (\"nl\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notNull"
+      },
+      "context": {
+        "subject": "nl"
+      },
+      "expected": true
+    },
+    {
+      "name": "notNull: not matching (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notNull"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "notNull: of another type (0)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notNull"
+      },
+      "context": {
+        "subject": 0
+      },
+      "expected": true
+    },
+    {
+      "name": "notNull: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notNull"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "empty: matching (\"\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "empty"
+      },
+      "context": {
+        "subject": ""
+      },
+      "expected": true
+    },
+    {
+      "name": "empty: not matching (\"nl\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "empty"
+      },
+      "context": {
+        "subject": "nl"
+      },
+      "expected": false
+    },
+    {
+      "name": "empty: of another type (0)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "empty"
+      },
+      "context": {
+        "subject": 0
+      },
+      "expected": false
+    },
+    {
+      "name": "empty: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "empty"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "empty: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "empty"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "empty: also [] ([])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "empty"
+      },
+      "context": {
+        "subject": []
+      },
+      "expected": true
+    },
+    {
+      "name": "empty: also [1] ([1])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "empty"
+      },
+      "context": {
+        "subject": [
+          1
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "empty: also {} ({})",
+      "condition": {
+        "attribute": "subject",
+        "operator": "empty"
+      },
+      "context": {
+        "subject": {}
+      },
+      "expected": true
+    },
+    {
+      "name": "empty: also {\"a\":1} ({\"a\":1})",
+      "condition": {
+        "attribute": "subject",
+        "operator": "empty"
+      },
+      "context": {
+        "subject": {
+          "a": 1
+        }
+      },
+      "expected": false
+    },
+    {
+      "name": "notEmpty: matching (\"nl\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEmpty"
+      },
+      "context": {
+        "subject": "nl"
+      },
+      "expected": true
+    },
+    {
+      "name": "notEmpty: not matching (\"\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEmpty"
+      },
+      "context": {
+        "subject": ""
+      },
+      "expected": false
+    },
+    {
+      "name": "notEmpty: of another type (0)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEmpty"
+      },
+      "context": {
+        "subject": 0
+      },
+      "expected": false
+    },
+    {
+      "name": "notEmpty: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEmpty"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "notEmpty: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEmpty"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "notEmpty: also [] ([])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEmpty"
+      },
+      "context": {
+        "subject": []
+      },
+      "expected": false
+    },
+    {
+      "name": "notEmpty: also [1] ([1])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEmpty"
+      },
+      "context": {
+        "subject": [
+          1
+        ]
+      },
+      "expected": true
+    },
+    {
+      "name": "notEmpty: also {} ({})",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEmpty"
+      },
+      "context": {
+        "subject": {}
+      },
+      "expected": false
+    },
+    {
+      "name": "notEmpty: also {\"a\":1} ({\"a\":1})",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notEmpty"
+      },
+      "context": {
+        "subject": {
+          "a": 1
+        }
+      },
+      "expected": true
+    },
+    {
+      "name": "greaterThan: matching (11)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "greaterThan",
+        "value": 10
+      },
+      "context": {
+        "subject": 11
+      },
+      "expected": true
+    },
+    {
+      "name": "greaterThan: not matching (10)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "greaterThan",
+        "value": 10
+      },
+      "context": {
+        "subject": 10
+      },
+      "expected": false
+    },
+    {
+      "name": "greaterThan: of another type (\"11\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "greaterThan",
+        "value": 10
+      },
+      "context": {
+        "subject": "11"
+      },
+      "expected": false
+    },
+    {
+      "name": "greaterThan: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "greaterThan",
+        "value": 10
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "greaterThan: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "greaterThan",
+        "value": 10
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "greaterThanOrEquals: matching (10)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "greaterThanOrEquals",
+        "value": 10
+      },
+      "context": {
+        "subject": 10
+      },
+      "expected": true
+    },
+    {
+      "name": "greaterThanOrEquals: not matching (9)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "greaterThanOrEquals",
+        "value": 10
+      },
+      "context": {
+        "subject": 9
+      },
+      "expected": false
+    },
+    {
+      "name": "greaterThanOrEquals: of another type (\"10\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "greaterThanOrEquals",
+        "value": 10
+      },
+      "context": {
+        "subject": "10"
+      },
+      "expected": false
+    },
+    {
+      "name": "greaterThanOrEquals: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "greaterThanOrEquals",
+        "value": 10
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "greaterThanOrEquals: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "greaterThanOrEquals",
+        "value": 10
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "lessThan: matching (9)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "lessThan",
+        "value": 10
+      },
+      "context": {
+        "subject": 9
+      },
+      "expected": true
+    },
+    {
+      "name": "lessThan: not matching (10)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "lessThan",
+        "value": 10
+      },
+      "context": {
+        "subject": 10
+      },
+      "expected": false
+    },
+    {
+      "name": "lessThan: of another type (\"9\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "lessThan",
+        "value": 10
+      },
+      "context": {
+        "subject": "9"
+      },
+      "expected": false
+    },
+    {
+      "name": "lessThan: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "lessThan",
+        "value": 10
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "lessThan: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "lessThan",
+        "value": 10
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "lessThanOrEquals: matching (10)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "lessThanOrEquals",
+        "value": 10
+      },
+      "context": {
+        "subject": 10
+      },
+      "expected": true
+    },
+    {
+      "name": "lessThanOrEquals: not matching (11)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "lessThanOrEquals",
+        "value": 10
+      },
+      "context": {
+        "subject": 11
+      },
+      "expected": false
+    },
+    {
+      "name": "lessThanOrEquals: of another type (\"10\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "lessThanOrEquals",
+        "value": 10
+      },
+      "context": {
+        "subject": "10"
+      },
+      "expected": false
+    },
+    {
+      "name": "lessThanOrEquals: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "lessThanOrEquals",
+        "value": 10
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "lessThanOrEquals: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "lessThanOrEquals",
+        "value": 10
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "contains: matching (\"xaby\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "contains",
+        "value": "ab"
+      },
+      "context": {
+        "subject": "xaby"
+      },
+      "expected": true
+    },
+    {
+      "name": "contains: not matching (\"xy\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "contains",
+        "value": "ab"
+      },
+      "context": {
+        "subject": "xy"
+      },
+      "expected": false
+    },
+    {
+      "name": "contains: of another type (5)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "contains",
+        "value": "ab"
+      },
+      "context": {
+        "subject": 5
+      },
+      "expected": false
+    },
+    {
+      "name": "contains: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "contains",
+        "value": "ab"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "contains: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "contains",
+        "value": "ab"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "notContains: matching (\"xy\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notContains",
+        "value": "ab"
+      },
+      "context": {
+        "subject": "xy"
+      },
+      "expected": true
+    },
+    {
+      "name": "notContains: not matching (\"xaby\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notContains",
+        "value": "ab"
+      },
+      "context": {
+        "subject": "xaby"
+      },
+      "expected": false
+    },
+    {
+      "name": "notContains: of another type (5)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notContains",
+        "value": "ab"
+      },
+      "context": {
+        "subject": 5
+      },
+      "expected": false
+    },
+    {
+      "name": "notContains: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notContains",
+        "value": "ab"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "notContains: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notContains",
+        "value": "ab"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "startsWith: matching (\"abc\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "startsWith",
+        "value": "ab"
+      },
+      "context": {
+        "subject": "abc"
+      },
+      "expected": true
+    },
+    {
+      "name": "startsWith: not matching (\"cab\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "startsWith",
+        "value": "ab"
+      },
+      "context": {
+        "subject": "cab"
+      },
+      "expected": false
+    },
+    {
+      "name": "startsWith: of another type (5)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "startsWith",
+        "value": "ab"
+      },
+      "context": {
+        "subject": 5
+      },
+      "expected": false
+    },
+    {
+      "name": "startsWith: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "startsWith",
+        "value": "ab"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "startsWith: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "startsWith",
+        "value": "ab"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "endsWith: matching (\"cab\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "endsWith",
+        "value": "ab"
+      },
+      "context": {
+        "subject": "cab"
+      },
+      "expected": true
+    },
+    {
+      "name": "endsWith: not matching (\"abc\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "endsWith",
+        "value": "ab"
+      },
+      "context": {
+        "subject": "abc"
+      },
+      "expected": false
+    },
+    {
+      "name": "endsWith: of another type (5)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "endsWith",
+        "value": "ab"
+      },
+      "context": {
+        "subject": 5
+      },
+      "expected": false
+    },
+    {
+      "name": "endsWith: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "endsWith",
+        "value": "ab"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "endsWith: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "endsWith",
+        "value": "ab"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "semverEquals: matching (\"2.0.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "2.0.0"
+      },
+      "expected": true
+    },
+    {
+      "name": "semverEquals: not matching (\"2.1.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "2.1.0"
+      },
+      "expected": false
+    },
+    {
+      "name": "semverEquals: of another type (2)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": 2
+      },
+      "expected": false
+    },
+    {
+      "name": "semverEquals: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverEquals",
+        "value": "2.0.0"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "semverEquals: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "semverNotEquals: matching (\"2.1.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverNotEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "2.1.0"
+      },
+      "expected": true
+    },
+    {
+      "name": "semverNotEquals: not matching (\"2.0.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverNotEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "2.0.0"
+      },
+      "expected": false
+    },
+    {
+      "name": "semverNotEquals: of another type (2)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverNotEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": 2
+      },
+      "expected": false
+    },
+    {
+      "name": "semverNotEquals: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverNotEquals",
+        "value": "2.0.0"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "semverNotEquals: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverNotEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "semverGreaterThan: matching (\"2.1.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverGreaterThan",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "2.1.0"
+      },
+      "expected": true
+    },
+    {
+      "name": "semverGreaterThan: not matching (\"2.0.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverGreaterThan",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "2.0.0"
+      },
+      "expected": false
+    },
+    {
+      "name": "semverGreaterThan: of another type (3)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverGreaterThan",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": 3
+      },
+      "expected": false
+    },
+    {
+      "name": "semverGreaterThan: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverGreaterThan",
+        "value": "2.0.0"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "semverGreaterThan: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverGreaterThan",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "semverGreaterThanOrEquals: matching (\"2.0.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverGreaterThanOrEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "2.0.0"
+      },
+      "expected": true
+    },
+    {
+      "name": "semverGreaterThanOrEquals: not matching (\"1.9.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverGreaterThanOrEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "1.9.0"
+      },
+      "expected": false
+    },
+    {
+      "name": "semverGreaterThanOrEquals: of another type (3)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverGreaterThanOrEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": 3
+      },
+      "expected": false
+    },
+    {
+      "name": "semverGreaterThanOrEquals: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverGreaterThanOrEquals",
+        "value": "2.0.0"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "semverGreaterThanOrEquals: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverGreaterThanOrEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "semverLessThan: matching (\"1.9.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverLessThan",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "1.9.0"
+      },
+      "expected": true
+    },
+    {
+      "name": "semverLessThan: not matching (\"2.0.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverLessThan",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "2.0.0"
+      },
+      "expected": false
+    },
+    {
+      "name": "semverLessThan: of another type (1)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverLessThan",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": 1
+      },
+      "expected": false
+    },
+    {
+      "name": "semverLessThan: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverLessThan",
+        "value": "2.0.0"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "semverLessThan: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverLessThan",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "semverLessThanOrEquals: matching (\"2.0.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverLessThanOrEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "2.0.0"
+      },
+      "expected": true
+    },
+    {
+      "name": "semverLessThanOrEquals: not matching (\"2.1.0\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverLessThanOrEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": "2.1.0"
+      },
+      "expected": false
+    },
+    {
+      "name": "semverLessThanOrEquals: of another type (1)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverLessThanOrEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": 1
+      },
+      "expected": false
+    },
+    {
+      "name": "semverLessThanOrEquals: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverLessThanOrEquals",
+        "value": "2.0.0"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "semverLessThanOrEquals: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "semverLessThanOrEquals",
+        "value": "2.0.0"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "before: matching (\"2025-12-31T00:00:00Z\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "before",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {
+        "subject": "2025-12-31T00:00:00Z"
+      },
+      "expected": true
+    },
+    {
+      "name": "before: not matching (\"2026-01-02T00:00:00Z\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "before",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {
+        "subject": "2026-01-02T00:00:00Z"
+      },
+      "expected": false
+    },
+    {
+      "name": "before: of another type (0)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "before",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {
+        "subject": 0
+      },
+      "expected": false
+    },
+    {
+      "name": "before: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "before",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "before: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "before",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "before: also \"2025-12-31\" (\"2025-12-31\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "before",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {
+        "subject": "2025-12-31"
+      },
+      "expected": false
+    },
+    {
+      "name": "after: matching (\"2026-01-02T00:00:00Z\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "after",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {
+        "subject": "2026-01-02T00:00:00Z"
+      },
+      "expected": true
+    },
+    {
+      "name": "after: not matching (\"2025-12-31T00:00:00Z\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "after",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {
+        "subject": "2025-12-31T00:00:00Z"
+      },
+      "expected": false
+    },
+    {
+      "name": "after: of another type (0)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "after",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {
+        "subject": 0
+      },
+      "expected": false
+    },
+    {
+      "name": "after: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "after",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "after: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "after",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "after: also \"2026-01-02\" (\"2026-01-02\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "after",
+        "value": "2026-01-01T00:00:00Z"
+      },
+      "context": {
+        "subject": "2026-01-02"
+      },
+      "expected": false
+    },
+    {
+      "name": "includes: matching ([\"x\",\"y\"])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "includes",
+        "value": "x"
+      },
+      "context": {
+        "subject": [
+          "x",
+          "y"
+        ]
+      },
+      "expected": true
+    },
+    {
+      "name": "includes: not matching ([\"y\"])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "includes",
+        "value": "x"
+      },
+      "context": {
+        "subject": [
+          "y"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "includes: of another type (\"x\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "includes",
+        "value": "x"
+      },
+      "context": {
+        "subject": "x"
+      },
+      "expected": false
+    },
+    {
+      "name": "includes: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "includes",
+        "value": "x"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "includes: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "includes",
+        "value": "x"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "notIncludes: matching ([\"y\"])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIncludes",
+        "value": "x"
+      },
+      "context": {
+        "subject": [
+          "y"
+        ]
+      },
+      "expected": true
+    },
+    {
+      "name": "notIncludes: not matching ([\"x\",\"y\"])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIncludes",
+        "value": "x"
+      },
+      "context": {
+        "subject": [
+          "x",
+          "y"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "notIncludes: of another type (\"x\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIncludes",
+        "value": "x"
+      },
+      "context": {
+        "subject": "x"
+      },
+      "expected": false
+    },
+    {
+      "name": "notIncludes: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIncludes",
+        "value": "x"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "notIncludes: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIncludes",
+        "value": "x"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "includesAny: matching ([\"x\"])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "includesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {
+        "subject": [
+          "x"
+        ]
+      },
+      "expected": true
+    },
+    {
+      "name": "includesAny: not matching ([\"y\"])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "includesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {
+        "subject": [
+          "y"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "includesAny: of another type (\"x\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "includesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {
+        "subject": "x"
+      },
+      "expected": false
+    },
+    {
+      "name": "includesAny: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "includesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "includesAny: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "includesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "includesAny: also [] ([])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "includesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {
+        "subject": []
+      },
+      "expected": false
+    },
+    {
+      "name": "notIncludesAny: matching ([\"y\"])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIncludesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {
+        "subject": [
+          "y"
+        ]
+      },
+      "expected": true
+    },
+    {
+      "name": "notIncludesAny: not matching ([\"x\"])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIncludesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {
+        "subject": [
+          "x"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "notIncludesAny: of another type (\"x\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIncludesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {
+        "subject": "x"
+      },
+      "expected": false
+    },
+    {
+      "name": "notIncludesAny: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIncludesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "notIncludesAny: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIncludesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "notIncludesAny: also [] ([])",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIncludesAny",
+        "value": [
+          "x",
+          "z"
+        ]
+      },
+      "context": {
+        "subject": []
+      },
+      "expected": true
+    },
+    {
+      "name": "matches: matching (\"abc\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "matches",
+        "value": "^a"
+      },
+      "context": {
+        "subject": "abc"
+      },
+      "expected": true
+    },
+    {
+      "name": "matches: not matching (\"bca\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "matches",
+        "value": "^a"
+      },
+      "context": {
+        "subject": "bca"
+      },
+      "expected": false
+    },
+    {
+      "name": "matches: of another type (5)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "matches",
+        "value": "^a"
+      },
+      "context": {
+        "subject": 5
+      },
+      "expected": false
+    },
+    {
+      "name": "matches: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "matches",
+        "value": "^a"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "matches: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "matches",
+        "value": "^a"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "notMatches: matching (\"bca\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notMatches",
+        "value": "^a"
+      },
+      "context": {
+        "subject": "bca"
+      },
+      "expected": true
+    },
+    {
+      "name": "notMatches: not matching (\"abc\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notMatches",
+        "value": "^a"
+      },
+      "context": {
+        "subject": "abc"
+      },
+      "expected": false
+    },
+    {
+      "name": "notMatches: of another type (5)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notMatches",
+        "value": "^a"
+      },
+      "context": {
+        "subject": 5
+      },
+      "expected": false
+    },
+    {
+      "name": "notMatches: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notMatches",
+        "value": "^a"
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "notMatches: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notMatches",
+        "value": "^a"
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "in: matching (\"nl\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "in",
+        "value": [
+          "nl",
+          "de"
+        ]
+      },
+      "context": {
+        "subject": "nl"
+      },
+      "expected": true
+    },
+    {
+      "name": "in: not matching (\"fr\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "in",
+        "value": [
+          "nl",
+          "de"
+        ]
+      },
+      "context": {
+        "subject": "fr"
+      },
+      "expected": false
+    },
+    {
+      "name": "in: of another type (true)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "in",
+        "value": [
+          "nl",
+          "de"
+        ]
+      },
+      "context": {
+        "subject": true
+      },
+      "expected": false
+    },
+    {
+      "name": "in: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "in",
+        "value": [
+          "nl",
+          "de"
+        ]
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "in: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "in",
+        "value": [
+          "nl",
+          "de"
+        ]
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": false
+    },
+    {
+      "name": "notIn: matching (\"fr\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIn",
+        "value": [
+          "nl",
+          "de"
+        ]
+      },
+      "context": {
+        "subject": "fr"
+      },
+      "expected": true
+    },
+    {
+      "name": "notIn: not matching (\"nl\")",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIn",
+        "value": [
+          "nl",
+          "de"
+        ]
+      },
+      "context": {
+        "subject": "nl"
+      },
+      "expected": false
+    },
+    {
+      "name": "notIn: of another type (true)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIn",
+        "value": [
+          "nl",
+          "de"
+        ]
+      },
+      "context": {
+        "subject": true
+      },
+      "expected": false
+    },
+    {
+      "name": "notIn: missing (missing)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIn",
+        "value": [
+          "nl",
+          "de"
+        ]
+      },
+      "context": {},
+      "expected": false
+    },
+    {
+      "name": "notIn: null (null)",
+      "condition": {
+        "attribute": "subject",
+        "operator": "notIn",
+        "value": [
+          "nl",
+          "de"
+        ]
+      },
+      "context": {
+        "subject": null
+      },
+      "expected": true
+    }
+  ]
+}

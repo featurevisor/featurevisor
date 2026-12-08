@@ -15,8 +15,22 @@ const conformanceSource = readFileSync(
   "utf8",
 );
 const conformance = JSON.parse(conformanceSource);
+const today = JSON.parse(
+  readFileSync(resolve(__dirname, "../../../conformance/conditions-today.json"), "utf8"),
+);
 
 describe("sdk: Conditions", function () {
+  it("keeps today's answer for every comparison with a literal value", () => {
+    expect(today.version).toBe(1);
+    expect(today.cases.length).toBeGreaterThan(150);
+    for (const testCase of today.cases) {
+      expect([
+        testCase.name,
+        allConditionsAreMatched(testCase.condition as Condition, testCase.context),
+      ]).toEqual([testCase.name, testCase.expected]);
+    }
+  });
+
   it("preserves raw floating point spellings for native conformance parsers", () => {
     const cases = conformance.conditionCases.filter((testCase: { name: string }) =>
       /(?:integer actual and floating candidate|floating actual and integer candidate)$/.test(
