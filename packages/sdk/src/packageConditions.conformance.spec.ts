@@ -35,10 +35,15 @@ describe("portable package conditions", () => {
 
   test.each(fixture.cases)("$name", (testCase) => {
     let api: FeaturevisorModuleApi | undefined;
+    // Any warning or error other than an unknown construct failed the case for another reason.
+    const others: string[] = [];
     const f = createFeaturevisor({
       datafile: fixture.datafile,
       context: fixture.context,
-      logLevel: "fatal",
+      logLevel: "warn",
+      onDiagnostic: (diagnostic) => {
+        if (diagnostic.code !== "condition_unsupported") others.push(diagnostic.code);
+      },
     });
     const added = testCase.module?.context;
     if (added) {
@@ -67,5 +72,6 @@ describe("portable package conditions", () => {
       );
       expect(matched).toBe(testCase.expected);
     }
+    expect(others).toEqual([]);
   });
 });
