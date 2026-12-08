@@ -7,11 +7,11 @@ import type { ReadKind } from "@featurevisor/types";
  * number.
  */
 export const ENGINE_CONSTRUCTS = {
-  "valueFrom.attribute": { since: "next", label: "`valueFrom` reading an attribute" },
-  "valueFrom.variable": { since: "next", label: "`valueFrom` reading a global variable" },
-  "valueFrom.feature": { since: "next", label: "`valueFrom` reading a feature's variable" },
+  "valueFrom.attribute": { since: "4.16", label: "`valueFrom` reading an attribute" },
+  "valueFrom.variable": { since: "4.16", label: "`valueFrom` reading a global variable" },
+  "valueFrom.feature": { since: "4.16", label: "`valueFrom` reading a feature's variable" },
   "valueFrom.input": {
-    since: "next",
+    since: "4.16",
     label: "`valueFrom` reading an input beside an attribute or a variable",
   },
 } as const;
