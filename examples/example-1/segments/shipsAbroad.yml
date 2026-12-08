@@ -1,0 +1,10 @@
+description: Orders shipped to another country than the one billed
+
+metadata:
+  owner: checkout-team
+
+conditions:
+  - attribute: shippingCountry
+    operator: notEquals
+    valueFrom:
+      attribute: billingCountry

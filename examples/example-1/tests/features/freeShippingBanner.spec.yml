@@ -1,0 +1,39 @@
+feature: freeShippingBanner
+
+assertions:
+  - description: Over the staging threshold
+    environment: staging
+    at: 50
+    context:
+      cartTotal: 1000
+    expectedToBeEnabled: true
+
+  - description: Below the threshold
+    environment: production
+    at: 50
+    context:
+      cartTotal: 4500
+    expectedToBeEnabled: false
+
+  - description: Over the threshold for the Netherlands
+    environment: production
+    at: 50
+    context:
+      country: nl
+      cartTotal: 4500
+    expectedToBeEnabled: true
+
+  - description: Never for orders shipped abroad
+    environment: production
+    at: 50
+    context:
+      country: nl
+      shippingCountry: de
+      billingCountry: nl
+      cartTotal: 9000
+    expectedToBeEnabled: false
+
+  - description: No cart total to compare
+    environment: production
+    at: 50
+    expectedToBeEnabled: false

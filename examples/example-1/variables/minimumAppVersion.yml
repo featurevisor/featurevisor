@@ -1,0 +1,11 @@
+description: The oldest app version still supported
+
+tags:
+  - all
+
+metadata:
+  owner: platform-team
+
+type: string
+
+defaultValue: 5.5.0

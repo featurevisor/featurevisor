@@ -1,0 +1,21 @@
+feature: forceUpdate
+
+assertions:
+  - description: An older app version updates
+    environment: production
+    at: 50
+    context:
+      appVersion: 5.4.9
+    expectedToBeEnabled: true
+
+  - description: The oldest supported version does not
+    environment: production
+    at: 50
+    context:
+      appVersion: 5.5.0
+    expectedToBeEnabled: false
+
+  - description: No app version to compare
+    environment: staging
+    at: 50
+    expectedToBeEnabled: false
