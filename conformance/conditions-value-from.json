@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text.",
+  "description": "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text. No other warn or error diagnostic may appear, except an error where expected.reason is error.",
   "cases": [
     {
       "name": "unsupported: an unknown operator does not match",
@@ -2521,6 +2521,96 @@
       "expected": {
         "enabled": true,
         "ruleKey": "subject"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: exists never compares with a read",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "email",
+                  "operator": "exists",
+                  "valueFrom": {
+                    "attribute": "domain"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "email": "user-1@example.com",
+        "domain": "example"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
+      },
+      "diagnostics": []
+    },
+    {
+      "name": "attribute: notExists never compares with a read",
+      "group": "attribute",
+      "type": "flag",
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "conditions-value-from",
+        "featurevisorVersion": "4.99.0",
+        "segments": {},
+        "features": {
+          "subject": {
+            "bucketBy": "userId",
+            "traffic": [
+              {
+                "key": "subject",
+                "conditions": {
+                  "attribute": "email",
+                  "operator": "notExists",
+                  "valueFrom": {
+                    "attribute": "domain"
+                  }
+                },
+                "percentage": 100000
+              },
+              {
+                "key": "fallback",
+                "conditions": "*",
+                "percentage": 0
+              }
+            ]
+          }
+        },
+        "variables": {}
+      },
+      "context": {
+        "userId": "user-1",
+        "email": "user-1@example.com",
+        "domain": "example"
+      },
+      "expected": {
+        "enabled": false,
+        "ruleKey": "fallback"
       },
       "diagnostics": []
     },

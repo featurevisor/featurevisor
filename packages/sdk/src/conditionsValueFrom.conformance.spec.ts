@@ -27,11 +27,15 @@ describe("portable conditions with valueFrom", () => {
 
   test.each(fixture.cases as Case[])("$name", (testCase) => {
     const diagnostics: FeaturevisorDiagnostic[] = [];
+    const others: string[] = [];
     const f = createFeaturevisor({
       datafile: testCase.datafile,
       logLevel: "warn",
       onDiagnostic: (diagnostic) => {
         if (diagnostic.code === "condition_unsupported") diagnostics.push(diagnostic);
+        // Anything else failed the case for another reason, unless it expects an error.
+        else if (!(testCase.expected.reason === "error" && diagnostic.level === "error"))
+          others.push(diagnostic.code);
       },
     });
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -59,6 +63,7 @@ describe("portable conditions with valueFrom", () => {
         ),
       })),
     ).toEqual(testCase.diagnostics);
+    expect(others).toEqual([]);
     void f.close();
   });
 });

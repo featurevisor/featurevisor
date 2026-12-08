@@ -106,10 +106,14 @@ function attributesAreMatched(
 /** Operators that match when only the other side of a comparison is missing. */
 const NEGATIVES = " notEquals notIn notIncludes notIncludesAny notContains semverNotEquals ";
 
+/** Operators that take no value, which never compare with a read. */
+const UNARY = " exists notExists isNull notNull empty notEmpty ";
+
 /**
  * Compares two reads, the left side and what `valueFrom` reads. A missing side follows one safe
  * rule: no operator matches a missing left side, and with only the other side missing, each
- * negative operator matches as the complement of its positive one. Patterns are never read.
+ * negative operator matches as the complement of its positive one. Patterns are never read, and
+ * operators that take no value never compare with a read.
  */
 export function readsAreMatched(
   value: unknown,
@@ -125,7 +129,12 @@ export function readsAreMatched(
       message: "A comparison read nothing on one side",
       details: { condition, side: value === undefined ? "left" : "other" },
     });
-  if (value === undefined || /atches$/.test(condition.operator)) return false;
+  if (
+    value === undefined ||
+    /atches$/.test(condition.operator) ||
+    UNARY.indexOf(` ${condition.operator} `) !== -1
+  )
+    return false;
   if (other === undefined) return NEGATIVES.indexOf(` ${condition.operator} `) !== -1;
   // Patterns returned above, so valueIsMatched never asks for a regular expression here.
   return valueIsMatched(

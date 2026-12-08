@@ -159,7 +159,12 @@ function evaluateCase(testCase) {
     datafile: clone(testCase.datafile),
     logLevel: "warn",
     onDiagnostic: (diagnostic) => {
-      if (diagnostic.code !== "condition_unsupported") return;
+      // Any other warning or error means the case failed for another reason than its own,
+      // unless the case expects an evaluation error.
+      if (diagnostic.code !== "condition_unsupported") {
+        if (testCase.expected.reason === "error" && diagnostic.level === "error") return;
+        throw new Error(`${testCase.name}: unexpected ${diagnostic.code}`);
+      }
       diagnostics.push({
         code: diagnostic.code,
         level: diagnostic.level,
@@ -557,6 +562,18 @@ for (const [name, conditions, context, matches] of [
     true,
   ],
   [
+    "exists never compares with a read",
+    compare("email", "exists", "domain"),
+    { email: "user-1@example.com", domain: "example" },
+    false,
+  ],
+  [
+    "notExists never compares with a read",
+    compare("email", "notExists", "domain"),
+    { email: "user-1@example.com", domain: "example" },
+    false,
+  ],
+  [
     "notIn, a null other side is a value, not a list",
     compare("country", "notIn", "allowedCountries"),
     { country: "nl", allowedCountries: null },
@@ -794,7 +811,7 @@ for (const [name, conditions, context] of [
 const valueFromFixture = {
   version: 1,
   description:
-    "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text.",
+    "Comparisons whose other side is read through valueFrom, and conditions an SDK does not know failing closed. Create an instance per case from its datafile, evaluate the flag or global variable named subject with the case's context twice, and compare the fields of expected. Collect condition_unsupported diagnostics and compare their code, level and the details listed. Their message and construct are free text. No other warn or error diagnostic may appear, except an error where expected.reason is error.",
   cases: valueFromCases,
 };
 

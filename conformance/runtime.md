@@ -444,7 +444,8 @@ of the first construct found, and featurevisorVersion when the datafile has
 one. Package conditions are checked the first time each conditions object is
 matched with each set of reader names, since a leaf only a reader answers is
 unknown without that reader, and report the same code with the package's
-type, and its key when given, as entityType and entityKey.
+type, and its key when given, as entityType and entityKey. An SDK may check
+and report them again after its datafile changes.
 `conditions-value-from.json` pins these cases.
 
 Normalize schema version "2" datafiles eagerly on loading and store their
@@ -497,7 +498,9 @@ one rule for a missing side: no operator matches when the left side is
 missing, and when only the other side is missing, `notEquals`, `notIn`,
 `notIncludes`, `notIncludesAny`, `notContains` and `semverNotEquals` match
 and every other operator does not. A null read is present. `matches` and
-`notMatches` never read their pattern, so they do not match. Comparisons with
+`notMatches` never read their pattern, and operators that take no value,
+`exists`, `notExists`, `isNull`, `notNull`, `empty` and `notEmpty`, never
+compare with a read, so none of them match. Comparisons with
 a literal `value` keep the answers `conditions-today.json` pins, where a
 `notEquals` does match a missing attribute. `conditions-value-from.json` pins
 these answers.
