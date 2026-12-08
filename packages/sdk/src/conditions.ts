@@ -306,7 +306,8 @@ export function parseConditionsIfStringified(
     return conditions;
   }
 
-  if (!/^[{[\"]/.test(conditions)) {
+  // As the normalizer and the dependency index read it, whitespace may come first.
+  if (!/^\s*[{[\"]/.test(conditions)) {
     return conditions;
   }
 

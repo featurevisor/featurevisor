@@ -304,6 +304,17 @@ describe("matchConditions on the module API", () => {
 });
 
 describe("conditions as JSON text", () => {
+  test("may start with whitespace, as the normalizer reads it", () => {
+    const { f, api } = setup();
+    expect(
+      api.matchConditions(
+        '  [{"attribute":"country","operator":"equals","value":"nl"}]' as never,
+        {},
+      ),
+    ).toBe(true);
+    void f.close();
+  });
+
   test("are parsed once per text for the current datafile, and again after it changes", () => {
     const { f, api } = setup();
     const text = JSON.stringify({ attribute: "country", operator: "equals", value: "nl" });
