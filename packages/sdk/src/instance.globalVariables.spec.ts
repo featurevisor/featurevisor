@@ -428,7 +428,7 @@ describe("global variables", () => {
   });
 
   it.each(globalVariableConformanceCases)("conformance: $name", (testCase) => {
-    expect(conformance.version).toBe(15);
+    expect(conformance.version).toBe(16);
     const f = createFeaturevisor({
       datafile: conformance.globalVariables.datafile,
       stickyVariables: testCase.stickyVariables,

@@ -36,6 +36,13 @@ remain, and the array list membership count stays 73. Preserve all raw `1.0`
 spellings when syncing this version too. These are runtime tests. Authored
 condition `in` and `notIn` still require string attributes and string candidates.
 
+Version 16 adds `bucketedNumbers`, 18 keys with the MurmurHash3 x86 32-bit
+`hash` of their UTF-8 bytes under seed 1 and the `bucketedNumber` the SDK
+derives from it. The keys cover every length remainder, an empty key, a NUL,
+accents, CJK and an emoji. Run them on every platform the SDK compiles for:
+Dart's web build multiplied 32-bit values as doubles and bucketed every
+rollout differently, which only rollouts below 100 percent show.
+
 ## Unified conditions and the native release gate
 
 The v4 CLI emits `schemaVersion: "4"`. The v4 SDK also reads v3 datafiles.

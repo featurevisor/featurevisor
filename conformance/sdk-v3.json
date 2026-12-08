@@ -1,5 +1,5 @@
 {
-  "version": 15,
+  "version": 16,
   "description": "Featurevisor SDK compatibility contracts, including evaluated variable requirements",
   "requiredFeatureGroupInputs": [
     { "a": false, "b": false },
@@ -805,6 +805,26 @@
     "moduleEnvelopeFields": ["module", "moduleName", "originalError"],
     "errorEventLevels": ["error"]
   },
+  "bucketedNumbers": [
+    { "bucketKey": "", "hash": 1364076727, "bucketedNumber": 31759 },
+    { "bucketKey": "a", "hash": 1485495528, "bucketedNumber": 34586 },
+    { "bucketKey": "ab", "hash": 3087506246, "bucketedNumber": 71886 },
+    { "bucketKey": "abc", "hash": 2859854335, "bucketedNumber": 66586 },
+    { "bucketKey": "abcd", "hash": 2616542610, "bucketedNumber": 60921 },
+    { "bucketKey": "abcde", "hash": 4289507611, "bucketedNumber": 99872 },
+    { "bucketKey": "user-1.fVar", "hash": 4290582034, "bucketedNumber": 99897 },
+    { "bucketKey": "user-1.checkout", "hash": 4179043830, "bucketedNumber": 97300 },
+    { "bucketKey": "123.checkout", "hash": 2941058221, "bucketedNumber": 68476 },
+    { "bucketKey": "bench-2.benchFeature", "hash": 140294116, "bucketedNumber": 3266 },
+    { "bucketKey": "user-42.nl.pricing", "hash": 83952088, "bucketedNumber": 1954 },
+    { "bucketKey": "überraschung", "hash": 1731968108, "bucketedNumber": 40325 },
+    { "bucketKey": "日本語のキー", "hash": 2666781949, "bucketedNumber": 62090 },
+    { "bucketKey": "emoji 🚀 key", "hash": 688415335, "bucketedNumber": 16028 },
+    { "bucketKey": "a.b.c.d.e.f.g.h.i.j.k.l.m", "hash": 585812590, "bucketedNumber": 13639 },
+    { "bucketKey": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "hash": 4092029841, "bucketedNumber": 95274 },
+    { "bucketKey": "\u0000ÿ", "hash": 3584294390, "bucketedNumber": 83453 },
+    { "bucketKey": "1.2.3.4.5.6.7.8.9.10", "hash": 1178041881, "bucketedNumber": 27428 }
+  ],
   "numericBucketKeys": [
     { "value": 1.2345678901234567, "expected": "1.2345678901234567" },
     { "value": 0.30000000000000004, "expected": "0.30000000000000004" },

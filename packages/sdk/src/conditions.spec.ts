@@ -111,7 +111,7 @@ describe("sdk: Conditions", function () {
   });
 
   it("executes every shared condition conformance case", () => {
-    expect(conformance.version).toBe(15);
+    expect(conformance.version).toBe(16);
     expect(conformance.conditionCases).toHaveLength(189);
     expect(
       conformance.conditionCases.filter((testCase: { condition: Condition }) =>

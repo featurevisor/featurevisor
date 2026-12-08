@@ -76,7 +76,7 @@ describe("required feature groups", () => {
       results: boolean[];
     }[],
   )("portable contract: $name", ({ requirements, results }) => {
-    expect(conformance.version).toBe(15);
+    expect(conformance.version).toBe(16);
     let index = 0;
     for (const { a, b } of conformance.requiredFeatureGroupInputs) {
       const f = createFeaturevisor({
