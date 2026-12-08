@@ -2,12 +2,16 @@
 // `lerna version`. `--dry-run` says what it would publish, and publishes nothing.
 //
 // Publishing every package in one go kept stopping part way: v4.12.0, with catalog, core and
-// cli to publish, took four runs of the workflow, each publishing a single package. So this
-// script:
+// cli to publish, took four runs of the workflow, each publishing a single package. The cause
+// was provenance, not npm: Lerna's signing gives each upload to Sigstore's log a few seconds,
+// retries once it is slow, and the retry collides with the entry the first try stored
+// (TLOG_CREATE_ENTRY_ERROR, 409). It strikes a package at random, however far apart packages
+// go, and a fresh run, signing with a fresh key, gets past it. So this script:
 //
-// - publishes one package at a time, in dependency order and a pause apart, so npm has taken a
-//   package before the packages depending on it follow,
-// - after a failure, waits a few minutes and publishes again, which skips what npm already has
+// - publishes in dependency order, as many at once as Lerna runs, without a pause between
+//   packages: a pause of two minutes made v4.14.0 and v4.15.0 take 25 minutes to publish where
+//   the packages themselves took about two, and npm documents no limit it would keep under,
+// - after a failure, waits half a minute and publishes again, which skips what npm already has
 //   and signs provenance with a fresh key, rather than leave the whole job to be rerun,
 // - before each attempt, puts back the package.json files a failed attempt left changed, since
 //   Lerna will not start on a changed working tree,
@@ -28,9 +32,12 @@ function setting(name, fallback) {
 /** Runs of `lerna publish` before giving up */
 const ATTEMPTS = Math.max(1, setting("PUBLISH_ATTEMPTS", 4));
 /** The pause after a failed run, before the next */
-const RETRY_WAIT_SECONDS = setting("PUBLISH_RETRY_WAIT_SECONDS", 180);
-/** The pause after one package is published, before the next starts */
-const PACE_SECONDS = setting("PUBLISH_PACE_SECONDS", 120);
+const RETRY_WAIT_SECONDS = setting("PUBLISH_RETRY_WAIT_SECONDS", 30);
+/**
+ * A pause after each package before the next, none unless set. Kept for a registry that ever
+ * asks for one: it publishes one package at a time, so it costs this many seconds a package.
+ */
+const PACE_SECONDS = setting("PUBLISH_PACE_SECONDS", 0);
 /** How long to wait, once everything is published, for npm to serve it */
 const SERVE_TIMEOUT_SECONDS = setting("PUBLISH_SERVE_TIMEOUT_SECONDS", 600);
 
@@ -40,20 +47,20 @@ const dryRun = process.argv.includes("--dry-run");
 // The release commit stamps it, so a table still saying "next" was not released by Lerna.
 execFileSync("node", ["scripts/stamp-since.mjs", "--check"], { stdio: "inherit" });
 
-// Lerna's throttle publishes one package at a time, starting the next one the given number of
-// seconds after the one before ends. Packages go in dependency order, and `from-package` skips
-// versions npm already has. A version npm took but does not show yet is tried again, and Lerna
-// counts npm's refusal to publish over it as published.
+// Packages go in dependency order, a package's dependents only once it is published, and
+// `from-package` skips versions npm already has. A version npm took but does not show yet is
+// tried again, and Lerna counts npm's refusal to publish over it as published.
 const lernaPublish = [
   "lerna",
   "publish",
   "from-package",
   "--no-private",
   "--yes",
-  // Without --throttle, Lerna ignores the size and the delay and publishes at once.
-  "--throttle",
-  "--throttle-size=1",
-  `--throttle-delay=${PACE_SECONDS}`,
+  // Lerna's throttle publishes one package at a time, starting the next the given number of
+  // seconds after the one before ends. Without --throttle it ignores the size and the delay.
+  ...(PACE_SECONDS > 0
+    ? ["--throttle", "--throttle-size=1", `--throttle-delay=${PACE_SECONDS}`]
+    : []),
 ];
 
 /**
@@ -134,7 +141,7 @@ async function waitUntilServed(packages) {
   const deadline = Date.now() + SERVE_TIMEOUT_SECONDS * 1000;
   let waiting = await notServed(packages);
   while (waiting.length > 0 && Date.now() < deadline) {
-    await delay(Math.min(15_000, deadline - Date.now()));
+    await delay(Math.min(5_000, deadline - Date.now()));
     waiting = await notServed(waiting);
   }
   return waiting;

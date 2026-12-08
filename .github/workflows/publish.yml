@@ -17,8 +17,8 @@ jobs:
   ci:
     name: Publish
     runs-on: ubuntu-latest
-    # Publishing pauses between packages and after a failure, so it needs more than the checks
-    timeout-minutes: 60
+    # Publishing tries again after a failure and waits for npm to serve what it published
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -62,7 +62,7 @@ jobs:
           npx lerna version --conventional-commits --conventional-graduate --exact --yes --no-push
 
       - name: Publish
-        # One package at a time in dependency order, a pause apart, trying again a few minutes
+        # In dependency order, without a pause between packages, trying again half a minute
         # after a failure (scripts/publish-packages.mjs). It publishes only versions missing
         # from npm, so a job that still fails can be resumed by running it again.
         run: |
