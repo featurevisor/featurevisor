@@ -754,6 +754,20 @@ for (const [name, valueFrom, operator, matches] of [
     features: disabled,
   });
 
+// A literal comparison keeps its answers: a variable with no value compares as null when read
+// whole, whether it has no path or an empty one.
+for (const [name, conditions] of [
+  [
+    "a literal comparison reads a variable with no value as null",
+    { feature: "closed", variable: "threshold", operator: "isNull" },
+  ],
+  [
+    "a literal comparison reads it as null through an empty path too",
+    { feature: "closed", variable: "threshold", path: [], operator: "isNull" },
+  ],
+])
+  flagCase("feature", name, { conditions, context: {}, matches: true, features: disabled });
+
 // A feature whose rule reads its own variable never finishes. The error is the answer, and
 // `not` around it does not turn it into a match.
 const ownThreshold = {

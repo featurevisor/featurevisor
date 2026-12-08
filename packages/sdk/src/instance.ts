@@ -773,9 +773,9 @@ export class Featurevisor {
     }
     if ("variable" in conditions) {
       const value = this.read(leaf, dependencies);
-      // A variable with no value has always compared as null with a literal.
+      // A variable with no value has always compared as null with a literal, read whole.
       return valueIsMatched(
-        value === undefined && conditions.path === undefined ? null : value,
+        value === undefined && !(conditions.path && conditions.path.length) ? null : value,
         conditions,
         (pattern, flags) => this.getRegex(pattern, flags),
       );
@@ -792,7 +792,14 @@ export class Featurevisor {
     }
     // A leaf only a package knows, such as `input`, is read through the package's reader.
     const readers = dependencies.readers;
-    const kind = readers && Object.keys(leaf).find((name) => hasOwn(readers, name));
+    // The unknown check leaves one reader's key per leaf, so walking the readers finds it.
+    let kind: string | undefined;
+    if (readers)
+      for (const name in readers)
+        if (hasOwn(leaf, name)) {
+          kind = name;
+          break;
+        }
     if (kind) return this.matchReaders(leaf, kind, readers!, dependencies);
     return matchGroup(
       conditions as Condition[] | { and?: Condition[]; or?: Condition[]; not?: Condition[] },
@@ -812,7 +819,12 @@ export class Featurevisor {
     const getRegex = (pattern: string, flags: string) => this.getRegex(pattern, flags);
     const value = readers[kind](leaf[kind]);
     if (from === undefined) return valueIsMatched(value, leaf as never, getRegex);
-    const other = Object.keys(from).find((name) => hasOwn(readers, name));
+    let other: string | undefined;
+    for (const name in readers)
+      if (hasOwn(from, name)) {
+        other = name;
+        break;
+      }
     // An attribute, a variable or a feature's variable is read as any comparison reads them,
     // with the safe rule for a missing side.
     if (!other)
@@ -842,7 +854,7 @@ export class Featurevisor {
       return getValueFromContext(dependencies.context, source.attribute);
     const readers = dependencies.readers;
     if (readers)
-      for (const name in source) if (hasOwn(readers, name)) return readers[name](source[name]);
+      for (const name in readers) if (hasOwn(source, name)) return readers[name](source[name]);
     if (typeof source.variable !== "string") return undefined;
     try {
       const value = this.evaluateRequiredVariable(source as never, dependencies);
