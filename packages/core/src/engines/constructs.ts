@@ -2,23 +2,31 @@ import type { ReadKind } from "@featurevisor/types";
 
 /**
  * Constructs an older SDK cannot read, with the Featurevisor release that first reads each.
- * A pull request writes `since: "next"`, and the release stamps the version it publishes
- * (scripts/stamp-since.mjs), so a release that slips never publishes a wrong number.
+ * A pull request marks a new construct's `since` as "next", and the release stamps the version
+ * it publishes (scripts/stamp-since.mjs), so a release that slips never publishes a wrong
+ * number.
  */
 export const ENGINE_CONSTRUCTS = {
   "valueFrom.attribute": { since: "next", label: "`valueFrom` reading an attribute" },
   "valueFrom.variable": { since: "next", label: "`valueFrom` reading a global variable" },
   "valueFrom.feature": { since: "next", label: "`valueFrom` reading a feature's variable" },
+  "valueFrom.input": {
+    since: "next",
+    label: "`valueFrom` reading an input beside an attribute or a variable",
+  },
 } as const;
 
 export type EngineConstructId = keyof typeof ENGINE_CONSTRUCTS;
 
-/** The construct a read is when `valueFrom` reads it. Reads released before `engines` have none. */
-export const VALUE_FROM_CONSTRUCTS: Record<ReadKind, EngineConstructId | undefined> = {
+/**
+ * The construct a read is when `valueFrom` reads it. An input compared with an input was
+ * released with schemas in 4.14, so only an input beside another kind of read counts.
+ */
+export const VALUE_FROM_CONSTRUCTS: Record<ReadKind, EngineConstructId> = {
   attribute: "valueFrom.attribute",
   variable: "valueFrom.variable",
   feature: "valueFrom.feature",
-  input: undefined,
+  input: "valueFrom.input",
 };
 
 /** The release that comes before every other, for constructs not released yet. */
@@ -26,9 +34,10 @@ export const NEXT_RELEASE = "next";
 
 type Release = [number, number, number];
 
+/** A release, with a prerelease such as a CLI's own `4.16.0-beta.1` read as its release. */
 function parseRelease(value: string): Release | undefined {
-  const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/.exec(value);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3] || 0)] : undefined;
+  const match = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-[0-9A-Za-z.-]+)?$/.exec(value);
+  return match ? [Number(match[1]), Number(match[2] || 0), Number(match[3] || 0)] : undefined;
 }
 
 function compareReleases(a: Release, b: Release): number {
@@ -47,19 +56,26 @@ export function isNewerThan(since: string, floor: string): boolean {
 /**
  * The lowest release a target's `engines.featurevisor` allows. Only lower bounds mean
  * anything, since a newer SDK reads every older datafile within a major: `>=4.16`, `^4.16` and
- * a bare `4.16` all give 4.16. Returns an error instead when the range is not one, or is below
- * 4.0 or above the running CLI.
+ * a bare `4.16` all give 4.16, and `>=4` gives 4.0. Returns an error instead when the range is
+ * not one, or is below 4.0 or above the running CLI.
  */
 export function parseEnginesFloor(
   range: string,
   cliVersion: string,
 ): { floor: string } | { error: string } {
-  const match = /^\s*(?:>=|\^)?\s*(v?\d+\.\d+(?:\.\d+)?)\s*$/.exec(range);
+  const example = `the lowest Featurevisor release your applications' SDKs support, such as ">=4.16"`;
+  const match = /^\s*(>=|\^|>)?\s*v?(\d+(?:\.\d+){0,2})(-[0-9A-Za-z.-]+)?\s*$/.exec(range);
+  if (match?.[1] === ">")
+    return { error: `engines.featurevisor names a release with >=: write ${example}.` };
+  if (match?.[3])
+    return {
+      error: `engines.featurevisor names a release, not a prerelease: write ${example}.`,
+    };
   if (!match)
     return {
-      error: `engines.featurevisor takes the lowest Featurevisor release your applications' SDKs support, such as ">=4.16". Upper bounds and other ranges are not supported, since a newer SDK reads every older datafile.`,
+      error: `engines.featurevisor takes ${example}. Upper bounds and other ranges are not supported, since a newer SDK reads every older datafile.`,
     };
-  const floor = match[1].replace(/^v/, "");
+  const floor = match[2].includes(".") ? match[2] : `${match[2]}.0`;
   if (compareReleases(parseRelease(floor)!, [4, 0, 0]) < 0)
     return {
       error: `engines.featurevisor starts at 4.0. Datafiles for the v3 SDK come from a target with schemaVersion "2".`,

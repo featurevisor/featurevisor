@@ -1681,10 +1681,11 @@ export async function lintProject(
   }
 
   // Definitions that schemaVersion "2" targets carry must have a schema "2"
-  // form. Projects without such a target only read their target files.
+  // form, and what a target with `engines` delivers must be within it. Projects
+  // without such a target only read their target files.
   if (
     !options.entityType ||
-    ["feature", "segment", "variable", "target"].includes(options.entityType)
+    ["feature", "segment", "variable", "schema", "target"].includes(options.entityType)
   ) {
     // Targets the loop above skipped, because of --entityType or --keyPattern.
     for (const key of targets) {

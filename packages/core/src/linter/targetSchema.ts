@@ -48,10 +48,15 @@ export function getTargetZodSchema(projectConfig: ProjectConfig) {
       context: z.record(z.string(), z.unknown()).optional(),
       engines: z
         .object({
-          featurevisor: z.string().superRefine((range, context) => {
-            const parsed = parseEnginesFloor(range, getFeaturevisorVersion());
-            if ("error" in parsed) context.addIssue({ code: "custom", message: parsed.error });
-          }),
+          featurevisor: z
+            .string({
+              error: () =>
+                'engines.featurevisor is a release in quotes, such as ">=4.16", since YAML reads 4.16 as a number',
+            })
+            .superRefine((range, context) => {
+              const parsed = parseEnginesFloor(range, getFeaturevisorVersion());
+              if ("error" in parsed) context.addIssue({ code: "custom", message: parsed.error });
+            }),
         })
         .strict()
         .optional(),

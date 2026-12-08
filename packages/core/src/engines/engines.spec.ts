@@ -18,6 +18,18 @@ describe("engines: the lowest release a target supports", () => {
     expect(parseEnginesFloor(">=v4.3.0", "4.16.0")).toEqual({ floor: "4.3.0" });
     // Without a known CLI release, any floor from 4.0 is accepted.
     expect(parseEnginesFloor(">=4.99", "unknown")).toEqual({ floor: "4.99" });
+    // A major alone is its first release, and a prerelease CLI counts as its release.
+    expect(parseEnginesFloor(">=4", "4.16.0")).toEqual({ floor: "4.0" });
+    expect(parseEnginesFloor(">=4.16", "4.16.0-beta.1")).toEqual({ floor: "4.16" });
+  });
+
+  it("says what to write for an exclusive bound and a prerelease", () => {
+    expect(parseEnginesFloor(">4.15", "4.16.0")).toEqual({
+      error: expect.stringContaining("names a release with >="),
+    });
+    expect(parseEnginesFloor(">=4.16.0-beta.1", "4.16.0")).toEqual({
+      error: expect.stringContaining("not a prerelease"),
+    });
   });
 
   it("refuses upper bounds, other ranges, v3 and releases newer than the CLI", () => {
@@ -44,7 +56,11 @@ describe("engines: the lowest release a target supports", () => {
 
   it("finds valueFrom reads that have a release, on either left side, with their paths", () => {
     const feature = {
-      conditions: [{ attribute: "a", operator: "equals", valueFrom: { input: "b" } }],
+      conditions: [
+        // An input beside an attribute is new, and two inputs are as old as schemas.
+        { attribute: "a", operator: "equals", valueFrom: { input: "b" } },
+        { input: "a", operator: "equals", valueFrom: { input: "b" } },
+      ],
       rules: {
         production: [
           {
@@ -70,6 +86,7 @@ describe("engines: the lowest release a target supports", () => {
       ],
     };
     expect(findEngineConstructs("feature", feature)).toEqual([
+      { path: ["conditions", 0, "valueFrom"], construct: "valueFrom.input" },
       {
         path: ["rules", "production", 0, "conditions", "not", 0, "valueFrom"],
         construct: "valueFrom.variable",
@@ -165,6 +182,13 @@ describe("engines on targets in lint", () => {
         '`valueFrom` reading an attribute needs the next Featurevisor release, and target "browsers" supports 4.0 and later (engines.featurevisor). Keep it out of what that target delivers, or raise engines.featurevisor once the applications\' SDKs support it.',
       ],
     ]);
+    // A target whose context supplies both sides folds the comparison away, so it needs nothing.
+    write(
+      "targets/browsers.yml",
+      'description: Browsers\n\ntag: web\n\ncontext:\n  userId: user-1\n  deviceId: user-1\n\nengines:\n  featurevisor: ">=4.0"\n',
+    );
+    const folded = await lint();
+    expect(folded.errors).toEqual([]);
     // Without engines, a target delivers it.
     write("targets/browsers.yml", "description: Browsers\n\ntag: web\n");
     expect((await lint()).errors.filter((error) => error.code === "engines_unsupported")).toEqual(

@@ -60,6 +60,10 @@ async function main() {
   assert.equal(releaseOf("4.16.0"), "4.16");
   assert.equal(releaseOf("4.16.2"), "4.16.2");
   assert.ok(hasUnstamped('{ since: "next" }'));
+  assert.ok(hasUnstamped('{\n  since: "next",\n}'));
+  // Only the table's entries change, never the same words in a comment.
+  assert.equal(stampSince('// writes `since: "next"`', "4.16.0"), '// writes `since: "next"`');
+  assert.equal(stampSince('{ since: "next", id }', "4.16.0"), '{ since: "4.16", id }');
   console.log("The release version script stamps constructs for engines.");
 }
 
