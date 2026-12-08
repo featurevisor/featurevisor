@@ -1134,6 +1134,58 @@ describe("mutations under conditions", () => {
     ).toBeUndefined();
   });
 
+  test("valueFrom compares a field with the context and with a variable", () => {
+    const booking = {
+      hash: "b1",
+      type: "object",
+      properties: {
+        checkIn: { type: "string", format: "date-time" },
+        guests: { type: "integer" },
+      },
+      issues: [
+        {
+          key: "checkInPast",
+          conditions: [
+            { input: "checkIn", operator: "before", valueFrom: { attribute: "currentDate" } },
+          ],
+          path: "checkIn",
+          message: "Choose today or a later date",
+        },
+        {
+          key: "tooManyGuests",
+          conditions: [
+            { input: "guests", operator: "greaterThan", valueFrom: { variable: "maxGuests" } },
+          ],
+          path: "guests",
+          message: "Too many guests",
+        },
+      ],
+    } as unknown as DatafileSchema;
+    const f = createFeaturevisor({
+      datafile: {
+        ...datafile({ booking }),
+        variables: { maxGuests: { type: "integer", defaultValue: 4 } },
+      } as DatafileContent,
+      logLevel: "fatal",
+    });
+    const s = createSchemas(f);
+    const today = { currentDate: "2026-12-07T00:00:00Z" };
+
+    expect(
+      s.validate("booking", { checkIn: "2026-12-24T00:00:00Z", guests: 2 }, today).issues,
+    ).toBeUndefined();
+    expect(
+      codes(s.validate("booking", { checkIn: "2026-12-01T00:00:00Z", guests: 5 }, today).issues),
+    ).toEqual([
+      ["refine", "checkIn"],
+      ["refine", "guests"],
+    ]);
+    // Without currentDate in the context the comparison does not match, so the date passes.
+    expect(
+      s.validate("booking", { checkIn: "2026-12-01T00:00:00Z", guests: 2 }).issues,
+    ).toBeUndefined();
+  });
+
   test("an issue names the mutation that set or changed its rule", () => {
     const s = mutating();
     const business = { accountType: "business", displayName: "Ada", address: { country: "DE" } };

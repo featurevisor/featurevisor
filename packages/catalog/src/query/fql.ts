@@ -600,6 +600,17 @@ function parseWhere(text: string, offset: number): { where: ReportWhere; reads: 
     const leaf = conditions as Record<string, unknown>;
     if (typeof leaf.attribute === "string") {
       if (!reads[leaf.attribute]) names.add(leaf.attribute);
+      // A bare name after the operator compares with another property of the row, and a read
+      // such as variable('x') with what it answers, either way round.
+      if (leaf.valueFrom !== undefined) {
+        const other = (leaf.valueFrom as { attribute?: unknown }).attribute;
+        if (typeof other !== "string")
+          throw new Failure(
+            "WHERE compares a property with a value or with another property, such as owner == maintainer.",
+            offset,
+          );
+        if (!reads[other]) names.add(other);
+      }
       return leaf;
     }
     return Object.fromEntries(

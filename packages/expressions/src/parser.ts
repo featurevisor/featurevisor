@@ -21,8 +21,10 @@ import type {
   ExpressionNode,
   ExpressionOptions,
   ExpressionParseResult,
+  ExpressionReadValue,
   ExpressionValue,
 } from "./types.js";
+import { isReadValue } from "./types.js";
 
 export const DEFAULT_MAX_LENGTH = 10000;
 export const DEFAULT_MAX_DEPTH = 64;
@@ -104,8 +106,6 @@ class Parser {
   private readonly maxDepth: number;
   /** The last leaf parsed, to explain what may have been meant after it. */
   private lastLeaf?: ExpressionLeafNode;
-  /** While an `input(...)` leaf's comparison is read, where `input(...)` may be the value. */
-  private comparingInput = false;
 
   constructor(
     private readonly source: string,
@@ -382,25 +382,26 @@ class Parser {
       if (name === "feature" || name === "variable") return this.parseRead(name, start);
       if (name === "input") return this.parseInput(start);
       if (name === "semver") {
+        // `semver(read) > name` says the same as `read > semver(name)`, and a version written
+        // in quotes stays in semver(...), so `semver('5.5.0') < name` is `name > semver('5.5.0')`.
+        const written =
+          /^\(\s*((?:[^()'\n]|'[^'\n]*'|\([^()\n]*\))+?)\s*\)\s*(==|!=|<=|>=|<|>)\s*([a-zA-Z_][\w./-]*)(?![\w(])/.exec(
+            this.source.slice(nameEnd),
+          );
+        const flipped = written && { "<": ">", ">": "<", "<=": ">=", ">=": "<=" }[written[2]];
         this.fail(
           "expression_semver_subject",
           "`semver(...)` goes on the value side of a comparison.",
           start,
           nameEnd,
-          "Compare a version like this: appVersion >= semver('5.5.0').",
+          !written
+            ? "Compare a version like this: appVersion >= semver('5.5.0')."
+            : written[1].startsWith("'")
+              ? `Write ${written[3]} ${flipped || written[2]} semver(${written[1]}).`
+              : `Write ${written[1]} ${written[2]} semver(${written[3]}).`,
         );
       }
-      // a segment and an attribute are named without a call
-      const inside = /^\(\s*'([^'\n]*)'\s*\)/.exec(this.source.slice(nameEnd));
-      const hint =
-        name === "segment" && inside
-          ? `A segment is named on its own: ${inside[1]}.`
-          : name === "attribute" && inside
-            ? `An attribute is named on its own before its operator: ${inside[1]} == ...`
-            : this.options.input
-              ? "The calls are feature('...'), variable('...'), input('...') and semver('...')."
-              : "The calls are feature('...'), variable('...') and semver('...').";
-      this.fail("expression_unknown_call", `Unknown call \`${name}(\`.`, start, nameEnd + 1, hint);
+      this.unknownCall(name, start, nameEnd, false);
     }
 
     if (name === "and" || name === "or") {
@@ -448,6 +449,58 @@ class Parser {
     };
     this.lastLeaf = node;
     return node;
+  }
+
+  /** A call no expression knows, on either side of a comparison. */
+  private unknownCall(name: string, start: number, nameEnd: number, valueSide: boolean): never {
+    // A segment and an attribute are named without a call.
+    const inside = /^\(\s*'([^'\n]*)'\s*\)/.exec(this.source.slice(nameEnd));
+    const hint =
+      name === "segment" && inside && !valueSide
+        ? `A segment is named on its own: ${inside[1]}.`
+        : name === "attribute" && inside
+          ? valueSide
+            ? `An attribute is named on its own after an operator too: ... == ${inside[1]}`
+            : `An attribute is named on its own before its operator: ${inside[1]} == ...`
+          : this.options.input
+            ? "The calls are feature('...'), variable('...'), input('...') and semver('...')."
+            : "The calls are feature('...'), variable('...') and semver('...').";
+    this.fail("expression_unknown_call", `Unknown call \`${name}(\`.`, start, nameEnd + 1, hint);
+  }
+
+  /**
+   * A read named on the value side, `name` having been scanned from `start`: a bare name reads
+   * an attribute, and `variable(...)`, `feature(...)` and `input(...)` read as they do before an
+   * operator. A keyword in another case fails here, as it does on the left, so print and parse
+   * agree on every bare name.
+   */
+  private scanRead(name: string, start: number): ExpressionReadValue {
+    if (this.peek() === "(") {
+      if (name === "variable") return this.scanVariableValue(start);
+      if (name === "feature") return this.scanFeatureValue(start);
+      if (name === "input") return this.scanInputValue(start);
+      this.unknownCall(name, start, this.pos, true);
+    }
+    const keyword = KEYWORDS.find((word) => word === name.toLowerCase());
+    if (keyword && keyword !== name) {
+      this.fail(
+        "expression_keyword_case",
+        `\`${name}\` is written in lowercase: \`${keyword}\`.`,
+        start,
+        this.pos,
+      );
+    }
+    if (keyword) {
+      this.fail(
+        "expression_unquoted_value",
+        "Values are quoted.",
+        start,
+        this.pos,
+        `Write ${quote(name)}.`,
+      );
+    }
+    // Lint, which knows every attribute, catches a value that was meant to be quoted.
+    return { type: "attribute", attribute: name, start, end: this.pos };
   }
 
   /** The quoted argument of a call such as `feature('checkout')`, with the position after `)`. */
@@ -506,13 +559,7 @@ class Parser {
       );
     }
     const subject = this.source.slice(start, subjectEnd);
-    this.comparingInput = true;
-    let comparison: ExpressionComparison | undefined;
-    try {
-      comparison = this.parseComparison(subject);
-    } finally {
-      this.comparingInput = false;
-    }
+    const comparison = this.parseComparison(subject);
     if (!comparison) {
       this.fail(
         "expression_input_comparison",
@@ -533,19 +580,44 @@ class Parser {
   }
 
   /** `input(...)` after an operator, which compares one field with another. */
-  private scanInputValue(start: number): ExpressionValue {
+  private scanInputValue(start: number): ExpressionReadValue {
     this.checkInputAllowed(start);
     const path = this.scanCallArgument("input", start, "path", "password");
-    if (!this.comparingInput) {
+    return { type: "input", path, start, end: this.pos };
+  }
+
+  /** `variable('...')` after an operator, with its path, which compiles to `valueFrom`. */
+  private scanVariableValue(start: number): ExpressionReadValue {
+    const variable = this.scanCallArgument("variable", start, "key", "freeShippingThreshold");
+    const path = this.parsePath();
+    return { type: "variable", variable, path, start, end: this.pos };
+  }
+
+  /** `feature('...').name` after an operator, which reads one of the feature's variables. */
+  private scanFeatureValue(start: number): ExpressionReadValue {
+    const feature = this.scanCallArgument("feature", start, "key", "plan");
+    const accessorStart = this.pos;
+    const accessor = this.parseAccessor(false);
+    if (!accessor || "index" in accessor) {
       this.fail(
-        "expression_input_value",
-        "`input(...)` as a value compares two fields, so the condition starts with `input(...)` too.",
+        "expression_feature_value",
+        "A feature on the value side reads one of its variables.",
         start,
         this.pos,
-        "Compare two fields, such as input('confirmPassword') == input('password').",
+        `Name the variable, such as feature(${quote(feature)}).threshold. Compare a flag on its own, such as feature(${quote(feature)}) == true.`,
       );
     }
-    return { type: "input", path, start, end: this.pos };
+    if (accessor.style === "dot" && accessor.name === "variation") {
+      this.fail(
+        "expression_feature_value",
+        "A variation is compared on the left, with a variation name.",
+        accessorStart,
+        this.pos,
+        `Write feature(${quote(feature)}).variation == 'control'.`,
+      );
+    }
+    const path = this.parsePath();
+    return { type: "variable", variable: accessor.name, feature, path, start, end: this.pos };
   }
 
   private parseRead(kind: "feature" | "variable", start: number): ExpressionNode {
@@ -650,6 +722,16 @@ class Parser {
           start,
           end: value.end,
         });
+      }
+      if (comparison.operator === "equals" && value?.type === "attribute") {
+        // A variation name, not an attribute: a variation never compares with a read.
+        this.fail(
+          "expression_unquoted_value",
+          "Values are quoted.",
+          value.start,
+          value.end,
+          `Write ${subject} == ${quote(value.attribute)}.`,
+        );
       }
       const sample = value?.type === "string" ? quote(value.value) : "'control'";
       this.fail(
@@ -784,7 +866,9 @@ class Parser {
       const operatorEnd = this.pos;
       const value = this.parseValue(symbol, undefined);
       const operator: Operator =
-        value.type === "semver" ? SYMBOL_OPERATORS[symbol].semver : SYMBOL_OPERATORS[symbol].plain;
+        value.type === "semver" || value.type === "semverRead"
+          ? SYMBOL_OPERATORS[symbol].semver
+          : SYMBOL_OPERATORS[symbol].plain;
       this.checkSymbolValue(symbol, value, subject);
       return { operator, operatorStart: start, operatorEnd, value };
     }
@@ -944,8 +1028,8 @@ class Parser {
   }
 
   private checkSymbolValue(symbol: Symbol, value: ExpressionValue, subject: string) {
-    // Another field's value, of whatever type the field has.
-    if (value.type === "input") return;
+    // A value read from elsewhere, of whatever type lint finds it has.
+    if (isReadValue(value) || value.type === "semverRead") return;
     if (value.type === "list") {
       this.fail(
         "expression_list_value",
@@ -983,19 +1067,22 @@ class Parser {
 
   private checkWordValue(operator: Operator, value: ExpressionValue, subject: string) {
     const text = this.source.slice(value.start, value.end);
-    if (value.type === "input") {
+    if (isReadValue(value)) {
       if (REGEX_OPERATORS.includes(operator)) {
         this.fail(
-          "expression_input_pattern",
-          `\`${operator}\` never takes its pattern from \`input(...)\`, since a pattern from a user is one nobody reviewed.`,
+          value.type === "input" ? "expression_input_pattern" : "expression_read_pattern",
+          `\`${operator}\` never takes its pattern from ${value.type === "input" ? "`input(...)`" : "a read"}, since a pattern from a user is one nobody reviewed.`,
           value.start,
           value.end,
+          value.type === "attribute"
+            ? `Write a pattern, such as ${subject} ${operator} /${value.attribute}/.`
+            : undefined,
         );
       }
-      // Another field's value, a list for list operators, of whatever type the field has.
+      // A value read from elsewhere, a list for list operators, of whatever type it has.
       return;
     }
-    if (value.type === "semver") {
+    if (value.type === "semver" || value.type === "semverRead") {
       this.fail(
         "expression_semver_operator",
         `\`semver(...)\` compares only with ==, !=, <, <=, > and >=.`,
@@ -1092,30 +1179,16 @@ class Parser {
         start + 1,
       );
     }
-    if (/[a-zA-Z]/.test(character)) {
+    // A name on the value side starts with a letter or `_`, since a digit or `-` starts a number.
+    if (/[a-zA-Z_]/.test(character)) {
       const name = this.scanName();
       if (name === "true" || name === "false") {
         return { type: "boolean", value: name === "true", start, end: this.pos };
       }
       if (name === "null") return { type: "null", value: null, start, end: this.pos };
       if (name === "semver" && this.peek() === "(") return this.scanSemver(start);
-      if (name === "input" && this.peek() === "(") return this.scanInputValue(start);
-      const keyword = ["true", "false", "null"].find((word) => word === name.toLowerCase());
-      if (keyword) {
-        this.fail(
-          "expression_keyword_case",
-          `\`${name}\` is written in lowercase: \`${keyword}\`.`,
-          start,
-          this.pos,
-        );
-      }
-      this.fail(
-        "expression_unquoted_value",
-        "Values are quoted.",
-        start,
-        this.pos,
-        `Write ${quote(name)}.`,
-      );
+      // A bare name reads an attribute, as it does before an operator.
+      return this.scanRead(name, start);
     }
     if (character === "(" && operator && LIST_OPERATORS.includes(operator)) {
       // SQL writes a list in parentheses
@@ -1271,7 +1344,25 @@ class Parser {
           "Compare with a list field as a whole, such as input('primaryTag') in input('tags').",
         );
       }
-      if (item.type === "regex" || item.type === "semver") {
+      if (item.type === "attribute") {
+        this.fail(
+          "expression_unquoted_value",
+          "Values are quoted.",
+          item.start,
+          item.end,
+          `Write ${quote(item.attribute)}. To compare with a list read from elsewhere, compare with it as a whole, such as country in variable('allowedCountries').`,
+        );
+      }
+      if (item.type === "variable") {
+        this.fail(
+          "expression_list_item",
+          "A list holds strings, numbers, booleans and null, not reads.",
+          item.start,
+          item.end,
+          "Compare with a list read from elsewhere as a whole, such as country in variable('allowedCountries').",
+        );
+      }
+      if (item.type === "regex" || item.type === "semver" || item.type === "semverRead") {
         this.fail(
           "expression_list_item",
           `A list holds strings, numbers, booleans and null, not ${item.type === "regex" ? "regular expressions" : "versions"}.`,
@@ -1360,13 +1451,31 @@ class Parser {
     this.pos++; // (
     this.skipTrivia();
     if (this.peek() !== "'") {
-      this.fail(
-        "expression_semver_argument",
-        "`semver(...)` takes a version in single quotes.",
-        start,
-        this.pos + 1,
-        "Write it like this: semver('5.5.0').",
-      );
+      // A read compared as a version: a bare name, variable(...), feature(...).name or input(...).
+      const readStart = this.pos;
+      // A name starts with a letter or `_`. A number without quotes is a version left unquoted.
+      const name = /[a-zA-Z_]/.test(this.peek()) ? this.scanName() : "";
+      const calls = ["variable", "feature", "input"];
+      if (
+        !name ||
+        KEYWORDS.includes(name.toLowerCase()) ||
+        (this.peek() === "(" && !calls.includes(name))
+      ) {
+        this.fail(
+          "expression_semver_argument",
+          "`semver(...)` takes one version or one read.",
+          start,
+          Math.max(this.pos, readStart + 1),
+          "Write it like this: semver('5.5.0'), semver(minimumAppVersion) or semver(variable('minimumAppVersion')).",
+        );
+      }
+      const read = this.scanRead(name, readStart);
+      this.skipTrivia();
+      if (this.peek() !== ")") {
+        this.fail("expression_read_close", "Missing `)` after the read.", start, this.pos);
+      }
+      this.pos++;
+      return { type: "semverRead", read, start, end: this.pos };
     }
     const version = this.scanString();
     this.skipTrivia();

@@ -12,6 +12,7 @@ import { print, type ExpressionOptions } from "@featurevisor/expressions";
 import { colorize } from "../tester/cliFormat";
 import { mutationEntries } from "../builder/mutationEntries";
 import { getConditionReferences } from "../datasource/conditions";
+import { describeRead } from "./probeConditions";
 import type { ConditionsProbe, ConditionProbeNode } from "./probeConditions";
 
 export interface ExplanationEvidence {
@@ -540,6 +541,12 @@ function describeFeatureResult(value: unknown): string {
     .join(", ");
 }
 
+/** What a comparison compares with: its value, or what its `valueFrom` reads, in words. */
+function operandOf(leaf: Record<string, unknown>): string {
+  if (leaf.valueFrom !== undefined) return ` ${describeRead(leaf.valueFrom)}`;
+  return leaf.value !== undefined ? ` ${compact(leaf.value)}` : "";
+}
+
 function describeSelector(value: unknown): string {
   if (value === "*") return "everyone";
   if (typeof value === "string") return value;
@@ -570,12 +577,12 @@ function describeSelector(value: unknown): string {
       notIncludesAny: "includes none of",
     };
     const operator = String(group.operator);
-    return `${group.attribute} ${operators[operator] ?? operator}${group.value !== undefined ? ` ${compact(group.value)}` : ""}`;
+    return `${group.attribute} ${operators[operator] ?? operator}${operandOf(group)}`;
   }
   if (typeof group.variable === "string") {
     const owner = group.feature ? `${group.feature}.` : "global ";
     const path = Array.isArray(group.path) ? group.path.map(String).join(".") : group.path;
-    return `${owner}${group.variable}${path ? ` at ${path}` : ""} ${group.operator}${group.value !== undefined ? ` ${compact(group.value)}` : ""}`;
+    return `${owner}${group.variable}${path ? ` at ${path}` : ""} ${group.operator}${operandOf(group)}`;
   }
   if (typeof group.feature === "string") {
     return `${group.feature} ${group.enabled === false ? "disabled" : "enabled"}${group.variation !== undefined ? `, variation ${compact(group.variation)}` : ""}`;
@@ -737,9 +744,14 @@ export function printExplanation(
             : node.leafKind === "segment"
               ? String(node.passed)
               : "<missing path>";
-          const expected = node.expectedPresent ? ` ${compact(node.expected)}` : "";
+          const expected = node.expectedPresent
+            ? ` ${compact(node.expected)}`
+            : node.expectedFrom
+              ? " <missing>"
+              : "";
+          const from = node.expectedFrom ? ` (${node.expectedFrom})` : "";
           console.log(
-            `${prefix}${identity}: ${operand}${node.operator ? ` ${node.operator}` : ""}${expected}${error}`,
+            `${prefix}${identity}: ${operand}${node.operator ? ` ${node.operator}` : ""}${expected}${from}${error}`,
           );
         }
       }

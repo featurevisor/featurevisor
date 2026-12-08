@@ -1,3 +1,4 @@
+import { getComparisonReads } from "@featurevisor/expressions";
 import type { Conditions } from "@featurevisor/types";
 
 import type { AllowedConditions, ConditionKind, ConditionLocation } from "../config";
@@ -34,15 +35,19 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-/** A string is a segment key. `{ feature, variable }` reads a feature, so it is a feature. */
-function getConditionKind(leaf: unknown): ConditionKind | undefined {
-  if (typeof leaf === "string") return "segment";
-  if (!isObject(leaf)) return undefined;
-  if (typeof leaf.attribute === "string") return "attribute";
-  if (typeof leaf.feature === "string") return "feature";
-  if (typeof leaf.variable === "string") return "variable";
-  if (typeof leaf.input === "string") return "input";
-  return undefined;
+/**
+ * Every kind a leaf reads, once each, with where it first sits. A string is a segment key.
+ * `{ feature, variable }` reads a feature, so it is a feature. A comparison counts what its
+ * `valueFrom` reads too, so `shippingCountry != billingCountry` is one attribute condition.
+ */
+function getConditionKinds(leaf: unknown): Array<{ kind: ConditionKind; at: Path }> {
+  if (typeof leaf === "string") return [{ kind: "segment", at: [] }];
+  if (!isObject(leaf)) return [];
+  const kinds: Array<{ kind: ConditionKind; at: Path }> = [];
+  for (const read of getComparisonReads(leaf))
+    if (!kinds.some((entry) => entry.kind === read.kind))
+      kinds.push({ kind: read.kind, at: read.side === "other" ? ["valueFrom"] : [] });
+  return kinds;
 }
 
 /**
@@ -80,15 +85,16 @@ export function getConditionKindIssues(
   const visit = (location: ConditionLocation, conditions: unknown, path: Path) => {
     if (conditions === undefined || allowedConditions[location] === undefined) return;
     walkConditionLeaves(conditions as Conditions, (leaf, leafPath) => {
-      const kind = getConditionKind(leaf);
-      if (!kind || allows(location, kind)) return;
-      issues.push({
-        path: [...path, ...leafPath],
-        message: `${KIND_LABELS[kind]} are not allowed in ${LOCATION_LABELS[location]}. ${hint(
-          location,
-          kind,
-        )}, or allow "${kind}" in allowedConditions.${location}.`,
-      });
+      for (const { kind, at } of getConditionKinds(leaf)) {
+        if (allows(location, kind)) continue;
+        issues.push({
+          path: [...path, ...leafPath, ...at],
+          message: `${KIND_LABELS[kind]} are not allowed in ${LOCATION_LABELS[location]}. ${hint(
+            location,
+            kind,
+          )}, or allow "${kind}" in allowedConditions.${location}.`,
+        });
+      }
     });
   };
 

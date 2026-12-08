@@ -1,6 +1,6 @@
 {
   "kind": "featurevisor.sdk-package-conditions",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "datafile": {
     "schemaVersion": "4",
     "revision": "1",
@@ -25,6 +25,16 @@
             }
           ]
         }
+      },
+      "future": {
+        "hash": "u1",
+        "conditions": [
+          {
+            "attribute": "country",
+            "operator": "equalsIgnoringCase",
+            "value": "NL"
+          }
+        ]
       }
     },
     "features": {
@@ -51,7 +61,12 @@
         ]
       }
     },
-    "variables": {}
+    "variables": {
+      "maxGuests": {
+        "type": "integer",
+        "defaultValue": 4
+      }
+    }
   },
   "context": {
     "country": "nl"
@@ -154,6 +169,72 @@
       "expected": false
     },
     {
+      "name": "two reads: notIn needs a list on the other side, so text never matches",
+      "conditions": {
+        "input": "a",
+        "operator": "notIn",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": "nl",
+        "b": "de"
+      },
+      "expected": false
+    },
+    {
+      "name": "two reads: notIn with a list on the other side",
+      "conditions": {
+        "input": "a",
+        "operator": "notIn",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": "nl",
+        "b": [
+          "de"
+        ]
+      },
+      "expected": true
+    },
+    {
+      "name": "two reads: notIncludes looks for one value, so a list never matches",
+      "conditions": {
+        "input": "a",
+        "operator": "notIncludes",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": [
+          "x"
+        ],
+        "b": [
+          "y"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "two reads: notIncludes needs a list on the left, so text never matches",
+      "conditions": {
+        "input": "a",
+        "operator": "notIncludes",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": "x",
+        "b": "y"
+      },
+      "expected": false
+    },
+    {
       "name": "value is always a value, even an object naming a reader",
       "conditions": {
         "input": "confirm",
@@ -186,7 +267,21 @@
       "expected": false
     },
     {
-      "name": "a source no reader answers does not match",
+      "name": "valueFrom reads an attribute from the context",
+      "conditions": {
+        "input": "country",
+        "operator": "equals",
+        "valueFrom": {
+          "attribute": "country"
+        }
+      },
+      "input": {
+        "country": "nl"
+      },
+      "expected": true
+    },
+    {
+      "name": "valueFrom reads an attribute that differs",
       "conditions": {
         "input": "confirm",
         "operator": "equals",
@@ -202,13 +297,144 @@
       "expected": false
     },
     {
+      "name": "a missing attribute on the other side follows the safe rule",
+      "conditions": {
+        "input": "confirm",
+        "operator": "notEquals",
+        "valueFrom": {
+          "attribute": "billingCountry"
+        }
+      },
+      "input": {
+        "confirm": "a"
+      },
+      "expected": true
+    },
+    {
+      "name": "a missing input compared with an attribute matches nothing",
+      "conditions": {
+        "input": "missing",
+        "operator": "notEquals",
+        "valueFrom": {
+          "attribute": "country"
+        }
+      },
+      "input": {
+        "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "an attribute compared with an input reads the input",
+      "conditions": {
+        "attribute": "country",
+        "operator": "equals",
+        "valueFrom": {
+          "input": "country"
+        }
+      },
+      "input": {
+        "country": "nl"
+      },
+      "expected": true
+    },
+    {
+      "name": "an attribute against a missing input follows the safe rule",
+      "conditions": {
+        "attribute": "country",
+        "operator": "notEquals",
+        "valueFrom": {
+          "input": "missing"
+        }
+      },
+      "input": {
+        "confirm": "a"
+      },
+      "expected": true
+    },
+    {
+      "name": "a global variable compared with an input reads the input",
+      "conditions": {
+        "variable": "maxGuests",
+        "operator": "lessThan",
+        "valueFrom": {
+          "input": "guests"
+        }
+      },
+      "input": {
+        "guests": 5
+      },
+      "expected": true
+    },
+    {
+      "name": "a global variable against an input that is not more",
+      "conditions": {
+        "variable": "maxGuests",
+        "operator": "lessThan",
+        "valueFrom": {
+          "input": "guests"
+        }
+      },
+      "input": {
+        "guests": 4
+      },
+      "expected": false
+    },
+    {
+      "name": "a source the SDK does not know does not match",
+      "conditions": {
+        "not": [
+          {
+            "input": "confirm",
+            "operator": "equals",
+            "valueFrom": {
+              "session": "country"
+            }
+          }
+        ]
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": false,
+      "reports": [
+        {
+          "entityType": "schema",
+          "entityKey": "subject"
+        }
+      ]
+    },
+    {
+      "name": "a segment holding a construct the SDK does not know fails the whole block, even under not",
+      "conditions": {
+        "not": [
+          "future"
+        ]
+      },
+      "expected": false,
+      "reports": [
+        {
+          "entityType": "segment",
+          "entityKey": "future"
+        }
+      ]
+    },
+    {
       "name": "without a reader for its kind, a leaf does not match",
       "conditions": {
         "input": "accountType",
         "operator": "equals",
         "value": "business"
       },
-      "expected": false
+      "expected": false,
+      "reports": [
+        {
+          "entityType": "schema",
+          "entityKey": "subject"
+        }
+      ]
     },
     {
       "name": "an absent read does not exist",
@@ -298,6 +524,33 @@
       },
       "input": {
         "nothing": null
+      },
+      "expected": false
+    },
+    {
+      "name": "a leaf compared with nothing includes nothing, even from a list holding null",
+      "conditions": {
+        "input": "tags",
+        "operator": "includes"
+      },
+      "input": {
+        "tags": [
+          null,
+          "a"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "a leaf compared with nothing does not notInclude either",
+      "conditions": {
+        "input": "tags",
+        "operator": "notIncludes"
+      },
+      "input": {
+        "tags": [
+          "a"
+        ]
       },
       "expected": false
     },
@@ -455,6 +708,195 @@
         "confirm": "a"
       },
       "expected": true
+    },
+    {
+      "name": "conditions as JSON text may start with whitespace",
+      "conditions": "  {\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}",
+      "expected": true
+    },
+    {
+      "name": "conditions as JSON text may start with a new line",
+      "conditions": "\n[{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}]",
+      "expected": true
+    },
+    {
+      "name": "calls: a package that changes values in its conditions gets answers for them as they are now",
+      "conditions": {
+        "or": [
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "nl"
+          },
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "be"
+          }
+        ]
+      },
+      "calls": [
+        {
+          "expected": true
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                0,
+                "value"
+              ],
+              "value": "de"
+            }
+          ],
+          "expected": false
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                1,
+                "operator"
+              ],
+              "value": "notEquals"
+            }
+          ],
+          "expected": true
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                1
+              ],
+              "value": {
+                "attribute": "country",
+                "operator": "in",
+                "value": [
+                  "de",
+                  "fr"
+                ]
+              }
+            }
+          ],
+          "expected": false
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                1,
+                "value",
+                1
+              ],
+              "value": "nl"
+            }
+          ],
+          "expected": true
+        }
+      ]
+    },
+    {
+      "name": "calls: a construct the SDK does not know reports once for each entry",
+      "conditions": {
+        "attribute": "country",
+        "operator": "atLeast",
+        "value": 1
+      },
+      "calls": [
+        {
+          "key": "signUp",
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "signUp"
+            }
+          ]
+        },
+        {
+          "key": "signUp",
+          "expected": false
+        },
+        {
+          "key": "checkout",
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "checkout"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "calls: the same readers in another order are one set of readers",
+      "conditions": {
+        "attribute": "country",
+        "operator": "atLeast",
+        "value": 1
+      },
+      "input": {},
+      "calls": [
+        {
+          "readers": [
+            "input",
+            "item"
+          ],
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "subject"
+            }
+          ]
+        },
+        {
+          "readers": [
+            "item",
+            "input"
+          ],
+          "expected": false
+        }
+      ]
+    },
+    {
+      "name": "calls: conditions checked without a reader are checked again with it",
+      "conditions": {
+        "input": "total",
+        "operator": "equals",
+        "value": 5
+      },
+      "input": {
+        "total": 5
+      },
+      "calls": [
+        {
+          "readers": [],
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "subject"
+            }
+          ]
+        },
+        {
+          "readers": [
+            "input"
+          ],
+          "expected": true
+        },
+        {
+          "readers": [],
+          "expected": false
+        }
+      ]
     }
   ]
 }

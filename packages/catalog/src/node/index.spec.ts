@@ -6,6 +6,7 @@ import http from "http";
 import { EventEmitter } from "events";
 
 import {
+  buildAttributeConditionValues,
   exportCatalog,
   isLoopbackHost,
   resolveCatalogRequestPath,
@@ -1996,6 +1997,45 @@ describe("catalog export", () => {
       },
     ]);
     expect(index.entities.feature[0]).toMatchObject({ environmentsDiffer: true });
+  });
+
+  it("lists comparisons with a read among an attribute's condition values, on either side", () => {
+    const values = buildAttributeConditionValues({
+      segment: {
+        shipsAbroad: {
+          conditions: [
+            {
+              attribute: "shippingCountry",
+              operator: "notEquals",
+              valueFrom: { attribute: "billingCountry" },
+            },
+          ],
+        },
+      },
+      feature: {},
+      variable: {
+        maxSeats: {
+          conditions: [
+            { variable: "minSeats", operator: "lessThan", valueFrom: { attribute: "seatsUsed" } },
+          ],
+        },
+      },
+    } as never);
+    expect(values.get("shippingCountry")).toEqual([
+      expect.objectContaining({
+        path: "shippingCountry",
+        operator: "notEquals",
+        values: [],
+        reads: [{ attribute: "billingCountry" }],
+      }),
+    ]);
+    // The attribute on the other side is listed first, with the operator swapped.
+    expect(values.get("billingCountry")).toEqual([
+      expect.objectContaining({ operator: "notEquals", reads: [{ attribute: "shippingCountry" }] }),
+    ]);
+    expect(values.get("seatsUsed")).toEqual([
+      expect.objectContaining({ operator: "greaterThan", reads: [{ variable: "minSeats" }] }),
+    ]);
   });
 
   it("records --with-query in the manifest, and leaves it out otherwise", async () => {

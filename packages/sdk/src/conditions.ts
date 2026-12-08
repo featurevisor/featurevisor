@@ -78,9 +78,75 @@ export function conditionIsMatched(
   condition: PlainCondition,
   context: Context,
   getRegex: GetRegex,
+  reportDiagnostic?: FeaturevisorDiagnosticReporter,
 ): boolean {
-  return valueIsMatched(getValueFromContext(context, condition.attribute), condition, getRegex);
+  return condition.valueFrom === undefined
+    ? valueIsMatched(getValueFromContext(context, condition.attribute), condition, getRegex)
+    : attributesAreMatched(condition, context, reportDiagnostic);
 }
+
+/** Two attributes compared. Only an attribute is read from the context alone. */
+function attributesAreMatched(
+  condition: PlainCondition,
+  context: Context,
+  reportDiagnostic?: FeaturevisorDiagnosticReporter,
+): boolean {
+  const from = (condition.valueFrom as { attribute?: string }).attribute;
+  return (
+    typeof from === "string" &&
+    readsAreMatched(
+      getValueFromContext(context, condition.attribute),
+      getValueFromContext(context, from),
+      condition,
+      reportDiagnostic,
+    )
+  );
+}
+
+/** Operators that match when only the other side of a comparison is missing. */
+const NEGATIVES = " notEquals notIn notIncludes notIncludesAny notContains semverNotEquals ";
+
+/** Operators that take no value, which never compare with a read. */
+const UNARY = " exists notExists isNull notNull empty notEmpty ";
+
+/**
+ * Compares two reads, the left side and what `valueFrom` reads. A missing side follows one safe
+ * rule: no operator matches a missing left side, and with only the other side missing, each
+ * negative operator matches as the complement of its positive one. Patterns are never read, and
+ * operators that take no value never compare with a read.
+ */
+export function readsAreMatched(
+  value: unknown,
+  other: unknown,
+  condition: Pick<PlainCondition, "operator">,
+  reportDiagnostic?: FeaturevisorDiagnosticReporter,
+): boolean {
+  // Debug only, and only built when a side is missing.
+  if (value === undefined || other === undefined)
+    reportDiagnostic?.({
+      level: "debug",
+      code: "condition_read_missing",
+      message: "A comparison read nothing on one side",
+      details: { condition, side: value === undefined ? "left" : "other" },
+    });
+  if (
+    value === undefined ||
+    /atches$/.test(condition.operator) ||
+    UNARY.indexOf(` ${condition.operator} `) !== -1
+  )
+    return false;
+  if (other === undefined) return NEGATIVES.indexOf(` ${condition.operator} `) !== -1;
+  // Patterns returned above, so valueIsMatched never asks for a regular expression here.
+  return valueIsMatched(
+    value,
+    { operator: condition.operator, value: other as never },
+    undefined as never,
+  );
+}
+
+/** Every operator valueIsMatched knows, as space separated text, beside it so gzip shares the names. */
+export const OPERATORS =
+  " equals notEquals exists notExists isNull notNull empty notEmpty greaterThan greaterThanOrEquals lessThan lessThanOrEquals contains notContains startsWith endsWith semverEquals semverNotEquals semverGreaterThan semverGreaterThanOrEquals semverLessThan semverLessThanOrEquals before after includes notIncludes includesAny notIncludesAny matches notMatches in notIn ";
 
 /** Shared comparisons for context conditions and evaluated variable requirements. */
 export function valueIsMatched(
@@ -240,7 +306,8 @@ export function parseConditionsIfStringified(
     return conditions;
   }
 
-  if (!/^[{[\"]/.test(conditions)) {
+  // As the normalizer and the dependency index read it, whitespace may come first.
+  if (!/^\s*[{[\"]/.test(conditions)) {
     return conditions;
   }
 
@@ -283,7 +350,7 @@ export function allConditionsAreMatched(
 
   if ("attribute" in conditions) {
     try {
-      return conditionIsMatched(conditions, context, getRegex);
+      return conditionIsMatched(conditions, context, getRegex, reportDiagnostic);
     } catch (e) {
       reportDiagnostic?.({
         level: "warn",

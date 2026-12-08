@@ -68,7 +68,15 @@ export interface EvaluationDataProvider {
   /** Current membership for a later callback phase. */
   readonly modules: FeaturevisorModule[];
   getFeature(featureKey: FeatureKey): Feature | undefined;
-  conditionsAreMatched(conditions: Conditions, dependencies: EvaluateDependencies): boolean;
+  /**
+   * `normalized` says the conditions belong to a definition the SDK normalized, so it may
+   * keep what their shape says on them.
+   */
+  conditionsAreMatched(
+    conditions: Conditions,
+    dependencies: EvaluateDependencies,
+    normalized?: boolean,
+  ): boolean;
   getMatchedTraffic(traffic: Traffic[], dependencies: EvaluateDependencies): Traffic | undefined;
   getMatchedForce(
     featureKey: FeatureKey | Feature,
@@ -587,7 +595,7 @@ function evaluate(options: EvaluateOptions, flagOnly = false): Evaluation {
     if (
       type === "flag" &&
       feature.conditions !== undefined &&
-      !datafile.conditionsAreMatched(feature.conditions, options)
+      !datafile.conditionsAreMatched(feature.conditions, options, true)
     ) {
       evaluation = {
         type,
@@ -770,7 +778,8 @@ function evaluate(options: EvaluateOptions, flagOnly = false): Evaluation {
 
           const overrideIndex = overrides.findIndex(
             (o) =>
-              o.conditions !== undefined && datafile.conditionsAreMatched(o.conditions, options),
+              o.conditions !== undefined &&
+              datafile.conditionsAreMatched(o.conditions, options, true),
           );
 
           if (overrideIndex !== -1) {
@@ -845,7 +854,8 @@ function evaluate(options: EvaluateOptions, flagOnly = false): Evaluation {
 
           const overrideIndex = overrides.findIndex(
             (o) =>
-              o.conditions !== undefined && datafile.conditionsAreMatched(o.conditions, options),
+              o.conditions !== undefined &&
+              datafile.conditionsAreMatched(o.conditions, options, true),
           );
 
           if (overrideIndex !== -1) {

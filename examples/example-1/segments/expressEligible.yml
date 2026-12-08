@@ -1,0 +1,11 @@
+description: Orders large enough for express shipping, from the minimum its feature sets per market
+
+metadata:
+  owner: checkout-team
+
+conditions:
+  - attribute: cartTotal
+    operator: greaterThanOrEquals
+    valueFrom:
+      feature: expressShipping
+      variable: minimumOrder

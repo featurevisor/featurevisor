@@ -298,6 +298,67 @@ describe("datafile dependency index", () => {
     expect(variables).toEqual(["currency", "summary", "final"]);
   });
 
+  it("follows what a comparison reads through valueFrom", () => {
+    const index = createDatafileDependencyIndex({
+      schemaVersion: "4",
+      revision: "value-from",
+      segments: {},
+      features: {
+        freeShipping: feature({
+          traffic: [
+            {
+              key: "everyone",
+              conditions: "*",
+              percentage: 100000,
+              variables: { threshold: 4000 },
+            },
+          ] as never,
+        }),
+        banner: feature({
+          traffic: [
+            {
+              key: "overThreshold",
+              conditions: JSON.stringify([
+                {
+                  attribute: "cartTotal",
+                  operator: "greaterThanOrEquals",
+                  valueFrom: { variable: "freeShippingThreshold" },
+                },
+              ]),
+              percentage: 100000,
+            },
+          ] as never,
+        }),
+        expressBadge: feature({
+          traffic: [
+            {
+              key: "overMinimum",
+              conditions: [
+                {
+                  attribute: "cartTotal",
+                  operator: "greaterThanOrEquals",
+                  valueFrom: { feature: "freeShipping", variable: "threshold" },
+                },
+              ],
+              percentage: 100000,
+            },
+          ] as never,
+        }),
+      },
+      variables: {
+        freeShippingThreshold: { type: "integer", defaultValue: 5000 },
+      },
+    } as never);
+    const features: string[] = [];
+    const variables = ["freeShippingThreshold"];
+    addDatafileDependencyChanges(features, variables, [], index);
+    expect(features).toEqual(["banner"]);
+
+    const fromFeature: string[] = ["freeShipping"];
+    addDatafileDependencyChanges(fromFeature, [], [], index);
+    expect(fromFeature).toEqual(["freeShipping", "expressBadge"]);
+  });
+
   it("keeps same-named feature and global variable identities separate", () => {
     const index = createDatafileDependencyIndex({
       schemaVersion: "2",

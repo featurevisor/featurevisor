@@ -1,0 +1,24 @@
+segment: shipsAbroad
+
+assertions:
+  - description: Shipped to another country than the one billed
+    context:
+      shippingCountry: de
+      billingCountry: nl
+    expectedToMatch: true
+
+  - description: Shipped where it was billed
+    context:
+      shippingCountry: nl
+      billingCountry: nl
+    expectedToMatch: false
+
+  - description: No shipping country to compare
+    context:
+      billingCountry: nl
+    expectedToMatch: false
+
+  - description: No billing country, so any shipping country differs
+    context:
+      shippingCountry: nl
+    expectedToMatch: true

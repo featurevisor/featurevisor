@@ -311,6 +311,24 @@ describe("runReport, what people get", () => {
     ).toEqual(["search | (any other) | On"]);
   });
 
+  it("compares two properties of a row", () => {
+    expect(run("FROM features\nWHERE key == bucketBy\nSELECT key").rows).toEqual([]);
+    expect(
+      run("FROM features\nWHERE key != bucketBy and owners includes 'platform-team'\nSELECT key")
+        .rows,
+    ).toEqual(["search"]);
+    expect(parseFql("FROM features\nWHERE key == nonsense", project).errors[0].message).toContain(
+      "nonsense",
+    );
+    // A read compares either way round, as the row holds what it answers.
+    const either = [
+      "FROM features\nWHERE key != variable('supportEmail')\nSELECT key",
+      "FROM features\nWHERE variable('supportEmail') != key\nSELECT key",
+    ].map((source) => run(source).rows);
+    expect(either[0].length).toBeGreaterThan(0);
+    expect(either[0]).toEqual(either[1]);
+  });
+
   it("leaves out of VARY * what the features a report requires bucket by", () => {
     const required = datafile({
       pricing: {

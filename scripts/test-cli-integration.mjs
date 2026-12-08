@@ -1048,7 +1048,11 @@ function testStandardProject(projectDirectoryPath) {
     projectDirectoryPath,
     ["build", "--print", "--environment=production", "--target=checkout"],
     (datafile) => {
-      assert.deepEqual(Object.keys(datafile.variables), ["checkoutSettings"]);
+      // freeShippingThreshold comes along because freeShippingBanner's rules read it.
+      assert.deepEqual(Object.keys(datafile.variables), [
+        "checkoutSettings",
+        "freeShippingThreshold",
+      ]);
       assert.ok(datafile.features.pricing);
       assert.ok(datafile.features.sidebar);
       assert.equal(datafile.variables.supportEmail, undefined);

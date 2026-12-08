@@ -74,6 +74,13 @@ function printRegex(pattern: unknown, flags: unknown): string | undefined {
   return `/${pattern.replace(/\//g, "\\/")}/${flags ?? ""}`;
 }
 
+/** One key of a path: `.name` when it reads bare, and `['...']` otherwise. */
+function printKey(key: string): string {
+  return /^[a-zA-Z0-9_-]+$/.test(key) && !/^(0|[1-9]\d*)$/.test(key)
+    ? `.${key}`
+    : `[${quoteString(key)}]`;
+}
+
 function printPath(path: unknown): string | undefined {
   if (path === undefined) return "";
   const segments =
@@ -86,19 +93,54 @@ function printPath(path: unknown): string | undefined {
     if (typeof segment === "number") {
       if (!Number.isInteger(segment) || segment < 0) return undefined;
       result += `[${segment}]`;
-    } else if (typeof segment === "string") {
-      result +=
-        /^[a-zA-Z0-9_-]+$/.test(segment) && !/^(0|[1-9]\d*)$/.test(segment)
-          ? `.${segment}`
-          : `[${quoteString(segment)}]`;
-    } else return undefined;
+    } else if (typeof segment === "string") result += printKey(segment);
+    else return undefined;
   }
   return result;
 }
 
 /**
- * A comparison as an expression writes it. `read` is another field's `input(...)`, written
- * where the value goes, for a leaf whose `valueFrom` reads it.
+ * What a `valueFrom` reads, as an expression writes it on the value side: a bare name for an
+ * attribute, and a call for everything else. Undefined when it has no expression form.
+ */
+function printRead(from: unknown, options: ExpressionOptions): string | undefined {
+  if (!isObject(from)) return undefined;
+  if (typeof from.attribute === "string") {
+    // After an operator, a digit or `-` starts a number, so a name starts with a letter or `_`.
+    if (
+      !hasOnlyKeys(from, ["attribute"]) ||
+      !isBareName(from.attribute, options) ||
+      !/^[a-zA-Z_]/.test(from.attribute)
+    )
+      return undefined;
+    return from.attribute;
+  }
+  if (typeof from.input === "string") {
+    if (!options.input || !hasOnlyKeys(from, ["input"]) || from.input === "") return undefined;
+    return `input(${quoteString(from.input)})`;
+  }
+  if (typeof from.variable === "string") {
+    if (!hasOnlyKeys(from, ["feature", "variable", "path"]) || from.variable === "")
+      return undefined;
+    return printVariableRead(from.feature, from.variable, from.path);
+  }
+  return undefined;
+}
+
+/** `variable('...')` with its path, or `feature('...').name` with its path. */
+function printVariableRead(feature: unknown, variable: string, path: unknown): string | undefined {
+  const printedPath = printPath(path);
+  if (printedPath === undefined) return undefined;
+  if (feature === undefined) return `variable(${quoteString(variable)})${printedPath}`;
+  if (typeof feature !== "string" || feature === "") return undefined;
+  // `.variation` reads the variation, so a variable named so is written in brackets.
+  const key = variable === "variation" ? `[${quoteString(variable)}]` : printKey(variable);
+  return `feature(${quoteString(feature)})${key}${printedPath}`;
+}
+
+/**
+ * A comparison as an expression writes it. `read` is what its `valueFrom` reads, written where
+ * the value goes.
  */
 function printComparison(
   subject: string,
@@ -109,11 +151,12 @@ function printComparison(
   if (typeof operator !== "string" || !isOperator(operator)) return undefined;
   const spelling = OPERATOR_SPELLINGS[operator as Operator];
   if (read !== undefined) {
-    // No pattern is read from a field, and versions compare only with semver('...').
+    // No pattern is read from elsewhere, and a version operator wraps the read in semver(...).
     if (spelling.form === "postfix" || REGEX_OPERATORS.includes(operator as Operator))
       return undefined;
-    if (spelling.form === "symbol" && spelling.semver) return undefined;
     if (condition.regexFlags !== undefined) return undefined;
+    if (spelling.form === "symbol" && spelling.semver)
+      return `${subject} ${spelling.symbol} semver(${read})`;
     return `${subject} ${spelling.form === "symbol" ? spelling.symbol : operator} ${read}`;
   }
   const value = condition.value;
@@ -149,6 +192,18 @@ function printComparison(
   return printed === undefined ? undefined : `${subject} ${operator} ${printed}`;
 }
 
+/** A comparison with a literal `value`, or with what its `valueFrom` reads. */
+function printWithValueFrom(
+  subject: string,
+  condition: Record<string, unknown>,
+  options: ExpressionOptions,
+): string | undefined {
+  if (!has(condition, "valueFrom")) return printComparison(subject, condition);
+  if (has(condition, "value")) return undefined;
+  const read = printRead(condition.valueFrom, options);
+  return read === undefined ? undefined : printComparison(subject, condition, read);
+}
+
 function printLeaf(value: unknown, options: ExpressionOptions): string | undefined {
   if (typeof value === "string") {
     return value !== "*" && !isExpression(value, options) && isBareName(value, options)
@@ -158,9 +213,10 @@ function printLeaf(value: unknown, options: ExpressionOptions): string | undefin
   if (!isObject(value)) return undefined;
 
   if (typeof value.attribute === "string") {
-    if (!hasOnlyKeys(value, ["attribute", "operator", "value", "regexFlags"])) return undefined;
+    if (!hasOnlyKeys(value, ["attribute", "operator", "value", "valueFrom", "regexFlags"]))
+      return undefined;
     if (!isBareName(value.attribute, options)) return undefined;
-    return printComparison(value.attribute, value);
+    return printWithValueFrom(value.attribute, value, options);
   }
 
   if (typeof value.input === "string") {
@@ -168,37 +224,27 @@ function printLeaf(value: unknown, options: ExpressionOptions): string | undefin
     if (!hasOnlyKeys(value, ["input", "operator", "value", "valueFrom", "regexFlags"]))
       return undefined;
     const subject = `input(${quoteString(value.input)})`;
-    if (!has(value, "valueFrom")) {
-      return printComparison(subject, value);
-    }
-    const from = value.valueFrom;
-    if (has(value, "value")) return undefined;
-    if (!isObject(from) || !hasOnlyKeys(from, ["input"])) return undefined;
-    if (typeof from.input !== "string" || from.input === "") return undefined;
-    return printComparison(subject, value, `input(${quoteString(from.input)})`);
+    return printWithValueFrom(subject, value, options);
   }
 
   if (typeof value.variable === "string") {
-    if (!hasOnlyKeys(value, ["feature", "variable", "path", "operator", "value", "regexFlags"])) {
+    if (
+      !hasOnlyKeys(value, [
+        "feature",
+        "variable",
+        "path",
+        "operator",
+        "value",
+        "valueFrom",
+        "regexFlags",
+      ])
+    ) {
       return undefined;
     }
     if (value.variable === "") return undefined;
-    const path = printPath(value.path);
-    if (path === undefined) return undefined;
-    let subject: string;
-    if (value.feature !== undefined) {
-      if (typeof value.feature !== "string" || value.feature === "") return undefined;
-      const key =
-        /^[a-zA-Z0-9_-]+$/.test(value.variable) &&
-        !/^(0|[1-9]\d*)$/.test(value.variable) &&
-        value.variable !== "variation"
-          ? `.${value.variable}`
-          : `[${quoteString(value.variable)}]`;
-      subject = `feature(${quoteString(value.feature)})${key}${path}`;
-    } else {
-      subject = `variable(${quoteString(value.variable)})${path}`;
-    }
-    return printComparison(subject, value);
+    const subject = printVariableRead(value.feature, value.variable, value.path);
+    if (subject === undefined) return undefined;
+    return printWithValueFrom(subject, value, options);
   }
 
   if (typeof value.feature === "string") {

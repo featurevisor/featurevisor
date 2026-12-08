@@ -45,7 +45,9 @@ import type {
 } from "./events.js";
 import {
   allConditionsAreMatched,
+  getValueFromContext,
   parseConditionsIfStringified,
+  readsAreMatched,
   valueIsMatched,
 } from "./conditions.js";
 import type {
@@ -69,6 +71,7 @@ import { getValueByType, type VariableGetter } from "./variable.js";
 import { getStickyChangeKeys } from "./keys.js";
 import { recordSegment, recordVariable, track } from "./reads.js";
 import { matchGroup } from "./groups.js";
+import { findUnsupportedCondition, unsupportedDiagnostic } from "./supported.js";
 import {
   entityKinds,
   invalidConditions,
@@ -289,11 +292,12 @@ function hasUnreportedKey(
   next: Record<string, unknown>,
   reported: string[],
 ) {
-  const reportedKeys = new Set(reported);
+  const reportedKeys: Record<string, 1> = Object.create(null);
+  for (const key of reported) reportedKeys[key] = 1;
 
   return (
-    Object.keys(previous).some((key) => !reportedKeys.has(key)) ||
-    Object.keys(next).some((key) => !reportedKeys.has(key))
+    Object.keys(previous).some((key) => !reportedKeys[key]) ||
+    Object.keys(next).some((key) => !reportedKeys[key])
   );
 }
 
@@ -335,6 +339,73 @@ type Listeners = {
 
 type InstanceEvaluationDataProvider = EvaluateDependencies["datafile"];
 
+/**
+ * Whether conditions read attributes alone, so they are answered without the dependency
+ * session. A comparison of an attribute reads attributes alone unless its other side reads a
+ * variable or a feature. A leaf of another kind, such as a package's `input`, is answered in
+ * matchConditions, and a group whose value is not a list matches nothing, as matchGroup
+ * answers it.
+ */
+function readsAttributesAlone(conditions: Conditions): boolean {
+  if (typeof conditions !== "object" || conditions === null) return false;
+  if ("attribute" in conditions)
+    return (
+      conditions.valueFrom === undefined ||
+      typeof (conditions.valueFrom as { attribute?: unknown }).attribute === "string"
+    );
+  const children = Array.isArray(conditions)
+    ? conditions
+    : "and" in conditions
+      ? conditions.and
+      : "or" in conditions
+        ? conditions.or
+        : "not" in conditions
+          ? conditions.not
+          : undefined;
+  return (
+    Array.isArray(children) &&
+    children.every(readsAttributesAlone) &&
+    !("feature" in conditions || "variable" in conditions)
+  );
+}
+
+const ALONE = "__featurevisorAttributesAlone";
+
+/**
+ * Whether conditions the SDK owns read attributes alone, worked out the first time they are
+ * matched and kept on them. The SDK owns every tree of a normalized definition, parsed from
+ * text or copied when given as objects, so keeping a property on one changes nothing an
+ * application gave it, and the property is one no enumeration, spread or JSON sees. Without a
+ * WeakMap this is how the SDK remembers a fact about conditions it reads again and again.
+ */
+function ownAttributesAlone(conditions: Conditions): boolean {
+  if (typeof conditions !== "object" || conditions === null) return false;
+  const known = (conditions as unknown as Record<string, boolean | undefined>)[ALONE];
+  if (known !== undefined) return known;
+  const alone = readsAttributesAlone(conditions);
+  if (Object.isExtensible(conditions)) Object.defineProperty(conditions, ALONE, { value: alone });
+  return alone;
+}
+
+/** A package's conditions, parsed once when given as text, and what their shape says. */
+interface PackageCheck {
+  conditions: Conditions;
+  /** The construct found without readers, or undefined when every set of readers knows all. */
+  found: string | undefined;
+  /** Whether they read attributes alone, so they are answered without the session. */
+  alone: boolean;
+  /** For conditions with a leaf only a reader knows, what each set of reader names found. */
+  byNames?: Record<string, string>;
+}
+
+function checkPackageConditions(conditions: Conditions): PackageCheck {
+  return {
+    conditions,
+    found: findUnsupportedCondition(conditions),
+    alone: readsAttributesAlone(conditions),
+  };
+}
+
 export class Featurevisor {
   // from options
   private context: Context = {};
@@ -349,13 +420,25 @@ export class Featurevisor {
   private dependencyIndex?: DatafileDependencyIndex;
   private evaluationGeneration = 0;
   private regexCache: Record<string, RegExp> = {};
-  private attributeConditions = new WeakMap<object, boolean>();
   /**
-   * A package's conditions as Core writes them, JSON text, parsed once per text
-   * for the current datafile. Repeating the parsed object also lets the caches
-   * keyed by conditions find it again.
+   * A package's conditions as Core writes them, JSON text, parsed and checked once per text
+   * for the current datafile, at most 1,000 texts before starting over.
    */
-  private packageConditions = new Map<string, Conditions>();
+  private packageTexts: Record<string, PackageCheck> = createLookup();
+  private packageTextCount = 0;
+  /**
+   * A package's conditions given as objects, the 32 used last, newest last, with what their
+   * shape says. Values are always read as they are now. Without a WeakMap the SDK cannot key
+   * on any object, so it compares the few a package uses again and again.
+   */
+  private packageObjects: object[] = [];
+  private packageObjectChecks: PackageCheck[] = [];
+  /**
+   * Constructs reported for a package's conditions, once per entry, set of readers and
+   * construct, at most 1,000 before starting over.
+   */
+  private packageReports: Record<string, 1> = createLookup();
+  private packageReportCount = 0;
   /** Every added module, in the order added. */
   private registeredModules: FeaturevisorModule[] = [];
   /** The added modules with evaluation hooks, which evaluations iterate. */
@@ -432,7 +515,17 @@ export class Featurevisor {
       this.datafile = storedDatafile;
       this.evaluationGeneration++;
       this.regexCache = {};
-      this.packageConditions.clear();
+      // Package memories start over with the datafile, built anew only once used.
+      if (this.packageTextCount) {
+        this.packageTexts = createLookup();
+        this.packageTextCount = 0;
+      }
+      this.packageObjects.length = 0;
+      this.packageObjectChecks.length = 0;
+      if (this.packageReportCount) {
+        this.packageReports = createLookup();
+        this.packageReportCount = 0;
+      }
 
       // Report after storage so callbacks can read the newly accepted datafile.
       for (const diagnostic of diagnostics) this.reportDiagnostic(diagnostic);
@@ -624,7 +717,13 @@ export class Featurevisor {
     if (cached) return cached;
     const definitions = this.datafile[entityKinds[kind]];
     if (!definitions || !hasOwn(definitions, key)) return undefined;
-    const result = normalizeEntity(kind, key, definitions[key]);
+    const result = normalizeEntity(
+      kind,
+      key,
+      definitions[key],
+      false,
+      this.datafile.featurevisorVersion,
+    );
     // Cache before callbacks so diagnostic handlers can safely reenter getters.
     cache[key] = result.value;
     for (const diagnostic of result.errors || []) this.reportDiagnostic(diagnostic);
@@ -686,42 +785,25 @@ export class Featurevisor {
     );
   }
 
-  private isAttributeOnly(conditions: Conditions): boolean {
-    if (typeof conditions !== "object" || conditions === null) return false;
-    const cached = this.attributeConditions.get(conditions);
-    if (cached !== undefined) return cached;
-    const children = Array.isArray(conditions)
-      ? conditions
-      : "and" in conditions
-        ? conditions.and
-        : "or" in conditions
-          ? conditions.or
-          : "not" in conditions
-            ? conditions.not
-            : undefined;
-    // A leaf of another kind, such as a package's `input`, is answered in matchConditions.
-    const result =
-      "attribute" in conditions ||
-      (children !== undefined &&
-        children.every((condition) => this.isAttributeOnly(condition)) &&
-        !("feature" in conditions || "variable" in conditions));
-    this.attributeConditions.set(conditions, result);
-    return result;
-  }
-
   private conditionsAreMatched(
     conditions: Conditions,
     dependencies: EvaluateDependencies,
+    normalized?: boolean,
   ): boolean {
     try {
-      return this.matchConditions(conditions, dependencies);
+      return this.matchConditions(conditions, dependencies, undefined, normalized);
     } catch (error) {
       if (error === invalidConditions) return false;
       throw error;
     }
   }
 
-  private matchConditions(conditions: Conditions, dependencies: EvaluateDependencies): boolean {
+  private matchConditions(
+    conditions: Conditions,
+    dependencies: EvaluateDependencies,
+    alone?: boolean,
+    owned?: boolean,
+  ): boolean {
     if (conditions === invalidConditions) throw invalidConditions;
     if (conditions === "*") return true;
     if (!conditions) return false;
@@ -729,27 +811,45 @@ export class Featurevisor {
       recordSegment(conditions);
       const segment = this.getSegment(conditions);
       if (segment?.conditions === invalidConditions) throw invalidConditions;
-      if (segment && this.isAttributeOnly(segment.conditions))
+      if (segment && ownAttributesAlone(segment.conditions))
         return this.allConditionsAreMatched(segment.conditions, dependencies.context);
       return (
         !!segment &&
         evaluateSegment(dependencies, conditions, () =>
-          this.matchConditions(segment.conditions, dependencies),
+          this.matchConditions(segment.conditions, dependencies, undefined, true),
         )
       );
     }
     // Attribute expressions never allocate or enter the dependency session.
-    if (this.isAttributeOnly(conditions))
+    if (
+      alone === undefined
+        ? owned
+          ? ownAttributesAlone(conditions)
+          : readsAttributesAlone(conditions)
+        : alone
+    )
       return this.allConditionsAreMatched(conditions, dependencies.context);
+    const leaf = conditions as unknown as Record<string, never>;
+    // An attribute, a variable or a feature's variable compared with what its `valueFrom`
+    // reads, with the safe rule for a missing side. Nothing on the right is read when the
+    // left side is missing, since nothing can match.
+    if (leaf.valueFrom !== undefined && ("attribute" in leaf || "variable" in leaf)) {
+      const value = this.read(leaf, dependencies);
+      return readsAreMatched(
+        value,
+        value === undefined ? undefined : this.read(leaf.valueFrom, dependencies),
+        leaf as never,
+        this.reportDiagnostic,
+      );
+    }
     if ("variable" in conditions) {
-      try {
-        let value: unknown = this.evaluateRequiredVariable(conditions, dependencies);
-        if (conditions.path !== undefined)
-          value = getRequiredVariableValueAtPath(value, conditions.path);
-        return valueIsMatched(value, conditions, (pattern, flags) => this.getRegex(pattern, flags));
-      } catch (error) {
-        throw error instanceof DependencyError ? error : new DependencyError(String(error));
-      }
+      const value = this.read(leaf, dependencies);
+      // A variable with no value has always compared as null with a literal, read whole.
+      return valueIsMatched(
+        value === undefined && !(conditions.path && conditions.path.length) ? null : value,
+        conditions,
+        (pattern, flags) => this.getRegex(pattern, flags),
+      );
     }
     if ("feature" in conditions) {
       const enabled =
@@ -763,32 +863,76 @@ export class Featurevisor {
     }
     // A leaf only a package knows, such as `input`, is read through the package's reader.
     const readers = dependencies.readers;
-    const leaf = conditions as unknown as Record<string, never>;
-    const kind = readers && Object.keys(leaf).find((name) => hasOwn(readers, name));
-    if (kind) {
-      // `value` is always a value. `valueFrom` reads the other side, such as another input.
-      const from = leaf.valueFrom as Record<string, never> | undefined;
-      let value = leaf.value;
-      if (from !== undefined) {
-        const other =
-          from && typeof from === "object"
-            ? Object.keys(from).find((name) => hasOwn(readers!, name))
-            : undefined;
-        // A source no reader answers matches nothing, and a pattern read from
-        // a value is one nobody reviewed, so it never runs.
-        if (!other || /atches$/.test(leaf.operator)) return false;
-        value = readers![other](from[other]) as never;
-      }
-      return valueIsMatched(
-        readers![kind](leaf[kind]),
-        { operator: leaf.operator, value, regexFlags: leaf.regexFlags },
-        (pattern, flags) => this.getRegex(pattern, flags),
-      );
-    }
+    // The unknown check leaves one reader's key per leaf, so walking the readers finds it.
+    let kind: string | undefined;
+    if (readers)
+      for (const name in readers)
+        if (hasOwn(leaf, name)) {
+          kind = name;
+          break;
+        }
+    if (kind) return this.matchReaders(leaf, kind, readers!, dependencies);
     return matchGroup(
       conditions as Condition[] | { and?: Condition[]; or?: Condition[]; not?: Condition[] },
-      (condition: Condition) => this.matchConditions(condition, dependencies),
+      (condition: Condition) => this.matchConditions(condition, dependencies, undefined, owned),
     );
+  }
+
+  /** A leaf a package's reader answers, compared with a value or what its `valueFrom` reads. */
+  private matchReaders(
+    leaf: Record<string, never>,
+    kind: string,
+    readers: NonNullable<EvaluateDependencies["readers"]>,
+    dependencies: EvaluateDependencies,
+  ): boolean {
+    // `value` is always a value. `valueFrom` reads the other side, such as another input.
+    const from = leaf.valueFrom as Record<string, never> | undefined;
+    const getRegex = (pattern: string, flags: string) => this.getRegex(pattern, flags);
+    const value = readers[kind](leaf[kind]);
+    if (from === undefined) return valueIsMatched(value, leaf as never, getRegex);
+    let other: string | undefined;
+    for (const name in readers)
+      if (hasOwn(from, name)) {
+        other = name;
+        break;
+      }
+    // An attribute, a variable or a feature's variable is read as any comparison reads them,
+    // with the safe rule for a missing side.
+    if (!other)
+      return readsAreMatched(
+        value,
+        value === undefined ? undefined : this.read(from, dependencies),
+        leaf as never,
+        this.reportDiagnostic,
+      );
+    // Two of a package's reads keep the answers they have had since 4.14. A pattern read from
+    // a value is one nobody reviewed, so it never runs.
+    if (/atches$/.test(leaf.operator)) return false;
+    return valueIsMatched(
+      value,
+      { operator: leaf.operator, value: readers[other](from[other]) as never },
+      getRegex,
+    );
+  }
+
+  /**
+   * What one side of a comparison reads: an attribute from the context, a key a package's
+   * reader answers, or a global or feature's variable through the dependency session, with its
+   * path. A variable with no value reads as missing.
+   */
+  private read(source: Record<string, never>, dependencies: EvaluateDependencies): unknown {
+    if (typeof source.attribute === "string")
+      return getValueFromContext(dependencies.context, source.attribute);
+    const readers = dependencies.readers;
+    if (readers)
+      for (const name in readers) if (hasOwn(source, name)) return readers[name](source[name]);
+    if (typeof source.variable !== "string") return undefined;
+    try {
+      const value = this.evaluateRequiredVariable(source as never, dependencies);
+      return source.path === undefined ? value : getRequiredVariableValueAtPath(value, source.path);
+    } catch (error) {
+      throw error instanceof DependencyError ? error : new DependencyError(String(error));
+    }
   }
 
   private getMatchedTraffic(
@@ -796,7 +940,8 @@ export class Featurevisor {
     dependencies: EvaluateDependencies,
   ): Traffic | undefined {
     return traffic.find(
-      (t) => t.conditions !== undefined && this.conditionsAreMatched(t.conditions, dependencies),
+      (t) =>
+        t.conditions !== undefined && this.conditionsAreMatched(t.conditions, dependencies, true),
     );
   }
 
@@ -820,7 +965,7 @@ export class Featurevisor {
 
       if (
         currentForce.conditions &&
-        this.conditionsAreMatched(currentForce.conditions, dependencies)
+        this.conditionsAreMatched(currentForce.conditions, dependencies, true)
       ) {
         result.force = currentForce;
         result.forceIndex = i;
@@ -1171,13 +1316,17 @@ export class Featurevisor {
       },
       matchConditions: (conditions, context, options = {}) => {
         const type = options.type || module.name || "package";
-        // A session opens when a leaf first reads a dependency, and goes with this object.
+        // A session opens when a leaf first reads a dependency, and ends with this call.
         const dependencies = this.getEvaluationDependencies(
           context,
           {},
           { type, key: options.key, readers: options.readers },
         );
-        return this.matchPackageConditions(conditions, dependencies, type, options.key);
+        try {
+          return this.matchPackageConditions(conditions, dependencies, type, options.key);
+        } finally {
+          endEvaluation(dependencies as never);
+        }
       },
     };
   };
@@ -1197,16 +1346,58 @@ export class Featurevisor {
     key: string | undefined,
   ): boolean {
     try {
-      let parsed = this.packageConditions.get(conditions as string);
-      if (!parsed) {
-        parsed = parseConditionsIfStringified(conditions, this.reportDiagnostic) as Conditions;
-        if (parsed !== conditions) {
+      const readers = dependencies.readers;
+      let check: PackageCheck | undefined;
+      if (typeof conditions === "string") {
+        check = this.packageTexts[conditions];
+        if (!check) {
+          const parsed = parseConditionsIfStringified(conditions, this.reportDiagnostic);
+          // Text that is not JSON, such as a segment key, is matched as it is.
+          if (parsed === conditions) return this.conditionsAreMatched(conditions, dependencies);
           // Text a package makes up at run time cannot grow the cache without bound.
-          if (this.packageConditions.size >= 1000) this.packageConditions.clear();
-          this.packageConditions.set(conditions as string, parsed);
+          if (this.packageTextCount >= 1000) {
+            this.packageTexts = createLookup();
+            this.packageTextCount = 0;
+          }
+          this.packageTextCount++;
+          check = this.packageTexts[conditions] = checkPackageConditions(parsed as Conditions);
         }
+      } else if (conditions && typeof conditions === "object") {
+        const objects = this.packageObjects;
+        for (let index = objects.length - 1; index >= 0; index--)
+          if (objects[index] === conditions) {
+            check = this.packageObjectChecks[index];
+            break;
+          }
+        if (!check) {
+          check = checkPackageConditions(conditions);
+          if (objects.length >= 32) {
+            objects.shift();
+            this.packageObjectChecks.shift();
+          }
+          objects.push(conditions);
+          this.packageObjectChecks.push(check);
+        }
+      } else return this.conditionsAreMatched(conditions, dependencies);
+      // Conditions every set of readers knows answer from what was found. A leaf only a
+      // reader knows is checked with the readers given.
+      let found = check.found;
+      if (found !== undefined && readers) {
+        const names = Object.keys(readers).sort().join();
+        const byNames = check.byNames || (check.byNames = createLookup());
+        let known = byNames[names];
+        if (known === undefined)
+          byNames[names] = known = findUnsupportedCondition(check.conditions, readers) || "";
+        found = known || undefined;
       }
-      return this.conditionsAreMatched(parsed, dependencies);
+      if (found !== undefined) {
+        this.reportPackageConstruct(found, readers, type, key);
+        return false;
+      }
+      // Conditions parsed from text are the SDK's own, so what their shape says is kept on them.
+      return check.alone
+        ? this.allConditionsAreMatched(check.conditions, dependencies.context)
+        : this.conditionsAreMatched(check.conditions, dependencies, typeof conditions === "string");
     } catch (error) {
       this.reportDiagnostic({
         level: "error",
@@ -1217,6 +1408,32 @@ export class Featurevisor {
       });
       return false;
     }
+  }
+
+  /**
+   * Reports a construct in a package's conditions that neither this SDK nor the package's
+   * readers know, once per entry, set of readers and construct, so the same construct in
+   * several conditions of one entry reports once. Objects carry no identity the SDK keeps
+   * without a WeakMap, so it is these, not the conditions, that it remembers.
+   */
+  private reportPackageConstruct(
+    construct: string,
+    readers: EvaluateDependencies["readers"],
+    type: string,
+    key: string | undefined,
+  ): void {
+    const names = readers ? Object.keys(readers).sort().join() : "";
+    const reported = type + "\n" + key + "\n" + names + "\n" + construct;
+    if (this.packageReports[reported]) return;
+    if (this.packageReportCount >= 1000) {
+      this.packageReports = createLookup();
+      this.packageReportCount = 0;
+    }
+    this.packageReportCount++;
+    this.packageReports[reported] = 1;
+    this.reportDiagnostic(
+      unsupportedDiagnostic(type, key, construct, this.datafile.featurevisorVersion),
+    );
   }
 
   private clearModuleDiagnosticSubscriptions = (module: FeaturevisorModule): void => {
@@ -1355,11 +1572,22 @@ export class Featurevisor {
     );
   }
 
+  /** A variable a composition borrows, null when it has no value. */
+  private evaluateRequiredVariable(
+    required: Pick<VariableCondition, "feature" | "variable">,
+    dependencies: EvaluateDependencies,
+    borrowed: true,
+  ): VariableValue | null;
+  /** A variable a comparison reads, undefined when it has no value. */
+  private evaluateRequiredVariable(
+    required: Pick<VariableCondition, "feature" | "variable">,
+    dependencies: EvaluateDependencies,
+  ): VariableValue | null | undefined;
   private evaluateRequiredVariable(
     required: Pick<VariableCondition, "feature" | "variable">,
     dependencies: EvaluateDependencies,
     borrowed = false,
-  ): VariableValue | null {
+  ): VariableValue | null | undefined {
     // A package's entry key and readers stay with the package, so the variable is evaluated as itself.
     const options = Object.assign({}, dependencies, {
       type: "variable" as const,
@@ -1382,7 +1610,8 @@ export class Featurevisor {
             : evaluateWithModules(options as typeof options & { featureKey: FeatureKey });
         if (evaluation.error instanceof DependencyError) throw evaluation.error;
         const value = evaluation.variableValue;
-        if (value === undefined) return null;
+        // Compositions hold null for a variable with no value. A comparison reads it as missing.
+        if (value === undefined) return borrowed ? null : undefined;
         if (
           (evaluation.variableSchema?.type === "json" || evaluation.variable?.type === "json") &&
           typeof value === "string" &&
@@ -1451,7 +1680,7 @@ export class Featurevisor {
       } else if (variable) {
         if (
           variable.conditions !== undefined &&
-          !this.conditionsAreMatched(variable.conditions, evaluationOptions)
+          !this.conditionsAreMatched(variable.conditions, evaluationOptions, true)
         ) {
           evaluation.reason = "conditions_unmet";
           evaluation.conditions = variable.conditions;
@@ -1516,7 +1745,7 @@ export class Featurevisor {
             const override = overrides[index];
             const matched =
               override.conditions === undefined ||
-              this.conditionsAreMatched(override.conditions, evaluationOptions);
+              this.conditionsAreMatched(override.conditions, evaluationOptions, true);
             if (matched) {
               if (program) {
                 accumulatedValue = applyVariableOperations(

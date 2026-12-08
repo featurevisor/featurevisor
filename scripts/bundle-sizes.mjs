@@ -16,7 +16,7 @@ const packages = [
     entry: path.join(rootDir, "packages/sdk/src/index.ts"),
     fileName: "featurevisor-sdk",
     // Terser plus gzip bytes. Raise deliberately, with the reason in the commit.
-    budget: 15_500,
+    budget: 17_500,
     external: [],
   },
   {
@@ -97,7 +97,7 @@ const packages = [
     fileName: "featurevisor-openfeature-provider-web",
     // Bundles the SDK, so it keeps the SDK's own headroom: the SDK can grow to its
     // budget before this one fails.
-    budget: 23_600,
+    budget: 25_250,
     external: [
       // "@openfeature/web-sdk"
     ],

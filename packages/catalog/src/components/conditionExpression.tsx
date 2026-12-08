@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { fetchEntityDetail } from "../api";
+import { leftRead, swapSides } from "../comparisonSides";
 import { getDependencyNodes } from "../dependencyIndex";
 import { getEntityRoute } from "../entityTypes";
 import type { CatalogIndex, EntitySummary } from "../types";
@@ -14,16 +15,29 @@ type Operator = "and" | "or" | "not";
 /** An operator, its operand and regex flags, kept apart so each can be styled on its own. */
 export type Comparison = { operator?: string; operand?: string; flags?: string };
 
+/** What a comparison's `valueFrom` reads, shown where its value goes. */
+export type OtherRead =
+  | { kind: "attribute"; attribute: string }
+  | { kind: "variable"; feature?: string; variable: string; path?: string }
+  | { kind: "input"; input: string };
+
 /** A condition tree reduced to the parts its presentation needs. */
 export type ConditionNode =
   | { kind: "group"; operator: Operator; children: ConditionNode[] }
   | { kind: "segment"; segment: string }
   | { kind: "everyone" }
-  | { kind: "attribute"; attribute: string; comparison: Comparison }
+  | { kind: "attribute"; attribute: string; comparison: Comparison; from?: OtherRead }
   | { kind: "feature"; feature: string; variation?: string; enabled?: boolean }
-  | { kind: "variable"; feature?: string; variable: string; path?: string; comparison: Comparison }
-  /** A field of the value a schema validates, compared with a value or, through `valueFrom`, another field. */
-  | { kind: "input"; input: string; comparison: Comparison; from?: string };
+  | {
+      kind: "variable";
+      feature?: string;
+      variable: string;
+      path?: string;
+      comparison: Comparison;
+      from?: OtherRead;
+    }
+  /** A field of the value a schema validates, compared with a value or, through `valueFrom`, another read. */
+  | { kind: "input"; input: string; comparison: Comparison; from?: OtherRead };
 
 type LeafNode = Exclude<ConditionNode, { kind: "group" }>;
 type GroupNode = Extract<ConditionNode, { kind: "group" }>;
@@ -70,6 +84,29 @@ function describeComparison(comparison: Comparison) {
     .join(" ");
 }
 
+/** What a `valueFrom` reads, when it names a read the Catalog can show. */
+export function toOtherRead(value: unknown): OtherRead | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const from = value as Record<string, unknown>;
+  if (typeof from.attribute === "string") return { kind: "attribute", attribute: from.attribute };
+  if (typeof from.input === "string") return { kind: "input", input: from.input };
+  if (typeof from.variable === "string")
+    return {
+      kind: "variable",
+      feature: typeof from.feature === "string" ? from.feature : undefined,
+      variable: from.variable,
+      path: formatPath(from.path) || undefined,
+    };
+  return undefined;
+}
+
+/** How a read on the other side reads in plain text, as in `attribute billingCountry`. */
+function describeOtherRead(read: OtherRead) {
+  if (read.kind === "attribute") return `attribute ${read.attribute}`;
+  if (read.kind === "input") return `field ${read.input}`;
+  return `variable ${read.feature ? `${read.feature} › ${read.variable}` : read.variable}${read.path || ""}`;
+}
+
 function toLeaf(value: unknown): LeafNode | undefined {
   if (typeof value === "string") {
     return value === "*" ? { kind: "everyone" } : { kind: "segment", segment: value };
@@ -77,9 +114,8 @@ function toLeaf(value: unknown): LeafNode | undefined {
   if (!value || typeof value !== "object") return undefined;
 
   const leaf = value as Record<string, unknown>;
+  const from = toOtherRead(leaf.valueFrom);
   if (typeof leaf.input === "string") {
-    const read = (leaf.valueFrom as { input?: unknown } | undefined)?.input;
-    const from = typeof read === "string" ? read : undefined;
     return {
       kind: "input",
       input: leaf.input,
@@ -91,7 +127,8 @@ function toLeaf(value: unknown): LeafNode | undefined {
     return {
       kind: "attribute",
       attribute: leaf.attribute,
-      comparison: toComparison(leaf, "value" in leaf),
+      comparison: toComparison(leaf, from === undefined && "value" in leaf),
+      from,
     };
   }
 
@@ -113,7 +150,11 @@ function toLeaf(value: unknown): LeafNode | undefined {
     feature: typeof leaf.feature === "string" ? leaf.feature : undefined,
     variable: leaf.variable,
     path: path || undefined,
-    comparison: toComparison(leaf, "value" in leaf && leaf.value !== undefined),
+    comparison: toComparison(
+      leaf,
+      from === undefined && "value" in leaf && leaf.value !== undefined,
+    ),
+    from,
   };
 }
 
@@ -188,7 +229,13 @@ export function describeConditions(node: ConditionNode, nested = false): string 
   if (node.kind === "everyone") return "Everyone";
   if (node.kind === "segment") return node.segment;
   if (node.kind === "attribute") {
-    return `${node.attribute} ${describeComparison(node.comparison)}`.trim();
+    return [
+      node.attribute,
+      describeComparison(node.comparison),
+      node.from && describeOtherRead(node.from),
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
   if (node.kind === "feature") {
     const state = describeFeatureState(node);
@@ -199,11 +246,11 @@ export function describeConditions(node: ConditionNode, nested = false): string 
   if (node.kind === "variable") {
     const comparison = describeComparison(node.comparison);
     const name = `${variableName(node)}${node.path || ""}`;
-    return comparison ? `${name} ${comparison}` : name;
+    return [name, comparison, node.from && describeOtherRead(node.from)].filter(Boolean).join(" ");
   }
   if (node.kind === "input") {
     const comparison = describeComparison(node.comparison);
-    return [`field ${node.input}`, comparison, node.from && `field ${node.from}`]
+    return [`field ${node.input}`, comparison, node.from && describeOtherRead(node.from)]
       .filter(Boolean)
       .join(" ");
   }
@@ -244,7 +291,20 @@ function ComparisonText(props: { comparison: Comparison }) {
  * What a condition leaf checks on the entity it names, without naming that entity again. Usage
  * lists already show the entity, so they read "has variation treatment" beside it.
  */
-export function ConditionCheck(props: { condition: unknown }) {
+export function ConditionCheck(props: { condition: unknown; side?: "other" }) {
+  // Read on the other side, the entity is put first, with the operator that says the same.
+  if (props.side === "other" && props.condition && typeof props.condition === "object") {
+    const leaf = props.condition as Record<string, unknown>;
+    const swapped = swapSides(leaf);
+    if (swapped) return <ConditionCheck condition={swapped} />;
+    const read = toOtherRead(leftRead(leaf));
+    return (
+      <>
+        {read && <OtherReadText read={read} />}
+        <span className="text-xs text-muted">{String(leaf.operator)} this</span>
+      </>
+    );
+  }
   const node = toLeaf(props.condition);
 
   if (node?.kind === "feature") {
@@ -275,6 +335,7 @@ export function ConditionCheck(props: { condition: unknown }) {
           <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">{node.path}</code>
         )}
         <ComparisonText comparison={node.comparison} />
+        {node.from && <OtherReadText read={node.from} />}
       </>
     );
   }
@@ -282,8 +343,26 @@ export function ConditionCheck(props: { condition: unknown }) {
   return null;
 }
 
+/** A read on the other side, as text, where a usage list already links what it reads. */
+function OtherReadText(props: { read: OtherRead }) {
+  return (
+    <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">
+      {describeOtherRead(props.read)}
+    </code>
+  );
+}
+
 /** Plain text of a condition check, for filtering and accessible labels. */
-export function describeConditionCheck(condition: unknown) {
+export function describeConditionCheck(condition: unknown, side?: "other"): string {
+  if (side === "other" && condition && typeof condition === "object") {
+    const leaf = condition as Record<string, unknown>;
+    const swapped = swapSides(leaf);
+    if (swapped) return describeConditionCheck(swapped);
+    const read = toOtherRead(leftRead(leaf));
+    return [read ? describeOtherRead(read) : "", `${String(leaf.operator)} this`]
+      .filter(Boolean)
+      .join(" ");
+  }
   const node = toLeaf(condition);
   if (node?.kind === "feature") {
     return node.variation !== undefined
@@ -295,6 +374,7 @@ export function describeConditionCheck(condition: unknown) {
       node.feature ? `variable ${node.variable}` : "",
       node.path || "",
       describeComparison(node.comparison),
+      node.from ? describeOtherRead(node.from) : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -475,6 +555,7 @@ function Leaf(props: { node: LeafNode; setKey?: string }) {
           {node.attribute}
         </LeafChip>
         <ComparisonText comparison={node.comparison} />
+        {node.from && <OtherReadChip read={node.from} setKey={setKey} />}
       </>
     );
   } else if (node.kind === "input") {
@@ -483,7 +564,7 @@ function Leaf(props: { node: LeafNode; setKey?: string }) {
       <>
         <FieldChip path={node.input} />
         <ComparisonText comparison={node.comparison} />
-        {node.from && <FieldChip path={node.from} />}
+        {node.from && <OtherReadChip read={node.from} setKey={setKey} />}
       </>
     );
   } else if (node.kind === "feature") {
@@ -523,6 +604,7 @@ function Leaf(props: { node: LeafNode; setKey?: string }) {
           </code>
         )}
         <ComparisonText comparison={node.comparison} />
+        {node.from && <OtherReadChip read={node.from} setKey={setKey} />}
       </>
     );
   }
@@ -531,6 +613,42 @@ function Leaf(props: { node: LeafNode; setKey?: string }) {
     <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">
       {content}
     </span>
+  );
+}
+
+/** What `valueFrom` reads, as a second chip after the operator, linked as the left side is. */
+export function OtherReadChip(props: { read: OtherRead; setKey?: string }) {
+  const { read, setKey } = props;
+  if (read.kind === "input") return <FieldChip path={read.input} />;
+  if (read.kind === "attribute") {
+    const attribute = read.attribute.split(".")[0];
+    return (
+      <LeafChip
+        type="attribute"
+        entityKey={attribute}
+        to={getEntityRoute("attribute", attribute, setKey)}
+      >
+        {read.attribute}
+      </LeafChip>
+    );
+  }
+  const to = read.feature
+    ? `${getEntityRoute("feature", read.feature, setKey)}/variables#${slugifyFragment(read.variable)}`
+    : getEntityRoute("variable", read.variable, setKey);
+  return (
+    <>
+      <LeafChip type="variable" entityKey={read.feature ? undefined : read.variable} to={to}>
+        {read.feature ? `${read.feature} › ${read.variable}` : read.variable}
+      </LeafChip>
+      {read.path && (
+        <code
+          title="Path inside the variable value"
+          className="font-mono text-xs text-text [overflow-wrap:anywhere]"
+        >
+          {read.path}
+        </code>
+      )}
+    </>
   );
 }
 

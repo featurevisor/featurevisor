@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
+import { getComparisonReads } from "@featurevisor/expressions";
 
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import type {
@@ -100,7 +101,7 @@ function describeCompose(compose: NonNullable<DependencyCheck["compose"]>) {
 export function DependencyCheckText(props: { check: DependencyCheck }) {
   const { check } = props;
 
-  if (check.condition) return <ConditionCheck condition={check.condition} />;
+  if (check.condition) return <ConditionCheck condition={check.condition} side={check.side} />;
   if (check.compose) {
     const [text, code] = describeCompose(check.compose);
     return (
@@ -116,7 +117,7 @@ export function DependencyCheckText(props: { check: DependencyCheck }) {
 }
 
 export function describeDependencyCheck(check: DependencyCheck) {
-  if (check.condition) return describeConditionCheck(check.condition);
+  if (check.condition) return describeConditionCheck(check.condition, check.side);
   if (check.compose) return describeCompose(check.compose).join(" ");
   return "";
 }
@@ -139,9 +140,19 @@ export function getFeatureReaders(detail: EntityDetail) {
   for (const owner of detail.usedBy || []) {
     for (const check of owner.checks || []) {
       const condition = check.condition;
-      if (condition && typeof condition.variable === "string") {
-        add(variables, condition.variable, owner);
-      } else if (condition && typeof condition.variation === "string") {
+      // Either side of the comparison may read this feature's variables, and another
+      // feature's variable may sit on the other side, so only this feature's reads count.
+      const reads = getComparisonReads(condition).filter(
+        (read) => read.kind === "feature" && read.key === detail.key,
+      );
+      for (const read of reads) {
+        if (read.variable !== undefined) add(variables, read.variable, owner);
+      }
+      if (
+        condition?.feature === detail.key &&
+        condition.variable === undefined &&
+        typeof condition.variation === "string"
+      ) {
         add(variations, condition.variation, owner);
       }
       if (check.compose?.variable !== undefined) add(variables, check.compose.variable, owner);

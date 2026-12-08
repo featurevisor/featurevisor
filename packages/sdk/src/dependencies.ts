@@ -66,7 +66,12 @@ function visit(
           : conditions.not;
     if (Array.isArray(children))
       for (const child of children) visit(child, dependent, segmentMap, featureMap, variableMap);
+    return;
   }
+  // What a comparison reads through `valueFrom` is a dependency too.
+  const from = (conditions as { valueFrom?: { feature?: unknown; variable?: unknown } }).valueFrom;
+  if (from && typeof from.feature === "string") add(featureMap, from.feature, dependent);
+  else if (from && typeof from.variable === "string") add(variableMap, from.variable, dependent);
 }
 
 /** Stored v3 definitions are already converted; v4 conditions may still be stringified. */
@@ -145,8 +150,20 @@ export function addDatafileDependencyChanges(
   changedSegments: SegmentKey[],
   index: DatafileDependencyIndex,
 ) {
-  const affected = [new Set(features), new Set(variables), new Set(changedSegments)];
-  const queues = [[...features], [...variables], [...changedSegments]];
+  // Each kind's keys once, in the order found, which is also the queue each kind is walked in.
+  const affected: Array<Record<string, 1>> = [
+    Object.create(null),
+    Object.create(null),
+    Object.create(null),
+  ];
+  const queues: string[][] = [[], [], []];
+  [features, variables, changedSegments].forEach((keys, kind) => {
+    for (const key of keys)
+      if (!affected[kind][key]) {
+        affected[kind][key] = 1;
+        queues[kind].push(key);
+      }
+  });
   const cursors = [0, 0, 0];
   const maps = [
     [index.featureDependents, index.featureVariables, index.featureSegments],
@@ -162,13 +179,13 @@ export function addDatafileDependencyChanges(
       const key = queues[source][cursors[source]++];
       for (let target = 0; target < 3; target++)
         for (const dependent of maps[source][target][key] || []) {
-          if (affected[target].has(dependent)) continue;
-          affected[target].add(dependent);
+          if (affected[target][dependent]) continue;
+          affected[target][dependent] = 1;
           queues[target].push(dependent);
         }
     }
     if (!advanced) break;
   }
-  features.splice(0, features.length, ...affected[0]);
-  variables.splice(0, variables.length, ...affected[1]);
+  features.splice(0, features.length, ...queues[0]);
+  variables.splice(0, variables.length, ...queues[1]);
 }

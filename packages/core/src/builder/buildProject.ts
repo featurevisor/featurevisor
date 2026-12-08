@@ -1,5 +1,6 @@
 import * as path from "path";
 
+import { getFeaturevisorVersion } from "../utils/featurevisorVersion";
 import { ProjectConfig } from "../config";
 import { Datasource } from "../datasource";
 
@@ -34,17 +35,6 @@ export interface BuildCLIOptions {
 
   target?: string | string[];
   set?: string;
-}
-
-function getFeaturevisorVersion(): string {
-  try {
-    const cliPackage = require(require.resolve("@featurevisor/cli/package.json"));
-
-    return cliPackage.version;
-    // eslint-disable-next-line
-  } catch (error) {
-    return "unknown";
-  }
 }
 
 async function buildForEnvironment({

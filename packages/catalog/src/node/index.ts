@@ -28,7 +28,10 @@ import type {
   HistoryEntry as CatalogHistoryEntry,
   LastModified,
 } from "../types";
+import { getComparisonReads } from "@featurevisor/expressions";
+
 import { sortSetKeys } from "../entityTypes";
+import { swapSides } from "../comparisonSides";
 import { getTestReferences } from "../testReferences";
 import { getTestReportCoverage, getTestReportStatus } from "../testModel";
 import { getCatalogInputWatchPaths, watchCatalogInputs } from "./watch";
@@ -854,10 +857,13 @@ function getSearchTerms(type: CatalogEntityType, entity: Record<string, any>) {
     for (const operator of ["and", "or", "not"]) {
       if (operator in record) collectConditionValues(record[operator]);
     }
-    add("attribute", record.attribute);
-    add("feature", record.feature);
-    add("variable", record.variable);
-    add("path", Array.isArray(record.path) ? record.path.join(".") : record.path);
+    // Both sides of a comparison are found by the same words.
+    for (const read of getComparisonReads(record)) {
+      if (read.kind === "input") continue;
+      add(read.kind, read.key);
+      add("variable", read.variable);
+      add("path", Array.isArray(read.path) ? read.path.join(".") : read.path);
+    }
     add("variation", record.variation);
     const values = Array.isArray(record.value) ? record.value : [record.value];
     values.forEach((value) => add("value", value));
@@ -1735,13 +1741,16 @@ const CONDITION_VALUE_LIMIT = 24;
  * force entries and variable overrides), grouped by attribute path and operator. This
  * answers "which values does the SDK need to send for this attribute?".
  */
-function buildAttributeConditionValues(maps: EntityMaps) {
+export function buildAttributeConditionValues(
+  maps: Pick<EntityMaps, "segment" | "feature" | "variable">,
+) {
   type Owner = { type: "segment" | "feature" | "variable"; key: string };
   type Entry = {
     path: string;
     operator: string;
     values: Map<string, unknown>;
     users: Map<string, Map<string, Owner>>;
+    reads: Map<string, unknown>;
     uses: number;
   };
   const byAttribute = new Map<string, Map<string, Entry>>();
@@ -1757,21 +1766,40 @@ function buildAttributeConditionValues(maps: EntityMaps) {
 
     const record = value as Record<string, unknown>;
 
-    if (typeof record.attribute === "string" && typeof record.operator === "string") {
-      const attributePath = record.attribute;
+    const entryOf = (attributePath: string, operator: string) => {
       const attributeKey = attributePath.split(".")[0];
       const entries = byAttribute.get(attributeKey) || new Map<string, Entry>();
-      const id = `${attributePath}\u0000${record.operator}`;
+      const id = `${attributePath}\u0000${operator}`;
       const entry = entries.get(id) || {
         path: attributePath,
-        operator: record.operator,
+        operator,
         values: new Map(),
         users: new Map(),
+        reads: new Map(),
         uses: 0,
       };
-
+      entries.set(id, entry);
+      byAttribute.set(attributeKey, entries);
       entry.uses += 1;
-      if ("value" in record) {
+      return entry;
+    };
+
+    // An attribute on the other side of a comparison, listed with the swapped operator and
+    // what the left side reads, such as billingCountry notEquals shippingCountry.
+    const from = record.valueFrom as Record<string, unknown> | undefined;
+    const swapped = from && typeof from.attribute === "string" ? swapSides(record) : undefined;
+    if (swapped) {
+      const read = swapped.valueFrom as Record<string, unknown>;
+      entryOf(swapped.attribute as string, swapped.operator as string).reads.set(
+        JSON.stringify(read),
+        read,
+      );
+    }
+
+    if (typeof record.attribute === "string" && typeof record.operator === "string") {
+      const entry = entryOf(record.attribute, record.operator);
+      if (from && typeof from === "object") entry.reads.set(JSON.stringify(from), from);
+      else if ("value" in record) {
         for (const item of Array.isArray(record.value) ? record.value : [record.value]) {
           const id = JSON.stringify(item);
           entry.values.set(id, item);
@@ -1780,10 +1808,10 @@ function buildAttributeConditionValues(maps: EntityMaps) {
           entry.users.set(id, users);
         }
       }
-      entries.set(id, entry);
-      byAttribute.set(attributeKey, entries);
       return;
     }
+    // A variable or a feature's variable compared with an attribute is done here too.
+    if (typeof record.operator === "string") return;
 
     Object.values(record).forEach(visit);
   }
@@ -1812,6 +1840,9 @@ function buildAttributeConditionValues(maps: EntityMaps) {
             operator: entry.operator,
             uses: entry.uses,
             values: shown.map(([, value]) => value),
+            ...(entry.reads.size
+              ? { reads: [...entry.reads.values()].slice(0, CONDITION_VALUE_LIMIT) }
+              : {}),
             users: shown.map(([id]) =>
               [...(entry.users.get(id)?.values() || [])]
                 .sort(

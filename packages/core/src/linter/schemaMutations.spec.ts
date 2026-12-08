@@ -355,6 +355,94 @@ ${indent(conditions)}
     ]);
   });
 
+  test("valueFrom compares a field with an attribute or a variable, checking both types", async () => {
+    const booking = (conditions: string) => ({
+      "attributes/currentDate.yml": "description: Now\ntype: string\nformat: date-time\n",
+      "attributes/maxGuests.yml": "description: Most guests\ntype: integer\n",
+      "variables/maxNights.yml": "description: Most nights\ntype: integer\ndefaultValue: 30\n",
+      "schemas/booking.yml": `description: Booking
+
+tags:
+  - web
+
+type: object
+
+properties:
+  checkIn:
+    type: string
+    format: date-time
+  nights:
+    type: integer
+  guests:
+    type: integer
+
+issues:
+  - key: check
+    conditions:
+${conditions}
+    path: checkIn
+    message: Not allowed
+`,
+    });
+    const found = async (conditions: string) =>
+      (await lint(booking(conditions))).map(({ at, message }) => ({ at, message }));
+    const at = "issues.0.conditions";
+
+    expect(
+      await found(
+        "      input: checkIn\n      operator: before\n      valueFrom:\n        attribute: currentDate",
+      ),
+    ).toEqual([]);
+    expect(
+      await found(
+        "      input: nights\n      operator: greaterThan\n      valueFrom:\n        variable: maxNights",
+      ),
+    ).toEqual([]);
+    expect(
+      await found(
+        "      input: nights\n      operator: greaterThan\n      valueFrom:\n        attribute: currentDate",
+      ),
+    ).toEqual([
+      {
+        at: `${at}.valueFrom`,
+        message:
+          'attribute "currentDate" is not a number, so `greaterThan` cannot compare with it.',
+      },
+    ]);
+    expect(
+      await found(
+        "      input: guests\n      operator: greaterThan\n      valueFrom:\n        attribute: missing",
+      ),
+    ).toEqual([
+      {
+        at: `${at}.valueFrom.attribute`,
+        message: expect.stringContaining('No attribute is called "missing".'),
+      },
+    ]);
+    // An attribute or a variable on the left, a field on the other side, is an issue's
+    // read of the value too, and both types are checked.
+    expect(
+      await found(
+        "      attribute: maxGuests\n      operator: lessThan\n      valueFrom:\n        input: guests",
+      ),
+    ).toEqual([]);
+    expect(
+      await found(
+        "      variable: maxNights\n      operator: lessThan\n      valueFrom:\n        input: nights",
+      ),
+    ).toEqual([]);
+    expect(
+      await found(
+        "      attribute: maxGuests\n      operator: lessThan\n      valueFrom:\n        input: checkIn",
+      ),
+    ).toEqual([
+      {
+        at: `${at}.valueFrom`,
+        message: expect.stringContaining('field "checkIn"'),
+      },
+    ]);
+  });
+
   test("valueFrom reaches the datafile as written", async () => {
     const { root, projectConfig, datasource } = createProject({
       "schemas/signUp.yml": `description: A sign up form

@@ -201,8 +201,14 @@ function propertyParts(where: ReportWhere): unknown[] {
     if (Array.isArray(conditions)) return conditions.every(properties);
     if (!conditions || typeof conditions !== "object") return true;
     const leaf = conditions as Record<string, unknown>;
+    const property = (name: unknown) =>
+      typeof name === "string" && !where.reads[name] && propertyOf(name) !== undefined;
     if (typeof leaf.attribute === "string")
-      return !where.reads[leaf.attribute] && propertyOf(leaf.attribute) !== undefined;
+      return (
+        property(leaf.attribute) &&
+        (leaf.valueFrom === undefined ||
+          property((leaf.valueFrom as { attribute?: unknown }).attribute))
+      );
     return ["and", "or", "not"].every((key) => !(key in leaf) || properties(leaf[key]));
   };
   if (properties(where.conditions)) return [where.conditions];

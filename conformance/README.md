@@ -36,6 +36,13 @@ remain, and the array list membership count stays 73. Preserve all raw `1.0`
 spellings when syncing this version too. These are runtime tests. Authored
 condition `in` and `notIn` still require string attributes and string candidates.
 
+Version 16 adds `bucketedNumbers`, 18 keys with the MurmurHash3 x86 32-bit
+`hash` of their UTF-8 bytes under seed 1 and the `bucketedNumber` the SDK
+derives from it. The keys cover every length remainder, an empty key, a NUL,
+accents, CJK and an emoji. Run them on every platform the SDK compiles for:
+Dart's web build multiplied 32-bit values as doubles and bucketed every
+rollout differently, which only rollouts below 100 percent show.
+
 ## Unified conditions and the native release gate
 
 The v4 CLI emits `schemaVersion: "4"`. The v4 SDK also reads v3 datafiles.
@@ -291,7 +298,7 @@ unordered. The native copy guard requires this file in every native SDK.
 ## Package conditions
 
 `sdk-package-conditions.json` uses `kind: "featurevisor.sdk-package-conditions"`
-and `schemaVersion: 1`, for SDKs with the module API's `evaluate`. For each case,
+and `schemaVersion: 2`, for SDKs with the module API's `evaluate`. For each case,
 create an instance from the fixture's `datafile` and `context`. When the case
 gives `module`, first add a module whose `beforeEvaluation` merges its
 `context` over the options' context, for every evaluation. Register a module to
@@ -300,8 +307,70 @@ reach the API, and evaluate `{ type: "schema", key: "subject" }` with the case's
 twice. When a case gives `input`, pass a reader for `input` leaves that returns
 the value under the path as a key, and reads a missing key as absent, which
 differs from null. Without `input`, pass no readers. Compare the answer with
-`expected`. `runtime.md` describes what the cases pin, under "Package
+`expected`. Collect diagnostics at `warn`: any other than
+`condition_unsupported` fails the case, and the `entityType` and `entityKey`
+of the `condition_unsupported` ones, in order, must equal `reports`, none when
+it is absent. Run the cases given as objects as JSON text too, where the SDK
+takes both, each form with a fresh instance. Cases with `calls` run as objects
+only, since a patch changes an object.
+
+Version 2 adds `reports` and `calls`. A case with `calls` makes them in turn,
+once each, on one instance and one conditions object of the runner's own,
+decoded from `conditions`, in place of the two rounds. Before a call, set each
+`patch` entry's `value` at its `path` in that object, in place, the way a
+package holding its conditions changes them. Evaluate the entry `key`,
+`subject` when absent, and pass readers named by `readers`, in that order,
+each reading `input`. Without `readers`, pass `input` when the case gives
+`input`, and nothing otherwise. An empty list passes no readers. Compare the
+answer with the call's `expected`, and what the call alone reports with its
+`reports`. `runtime.md` describes what the cases pin, under "Package
 conditions".
+
+## Conditions today
+
+`conditions-today.json` version 1 pins how every operator answers a comparison
+with a literal `value`, with the attribute present and matching, present and
+not matching, of another type, missing and null, plus a few values an operator
+reads specially, such as empty lists and plain dates. Run each case with the
+SDK's condition matcher, as `sdk-v3.json` runs `conditionCases`, and compare
+the answer with `expected`. These answers never change: a comparison with a
+literal keeps them whatever is added beside it. A literal `notEquals` matches a
+missing attribute, while `notIn`, `notIncludes`, `notContains`,
+`notIncludesAny` and `notMatches` do not. Pass this fixture before changing
+anything else in a condition engine. `scripts/generate-conditions-conformance.mjs`
+writes it, and `--check` verifies it.
+
+## Conditions with valueFrom
+
+`conditions-value-from.json` version 3 holds instance cases. Create an
+instance from each case's `datafile`, evaluate the flag or global variable
+named `subject` with the case's `context` twice, and compare the fields of
+`expected`. Collect `condition_unsupported` diagnostics and compare their
+`code`, `level` and the `details` each expected diagnostic lists. Their
+message and `construct` are free text. The `unsupported` group pins
+conditions an SDK does not know failing closed, as `runtime.md` describes
+under "Conditions an SDK does not know". Collect at `warn`: any other warn or
+error diagnostic fails the case, except an error where `expected.reason` is
+`error`.
+
+Version 2 adds `updates`, in the `update` group. After its first two
+evaluations, a case applies each update's `datafile` in turn with
+`setDatafile`, merging it, or replacing when `replace` is true, then evaluates
+`subject` twice again and compares that update's `expected`, and the
+`condition_unsupported` diagnostics reported since it began, its loading
+included, with its `diagnostics`. They pin that an update reports again only
+for the entities it replaced, on first read for schema "4" and on loading for
+schema "2", that a segment's cached "reads attributes alone" follows an update
+that makes it read a variable, and that what `valueFrom` reads follows an
+update to its variable or feature. The same generator writes it.
+
+Version 3 adds the `malformed` group: comparisons lint refuses and Core never
+writes, such as one with no `operator`, a group whose value is not a list, or a
+negative number in a variable's path. Each does not match and never fails the
+evaluation, so the flag's next rule is tried, and `not` around it matches, as
+`runtime.md` says under "Malformed comparisons". A case may list `tolerated`
+codes: a warn diagnostic with one of them may appear any number of times, or
+not at all, since whether to warn is each SDK's choice.
 
 ## Schemas validation
 

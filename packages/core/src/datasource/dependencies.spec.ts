@@ -188,6 +188,48 @@ describe("dependencies", () => {
     });
     expect(graph.get(variableNode("self"))).toEqual(new Set());
   });
+  it("adds edges for what valueFrom reads, and finds cycles through them", async () => {
+    const definitions: Record<string, unknown> = {
+      threshold: {
+        overrides: [
+          {
+            conditions: {
+              attribute: "cartTotal",
+              operator: "greaterThan",
+              valueFrom: { variable: "limit" },
+            },
+          },
+        ],
+      },
+      limit: {},
+    };
+    const graph = await buildDependencyGraph({
+      listFeatures: async () => ["banner"],
+      listVariables: async () => Object.keys(definitions),
+      readFeature: async () =>
+        ({
+          conditions: {
+            attribute: "seats",
+            operator: "lessThan",
+            valueFrom: { feature: "plan", variable: "seats" },
+          },
+        }) as any,
+      readVariable: async (key) => definitions[key] as any,
+    });
+    expect(graph.get(featureFlagNode("banner"))).toEqual(
+      new Set([featureVariableNode("plan", "seats")]),
+    );
+    expect(graph.get(variableNode("threshold"))).toEqual(new Set([variableNode("limit")]));
+    definitions.limit = {
+      conditions: { variable: "limit", operator: "equals", valueFrom: { variable: "threshold" } },
+    };
+    const cycles = await findDependencyCycles({
+      listVariables: async () => Object.keys(definitions),
+      readFeature: jest.fn(),
+      readVariable: async (key) => definitions[key] as any,
+    });
+    expect(cycles.length).toBeGreaterThan(0);
+  });
   it("labels mixed composition cycles with literal properties while retaining node identities", async () => {
     const datasource: any = {
       listFeatures: async () => ["checkout"],

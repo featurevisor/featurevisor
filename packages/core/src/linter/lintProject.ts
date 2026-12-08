@@ -13,7 +13,7 @@ import type {
 import { ZodError } from "zod";
 
 import { getAttributeZodSchema } from "./attributeSchema";
-import { getConditionsZodSchema } from "./conditionSchema";
+import { createReadOther, getConditionsZodSchema } from "./conditionSchema";
 import { getArchivedReferenceIssues, getDeprecatedReferenceWarnings } from "./definitionReferences";
 import type { ReferenceIndex, ReferringEntityType } from "./definitionReferences";
 import { getConditionKindIssues } from "./conditionKinds";
@@ -41,6 +41,8 @@ import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
 import { getTargetZodSchema } from "./targetSchema";
 import { describeSchemaV2TargetIssue, findSchemaV2TargetIssues } from "./schemaV2Targets";
+import { describeEnginesIssue, findEnginesIssues } from "../engines";
+import { getFeaturevisorVersion } from "../utils/featurevisorVersion";
 import { getVariableZodSchema } from "./variableSchema";
 
 import { getLintIssuesFromZodError } from "./printError";
@@ -698,6 +700,9 @@ export async function lintProject(
         console.log(CLI_FORMAT_RED, `     ${detail}`);
       }
       printExpressionDetails(item);
+      // A path says where in the file, as other errors do, unless a code frame already shows it.
+      if (item.path.length && (item.line === undefined || !expressionFrames.has(item)))
+        console.log("     Path:", item.path.join("."));
       console.log("");
     }
   }
@@ -1509,6 +1514,13 @@ export async function lintProject(
               schemasByKey: view.schemasByKey,
               schemaZodSchema: schemaZodSchemaFor(key, view),
               conditionsZodSchema: schemaConditionsZodSchema,
+              readOther: createReadOther(
+                attributesByKey,
+                view.schemasByKey,
+                featuresByKey,
+                variablesByKey,
+                { input: true },
+              ),
             });
             // Annotations against the file's vocabularies, which read values with the schemas engine.
             const annotationFindings = getSchemaAnnotationFindings(parsed, view.schemasByKey);
@@ -1672,10 +1684,11 @@ export async function lintProject(
   }
 
   // Definitions that schemaVersion "2" targets carry must have a schema "2"
-  // form. Projects without such a target only read their target files.
+  // form, and what a target with `engines` delivers must be within it. Projects
+  // without such a target only read their target files.
   if (
     !options.entityType ||
-    ["feature", "segment", "variable", "target"].includes(options.entityType)
+    ["feature", "segment", "variable", "schema", "target"].includes(options.entityType)
   ) {
     // Targets the loop above skipped, because of --entityType or --keyPattern.
     for (const key of targets) {
@@ -1708,6 +1721,29 @@ export async function lintProject(
         pathParts: issue.path,
         code: "schema_v2_unsupported",
         value: { targets: issue.targets, environments: issue.environments },
+      });
+    }
+
+    // Constructs newer than a target's engines, in the definitions it delivers.
+    const enginesIssues = await findEnginesIssues(
+      projectConfig,
+      datasource,
+      [...parsedTargets]
+        .filter(([key]) => !byTarget || !keyPattern || keyPattern.test(key))
+        .map(([key, target]) => ({ ...target, key })),
+      getFeaturevisorVersion(),
+    );
+    for (const issue of enginesIssues) {
+      if (!byTarget && options.entityType && options.entityType !== issue.entityType) continue;
+      if (!byTarget && keyPattern && !keyPattern.test(issue.key)) continue;
+      await reportSimpleError({
+        entityType: issue.entityType,
+        key: issue.key,
+        fullPath: getFullPathFromKey(issue.entityType, issue.key),
+        message: describeEnginesIssue(issue),
+        pathParts: issue.path,
+        code: "engines_unsupported",
+        value: { construct: issue.construct, targets: issue.targets },
       });
     }
   }

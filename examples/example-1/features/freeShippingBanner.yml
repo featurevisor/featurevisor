@@ -1,0 +1,41 @@
+description: The banner saying an order ships for free, from a threshold per market
+
+tags:
+  - all
+  - checkout
+
+metadata:
+  owner: checkout-team
+
+bucketBy: userId
+
+rules:
+  staging:
+    - key: overThreshold
+      conditions:
+        - attribute: cartTotal
+          operator: greaterThanOrEquals
+          valueFrom:
+            variable: freeShippingThreshold
+      percentage: 100
+
+    - key: everyone
+      conditions: "*"
+      percentage: 0
+
+  production:
+    - key: abroad
+      conditions: shipsAbroad
+      percentage: 0
+
+    - key: overThreshold
+      conditions:
+        - attribute: cartTotal
+          operator: greaterThanOrEquals
+          valueFrom:
+            variable: freeShippingThreshold
+      percentage: 100
+
+    - key: everyone
+      conditions: "*"
+      percentage: 0

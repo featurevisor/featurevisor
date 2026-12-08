@@ -79,7 +79,7 @@ describe("matchConditions on the module API", () => {
         { readers },
       ),
     ).toBe(false);
-    // A pattern read from a value never runs, nor a source no reader answers.
+    // A pattern read from a value never runs.
     expect(
       api.matchConditions(
         { input: "confirm", operator: "matches", valueFrom: { input: "password" } } as never,
@@ -87,13 +87,18 @@ describe("matchConditions on the module API", () => {
         { readers },
       ),
     ).toBe(false);
-    expect(
-      api.matchConditions(
-        { input: "confirm", operator: "equals", valueFrom: { attribute: "country" } } as never,
-        {},
-        { readers },
-      ),
-    ).toBe(false);
+    // An attribute on the other side is read from the context, with the safe rule for a missing
+    // side, while two inputs keep the answers they have had since 4.14.
+    const country = { input: "country", operator: "equals", valueFrom: { attribute: "country" } };
+    value.country = "nl";
+    expect(api.matchConditions(country as never, { country: "nl" }, { readers })).toBe(true);
+    expect(api.matchConditions(country as never, { country: "de" }, { readers })).toBe(false);
+    const abroad = { input: "country", operator: "notEquals", valueFrom: { attribute: "billing" } };
+    expect(api.matchConditions(abroad as never, {}, { readers })).toBe(true);
+    delete value.country;
+    expect(api.matchConditions(abroad as never, { billing: "nl" }, { readers })).toBe(false);
+    const bothMissing = { input: "a", operator: "equals", valueFrom: { input: "b" } };
+    expect(api.matchConditions(bothMissing as never, {}, { readers })).toBe(true);
     // Without a reader for its kind, a leaf does not match.
     expect(
       api.matchConditions(
@@ -101,6 +106,114 @@ describe("matchConditions on the module API", () => {
         {},
       ),
     ).toBe(false);
+  });
+
+  test("does not match conditions holding a construct neither the SDK nor its readers know", () => {
+    let api: FeaturevisorModuleApi | undefined;
+    const diagnostics: Array<{ code: string; details: Record<string, unknown> }> = [];
+    const f = createFeaturevisor({
+      datafile: { ...datafile, featurevisorVersion: "4.99.0" } as DatafileContent,
+      logLevel: "warn",
+      onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+    });
+    f.addModule(
+      Object.freeze({
+        name: "@featurevisor/schemas",
+        setup: (moduleApi: FeaturevisorModuleApi) => void (api = moduleApi),
+      }),
+    );
+    const readers = { input: (path: string) => ({ total: 5 })[path as "total"] };
+    const unknownKey = {
+      not: [{ input: "total", operator: "equals", value: 5, caseInsensitive: true }],
+    };
+    // Under `not`, ignoring the key would match. The whole block does not match instead.
+    expect(api!.matchConditions(unknownKey as never, {}, { readers })).toBe(false);
+    expect(api!.matchConditions(unknownKey as never, {}, { readers })).toBe(false);
+    expect(
+      api!.matchConditions(
+        { not: [{ input: "total", operator: "atLeast", value: 9 }] } as never,
+        {},
+        { readers },
+      ),
+    ).toBe(false);
+    // Known reads still match beside them.
+    expect(
+      api!.matchConditions(
+        { input: "total", operator: "equals", value: 5 } as never,
+        {},
+        { readers },
+      ),
+    ).toBe(true);
+    expect(diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.details])).toEqual([
+      [
+        "condition_unsupported",
+        {
+          entityType: "@featurevisor/schemas",
+          construct: "key caseInsensitive",
+          featurevisorVersion: "4.99.0",
+        },
+      ],
+      [
+        "condition_unsupported",
+        {
+          entityType: "@featurevisor/schemas",
+          construct: "operator atLeast",
+          featurevisorVersion: "4.99.0",
+        },
+      ],
+    ]);
+    void f.close();
+  });
+
+  test("reports a construct it does not know once for each entry", () => {
+    let api: FeaturevisorModuleApi | undefined;
+    const reported: unknown[] = [];
+    const f = createFeaturevisor({
+      datafile,
+      logLevel: "warn",
+      onDiagnostic: (diagnostic) => {
+        if (diagnostic.code === "condition_unsupported")
+          reported.push(diagnostic.details.entityKey);
+      },
+    });
+    f.addModule(
+      Object.freeze({
+        name: "@featurevisor/schemas",
+        setup: (moduleApi: FeaturevisorModuleApi) => void (api = moduleApi),
+      }),
+    );
+    const unknown = { attribute: "country", operator: "atLeast", value: 1 };
+    for (const key of ["signUp", "signUp", "checkout"])
+      api!.matchConditions(unknown as never, {}, { type: "schema", key });
+    expect(reported).toEqual(["signUp", "checkout"]);
+    // The same readers in another order are the same set, so nothing is reported again.
+    const read = () => undefined;
+    api!.matchConditions(
+      unknown as never,
+      {},
+      { type: "schema", key: "cart", readers: { input: read, item: read } },
+    );
+    api!.matchConditions(
+      unknown as never,
+      {},
+      { type: "schema", key: "cart", readers: { item: read, input: read } },
+    );
+    expect(reported).toEqual(["signUp", "checkout", "cart"]);
+    void f.close();
+  });
+
+  test("checks the same conditions again when they come with other readers", () => {
+    const { f, api } = setup();
+    const total = { input: "total", operator: "equals", value: 5 };
+    const readers = { input: (path: string) => ({ total: 5 })[path as "total"] };
+    // Without readers an input leaf is unknown, which must not decide later calls with them.
+    expect(api.matchConditions(total as never, {})).toBe(false);
+    expect(api.matchConditions(total as never, {}, { readers })).toBe(true);
+    // And the other way round: with readers first, a call without them still fails closed.
+    const negated = { not: [{ input: "total", operator: "equals", value: 9 }] };
+    expect(api.matchConditions(negated as never, {}, { readers })).toBe(true);
+    expect(api.matchConditions(negated as never, {})).toBe(false);
+    void f.close();
   });
 
   test("feature leaves reach modules as dependencies of the package's entry", () => {
@@ -204,6 +317,17 @@ describe("matchConditions on the module API", () => {
 });
 
 describe("conditions as JSON text", () => {
+  test("may start with whitespace, as the normalizer reads it", () => {
+    const { f, api } = setup();
+    expect(
+      api.matchConditions(
+        '  [{"attribute":"country","operator":"equals","value":"nl"}]' as never,
+        {},
+      ),
+    ).toBe(true);
+    void f.close();
+  });
+
   test("are parsed once per text for the current datafile, and again after it changes", () => {
     const { f, api } = setup();
     const text = JSON.stringify({ attribute: "country", operator: "equals", value: "nl" });

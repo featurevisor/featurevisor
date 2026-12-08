@@ -1,0 +1,37 @@
+description: Asks people on an app version older than the oldest supported one to update
+
+tags:
+  - all
+
+metadata:
+  owner: platform-team
+
+bucketBy: userId
+
+rules:
+  staging:
+    # The same comparison written from the variable's side.
+    - key: unsupported
+      conditions:
+        - variable: minimumAppVersion
+          operator: semverGreaterThan
+          valueFrom:
+            attribute: appVersion
+      percentage: 100
+
+    - key: everyone
+      conditions: "*"
+      percentage: 0
+
+  production:
+    - key: unsupported
+      conditions:
+        - attribute: appVersion
+          operator: semverLessThan
+          valueFrom:
+            variable: minimumAppVersion
+      percentage: 100
+
+    - key: everyone
+      conditions: "*"
+      percentage: 0

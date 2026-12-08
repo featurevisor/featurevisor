@@ -23,7 +23,9 @@ export const LINT_WARNING_CODES = [
   "pattern_without_unicode",
   "schema_embed_order",
   "schema_embed_varies",
+  "self_comparison",
   "untyped_condition",
+  "value_from_enum",
 ] as const;
 
 export type LintWarningCode = (typeof LINT_WARNING_CODES)[number];

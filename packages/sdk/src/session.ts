@@ -13,7 +13,57 @@ interface StateSource {
   aliases: object[];
 }
 
-const stateSources = new WeakMap<object, StateSource>();
+/**
+ * Something kept about an object the SDK passes around, such as an evaluation's options, for
+ * as long as that evaluation runs. Evaluations nest strictly, one inside another, so the
+ * objects in play are few and the newest is almost always the one asked for: a short list
+ * searched from its newest end finds it at once. Nothing is added to the objects themselves,
+ * which modules see, and the SDK uses no WeakMap, Map or Set, so it runs wherever plain
+ * objects do. An object whose evaluation never ended would stay listed, so the list is bounded.
+ */
+function association<T>() {
+  const targets: object[] = [];
+  const values: T[] = [];
+  const find = (target: object) => {
+    for (let index = targets.length - 1; index >= 0; index--)
+      if (targets[index] === target) return index;
+    return -1;
+  };
+  return {
+    get(target: object): T | undefined {
+      const index = find(target);
+      return index === -1 ? undefined : values[index];
+    },
+    set(target: object, value: T): void {
+      const index = find(target);
+      if (index !== -1) {
+        values[index] = value;
+        return;
+      }
+      if (targets.length >= 1024) {
+        targets.splice(0, 512);
+        values.splice(0, 512);
+      }
+      targets.push(target);
+      values.push(value);
+    },
+    delete(target: object): void {
+      const index = find(target);
+      if (index === -1) return;
+      // Usually the newest, so nothing moves.
+      if (index === targets.length - 1) {
+        targets.pop();
+        values.pop();
+        return;
+      }
+      targets.splice(index, 1);
+      values.splice(index, 1);
+    },
+    size: () => targets.length,
+  };
+}
+
+const stateSources = association<StateSource>();
 
 export function trackEvaluationState<T extends EvaluateDependencies>(
   options: T,
@@ -54,10 +104,12 @@ interface Frame {
   identity: DependencyOf;
   current: DependencyOf;
   parent?: Frame;
-  memo?: Map<string, MemoEntry[]>;
+  memo?: MemoTree;
   inputSnapshot?: Input;
   aliases: object[];
-  segments?: Set<string>;
+  /** The segments being evaluated in this session, and how many. */
+  segments?: Record<string, 1 | 0>;
+  segmentCount?: number;
 }
 
 interface Input {
@@ -73,8 +125,18 @@ interface MemoEntry {
   value: unknown;
 }
 
-// Weak associations keep request plumbing out of public module options.
-const frames = new WeakMap<object, Frame>();
+// Associations kept apart keep request plumbing out of public module options.
+const frames = association<Frame>();
+
+/** The session frame an object is associated with, for tests that it was let go of. */
+export function sessionFrameOf(target: object): unknown {
+  return frames.get(target) || stateSources.get(target);
+}
+
+/** How many objects sessions hold now, for tests that every evaluation lets go of its own. */
+export function sessionAssociations(): number {
+  return frames.size() + stateSources.size();
+}
 
 export class DependencyError extends Error {}
 
@@ -91,14 +153,17 @@ export function evaluateSegment<T>(
     depth++;
     root = root.parent;
   }
-  const active = root.segments || (root.segments = new Set());
-  if (active.has(key)) throw new DependencyError("Circular dependency");
-  if (active.size + depth >= 256) throw new DependencyError("Evaluation dependency depth exceeded");
-  active.add(key);
+  const active = root.segments || (root.segments = Object.create(null) as Record<string, 1 | 0>);
+  if (active[key]) throw new DependencyError("Circular dependency");
+  const count = root.segmentCount || 0;
+  if (count + depth >= 256) throw new DependencyError("Evaluation dependency depth exceeded");
+  active[key] = 1;
+  root.segmentCount = count + 1;
   try {
     return evaluate();
   } finally {
-    active.delete(key);
+    active[key] = 0;
+    root.segmentCount!--;
   }
 }
 
@@ -119,30 +184,52 @@ function sameIdentity(a: DependencyOf, b: DependencyOf): boolean {
   );
 }
 
-function keyOf(options: DependencyOf, requester: DependencyOf): string {
-  // A package's entry key only when there is one, so getters keep their own keys.
-  return requester.key === undefined
-    ? JSON.stringify([
-        options.type,
-        options.featureKey,
-        options.variableKey,
-        requester.type,
-        requester.featureKey,
-        requester.variableKey,
-      ])
-    : JSON.stringify([
-        options.type,
-        options.featureKey,
-        options.variableKey,
-        requester.type,
-        requester.featureKey,
-        requester.variableKey,
-        requester.key,
-      ]);
+/**
+ * Memoised dependency values, by purpose, then the dependency's type, feature and variable,
+ * then the requester's type, feature, variable and package entry key. Each level is a plain
+ * object keyed by text the SDK already holds, which looks up faster than one key built from
+ * them on every call, and needs no Map.
+ */
+type MemoTree = { [part: string]: MemoTree | MemoEntry[] | undefined };
+
+const MISSING = "\u0000";
+
+function memoPath(borrowed: boolean, options: DependencyOf, requester: DependencyOf) {
+  // A package's entry key only when there is one, so getters keep their own entries.
+  return [
+    borrowed ? "composition" : "condition",
+    options.type,
+    options.featureKey,
+    options.variableKey,
+    requester.type,
+    requester.featureKey,
+    requester.variableKey,
+    requester.key,
+  ];
+}
+
+function memoEntries(
+  memo: MemoTree | undefined,
+  path: Array<string | undefined>,
+  create: boolean,
+): MemoEntry[] | undefined {
+  let node: MemoTree | undefined = memo;
+  for (let index = 0; node && index < path.length - 1; index++) {
+    const part = path[index] === undefined ? MISSING : (path[index] as string);
+    let next = node[part] as MemoTree | undefined;
+    if (!next && create) node[part] = next = Object.create(null) as MemoTree;
+    node = next;
+  }
+  if (!node) return undefined;
+  const last = path[path.length - 1];
+  const part = last === undefined ? MISSING : last;
+  let entries = node[part] as MemoEntry[] | undefined;
+  if (!entries && create) node[part] = entries = [];
+  return entries;
 }
 
 export function beginEvaluation(options: EvaluationOptions): void {
-  if (!frames.has(options)) {
+  if (frames.get(options) === undefined) {
     const ownIdentity = identity(options);
     frames.set(options, { identity: ownIdentity, current: ownIdentity, aliases: [options] });
   }
@@ -172,7 +259,6 @@ export function endEvaluation(options: EvaluationOptions): void {
   const frame = frames.get(options);
   const source = stateSources.get(options);
   if (frame) {
-    frame.memo?.clear();
     frame.memo = undefined;
     frame.inputSnapshot = undefined;
     frame.parent = undefined;
@@ -296,11 +382,11 @@ export function evaluateDependency<T>(
       throw new DependencyError("Circular dependency");
     root = active;
   }
-  if (depth + (root.segments?.size || 0) > 256)
+  if (depth + (root.segmentCount || 0) > 256)
     throw new DependencyError("Evaluation dependency depth exceeded");
   // Composition consumes ordinary getter values. Conditions keep their owned
   // comparison snapshots. Never share memo entries between these two purposes.
-  const key = (borrowed ? "composition:" : "") + keyOf(dependencyIdentity, parent.current);
+  const path = memoPath(borrowed, dependencyIdentity, parent.current);
   const stateGeneration = generation();
   const ownerGeneration = current?.generation;
   const input: Input = {
@@ -308,7 +394,7 @@ export function evaluateDependency<T>(
     stickyFeatures: options.stickyFeatures,
     stickyVariables: options.stickyVariables,
   };
-  const entries = root.memo?.get(key);
+  const entries = memoEntries(root.memo, path, false);
   if (entries) {
     for (const entry of entries) {
       if (
@@ -354,7 +440,13 @@ export function evaluateDependency<T>(
     parent,
     aliases: [options],
   });
-  const result = evaluate();
+  let result: T;
+  try {
+    result = evaluate();
+  } finally {
+    // The dependency's own session ends with its value, whatever its getter did.
+    endEvaluation(options);
+  }
   if (
     snapshot &&
     stateGeneration === generation() &&
@@ -368,10 +460,9 @@ export function evaluateDependency<T>(
         ownerGeneration,
         value: borrowed ? result : copy(result),
       };
-      if (!root.memo) root.memo = new Map();
-      const completed = root.memo.get(key);
-      if (completed) completed.push(entry);
-      else root.memo.set(key, [entry]);
+      memoEntries(root.memo || (root.memo = Object.create(null) as MemoTree), path, true)!.push(
+        entry,
+      );
     } catch {
       // Keep normal getter behaviour for values outside the JSON data model.
     }

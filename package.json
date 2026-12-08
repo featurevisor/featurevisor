@@ -20,7 +20,8 @@
     "benchmark:sdk-dependencies": "node --expose-gc scripts/benchmark-sdk-dependency-impact.mjs",
     "audit:production": "npm audit --omit=dev",
     "typecheck": "lerna run typecheck",
-    "bundle-sizes": "node scripts/bundle-sizes.mjs"
+    "bundle-sizes": "node scripts/bundle-sizes.mjs",
+    "version": "node scripts/stamp-since.mjs"
   },
   "author": {
     "name": "Fahad Heylaal",

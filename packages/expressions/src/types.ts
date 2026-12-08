@@ -48,7 +48,32 @@ export type ExpressionValue =
   | { type: "regex"; pattern: string; flags: string; start: number; end: number }
   | { type: "semver"; version: string; start: number; end: number }
   /** `input('...')` on the value side, which compiles to `valueFrom`. */
-  | { type: "input"; path: string; start: number; end: number };
+  | { type: "input"; path: string; start: number; end: number }
+  /** A bare name on the value side, which reads an attribute through `valueFrom`. */
+  | { type: "attribute"; attribute: string; start: number; end: number }
+  /** `variable('...')` or `feature('...').name` on the value side, which compiles to `valueFrom`. */
+  | {
+      type: "variable";
+      variable: string;
+      /** Set when reading a feature's own variable: `feature('x').label`. */
+      feature?: string;
+      path: ExpressionPath;
+      start: number;
+      end: number;
+    }
+  /** `semver(...)` around a read, which compares what it reads as a version. */
+  | { type: "semverRead"; read: ExpressionReadValue; start: number; end: number };
+
+/** What the value side of a comparison reads, instead of writing a literal. */
+export type ExpressionReadValue = Extract<
+  ExpressionValue,
+  { type: "input" } | { type: "attribute" } | { type: "variable" }
+>;
+
+/** Whether a value side reads from elsewhere instead of writing a literal. */
+export function isReadValue(value: ExpressionValue | undefined): value is ExpressionReadValue {
+  return value?.type === "input" || value?.type === "attribute" || value?.type === "variable";
+}
 
 export interface ExpressionComparison {
   operator: Operator;

@@ -1,3 +1,4 @@
+import { getComparisonReads } from "@featurevisor/expressions";
 import { isNode, walkSchemaNodes } from "./components/schemaNodes";
 import type { CatalogEntityType, DependencyCheck, DirectDependency } from "./types";
 
@@ -80,19 +81,24 @@ export function collectAuthoredReferences(
       }
       if (!leaf || typeof leaf !== "object") return;
       const node = leaf as Record<string, unknown>;
-      if (typeof node.attribute === "string")
-        add("attribute", node.attribute.split(".")[0], location);
-      else if (typeof node.feature === "string")
-        add(
-          "feature",
-          node.feature,
-          typeof node.variable === "string"
-            ? joinUsageLocation([...parts, `variable ${node.variable}`], operators)
-            : location,
-          { condition: { ...node } },
-        );
-      else if (typeof node.variable === "string")
-        add("variable", node.variable, location, { condition: { ...node } });
+      // Both sides of a comparison, so what `valueFrom` reads is a reference too.
+      for (const read of getComparisonReads(node)) {
+        const check = {
+          condition: { ...node },
+          ...(read.side === "other" ? { side: "other" as const } : {}),
+        };
+        if (read.kind === "attribute") add("attribute", read.key.split(".")[0], location);
+        else if (read.kind === "feature")
+          add(
+            "feature",
+            read.key,
+            read.variable !== undefined
+              ? joinUsageLocation([...parts, `variable ${read.variable}`], operators)
+              : location,
+            check,
+          );
+        else if (read.kind === "variable") add("variable", read.key, location, check);
+      }
     });
   };
 

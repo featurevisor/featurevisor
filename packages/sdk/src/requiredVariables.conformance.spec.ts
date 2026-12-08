@@ -96,7 +96,7 @@ function groupDatafile(requirements: Condition[]): DatafileContent {
 
 describe("required variable conformance", () => {
   test.each(contract.stickyCases)("portable mixed sources: $name", (testCase) => {
-    expect(conformance.version).toBe(15);
+    expect(conformance.version).toBe(16);
     const sdk = createFeaturevisor({
       datafile: contract.datafile,
       stickyVariables: testCase.stickyVariables,

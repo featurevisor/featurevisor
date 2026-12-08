@@ -44,11 +44,52 @@ function withPathLists(value: unknown): unknown {
   return result;
 }
 
+/**
+ * The operator that means the same with the two sides of a comparison swapped. Negative
+ * operators are left out: with only the other side missing they match, and with the left side
+ * missing they do not, so swapping the sides changes the answer.
+ */
+const FLIPPED: Record<string, string> = {
+  equals: "equals",
+  greaterThan: "lessThan",
+  greaterThanOrEquals: "lessThanOrEquals",
+  lessThan: "greaterThan",
+  lessThanOrEquals: "greaterThanOrEquals",
+  before: "after",
+  after: "before",
+  semverEquals: "semverEquals",
+  semverGreaterThan: "semverLessThan",
+  semverGreaterThanOrEquals: "semverLessThanOrEquals",
+  semverLessThan: "semverGreaterThan",
+  semverLessThanOrEquals: "semverGreaterThanOrEquals",
+};
+
+/**
+ * Comparisons of two reads with their sides in one order, so `seatsUsed < variable('maxSeats')`
+ * and `variable('maxSeats') > seatsUsed`, which evaluate the same, compare equal.
+ */
+function withOrderedSides(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withOrderedSides);
+  if (!isObject(value)) return value;
+  if (!isObject(value.valueFrom) || typeof value.operator !== "string")
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [key, withOrderedSides(child)]),
+    );
+  const { operator, valueFrom, ...left } = value;
+  const flipped = FLIPPED[operator];
+  if (!flipped || "value" in left || "regexFlags" in left) return value;
+  // Ordered by their keys sorted, so the order a read's keys are written in changes nothing.
+  const canonical = (read: Record<string, unknown>) =>
+    JSON.stringify(read, Object.keys(read).sort());
+  if (canonical(valueFrom) >= canonical(left)) return value;
+  return { ...valueFrom, operator: flipped, valueFrom: left };
+}
+
 /** The tree a `conditions` value builds, with its expressions expanded, in its simplest form */
 function built(value: unknown, view: ConditionsView): unknown {
   if (value === undefined) return value;
   return simplestConditions(
-    withPathLists(expandConditions(value as Conditions, view.options).conditions),
+    withOrderedSides(withPathLists(expandConditions(value as Conditions, view.options).conditions)),
   );
 }
 

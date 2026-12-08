@@ -1,3 +1,4 @@
+import { getComparisonReads } from "@featurevisor/expressions";
 import type { Condition, ConditionLeaf, Conditions, VariableCondition } from "@featurevisor/types";
 
 export type ConditionPath = (string | number)[];
@@ -54,9 +55,15 @@ export function compileConditions(
     if ("and" in entry) return { and: entry.and.map((child) => compile(child) as Condition) };
     if ("or" in entry) return { or: entry.or.map((child) => compile(child) as Condition) };
     if ("not" in entry) return { not: entry.not.map((child) => compile(child) as Condition) };
-    if ("variable" in entry && entry.path !== undefined)
-      return { ...entry, path: compileConditionPath(entry.path) };
-    return { ...entry };
+    const compiled: Record<string, unknown> =
+      "variable" in entry && entry.path !== undefined
+        ? { ...entry, path: compileConditionPath(entry.path) }
+        : { ...entry };
+    // What `valueFrom` reads in a variable takes a compiled path too.
+    const from = (entry as { valueFrom?: { path?: VariableCondition["path"] } }).valueFrom;
+    if (from && typeof from === "object" && from.path !== undefined)
+      compiled.valueFrom = { ...from, path: compileConditionPath(from.path) };
+    return compiled as unknown as Condition;
   };
   const compiled = compile(value);
   return stringify && typeof compiled !== "string" ? JSON.stringify(compiled) : compiled;
@@ -78,18 +85,23 @@ export function getConditionReferences(value: Conditions | undefined): {
   };
   const seen = new Set<string>();
   walkConditionLeaves(value, (leaf) => {
-    if (typeof leaf === "string") result.segments.add(leaf);
-    else if ("attribute" in leaf) result.attributes.add(leaf.attribute);
-    else if ("variable" in leaf) {
-      if (leaf.feature === undefined) result.variables.add(leaf.variable);
-      else {
-        result.features.add(leaf.feature);
-        const id = JSON.stringify([leaf.feature, leaf.variable]);
+    if (typeof leaf === "string") {
+      result.segments.add(leaf);
+      return;
+    }
+    // Both sides of a comparison, so a value read through `valueFrom` is a reference too.
+    for (const read of getComparisonReads(leaf)) {
+      if (read.kind === "attribute") result.attributes.add(read.key);
+      else if (read.kind === "variable") result.variables.add(read.key);
+      else if (read.kind === "feature") {
+        result.features.add(read.key);
+        if (read.variable === undefined) continue;
+        const id = JSON.stringify([read.key, read.variable]);
         if (!seen.has(id))
-          result.featureVariables.push({ feature: leaf.feature, variable: leaf.variable });
+          result.featureVariables.push({ feature: read.key, variable: read.variable });
         seen.add(id);
       }
-    } else if ("feature" in leaf) result.features.add(leaf.feature);
+    }
   });
   return result;
 }
