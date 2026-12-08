@@ -499,9 +499,11 @@ it never fails the evaluation: the next rule, override or condition is tried,
 as for any comparison that does not match, and `not` around it matches. An SDK
 may warn about it, with `condition_match_error` or `variable_not_found`, or
 not. Other shapes lint refuses, such as `exists` beside a `value` or `equals`
-with no `value`, have no portable answer beyond this: they never fail the
-evaluation, but SDKs may answer them differently. `conditions-value-from.json`
-pins these cases in its `malformed` group.
+with no `value`, have no portable answer: SDKs may answer them differently.
+One shape keeps failing the evaluation, as it has since schema "4": a path
+given as text rather than compiled, which `sdk-v4-cases.json` pins with reason
+`error`. `conditions-value-from.json` pins the shapes above in its `malformed`
+group.
 
 ### Comparing two reads
 
