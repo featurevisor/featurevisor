@@ -1,4 +1,6 @@
 import type { Schema, VariableMutationOperation, VariableMutations } from "@featurevisor/types";
+import { getReadComparisonIssues } from "./readTypes";
+import type { ReadOther } from "./requiredVariablesSchema";
 import { applyVariableOperations } from "@featurevisor/sdk";
 import type { z } from "zod";
 
@@ -341,6 +343,8 @@ interface MutationLintOptions {
   schemaZodSchema: z.ZodTypeAny;
   /** Conditions as features take them, with `input` leaves too. */
   conditionsZodSchema: z.ZodTypeAny;
+  /** What a comparison's `valueFrom` reads, when it is not another field. */
+  readOther?: ReadOther;
 }
 
 /**
@@ -544,6 +548,25 @@ export function getSchemaMutationFindings(
       const from = isSchemaNode(value.valueFrom) ? value.valueFrom.input : undefined;
       const other = typeof from === "string" ? fieldAt(node, from, schemasByKey) : undefined;
       if (!own || (typeof from === "string" && !other)) return;
+      // A field compared with an attribute or a variable: the operator suits the field, and
+      // both reads suit each other.
+      if (value.valueFrom !== undefined && typeof from !== "string") {
+        const read = options.readOther?.(value.valueFrom);
+        if (!read || !("read" in read)) return;
+        const issues = getInputLeafIssues(value as never, own as never, undefined, schemasByKey);
+        if (!issues.length)
+          issues.push(
+            ...getReadComparisonIssues(
+              value.operator,
+              { label: `field "${value.input}"`, schema: own as Schema },
+              read.read,
+              schemasByKey,
+            ),
+          );
+        for (const issue of issues)
+          findings.push({ path: [...at, ...issue.path], message: issue.message });
+        return;
+      }
       for (const issue of getInputLeafIssues(
         value as never,
         own as never,

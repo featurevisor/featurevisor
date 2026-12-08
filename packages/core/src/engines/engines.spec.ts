@@ -123,6 +123,55 @@ describe("engines on targets in lint", () => {
     expect(await targetErrors()).toEqual([]);
   });
 
+  it("refuses a construct newer than the floor in what a target delivers, naming it", async () => {
+    // Unreleased constructs are newer than every floor, so any engines refuses them.
+    write(
+      "features/adminDashboard.yml",
+      [
+        "description: Admin dashboard features",
+        "",
+        "tags:",
+        "  - all",
+        "  - web",
+        "",
+        "bucketBy: userId",
+        "",
+        "rules:",
+        "  staging:",
+        "    - key: everyone",
+        '      conditions: "*"',
+        "      percentage: 100",
+        "",
+        "  production:",
+        "    - key: own",
+        "      conditions:",
+        "        - attribute: userId",
+        "          operator: equals",
+        "          valueFrom:",
+        "            attribute: deviceId",
+        "      percentage: 100",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "targets/browsers.yml",
+      'description: Browsers\n\ntag: web\n\nengines:\n  featurevisor: ">=4.0"\n',
+    );
+    const errors = (await lint()).errors.filter((error) => error.code === "engines_unsupported");
+    expect(errors.map((error) => [error.entityType, error.key, error.message])).toEqual([
+      [
+        "feature",
+        "adminDashboard",
+        '`valueFrom` reading an attribute needs the next Featurevisor release, and target "browsers" supports 4.0 and later (engines.featurevisor). Keep it out of what that target delivers, or raise engines.featurevisor once the applications\' SDKs support it.',
+      ],
+    ]);
+    // Without engines, a target delivers it.
+    write("targets/browsers.yml", "description: Browsers\n\ntag: web\n");
+    expect((await lint()).errors.filter((error) => error.code === "engines_unsupported")).toEqual(
+      [],
+    );
+  });
+
   it("refuses ranges it cannot honour, unknown keys and schema 2 targets", async () => {
     write(
       "targets/android.yml",

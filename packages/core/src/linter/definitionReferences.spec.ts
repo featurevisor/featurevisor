@@ -47,6 +47,26 @@ describe("archived references", () => {
     ]);
   });
 
+  it("finds reads on the other side of a comparison, under valueFrom", () => {
+    expect(
+      paths("segment", {
+        conditions: [
+          { attribute: "country", operator: "equals", valueFrom: { attribute: "oldPlan" } },
+          { attribute: "country", operator: "lessThan", valueFrom: { variable: "oldLimit" } },
+          {
+            variable: "supportEmail",
+            operator: "equals",
+            valueFrom: { feature: "retired", variable: "copy" },
+          },
+        ],
+      }),
+    ).toEqual([
+      ["conditions", 0, "valueFrom", "attribute"],
+      ["conditions", 1, "valueFrom", "variable"],
+      ["conditions", 2, "valueFrom", "feature"],
+    ]);
+  });
+
   it("finds every leaf kind in every branch, including negated ones", () => {
     expect(
       paths("segment", {

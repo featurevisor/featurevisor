@@ -6,6 +6,7 @@ import type {
   ParsedVariable,
   Schema,
 } from "@featurevisor/types";
+import { getComparisonReads } from "@featurevisor/expressions";
 import { z } from "zod";
 import { getPortableTimestamp, isValidVersion } from "@featurevisor/sdk";
 import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
@@ -15,9 +16,22 @@ import { ProjectConfig } from "../config";
 import { refineWithMessage, UNKNOWN_REFERENCE } from "./zodHelpers";
 import { diagnosticParseOptions, suggestKey } from "./diagnostics";
 import { findDisallowedOperators } from "./comparisonOperators";
+import { compileConditionPath } from "../datasource/conditions";
 import { getMixedListMessage } from "./listTypes";
 import { getFeatureConditionZodSchema } from "./requiredFeaturesSchema";
-import { getVariableConditionZodSchema } from "./requiredVariablesSchema";
+import {
+  getVariableConditionZodSchema,
+  resolveVariableRead,
+  variableReadOf,
+} from "./requiredVariablesSchema";
+import type { ReadOther } from "./requiredVariablesSchema";
+import {
+  getReadComparisonIssues,
+  getSelfComparisonWarning,
+  getValueFromShapeIssues,
+  getValueFromSource,
+} from "./readTypes";
+import type { Read } from "./readTypes";
 
 const commonOperators: [string, ...string[]] = ["equals", "notEquals"];
 const numericOperators = ["greaterThan", "greaterThanOrEquals", "lessThan", "lessThanOrEquals"];
@@ -497,6 +511,14 @@ function addWarning(
   context.addIssue({ code: z.ZodIssueCode.custom, message, path, params: { warning: true, code } });
 }
 
+/** Whether two variable paths read the same place, dotted or as a list of parts. */
+function samePath(a: unknown, b: unknown): boolean {
+  return (
+    JSON.stringify(compileConditionPath(a as never)) ===
+    JSON.stringify(compileConditionPath(b as never))
+  );
+}
+
 function getDateOperatorError(
   attribute: string,
   operator: string,
@@ -928,6 +950,49 @@ function refineLeafValue(
   }
 }
 
+/** Resolves what a comparison's `valueFrom` reads, wherever the comparison sits. */
+export function createReadOther(
+  attributesByKey: Record<string, Attribute>,
+  schemasByKey: Record<string, Schema>,
+  featuresByKey: Record<string, ParsedFeature>,
+  variablesByKey: Record<string, ParsedVariable>,
+  { input = false }: { input?: boolean } = {},
+): ReadOther {
+  return (valueFrom, left) => {
+    const found = getValueFromSource(valueFrom, { input });
+    if ("message" in found) return { issue: found };
+    const from = valueFrom as Record<string, string>;
+    if (found.source === "attribute") {
+      const name = from.attribute;
+      const leaf = resolveAttributePath(name, attributesByKey, schemasByKey);
+      if (!leaf)
+        return {
+          issue: {
+            message: `No attribute is called "${name}". To compare with text, quote it${
+              left ? `: ${left} == '${name}'` : ""
+            }, or write it as \`value\` in YAML.${suggestKey(name, Object.keys(attributesByKey))}`,
+            path: ["valueFrom", "attribute"],
+            params: UNKNOWN_REFERENCE,
+          },
+        };
+      return {
+        read: {
+          label: `attribute "${name}"`,
+          ...(leaf.kind === "schema" ? { schema: leaf.schema as Schema } : {}),
+        },
+      };
+    }
+    // A field compares with a field where the schema is known, in the schema's own lint.
+    if (found.source === "input") return { stop: true };
+    const reference = { feature: from.feature, variable: from.variable, path: from.path };
+    const read = resolveVariableRead(reference, featuresByKey, variablesByKey, schemasByKey);
+    if ("stop" in read) return read;
+    if ("issue" in read)
+      return { issue: { ...read.issue, path: ["valueFrom", ...read.issue.path] } };
+    return { read: variableReadOf(reference, read.selected) };
+  };
+}
+
 export function getConditionsZodSchema(
   projectConfig: ProjectConfig,
   attributesByKey: Record<string, Attribute>,
@@ -961,6 +1026,71 @@ export function getConditionsZodSchema(
     }
   };
 
+  const readOther = createReadOther(attributesByKey, schemasByKey, featuresByKey, variablesByKey, {
+    input,
+  });
+
+  /**
+   * Warnings for a comparison of two reads: a read compared with itself, which always or never
+   * matches, and a bare name that is also one of the attribute's own values, where quoting it
+   * was almost certainly meant.
+   */
+  const refineValueFromNames = (data: Record<string, unknown>, context: z.RefinementCtx) => {
+    const self = getSelfComparisonWarning(data, samePath);
+    if (self)
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: self.message,
+        path: self.path,
+        params: self.params,
+      });
+    const [left, other] = getComparisonReads(data);
+    if (!left || !other) return;
+    if (left.kind !== "attribute" || other.kind !== "attribute") return;
+    const resolved = resolveAttributePath(left.key, attributesByKey, schemasByKey);
+    const values =
+      resolved?.kind === "schema" ? (resolved.schema as { enum?: unknown[] }).enum : undefined;
+    if (Array.isArray(values) && values.includes(other.key))
+      addWarning(
+        context,
+        `"${other.key}" is one of the values attribute "${left.key}" takes, and also an attribute. To compare with that text, quote it: ${left.key} == '${other.key}', or write it as \`value\` in YAML.`,
+        "value_from_enum",
+        ["valueFrom", "attribute"],
+      );
+  };
+
+  /**
+   * Checks a comparison that reads its other side: the shape, the read, and that both reads
+   * suit the operator and each other. Returns whether it read the other side.
+   */
+  const refineValueFrom = (
+    data: { operator: string; value?: unknown; valueFrom?: unknown; regexFlags?: string },
+    left: Read | undefined,
+    leftName: string,
+    context: z.RefinementCtx,
+  ): boolean => {
+    if (data.valueFrom === undefined) return false;
+    const shape = getValueFromShapeIssues(data);
+    for (const issue of shape) addIssue(context, issue.message, issue.path);
+    if (data.regexFlags)
+      addIssue(context, "regexFlags are only allowed with matches or notMatches.", ["regexFlags"]);
+    if (shape.length) return true;
+    const other = readOther(data.valueFrom, leftName);
+    if ("stop" in other || !left) return true;
+    if ("issue" in other) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: other.issue.message,
+        path: other.issue.path,
+        ...(other.issue.params ? { params: other.issue.params } : {}),
+      });
+      return true;
+    }
+    for (const issue of getReadComparisonIssues(data.operator, left, other.read, schemasByKey))
+      addIssue(context, issue.message, issue.path);
+    return true;
+  };
+
   const plainConditionZodSchema = z
     .object({
       attribute: refineWithMessage(
@@ -984,6 +1114,7 @@ export function getConditionsZodSchema(
       value: z
         .union([z.string(), z.array(z.unknown()), z.number(), z.boolean(), z.date(), z.null()])
         .optional(),
+      valueFrom: z.unknown().optional(),
       regexFlags: regexFlagsZodSchema.optional(),
       compareTo: z.never().optional(),
     })
@@ -998,6 +1129,39 @@ export function getConditionsZodSchema(
       );
       if (dateOperatorError) {
         addIssue(context, dateOperatorError, ["operator"]);
+        return;
+      }
+      if (data.valueFrom !== undefined) {
+        const resolved = resolveAttributePath(data.attribute, attributesByKey, schemasByKey);
+        // The operator must suit the attribute, as with a value, before the reads are compared.
+        let operatorIssue = false;
+        if (resolved && getValueFromShapeIssues(data).length === 0)
+          validateLeafCondition(
+            { name: data.attribute, operator: data.operator },
+            resolved,
+            {
+              ...context,
+              addIssue: (issue: Parameters<z.RefinementCtx["addIssue"]>[0]) => {
+                operatorIssue = true;
+                context.addIssue(issue);
+              },
+            } as z.RefinementCtx,
+            schemasByKey,
+            { noun: "attribute", valueFrom: true },
+          );
+        if (operatorIssue) return;
+        refineValueFrom(
+          data,
+          resolved
+            ? {
+                label: `attribute "${data.attribute}"`,
+                ...(resolved.kind === "schema" ? { schema: resolved.schema as Schema } : {}),
+              }
+            : undefined,
+          data.attribute,
+          context,
+        );
+        refineValueFromNames(data, context);
         return;
       }
       // Diagnose the unsupported attribute before checking its membership values.
@@ -1048,10 +1212,7 @@ export function getConditionsZodSchema(
             "A value is text, a number, a boolean, null or a list. To compare with another field, use `valueFrom: { input: ... }`.",
         })
         .optional(),
-      valueFrom: z
-        .object({ input: z.string().min(1) })
-        .strict()
-        .optional(),
+      valueFrom: z.unknown().optional(),
       regexFlags: regexFlagsZodSchema.optional(),
     })
     .strict()
@@ -1070,19 +1231,19 @@ export function getConditionsZodSchema(
           ["regexFlags"],
         );
       }
-      if (data.value !== undefined) {
-        addIssue(context, "A condition takes `value` or `valueFrom`, not both.", ["valueFrom"]);
-      } else if (operatorsWithoutValue.includes(data.operator)) {
-        addIssue(context, `when operator is "${data.operator}", valueFrom is not needed`, [
-          "valueFrom",
-        ]);
-      } else if (data.operator === "matches" || data.operator === "notMatches") {
-        addIssue(
-          context,
-          `\`${data.operator}\` never takes its pattern from \`valueFrom\`, since a pattern from a user is one nobody reviewed.`,
-          ["valueFrom"],
-        );
-      }
+      const shape = getValueFromShapeIssues(data);
+      for (const issue of shape) addIssue(context, issue.message, issue.path);
+      if (shape.length) return;
+      // The field's type is known where the schema is, so only the read is resolved here.
+      const other = readOther(data.valueFrom);
+      if ("issue" in other)
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: other.issue.message,
+          path: other.issue.path,
+          ...(other.issue.params ? { params: other.issue.params } : {}),
+        });
+      else refineValueFromNames(data, context);
     });
 
   const featureSchema = getFeatureConditionZodSchema(featuresByKey);
@@ -1091,6 +1252,7 @@ export function getConditionsZodSchema(
     variablesByKey,
     schemasByKey,
     projectConfig,
+    readOther,
   );
   const segmentSchema = refineWithMessage(
     z.string().min(1),

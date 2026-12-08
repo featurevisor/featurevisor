@@ -13,7 +13,7 @@ import type {
 import { ZodError } from "zod";
 
 import { getAttributeZodSchema } from "./attributeSchema";
-import { getConditionsZodSchema } from "./conditionSchema";
+import { createReadOther, getConditionsZodSchema } from "./conditionSchema";
 import { getArchivedReferenceIssues, getDeprecatedReferenceWarnings } from "./definitionReferences";
 import type { ReferenceIndex, ReferringEntityType } from "./definitionReferences";
 import { getConditionKindIssues } from "./conditionKinds";
@@ -1511,6 +1511,13 @@ export async function lintProject(
               schemasByKey: view.schemasByKey,
               schemaZodSchema: schemaZodSchemaFor(key, view),
               conditionsZodSchema: schemaConditionsZodSchema,
+              readOther: createReadOther(
+                attributesByKey,
+                view.schemasByKey,
+                featuresByKey,
+                variablesByKey,
+                { input: true },
+              ),
             });
             // Annotations against the file's vocabularies, which read values with the schemas engine.
             const annotationFindings = getSchemaAnnotationFindings(parsed, view.schemasByKey);

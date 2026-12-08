@@ -89,6 +89,8 @@ export interface AttributeCondition {
   attribute: AttributeKey;
   operator: Operator;
   value?: ConditionValue; // omitted for presence, null and emptiness operators
+  /** The other side read from somewhere, in place of `value`. */
+  valueFrom?: ValueFrom;
   regexFlags?: string; // for regex operators only (matches, notMatches)
 }
 
@@ -110,6 +112,8 @@ export interface VariableCondition {
   path?: string | (string | number)[];
   operator: Operator;
   value?: ConditionValue;
+  /** The other side read from somewhere, in place of `value`. */
+  valueFrom?: ValueFrom;
   regexFlags?: string;
 }
 
