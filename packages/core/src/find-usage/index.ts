@@ -1,3 +1,4 @@
+import { getComparisonReads } from "@featurevisor/expressions";
 import type {
   FeatureKey,
   SegmentKey,
@@ -53,12 +54,16 @@ function addConditionUsage(
   leaves: ReturnType<typeof conditionLeaves>,
 ) {
   for (const leaf of leaves) {
-    if (typeof leaf === "string") usage.segments.add(leaf);
-    else if ("attribute" in leaf) usage.attributes.add(leaf.attribute.split(".")[0]);
-    else if ("variable" in leaf) {
-      if (leaf.feature) usage.features.add(leaf.feature);
-      else usage.variables?.add(leaf.variable);
-    } else if ("feature" in leaf) usage.features.add(leaf.feature);
+    if (typeof leaf === "string") {
+      usage.segments.add(leaf);
+      continue;
+    }
+    // Both sides of a comparison, so what `valueFrom` reads is used too.
+    for (const read of getComparisonReads(leaf)) {
+      if (read.kind === "attribute") usage.attributes.add(read.key.split(".")[0]);
+      else if (read.kind === "feature") usage.features.add(read.key);
+      else if (read.kind === "variable") usage.variables?.add(read.key);
+    }
   }
 }
 

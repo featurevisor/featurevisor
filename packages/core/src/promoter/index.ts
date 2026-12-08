@@ -1,3 +1,4 @@
+import { getComparisonReads } from "@featurevisor/expressions";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -603,7 +604,9 @@ function collectConditionDependencies(
 ) {
   for (const leaf of conditionLeaves(value)) {
     if (typeof leaf === "string") segments.add(leaf);
-    else if ("attribute" in leaf) attributes.add(leaf.attribute.split(".")[0]);
+    else
+      for (const read of getComparisonReads(leaf))
+        if (read.kind === "attribute") attributes.add(read.key.split(".")[0]);
   }
 }
 
@@ -624,7 +627,9 @@ function collectFeatureDependencies(
   );
   for (const leaf of definitionConditionLeaves(promotableFeature(feature))) {
     if (typeof leaf === "string") segmentKeys.add(leaf);
-    else if ("attribute" in leaf) attributeKeys.add(leaf.attribute.split(".")[0]);
+    else
+      for (const read of getComparisonReads(leaf))
+        if (read.kind === "attribute") attributeKeys.add(read.key.split(".")[0]);
   }
 }
 

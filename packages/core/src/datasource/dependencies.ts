@@ -8,6 +8,8 @@ import type {
   VariableKey,
   Segment,
 } from "@featurevisor/types";
+import { getComparisonReads } from "@featurevisor/expressions";
+
 import { getCompositionEntries } from "./composition";
 import { walkConditionLeaves } from "./conditions";
 
@@ -110,15 +112,27 @@ export async function buildDependencyGraph(
   };
   const conditions = (owner: string, value: Conditions | undefined, path: (string | number)[]) => {
     walkConditionLeaves(value, (leaf, relative) => {
-      const dependency =
-        typeof leaf === "string"
-          ? segmentNode(leaf)
-          : "variable" in leaf
-            ? variableConditionIdentity(leaf)
-            : "feature" in leaf
-              ? featureFlagNode(leaf.feature)
+      if (typeof leaf === "string") {
+        add(owner, segmentNode(leaf), [...path, ...relative]);
+        return;
+      }
+      // Both sides of a comparison: a variable read through `valueFrom` is a dependency too.
+      for (const read of getComparisonReads(leaf)) {
+        const dependency =
+          read.kind === "variable"
+            ? variableNode(read.key)
+            : read.kind === "feature"
+              ? read.variable === undefined
+                ? featureFlagNode(read.key)
+                : featureVariableNode(read.key, read.variable)
               : undefined;
-      if (dependency) add(owner, dependency, [...path, ...relative]);
+        if (dependency)
+          add(owner, dependency, [
+            ...path,
+            ...relative,
+            ...(read.side === "other" ? ["valueFrom"] : []),
+          ]);
+      }
     });
   };
   const groups = <T>(

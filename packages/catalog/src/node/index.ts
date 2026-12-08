@@ -28,6 +28,8 @@ import type {
   HistoryEntry as CatalogHistoryEntry,
   LastModified,
 } from "../types";
+import { getComparisonReads } from "@featurevisor/expressions";
+
 import { sortSetKeys } from "../entityTypes";
 import { getTestReferences } from "../testReferences";
 import { getTestReportCoverage, getTestReportStatus } from "../testModel";
@@ -861,6 +863,13 @@ function getSearchTerms(type: CatalogEntityType, entity: Record<string, any>) {
     add("variation", record.variation);
     const values = Array.isArray(record.value) ? record.value : [record.value];
     values.forEach((value) => add("value", value));
+    // What `valueFrom` reads is found by the same words as the left side.
+    for (const read of getComparisonReads(record)) {
+      if (read.side !== "other" || read.kind === "input") continue;
+      add(read.kind, read.key);
+      add("variable", read.variable);
+      add("path", Array.isArray(read.path) ? read.path.join(".") : read.path);
+    }
   };
   const collectOverrides = (overrides: unknown, parents: string[] = []) => {
     if (!Array.isArray(overrides)) return;

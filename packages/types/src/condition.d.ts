@@ -57,6 +57,34 @@ export type ConditionValue =
   | undefined
   | Array<string | number | boolean | null>;
 
+/**
+ * What a comparison can read, on its left side or in `valueFrom`. A feature's flag, variation
+ * and variables are all `feature` reads, as `allowedConditions` counts them.
+ */
+export type ReadKind = "attribute" | "variable" | "feature" | "input";
+
+/** A path into a structured variable, dotted or as a list of parts. */
+export type ReadPath = string | (string | number)[];
+
+/** The other side of a comparison, read from somewhere instead of written as a literal `value`. */
+export type ValueFrom =
+  | { attribute: AttributeKey }
+  | { variable: string; path?: ReadPath }
+  | { feature: string; variable: string; path?: ReadPath }
+  | { input: string };
+
+/** One read a comparison makes, on its left side or on its other side. */
+export interface ComparisonRead {
+  kind: ReadKind;
+  /** `left` for what the comparison reads first, `other` for what `valueFrom` reads. */
+  side: "left" | "other";
+  /** The attribute's path, the global variable's key, the feature's key or the input's path. */
+  key: string;
+  /** The variable a `feature` read reads. Absent when it reads the flag or the variation. */
+  variable?: string;
+  path?: ReadPath;
+}
+
 export interface AttributeCondition {
   attribute: AttributeKey;
   operator: Operator;

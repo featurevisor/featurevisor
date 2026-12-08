@@ -7,4 +7,5 @@ export { formatExpression, treeToExpression } from "./format.js";
 export type { ExpressionFormatOptions, TreeComment } from "./format.js";
 export { isEntityKey, isExpression } from "./keys.js";
 export { print } from "./print.js";
+export { getComparisonReads, READ_KIND_ORDER } from "./reads.js";
 export type * from "./types.js";

@@ -10,6 +10,8 @@ import type {
   VariableKey,
 } from "@featurevisor/types";
 
+import { getComparisonReads } from "@featurevisor/expressions";
+
 import { walkConditionLeaves } from "../datasource/conditions";
 import type { Conditions } from "@featurevisor/types";
 
@@ -69,9 +71,12 @@ function createHashComputer(
     const conditions = (expression: Conditions | undefined) =>
       walkConditionLeaves(expression, (leaf) => {
         if (typeof leaf === "string") add(["segment", leaf]);
-        else if ("variable" in leaf)
-          add(leaf.feature === undefined ? ["variable", leaf.variable] : ["feature", leaf.feature]);
-        else if ("feature" in leaf) add(["feature", leaf.feature]);
+        // Both sides, so a variable read through `valueFrom` changes the hash when it changes.
+        else
+          for (const read of getComparisonReads(leaf)) {
+            if (read.kind === "variable") add(["variable", read.key]);
+            else if (read.kind === "feature") add(["feature", read.key]);
+          }
       });
     conditions(value.conditions);
     if (kind === "feature") {

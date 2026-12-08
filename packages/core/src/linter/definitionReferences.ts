@@ -6,6 +6,8 @@ import type {
   Segment,
 } from "@featurevisor/types";
 
+import { getComparisonReads } from "@featurevisor/expressions";
+
 import { walkConditionLeaves } from "../datasource/conditions";
 
 type Path = (string | number)[];
@@ -78,10 +80,17 @@ export function collectReferences(
       const at = [...path, ...leafPath];
       if (typeof leaf === "string") return add("segment", leaf, at);
       if (!isObject(leaf)) return;
-      if (typeof leaf.attribute === "string")
-        return add("attribute", leaf.attribute.split(".")[0], [...at, "attribute"]);
-      if (typeof leaf.feature === "string" || typeof leaf.variable === "string")
-        addFeatureOrVariable(leaf, at);
+      // Both sides of a comparison, the other side under `valueFrom`.
+      for (const read of getComparisonReads(leaf)) {
+        const readAt = read.side === "other" ? [...at, "valueFrom"] : at;
+        if (read.kind === "attribute")
+          add("attribute", read.key.split(".")[0], [...readAt, "attribute"]);
+        else if (read.kind === "feature" || read.kind === "variable")
+          addFeatureOrVariable(
+            read.side === "other" ? (leaf.valueFrom as Record<string, unknown>) : leaf,
+            readAt,
+          );
+      }
     });
   };
 

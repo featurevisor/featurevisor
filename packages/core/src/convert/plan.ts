@@ -1,3 +1,4 @@
+import { getComparisonReads } from "@featurevisor/expressions";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -392,7 +393,11 @@ function dependsOnEntities(key: string, segments: Map<string, unknown>, seen = n
     if (Array.isArray(value)) return value.some(visit);
     if (!value || typeof value !== "object") return false;
     const record = value as Record<string, unknown>;
-    if ("feature" in record || "variable" in record) return true;
+    // Either side of a comparison, so a variable read through `valueFrom` counts.
+    if (
+      getComparisonReads(record).some((read) => read.kind === "feature" || read.kind === "variable")
+    )
+      return true;
     return ["and", "or", "not"].some((group) => visit(record[group]));
   };
   return visit((segments.get(key) as { conditions?: unknown })?.conditions);
