@@ -7,7 +7,8 @@ import type { CatalogManifest } from "../types";
 import { colourExpression, expressionParts } from "./expressionTokens";
 import { ConditionTree, ExpressionText, toExpression } from "./trees";
 import { describeCheck, CheckSentence } from "./checkSentence";
-import { describeConditions, parseConditions } from "./conditionExpression";
+import { describeConditionCheck, describeConditions, parseConditions } from "./conditionExpression";
+import { getFeatureReaders } from "./dependencies";
 import { formatComparison, formatComparisonOperator } from "./valueFormat";
 import { getEntityRoute } from "../entityTypes";
 
@@ -148,6 +149,61 @@ describe("condition outline", () => {
       "cartTotal greaterThanOrEquals variable freeShipping › threshold",
     );
     expect(describe(conditions[3])).toBe("maxSeats greaterThan attribute seatsUsed");
+  });
+
+  it("describes a check from the side of the entity it lists", () => {
+    const threshold = {
+      attribute: "cartTotal",
+      operator: "greaterThanOrEquals",
+      valueFrom: { variable: "freeShippingThreshold" },
+    };
+    // Beside freeShippingThreshold, its own side goes first, with the operator swapped.
+    expect(describeConditionCheck(threshold, "other")).toBe("lessThanOrEquals attribute cartTotal");
+    const seats = {
+      variable: "maxSeats",
+      operator: "greaterThan",
+      valueFrom: { variable: "minSeats" },
+    };
+    expect(describeConditionCheck(seats)).toBe("greaterThan variable minSeats");
+    expect(describeConditionCheck(seats, "other")).toBe("lessThan variable maxSeats");
+    // An operator with no swapped form keeps its order.
+    expect(
+      describeConditionCheck(
+        { attribute: "email", operator: "endsWith", valueFrom: { variable: "domain" } },
+        "other",
+      ),
+    ).toBe("attribute email endsWith this");
+  });
+
+  it("credits each of a feature's variables to the readers that read them", () => {
+    const owner = (key: string, condition: Record<string, unknown>, side?: "other") => ({
+      type: "segment" as const,
+      key,
+      locations: [],
+      checks: [{ location: "conditions", condition, ...(side ? { side } : {}) }],
+    });
+    const { variables } = getFeatureReaders({
+      type: "feature",
+      key: "freeShipping",
+      entity: {},
+      usedBy: [
+        owner(
+          "bigCarts",
+          {
+            attribute: "cartTotal",
+            operator: "greaterThanOrEquals",
+            valueFrom: { feature: "freeShipping", variable: "threshold" },
+          },
+          "other",
+        ),
+        owner("seats", {
+          variable: "maxSeats",
+          operator: "greaterThan",
+          valueFrom: { feature: "freeShipping", variable: "seats" },
+        }),
+      ],
+    } as never);
+    expect([...variables.keys()].sort()).toEqual(["seats", "threshold"]);
   });
 
   it("says what a feature leaf requires", () => {

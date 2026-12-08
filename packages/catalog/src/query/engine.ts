@@ -233,6 +233,9 @@ function requiredIn(datafile: DatafileContent, conditionsList: unknown[]) {
       const variation = typeof leaf.variation === "string" ? leaf.variation : undefined;
       found.set(`${leaf.feature}:${variation ?? ""}`, { feature: leaf.feature, variation });
     }
+    // A feature's variable on the other side of a comparison needs the feature too.
+    const from = leaf.valueFrom as { feature?: unknown } | undefined;
+    if (typeof from?.feature === "string") found.set(`${from.feature}:`, { feature: from.feature });
     for (const key of ["and", "or", "not"]) walk(leaf[key]);
   };
   conditionsList.forEach(walk);

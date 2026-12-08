@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { fetchEntityDetail } from "../api";
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import type { CatalogEntityType, EntityDetail, EntityReference } from "../types";
+import { OtherReadChip, toOtherRead } from "./conditionExpression";
 import { useEntityDependencies, useSummaryLookup } from "./dependencies";
 import { CodeBlock, EntityChip, OverviewSection } from "./ui";
 
@@ -57,8 +58,8 @@ export function AttributeConditionValues(props: {
                     <td className="px-3 py-2 font-mono text-xs text-text">{entry.path}</td>
                     <td className="px-3 py-2 text-xs text-slate-500">{entry.operator}</td>
                     <td className="px-3 py-2">
-                      {entry.values.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
+                      {entry.values.length > 0 || entry.reads?.length ? (
+                        <div className="flex flex-wrap items-center gap-1">
                           {entry.values.map((value, index) =>
                             entry.users?.[index]?.length ? (
                               <button
@@ -91,6 +92,16 @@ export function AttributeConditionValues(props: {
                           {entry.moreValues ? (
                             <span className="text-xs text-faint">+{entry.moreValues} more</span>
                           ) : null}
+                          {(entry.reads || []).map((value, index) => {
+                            const read = toOtherRead(value);
+                            return read ? (
+                              <OtherReadChip
+                                key={`read-${index}`}
+                                read={read}
+                                setKey={props.setKey}
+                              />
+                            ) : null;
+                          })}
                         </div>
                       ) : (
                         <span className="text-xs text-faint">no value</span>

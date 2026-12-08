@@ -83,6 +83,10 @@ export function collectAuthoredReferences(
       const node = leaf as Record<string, unknown>;
       // Both sides of a comparison, so what `valueFrom` reads is a reference too.
       for (const read of getComparisonReads(node)) {
+        const check = {
+          condition: { ...node },
+          ...(read.side === "other" ? { side: "other" as const } : {}),
+        };
         if (read.kind === "attribute") add("attribute", read.key.split(".")[0], location);
         else if (read.kind === "feature")
           add(
@@ -91,10 +95,9 @@ export function collectAuthoredReferences(
             read.variable !== undefined
               ? joinUsageLocation([...parts, `variable ${read.variable}`], operators)
               : location,
-            { condition: { ...node } },
+            check,
           );
-        else if (read.kind === "variable")
-          add("variable", read.key, location, { condition: { ...node } });
+        else if (read.kind === "variable") add("variable", read.key, location, check);
       }
     });
   };

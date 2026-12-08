@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { fetchEntityDetail } from "../api";
+import { leftRead, swapSides } from "../comparisonSides";
 import { getDependencyNodes } from "../dependencyIndex";
 import { getEntityRoute } from "../entityTypes";
 import type { CatalogIndex, EntitySummary } from "../types";
@@ -84,7 +85,7 @@ function describeComparison(comparison: Comparison) {
 }
 
 /** What a `valueFrom` reads, when it names a read the Catalog can show. */
-function toOtherRead(value: unknown): OtherRead | undefined {
+export function toOtherRead(value: unknown): OtherRead | undefined {
   if (!value || typeof value !== "object") return undefined;
   const from = value as Record<string, unknown>;
   if (typeof from.attribute === "string") return { kind: "attribute", attribute: from.attribute };
@@ -290,7 +291,20 @@ function ComparisonText(props: { comparison: Comparison }) {
  * What a condition leaf checks on the entity it names, without naming that entity again. Usage
  * lists already show the entity, so they read "has variation treatment" beside it.
  */
-export function ConditionCheck(props: { condition: unknown }) {
+export function ConditionCheck(props: { condition: unknown; side?: "other" }) {
+  // Read on the other side, the entity is put first, with the operator that says the same.
+  if (props.side === "other" && props.condition && typeof props.condition === "object") {
+    const leaf = props.condition as Record<string, unknown>;
+    const swapped = swapSides(leaf);
+    if (swapped) return <ConditionCheck condition={swapped} />;
+    const read = toOtherRead(leftRead(leaf));
+    return (
+      <>
+        {read && <OtherReadText read={read} />}
+        <span className="text-xs text-muted">{String(leaf.operator)} this</span>
+      </>
+    );
+  }
   const node = toLeaf(props.condition);
 
   if (node?.kind === "feature") {
@@ -326,19 +340,6 @@ export function ConditionCheck(props: { condition: unknown }) {
     );
   }
 
-  // A variable or a feature read on the other side of an attribute's comparison.
-  if (node?.kind === "attribute" && node.from) {
-    return (
-      <>
-        <span className="text-xs text-muted">compared with attribute</span>
-        <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">
-          {node.attribute}
-        </code>
-        <ComparisonText comparison={node.comparison} />
-      </>
-    );
-  }
-
   return null;
 }
 
@@ -352,7 +353,16 @@ function OtherReadText(props: { read: OtherRead }) {
 }
 
 /** Plain text of a condition check, for filtering and accessible labels. */
-export function describeConditionCheck(condition: unknown) {
+export function describeConditionCheck(condition: unknown, side?: "other"): string {
+  if (side === "other" && condition && typeof condition === "object") {
+    const leaf = condition as Record<string, unknown>;
+    const swapped = swapSides(leaf);
+    if (swapped) return describeConditionCheck(swapped);
+    const read = toOtherRead(leftRead(leaf));
+    return [read ? describeOtherRead(read) : "", `${String(leaf.operator)} this`]
+      .filter(Boolean)
+      .join(" ");
+  }
   const node = toLeaf(condition);
   if (node?.kind === "feature") {
     return node.variation !== undefined
@@ -368,12 +378,6 @@ export function describeConditionCheck(condition: unknown) {
     ]
       .filter(Boolean)
       .join(" ");
-  }
-  // A variable or a feature read on the other side of an attribute's comparison.
-  if (node?.kind === "attribute" && node.from) {
-    return [`compared with attribute ${node.attribute}`, describeComparison(node.comparison)].join(
-      " ",
-    );
   }
   return "";
 }
@@ -613,7 +617,7 @@ function Leaf(props: { node: LeafNode; setKey?: string }) {
 }
 
 /** What `valueFrom` reads, as a second chip after the operator, linked as the left side is. */
-function OtherReadChip(props: { read: OtherRead; setKey?: string }) {
+export function OtherReadChip(props: { read: OtherRead; setKey?: string }) {
   const { read, setKey } = props;
   if (read.kind === "input") return <FieldChip path={read.input} />;
   if (read.kind === "attribute") {

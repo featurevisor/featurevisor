@@ -202,6 +202,8 @@ export interface DependencyCheck {
   /** Same text as the matching entry in `locations`. */
   location: string;
   condition?: Record<string, unknown>;
+  /** Set when the entity is what the condition's `valueFrom` reads, its other side. */
+  side?: "other";
   compose?: { variable?: string; variation?: boolean };
 }
 
@@ -261,6 +263,11 @@ export interface EntityDetail<T = Record<string, unknown>> {
     operator: string;
     uses: number;
     values: unknown[];
+    /**
+     * What the attribute is compared with when the other side is read, not written: another
+     * attribute, a variable or a feature's variable, in `valueFrom`'s shape.
+     */
+    reads?: unknown[];
     /** Entities comparing with each value, in the same order as values. */
     users?: Array<Array<{ type: "segment" | "feature" | "variable"; key: string }>>;
     /** Users left out of each value's list, in the same order as values. */
