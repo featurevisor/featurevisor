@@ -700,6 +700,9 @@ export async function lintProject(
         console.log(CLI_FORMAT_RED, `     ${detail}`);
       }
       printExpressionDetails(item);
+      // A path says where in the file, as other errors do, unless a code frame already shows it.
+      if (item.path.length && (item.line === undefined || !expressionFrames.has(item)))
+        console.log("     Path:", item.path.join("."));
       console.log("");
     }
   }

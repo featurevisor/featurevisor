@@ -968,7 +968,7 @@ export function createReadOther(
       if (!leaf)
         return {
           issue: {
-            message: `No attribute is called "${name}". To compare with text, quote it as '${name}', or write it as \`value\` in YAML.${suggestKey(name, Object.keys(attributesByKey))}`,
+            message: `No attribute is called "${name}". To compare with the text '${name}', quote it in an expression, or write it as \`value\` in YAML.${suggestKey(name, Object.keys(attributesByKey))}`,
             path: ["valueFrom", "attribute"],
             params: UNKNOWN_REFERENCE,
           },

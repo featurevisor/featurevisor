@@ -174,7 +174,7 @@ describe("lint: valueFrom", () => {
     ).toEqual([
       [
         "valueFrom.attribute",
-        "No attribute is called \"nl\". To compare with text, quote it as 'nl', or write it as `value` in YAML.",
+        "No attribute is called \"nl\". To compare with the text 'nl', quote it in an expression, or write it as `value` in YAML.",
       ],
     ]);
   });
