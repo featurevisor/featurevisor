@@ -1295,7 +1295,7 @@ export class Featurevisor {
 
   /**
    * Whether a package's conditions hold a construct neither this SDK nor the package's readers
-   * know, reported once for each conditions object and set of readers.
+   * know, reported once for each conditions object, set of readers and entry.
    */
   private packageConditionsUnsupported(
     conditions: Conditions,
@@ -1306,7 +1306,8 @@ export class Featurevisor {
     if (!conditions || typeof conditions !== "object") return false;
     let checked = this.packageSupport.get(conditions);
     if (!checked) this.packageSupport.set(conditions, (checked = {}));
-    const names = readers ? Object.keys(readers).join() : "";
+    // Each entry reports its own, so two entries with the same conditions both say so.
+    const names = (readers ? Object.keys(readers).join() : "") + "\n" + type + "\n" + key;
     let found = checked[names];
     if (found === undefined) {
       checked[names] = found = findUnsupportedCondition(conditions, readers) || "";

@@ -165,6 +165,30 @@ describe("matchConditions on the module API", () => {
     void f.close();
   });
 
+  test("reports a construct it does not know once for each entry", () => {
+    let api: FeaturevisorModuleApi | undefined;
+    const reported: unknown[] = [];
+    const f = createFeaturevisor({
+      datafile,
+      logLevel: "warn",
+      onDiagnostic: (diagnostic) => {
+        if (diagnostic.code === "condition_unsupported")
+          reported.push(diagnostic.details.entityKey);
+      },
+    });
+    f.addModule(
+      Object.freeze({
+        name: "@featurevisor/schemas",
+        setup: (moduleApi: FeaturevisorModuleApi) => void (api = moduleApi),
+      }),
+    );
+    const unknown = { attribute: "country", operator: "atLeast", value: 1 };
+    for (const key of ["signUp", "signUp", "checkout"])
+      api!.matchConditions(unknown as never, {}, { type: "schema", key });
+    expect(reported).toEqual(["signUp", "checkout"]);
+    void f.close();
+  });
+
   test("checks the same conditions again when they come with other readers", () => {
     const { f, api } = setup();
     const total = { input: "total", operator: "equals", value: 5 };
