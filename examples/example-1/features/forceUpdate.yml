@@ -10,12 +10,13 @@ bucketBy: userId
 
 rules:
   staging:
+    # The same comparison written from the variable's side.
     - key: unsupported
       conditions:
-        - attribute: appVersion
-          operator: semverLessThan
+        - variable: minimumAppVersion
+          operator: semverGreaterThan
           valueFrom:
-            variable: minimumAppVersion
+            attribute: appVersion
       percentage: 100
 
     - key: everyone

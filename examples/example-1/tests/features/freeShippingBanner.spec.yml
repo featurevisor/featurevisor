@@ -7,6 +7,9 @@ assertions:
     context:
       cartTotal: 1000
     expectedToBeEnabled: true
+    expectedEvaluations:
+      flag:
+        ruleKey: overThreshold
 
   - description: Below the threshold
     environment: production
@@ -14,6 +17,9 @@ assertions:
     context:
       cartTotal: 4500
     expectedToBeEnabled: false
+    expectedEvaluations:
+      flag:
+        ruleKey: everyone
 
   - description: Over the threshold for the Netherlands
     environment: production
@@ -22,6 +28,9 @@ assertions:
       country: nl
       cartTotal: 4500
     expectedToBeEnabled: true
+    expectedEvaluations:
+      flag:
+        ruleKey: overThreshold
 
   - description: Never for orders shipped abroad
     environment: production
@@ -32,8 +41,14 @@ assertions:
       billingCountry: nl
       cartTotal: 9000
     expectedToBeEnabled: false
+    expectedEvaluations:
+      flag:
+        ruleKey: abroad
 
   - description: No cart total to compare
     environment: production
     at: 50
     expectedToBeEnabled: false
+    expectedEvaluations:
+      flag:
+        ruleKey: everyone
