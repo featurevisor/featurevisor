@@ -6,6 +6,7 @@ import { getProjectConfig } from "../config";
 import { Datasource } from "../datasource";
 import { lintProject } from "../linter/lintProject";
 import { findEngineConstructs, isNewerThan, parseEnginesFloor } from ".";
+import { ENGINE_CONSTRUCTS, NEXT_RELEASE } from "./constructs";
 
 const example = path.resolve(__dirname, "../../../../examples/example-targets");
 
@@ -175,11 +176,17 @@ describe("engines on targets in lint", () => {
       'description: Browsers\n\ntag: web\n\nengines:\n  featurevisor: ">=4.0"\n',
     );
     const errors = (await lint()).errors.filter((error) => error.code === "engines_unsupported");
+    // Releasing stamps the construct's `since`, so the wording follows the table, not a release.
+    const since: string = ENGINE_CONSTRUCTS["valueFrom.attribute"].since;
+    const needs =
+      since === NEXT_RELEASE
+        ? "needs the next Featurevisor release"
+        : `needs Featurevisor ${since}`;
     expect(errors.map((error) => [error.entityType, error.key, error.message])).toEqual([
       [
         "feature",
         "adminDashboard",
-        '`valueFrom` reading an attribute needs the next Featurevisor release, and target "browsers" supports 4.0 and later (engines.featurevisor). Keep it out of what that target delivers, or raise engines.featurevisor once the applications\' SDKs support it.',
+        `\`valueFrom\` reading an attribute ${needs}, and target "browsers" supports 4.0 and later (engines.featurevisor). Keep it out of what that target delivers, or raise engines.featurevisor once the applications' SDKs support it.`,
       ],
     ]);
     // A target whose context supplies both sides folds the comparison away, so it needs nothing.
