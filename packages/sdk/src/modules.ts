@@ -233,6 +233,11 @@ export interface FeaturevisorModule {
 
   setup?: (api: FeaturevisorModuleApi) => void;
 
+  /**
+   * Runs before every evaluation, in registration order, and returns the options it
+   * continues with. Return new options with a new `context` to change it, rather than
+   * writing into the ones given, which other evaluations of the same call share.
+   */
   beforeEvaluation?: BeforeEvaluation;
 
   bucketKey?: ConfigureBucketKey;

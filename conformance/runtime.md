@@ -986,7 +986,10 @@ Every evaluation, a flag's, a variation's, a variable's or a package's, runs
 four phases, in order, once each:
 
 1. `beforeEvaluation`, every module in registration order, as "Getter
-   semantics" describes.
+   semantics" describes. A module changes the options by returning new ones,
+   with a new `context` when it changes the context, never by writing into the
+   ones it gets: the evaluations of one call may share a context, and the phase
+   applies whole or not at all only for changes a module returns.
 2. The evaluation: the SDK's own for flags, variations and variables, and a
    package's callback for its types. `bucketKey` and `bucketValue` run for
    features only, since nothing else buckets.
