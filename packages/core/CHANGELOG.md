@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.17.0](https://github.com/featurevisor/featurevisor/compare/v4.16.1...v4.17.0) (2026-12-10)
+
+### Features
+
+* streamlined evaluation contract ([#452](https://github.com/featurevisor/featurevisor/issues/452)) ([38c8d6c](https://github.com/featurevisor/featurevisor/commit/38c8d6cb7649d6cbce2c35a0d7740c6d2f79e18a))
+
+
 ## [4.16.1](https://github.com/featurevisor/featurevisor/compare/v4.16.0...v4.16.1) (2026-12-09)
 
 **Note:** Version bump only for package @featurevisor/core
