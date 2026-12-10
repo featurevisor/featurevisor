@@ -1109,6 +1109,20 @@ export class Featurevisor {
     };
   }
 
+  /**
+   * Whether an evaluation starting now may be observed: an observer exists, or a module or a
+   * diagnostic handler, which run while it does, could add one. Only observers read a bulk
+   * read's source, so bulk getters mark their reads only then.
+   */
+  private mayObserve(): boolean {
+    return !!(
+      this.observers.length ||
+      this.modules.length ||
+      this.moduleDiagnosticSubscriptions.length ||
+      this.onDiagnostic
+    );
+  }
+
   private setRegisteredModules(modules: FeaturevisorModule[]): void {
     this.registeredModules = modules;
     this.modules = modules.filter(takesPartInEvaluations);
@@ -2445,7 +2459,7 @@ export class Featurevisor {
     featureKeys: string[] = [],
     options: OverrideOptions = {},
   ): EvaluatedFeatures {
-    const read = bulkOptions(options);
+    const read = this.mayObserve() ? bulkOptions(options) : options;
     const result = createLookup<EvaluatedFeature>() as EvaluatedFeatures;
     const keys = featureKeys.length > 0 ? featureKeys : this.getFeatureKeys();
     for (const featureKey of keys) {
@@ -2482,7 +2496,7 @@ export class Featurevisor {
     variableKeys: VariableKey[] = [],
     options: OverrideOptions = {},
   ): EvaluatedVariables {
-    const read = bulkOptions(options);
+    const read = this.mayObserve() ? bulkOptions(options) : options;
     const result = createLookup<VariableValue | null>() as EvaluatedVariables;
     const keys = variableKeys.length > 0 ? variableKeys : this.getVariableKeys();
     for (const variableKey of keys) {
