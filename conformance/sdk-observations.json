@@ -44,6 +44,21 @@
           }
         ]
       },
+      "twice": {
+        "hash": "twice-1",
+        "bucketBy": "userId",
+        "traffic": [
+          {
+            "key": "dutch",
+            "conditions": [
+              { "feature": "paid" },
+              { "attribute": "country", "operator": "equals", "value": "nl" }
+            ],
+            "percentage": 100000
+          },
+          { "key": "paying", "conditions": [{ "feature": "paid" }], "percentage": 100000 }
+        ]
+      },
       "loop": {
         "hash": "loop-1",
         "bucketBy": "userId",
@@ -120,7 +135,47 @@
       ]
     },
     {
-      "name": "getFeatureEvaluations and getVariableEvaluations are bulk reads, a child's reads are application reads",
+      "name": "a dependency read twice in one evaluation is observed once",
+      "calls": [
+        { "method": "isEnabled", "args": ["twice"], "value": true },
+        {
+          "method": "evaluate",
+          "entry": {
+            "type": "test",
+            "key": "first",
+            "conditions": [{ "feature": "paid" }],
+            "catch": true,
+            "then": [{ "feature": "paid" }]
+          },
+          "value": {
+            "type": "test",
+            "key": "first",
+            "reason": "answered",
+            "details": { "matched": true }
+          }
+        }
+      ],
+      "observations": [
+        { "type": "flag", "key": "paid", "source": "dependency", "reason": "rule", "value": true },
+        {
+          "type": "flag",
+          "key": "twice",
+          "source": "application",
+          "reason": "rule",
+          "value": true
+        },
+        { "type": "flag", "key": "paid", "source": "dependency", "reason": "rule", "value": true },
+        {
+          "type": "test",
+          "key": "first",
+          "source": "application",
+          "reason": "answered",
+          "value": { "matched": true }
+        }
+      ]
+    },
+    {
+      "name": "getFeatureEvaluations and getVariableEvaluations are bulk reads, a child's included, and a child's other reads are application reads",
       "calls": [
         { "method": "getFeatureEvaluations", "args": [{}, ["paid"]] },
         { "method": "getVariableEvaluations", "args": [{}, ["theme"]] },
@@ -128,6 +183,11 @@
         {
           "method": "getFeatureEvaluations",
           "args": [{}, ["paid"]],
+          "child": { "userId": "user-2" }
+        },
+        {
+          "method": "getVariableEvaluations",
+          "args": [{}, ["theme"]],
           "child": { "userId": "user-2" }
         }
       ],
@@ -141,7 +201,14 @@
           "value": "light"
         },
         { "type": "flag", "key": "paid", "source": "application", "reason": "rule", "value": true },
-        { "type": "flag", "key": "paid", "source": "bulk", "reason": "rule", "value": true }
+        { "type": "flag", "key": "paid", "source": "bulk", "reason": "rule", "value": true },
+        {
+          "type": "variable",
+          "key": "theme",
+          "source": "bulk",
+          "reason": "variable_default",
+          "value": "light"
+        }
       ]
     },
     {
