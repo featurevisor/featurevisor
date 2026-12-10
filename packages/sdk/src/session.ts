@@ -281,10 +281,10 @@ function copy<T>(value: T, ancestors: object[] = []): T {
     typeof value === "boolean"
   )
     return value;
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  // Every number, NaN and the infinities included, so such a context keeps its memo.
+  if (typeof value === "number") return value;
   if (typeof value !== "object" || value === null) throw new Error("Not a JSON value");
-  if (value instanceof Date && Number.isFinite(value.getTime()))
-    return new Date(value.getTime()) as T;
+  if (value instanceof Date) return new Date(value.getTime()) as T;
   if (ancestors.indexOf(value) !== -1) throw new Error("Circular input");
   const prototype = Object.getPrototypeOf(value);
   if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null)
@@ -303,6 +303,8 @@ function copy<T>(value: T, ancestors: object[] = []): T {
 
 export function sameValue(snapshot: unknown, value: unknown): boolean {
   if (snapshot === value) return snapshot !== 0 || Object.is(snapshot, value);
+  // NaN is the one value not equal to itself.
+  if (typeof snapshot === "number") return snapshot !== snapshot && value !== value;
   if (
     snapshot === null ||
     typeof snapshot !== "object" ||
@@ -311,7 +313,7 @@ export function sameValue(snapshot: unknown, value: unknown): boolean {
   )
     return false;
   if (snapshot instanceof Date)
-    return value instanceof Date && snapshot.getTime() === value.getTime();
+    return value instanceof Date && sameValue(snapshot.getTime(), value.getTime());
   if (Array.isArray(snapshot)) {
     if (!Array.isArray(value) || snapshot.length !== value.length) return false;
     for (let index = 0; index < snapshot.length; index++) {

@@ -155,6 +155,32 @@ describe("observeEvaluation", () => {
     ]);
   });
 
+  test("observes a dependency read twice once, whatever numbers or dates the context holds", () => {
+    const seen: Seen[] = [];
+    const { api } = setup([observer(seen)]);
+    const context = {
+      score: NaN,
+      limit: Infinity,
+      floor: -Infinity,
+      zero: -0,
+      when: new Date("2026-12-09T00:00:00Z"),
+      never: new Date(NaN),
+    };
+
+    api.evaluate({ type: "test", key: "first", context }, (scope) => ({
+      reason: "answered",
+      details: {
+        first: scope.matchConditions([{ feature: "paid" }] as never),
+        second: scope.matchConditions([{ feature: "paid" }] as never),
+      },
+    }));
+
+    expect(seen.map((one) => `${one.type} ${one.key} ${one.source}`)).toEqual([
+      "flag paid dependency",
+      "test first application",
+    ]);
+  });
+
   test("sees getFeatureEvaluations and getVariableEvaluations as bulk, and a child's reads as application", () => {
     const seen: Seen[] = [];
     const { f } = setup([observer(seen)]);
