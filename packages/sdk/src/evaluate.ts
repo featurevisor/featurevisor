@@ -67,6 +67,13 @@ export interface ForceResult {
 export interface EvaluationDataProvider {
   /** Current membership for a later callback phase. */
   readonly modules: FeaturevisorModule[];
+  /** Modules that may observe, empty when none can, so a getter checks its length once. */
+  readonly observers: FeaturevisorModule[];
+  /**
+   * Hands an evaluation the caller gets to every observing module, with the context it
+   * was evaluated with and the options the call began with, which say how it was reached.
+   */
+  observe(evaluation: Evaluation, context: Context, reached: EvaluateDependencies): void;
   getFeature(featureKey: FeatureKey): Feature | undefined;
   /**
    * `normalized` says the conditions belong to a definition the SDK normalized, so it may
@@ -92,6 +99,12 @@ export interface EvaluationDataProvider {
 export interface Evaluation {
   // identity
   type: EvaluationType;
+  /**
+   * The datafile entry the evaluation read: the feature's key for flags,
+   * variations and a feature's variables, and a global variable's own key. Set
+   * on every evaluation a module, an observer or a detailed getter's caller gets.
+   */
+  key?: string;
   /** Present for feature evaluations and omitted for global variable evaluations. */
   featureKey?: FeatureKey;
   reason: EvaluationReason;
@@ -142,6 +155,8 @@ export interface EvaluateDependencies {
   dependencyOf?: DependencyOf;
   /** Whether the dependency gates eligibility or supplies a consumed composition value. */
   dependencyPurpose?: "condition" | "composition";
+  /** Set on the reads a bulk getter makes itself, so observers see them as `bulk`. */
+  bulk?: true;
 
   reportDiagnostic: FeaturevisorDiagnosticReporter;
   modules: FeaturevisorModule[];
@@ -206,14 +221,21 @@ function reportEvaluationDiagnostic(
   });
 }
 
+/**
+ * A failed evaluation, named as a successful one would be: by `named`, the options after
+ * every `beforeEvaluation` that ran, so a feature a module redirected to is the one named.
+ */
 function evaluationError(
   options: Pick<EvaluateOptions, "type" | "featureKey" | "variableKey" | "reportDiagnostic">,
   error: unknown,
   report = true,
+  named: Pick<EvaluateOptions, "type" | "featureKey" | "variableKey"> = options,
 ): Evaluation {
-  const { type, featureKey, variableKey, reportDiagnostic } = options;
+  const { reportDiagnostic } = options;
+  const { type, featureKey, variableKey } = named;
   const evaluation: Evaluation = {
     type,
+    key: featureKey,
     featureKey,
     variableKey,
     reason: "error",
@@ -240,11 +262,38 @@ export function beforeEvaluation<TOptions extends EvaluationOptions>(
       recordAttribute(ANY_ATTRIBUTE);
       beginEvaluation(options);
       const next = module.beforeEvaluation(options) as TOptions;
+      if (!next)
+        throw new TypeError(`beforeEvaluation of ${module.name || "a module"} returned no options`);
       updateEvaluation(options, next);
       options = next;
     }
   }
   return options;
+}
+
+/**
+ * Gives a variation or a variable the call's default when it has no value of its own: one
+ * that failed, wherever it failed, or one with nothing to serve.
+ */
+export function withDefault(
+  evaluation: Evaluation,
+  options: Pick<EvaluateDependencies, "defaultVariationValue" | "defaultVariableValue">,
+): Evaluation {
+  if (evaluation.type === "variation") {
+    if (
+      typeof evaluation.variationValue === "undefined" &&
+      typeof evaluation.variation === "undefined" &&
+      typeof options.defaultVariationValue !== "undefined"
+    )
+      evaluation.variationValue = options.defaultVariationValue;
+  } else if (
+    evaluation.type === "variable" &&
+    typeof evaluation.variableValue === "undefined" &&
+    typeof options.defaultVariableValue !== "undefined"
+  ) {
+    evaluation.variableValue = options.defaultVariableValue;
+  }
+  return evaluation;
 }
 
 export function afterEvaluation(
@@ -253,6 +302,7 @@ export function afterEvaluation(
   options: EvaluationOptions,
 ): Evaluation {
   if (evaluation.error instanceof DependencyError) throw evaluation.error;
+  // withDefault's rule, written out on the path every evaluation takes.
   if (
     evaluation.type === "variation" &&
     typeof evaluation.variationValue === "undefined" &&
@@ -268,27 +318,54 @@ export function afterEvaluation(
   ) {
     evaluation.variableValue = options.defaultVariableValue;
   }
+  // Only an evaluation that completes goes to modules: one that failed while evaluating,
+  // such as a bucketKey hook that threw, is seen by observers alone, as every failure is.
+  if (evaluation.reason === "error") return evaluation;
+  const key = evaluation.key;
   for (const module of modules) {
-    if (module.afterEvaluation) evaluation = module.afterEvaluation(evaluation, options);
+    if (!module.afterEvaluation) continue;
+    evaluation = module.afterEvaluation(evaluation, options) as Evaluation;
+    // An evaluation fails in any phase rather than reaching the caller as nothing.
+    if (!evaluation)
+      throw new TypeError(`afterEvaluation of ${module.name || "a module"} returned no evaluation`);
+    // A new evaluation keeps the key, before anything observes it, on a copy: the module's
+    // own object may be shared or frozen.
+    if (evaluation.key === undefined) {
+      evaluation = Object.assign({}, evaluation);
+      evaluation.key = key;
+    }
   }
   return evaluation;
 }
 
 export function evaluateWithModules(opts: EvaluateOptions): Evaluation {
   let options = opts;
+  let evaluation: Evaluation;
   recordFeature(opts.featureKey);
   try {
     options = beforeEvaluation(opts.modules, opts);
     if (options.featureKey !== opts.featureKey) recordFeature(options.featureKey);
-    const evaluation = evaluate(options);
-    return afterEvaluation(opts.datafile.modules, evaluation, options);
+    evaluation = evaluate(options);
+    // Modules are read after evaluating, since one may be added while bucketing.
+    const modules = opts.datafile.modules;
+    // `key` goes on what something can see: a module or an observer here, and the
+    // caller of a detailed getter, which sets it itself. A value getter's evaluation
+    // is seen by nobody, and the property added on every one measured slower.
+    if (modules.length || opts.datafile.observers.length) evaluation.key = options.featureKey;
+    evaluation = afterEvaluation(modules, evaluation, options);
   } catch (e) {
     // A dependency failure fails the complete public call. Nested getters
-    // rethrow it, so only the outermost evaluation reports it.
-    return evaluationError(opts, e, !(e instanceof DependencyError && opts.dependencyOf));
+    // rethrow it, so only the outermost evaluation reports it. The call's
+    // default applies whatever failed.
+    evaluation = withDefault(
+      evaluationError(opts, e, !(e instanceof DependencyError && opts.dependencyOf), options),
+      options,
+    );
   } finally {
     endEvaluation(options);
   }
+  if (opts.datafile.observers.length) opts.datafile.observe(evaluation, options.context, opts);
+  return evaluation;
 }
 
 function evaluate(options: EvaluateOptions, flagOnly = false): Evaluation {
@@ -305,7 +382,8 @@ function evaluate(options: EvaluateOptions, flagOnly = false): Evaluation {
     if (type !== "flag") {
       // needed by variation and variable evaluations
       flag = evaluate(options, true);
-      if (flag.error instanceof DependencyError) throw flag.error;
+      // A flag that failed fails this evaluation, which reports it once.
+      if (flag.reason === "error") throw flag.error;
 
       if (flag.enabled === false) {
         evaluation = {
@@ -974,11 +1052,12 @@ function evaluate(options: EvaluateOptions, flagOnly = false): Evaluation {
 
     return evaluation;
   } catch (e) {
-    // afterEvaluation rethrows dependency failures to the enclosing call.
+    // afterEvaluation rethrows dependency failures to the enclosing call. A flag read for
+    // a variation or a variable is reported by that evaluation, not by itself.
     return evaluationError(
       { type, featureKey, variableKey, reportDiagnostic },
       e,
-      !(e instanceof DependencyError),
+      !flagOnly && !(e instanceof DependencyError),
     );
   }
 }

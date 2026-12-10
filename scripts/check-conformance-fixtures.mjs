@@ -24,9 +24,11 @@ const fixtures = [
   { name: "sdk-events.json", required: true },
   { name: "conditions-today.json", required: true },
   { name: "conditions-value-from.json", required: true },
+  { name: "sdk-observations.json", required: true },
   // The schemas package's own, which an SDK keeps beside its package when it has a directory of its own.
   { name: "schemas-validation.json", required: true, schemas: true },
   { name: "schemas-datafile.json", required: true, schemas: true },
+  { name: "schemas-evaluations.json", required: true, schemas: true },
 ];
 
 const nativeSdks = [

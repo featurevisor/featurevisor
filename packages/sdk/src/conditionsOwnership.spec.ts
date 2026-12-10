@@ -72,9 +72,7 @@ describe("conditions an application or a package gives the SDK", () => {
     for (let i = 0; i < 3; i++) {
       expect(api!.matchConditions(given, context, { type: "schema", key: "s" })).toBe(true);
       expect(
-        api!.evaluate({ type: "schema", key: "s", context }, (scope) =>
-          scope.matchConditions(given),
-        ),
+        api!.read({ type: "schema", key: "s", context }, (scope) => scope.matchConditions(given)),
       ).toBe(true);
     }
     expect(shapeOf(given)).toEqual(before);

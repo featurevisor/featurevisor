@@ -298,11 +298,12 @@ unordered. The native copy guard requires this file in every native SDK.
 ## Package conditions
 
 `sdk-package-conditions.json` uses `kind: "featurevisor.sdk-package-conditions"`
-and `schemaVersion: 2`, for SDKs with the module API's `evaluate`. For each case,
+and `schemaVersion: 2`, for SDKs with the module API's `read`, the method
+named `evaluate` until the evaluation contract. For each case,
 create an instance from the fixture's `datafile` and `context`. When the case
 gives `module`, first add a module whose `beforeEvaluation` merges its
 `context` over the options' context, for every evaluation. Register a module to
-reach the API, and evaluate `{ type: "schema", key: "subject" }` with the case's
+reach the API, and read `{ type: "schema", key: "subject" }` with the case's
 `context`, calling the scope's `matchConditions` with the case's `conditions`,
 twice. When a case gives `input`, pass a reader for `input` leaves that returns
 the value under the path as a key, and reads a missing key as absent, which
@@ -318,13 +319,75 @@ Version 2 adds `reports` and `calls`. A case with `calls` makes them in turn,
 once each, on one instance and one conditions object of the runner's own,
 decoded from `conditions`, in place of the two rounds. Before a call, set each
 `patch` entry's `value` at its `path` in that object, in place, the way a
-package holding its conditions changes them. Evaluate the entry `key`,
+package holding its conditions changes them. Read the entry `key`,
 `subject` when absent, and pass readers named by `readers`, in that order,
 each reading `input`. Without `readers`, pass `input` when the case gives
 `input`, and nothing otherwise. An empty list passes no readers. Compare the
 answer with the call's `expected`, and what the call alone reports with its
 `reports`. `runtime.md` describes what the cases pin, under "Package
 conditions".
+
+## Observations
+
+`sdk-observations.json` uses `kind: "featurevisor.sdk-observations"` and
+`schemaVersion: 1`, for SDKs with the evaluation contract: the module hook
+`observeEvaluation` and the module API's `evaluate` and `read`. Reject an unsupported
+kind or version before running any case. `runtime.md` describes what the cases
+pin, under "The evaluation contract".
+
+For each case, create an instance from the fixture's `datafile` and `context`,
+collecting the codes of diagnostics at level `error`. Add the case's `modules`
+in order, each behaving as described:
+
+- `beforeEvaluation.context` merges its values over the options' context, for
+  every evaluation.
+- `beforeEvaluation.throwFor` throws for an evaluation of its `type` whose
+  feature key, package entry key or global variable key is its `key`.
+- `beforeEvaluation.featureKey` maps a feature key to the one to evaluate
+  instead, for every evaluation whose feature key it names.
+- `afterEvaluation` returns, for an evaluation of its `type`, a copy with the
+  fields in `set`, and every other evaluation as it is.
+- `afterEvaluation.throwFor` throws for an evaluation of its `type` whose `key`
+  is its `key`.
+- `bucketKey.throws` makes the module's bucket key hook throw, for every
+  evaluation that buckets.
+- `observeEvaluation.throws` throws on every observation.
+
+Refuse a case whose modules name a phase or a part the runner does not know,
+before adding any module, so a fixture that grows fails clearly.
+
+Then add a recording module, whose `afterEvaluation` records the `type` and
+`key` of what it gets and returns it unchanged, and whose `observeEvaluation`
+records each observation: `type`, `key`, `source`, `reason`, `value` and, when
+the case lists `observeContext`, `context` with those keys of the options'
+`context`.
+`value` is `enabled` for a flag, the variation's value for a variation,
+`variableValue` for a variable and `details` for a package's evaluation, and is
+left out when absent. Where an SDK always gives a package's details as a
+dictionary, an empty one counts as absent. Last, add a module to reach the module API.
+
+Make the case's `calls` in order:
+
+- `isEnabled`, `getVariation`, `getVariable`, `getFeatureEvaluations` and
+  `getVariableEvaluations` with `args`, on a child spawned with `child` when the
+  call gives one, comparing the result with `value` when the call gives one.
+  A call with `options` passes them as the getter's options, after its keys and
+  its context, an empty context when `args` give none.
+- `setDatafile` sets the fixture's datafile again, replacing, with `revision`.
+- `evaluate` with the `entry`'s `type` and `key`, and a callback that
+  matches `conditions` and answers `{ reason: "answered", details }`, where
+  `details` has `matched`, the answer, and `region`, the scope's context's
+  `region`, left out when absent. With `catch`, the callback matches
+  `conditions` catching a failure, then always matches `then`, failed or not,
+  catching again, and `matched` is the answer of `conditions`. Compare the
+  evaluation's `type`, `key` and `reason`, and its `details` unless the reason
+  is `error`, with `value`.
+- `read` with the `entry`'s `type` and `key`, and a callback answering
+  `matchConditions` of `conditions`, compared with `value`.
+
+Compare the observations with `observations`, in order, the recorded
+`afterEvaluation` calls with `afterEvaluation` when the case gives it, and the
+diagnostic codes with `diagnostics`, none when it is absent.
 
 ## Conditions today
 
@@ -414,6 +477,38 @@ variable values, which must pass and fail alike. Lint reports a schema that
 fails closed as an error of the schema, reads a pattern that compiles only
 without `u` as its rewrite while it warns, and does not blame values for
 either. Native validators run every case.
+
+## Schemas evaluations
+
+`schemas-evaluations.json` uses `kind: "featurevisor.schemas-evaluations"` and
+`schemaVersion: 1`, for schemas packages whose validations answer through the
+module API's `evaluate`, as "The evaluation contract" in `runtime.md`
+describes. Reject an unsupported kind or version before running any case.
+
+For each case, create an instance from the fixture's `datafile` and `context`,
+collecting the codes of diagnostics at level `warn` and above. Add the case's
+`modules` in order, each an `afterEvaluation` that returns, for an evaluation
+of its `type`, a copy with the fields in `set`, and every other evaluation as
+it is. Then add a recording module whose `observeEvaluation` records each
+observation as `sdk-observations.json` does: `type`, `key`, `source`, `reason`
+and `value`, which is `enabled` for a flag and `details` for a package's
+evaluation, left out when absent. Create the schemas package on the instance
+and validate the case's `value` against its `schema` once.
+
+Compare the result's issues with `issues` as an unordered list, by `path` and
+`code`, and by `mutation` when the expected issue gives it. Compare the
+observations with `observations` in order, a schema's `details.issues` as an
+unordered list, and `details.hash` left out, or null where a language has no
+absent field, when the expected details have none. Compare the diagnostics
+with `diagnostics` as an unordered list.
+
+The cases pin what a schema evaluation tells observers: `valid`, the schema's
+`hash` and each issue by path, code and mutation, never a value or a message,
+`schema_not_found` with no hash, a feature a mutation's condition reads
+observed first as a `dependency`, a condition that fails, such as a dependency
+cycle, failing the value closed with one `refineError` at the root and one
+`evaluation_error`, and the result built from what `afterEvaluation` returns:
+`valid` passes the value, and `invalid` with no issues fails it closed.
 
 ## Schemas on a built datafile
 

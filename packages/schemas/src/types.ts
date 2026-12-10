@@ -1,3 +1,4 @@
+import type { PackageEvaluation } from "@featurevisor/sdk";
 import type { Context } from "@featurevisor/types";
 
 import type { StandardSchemaV1 } from "./standard.js";
@@ -25,6 +26,39 @@ export type IssueCode =
 
 /** A path segment: an object key, or an array index. */
 export type PathKey = string | number;
+
+/**
+ * Why a schema's evaluation answered as it did: its rules passed, failed, or the
+ * datafile has no such schema. An evaluation that failed, such as one whose
+ * mutation's conditions read a dependency cycle, answers `error`.
+ */
+export type SchemaEvaluationReason = "valid" | "invalid" | "schema_not_found";
+
+/**
+ * What a schema's evaluation tells modules about a validation of its rules,
+ * never a value and never a message, since either can carry what people typed.
+ * Checks in code run after the evaluation, so they are not in it.
+ */
+export interface SchemaEvaluationDetails {
+  valid: boolean;
+  /** Names the rules that answered, so versions of a schema can be compared. */
+  hash?: string;
+  /** Each issue by its path, its code, and the mutation that set its rule. */
+  issues: Array<{ path: ReadonlyArray<PathKey>; code: IssueCode; mutation?: string }>;
+}
+
+/** A validation of a schema's rules, as modules see it in `afterEvaluation` and `observeEvaluation`. */
+export type SchemaEvaluation = PackageEvaluation<
+  "schema",
+  SchemaEvaluationReason,
+  SchemaEvaluationDetails
+>;
+
+declare module "@featurevisor/sdk" {
+  interface PackageEvaluations {
+    schema: SchemaEvaluation;
+  }
+}
 
 /** One problem with a value, as Standard Schema reports it, with what an application needs to word it. */
 export interface SchemaIssue extends StandardSchemaV1.Issue {

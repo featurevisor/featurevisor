@@ -1,0 +1,377 @@
+{
+  "kind": "featurevisor.schemas-evaluations",
+  "schemaVersion": 1,
+  "datafile": {
+    "schemaVersion": "4",
+    "revision": "1",
+    "segments": {},
+    "features": {
+      "beta": {
+        "hash": "f1",
+        "bucketBy": "userId",
+        "traffic": [
+          {
+            "key": "everyone",
+            "conditions": "*",
+            "percentage": 100000
+          }
+        ]
+      },
+      "loop": {
+        "hash": "f2",
+        "bucketBy": "userId",
+        "traffic": [
+          {
+            "key": "self",
+            "conditions": [
+              {
+                "feature": "loop"
+              }
+            ],
+            "percentage": 100000
+          }
+        ]
+      }
+    },
+    "variables": {},
+    "schemas": {
+      "signUp": {
+        "hash": "s1",
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3
+          },
+          "country": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": ["email"],
+        "messages": {
+          "email": {
+            "minLength": "At least {minLength} characters"
+          }
+        },
+        "mutations": [
+          {
+            "key": "unitedStates",
+            "conditions": [
+              {
+                "input": "country",
+                "operator": "equals",
+                "value": "US"
+              }
+            ],
+            "operations": [
+              {
+                "op": "set",
+                "path": ["required"],
+                "value": ["email", "state"]
+              }
+            ]
+          }
+        ]
+      },
+      "checkout": {
+        "hash": "s2",
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          }
+        },
+        "required": ["email"],
+        "mutations": [
+          {
+            "key": "betaPhone",
+            "conditions": [
+              {
+                "feature": "beta"
+              }
+            ],
+            "operations": [
+              {
+                "op": "set",
+                "path": ["required"],
+                "value": ["email", "phone"]
+              }
+            ]
+          }
+        ]
+      },
+      "cyclic": {
+        "hash": "s3",
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          }
+        },
+        "required": ["email"],
+        "mutations": [
+          {
+            "key": "loops",
+            "conditions": [
+              {
+                "feature": "loop"
+              }
+            ],
+            "operations": [
+              {
+                "op": "set",
+                "path": ["required"],
+                "value": ["email", "country"]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "context": {
+    "userId": "user-1"
+  },
+  "cases": [
+    {
+      "name": "a valid value is observed as valid, with the schema's hash and no issues",
+      "schema": "signUp",
+      "value": {
+        "email": "ada@example.com"
+      },
+      "issues": [],
+      "observations": [
+        {
+          "type": "schema",
+          "key": "signUp",
+          "source": "application",
+          "reason": "valid",
+          "value": {
+            "valid": true,
+            "hash": "s1",
+            "issues": []
+          }
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "an invalid value is observed with each issue's path, code and mutation, never its value or message",
+      "schema": "signUp",
+      "value": {
+        "email": "a",
+        "country": "US"
+      },
+      "issues": [
+        {
+          "path": ["state"],
+          "code": "required",
+          "mutation": "unitedStates"
+        },
+        {
+          "path": ["email"],
+          "code": "minLength"
+        }
+      ],
+      "observations": [
+        {
+          "type": "schema",
+          "key": "signUp",
+          "source": "application",
+          "reason": "invalid",
+          "value": {
+            "valid": false,
+            "hash": "s1",
+            "issues": [
+              {
+                "path": ["state"],
+                "code": "required",
+                "mutation": "unitedStates"
+              },
+              {
+                "path": ["email"],
+                "code": "minLength"
+              }
+            ]
+          }
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a schema the datafile lacks is observed as schema_not_found, with no hash",
+      "schema": "missing",
+      "value": {},
+      "issues": [
+        {
+          "path": [],
+          "code": "schemaNotFound"
+        }
+      ],
+      "observations": [
+        {
+          "type": "schema",
+          "key": "missing",
+          "source": "application",
+          "reason": "schema_not_found",
+          "value": {
+            "valid": false,
+            "issues": [
+              {
+                "path": [],
+                "code": "schemaNotFound"
+              }
+            ]
+          }
+        }
+      ],
+      "diagnostics": ["schema_not_found"]
+    },
+    {
+      "name": "a feature a mutation reads is observed first, as a dependency",
+      "schema": "checkout",
+      "value": {
+        "email": "ada@example.com"
+      },
+      "issues": [
+        {
+          "path": ["phone"],
+          "code": "required",
+          "mutation": "betaPhone"
+        }
+      ],
+      "observations": [
+        {
+          "type": "flag",
+          "key": "beta",
+          "source": "dependency",
+          "reason": "rule",
+          "value": true
+        },
+        {
+          "type": "schema",
+          "key": "checkout",
+          "source": "application",
+          "reason": "invalid",
+          "value": {
+            "valid": false,
+            "hash": "s2",
+            "issues": [
+              {
+                "path": ["phone"],
+                "code": "required",
+                "mutation": "betaPhone"
+              }
+            ]
+          }
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a mutation whose condition fails fails the value closed, observed as error and reported once",
+      "schema": "cyclic",
+      "value": {
+        "email": "ada@example.com"
+      },
+      "issues": [
+        {
+          "path": [],
+          "code": "refineError"
+        }
+      ],
+      "observations": [
+        {
+          "type": "schema",
+          "key": "cyclic",
+          "source": "application",
+          "reason": "error"
+        }
+      ],
+      "diagnostics": ["evaluation_error"]
+    },
+    {
+      "name": "afterEvaluation answering valid passes the value",
+      "schema": "signUp",
+      "value": {
+        "email": "a"
+      },
+      "modules": [
+        {
+          "afterEvaluation": {
+            "type": "schema",
+            "set": {
+              "reason": "valid"
+            }
+          }
+        }
+      ],
+      "issues": [],
+      "observations": [
+        {
+          "type": "schema",
+          "key": "signUp",
+          "source": "application",
+          "reason": "valid",
+          "value": {
+            "valid": false,
+            "hash": "s1",
+            "issues": [
+              {
+                "path": ["email"],
+                "code": "minLength"
+              }
+            ]
+          }
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "afterEvaluation answering invalid with no issues fails the value closed",
+      "schema": "signUp",
+      "value": {
+        "email": "ada@example.com"
+      },
+      "modules": [
+        {
+          "afterEvaluation": {
+            "type": "schema",
+            "set": {
+              "reason": "invalid"
+            }
+          }
+        }
+      ],
+      "issues": [
+        {
+          "path": [],
+          "code": "refineError"
+        }
+      ],
+      "observations": [
+        {
+          "type": "schema",
+          "key": "signUp",
+          "source": "application",
+          "reason": "invalid",
+          "value": {
+            "valid": true,
+            "hash": "s1",
+            "issues": []
+          }
+        }
+      ],
+      "diagnostics": []
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import type { DatafileContentByKey, TestProjectOptions } from "./testProject";
 import { getMissingDatafileMessage, getTestDatafileKey } from "./datafileKey";
 import { assertSegmentReferencesInDatafile, prepareSegmentEvaluations } from "./segments";
 import { createTestDiagnosticHandler } from "./diagnostics";
+import { isGetterEvaluation } from "./helpers";
 
 export async function testSegment(
   datasource: Datasource,
@@ -117,7 +118,8 @@ export async function testSegment(
               : undefined,
           afterEvaluation: options.onEvaluation
             ? (evaluation) => {
-                if (!prepared.isSynthetic(evaluation)) options.onEvaluation!(evaluation, assertion);
+                if (isGetterEvaluation(evaluation) && !prepared.isSynthetic(evaluation))
+                  options.onEvaluation!(evaluation, assertion);
                 return evaluation;
               }
             : undefined,

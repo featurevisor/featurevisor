@@ -23,11 +23,17 @@ import type {
 } from "@featurevisor/types";
 
 import type {
+  AnyEvaluation,
   FeaturevisorModule,
   FeaturevisorModuleApi,
   FeaturevisorModuleUnsubscribe,
+  ObserveEvaluationOptions,
+  PackageAnswer,
+  PackageEvaluation,
+  PackageEvaluationRequest,
+  PackageEvaluationScope,
 } from "./modules.js";
-import { evaluateWithModules, beforeEvaluation, afterEvaluation } from "./evaluate.js";
+import { evaluateWithModules, beforeEvaluation, afterEvaluation, withDefault } from "./evaluate.js";
 import type {
   Evaluation,
   EvaluateDependencies,
@@ -188,6 +194,24 @@ function isSection(value: unknown): value is Section {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Throws a package evaluation's kept failure, if it has one. */
+function throwFailure(failure: { error: unknown } | undefined): void {
+  if (failure) throw failure.error;
+}
+
+/**
+ * A detailed evaluation for its caller, with `key`, which the SDK sets during the
+ * evaluation only when a module or an observer sees it.
+ */
+function withKey(evaluation: Evaluation): Evaluation {
+  if (evaluation.key === undefined) evaluation.key = evaluation.featureKey;
+  return evaluation;
+}
+
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
 /** A section of a datafile, or undefined for one it lacks or one of the SDK's own keys. */
 function getSection(datafile: DatafileContent, key: string): Section | undefined {
   if (hasOwn(DATAFILE_KEYS, key) || !hasOwn(datafile, key)) return undefined;
@@ -315,6 +339,22 @@ interface InternalOverrideOptions extends OverrideOptions {
   __featurevisorChildStickyFeatures?: StickyFeatures;
   __featurevisorChildStickyVariables?: StickyVariables;
   __featurevisorReadStickyState?: () => StickyState;
+  /** Set by a bulk getter on the reads it makes, which observers see as `bulk`. */
+  __featurevisorBulk?: true;
+}
+
+const BULK: InternalOverrideOptions = { __featurevisorBulk: true };
+
+/**
+ * The options a bulk getter reads with: the caller's, marked as its own reads, which
+ * observers see as `bulk`, whether or not a module observes yet, since one may be added
+ * during the read. Without options of the caller's own, one shared object, never written.
+ * Object.assign rather than a spread, which a bundler targeting older browsers can turn
+ * into Object.defineProperties, measured at about 0.5 µs a call.
+ */
+function bulkOptions(options: OverrideOptions): InternalOverrideOptions {
+  for (const key in options) if (hasOwn(options, key)) return Object.assign({}, options, BULK);
+  return BULK;
 }
 
 export interface FeaturevisorOptions {
@@ -443,6 +483,14 @@ export class Featurevisor {
   private registeredModules: FeaturevisorModule[] = [];
   /** The added modules with evaluation hooks, which evaluations iterate. */
   private modules: FeaturevisorModule[] = [];
+  /**
+   * The modules that may observe: those with `observeEvaluation`, and any not
+   * frozen, which may set it later. Empty when none can, so a getter checks its
+   * length once.
+   */
+  private observers: FeaturevisorModule[] = [];
+  /** Modules whose observer threw, reported once per revision. */
+  private failedObservers: FeaturevisorModule[] = [];
   private moduleDiagnosticSubscriptions: FeaturevisorModuleDiagnosticSubscription[] = [];
   private listeners: Listeners = {};
   private closed = false;
@@ -515,6 +563,8 @@ export class Featurevisor {
       this.datafile = storedDatafile;
       this.evaluationGeneration++;
       this.regexCache = {};
+      // An observer that threw is reported again for the next revision.
+      if (this.failedObservers.length) this.failedObservers = [];
       // Package memories start over with the datafile, built anew only once used.
       if (this.packageTextCount) {
         this.packageTexts = createLookup();
@@ -991,6 +1041,15 @@ export class Featurevisor {
     }
   }
 
+  /** Names of modules whose setup is running, held until it returns. */
+  private namesInSetup: string[] = [];
+
+  private releaseName(name: string | undefined): void {
+    if (!name) return;
+    const index = this.namesInSetup.indexOf(name);
+    if (index !== -1) this.namesInSetup.splice(index, 1);
+  }
+
   addModule(module: FeaturevisorModule): FeaturevisorModuleUnsubscribe | undefined {
     if (this.closed) {
       return;
@@ -998,7 +1057,8 @@ export class Featurevisor {
 
     if (
       module.name &&
-      this.registeredModules.some((existingModule) => existingModule.name === module.name)
+      (this.namesInSetup.indexOf(module.name) !== -1 ||
+        this.registeredModules.some((existingModule) => existingModule.name === module.name))
     ) {
       this.reportDiagnostic({
         level: "error",
@@ -1011,9 +1071,13 @@ export class Featurevisor {
       return;
     }
 
+    // The name is held while setup runs, so a module its setup adds, or a diagnostic
+    // handler meanwhile, cannot take it.
+    if (module.name) this.namesInSetup.push(module.name);
     try {
       module.setup?.(this.getModuleApi(module));
     } catch (error) {
+      this.releaseName(module.name);
       this.clearModuleDiagnosticSubscriptions(module);
       this.reportDiagnostic({
         level: "error",
@@ -1027,6 +1091,7 @@ export class Featurevisor {
 
       return;
     }
+    this.releaseName(module.name);
     this.setRegisteredModules(this.registeredModules.concat(module));
     this.evaluationGeneration++;
 
@@ -1044,9 +1109,61 @@ export class Featurevisor {
     };
   }
 
+  /**
+   * Whether an evaluation starting now may be observed: an observer exists, or a module or a
+   * diagnostic handler, which run while it does, could add one. Only observers read a bulk
+   * read's source, so bulk getters mark their reads only then.
+   */
+  private mayObserve(): boolean {
+    return !!(
+      this.observers.length ||
+      this.modules.length ||
+      this.moduleDiagnosticSubscriptions.length ||
+      this.onDiagnostic
+    );
+  }
+
   private setRegisteredModules(modules: FeaturevisorModule[]): void {
     this.registeredModules = modules;
     this.modules = modules.filter(takesPartInEvaluations);
+    this.observers = modules.filter(
+      (module) => !Object.isFrozen(module) || !!module.observeEvaluation,
+    );
+  }
+
+  /**
+   * Hands an evaluation the caller gets to every observing module, with how it was
+   * reached. An observer that throws changes nothing, and is reported once per revision.
+   * A dependency that failed is not handed on: it is seen through the error of the
+   * evaluation that asked for it.
+   */
+  private observe(
+    evaluation: Evaluation | PackageEvaluation,
+    context: Context,
+    reached: { dependencyOf?: unknown; bulk?: true },
+  ): void {
+    if (reached.dependencyOf && evaluation.error instanceof DependencyError) return;
+    const observed: ObserveEvaluationOptions = {
+      source: reached.dependencyOf ? "dependency" : reached.bulk ? "bulk" : "application",
+      context,
+    };
+    for (const module of this.observers) {
+      if (!module.observeEvaluation) continue;
+      try {
+        module.observeEvaluation(evaluation as AnyEvaluation, observed);
+      } catch (error) {
+        if (this.failedObservers.indexOf(module) !== -1) continue;
+        this.failedObservers.push(module);
+        this.reportDiagnostic({
+          level: "error",
+          code: "module_observer_error",
+          message: "observeEvaluation failed",
+          moduleName: module.name,
+          originalError: error,
+          details: { type: evaluation.type, key: evaluation.key },
+        });
+      }
+    }
   }
 
   async removeModule(name: string): Promise<void> {
@@ -1273,47 +1390,9 @@ export class Featurevisor {
         const entries = getSection(this.datafile, section);
         return entries ? Object.keys(entries) : [];
       },
-      evaluate: (request, callback) => {
-        const { type, key } = request;
-        let options = this.getEvaluationDependencies(request.context || {}, {}, { type, key });
-        try {
-          // The modules run in the evaluation's session, as a getter's do. Those
-          // without a beforeEvaluation hook are passed over.
-          options = beforeEvaluation(this.modules, options as never) as typeof options;
-        } catch (error) {
-          this.reportDiagnostic({
-            level: "error",
-            code: "evaluation_error",
-            message: "beforeEvaluation failed",
-            originalError: error,
-            details: { type, key },
-          });
-        }
-        // One copy for every condition of the evaluation, with each call's
-        // readers set while it runs. It keeps the modules' session, or opens one
-        // when a leaf first reads a dependency, as matchConditions does, so the
-        // evaluation's conditions share it.
-        const dependencies = inheritEvaluation(
-          options,
-          Object.assign({}, options) as EvaluateDependencies,
-        );
-        try {
-          return callback({
-            context: options.context,
-            matchConditions: (conditions, matchOptions = {}) => {
-              const previous = dependencies.readers;
-              dependencies.readers = matchOptions.readers;
-              try {
-                return this.matchPackageConditions(conditions, dependencies, type, key);
-              } finally {
-                dependencies.readers = previous;
-              }
-            },
-          });
-        } finally {
-          endEvaluation(dependencies as never);
-        }
-      },
+      evaluate: (request, callback) =>
+        this.evaluatePackage(request, callback as never, true) as never,
+      read: (request, callback) => this.evaluatePackage(request, callback, false) as never,
       matchConditions: (conditions, context, options = {}) => {
         const type = options.type || module.name || "package";
         // A session opens when a leaf first reads a dependency, and ends with this call.
@@ -1332,6 +1411,107 @@ export class Featurevisor {
   };
 
   /**
+   * A package's evaluation of one of its entries, for the module API's `read`,
+   * and for its `evaluate` when `strict` is set. The request's context is
+   * merged over the instance's and every module's `beforeEvaluation` runs in
+   * the evaluation's session, then the callback runs with the scope. `read`
+   * returns what the callback returns. `evaluate` keeps the first failure, a module's or a
+   * condition's, fails every condition after it, and answers through
+   * `afterEvaluation` and `observeEvaluation`, with `error` after any failure.
+   */
+  private evaluatePackage<T>(
+    request: PackageEvaluationRequest,
+    callback: (scope: PackageEvaluationScope) => T,
+    strict: boolean,
+  ): T | Evaluation | PackageEvaluation {
+    const { type, key } = request;
+    let options = this.getEvaluationDependencies(request.context || {}, {}, { type, key });
+    let failure: { error: unknown } | undefined;
+    try {
+      // The modules run in the evaluation's session, as a getter's do. Those
+      // without a beforeEvaluation hook are passed over.
+      options = beforeEvaluation(this.modules, options as never) as typeof options;
+    } catch (error) {
+      if (strict) failure = { error };
+      else
+        this.reportDiagnostic({
+          level: "error",
+          code: "evaluation_error",
+          message: "beforeEvaluation failed",
+          originalError: error,
+          details: { type, key },
+        });
+    }
+    // One copy for every condition of the evaluation, with each call's
+    // readers set while it runs. It keeps the modules' session, or opens one
+    // when a leaf first reads a dependency, as matchConditions does, so the
+    // evaluation's conditions share it.
+    const session = inheritEvaluation(options, Object.assign({}, options) as EvaluateDependencies);
+    const context = options.context;
+    // Closures, so a callback may destructure them.
+    const scope: PackageEvaluationScope = {
+      context,
+      matchConditions: (conditions, matchOptions = {}) => {
+        if (failure) throw failure.error;
+        const previous = session.readers;
+        session.readers = matchOptions.readers;
+        try {
+          return this.matchPackageConditions(conditions, session, type, key, strict);
+        } catch (error) {
+          failure = { error };
+          throw error;
+        } finally {
+          session.readers = previous;
+        }
+      },
+    };
+    if (!strict) {
+      try {
+        return callback(scope);
+      } finally {
+        endEvaluation(session as never);
+      }
+    }
+
+    let evaluation: Evaluation | PackageEvaluation;
+    try {
+      const answer = (failure ? undefined : callback(scope)) as unknown as PackageAnswer;
+      // A failure, a module's or a condition's, fails the answer whatever the
+      // callback did with it.
+      throwFailure(failure);
+      if (!answer || typeof answer.reason !== "string")
+        throw new TypeError(
+          `The callback of evaluate for ${type} "${key}" answered no reason. Answer { reason, details }, or use read for a result that is not an answer.`,
+        );
+      // An error is thrown, so it has an error, one diagnostic, and no afterEvaluation.
+      if (answer.reason === "error")
+        throw new Error(
+          `The callback of evaluate for ${type} "${key}" answered error. Throw the error instead.`,
+        );
+      evaluation = { type, key, reason: answer.reason, details: answer.details };
+      evaluation = afterEvaluation(this.modules, evaluation as never, options as never);
+    } catch (error) {
+      evaluation = {
+        type,
+        key,
+        reason: "error",
+        error: toError(failure ? failure.error : error),
+      } as PackageEvaluation;
+      this.reportDiagnostic({
+        level: "error",
+        code: "evaluation_error",
+        message: "Package evaluation failed",
+        originalError: evaluation.error,
+        details: { type, key },
+      });
+    } finally {
+      endEvaluation(session as never);
+    }
+    if (this.observers.length) this.observe(evaluation, options.context, options);
+    return evaluation;
+  }
+
+  /**
    * Whether a package's conditions match, for both of the module API's
    * matchConditions. Conditions given as text are parsed once per text for the
    * current datafile. Only what parsing changes is kept: conditions given as
@@ -1344,6 +1524,7 @@ export class Featurevisor {
     dependencies: EvaluateDependencies,
     type: string,
     key: string | undefined,
+    rethrow?: boolean,
   ): boolean {
     try {
       const readers = dependencies.readers;
@@ -1399,6 +1580,8 @@ export class Featurevisor {
         ? this.allConditionsAreMatched(check.conditions, dependencies.context)
         : this.conditionsAreMatched(check.conditions, dependencies, typeof conditions === "string");
     } catch (error) {
+      // The module API's evaluate fails the whole evaluation instead, and reports it once.
+      if (rethrow) throw error;
       this.reportDiagnostic({
         level: "error",
         code: "evaluation_error",
@@ -1518,6 +1701,7 @@ export class Featurevisor {
       },
       params,
     );
+    if (options.__featurevisorBulk) (dependencies as EvaluateDependencies).bulk = true;
     // Only modules with hooks, diagnostic handlers and onDiagnostic run while
     // an evaluation does, so only they can change sticky values during one.
     return this.modules.length || this.moduleDiagnosticSubscriptions.length || this.onDiagnostic
@@ -1640,6 +1824,7 @@ export class Featurevisor {
     initialOptions: VariableEvaluateOptions & EvaluateDependencies,
   ): Evaluation {
     let evaluationOptions = initialOptions;
+    let evaluation: Evaluation;
     let moduleOptions: VariableEvaluateOptions | undefined;
     recordVariable(initialOptions.variableKey);
 
@@ -1666,8 +1851,9 @@ export class Featurevisor {
       const resolvedVariableKey = evaluationOptions.variableKey;
       if (resolvedVariableKey !== initialOptions.variableKey) recordVariable(resolvedVariableKey);
       const variable = this.readEntity(2, resolvedVariableKey) as DatafileVariable | undefined;
-      let evaluation: Evaluation = {
+      evaluation = {
         type: "variable",
+        key: resolvedVariableKey,
         variableKey: resolvedVariableKey,
         reason: "variable_not_found",
       };
@@ -1831,13 +2017,13 @@ export class Featurevisor {
           details: { ...evaluation },
         });
       }
-      return evaluation;
     } catch (error) {
-      const evaluation: Evaluation = {
+      evaluation = {
         type: "variable",
+        key: evaluationOptions.variableKey,
         variableKey: evaluationOptions.variableKey,
         reason: "error",
-        error: error instanceof Error ? error : new Error(String(error)),
+        error: toError(error),
       };
       // Nested getters rethrow dependency failures, so only the public call reports them.
       if (!(error instanceof DependencyError && evaluationOptions.dependencyOf)) {
@@ -1849,10 +2035,14 @@ export class Featurevisor {
           details: { ...evaluation },
         });
       }
-      return evaluation;
+      // The call's default applies whatever failed, as for a feature's variable.
+      withDefault(evaluation, evaluationOptions);
     } finally {
       endEvaluation(evaluationOptions);
     }
+    // Observed once the evaluation's session has ended, as a getter's is.
+    if (this.observers.length) this.observe(evaluation, evaluationOptions.context, initialOptions);
+    return evaluation;
   }
 
   evaluateFlag(
@@ -1860,17 +2050,24 @@ export class Featurevisor {
     context: Context = {},
     options: OverrideOptions = {},
   ): Evaluation {
+    return withKey(this.readFeature("flag", featureKey, context, options));
+  }
+
+  /** A flag's or a variation's evaluation, for a getter that reads its value. */
+  private readFeature(
+    type: "flag" | "variation",
+    featureKey: FeatureKey,
+    context: Context,
+    options: OverrideOptions,
+  ): Evaluation {
     return evaluateWithModules(
-      this.getEvaluationDependencies(context, options, {
-        type: "flag",
-        featureKey,
-      }),
+      this.getEvaluationDependencies(context, options, { type, featureKey }),
     );
   }
 
   isEnabled(featureKey: FeatureKey, context: Context = {}, options: OverrideOptions = {}): boolean {
     try {
-      const evaluation = this.evaluateFlag(featureKey, context, options);
+      const evaluation = this.readFeature("flag", featureKey, context, options);
 
       return evaluation.enabled === true;
     } catch (e) {
@@ -1894,12 +2091,7 @@ export class Featurevisor {
     context: Context = {},
     options: OverrideOptions = {},
   ): Evaluation {
-    return evaluateWithModules(
-      this.getEvaluationDependencies(context, options, {
-        type: "variation",
-        featureKey,
-      }),
-    );
+    return withKey(this.readFeature("variation", featureKey, context, options));
   }
 
   /**
@@ -1912,7 +2104,7 @@ export class Featurevisor {
     options: OverrideOptions = {},
   ): TVariation | null {
     try {
-      const evaluation = this.evaluateVariation(featureKey, context, options);
+      const evaluation = this.readFeature("variation", featureKey, context, options);
 
       if (typeof evaluation.variationValue !== "undefined") {
         return evaluation.variationValue as TVariation;
@@ -1932,7 +2124,9 @@ export class Featurevisor {
         details: { featureKey },
       });
 
-      return null;
+      return typeof options.defaultVariationValue !== "undefined"
+        ? (options.defaultVariationValue as TVariation)
+        : null;
     }
   }
 
@@ -1951,6 +2145,18 @@ export class Featurevisor {
     options?: OverrideOptions,
   ): Evaluation;
   evaluateVariable(
+    featureKeyOrVariableKey: FeatureKey | VariableKey,
+    variableKeyOrContext: VariableKey | Context = {},
+    contextOrOptions: Context | OverrideOptions = {},
+    options: OverrideOptions = {},
+  ): Evaluation {
+    return withKey(
+      this.readVariable(featureKeyOrVariableKey, variableKeyOrContext, contextOrOptions, options),
+    );
+  }
+
+  /** A feature's or a global variable's evaluation, for a getter that reads its value. */
+  private readVariable(
     featureKeyOrVariableKey: FeatureKey | VariableKey,
     variableKeyOrContext: VariableKey | Context = {},
     contextOrOptions: Context | OverrideOptions = {},
@@ -2007,13 +2213,13 @@ export class Featurevisor {
     try {
       const evaluation =
         typeof variableKeyOrContext === "string"
-          ? this.evaluateVariable(
+          ? this.readVariable(
               featureKeyOrVariableKey,
               variableKeyOrContext,
               contextOrOptions as Context,
               options,
             )
-          : this.evaluateVariable(featureKeyOrVariableKey, variableKeyOrContext, contextOrOptions);
+          : this.readVariable(featureKeyOrVariableKey, variableKeyOrContext, contextOrOptions);
 
       if (typeof evaluation.variableValue !== "undefined") {
         if (
@@ -2044,7 +2250,10 @@ export class Featurevisor {
         },
       });
 
-      return null;
+      const defaultValue = (
+        typeof variableKeyOrContext === "string" ? options : (contextOrOptions as OverrideOptions)
+      ).defaultVariableValue;
+      return typeof defaultValue !== "undefined" ? (defaultValue as TValue) : null;
     }
   }
 
@@ -2250,42 +2459,34 @@ export class Featurevisor {
     featureKeys: string[] = [],
     options: OverrideOptions = {},
   ): EvaluatedFeatures {
+    const read = this.mayObserve() ? bulkOptions(options) : options;
     const result = createLookup<EvaluatedFeature>() as EvaluatedFeatures;
-
     const keys = featureKeys.length > 0 ? featureKeys : this.getFeatureKeys();
     for (const featureKey of keys) {
-      // isEnabled
       const evaluatedFeature: EvaluatedFeature = {
-        enabled: this.isEnabled(featureKey, context, options),
+        enabled: this.isEnabled(featureKey, context, read),
       };
 
-      // variation
       if (this.hasVariations(featureKey)) {
-        const variation = this.getVariation(featureKey, context, options);
-
-        if (variation !== null) {
-          evaluatedFeature.variation = variation;
-        }
+        const variation = this.getVariation(featureKey, context, read);
+        if (variation !== null) evaluatedFeature.variation = variation;
       }
 
-      // variables
       const variableKeys = this.getVariableKeys(featureKey);
       if (variableKeys.length > 0) {
         evaluatedFeature.variables = createLookup();
-
         for (const variableKey of variableKeys) {
           evaluatedFeature.variables[variableKey] = this.getVariable(
             featureKey,
             variableKey,
             context,
-            options,
+            read,
           );
         }
       }
 
       result[featureKey] = evaluatedFeature;
     }
-
     return result;
   }
 
@@ -2295,13 +2496,12 @@ export class Featurevisor {
     variableKeys: VariableKey[] = [],
     options: OverrideOptions = {},
   ): EvaluatedVariables {
+    const read = this.mayObserve() ? bulkOptions(options) : options;
     const result = createLookup<VariableValue | null>() as EvaluatedVariables;
     const keys = variableKeys.length > 0 ? variableKeys : this.getVariableKeys();
-
     for (const variableKey of keys) {
-      result[variableKey] = this.getVariable(variableKey, context, options);
+      result[variableKey] = this.getVariable(variableKey, context, read);
     }
-
     return result;
   }
 }

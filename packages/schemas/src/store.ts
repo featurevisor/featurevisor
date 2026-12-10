@@ -1,4 +1,8 @@
-import type { Featurevisor, FeaturevisorModuleApi } from "@featurevisor/sdk";
+import type {
+  Featurevisor,
+  FeaturevisorModuleApi,
+  PackageEvaluationScope,
+} from "@featurevisor/sdk";
 import type { Context, DatafileSchema, SchemaMessages } from "@featurevisor/types";
 
 import {
@@ -13,6 +17,7 @@ import {
   type Validate,
 } from "./engine.js";
 import type { MessageLookup, MessageScope } from "./messages.js";
+import type { SchemaEvaluation, SchemaEvaluationDetails, SchemaEvaluationReason } from "./types.js";
 import { hasOwn, type PathStep } from "./paths.js";
 import type { Adjust } from "./view.js";
 
@@ -37,12 +42,30 @@ export interface Store {
   /** Reports `schema_not_found` once per key and datafile. */
   reportMissing(key: string): void;
   /**
-   * Runs `callback` in a package evaluation of the schema, as a getter runs a
-   * flag's: modules' `beforeEvaluation` sees `{ type: "schema", key, context }`,
-   * and every condition reads the context they leave, so a segment or an
-   * attribute means in a schema what it means in a flag.
+   * Runs `callback` in a read of the schema, as a getter runs a flag's:
+   * modules' `beforeEvaluation` sees `{ type: "schema", key, context }`, and
+   * every condition reads the context they leave, so a segment or an attribute
+   * means in a schema what it means in a flag. Nothing is observed, for what
+   * answers nothing on its own, such as a field's description.
    */
-  evaluate<T>(key: string, context: Context | undefined, callback: (scope: Scope) => T): T;
+  read<T>(key: string, context: Context | undefined, callback: (scope: Scope) => T): T;
+  /**
+   * Runs `callback` in the schema's evaluation, through every module phase, as
+   * `read` does and then `afterEvaluation` and `observeEvaluation`, so modules
+   * see the validation. `callback` answers the reason and details. A condition
+   * that fails, such as one reading a dependency cycle, makes the answer
+   * `error`, while an error of the application's own that `callback` throws,
+   * such as a translator's, is thrown again once modules have seen the
+   * evaluation fail.
+   */
+  evaluate(
+    key: string,
+    context: Context | undefined,
+    callback: (scope: Scope) => {
+      reason: SchemaEvaluationReason;
+      details: SchemaEvaluationDetails;
+    },
+  ): SchemaEvaluation;
 }
 
 /** What a schema's package evaluation gives: its context and a matcher for its conditions. */
@@ -92,12 +115,27 @@ function registerModule(f: Featurevisor): FeaturevisorModuleApi {
 
   // Only a closed instance skips a module's setup.
   if (!api) throw new Error("@featurevisor/schemas cannot use an SDK instance that is closed.");
-  if (typeof api.getEntry !== "function" || typeof api.evaluate !== "function") {
+  if (typeof api.getEntry !== "function") {
     throw new Error(
       `@featurevisor/schemas needs an @featurevisor/sdk whose modules can read datafile sections, ${FIRST_RELEASE} or later.`,
     );
   }
+  // Validations answer through every module phase since the evaluation contract,
+  // which renamed the earlier evaluate to read, so an SDK from before has no read.
+  if (typeof api.read !== "function") {
+    throw new Error(
+      "@featurevisor/schemas needs an @featurevisor/sdk whose modules answer package evaluations, the release published with it or later.",
+    );
+  }
   return api;
+}
+
+/** A package evaluation's scope as the engine reads it. */
+function scopeOf(scope: PackageEvaluationScope): Scope {
+  return {
+    context: scope.context,
+    match: (conditions, readers) => scope.matchConditions(conditions as never, { readers }),
+  };
 }
 
 /** The store for an SDK instance, created and registered on first use. */
@@ -204,13 +242,32 @@ export function getStore(f: Featurevisor): Store {
       }
       return contextChanges;
     },
+    read(key, context, callback) {
+      return api.read({ type: "schema", key, context }, (scope) => callback(scopeOf(scope)));
+    },
     evaluate(key, context, callback) {
-      return api.evaluate({ type: "schema", key, context }, (scope) =>
-        callback({
-          context: scope.context,
-          match: (conditions, readers) => scope.matchConditions(conditions as never, { readers }),
-        }),
-      );
+      let conditionFailed = false;
+      let thrown: { error: unknown } | undefined;
+      const evaluation = api.evaluate({ type: "schema", key, context }, (scope) => {
+        try {
+          return callback({
+            context: scope.context,
+            match: (conditions, readers) => {
+              try {
+                return scope.matchConditions(conditions as never, { readers });
+              } catch (error) {
+                conditionFailed = true;
+                throw error;
+              }
+            },
+          });
+        } catch (error) {
+          if (!conditionFailed) thrown = { error };
+          throw error;
+        }
+      });
+      if (thrown) throw thrown.error;
+      return evaluation;
     },
     reportMissing(key: string) {
       once(`missing ${key}`, {

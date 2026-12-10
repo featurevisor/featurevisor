@@ -17,14 +17,23 @@ export type Adjust = (node: unknown, value: unknown) => unknown;
 /**
  * Applies a node's matching mutations. A node whose mutations cannot be
  * applied stays as it is, since a view describes a form and validating
- * reports the failure.
+ * reports the failure. In a validation, `failClosed`, a condition that fails
+ * is thrown on instead, so the walk stops: the value fails closed, and nothing
+ * words issues the caller never gets.
  */
-export function adjuster(match: Matcher): Adjust {
+export function adjuster(match: Matcher, failClosed = false): Adjust {
   return (node, value) => {
     if (!isPlainObject(node) || !Array.isArray(node.mutations) || node.mutations.length === 0)
       return node;
+    let matched: string;
     try {
-      return mutatedRules(node as never, matchingMutations(node as never, value, match));
+      matched = matchingMutations(node as never, value, match);
+    } catch (error) {
+      if (failClosed) throw error;
+      return node;
+    }
+    try {
+      return mutatedRules(node as never, matched);
     } catch {
       return node;
     }

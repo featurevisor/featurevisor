@@ -46,16 +46,23 @@ function engineFor(schemasByKey: Record<string, Schema>): Engine {
   if (existing) return existing;
   const entries: Record<string, unknown> = {};
   for (const key of Object.keys(schemasByKey)) entries[key] = forEngine(schemasByKey[key]);
+  const getEntry = (section: string, key: string) =>
+    section === "schemas" && hasOwn(entries, key) ? entries[key] : undefined;
+  // Lint checks a schema's base rules, so no condition matches and no module runs.
+  const scopeFor = (request: { context?: Record<string, unknown> }) => ({
+    context: request.context || {},
+    matchConditions: () => false,
+  });
   const api = {
-    getEntry: (section: string, key: string) =>
-      section === "schemas" && hasOwn(entries, key) ? entries[key] : undefined,
+    getEntry,
     getEntryKeys: (section: string) => (section === "schemas" ? Object.keys(entries) : []),
     matchConditions: () => false,
-    // Lint checks a schema's base rules, so no condition matches and no module runs.
     evaluate: (
-      request: { context?: Record<string, unknown> },
-      callback: (scope: unknown) => unknown,
-    ) => callback({ context: request.context || {}, matchConditions: () => false }),
+      request: { type: string; key: string; context?: Record<string, unknown> },
+      callback: (scope: unknown) => object,
+    ) => ({ type: request.type, key: request.key, ...callback(scopeFor(request)) }),
+    read: (request: { context?: Record<string, unknown> }, callback: (scope: unknown) => unknown) =>
+      callback(scopeFor(request)),
     getRevision: () => "lint",
     reportDiagnostic: () => {},
   } as unknown as FeaturevisorModuleApi;

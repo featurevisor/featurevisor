@@ -173,7 +173,10 @@ describe("request evaluation sessions", () => {
     ["null and object", { value: null }, { value: {} }, 2],
     ["negative zero", { value: 0 }, { value: -0 }, 2],
     ["host object", { value: {} }, { value: new Map() }, 3],
-    ["invalid Date", { at: new Date("2026-01-01") }, { at: new Date(NaN) }, 3],
+    ["invalid Date", { at: new Date("2026-01-01") }, { at: new Date(NaN) }, 2],
+    ["equal NaN", { value: NaN }, { value: NaN }, 1],
+    ["equal infinities", { value: -Infinity }, { value: -Infinity }, 1],
+    ["finite and infinite", { value: 1 }, { value: Infinity }, 2],
     [
       "throwing host object",
       { value: {} },
@@ -546,7 +549,7 @@ describe("request evaluation sessions", () => {
         key: "s",
         readers: { input: () => 1 },
       });
-      api!.evaluate({ type: "schema", key: "s", context }, (scope) => scope.matchConditions(reads));
+      api!.read({ type: "schema", key: "s", context }, (scope) => scope.matchConditions(reads));
     }
     expect(sessionAssociations()).toBe(before);
   });

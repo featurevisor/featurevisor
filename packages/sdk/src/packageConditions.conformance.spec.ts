@@ -88,7 +88,7 @@ describe("portable package conditions", () => {
     const optionsFor = (names: string[]) =>
       names.length ? { readers: Object.fromEntries(names.map((name) => [name, read])) } : undefined;
     const match = (conditions: unknown, key: string, names: string[]) =>
-      api!.evaluate({ type: "schema", key, context: testCase.context || {} }, (scope) =>
+      api!.read({ type: "schema", key, context: testCase.context || {} }, (scope) =>
         scope.matchConditions(conditions as never, optionsFor(names)),
       );
 

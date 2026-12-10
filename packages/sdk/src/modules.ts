@@ -36,8 +36,69 @@ export type ConfigureBucketValue = (options: ConfigureBucketValueOptions) => Buc
 export type FeaturevisorUnsubscribe = () => void;
 export type FeaturevisorModuleUnsubscribe = () => Promise<void>;
 
-/** Types of the entries Featurevisor's packages evaluate, such as a schema. */
-export type PackageEvaluationType = "schema";
+/**
+ * The evaluations packages answer, by type. The SDK names none: each package adds
+ * its own through declaration merging, so its types reach modules only where it is
+ * installed:
+ *
+ * ```ts
+ * declare module "@featurevisor/sdk" {
+ *   interface PackageEvaluations {
+ *     schema: PackageEvaluation<"schema", "valid" | "invalid" | "schema_not_found", SchemaDetails>;
+ *   }
+ * }
+ * ```
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface PackageEvaluations {}
+
+/** Types of the entries packages evaluate, such as a schema, as they register them. */
+export type PackageEvaluationType = keyof PackageEvaluations & string;
+
+/**
+ * A package's evaluation of one of its entries, as modules see it: the package's
+ * `type`, the entry's `key`, the package's own `reason`, or `error` with the error,
+ * and the package's answer in `details`. It never has the fields a feature's
+ * evaluation has, but they are typed as a feature's, so a module written for flags
+ * that reads or sets them without checking `type` keeps compiling where packages
+ * register their evaluations. Check `type` before reading them.
+ */
+export interface PackageEvaluation<
+  TType extends string = string,
+  TReason extends string = string,
+  TDetails = unknown,
+> extends Omit<Evaluation, "type" | "key" | "reason"> {
+  type: TType;
+  key: string;
+  reason: TReason | "error";
+  error?: Error;
+  details?: TDetails;
+}
+
+/** A feature's or a global variable's evaluation, or a registered package's. */
+export type AnyEvaluation = Evaluation | PackageEvaluations[PackageEvaluationType];
+
+/** What `observeEvaluation` gets beside the evaluation. */
+export interface ObserveEvaluationOptions {
+  /**
+   * Where the evaluation came from: `application` when the application asked,
+   * through a getter, a child's or a package's method, `dependency` when
+   * another evaluation asked for it, and `bulk` for the reads `getFeatureEvaluations`
+   * and `getVariableEvaluations` make themselves, not those a module makes meanwhile.
+   */
+  source: "application" | "dependency" | "bulk";
+  /** The context after every module's `beforeEvaluation`. */
+  context: Readonly<Context>;
+}
+
+type ReasonOf<T> = T extends { reason: infer TReason } ? TReason : string;
+type DetailsOf<T> = T extends { details?: infer TDetails } ? TDetails : unknown;
+
+/** What a package's callback answers for `evaluate`: its reason and its details. */
+export interface PackageAnswer<TType extends PackageEvaluationType = PackageEvaluationType> {
+  reason: ReasonOf<PackageEvaluations[TType]>;
+  details?: DetailsOf<PackageEvaluations[TType]>;
+}
 
 /**
  * What `beforeEvaluation` gets when a package evaluates one of its entries. The
@@ -64,16 +125,22 @@ export type BeforeEvaluation = <TOptions extends EvaluationOptions | PackageEval
 ) => TOptions;
 
 /** A package's evaluation of one of its entries, such as `{ type: "schema", key: "signUp" }`. */
-export interface PackageEvaluationRequest {
+export interface PackageEvaluationRequest<
+  TType extends PackageEvaluationType = PackageEvaluationType,
+> {
   /** The package's own type, such as `schema`, which modules see as the evaluation's `type`. */
-  type: PackageEvaluationType;
+  type: TType;
   /** The entry's key. */
   key: string;
   /** Merged over the instance's context, as a getter's is. */
   context?: Context;
 }
 
-/** What a package evaluation's callback reads with. */
+/**
+ * What a package's callback gets for `evaluate` and `read`: the evaluation's
+ * context and its conditions, inside the session the SDK opens around the
+ * callback.
+ */
 export interface PackageEvaluationScope {
   /** The context after every module's `beforeEvaluation`, as a getter's conditions see it. */
   readonly context: Context;
@@ -127,20 +194,36 @@ export interface FeaturevisorModuleApi {
     options?: { type?: string; key?: string; readers?: ConditionReaders },
   ) => boolean;
   /**
-   * Evaluates a package's entry as a getter evaluates a flag: the request's
-   * context merged over the instance's, then every module's `beforeEvaluation`
-   * in registration order, with `{ type, key, context }` in the options, so a
-   * module that adds context reaches the package's conditions too. `callback`
-   * runs with that context and a `matchConditions` bound to it, and its result
-   * is returned. `afterEvaluation` does not run, since the result is the
-   * package's own, not an evaluation of a flag or a variable. `callback` must
-   * be synchronous: the evaluation's session ends when it returns, so an async
-   * callback loses the session after its first `await`.
+   * Evaluates a package's entry as a getter evaluates a flag, through every
+   * phase. The request's context is merged over the instance's, then every
+   * module's `beforeEvaluation` runs in registration order with `{ type, key,
+   * context }` in the options, so a module that adds context reaches the
+   * package's conditions too. The callback runs with that context and a
+   * `matchConditions` bound to it, in one session, and answers `{ reason,
+   * details }`. The evaluation carries them with its `type` and `key`, goes
+   * through `afterEvaluation` and is observed. A failed dependency, such as a
+   * cycle, or an exception gives `reason: "error"` with the error and one
+   * `evaluation_error`. Once a condition has failed, every later one fails too
+   * and the answer is `error` whatever the callback returns, so it can never
+   * answer in part. To fail, throw: an answered `error` fails as a thrown one.
+   * Build the package's public result from what comes back, since a module's
+   * `afterEvaluation` may change it. `callback` must be
+   * synchronous: the session ends when it returns, so an async callback loses
+   * it after its first `await`.
    */
-  evaluate: <T>(
-    request: PackageEvaluationRequest,
-    callback: (scope: PackageEvaluationScope) => T,
-  ) => T;
+  evaluate: <TType extends PackageEvaluationType>(
+    request: PackageEvaluationRequest<TType>,
+    callback: (scope: PackageEvaluationScope) => PackageAnswer<TType>,
+  ) => PackageEvaluations[TType];
+  /**
+   * Reads a package's entry without answering for it, such as a field's
+   * description: the context and `beforeEvaluation` as `evaluate` has them, and
+   * the callback's result returned as it is. `afterEvaluation` does not run and
+   * nothing is observed. A failed condition fails only itself, with an
+   * `evaluation_error`, as `matchConditions` does. `callback` must be
+   * synchronous.
+   */
+  read: <T>(request: PackageEvaluationRequest, callback: (scope: PackageEvaluationScope) => T) => T;
 }
 
 /**
@@ -151,13 +234,37 @@ export interface FeaturevisorModule {
 
   setup?: (api: FeaturevisorModuleApi) => void;
 
+  /**
+   * Runs before every evaluation, in registration order, and returns the options it
+   * continues with. Return new options with a new `context` to change it, rather than
+   * writing into the ones given, which other evaluations of the same call share.
+   */
   beforeEvaluation?: BeforeEvaluation;
 
   bucketKey?: ConfigureBucketKey;
 
   bucketValue?: ConfigureBucketValue;
 
-  afterEvaluation?: (evaluation: Evaluation, options: EvaluationOptions) => Evaluation;
+  /**
+   * Runs after every evaluation that completes, a package's included, in
+   * registration order, and may replace it. Check `type` before changing one,
+   * and return a new evaluation rather than changing the one given: a package's
+   * details may be shared between evaluations.
+   * Declared as a method, so a module written for flags with `Evaluation` in its
+   * signature keeps compiling where packages register their evaluations.
+   */
+  afterEvaluation?(
+    evaluation: AnyEvaluation,
+    options: EvaluationOptions | PackageEvaluationOptions,
+  ): AnyEvaluation;
+
+  /**
+   * Sees every evaluation the caller gets, errors included, once each, after
+   * `afterEvaluation`. What it returns is ignored, and an error it throws is
+   * reported once per module and revision as `module_observer_error`. The
+   * evaluation is the caller's own: read it, never change it.
+   */
+  observeEvaluation?(evaluation: Readonly<AnyEvaluation>, options: ObserveEvaluationOptions): void;
 
   close?: () => void | Promise<void>;
 }
