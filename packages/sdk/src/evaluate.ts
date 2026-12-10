@@ -262,6 +262,8 @@ export function beforeEvaluation<TOptions extends EvaluationOptions>(
       recordAttribute(ANY_ATTRIBUTE);
       beginEvaluation(options);
       const next = module.beforeEvaluation(options) as TOptions;
+      if (!next)
+        throw new TypeError(`beforeEvaluation of ${module.name || "a module"} returned no options`);
       updateEvaluation(options, next);
       options = next;
     }
