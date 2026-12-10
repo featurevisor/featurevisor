@@ -372,7 +372,7 @@ export class SchemaHandleImpl {
       view && {
         value: place(view.values, this.steps.slice(view.from), value),
         from: view.from,
-        adjust: adjuster(run.match),
+        adjust: adjuster(run.match, true),
       },
     );
     if (!field) return undefined;

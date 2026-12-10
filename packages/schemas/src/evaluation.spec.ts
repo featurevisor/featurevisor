@@ -159,6 +159,25 @@ describe("a schema's evaluation", () => {
     });
   });
 
+  test("words nothing the caller never gets once a condition failed, in a view too", () => {
+    const worded: string[] = [];
+    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
+    const s = createSchemas(f, {
+      message: (issue) => {
+        worded.push(issue.code);
+        if (issue.code !== "refineError") throw new Error("translator broke");
+        return undefined;
+      },
+    });
+
+    // The field's own issue is not worded once the cycle failed the evaluation, in a view
+    // where a mutation's condition is matched while the field is located.
+    expect(s.get("signUp").withInput({ country: "NL" }).field("email").validate("a")).toMatchObject(
+      { issues: [{ path: [], code: "refineError" }] },
+    );
+    expect(worded).toEqual(["refineError"]);
+  });
+
   test("an error of the application's own reaches the caller, once modules saw the evaluation fail", () => {
     const seen: string[] = [];
     const data = datafile();
