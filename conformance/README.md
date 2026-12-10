@@ -371,8 +371,9 @@ Make the case's `calls` in order:
 - `evaluate` with the `entry`'s `type` and `key`, and a callback that
   matches `conditions` and answers `{ reason: "answered", details }`, where
   `details` has `matched`, the answer, and `region`, the scope's context's
-  `region`, left out when absent. With `catch`, the callback catches a
-  condition's failure and then matches `then`, catching again. Compare the
+  `region`, left out when absent. With `catch`, the callback matches
+  `conditions` catching a failure, then always matches `then`, failed or not,
+  catching again, and `matched` is the answer of `conditions`. Compare the
   evaluation's `type`, `key` and `reason`, and its `details` unless the reason
   is `error`, with `value`.
 - `read` with the `entry`'s `type` and `key`, and a callback answering
