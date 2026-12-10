@@ -69,8 +69,11 @@ export interface EvaluationDataProvider {
   readonly modules: FeaturevisorModule[];
   /** Modules that may observe, empty when none can, so a getter checks its length once. */
   readonly observers: FeaturevisorModule[];
-  /** Hands an evaluation the caller gets to every observing module. */
-  observe(evaluation: Evaluation, options: EvaluationOptions): void;
+  /**
+   * Hands an evaluation the caller gets to every observing module, with the context it
+   * was evaluated with and the options the call began with, which say how it was reached.
+   */
+  observe(evaluation: Evaluation, context: Context, reached: EvaluateDependencies): void;
   getFeature(featureKey: FeatureKey): Feature | undefined;
   /**
    * `normalized` says the conditions belong to a definition the SDK normalized, so it may
@@ -152,6 +155,8 @@ export interface EvaluateDependencies {
   dependencyOf?: DependencyOf;
   /** Whether the dependency gates eligibility or supplies a consumed composition value. */
   dependencyPurpose?: "condition" | "composition";
+  /** Set on the reads a bulk getter makes itself, so observers see them as `bulk`. */
+  bulk?: true;
 
   reportDiagnostic: FeaturevisorDiagnosticReporter;
   modules: FeaturevisorModule[];
@@ -308,7 +313,7 @@ export function evaluateWithModules(opts: EvaluateOptions): Evaluation {
   } finally {
     endEvaluation(options);
   }
-  if (opts.datafile.observers.length) opts.datafile.observe(evaluation, options);
+  if (opts.datafile.observers.length) opts.datafile.observe(evaluation, options.context, opts);
   return evaluation;
 }
 

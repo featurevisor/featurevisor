@@ -83,8 +83,8 @@ export interface ObserveEvaluationOptions {
   /**
    * Where the evaluation came from: `application` when the application asked,
    * through a getter, a child's or a package's method, `dependency` when
-   * another evaluation asked for it, and `bulk` for `getFeatureEvaluations` and
-   * `getVariableEvaluations`.
+   * another evaluation asked for it, and `bulk` for the reads `getFeatureEvaluations`
+   * and `getVariableEvaluations` make themselves, not those a module makes meanwhile.
    */
   source: "application" | "dependency" | "bulk";
   /** The context after every module's `beforeEvaluation`. */

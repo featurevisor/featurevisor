@@ -339,6 +339,19 @@ interface InternalOverrideOptions extends OverrideOptions {
   __featurevisorChildStickyFeatures?: StickyFeatures;
   __featurevisorChildStickyVariables?: StickyVariables;
   __featurevisorReadStickyState?: () => StickyState;
+  /** Set by a bulk getter on the reads it makes, which observers see as `bulk`. */
+  __featurevisorBulk?: true;
+}
+
+const BULK: InternalOverrideOptions = { __featurevisorBulk: true };
+
+/**
+ * The options a bulk getter reads with: the caller's, marked as its own reads, which
+ * observers see as `bulk`. Object.assign rather than a spread, which a bundler targeting
+ * older browsers can turn into Object.defineProperties, measured at about 0.5 µs a call.
+ */
+function bulkOptions(options: OverrideOptions): InternalOverrideOptions {
+  return Object.assign({}, options, BULK);
 }
 
 export interface FeaturevisorOptions {
@@ -473,8 +486,6 @@ export class Featurevisor {
    * length once.
    */
   private observers: FeaturevisorModule[] = [];
-  /** Above zero while `getFeatureEvaluations` or `getVariableEvaluations` read. */
-  private bulkReads = 0;
   /** Modules whose observer threw, reported once per revision. */
   private failedObservers: FeaturevisorModule[] = [];
   /** A package scope's `getEntry`, one per datafile, which it reads however the instance's changes. */
@@ -1097,12 +1108,13 @@ export class Featurevisor {
    */
   private observe(
     evaluation: Evaluation | PackageEvaluation,
-    options: { context: Context; dependencyOf?: unknown },
+    context: Context,
+    reached: { dependencyOf?: unknown; bulk?: true },
   ): void {
-    if (options.dependencyOf && evaluation.error instanceof DependencyError) return;
+    if (reached.dependencyOf && evaluation.error instanceof DependencyError) return;
     const observed: ObserveEvaluationOptions = {
-      source: options.dependencyOf ? "dependency" : this.bulkReads ? "bulk" : "application",
-      context: options.context,
+      source: reached.dependencyOf ? "dependency" : reached.bulk ? "bulk" : "application",
+      context,
     };
     for (const module of this.observers) {
       if (!module.observeEvaluation) continue;
@@ -1459,7 +1471,7 @@ export class Featurevisor {
     } finally {
       endEvaluation(session as never);
     }
-    if (this.observers.length) this.observe(evaluation, options);
+    if (this.observers.length) this.observe(evaluation, options.context, options);
     return evaluation;
   }
 
@@ -1653,6 +1665,7 @@ export class Featurevisor {
       },
       params,
     );
+    if (options.__featurevisorBulk) (dependencies as EvaluateDependencies).bulk = true;
     // Only modules with hooks, diagnostic handlers and onDiagnostic run while
     // an evaluation does, so only they can change sticky values during one.
     return this.modules.length || this.moduleDiagnosticSubscriptions.length || this.onDiagnostic
@@ -1990,7 +2003,7 @@ export class Featurevisor {
       endEvaluation(evaluationOptions);
     }
     // Observed once the evaluation's session has ended, as a getter's is.
-    if (this.observers.length) this.observe(evaluation, evaluationOptions);
+    if (this.observers.length) this.observe(evaluation, evaluationOptions.context, initialOptions);
     return evaluation;
   }
 
@@ -2403,36 +2416,36 @@ export class Featurevisor {
     featureKeys: string[] = [],
     options: OverrideOptions = {},
   ): EvaluatedFeatures {
-    return this.bulk(() => {
-      const result = createLookup<EvaluatedFeature>() as EvaluatedFeatures;
-      const keys = featureKeys.length > 0 ? featureKeys : this.getFeatureKeys();
-      for (const featureKey of keys) {
-        const evaluatedFeature: EvaluatedFeature = {
-          enabled: this.isEnabled(featureKey, context, options),
-        };
+    // Only an observer reads how an evaluation was reached.
+    const read = this.observers.length ? bulkOptions(options) : options;
+    const result = createLookup<EvaluatedFeature>() as EvaluatedFeatures;
+    const keys = featureKeys.length > 0 ? featureKeys : this.getFeatureKeys();
+    for (const featureKey of keys) {
+      const evaluatedFeature: EvaluatedFeature = {
+        enabled: this.isEnabled(featureKey, context, read),
+      };
 
-        if (this.hasVariations(featureKey)) {
-          const variation = this.getVariation(featureKey, context, options);
-          if (variation !== null) evaluatedFeature.variation = variation;
-        }
-
-        const variableKeys = this.getVariableKeys(featureKey);
-        if (variableKeys.length > 0) {
-          evaluatedFeature.variables = createLookup();
-          for (const variableKey of variableKeys) {
-            evaluatedFeature.variables[variableKey] = this.getVariable(
-              featureKey,
-              variableKey,
-              context,
-              options,
-            );
-          }
-        }
-
-        result[featureKey] = evaluatedFeature;
+      if (this.hasVariations(featureKey)) {
+        const variation = this.getVariation(featureKey, context, read);
+        if (variation !== null) evaluatedFeature.variation = variation;
       }
-      return result;
-    });
+
+      const variableKeys = this.getVariableKeys(featureKey);
+      if (variableKeys.length > 0) {
+        evaluatedFeature.variables = createLookup();
+        for (const variableKey of variableKeys) {
+          evaluatedFeature.variables[variableKey] = this.getVariable(
+            featureKey,
+            variableKey,
+            context,
+            read,
+          );
+        }
+      }
+
+      result[featureKey] = evaluatedFeature;
+    }
+    return result;
   }
 
   /** Returns evaluated global variable values for all or selected variable keys. */
@@ -2441,24 +2454,14 @@ export class Featurevisor {
     variableKeys: VariableKey[] = [],
     options: OverrideOptions = {},
   ): EvaluatedVariables {
-    return this.bulk(() => {
-      const result = createLookup<VariableValue | null>() as EvaluatedVariables;
-      const keys = variableKeys.length > 0 ? variableKeys : this.getVariableKeys();
-      for (const variableKey of keys) {
-        result[variableKey] = this.getVariable(variableKey, context, options);
-      }
-      return result;
-    });
-  }
-
-  /** Runs `read` with its evaluations observed as `bulk`, handed on rather than used here. */
-  private bulk<T>(read: () => T): T {
-    this.bulkReads++;
-    try {
-      return read();
-    } finally {
-      this.bulkReads--;
+    // Only an observer reads how an evaluation was reached.
+    const read = this.observers.length ? bulkOptions(options) : options;
+    const result = createLookup<VariableValue | null>() as EvaluatedVariables;
+    const keys = variableKeys.length > 0 ? variableKeys : this.getVariableKeys();
+    for (const variableKey of keys) {
+      result[variableKey] = this.getVariable(variableKey, context, read);
     }
+    return result;
   }
 }
 

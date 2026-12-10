@@ -1012,7 +1012,9 @@ is:
   that fails is not observed: its failure reaches the evaluation that asked for
   it, which is.
 - `bulk` for every read `getFeatureEvaluations` or `getVariableEvaluations`
-  makes for its result, a child's included.
+  makes for its result, a child's included. The source goes down the call,
+  not on the instance, so a getter a module or an observer calls during a bulk
+  read is that code's own read, `application`, as it is on another thread.
 - `application` for every other read, a child's and a package's method
   included.
 

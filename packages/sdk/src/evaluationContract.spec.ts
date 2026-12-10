@@ -169,6 +169,28 @@ describe("observeEvaluation", () => {
     ).toEqual(["flag paid bulk", "variable theme bulk", "flag paid application", "flag paid bulk"]);
   });
 
+  test("sees what an observer reads during a bulk read as application, since the bulk getter did not ask for it", () => {
+    const seen: string[] = [];
+    let reading = false;
+    let f: ReturnType<typeof setup>["f"];
+    ({ f } = setup([
+      {
+        name: "reader",
+        observeEvaluation(evaluation, options) {
+          seen.push(`${evaluation.type} ${evaluation.key} ${options.source}`);
+          if (reading) return;
+          reading = true;
+          f.isEnabled("paid");
+          reading = false;
+        },
+      },
+    ]));
+
+    f.getFeatureEvaluations({}, ["paid"]);
+
+    expect(seen).toEqual(["flag paid bulk", "flag paid application"]);
+  });
+
   test("sees what afterEvaluation returned, and errors, which afterEvaluation never gets", () => {
     const after: string[] = [];
     const seen: Array<Seen & { enabled?: boolean }> = [];
