@@ -348,7 +348,8 @@ function evaluate(options: EvaluateOptions, flagOnly = false): Evaluation {
     if (type !== "flag") {
       // needed by variation and variable evaluations
       flag = evaluate(options, true);
-      if (flag.error instanceof DependencyError) throw flag.error;
+      // A flag that failed fails this evaluation, which reports it once.
+      if (flag.reason === "error") throw flag.error;
 
       if (flag.enabled === false) {
         evaluation = {
@@ -1017,11 +1018,12 @@ function evaluate(options: EvaluateOptions, flagOnly = false): Evaluation {
 
     return evaluation;
   } catch (e) {
-    // afterEvaluation rethrows dependency failures to the enclosing call.
+    // afterEvaluation rethrows dependency failures to the enclosing call. A flag read for
+    // a variation or a variable is reported by that evaluation, not by itself.
     return evaluationError(
       { type, featureKey, variableKey, reportDiagnostic },
       e,
-      !(e instanceof DependencyError),
+      !flagOnly && !(e instanceof DependencyError),
     );
   }
 }
