@@ -328,6 +328,18 @@
       "diagnostics": ["evaluation_error"]
     },
     {
+      "name": "a beforeEvaluation that throws leaves none of its phase's changes, so the failed evaluation is named as asked",
+      "modules": [
+        { "beforeEvaluation": { "featureKey": { "paid": "checkout" } } },
+        { "beforeEvaluation": { "throwFor": { "type": "flag", "key": "checkout" } } }
+      ],
+      "calls": [{ "method": "isEnabled", "args": ["paid"], "value": false }],
+      "observations": [
+        { "type": "flag", "key": "paid", "source": "application", "reason": "error" }
+      ],
+      "diagnostics": ["evaluation_error"]
+    },
+    {
       "name": "read does not answer, so only what its conditions read is observed",
       "modules": [{ "afterEvaluation": { "type": "test", "set": { "reason": "changed" } } }],
       "calls": [
