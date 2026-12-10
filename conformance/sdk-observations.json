@@ -340,6 +340,16 @@
       "diagnostics": ["evaluation_error"]
     },
     {
+      "name": "an evaluation that fails while evaluating, as when a bucketKey hook throws, never reaches afterEvaluation",
+      "modules": [{ "bucketKey": { "throws": true } }],
+      "calls": [{ "method": "isEnabled", "args": ["paid"], "value": false }],
+      "observations": [
+        { "type": "flag", "key": "paid", "source": "application", "reason": "error" }
+      ],
+      "afterEvaluation": [],
+      "diagnostics": ["evaluation_error"]
+    },
+    {
       "name": "read does not answer, so only what its conditions read is observed",
       "modules": [{ "afterEvaluation": { "type": "test", "set": { "reason": "changed" } } }],
       "calls": [

@@ -347,6 +347,8 @@ in order, each behaving as described:
   instead, for every evaluation whose feature key it names.
 - `afterEvaluation` returns, for an evaluation of its `type`, a copy with the
   fields in `set`, and every other evaluation as it is.
+- `bucketKey.throws` makes the module's bucket key hook throw, for every
+  evaluation that buckets.
 - `observeEvaluation.throws` throws on every observation.
 
 Refuse a case whose modules name a phase or a part the runner does not know,

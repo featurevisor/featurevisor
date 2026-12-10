@@ -290,6 +290,9 @@ export function afterEvaluation(
   ) {
     evaluation.variableValue = options.defaultVariableValue;
   }
+  // Only an evaluation that completes goes to modules: one that failed while evaluating,
+  // such as a bucketKey hook that threw, is seen by observers alone, as every failure is.
+  if (evaluation.reason === "error") return evaluation;
   for (const module of modules) {
     if (!module.afterEvaluation) continue;
     evaluation = module.afterEvaluation(evaluation, options) as Evaluation;

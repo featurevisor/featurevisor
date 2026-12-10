@@ -30,6 +30,7 @@ interface ModuleSpec {
     featureKey?: Record<string, string>;
   };
   afterEvaluation?: { type: string; set: Record<string, unknown> };
+  bucketKey?: { throws: boolean };
   observeEvaluation?: { throws: boolean };
 }
 
@@ -56,6 +57,7 @@ const fixture = JSON.parse(
 const KNOWN: Record<string, string[]> = {
   beforeEvaluation: ["context", "throwFor", "featureKey"],
   afterEvaluation: ["type", "set"],
+  bucketKey: ["throws"],
   observeEvaluation: ["throws"],
 };
 
@@ -87,6 +89,10 @@ function moduleOf(spec: ModuleSpec, index: number): FeaturevisorModule {
       evaluation.type === after.type
         ? ({ ...evaluation, ...after.set } as AnyEvaluation)
         : evaluation;
+  if (spec.bucketKey?.throws)
+    module.bucketKey = () => {
+      throw new Error("bucketKey failed");
+    };
   if (spec.observeEvaluation?.throws)
     module.observeEvaluation = () => {
       throw new Error("observer failed");

@@ -992,7 +992,8 @@ four phases, in order, once each:
    features only, since nothing else buckets.
 3. `afterEvaluation`, every module in registration order, each able to replace
    the result. Only for an evaluation that completes: one that fails in any
-   phase, a module's included, skips it. A module that returns no evaluation
+   phase skips it, a module's failure included and one while evaluating, such
+   as a bucket key hook that throws. Default values still apply to it. A module that returns no evaluation
    fails it, as one that throws does. A module changes a result by returning a
    new one, never by changing the one it gets in place: a package's details may
    be shared between evaluations, and an SDK may make them read only, so a
