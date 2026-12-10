@@ -33,7 +33,7 @@ import type {
   PackageEvaluationRequest,
   PackageEvaluationScope,
 } from "./modules.js";
-import { evaluateWithModules, beforeEvaluation, afterEvaluation } from "./evaluate.js";
+import { evaluateWithModules, beforeEvaluation, afterEvaluation, withDefault } from "./evaluate.js";
 import type {
   Evaluation,
   EvaluateDependencies,
@@ -2022,6 +2022,8 @@ export class Featurevisor {
           details: { ...evaluation },
         });
       }
+      // The call's default applies whatever failed, as for a feature's variable.
+      withDefault(evaluation, evaluationOptions);
     } finally {
       endEvaluation(evaluationOptions);
     }
@@ -2109,7 +2111,9 @@ export class Featurevisor {
         details: { featureKey },
       });
 
-      return null;
+      return typeof options.defaultVariationValue !== "undefined"
+        ? (options.defaultVariationValue as TVariation)
+        : null;
     }
   }
 
@@ -2233,7 +2237,10 @@ export class Featurevisor {
         },
       });
 
-      return null;
+      const defaultValue = (
+        typeof variableKeyOrContext === "string" ? options : (contextOrOptions as OverrideOptions)
+      ).defaultVariableValue;
+      return typeof defaultValue !== "undefined" ? (defaultValue as TValue) : null;
     }
   }
 

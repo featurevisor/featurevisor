@@ -340,6 +340,44 @@ describe("observeEvaluation", () => {
   });
 });
 
+describe("defaults on failure", () => {
+  test("a failed variation or variable answers the call's default, whatever failed, in the detailed getters too", () => {
+    const failing: FeaturevisorModule = {
+      name: "failing",
+      beforeEvaluation: (options) => {
+        if (options.type === "variable" && !("featureKey" in options && options.featureKey))
+          throw new Error("before failed");
+        return options;
+      },
+      afterEvaluation: (evaluation) => {
+        if (evaluation.type === "variation" || evaluation.featureKey === "plain")
+          throw new Error("after failed");
+        return evaluation;
+      },
+    };
+    const { f, diagnostics } = setup([failing]);
+
+    // afterEvaluation fails a feature's variation and variable, beforeEvaluation a global variable.
+    const variation = f.evaluateVariation("plain", {}, { defaultVariationValue: "fallback" });
+    expect(variation.reason).toBe("error");
+    expect(variation.variationValue).toBe("fallback");
+    expect(f.getVariation("plain", {}, { defaultVariationValue: "fallback" })).toBe("fallback");
+    expect(f.getVariation("plain")).toBeNull();
+
+    const theme = f.evaluateVariable("theme", {}, { defaultVariableValue: "dark" });
+    expect(theme.reason).toBe("error");
+    expect(theme.variableValue).toBe("dark");
+    expect(f.getVariable("theme", {}, { defaultVariableValue: "dark" })).toBe("dark");
+    expect(f.getVariable("theme")).toBeNull();
+
+    expect(f.evaluateVariable("plain", "limit", {}, { defaultVariableValue: 3 })).toMatchObject({
+      reason: "error",
+      variableValue: 3,
+    });
+    expect(diagnostics.filter((code) => code === "evaluation_error")).toHaveLength(7);
+  });
+});
+
 describe("evaluate and read", () => {
   test("evaluate answers through every phase, with an evaluation built from the callback's answer", () => {
     const calls: string[] = [];

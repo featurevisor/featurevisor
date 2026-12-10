@@ -284,7 +284,11 @@ An SDK exposes ordinary getters and detailed evaluators for:
 
 Ordinary getters project the detailed result into a safe value. A missing or
 failed flag returns false. A missing or failed variation or variable returns the
-call's explicit default when supplied, otherwise null. False, zero, an empty
+call's explicit default when supplied, otherwise null. That holds whatever
+failed: a module's `beforeEvaluation` or `afterEvaluation`, the evaluation
+itself, or its dependency session, for a feature's variable and a global
+variable alike. The detailed evaluation carries the default too, with reason
+`error`, so a detailed getter, the ordinary getter and observers agree. False, zero, an empty
 string, an empty array, an empty object and explicit null are values and must not
 be replaced by truthiness based fallback logic.
 
@@ -996,7 +1000,8 @@ four phases, in order, once each:
 3. `afterEvaluation`, every module in registration order, each able to replace
    the result. Only for an evaluation that completes: one that fails in any
    phase skips it, a module's failure included and one while evaluating, such
-   as a bucket key hook that throws. Default values still apply to it. A module that returns no evaluation
+   as a bucket key hook that throws. The call's default values still apply to it,
+   as to every failed evaluation. A module that returns no evaluation
    fails it, as one that throws does. A module changes a result by returning a
    new one, never by changing the one it gets in place: a package's details may
    be shared between evaluations, and an SDK may make them read only, so a

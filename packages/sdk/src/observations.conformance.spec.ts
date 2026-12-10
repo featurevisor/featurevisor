@@ -20,6 +20,7 @@ interface Call {
   child?: Context;
   revision?: string;
   entry?: Entry;
+  options?: Record<string, unknown>;
   value?: unknown;
 }
 
@@ -29,7 +30,11 @@ interface ModuleSpec {
     throwFor?: { type: string; key: string };
     featureKey?: Record<string, string>;
   };
-  afterEvaluation?: { type: string; set: Record<string, unknown> };
+  afterEvaluation?: {
+    type?: string;
+    set?: Record<string, unknown>;
+    throwFor?: { type: string; key: string };
+  };
   bucketKey?: { throws: boolean };
   observeEvaluation?: { throws: boolean };
 }
@@ -56,7 +61,7 @@ const fixture = JSON.parse(
 
 const KNOWN: Record<string, string[]> = {
   beforeEvaluation: ["context", "throwFor", "featureKey"],
-  afterEvaluation: ["type", "set"],
+  afterEvaluation: ["type", "set", "throwFor"],
   bucketKey: ["throws"],
   observeEvaluation: ["throws"],
 };
@@ -74,7 +79,10 @@ function moduleOf(spec: ModuleSpec, index: number): FeaturevisorModule {
     module.beforeEvaluation = (options) => {
       const throwFor = before.throwFor;
       const featureKey = (options as { featureKey?: string }).featureKey;
-      const key = featureKey ?? (options as { key?: string }).key;
+      const key =
+        featureKey ??
+        (options as { key?: string }).key ??
+        (options as { variableKey?: string }).variableKey;
       if (throwFor && options.type === throwFor.type && key === throwFor.key)
         throw new Error("module failed");
       let next = options;
@@ -85,10 +93,14 @@ function moduleOf(spec: ModuleSpec, index: number): FeaturevisorModule {
     };
   const after = spec.afterEvaluation;
   if (after)
-    module.afterEvaluation = (evaluation) =>
-      evaluation.type === after.type
+    module.afterEvaluation = (evaluation) => {
+      const throwFor = after.throwFor;
+      if (throwFor && evaluation.type === throwFor.type && evaluation.key === throwFor.key)
+        throw new Error("module failed");
+      return after.set && evaluation.type === after.type
         ? ({ ...evaluation, ...after.set } as AnyEvaluation)
         : evaluation;
+    };
   if (spec.bucketKey?.throws)
     module.bucketKey = () => {
       throw new Error("bucketKey failed");
@@ -199,7 +211,14 @@ function run(testCase: Case) {
         string,
         (...args: unknown[]) => unknown
       >;
-      value = target[call.method](...(call.args || []));
+      let args = call.args || [];
+      // A getter's options come after its keys and its context, an empty one when args give none.
+      if (call.options) {
+        const keys = args.filter((arg) => typeof arg === "string");
+        const context = args.find((arg) => typeof arg === "object") || {};
+        args = [...keys, context, call.options];
+      }
+      value = target[call.method](...args);
     }
     if ("value" in call) expect(value).toEqual(call.value);
   }

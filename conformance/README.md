@@ -342,11 +342,13 @@ in order, each behaving as described:
 - `beforeEvaluation.context` merges its values over the options' context, for
   every evaluation.
 - `beforeEvaluation.throwFor` throws for an evaluation of its `type` whose
-  feature key, or package entry key, is its `key`.
+  feature key, package entry key or global variable key is its `key`.
 - `beforeEvaluation.featureKey` maps a feature key to the one to evaluate
   instead, for every evaluation whose feature key it names.
 - `afterEvaluation` returns, for an evaluation of its `type`, a copy with the
   fields in `set`, and every other evaluation as it is.
+- `afterEvaluation.throwFor` throws for an evaluation of its `type` whose `key`
+  is its `key`.
 - `bucketKey.throws` makes the module's bucket key hook throw, for every
   evaluation that buckets.
 - `observeEvaluation.throws` throws on every observation.
@@ -369,6 +371,8 @@ Make the case's `calls` in order:
 - `isEnabled`, `getVariation`, `getVariable`, `getFeatureEvaluations` and
   `getVariableEvaluations` with `args`, on a child spawned with `child` when the
   call gives one, comparing the result with `value` when the call gives one.
+  A call with `options` passes them as the getter's options, after its keys and
+  its context, an empty context when `args` give none.
 - `setDatafile` sets the fixture's datafile again, replacing, with `revision`.
 - `evaluate` with the `entry`'s `type` and `key`, and a callback that
   matches `conditions` and answers `{ reason: "answered", details }`, where

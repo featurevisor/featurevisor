@@ -271,12 +271,38 @@ export function beforeEvaluation<TOptions extends EvaluationOptions>(
   return options;
 }
 
+/**
+ * Gives a variation or a variable the call's default when it has no value of its own: one
+ * that failed, wherever it failed, or one with nothing to serve.
+ */
+export function withDefault(
+  evaluation: Evaluation,
+  options: Pick<EvaluateDependencies, "defaultVariationValue" | "defaultVariableValue">,
+): Evaluation {
+  if (evaluation.type === "variation") {
+    if (
+      typeof evaluation.variationValue === "undefined" &&
+      typeof evaluation.variation === "undefined" &&
+      typeof options.defaultVariationValue !== "undefined"
+    )
+      evaluation.variationValue = options.defaultVariationValue;
+  } else if (
+    evaluation.type === "variable" &&
+    typeof evaluation.variableValue === "undefined" &&
+    typeof options.defaultVariableValue !== "undefined"
+  ) {
+    evaluation.variableValue = options.defaultVariableValue;
+  }
+  return evaluation;
+}
+
 export function afterEvaluation(
   modules: FeaturevisorModule[],
   evaluation: Evaluation,
   options: EvaluationOptions,
 ): Evaluation {
   if (evaluation.error instanceof DependencyError) throw evaluation.error;
+  // withDefault's rule, written out on the path every evaluation takes.
   if (
     evaluation.type === "variation" &&
     typeof evaluation.variationValue === "undefined" &&
@@ -329,11 +355,10 @@ export function evaluateWithModules(opts: EvaluateOptions): Evaluation {
     evaluation = afterEvaluation(modules, evaluation, options);
   } catch (e) {
     // A dependency failure fails the complete public call. Nested getters
-    // rethrow it, so only the outermost evaluation reports it.
-    evaluation = evaluationError(
-      opts,
-      e,
-      !(e instanceof DependencyError && opts.dependencyOf),
+    // rethrow it, so only the outermost evaluation reports it. The call's
+    // default applies whatever failed.
+    evaluation = withDefault(
+      evaluationError(opts, e, !(e instanceof DependencyError && opts.dependencyOf), options),
       options,
     );
   } finally {

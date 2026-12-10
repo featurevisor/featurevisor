@@ -354,6 +354,80 @@
       "diagnostics": ["evaluation_error", "evaluation_error"]
     },
     {
+      "name": "a failed variation or variable returns the call's default, whatever failed, and is observed with it",
+      "modules": [
+        { "beforeEvaluation": { "throwFor": { "type": "variation", "key": "plain" } } },
+        { "beforeEvaluation": { "throwFor": { "type": "variable", "key": "theme" } } },
+        { "afterEvaluation": { "throwFor": { "type": "variable", "key": "plain" } } }
+      ],
+      "calls": [
+        {
+          "method": "getVariation",
+          "args": ["plain"],
+          "options": { "defaultVariationValue": "control" },
+          "value": "control"
+        },
+        { "method": "getVariation", "args": ["plain"], "value": null },
+        {
+          "method": "getVariable",
+          "args": ["plain", "limit"],
+          "options": { "defaultVariableValue": 9 },
+          "value": 9
+        },
+        {
+          "method": "getVariable",
+          "args": ["theme"],
+          "options": { "defaultVariableValue": "dark" },
+          "value": "dark"
+        },
+        {
+          "method": "getVariation",
+          "args": ["loop"],
+          "options": { "defaultVariationValue": "control" },
+          "value": "control"
+        }
+      ],
+      "observations": [
+        {
+          "type": "variation",
+          "key": "plain",
+          "source": "application",
+          "reason": "error",
+          "value": "control"
+        },
+        { "type": "variation", "key": "plain", "source": "application", "reason": "error" },
+        {
+          "type": "variable",
+          "key": "plain",
+          "source": "application",
+          "reason": "error",
+          "value": 9
+        },
+        {
+          "type": "variable",
+          "key": "theme",
+          "source": "application",
+          "reason": "error",
+          "value": "dark"
+        },
+        {
+          "type": "variation",
+          "key": "loop",
+          "source": "application",
+          "reason": "error",
+          "value": "control"
+        }
+      ],
+      "afterEvaluation": [],
+      "diagnostics": [
+        "evaluation_error",
+        "evaluation_error",
+        "evaluation_error",
+        "evaluation_error",
+        "evaluation_error"
+      ]
+    },
+    {
       "name": "read does not answer, so only what its conditions read is observed",
       "modules": [{ "afterEvaluation": { "type": "test", "set": { "reason": "changed" } } }],
       "calls": [
