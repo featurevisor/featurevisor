@@ -359,7 +359,8 @@ the case lists `observeContext`, `context` with those keys of the options'
 `context`.
 `value` is `enabled` for a flag, the variation's value for a variation,
 `variableValue` for a variable and `details` for a package's evaluation, and is
-left out when absent. Last, add a module to reach the module API.
+left out when absent. Where an SDK always gives a package's details as a
+dictionary, an empty one counts as absent. Last, add a module to reach the module API.
 
 Make the case's `calls` in order:
 
