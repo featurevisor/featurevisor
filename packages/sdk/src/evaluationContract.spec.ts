@@ -170,8 +170,10 @@ describe("observeEvaluation", () => {
     api.evaluate({ type: "test", key: "first", context }, (scope) => ({
       reason: "answered",
       details: {
-        first: scope.matchConditions([{ feature: "paid" }] as never),
-        second: scope.matchConditions([{ feature: "paid" }] as never),
+        value: [
+          scope.matchConditions([{ feature: "paid" }] as never),
+          scope.matchConditions([{ feature: "paid" }] as never),
+        ],
       },
     }));
 
@@ -512,23 +514,22 @@ describe("evaluate and read", () => {
     const seen: string[] = [];
     const { f } = setup();
     let added = false;
+    const adder: FeaturevisorModule = {
+      name: "adder",
+      beforeEvaluation: (options) => {
+        if (!added) {
+          added = true;
+          f.addModule({
+            name: "late",
+            observeEvaluation: (evaluation, observed) =>
+              void seen.push(`${evaluation.type} ${evaluation.key} ${observed.source}`),
+          });
+        }
+        return options;
+      },
+    };
     // Frozen, so no module may observe when the bulk read starts.
-    f.addModule(
-      Object.freeze({
-        name: "adder",
-        beforeEvaluation: (options: never) => {
-          if (!added) {
-            added = true;
-            f.addModule({
-              name: "late",
-              observeEvaluation: (evaluation, observed) =>
-                void seen.push(`${evaluation.type} ${evaluation.key} ${observed.source}`),
-            });
-          }
-          return options;
-        },
-      }),
-    );
+    f.addModule(Object.freeze(adder));
 
     f.getFeatureEvaluations({}, ["paid"]);
 
