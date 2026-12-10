@@ -1039,6 +1039,15 @@ export class Featurevisor {
     }
   }
 
+  /** Names of modules whose setup is running, held until it returns. */
+  private namesInSetup: string[] = [];
+
+  private releaseName(name: string | undefined): void {
+    if (!name) return;
+    const index = this.namesInSetup.indexOf(name);
+    if (index !== -1) this.namesInSetup.splice(index, 1);
+  }
+
   addModule(module: FeaturevisorModule): FeaturevisorModuleUnsubscribe | undefined {
     if (this.closed) {
       return;
@@ -1046,7 +1055,8 @@ export class Featurevisor {
 
     if (
       module.name &&
-      this.registeredModules.some((existingModule) => existingModule.name === module.name)
+      (this.namesInSetup.indexOf(module.name) !== -1 ||
+        this.registeredModules.some((existingModule) => existingModule.name === module.name))
     ) {
       this.reportDiagnostic({
         level: "error",
@@ -1059,9 +1069,13 @@ export class Featurevisor {
       return;
     }
 
+    // The name is held while setup runs, so a module its setup adds, or a diagnostic
+    // handler meanwhile, cannot take it.
+    if (module.name) this.namesInSetup.push(module.name);
     try {
       module.setup?.(this.getModuleApi(module));
     } catch (error) {
+      this.releaseName(module.name);
       this.clearModuleDiagnosticSubscriptions(module);
       this.reportDiagnostic({
         level: "error",
@@ -1075,6 +1089,7 @@ export class Featurevisor {
 
       return;
     }
+    this.releaseName(module.name);
     this.setRegisteredModules(this.registeredModules.concat(module));
     this.evaluationGeneration++;
 

@@ -490,6 +490,26 @@ describe("evaluate and read", () => {
     expect(seen).toEqual([{ type: "test", key: "first", reason: "error", source: "application" }]);
   });
 
+  test("holds a module's name while its setup runs, so nothing added meanwhile can take it", () => {
+    const setups: string[] = [];
+    const diagnostics: string[] = [];
+    const f = createFeaturevisor({
+      datafile: datafile(),
+      logLevel: "error",
+      onDiagnostic: (diagnostic) => diagnostics.push(diagnostic.code),
+    });
+    f.addModule({
+      name: "only",
+      setup: () => {
+        setups.push("first");
+        f.addModule({ name: "only", setup: () => void setups.push("second") });
+      },
+    });
+
+    expect(setups).toEqual(["first"]);
+    expect(diagnostics).toEqual(["duplicate_module"]);
+  });
+
   test("an evaluation a module returns new, without a key, keeps the key before anything observes it", () => {
     const keys: Array<string | undefined> = [];
     const { f } = setup([
