@@ -169,6 +169,29 @@ describe("observeEvaluation", () => {
     ).toEqual(["flag paid bulk", "variable theme bulk", "flag paid application", "flag paid bulk"]);
   });
 
+  test("reads the observers when observing begins, so one removed during afterEvaluation does not observe", () => {
+    const calls: string[] = [];
+    let f: ReturnType<typeof setup>["f"];
+    ({ f } = setup([
+      {
+        name: "remover",
+        afterEvaluation: (evaluation) => {
+          void f.removeModule("removed");
+          return evaluation;
+        },
+      },
+      {
+        name: "removed",
+        close: () => void calls.push("close"),
+        observeEvaluation: () => void calls.push("observe"),
+      },
+    ]));
+
+    f.isEnabled("paid");
+
+    expect(calls).toEqual(["close"]);
+  });
+
   test("sees what an observer reads during a bulk read as application, since the bulk getter did not ask for it", () => {
     const seen: string[] = [];
     let reading = false;
