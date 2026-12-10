@@ -1010,7 +1010,10 @@ is:
 - `dependency` when another evaluation asked for it, through a feature or
   variable leaf, a composition or a package's conditions. A dependency is
   observed as an evaluation of its own, before the one that asked for it, and
-  once per session, since a session remembers its dependencies. A dependency
+  once for each evaluation that reads it in a session, since a session
+  remembers what each one read, however often. Two evaluations that read the
+  same dependency each get it evaluated and observed, since a module may answer
+  each of them differently. A dependency
   that fails is not observed: its failure reaches the evaluation that asked for
   it, which is.
 - `bulk` for every read `getFeatureEvaluations` or `getVariableEvaluations`
