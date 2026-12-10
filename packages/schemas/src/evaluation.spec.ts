@@ -150,6 +150,15 @@ describe("a schema's evaluation", () => {
     expect(seen).toEqual(["error"]);
   });
 
+  test("words the issue of a value failed closed through the application's translator, as every other", () => {
+    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
+    const s = createSchemas(f, { message: (issue) => `translated ${issue.code}` });
+
+    expect(s.get("signUp").validate({ email: "ada@example.com" })).toMatchObject({
+      issues: [{ path: [], code: "refineError", message: "translated refineError" }],
+    });
+  });
+
   test("an error of the application's own reaches the caller, once modules saw the evaluation fail", () => {
     const seen: string[] = [];
     const data = datafile();

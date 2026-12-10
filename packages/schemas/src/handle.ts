@@ -534,6 +534,7 @@ export class SchemaHandleImpl {
       run.issues.length = 0;
       located = undefined;
       report(run, { path: [], mpath: [], scopes: [] }, "refineError", {});
+      translate(run);
     }
     return { run, located };
   }
