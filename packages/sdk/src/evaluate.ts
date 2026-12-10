@@ -67,6 +67,10 @@ export interface ForceResult {
 export interface EvaluationDataProvider {
   /** Current membership for a later callback phase. */
   readonly modules: FeaturevisorModule[];
+  /** Modules that may observe, empty when none can, so a getter checks its length once. */
+  readonly observers: FeaturevisorModule[];
+  /** Hands an evaluation the caller gets to every observing module. */
+  observe(evaluation: Evaluation, options: EvaluationOptions): void;
   getFeature(featureKey: FeatureKey): Feature | undefined;
   /**
    * `normalized` says the conditions belong to a definition the SDK normalized, so it may
@@ -92,6 +96,12 @@ export interface EvaluationDataProvider {
 export interface Evaluation {
   // identity
   type: EvaluationType;
+  /**
+   * The datafile entry the evaluation read: the feature's key for flags,
+   * variations and a feature's variables, and a global variable's own key. Set
+   * on every evaluation a module, an observer or a detailed getter's caller gets.
+   */
+  key?: string;
   /** Present for feature evaluations and omitted for global variable evaluations. */
   featureKey?: FeatureKey;
   reason: EvaluationReason;
@@ -214,6 +224,7 @@ function evaluationError(
   const { type, featureKey, variableKey, reportDiagnostic } = options;
   const evaluation: Evaluation = {
     type,
+    key: featureKey,
     featureKey,
     variableKey,
     reason: "error",
@@ -269,26 +280,36 @@ export function afterEvaluation(
     evaluation.variableValue = options.defaultVariableValue;
   }
   for (const module of modules) {
-    if (module.afterEvaluation) evaluation = module.afterEvaluation(evaluation, options);
+    if (module.afterEvaluation)
+      evaluation = module.afterEvaluation(evaluation, options) as Evaluation;
   }
   return evaluation;
 }
 
 export function evaluateWithModules(opts: EvaluateOptions): Evaluation {
   let options = opts;
+  let evaluation: Evaluation;
   recordFeature(opts.featureKey);
   try {
     options = beforeEvaluation(opts.modules, opts);
     if (options.featureKey !== opts.featureKey) recordFeature(options.featureKey);
-    const evaluation = evaluate(options);
-    return afterEvaluation(opts.datafile.modules, evaluation, options);
+    evaluation = evaluate(options);
+    // Modules are read after evaluating, since one may be added while bucketing.
+    const modules = opts.datafile.modules;
+    // `key` goes on what something can see: a module or an observer here, and the
+    // caller of a detailed getter, which sets it itself. A value getter's evaluation
+    // is seen by nobody, and the property added on every one measured slower.
+    if (modules.length || opts.datafile.observers.length) evaluation.key = options.featureKey;
+    evaluation = afterEvaluation(modules, evaluation, options);
   } catch (e) {
     // A dependency failure fails the complete public call. Nested getters
     // rethrow it, so only the outermost evaluation reports it.
-    return evaluationError(opts, e, !(e instanceof DependencyError && opts.dependencyOf));
+    evaluation = evaluationError(opts, e, !(e instanceof DependencyError && opts.dependencyOf));
   } finally {
     endEvaluation(options);
   }
+  if (opts.datafile.observers.length) opts.datafile.observe(evaluation, options);
+  return evaluation;
 }
 
 function evaluate(options: EvaluateOptions, flagOnly = false): Evaluation {

@@ -34,19 +34,24 @@ export type {
   FeaturevisorModuleReportedDiagnostic,
 } from "./diagnostics.js";
 export type {
+  AnyEvaluation,
   ConfigureBucketKey,
   ConfigureBucketKeyOptions,
   ConfigureBucketValue,
   ConfigureBucketValueOptions,
   BeforeEvaluation,
+  EvaluationRead,
   FeaturevisorModule,
   FeaturevisorModuleApi,
   FeaturevisorModuleUnsubscribe,
   FeaturevisorUnsubscribe,
+  PackageAnswer,
+  PackageEvaluation,
   PackageEvaluationOptions,
   PackageEvaluationRequest,
   PackageEvaluationScope,
   PackageEvaluationType,
+  PackageEvaluations,
 } from "./modules.js";
 export type {
   ContextSetEventDetails,

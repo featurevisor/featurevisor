@@ -36,8 +36,68 @@ export type ConfigureBucketValue = (options: ConfigureBucketValueOptions) => Buc
 export type FeaturevisorUnsubscribe = () => void;
 export type FeaturevisorModuleUnsubscribe = () => Promise<void>;
 
-/** Types of the entries Featurevisor's packages evaluate, such as a schema. */
-export type PackageEvaluationType = "schema";
+/**
+ * The evaluations packages answer, by type. The SDK names none: each package adds
+ * its own through declaration merging, so its types reach modules only where it is
+ * installed:
+ *
+ * ```ts
+ * declare module "@featurevisor/sdk" {
+ *   interface PackageEvaluations {
+ *     schema: PackageEvaluation<"schema", "valid" | "invalid" | "schema_not_found", SchemaDetails>;
+ *   }
+ * }
+ * ```
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface PackageEvaluations {}
+
+/** Types of the entries packages evaluate, such as a schema, as they register them. */
+export type PackageEvaluationType = keyof PackageEvaluations & string;
+
+/**
+ * A package's evaluation of one of its entries, as modules see it: the package's
+ * `type`, the entry's `key`, the package's own `reason`, or `error` with the error,
+ * and the package's answer in `details`. It never has the fields a feature's
+ * evaluation has, but they are typed as a feature's, so a module written for flags
+ * that reads or sets them without checking `type` keeps compiling where packages
+ * register their evaluations. Check `type` before reading them.
+ */
+export interface PackageEvaluation<
+  TType extends string = string,
+  TReason extends string = string,
+  TDetails = unknown,
+> extends Omit<Evaluation, "type" | "key" | "reason"> {
+  type: TType;
+  key: string;
+  reason: TReason | "error";
+  error?: Error;
+  details?: TDetails;
+}
+
+/** A feature's or a global variable's evaluation, or a registered package's. */
+export type AnyEvaluation = Evaluation | PackageEvaluations[PackageEvaluationType];
+
+/** How an observed evaluation was reached, with the context it used. */
+export interface EvaluationRead {
+  /**
+   * `application` when the application asked, through a getter, a child's or a
+   * package's method, `dependency` when another evaluation asked for it, and
+   * `bulk` for `getFeatureEvaluations` and `getVariableEvaluations`.
+   */
+  kind: "application" | "dependency" | "bulk";
+  /** The context after every module's `beforeEvaluation`. */
+  context: Readonly<Context>;
+}
+
+type ReasonOf<T> = T extends { reason: infer TReason } ? TReason : string;
+type DetailsOf<T> = T extends { details?: infer TDetails } ? TDetails : unknown;
+
+/** What a package's callback answers for `evaluateEntry`: its reason and its details. */
+export interface PackageAnswer<TType extends PackageEvaluationType = PackageEvaluationType> {
+  reason: ReasonOf<PackageEvaluations[TType]>;
+  details?: DetailsOf<PackageEvaluations[TType]>;
+}
 
 /**
  * What `beforeEvaluation` gets when a package evaluates one of its entries. The
@@ -64,9 +124,11 @@ export type BeforeEvaluation = <TOptions extends EvaluationOptions | PackageEval
 ) => TOptions;
 
 /** A package's evaluation of one of its entries, such as `{ type: "schema", key: "signUp" }`. */
-export interface PackageEvaluationRequest {
+export interface PackageEvaluationRequest<
+  TType extends PackageEvaluationType = PackageEvaluationType,
+> {
   /** The package's own type, such as `schema`, which modules see as the evaluation's `type`. */
-  type: PackageEvaluationType;
+  type: TType;
   /** The entry's key. */
   key: string;
   /** Merged over the instance's context, as a getter's is. */
@@ -85,6 +147,17 @@ export interface PackageEvaluationScope {
     conditions: Conditions | string,
     options?: { readers?: ConditionReaders },
   ) => boolean;
+  /**
+   * An entry of a datafile section, from the datafile the evaluation started
+   * with, as stored and never copied, so treat it as read only.
+   */
+  getEntry: (section: string, key: string) => unknown;
+  /**
+   * One value of the context, by the SDK's path rules, such as `user.country`.
+   * Read context through it or `matchConditions`, so `track` sees what decided
+   * the answer.
+   */
+  readContext: (path: string) => unknown;
 }
 
 export interface FeaturevisorModuleApi {
@@ -127,20 +200,37 @@ export interface FeaturevisorModuleApi {
     options?: { type?: string; key?: string; readers?: ConditionReaders },
   ) => boolean;
   /**
-   * Evaluates a package's entry as a getter evaluates a flag: the request's
-   * context merged over the instance's, then every module's `beforeEvaluation`
-   * in registration order, with `{ type, key, context }` in the options, so a
-   * module that adds context reaches the package's conditions too. `callback`
-   * runs with that context and a `matchConditions` bound to it, and its result
-   * is returned. `afterEvaluation` does not run, since the result is the
-   * package's own, not an evaluation of a flag or a variable. `callback` must
-   * be synchronous: the evaluation's session ends when it returns, so an async
-   * callback loses the session after its first `await`.
+   * Reads a package's entry without answering for it, such as a field's
+   * description: the request's context merged over the instance's, then every
+   * module's `beforeEvaluation` in registration order, with `{ type, key,
+   * context }` in the options, so a module that adds context reaches the
+   * package's conditions too. `callback` runs with that context and a
+   * `matchConditions` bound to it, and its result is returned as it is, so
+   * `afterEvaluation` does not run and nothing is observed. A package's answers
+   * go through `evaluateEntry`. `callback` must be synchronous: the
+   * evaluation's session ends when it returns, so an async callback loses the
+   * session after its first `await`.
    */
   evaluate: <T>(
     request: PackageEvaluationRequest,
     callback: (scope: PackageEvaluationScope) => T,
   ) => T;
+  /**
+   * Evaluates a package's entry as a getter evaluates a flag, through every
+   * phase: `beforeEvaluation`, the callback, `afterEvaluation` and
+   * `observeEvaluation`. The callback runs as it does for `evaluate` and answers
+   * `{ reason, details }`, which the evaluation carries with its `type` and
+   * `key`. A failed dependency, such as a cycle, or an exception gives
+   * `reason: "error"` with the error and one `evaluation_error`. Once a
+   * condition has failed, every later one fails too and the answer is `error`
+   * whatever the callback returns, so it can never answer in part. Build the
+   * package's public result from what comes back, since a module's
+   * `afterEvaluation` may change it. `callback` must be synchronous.
+   */
+  evaluateEntry: <TType extends PackageEvaluationType>(
+    request: PackageEvaluationRequest<TType>,
+    callback: (scope: PackageEvaluationScope) => PackageAnswer<TType>,
+  ) => PackageEvaluations[TType];
 }
 
 /**
@@ -157,7 +247,24 @@ export interface FeaturevisorModule {
 
   bucketValue?: ConfigureBucketValue;
 
-  afterEvaluation?: (evaluation: Evaluation, options: EvaluationOptions) => Evaluation;
+  /**
+   * Runs after every evaluation that completes, a package's included, in
+   * registration order, and may replace it. Check `type` before changing one.
+   * Declared as a method, so a module written for flags with `Evaluation` in its
+   * signature keeps compiling where packages register their evaluations.
+   */
+  afterEvaluation?(
+    evaluation: AnyEvaluation,
+    options: EvaluationOptions | PackageEvaluationOptions,
+  ): AnyEvaluation;
+
+  /**
+   * Sees every evaluation the caller gets, errors included, once each, after
+   * `afterEvaluation`. It cannot change the answer: what it returns is ignored,
+   * and an error it throws is reported once per module and revision as
+   * `module_observer_error`. Read the evaluation, never change it.
+   */
+  observeEvaluation?(evaluation: Readonly<AnyEvaluation>, read: EvaluationRead): void;
 
   close?: () => void | Promise<void>;
 }
