@@ -287,10 +287,6 @@ function stepsOf(path: ReadonlyArray<PathKey>): PathStep[] {
   );
 }
 
-/**
- * A schema's handle, or a field's. Everything it does reads the current
- * datafile when it is used, so it stays right for the life of an application.
- */
 /** Shared by every valid answer, which has no issues to list. */
 const NO_ISSUES: SchemaEvaluationDetails["issues"] = Object.freeze([]) as never;
 
@@ -320,6 +316,10 @@ function validationAnswer(
   };
 }
 
+/**
+ * A schema's handle, or a field's. Everything it does reads the current
+ * datafile when it is used, so it stays right for the life of an application.
+ */
 export class SchemaHandleImpl {
   readonly key: string;
   readonly path: string;

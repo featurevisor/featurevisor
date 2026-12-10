@@ -491,7 +491,6 @@ export class Featurevisor {
   private observers: FeaturevisorModule[] = [];
   /** Modules whose observer threw, reported once per revision. */
   private failedObservers: FeaturevisorModule[] = [];
-  /** A package scope's `getEntry`, one per datafile, which it reads however the instance's changes. */
   private moduleDiagnosticSubscriptions: FeaturevisorModuleDiagnosticSubscription[] = [];
   private listeners: Listeners = {};
   private closed = false;
@@ -1398,11 +1397,11 @@ export class Featurevisor {
   };
 
   /**
-   * A package's evaluation of one of its entries, for the module API's `read`
-   * and, `strict`, its `evaluate`. The request's context is merged over the
-   * instance's and every module's `beforeEvaluation` runs in the evaluation's
-   * session, then the callback runs with the scope. `read` returns what the
-   * callback returns. `evaluate` keeps the first failure, a module's or a
+   * A package's evaluation of one of its entries, for the module API's `read`,
+   * and for its `evaluate` when `strict` is set. The request's context is
+   * merged over the instance's and every module's `beforeEvaluation` runs in
+   * the evaluation's session, then the callback runs with the scope. `read`
+   * returns what the callback returns. `evaluate` keeps the first failure, a module's or a
    * condition's, fails every condition after it, and answers through
    * `afterEvaluation` and `observeEvaluation`, with `error` after any failure.
    */
