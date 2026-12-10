@@ -1,4 +1,8 @@
-import type { Featurevisor, FeaturevisorModuleApi } from "@featurevisor/sdk";
+import type {
+  Featurevisor,
+  FeaturevisorModuleApi,
+  PackageEvaluationScope,
+} from "@featurevisor/sdk";
 import type { Context, DatafileSchema, SchemaMessages } from "@featurevisor/types";
 
 import {
@@ -13,6 +17,7 @@ import {
   type Validate,
 } from "./engine.js";
 import type { MessageLookup, MessageScope } from "./messages.js";
+import type { SchemaEvaluation, SchemaEvaluationDetails, SchemaEvaluationReason } from "./types.js";
 import { hasOwn, type PathStep } from "./paths.js";
 import type { Adjust } from "./view.js";
 
@@ -43,6 +48,23 @@ export interface Store {
    * attribute means in a schema what it means in a flag.
    */
   evaluate<T>(key: string, context: Context | undefined, callback: (scope: Scope) => T): T;
+  /**
+   * Runs `callback` in the schema's evaluation as an answer, through every module
+   * phase, as `evaluate` does and then `afterEvaluation` and `observeEvaluation`,
+   * so modules see the validation. `callback` answers the reason and details. A
+   * condition that fails, such as one reading a dependency cycle, makes the
+   * answer `error`, while an error of the application's own that `callback`
+   * throws, such as a translator's, is thrown again once modules have seen the
+   * evaluation fail.
+   */
+  evaluateEntry(
+    key: string,
+    context: Context | undefined,
+    callback: (scope: Scope) => {
+      reason: SchemaEvaluationReason;
+      details: SchemaEvaluationDetails;
+    },
+  ): SchemaEvaluation;
 }
 
 /** What a schema's package evaluation gives: its context and a matcher for its conditions. */
@@ -97,7 +119,21 @@ function registerModule(f: Featurevisor): FeaturevisorModuleApi {
       `@featurevisor/schemas needs an @featurevisor/sdk whose modules can read datafile sections, ${FIRST_RELEASE} or later.`,
     );
   }
+  // Validations answer through every module phase since the evaluation contract.
+  if (typeof api.evaluateEntry !== "function") {
+    throw new Error(
+      "@featurevisor/schemas needs an @featurevisor/sdk whose modules answer package evaluations, the release published with it or later.",
+    );
+  }
   return api;
+}
+
+/** A package evaluation's scope as the engine reads it. */
+function scopeOf(scope: PackageEvaluationScope): Scope {
+  return {
+    context: scope.context,
+    match: (conditions, readers) => scope.matchConditions(conditions as never, { readers }),
+  };
 }
 
 /** The store for an SDK instance, created and registered on first use. */
@@ -205,12 +241,31 @@ export function getStore(f: Featurevisor): Store {
       return contextChanges;
     },
     evaluate(key, context, callback) {
-      return api.evaluate({ type: "schema", key, context }, (scope) =>
-        callback({
-          context: scope.context,
-          match: (conditions, readers) => scope.matchConditions(conditions as never, { readers }),
-        }),
-      );
+      return api.evaluate({ type: "schema", key, context }, (scope) => callback(scopeOf(scope)));
+    },
+    evaluateEntry(key, context, callback) {
+      let conditionFailed = false;
+      let thrown: { error: unknown } | undefined;
+      const evaluation = api.evaluateEntry({ type: "schema", key, context }, (scope) => {
+        try {
+          return callback({
+            context: scope.context,
+            match: (conditions, readers) => {
+              try {
+                return scope.matchConditions(conditions as never, { readers });
+              } catch (error) {
+                conditionFailed = true;
+                throw error;
+              }
+            },
+          });
+        } catch (error) {
+          if (!conditionFailed) thrown = { error };
+          throw error;
+        }
+      });
+      if (thrown) throw thrown.error;
+      return evaluation;
     },
     reportMissing(key: string) {
       once(`missing ${key}`, {

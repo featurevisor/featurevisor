@@ -1,4 +1,4 @@
-import type { Context } from "@featurevisor/types";
+import type { Context, DatafileSchema } from "@featurevisor/types";
 
 import {
   EMPTY,
@@ -43,6 +43,8 @@ import type {
   HandleOptions,
   PathKey,
   Refinement,
+  SchemaEvaluationDetails,
+  SchemaEvaluationReason,
   SchemaIssue,
   SchemaOption,
   SchemaResult,
@@ -289,6 +291,35 @@ function stepsOf(path: ReadonlyArray<PathKey>): PathStep[] {
  * A schema's handle, or a field's. Everything it does reads the current
  * datafile when it is used, so it stays right for the life of an application.
  */
+/** Shared by every valid answer, which has no issues to list. */
+const NO_ISSUES: SchemaEvaluationDetails["issues"] = Object.freeze([]) as never;
+
+/**
+ * What a validation of the schema's rules answers for modules: its reason, and
+ * each issue by its path, its code and its mutation, never a value or a message.
+ */
+function validationAnswer(
+  run: Run,
+  entry: { hash?: string } | undefined,
+): { reason: SchemaEvaluationReason; details: SchemaEvaluationDetails } {
+  const hash = entry && entry.hash;
+  if (!run.failed)
+    return {
+      reason: entry ? "valid" : "schema_not_found",
+      details: { valid: true, hash, issues: NO_ISSUES },
+    };
+  const issues: SchemaEvaluationDetails["issues"] = [];
+  for (const issue of run.issues) {
+    const item: SchemaEvaluationDetails["issues"][number] = { path: issue.path, code: issue.code };
+    if (issue.mutation !== undefined) item.mutation = issue.mutation;
+    issues.push(item);
+  }
+  return {
+    reason: entry ? "invalid" : "schema_not_found",
+    details: { valid: false, hash, issues },
+  };
+}
+
 export class SchemaHandleImpl {
   readonly key: string;
   readonly path: string;
@@ -328,9 +359,9 @@ export class SchemaHandleImpl {
   private locateField(
     value: unknown,
     run: Run,
+    root: ReturnType<Store["resolve"]>,
   ): ({ validate: Validate; node: unknown; required?: boolean } & MessageLookup) | undefined {
     const { store } = this.shared;
-    const root = store.resolve(this.key);
     if (!root) return undefined;
     const view = this.view;
     const field = locate(
@@ -476,6 +507,37 @@ export class SchemaHandleImpl {
     );
   }
 
+  /**
+   * Validates `value` against the schema's rules in the schema's evaluation as an
+   * answer, so modules see the validation through every phase and observers count
+   * it, and answers from what comes back: `valid` drops the rules' issues, and an
+   * evaluation that failed, or `invalid` with no issue to show, fails the value
+   * closed, since no value can be shown to meet rules that could not be read.
+   */
+  private answered(
+    given: Context | undefined,
+    value: unknown,
+  ): { run: Run; located?: { validate: Validate; node: unknown } & MessageLookup } {
+    const { store } = this.shared;
+    let run: Run | undefined;
+    let located: ({ validate: Validate; node: unknown } & MessageLookup) | undefined;
+    const evaluation = store.evaluateEntry(this.key, this.contextFor(given), (scope) => {
+      const root = store.resolve(this.key);
+      run = this.run(scope);
+      located = this.applyRules(value, run, root);
+      return validationAnswer(run, root && (root.node as DatafileSchema));
+    });
+    if (!run) run = this.run({ context: this.contextFor(given) || {}, match: () => false });
+    if (evaluation.reason === "valid") {
+      if (run.issues.length) run.issues.length = 0;
+    } else if (evaluation.reason === "error" || run.issues.length === 0) {
+      run.issues.length = 0;
+      located = undefined;
+      report(run, { path: [], mpath: [], scopes: [] }, "refineError", {});
+    }
+    return { run, located };
+  }
+
   /** The context a call evaluates with: a view's, with one given to the call merged over it. */
   private contextFor(given: Context | undefined): Context | undefined {
     const own = this.view && this.view.context;
@@ -500,18 +562,16 @@ export class SchemaHandleImpl {
 
   /** The schema's own rules, without checks in code. */
   validateRules(value: unknown, options: ValidateOptions = {}): SchemaResult<unknown> {
-    return this.evaluated(options.context, (run) => {
-      this.applyRules(value, run);
-      return toResult(value, run.issues);
-    });
+    return toResult(value, this.answered(options.context, value).run.issues);
   }
 
   private applyRules(
     value: unknown,
     run: Run,
+    root: ReturnType<Store["resolve"]>,
   ): ({ validate: Validate; node: unknown } & MessageLookup) | undefined {
     const { store } = this.shared;
-    const located = this.locateField(value, run);
+    const located = this.locateField(value, run, root);
     if (!located) {
       // A field the schema lacks is not a schema the datafile lacks.
       if (!store.entry(this.key)) store.reportMissing(this.key);
@@ -547,10 +607,7 @@ export class SchemaHandleImpl {
     options: ValidateOptions = {},
   ): SchemaResult<unknown> | Promise<SchemaResult<unknown>> {
     // The rules run in the schema's evaluation, and checks in code after it.
-    const { run, located } = this.evaluated(options.context, (run) => ({
-      run,
-      located: this.applyRules(value, run),
-    }));
+    const { run, located } = this.answered(options.context, value);
     const checks = located ? this.checks() : [];
     return checks.length === 0
       ? toResult(value, run.issues)
