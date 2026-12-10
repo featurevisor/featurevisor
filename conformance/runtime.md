@@ -1050,7 +1050,7 @@ change it.
 
 `read` is for what answers nothing on its own, as "Package conditions"
 describes. The dependencies either one reads are evaluations of their own,
-observed as `dependency`. `sdk-observations.json` pins what an observer sees.
+observed as `dependency`. `sdk-observations.json` pins what an observer sees, and `schemas-evaluations.json` what a schema validation tells it.
 
 ## Schemas validation
 

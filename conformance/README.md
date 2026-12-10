@@ -464,6 +464,38 @@ fails closed as an error of the schema, reads a pattern that compiles only
 without `u` as its rewrite while it warns, and does not blame values for
 either. Native validators run every case.
 
+## Schemas evaluations
+
+`schemas-evaluations.json` uses `kind: "featurevisor.schemas-evaluations"` and
+`schemaVersion: 1`, for schemas packages whose validations answer through the
+module API's `evaluate`, as "The evaluation contract" in `runtime.md`
+describes. Reject an unsupported kind or version before running any case.
+
+For each case, create an instance from the fixture's `datafile` and `context`,
+collecting the codes of diagnostics at level `warn` and above. Add the case's
+`modules` in order, each an `afterEvaluation` that returns, for an evaluation
+of its `type`, a copy with the fields in `set`, and every other evaluation as
+it is. Then add a recording module whose `observeEvaluation` records each
+observation as `sdk-observations.json` does: `type`, `key`, `source`, `reason`
+and `value`, which is `enabled` for a flag and `details` for a package's
+evaluation, left out when absent. Create the schemas package on the instance
+and validate the case's `value` against its `schema` once.
+
+Compare the result's issues with `issues` as an unordered list, by `path` and
+`code`, and by `mutation` when the expected issue gives it. Compare the
+observations with `observations` in order, a schema's `details.issues` as an
+unordered list, and `details.hash` left out, or null where a language has no
+absent field, when the expected details have none. Compare the diagnostics
+with `diagnostics` as an unordered list.
+
+The cases pin what a schema evaluation tells observers: `valid`, the schema's
+`hash` and each issue by path, code and mutation, never a value or a message,
+`schema_not_found` with no hash, a feature a mutation's condition reads
+observed first as a `dependency`, a condition that fails, such as a dependency
+cycle, failing the value closed with one `refineError` at the root and one
+`evaluation_error`, and the result built from what `afterEvaluation` returns:
+`valid` passes the value, and `invalid` with no issues fails it closed.
+
 ## Schemas on a built datafile
 
 `schemas-datafile.json` uses `kind: "featurevisor.schemas-datafile"` and
