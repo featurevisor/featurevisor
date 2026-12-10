@@ -16,7 +16,9 @@ const packages = [
     entry: path.join(rootDir, "packages/sdk/src/index.ts"),
     fileName: "featurevisor-sdk",
     // Terser plus gzip bytes. Raise deliberately, with the reason in the commit.
-    budget: 17_500,
+    // About five percent above the measured size after the evaluation contract:
+    // observeEvaluation, read kinds, key and evaluateEntry.
+    budget: 18_850,
     external: [],
   },
   {
@@ -79,16 +81,16 @@ const packages = [
     entry: path.join(rootDir, "packages/schemas/src/index.ts"),
     fileName: "featurevisor-schemas",
     // About five percent above the measured size, as the other budgets, after
-    // mutations by environment, nested rules, option schemas and sources, and
-    // schema conditions evaluated with modules.
-    budget: 13_400,
+    // mutations by environment, nested rules, option schemas and sources, schema
+    // conditions evaluated with modules, and validations as observed evaluations.
+    budget: 14_350,
     external: ["@featurevisor/sdk"],
   },
   {
     name: "@featurevisor/schemas/react",
     entry: path.join(rootDir, "packages/schemas/src/react.tsx"),
     fileName: "featurevisor-schemas-react",
-    budget: 14_750,
+    budget: 15_650,
     external: ["react", "react-dom", "@featurevisor/sdk", "@featurevisor/react"],
   },
   {
@@ -97,7 +99,7 @@ const packages = [
     fileName: "featurevisor-openfeature-provider-web",
     // Bundles the SDK, so it keeps the SDK's own headroom: the SDK can grow to its
     // budget before this one fails.
-    budget: 25_250,
+    budget: 26_650,
     external: [
       // "@openfeature/web-sdk"
     ],
