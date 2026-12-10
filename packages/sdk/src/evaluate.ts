@@ -302,8 +302,12 @@ export function afterEvaluation(
     // An evaluation fails in any phase rather than reaching the caller as nothing.
     if (!evaluation)
       throw new TypeError(`afterEvaluation of ${module.name || "a module"} returned no evaluation`);
-    // A new evaluation keeps the key, before anything observes it.
-    if (evaluation.key === undefined) evaluation.key = key;
+    // A new evaluation keeps the key, before anything observes it, on a copy: the module's
+    // own object may be shared or frozen.
+    if (evaluation.key === undefined) {
+      evaluation = Object.assign({}, evaluation);
+      evaluation.key = key;
+    }
   }
   return evaluation;
 }

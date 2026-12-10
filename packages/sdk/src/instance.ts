@@ -347,11 +347,14 @@ const BULK: InternalOverrideOptions = { __featurevisorBulk: true };
 
 /**
  * The options a bulk getter reads with: the caller's, marked as its own reads, which
- * observers see as `bulk`. Object.assign rather than a spread, which a bundler targeting
- * older browsers can turn into Object.defineProperties, measured at about 0.5 µs a call.
+ * observers see as `bulk`, whether or not a module observes yet, since one may be added
+ * during the read. Without options of the caller's own, one shared object, never written.
+ * Object.assign rather than a spread, which a bundler targeting older browsers can turn
+ * into Object.defineProperties, measured at about 0.5 µs a call.
  */
 function bulkOptions(options: OverrideOptions): InternalOverrideOptions {
-  return Object.assign({}, options, BULK);
+  for (const key in options) if (hasOwn(options, key)) return Object.assign({}, options, BULK);
+  return BULK;
 }
 
 export interface FeaturevisorOptions {
@@ -2436,8 +2439,7 @@ export class Featurevisor {
     featureKeys: string[] = [],
     options: OverrideOptions = {},
   ): EvaluatedFeatures {
-    // Only an observer reads how an evaluation was reached.
-    const read = this.observers.length ? bulkOptions(options) : options;
+    const read = bulkOptions(options);
     const result = createLookup<EvaluatedFeature>() as EvaluatedFeatures;
     const keys = featureKeys.length > 0 ? featureKeys : this.getFeatureKeys();
     for (const featureKey of keys) {
@@ -2474,8 +2476,7 @@ export class Featurevisor {
     variableKeys: VariableKey[] = [],
     options: OverrideOptions = {},
   ): EvaluatedVariables {
-    // Only an observer reads how an evaluation was reached.
-    const read = this.observers.length ? bulkOptions(options) : options;
+    const read = bulkOptions(options);
     const result = createLookup<VariableValue | null>() as EvaluatedVariables;
     const keys = variableKeys.length > 0 ? variableKeys : this.getVariableKeys();
     for (const variableKey of keys) {

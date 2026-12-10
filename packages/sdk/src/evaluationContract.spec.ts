@@ -490,6 +490,51 @@ describe("evaluate and read", () => {
     expect(seen).toEqual([{ type: "test", key: "first", reason: "error", source: "application" }]);
   });
 
+  test("keeps the key on a copy of a new evaluation, so a module may return a frozen one", () => {
+    const keys: Array<string | undefined> = [];
+    const { f } = setup([
+      {
+        name: "freezer",
+        afterEvaluation: (evaluation) => {
+          const rebuilt = { ...evaluation } as AnyEvaluation & { key?: string };
+          delete rebuilt.key;
+          return Object.freeze(rebuilt) as never;
+        },
+        observeEvaluation: (evaluation) => void keys.push(evaluation.key),
+      },
+    ]);
+
+    expect(f.evaluateFlag("paid")).toMatchObject({ key: "paid", reason: "rule" });
+    expect(keys).toEqual(["paid"]);
+  });
+
+  test("marks a bulk read's evaluations bulk for an observer added while it reads", () => {
+    const seen: string[] = [];
+    const { f } = setup();
+    let added = false;
+    // Frozen, so no module may observe when the bulk read starts.
+    f.addModule(
+      Object.freeze({
+        name: "adder",
+        beforeEvaluation: (options: never) => {
+          if (!added) {
+            added = true;
+            f.addModule({
+              name: "late",
+              observeEvaluation: (evaluation, observed) =>
+                void seen.push(`${evaluation.type} ${evaluation.key} ${observed.source}`),
+            });
+          }
+          return options;
+        },
+      }),
+    );
+
+    f.getFeatureEvaluations({}, ["paid"]);
+
+    expect(seen).toEqual(["flag paid bulk"]);
+  });
+
   test("holds a module's name while its setup runs, so nothing added meanwhile can take it", () => {
     const setups: string[] = [];
     const diagnostics: string[] = [];
