@@ -992,10 +992,12 @@ four phases, in order, once each:
    features only, since nothing else buckets.
 3. `afterEvaluation`, every module in registration order, each able to replace
    the result. Only for an evaluation that completes: one that fails in any
-   phase, a module's included, skips it.
+   phase, a module's included, skips it. A module that returns no evaluation
+   fails it, as one that throws does.
 4. `observeEvaluation`, every module that has it, in registration order, on the
-   result the caller gets, errors included. It cannot change the answer: what
-   it returns is ignored, and an exception it throws is caught and reported
+   result the caller gets, errors included. Its return value is ignored, and
+   the evaluation is the caller's own, so an observer reads it and never
+   changes it. An exception it throws is caught and reported
    once per module and datafile revision as `module_observer_error`, at level
    `error`, while the modules after it still observe. It runs once the
    evaluation's dependency session has ended, so an observer that evaluates

@@ -291,8 +291,11 @@ export function afterEvaluation(
     evaluation.variableValue = options.defaultVariableValue;
   }
   for (const module of modules) {
-    if (module.afterEvaluation)
-      evaluation = module.afterEvaluation(evaluation, options) as Evaluation;
+    if (!module.afterEvaluation) continue;
+    evaluation = module.afterEvaluation(evaluation, options) as Evaluation;
+    // An evaluation fails in any phase rather than reaching the caller as nothing.
+    if (!evaluation)
+      throw new TypeError(`afterEvaluation of ${module.name || "a module"} returned no evaluation`);
   }
   return evaluation;
 }

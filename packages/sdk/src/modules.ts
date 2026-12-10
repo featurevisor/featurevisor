@@ -252,9 +252,9 @@ export interface FeaturevisorModule {
 
   /**
    * Sees every evaluation the caller gets, errors included, once each, after
-   * `afterEvaluation`. It cannot change the answer: what it returns is ignored,
-   * and an error it throws is reported once per module and revision as
-   * `module_observer_error`. Read the evaluation, never change it.
+   * `afterEvaluation`. What it returns is ignored, and an error it throws is
+   * reported once per module and revision as `module_observer_error`. The
+   * evaluation is the caller's own: read it, never change it.
    */
   observeEvaluation?(evaluation: Readonly<AnyEvaluation>, options: ObserveEvaluationOptions): void;
 

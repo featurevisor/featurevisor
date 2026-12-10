@@ -464,6 +464,30 @@ describe("evaluate and read", () => {
     expect(seen).toEqual([{ type: "test", key: "first", reason: "error", source: "application" }]);
   });
 
+  test("an afterEvaluation that returns nothing fails the evaluation, a getter's and a package's alike", () => {
+    const seen: Seen[] = [];
+    const { f, api, diagnostics } = setup([
+      { name: "forgetful", afterEvaluation: () => undefined as never },
+      observer(seen),
+    ]);
+
+    expect(f.evaluateFlag("paid")).toMatchObject({ key: "paid", reason: "error" });
+    expect(f.getVariable("theme")).toBeNull();
+    const evaluation = api.evaluate({ type: "test", key: "first" }, () => ({
+      reason: "answered",
+      details: {},
+    }));
+
+    expect(evaluation).toMatchObject({ type: "test", key: "first", reason: "error" });
+    expect(evaluation.error?.message).toMatch(/forgetful returned no evaluation/);
+    expect(diagnostics.filter((code) => code === "evaluation_error")).toHaveLength(3);
+    expect(seen.map((one) => `${one.type} ${one.key} ${one.reason}`)).toEqual([
+      "flag paid error",
+      "variable theme error",
+      "test first error",
+    ]);
+  });
+
   test("read returns the callback's result as released: no afterEvaluation, and nothing observed", () => {
     const calls: string[] = [];
     const { api } = setup([
