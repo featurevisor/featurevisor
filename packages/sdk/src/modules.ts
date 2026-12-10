@@ -241,7 +241,9 @@ export interface FeaturevisorModule {
 
   /**
    * Runs after every evaluation that completes, a package's included, in
-   * registration order, and may replace it. Check `type` before changing one.
+   * registration order, and may replace it. Check `type` before changing one,
+   * and return a new evaluation rather than changing the one given: a package's
+   * details may be shared between evaluations.
    * Declared as a method, so a module written for flags with `Evaluation` in its
    * signature keeps compiling where packages register their evaluations.
    */

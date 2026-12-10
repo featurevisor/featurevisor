@@ -993,7 +993,10 @@ four phases, in order, once each:
 3. `afterEvaluation`, every module in registration order, each able to replace
    the result. Only for an evaluation that completes: one that fails in any
    phase, a module's included, skips it. A module that returns no evaluation
-   fails it, as one that throws does.
+   fails it, as one that throws does. A module changes a result by returning a
+   new one, never by changing the one it gets in place: a package's details may
+   be shared between evaluations, and an SDK may make them read only, so a
+   change in place can fail the evaluation.
 4. `observeEvaluation`, every module that has it, in registration order, on the
    result the caller gets, errors included. Its return value is ignored, and
    the evaluation is the caller's own, so an observer reads it and never
