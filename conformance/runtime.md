@@ -1046,9 +1046,12 @@ diagnostic: an exception of a module in any phase, of the callback, or of a
 condition that cannot be answered, such as one reading a dependency cycle. A
 failed condition keeps the evaluation failed: every later `matchConditions`
 call in it throws the same failure, and the answer is `error` whatever the
-callback returns, so a package that catches cannot answer in part. A package
-builds its public result from what comes back, since `afterEvaluation` may
-change it.
+callback returns, so a package that catches cannot answer in part. A callback
+that answers no reason fails with an error naming `read`, for a package written
+for the released `evaluate`, and one that answers `error` fails as if it had
+thrown, so an `error` evaluation always has its error and its diagnostic, and
+`afterEvaluation` never gets one. A package builds its public result from what
+comes back, since `afterEvaluation` may change it.
 
 `read` is for what answers nothing on its own, as "Package conditions"
 describes. The dependencies either one reads are evaluations of their own,

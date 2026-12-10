@@ -1452,6 +1452,11 @@ export class Featurevisor {
         throw new TypeError(
           `The callback of evaluate for ${type} "${key}" answered no reason. Answer { reason, details }, or use read for a result that is not an answer.`,
         );
+      // An error is thrown, so it has an error, one diagnostic, and no afterEvaluation.
+      if (answer.reason === "error")
+        throw new Error(
+          `The callback of evaluate for ${type} "${key}" answered error. Throw the error instead.`,
+        );
       evaluation = { type, key, reason: answer.reason, details: answer.details };
       evaluation = afterEvaluation(this.modules, evaluation as never, options as never);
     } catch (error) {

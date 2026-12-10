@@ -417,6 +417,30 @@ describe("evaluate and read", () => {
     expect(seen).toEqual([{ type: "test", key: "first", reason: "error", source: "application" }]);
   });
 
+  test("evaluate treats an answered error as a thrown one, so it has an error and afterEvaluation never gets it", () => {
+    const seen: Seen[] = [];
+    const after: string[] = [];
+    const { api, diagnostics } = setup([
+      observer(seen, {
+        afterEvaluation: (evaluation) => {
+          after.push(evaluation.reason);
+          return evaluation;
+        },
+      }),
+    ]);
+
+    const evaluation = api.evaluate({ type: "test", key: "first" }, () => ({
+      reason: "error",
+      details: {},
+    }));
+
+    expect(evaluation).toMatchObject({ type: "test", key: "first", reason: "error" });
+    expect(evaluation.error?.message).toMatch(/Throw the error instead/);
+    expect(diagnostics.filter((code) => code === "evaluation_error")).toHaveLength(1);
+    expect(after).toEqual([]);
+    expect(seen).toEqual([{ type: "test", key: "first", reason: "error", source: "application" }]);
+  });
+
   test("read returns the callback's result as released: no afterEvaluation, and nothing observed", () => {
     const calls: string[] = [];
     const { api } = setup([

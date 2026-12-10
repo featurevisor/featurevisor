@@ -205,7 +205,7 @@ export interface FeaturevisorModuleApi {
    * cycle, or an exception gives `reason: "error"` with the error and one
    * `evaluation_error`. Once a condition has failed, every later one fails too
    * and the answer is `error` whatever the callback returns, so it can never
-   * answer in part. Build the package's public result from what comes back,
+   * answer in part. To fail, throw: an answered `error` fails as a thrown one. Build the package's public result from what comes back,
    * since a module's `afterEvaluation` may change it. `callback` must be
    * synchronous: the session ends when it returns, so an async callback loses
    * it after its first `await`.
