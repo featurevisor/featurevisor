@@ -295,12 +295,15 @@ export function afterEvaluation(
   // Only an evaluation that completes goes to modules: one that failed while evaluating,
   // such as a bucketKey hook that threw, is seen by observers alone, as every failure is.
   if (evaluation.reason === "error") return evaluation;
+  const key = evaluation.key;
   for (const module of modules) {
     if (!module.afterEvaluation) continue;
     evaluation = module.afterEvaluation(evaluation, options) as Evaluation;
     // An evaluation fails in any phase rather than reaching the caller as nothing.
     if (!evaluation)
       throw new TypeError(`afterEvaluation of ${module.name || "a module"} returned no evaluation`);
+    // A new evaluation keeps the key, before anything observes it.
+    if (evaluation.key === undefined) evaluation.key = key;
   }
   return evaluation;
 }

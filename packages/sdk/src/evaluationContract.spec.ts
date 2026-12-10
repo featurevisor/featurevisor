@@ -490,6 +490,25 @@ describe("evaluate and read", () => {
     expect(seen).toEqual([{ type: "test", key: "first", reason: "error", source: "application" }]);
   });
 
+  test("an evaluation a module returns new, without a key, keeps the key before anything observes it", () => {
+    const keys: Array<string | undefined> = [];
+    const { f } = setup([
+      {
+        name: "rebuilder",
+        afterEvaluation: (evaluation) => {
+          const rebuilt = { ...evaluation } as AnyEvaluation & { key?: string };
+          delete rebuilt.key;
+          return rebuilt as never;
+        },
+        observeEvaluation: (evaluation) => void keys.push(evaluation.key),
+      },
+    ]);
+
+    expect(f.evaluateFlag("paid").key).toBe("paid");
+    expect(f.evaluateVariable("theme").key).toBe("theme");
+    expect(keys).toEqual(["paid", "theme"]);
+  });
+
   test("a beforeEvaluation that returns nothing fails the evaluation, naming the module", () => {
     const seen: Seen[] = [];
     const { f, api, diagnostics } = setup([
