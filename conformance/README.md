@@ -298,11 +298,12 @@ unordered. The native copy guard requires this file in every native SDK.
 ## Package conditions
 
 `sdk-package-conditions.json` uses `kind: "featurevisor.sdk-package-conditions"`
-and `schemaVersion: 2`, for SDKs with the module API's `evaluate`. For each case,
+and `schemaVersion: 2`, for SDKs with the module API's `read`, the method
+named `evaluate` until the evaluation contract. For each case,
 create an instance from the fixture's `datafile` and `context`. When the case
 gives `module`, first add a module whose `beforeEvaluation` merges its
 `context` over the options' context, for every evaluation. Register a module to
-reach the API, and evaluate `{ type: "schema", key: "subject" }` with the case's
+reach the API, and read `{ type: "schema", key: "subject" }` with the case's
 `context`, calling the scope's `matchConditions` with the case's `conditions`,
 twice. When a case gives `input`, pass a reader for `input` leaves that returns
 the value under the path as a key, and reads a missing key as absent, which
@@ -318,7 +319,7 @@ Version 2 adds `reports` and `calls`. A case with `calls` makes them in turn,
 once each, on one instance and one conditions object of the runner's own,
 decoded from `conditions`, in place of the two rounds. Before a call, set each
 `patch` entry's `value` at its `path` in that object, in place, the way a
-package holding its conditions changes them. Evaluate the entry `key`,
+package holding its conditions changes them. Read the entry `key`,
 `subject` when absent, and pass readers named by `readers`, in that order,
 each reading `input`. Without `readers`, pass `input` when the case gives
 `input`, and nothing otherwise. An empty list passes no readers. Compare the
