@@ -19,7 +19,7 @@ import type { Evaluation, OverrideOptions } from "@featurevisor/sdk";
 import type { DatafileContentByKey, TestProjectOptions } from "./testProject";
 import { getMissingDatafileMessage, getTestDatafileKey } from "./datafileKey";
 import { createTestDiagnosticHandler } from "./diagnostics";
-import { checkIfArraysAreEqual, checkIfObjectsAreEqual } from "./helpers";
+import { checkIfArraysAreEqual, checkIfObjectsAreEqual, isGetterEvaluation } from "./helpers";
 import { getCheckReferences, runVariableChecks } from "./checks";
 import { assertSegmentReferencesInDatafile, prepareSegmentEvaluations } from "./segments";
 
@@ -350,7 +350,10 @@ export async function testVariable(
                   typeof at !== "undefined" ? () => at * (MAX_BUCKETED_NUMBER / 100) : undefined,
                 afterEvaluation: onEvaluation
                   ? (evaluation) => {
-                      if (!segmentEvaluations.isSynthetic(evaluation))
+                      if (
+                        isGetterEvaluation(evaluation) &&
+                        !segmentEvaluations.isSynthetic(evaluation)
+                      )
                         onEvaluation(evaluation, assertion);
                       return evaluation;
                     }

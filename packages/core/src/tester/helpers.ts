@@ -1,3 +1,15 @@
+import type { AnyEvaluation, Evaluation } from "@featurevisor/sdk";
+
+/**
+ * Whether an evaluation is a flag's, a variation's or a variable's, rather than a
+ * package's, such as a schema validation, which a module sees as well.
+ */
+export function isGetterEvaluation(evaluation: AnyEvaluation): evaluation is Evaluation {
+  return (
+    evaluation.type === "flag" || evaluation.type === "variation" || evaluation.type === "variable"
+  );
+}
+
 export function checkIfObjectsAreEqual(obj1: any, obj2: any): boolean {
   if (obj1 === obj2) {
     return true;
