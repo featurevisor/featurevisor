@@ -52,21 +52,17 @@ function engineFor(schemasByKey: Record<string, Schema>): Engine {
   const scopeFor = (request: { context?: Record<string, unknown> }) => ({
     context: request.context || {},
     matchConditions: () => false,
-    getEntry,
-    readContext: () => undefined,
   });
   const api = {
     getEntry,
     getEntryKeys: (section: string) => (section === "schemas" ? Object.keys(entries) : []),
     matchConditions: () => false,
     evaluate: (
-      request: { context?: Record<string, unknown> },
-      callback: (scope: unknown) => unknown,
-    ) => callback(scopeFor(request)),
-    evaluateEntry: (
       request: { type: string; key: string; context?: Record<string, unknown> },
       callback: (scope: unknown) => object,
-    ) => Object.assign(callback(scopeFor(request)), { type: request.type, key: request.key }),
+    ) => ({ type: request.type, key: request.key, ...callback(scopeFor(request)) }),
+    read: (request: { context?: Record<string, unknown> }, callback: (scope: unknown) => unknown) =>
+      callback(scopeFor(request)),
     getRevision: () => "lint",
     reportDiagnostic: () => {},
   } as unknown as FeaturevisorModuleApi;

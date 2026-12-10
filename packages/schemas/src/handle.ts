@@ -396,7 +396,7 @@ export class SchemaHandleImpl {
     if (!root) return undefined;
     if (!view) return locate(store.resolve, root.node, this.steps);
     // A view's mutations match in the schema's evaluation, with the view's context.
-    return store.evaluate(this.key, view.context, (scope) => {
+    return store.read(this.key, view.context, (scope) => {
       const adjust = adjuster(scope.match);
       const field = locate(store.resolve, root.node, this.steps, undefined, {
         value: view.values,
@@ -502,7 +502,7 @@ export class SchemaHandleImpl {
    * see it and its conditions read the context they leave.
    */
   private evaluated<T>(given: Context | undefined, callback: (run: Run) => T): T {
-    return this.shared.store.evaluate(this.key, this.contextFor(given), (scope) =>
+    return this.shared.store.read(this.key, this.contextFor(given), (scope) =>
       callback(this.run(scope)),
     );
   }
@@ -521,7 +521,7 @@ export class SchemaHandleImpl {
     const { store } = this.shared;
     let run: Run | undefined;
     let located: ({ validate: Validate; node: unknown } & MessageLookup) | undefined;
-    const evaluation = store.evaluateEntry(this.key, this.contextFor(given), (scope) => {
+    const evaluation = store.evaluate(this.key, this.contextFor(given), (scope) => {
       const root = store.resolve(this.key);
       run = this.run(scope);
       located = this.applyRules(value, run, root);
@@ -856,7 +856,7 @@ export class SchemaHandleImpl {
   private sourceInfo(options: SearchOptions) {
     return {
       input: this.view ? this.view.values : undefined,
-      context: this.shared.store.evaluate(
+      context: this.shared.store.read(
         this.key,
         this.contextFor(options.context),
         (scope) => scope.context,

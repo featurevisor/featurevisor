@@ -3,9 +3,9 @@ import type { DatafileContent } from "@featurevisor/types";
 import { createFeaturevisor } from "./index";
 import type {
   AnyEvaluation,
-  EvaluationRead,
   FeaturevisorModule,
   FeaturevisorModuleApi,
+  ObserveEvaluationOptions,
   PackageEvaluation,
 } from "./modules";
 
@@ -66,18 +66,18 @@ interface Seen {
   type: string;
   key?: string;
   reason: string;
-  kind: EvaluationRead["kind"];
+  source: ObserveEvaluationOptions["source"];
 }
 
 function observer(seen: Seen[], extra: Partial<FeaturevisorModule> = {}): FeaturevisorModule {
   return {
     name: "audit",
-    observeEvaluation: (evaluation, read) => {
+    observeEvaluation: (evaluation, options) => {
       seen.push({
         type: evaluation.type,
         key: evaluation.key,
         reason: evaluation.reason,
-        kind: read.kind,
+        source: options.source,
       });
     },
     ...extra,
@@ -113,14 +113,14 @@ describe("observeEvaluation", () => {
           ...options,
           context: { ...options.context, region: "eu" },
         }),
-        observeEvaluation: (evaluation, read) => {
+        observeEvaluation: (evaluation, options) => {
           seen.push({
             type: evaluation.type,
             key: evaluation.key,
             reason: evaluation.reason,
-            kind: read.kind,
+            source: options.source,
           });
-          contexts.push(read.context.region);
+          contexts.push(options.context.region);
         },
       }),
     ]);
@@ -131,10 +131,10 @@ describe("observeEvaluation", () => {
     expect(f.getVariable("theme")).toBe("light");
 
     expect(seen).toEqual([
-      { type: "flag", key: "paid", reason: "rule", kind: "application" },
-      { type: "variation", key: "plain", reason: expect.any(String), kind: "application" },
-      { type: "variable", key: "plain", reason: "variable_default", kind: "application" },
-      { type: "variable", key: "theme", reason: "variable_default", kind: "application" },
+      { type: "flag", key: "paid", reason: "rule", source: "application" },
+      { type: "variation", key: "plain", reason: expect.any(String), source: "application" },
+      { type: "variable", key: "plain", reason: "variable_default", source: "application" },
+      { type: "variable", key: "theme", reason: "variable_default", source: "application" },
     ]);
     // The context after every beforeEvaluation.
     expect(contexts).toEqual(["eu", "eu", "eu", "eu"]);
@@ -148,10 +148,10 @@ describe("observeEvaluation", () => {
     expect(f.isEnabled("beta")).toBe(true);
 
     expect(seen).toEqual([
-      { type: "flag", key: "paid", reason: "rule", kind: "dependency" },
-      { type: "flag", key: "checkout", reason: "rule", kind: "application" },
-      { type: "variable", key: "theme", reason: "variable_default", kind: "dependency" },
-      { type: "flag", key: "beta", reason: "rule", kind: "application" },
+      { type: "flag", key: "paid", reason: "rule", source: "dependency" },
+      { type: "flag", key: "checkout", reason: "rule", source: "application" },
+      { type: "variable", key: "theme", reason: "variable_default", source: "dependency" },
+      { type: "flag", key: "beta", reason: "rule", source: "application" },
     ]);
   });
 
@@ -165,7 +165,7 @@ describe("observeEvaluation", () => {
     f.spawn({ userId: "user-2" }).getFeatureEvaluations({}, ["paid"]);
 
     expect(
-      seen.map((evaluation) => `${evaluation.type} ${evaluation.key} ${evaluation.kind}`),
+      seen.map((evaluation) => `${evaluation.type} ${evaluation.key} ${evaluation.source}`),
     ).toEqual(["flag paid bulk", "variable theme bulk", "flag paid application", "flag paid bulk"]);
   });
 
@@ -183,13 +183,13 @@ describe("observeEvaluation", () => {
           after.push(`${evaluation.type} ${evaluation.key}`);
           return evaluation.type === "flag" ? { ...evaluation, enabled: false } : evaluation;
         },
-        observeEvaluation: (evaluation, read) => {
+        observeEvaluation: (evaluation, options) => {
           const flag = evaluation as AnyEvaluation & { enabled?: boolean };
           seen.push({
             type: flag.type,
             key: flag.key,
             reason: flag.reason,
-            kind: read.kind,
+            source: options.source,
             enabled: flag.enabled,
           });
         },
@@ -201,8 +201,8 @@ describe("observeEvaluation", () => {
 
     expect(after).toEqual(["flag paid"]);
     expect(seen).toEqual([
-      { type: "flag", key: "paid", reason: "rule", kind: "application", enabled: false },
-      { type: "flag", key: "plain", reason: "error", kind: "application", enabled: undefined },
+      { type: "flag", key: "paid", reason: "rule", source: "application", enabled: false },
+      { type: "flag", key: "plain", reason: "error", source: "application", enabled: undefined },
     ]);
   });
 
@@ -241,7 +241,7 @@ describe("observeEvaluation", () => {
 
     f.isEnabled("paid");
 
-    expect(seen).toEqual([{ type: "flag", key: "paid", reason: "rule", kind: "application" }]);
+    expect(seen).toEqual([{ type: "flag", key: "paid", reason: "rule", source: "application" }]);
     expect(lateSeen).toEqual(seen);
   });
 
@@ -267,10 +267,10 @@ describe("observeEvaluation", () => {
   });
 });
 
-describe("evaluateEntry", () => {
-  test("answers through every phase, and the SDK sets type and key on the callback's answer", () => {
+describe("evaluate and read", () => {
+  test("evaluate answers through every phase, with an evaluation built from the callback's answer", () => {
     const calls: string[] = [];
-    const seen: Array<{ evaluation: unknown; read: EvaluationRead }> = [];
+    const seen: Array<{ evaluation: unknown; options: ObserveEvaluationOptions }> = [];
     const { api } = setup([
       {
         name: "phases",
@@ -282,26 +282,21 @@ describe("evaluateEntry", () => {
           calls.push(`after ${evaluation.type}`);
           return evaluation.type === "test" ? { ...evaluation, reason: "answered" } : evaluation;
         },
-        observeEvaluation: (evaluation, read) => {
+        observeEvaluation: (evaluation, options) => {
           calls.push(`observe ${evaluation.type}`);
-          seen.push({ evaluation, read });
+          seen.push({ evaluation, options });
         },
       },
     ]);
 
-    const evaluation = api.evaluateEntry(
+    const evaluation = api.evaluate(
       { type: "test", key: "first", context: { plan: "pro" } },
       (scope) => {
         calls.push("callback");
         return {
           reason: "answered",
           details: {
-            value: [
-              scope.getEntry("tests", "first"),
-              scope.readContext("region"),
-              scope.readContext("user.country"),
-              scope.context.plan,
-            ],
+            value: [scope.context.region, scope.context.plan, scope.matchConditions("*")],
           },
         };
       },
@@ -311,14 +306,14 @@ describe("evaluateEntry", () => {
       type: "test",
       key: "first",
       reason: "answered",
-      details: { value: [{ value: "1" }, "eu", "nl", "pro"] },
+      details: { value: ["eu", "pro", true] },
     });
     expect(calls).toEqual(["before test", "callback", "after test", "observe test"]);
     expect(seen).toEqual([
       {
         evaluation,
-        read: {
-          kind: "application",
+        options: {
+          source: "application",
           context: expect.objectContaining({ region: "eu", plan: "pro" }),
         },
       },
@@ -330,7 +325,7 @@ describe("evaluateEntry", () => {
     const { api, diagnostics } = setup([observer(seen)]);
     const later: unknown[] = [];
 
-    const evaluation = api.evaluateEntry({ type: "test", key: "first" }, (scope) => {
+    const evaluation = api.evaluate({ type: "test", key: "first" }, (scope) => {
       try {
         scope.matchConditions([{ feature: "loop" }]);
       } catch {
@@ -348,7 +343,7 @@ describe("evaluateEntry", () => {
     expect((evaluation.error as Error).message).toMatch(/Circular dependency/);
     expect(later).toEqual([(evaluation.error as Error).message]);
     expect(diagnostics.filter((code) => code === "evaluation_error")).toHaveLength(1);
-    expect(seen).toEqual([{ type: "test", key: "first", reason: "error", kind: "application" }]);
+    expect(seen).toEqual([{ type: "test", key: "first", reason: "error", source: "application" }]);
   });
 
   test("an exception in the callback, in beforeEvaluation or in afterEvaluation answers error, observed", () => {
@@ -369,7 +364,7 @@ describe("evaluateEntry", () => {
 
     const answers = ["callback", "before", "after"].map((phase) => {
       failIn = phase;
-      return api.evaluateEntry({ type: "test", key: "first" }, () => {
+      return api.evaluate({ type: "test", key: "first" }, () => {
         if (phase === "callback") throw new Error("callback failed");
         return { reason: "answered" };
       });
@@ -384,32 +379,23 @@ describe("evaluateEntry", () => {
     expect(seen.map((evaluation) => evaluation.reason)).toEqual(["error", "error", "error"]);
   });
 
-  test("getEntry reads the datafile the evaluation started with", () => {
-    const { f, api } = setup();
+  test("evaluate answers error when the callback answers no reason, as one written for read would", () => {
+    const seen: Seen[] = [];
+    const { api, diagnostics } = setup([observer(seen)]);
 
-    const evaluation = api.evaluateEntry({ type: "test", key: "first" }, (scope) => {
-      f.setDatafile(datafile("2"), true);
-      return { reason: "answered", details: { value: scope.getEntry("tests", "first") } };
-    });
-
-    expect(evaluation.details).toEqual({ value: { value: "1" } });
-    expect(api.getEntry("tests", "first")).toEqual({ value: "2" });
-  });
-
-  test("readContext reads are tracked, as a condition's are", () => {
-    const { api } = setup();
-
-    const { reads } = api.track(() =>
-      api.evaluateEntry({ type: "test", key: "first" }, (scope) => ({
-        reason: "answered",
-        details: { value: scope.readContext("user.country") },
-      })),
+    const evaluation = api.evaluate(
+      { type: "test", key: "first" },
+      (scope) => scope.matchConditions("*") as never,
     );
 
-    expect(reads.attributes).toEqual(["user.country"]);
+    expect(evaluation).toMatchObject({ type: "test", key: "first", reason: "error" });
+    expect(evaluation.error).toBeInstanceOf(TypeError);
+    expect(evaluation.error?.message).toMatch(/read/);
+    expect(diagnostics.filter((code) => code === "evaluation_error")).toHaveLength(1);
+    expect(seen).toEqual([{ type: "test", key: "first", reason: "error", source: "application" }]);
   });
 
-  test("evaluate stays as released: no afterEvaluation, and nothing observed", () => {
+  test("read returns the callback's result as released: no afterEvaluation, and nothing observed", () => {
     const calls: string[] = [];
     const { api } = setup([
       observer([], {
@@ -421,12 +407,27 @@ describe("evaluateEntry", () => {
       }),
     ]);
 
-    const result = api.evaluate({ type: "schema", key: "signUp" }, (scope) => ({
-      entry: scope.getEntry("tests", "first"),
-      country: scope.readContext("user.country"),
-    }));
+    const result = api.read(
+      { type: "schema", key: "signUp", context: { region: "eu" } },
+      (scope) => ({
+        matched: scope.matchConditions("*"),
+        region: scope.context.region,
+      }),
+    );
 
-    expect(result).toEqual({ entry: { value: "1" }, country: "nl" });
+    expect(result).toEqual({ matched: true, region: "eu" });
     expect(calls).toEqual([]);
+  });
+
+  test("read fails only the condition that failed, with one evaluation_error", () => {
+    const { api, diagnostics } = setup();
+
+    const result = api.read({ type: "test", key: "first" }, (scope) => [
+      scope.matchConditions([{ feature: "loop" }]),
+      scope.matchConditions("*"),
+    ]);
+
+    expect(result).toEqual([false, true]);
+    expect(diagnostics.filter((code) => code === "evaluation_error")).toHaveLength(1);
   });
 });

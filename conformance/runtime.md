@@ -962,18 +962,19 @@ feature's variable may compare with a reader's key, such as
 Both are read as "Comparing two reads" describes, with its rule for a missing
 side. Two of a package's reads keep the answers above.
 
-A package answers its conditions in a package evaluation,
-`evaluate({ type, key, context }, callback)` on the module API, as a getter
+A package answers its conditions in a package evaluation, `evaluate` or
+`read` with `({ type, key, context }, callback)` on the module API, as a getter
 evaluates a flag. The request's context is merged over the instance's, then
 every module's `beforeEvaluation` runs in registration order with the
 package's `type`, such as `schema`, its entry's `key` and that context, so a
 module that adds or changes context does so for every condition the package
 answers, as it does for flags. The callback gets the resulting context and a
 `matchConditions` bound to it and to one dependency session, whose requester is
-the entry, and its result is returned as it is. `bucketKey`, `bucketValue`,
-`afterEvaluation` and `observeEvaluation` do not run, since `evaluate` reads
-without answering. A package's answers go through `evaluateEntry`, under "The
-evaluation contract". A feature or variable leaf is evaluated as itself, with
+the entry. `bucketKey` and `bucketValue` do not run. `evaluate` answers for
+the entry, as "The evaluation contract" describes. `read` reads without
+answering, such as describing a form field: the callback's result is returned
+as it is, `afterEvaluation` and `observeEvaluation` do not run, and a condition
+that fails only fails itself. A feature or variable leaf is evaluated as itself, with
 its own modules, never with the package's key or readers. `matchConditions`
 called outside an evaluation runs no module phases. `sdk-package-conditions.json`
 pins these answers for every SDK with a package, each case answered in a
@@ -1000,8 +1001,9 @@ four phases, in order, once each:
    evaluation's dependency session has ended, so an observer that evaluates
    starts a session of its own.
 
-**Reads.** `observeEvaluation(evaluation, read)` gets `read.kind` and
-`read.context`, the context after every `beforeEvaluation`. The kind is:
+**Sources.** `observeEvaluation(evaluation, options)` gets `options.source`
+and `options.context`, the context after every `beforeEvaluation`. The source
+is:
 
 - `dependency` when another evaluation asked for it, through a feature or
   variable leaf, a composition or a package's conditions. A dependency is
@@ -1025,19 +1027,16 @@ package's evaluation carries the package's answer in `details`. `error`, and
 `<kind>_not_found` such as `feature_not_found`, mean the same in every type, so
 a module counts failures without knowing which packages exist.
 
-**Package evaluations.** `evaluateEntry({ type, key, context }, callback)` on
-the module API answers for a package's entry through the four phases:
+**Package evaluations.** `evaluate({ type, key, context }, callback)` on the
+module API answers for a package's entry through the four phases:
 
 1. The request's context is merged over the instance's, and every module's
    `beforeEvaluation` runs with `{ type, key, context }`.
-2. The callback runs with a scope: the resulting `context`, `matchConditions`
-   bound to that context and to one dependency session whose requester is the
-   entry, `getEntry(section, key)`, which reads the datafile the evaluation
-   started with, and `readContext(path)`, which reads one context value by the
-   SDK's path rules and is recorded as a condition's read is. It answers
-   `{ reason, details }`.
-3. The SDK sets `type` and `key` on that answer, which becomes the evaluation,
-   and runs `afterEvaluation`.
+2. The callback runs with a scope: the resulting `context`, and
+   `matchConditions` bound to that context and to one dependency session whose
+   requester is the entry. It answers `{ reason, details }`.
+3. The evaluation is `{ type, key, reason, details }`, a new object, and
+   `afterEvaluation` runs on it.
 4. `observeEvaluation` runs on what the caller gets.
 
 A failure gives `reason: "error"` with the error, and one `evaluation_error`
@@ -1049,12 +1048,9 @@ callback returns, so a package that catches cannot answer in part. A package
 builds its public result from what comes back, since `afterEvaluation` may
 change it.
 
-`evaluate` stays for reads that answer nothing on their own, such as
-describing a form field, as "Package conditions" describes: its scope has
-`getEntry` and `readContext` too, nothing observes it, and a condition that
-fails only fails itself. The dependencies either one reads are evaluations of
-their own, observed as `dependency`. `sdk-observations.json` pins what an
-observer sees.
+`read` is for what answers nothing on its own, as "Package conditions"
+describes. The dependencies either one reads are evaluations of their own,
+observed as `dependency`. `sdk-observations.json` pins what an observer sees.
 
 ## Schemas validation
 

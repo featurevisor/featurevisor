@@ -69,29 +69,29 @@
         { "method": "isEnabled", "args": ["missing"], "value": false }
       ],
       "observations": [
-        { "type": "flag", "key": "paid", "kind": "application", "reason": "rule", "value": true },
+        { "type": "flag", "key": "paid", "source": "application", "reason": "rule", "value": true },
         {
           "type": "variation",
           "key": "plain",
-          "kind": "application",
+          "source": "application",
           "reason": "allocated",
           "value": "treatment"
         },
         {
           "type": "variable",
           "key": "plain",
-          "kind": "application",
+          "source": "application",
           "reason": "variable_default",
           "value": 5
         },
         {
           "type": "variable",
           "key": "theme",
-          "kind": "application",
+          "source": "application",
           "reason": "variable_default",
           "value": "light"
         },
-        { "type": "flag", "key": "missing", "kind": "application", "reason": "feature_not_found" }
+        { "type": "flag", "key": "missing", "source": "application", "reason": "feature_not_found" }
       ]
     },
     {
@@ -101,22 +101,22 @@
         { "method": "isEnabled", "args": ["beta"], "value": true }
       ],
       "observations": [
-        { "type": "flag", "key": "paid", "kind": "dependency", "reason": "rule", "value": true },
+        { "type": "flag", "key": "paid", "source": "dependency", "reason": "rule", "value": true },
         {
           "type": "flag",
           "key": "checkout",
-          "kind": "application",
+          "source": "application",
           "reason": "rule",
           "value": true
         },
         {
           "type": "variable",
           "key": "theme",
-          "kind": "dependency",
+          "source": "dependency",
           "reason": "variable_default",
           "value": "light"
         },
-        { "type": "flag", "key": "beta", "kind": "application", "reason": "rule", "value": true }
+        { "type": "flag", "key": "beta", "source": "application", "reason": "rule", "value": true }
       ]
     },
     {
@@ -132,16 +132,16 @@
         }
       ],
       "observations": [
-        { "type": "flag", "key": "paid", "kind": "bulk", "reason": "rule", "value": true },
+        { "type": "flag", "key": "paid", "source": "bulk", "reason": "rule", "value": true },
         {
           "type": "variable",
           "key": "theme",
-          "kind": "bulk",
+          "source": "bulk",
           "reason": "variable_default",
           "value": "light"
         },
-        { "type": "flag", "key": "paid", "kind": "application", "reason": "rule", "value": true },
-        { "type": "flag", "key": "paid", "kind": "bulk", "reason": "rule", "value": true }
+        { "type": "flag", "key": "paid", "source": "application", "reason": "rule", "value": true },
+        { "type": "flag", "key": "paid", "source": "bulk", "reason": "rule", "value": true }
       ]
     },
     {
@@ -155,8 +155,14 @@
         { "method": "isEnabled", "args": ["plain"], "value": false }
       ],
       "observations": [
-        { "type": "flag", "key": "paid", "kind": "application", "reason": "rule", "value": false },
-        { "type": "flag", "key": "plain", "kind": "application", "reason": "error" }
+        {
+          "type": "flag",
+          "key": "paid",
+          "source": "application",
+          "reason": "rule",
+          "value": false
+        },
+        { "type": "flag", "key": "plain", "source": "application", "reason": "error" }
       ],
       "afterEvaluation": [{ "type": "flag", "key": "paid" }],
       "diagnostics": ["evaluation_error"]
@@ -171,25 +177,25 @@
         { "method": "isEnabled", "args": ["paid"], "value": true }
       ],
       "observations": [
-        { "type": "flag", "key": "paid", "kind": "application", "reason": "rule", "value": true },
-        { "type": "flag", "key": "paid", "kind": "application", "reason": "rule", "value": true },
-        { "type": "flag", "key": "paid", "kind": "application", "reason": "rule", "value": true }
+        { "type": "flag", "key": "paid", "source": "application", "reason": "rule", "value": true },
+        { "type": "flag", "key": "paid", "source": "application", "reason": "rule", "value": true },
+        { "type": "flag", "key": "paid", "source": "application", "reason": "rule", "value": true }
       ],
       "diagnostics": ["module_observer_error", "module_observer_error"]
     },
     {
-      "name": "evaluateEntry answers through every phase, with what its conditions read observed first",
+      "name": "evaluate answers through every phase, with what its conditions read observed first",
       "modules": [{ "beforeEvaluation": { "context": { "region": "eu" } } }],
       "observeContext": ["region"],
       "calls": [
         {
-          "method": "evaluateEntry",
+          "method": "evaluate",
           "entry": { "type": "test", "key": "first", "conditions": [{ "feature": "paid" }] },
           "value": {
             "type": "test",
             "key": "first",
             "reason": "answered",
-            "details": { "matched": true, "entry": { "value": 1 }, "region": "eu" }
+            "details": { "matched": true, "region": "eu" }
           }
         }
       ],
@@ -197,7 +203,7 @@
         {
           "type": "flag",
           "key": "paid",
-          "kind": "dependency",
+          "source": "dependency",
           "reason": "rule",
           "value": true,
           "context": { "region": "eu" }
@@ -205,9 +211,9 @@
         {
           "type": "test",
           "key": "first",
-          "kind": "application",
+          "source": "application",
           "reason": "answered",
-          "value": { "matched": true, "entry": { "value": 1 }, "region": "eu" },
+          "value": { "matched": true, "region": "eu" },
           "context": { "region": "eu" }
         }
       ],
@@ -217,10 +223,10 @@
       ]
     },
     {
-      "name": "a failed dependency fails evaluateEntry's answer once, even when the callback catches it",
+      "name": "a failed dependency fails evaluate's answer once, even when the callback catches it",
       "calls": [
         {
-          "method": "evaluateEntry",
+          "method": "evaluate",
           "entry": {
             "type": "test",
             "key": "first",
@@ -232,22 +238,22 @@
         }
       ],
       "observations": [
-        { "type": "test", "key": "first", "kind": "application", "reason": "error" }
+        { "type": "test", "key": "first", "source": "application", "reason": "error" }
       ],
       "diagnostics": ["evaluation_error"]
     },
     {
-      "name": "evaluate reads without answering, so only what its conditions read is observed",
+      "name": "read does not answer, so only what its conditions read is observed",
       "modules": [{ "afterEvaluation": { "type": "test", "set": { "reason": "changed" } } }],
       "calls": [
         {
-          "method": "evaluate",
+          "method": "read",
           "entry": { "type": "test", "key": "first", "conditions": [{ "feature": "paid" }] },
           "value": true
         }
       ],
       "observations": [
-        { "type": "flag", "key": "paid", "kind": "dependency", "reason": "rule", "value": true }
+        { "type": "flag", "key": "paid", "source": "dependency", "reason": "rule", "value": true }
       ]
     }
   ]

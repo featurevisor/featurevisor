@@ -24,10 +24,10 @@ import type {
 
 import type {
   AnyEvaluation,
-  EvaluationRead,
   FeaturevisorModule,
   FeaturevisorModuleApi,
   FeaturevisorModuleUnsubscribe,
+  ObserveEvaluationOptions,
   PackageAnswer,
   PackageEvaluation,
   PackageEvaluationRequest,
@@ -194,13 +194,6 @@ function isSection(value: unknown): value is Section {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** A section of a datafile, or undefined for one it lacks or one of the SDK's own keys. */
-/** An entry of a datafile section, as stored, or undefined. */
-function readEntry(datafile: DatafileContent, section: string, key: string): unknown {
-  const entries = getSection(datafile, section);
-  return entries && hasOwn(entries, key) ? entries[key] : undefined;
-}
-
 /** Throws a package evaluation's kept failure, if it has one. */
 function throwFailure(failure: { error: unknown } | undefined): void {
   if (failure) throw failure.error;
@@ -219,6 +212,7 @@ function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+/** A section of a datafile, or undefined for one it lacks or one of the SDK's own keys. */
 function getSection(datafile: DatafileContent, key: string): Section | undefined {
   if (hasOwn(DATAFILE_KEYS, key) || !hasOwn(datafile, key)) return undefined;
   const value = (datafile as unknown as Record<string, unknown>)[key];
@@ -484,7 +478,6 @@ export class Featurevisor {
   /** Modules whose observer threw, reported once per revision. */
   private failedObservers: FeaturevisorModule[] = [];
   /** A package scope's `getEntry`, one per datafile, which it reads however the instance's changes. */
-  private entryReader?: { datafile: DatafileContent; read: PackageEvaluationScope["getEntry"] };
   private moduleDiagnosticSubscriptions: FeaturevisorModuleDiagnosticSubscription[] = [];
   private listeners: Listeners = {};
   private closed = false;
@@ -1107,14 +1100,14 @@ export class Featurevisor {
     options: { context: Context; dependencyOf?: unknown },
   ): void {
     if (options.dependencyOf && evaluation.error instanceof DependencyError) return;
-    const read: EvaluationRead = {
-      kind: options.dependencyOf ? "dependency" : this.bulkReads ? "bulk" : "application",
+    const observed: ObserveEvaluationOptions = {
+      source: options.dependencyOf ? "dependency" : this.bulkReads ? "bulk" : "application",
       context: options.context,
     };
     for (const module of this.observers) {
       if (!module.observeEvaluation) continue;
       try {
-        module.observeEvaluation(evaluation as AnyEvaluation, read);
+        module.observeEvaluation(evaluation as AnyEvaluation, observed);
       } catch (error) {
         if (this.failedObservers.indexOf(module) !== -1) continue;
         this.failedObservers.push(module);
@@ -1346,14 +1339,17 @@ export class Featurevisor {
       onDiagnostic,
       reportDiagnostic,
       track,
-      getEntry: (section: string, key: string) => readEntry(this.datafile, section, key),
+      getEntry: (section: string, key: string) => {
+        const entries = getSection(this.datafile, section);
+        return entries && hasOwn(entries, key) ? entries[key] : undefined;
+      },
       getEntryKeys: (section: string) => {
         const entries = getSection(this.datafile, section);
         return entries ? Object.keys(entries) : [];
       },
-      evaluate: (request, callback) => this.evaluatePackage(request, callback, false) as never,
-      evaluateEntry: (request, callback) =>
+      evaluate: (request, callback) =>
         this.evaluatePackage(request, callback as never, true) as never,
+      read: (request, callback) => this.evaluatePackage(request, callback, false) as never,
       matchConditions: (conditions, context, options = {}) => {
         const type = options.type || module.name || "package";
         // A session opens when a leaf first reads a dependency, and ends with this call.
@@ -1372,11 +1368,11 @@ export class Featurevisor {
   };
 
   /**
-   * A package's evaluation of one of its entries, for the module API's `evaluate`
-   * and, `strict`, its `evaluateEntry`. The request's context is merged over the
+   * A package's evaluation of one of its entries, for the module API's `read`
+   * and, `strict`, its `evaluate`. The request's context is merged over the
    * instance's and every module's `beforeEvaluation` runs in the evaluation's
-   * session, then the callback runs with the scope. `evaluate` returns what the
-   * callback returns. `evaluateEntry` keeps the first failure, a module's or a
+   * session, then the callback runs with the scope. `read` returns what the
+   * callback returns. `evaluate` keeps the first failure, a module's or a
    * condition's, fails every condition after it, and answers through
    * `afterEvaluation` and `observeEvaluation`, with `error` after any failure.
    */
@@ -1412,8 +1408,6 @@ export class Featurevisor {
     // Closures, so a callback may destructure them.
     const scope: PackageEvaluationScope = {
       context,
-      getEntry: this.readEntries(),
-      readContext: (path) => getValueFromContext(context, path),
       matchConditions: (conditions, matchOptions = {}) => {
         if (failure) throw failure.error;
         const previous = session.readers;
@@ -1442,6 +1436,10 @@ export class Featurevisor {
       // A failure, a module's or a condition's, fails the answer whatever the
       // callback did with it.
       throwFailure(failure);
+      if (!answer || typeof answer.reason !== "string")
+        throw new TypeError(
+          `The callback of evaluate for ${type} "${key}" answered no reason. Answer { reason, details }, or use read for a result that is not an answer.`,
+        );
       evaluation = { type, key, reason: answer.reason, details: answer.details };
       evaluation = afterEvaluation(this.modules, evaluation as never, options as never);
     } catch (error) {
@@ -1463,18 +1461,6 @@ export class Featurevisor {
     }
     if (this.observers.length) this.observe(evaluation, options);
     return evaluation;
-  }
-
-  /** Reads entries of the datafile set now, however the instance's changes later. */
-  private readEntries(): PackageEvaluationScope["getEntry"] {
-    const datafile = this.datafile;
-    let reader = this.entryReader;
-    if (!reader || reader.datafile !== datafile)
-      reader = this.entryReader = {
-        datafile,
-        read: (section, key) => readEntry(datafile, section, key),
-      };
-    return reader.read;
   }
 
   /**
@@ -1546,7 +1532,7 @@ export class Featurevisor {
         ? this.allConditionsAreMatched(check.conditions, dependencies.context)
         : this.conditionsAreMatched(check.conditions, dependencies, typeof conditions === "string");
     } catch (error) {
-      // evaluateEntry fails the whole evaluation instead, and reports it once.
+      // The module API's evaluate fails the whole evaluation instead, and reports it once.
       if (rethrow) throw error;
       this.reportDiagnostic({
         level: "error",

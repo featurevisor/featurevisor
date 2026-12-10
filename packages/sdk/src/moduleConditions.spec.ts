@@ -234,7 +234,7 @@ describe("matchConditions on the module API", () => {
     expect(seen).toEqual([{ featureKey: "paid", dependencyOf: { type: "schema", key: "signUp" } }]);
   });
 
-  test("evaluate runs the modules for the entry, as a getter does, and answers in one session", () => {
+  test("read runs the modules for the entry, as a getter does, and answers in one session", () => {
     const before: unknown[] = [];
     const after: unknown[] = [];
     const { api } = setup([
@@ -253,7 +253,7 @@ describe("matchConditions on the module API", () => {
       },
     ]);
 
-    const result = api.evaluate(
+    const result = api.read(
       { type: "schema", key: "signUp", context: { country: "de" } },
       (scope) => ({
         country: scope.context.country,
@@ -271,7 +271,7 @@ describe("matchConditions on the module API", () => {
     ]);
   });
 
-  test("evaluate without a beforeEvaluation module still answers in one session", () => {
+  test("read without a beforeEvaluation module still answers in one session", () => {
     const after: unknown[] = [];
     const { api } = setup([
       {
@@ -283,7 +283,7 @@ describe("matchConditions on the module API", () => {
       },
     ]);
 
-    const result = api.evaluate({ type: "schema", key: "signUp" }, (scope) => [
+    const result = api.read({ type: "schema", key: "signUp" }, (scope) => [
       scope.matchConditions([{ feature: "paid" }]),
       scope.matchConditions("payingDutch"),
     ]);
@@ -295,7 +295,7 @@ describe("matchConditions on the module API", () => {
     ]);
 
     // A new evaluation reads the feature again.
-    api.evaluate({ type: "schema", key: "signUp" }, (scope) =>
+    api.read({ type: "schema", key: "signUp" }, (scope) =>
       scope.matchConditions([{ feature: "paid" }]),
     );
     expect(after).toHaveLength(2);
@@ -336,7 +336,7 @@ describe("conditions as JSON text", () => {
       expect(api.matchConditions(text, {})).toBe(true);
       expect(api.matchConditions(text, { country: "de" })).toBe(false);
       expect(
-        api.evaluate({ type: "schema", key: "signUp" }, (scope) => scope.matchConditions(text)),
+        api.read({ type: "schema", key: "signUp" }, (scope) => scope.matchConditions(text)),
       ).toBe(true);
       expect(parse.mock.calls.filter(([value]) => value === text)).toHaveLength(1);
 

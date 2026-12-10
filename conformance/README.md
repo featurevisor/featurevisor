@@ -330,7 +330,7 @@ conditions".
 
 `sdk-observations.json` uses `kind: "featurevisor.sdk-observations"` and
 `schemaVersion: 1`, for SDKs with the evaluation contract: the module hook
-`observeEvaluation` and the module API's `evaluateEntry`. Reject an unsupported
+`observeEvaluation` and the module API's `evaluate` and `read`. Reject an unsupported
 kind or version before running any case. `runtime.md` describes what the cases
 pin, under "The evaluation contract".
 
@@ -348,8 +348,9 @@ in order, each behaving as described:
 
 Then add a recording module, whose `afterEvaluation` records the `type` and
 `key` of what it gets and returns it unchanged, and whose `observeEvaluation`
-records each observation: `type`, `key`, `kind`, `reason`, `value` and, when
-the case lists `observeContext`, `context` with those keys of `read.context`.
+records each observation: `type`, `key`, `source`, `reason`, `value` and, when
+the case lists `observeContext`, `context` with those keys of the options'
+`context`.
 `value` is `enabled` for a flag, the variation's value for a variation,
 `variableValue` for a variable and `details` for a package's evaluation, and is
 left out when absent. Last, add a module to reach the module API.
@@ -360,15 +361,14 @@ Make the case's `calls` in order:
   `getVariableEvaluations` with `args`, on a child spawned with `child` when the
   call gives one, comparing the result with `value` when the call gives one.
 - `setDatafile` sets the fixture's datafile again, replacing, with `revision`.
-- `evaluateEntry` with the `entry`'s `type` and `key`, and a callback that
+- `evaluate` with the `entry`'s `type` and `key`, and a callback that
   matches `conditions` and answers `{ reason: "answered", details }`, where
-  `details` has `matched`, the answer, `entry`, the `tests` section's entry of
-  that key read with the scope's `getEntry`, and `region`, the scope's
-  `readContext("region")`, left out when absent. With `catch`, the callback
-  catches a condition's failure and then matches `then`, catching again.
-  Compare the evaluation's `type`, `key` and `reason`, and its `details`
-  unless the reason is `error`, with `value`.
-- `evaluate` with the `entry`'s `type` and `key`, and a callback answering
+  `details` has `matched`, the answer, and `region`, the scope's context's
+  `region`, left out when absent. With `catch`, the callback catches a
+  condition's failure and then matches `then`, catching again. Compare the
+  evaluation's `type`, `key` and `reason`, and its `details` unless the reason
+  is `error`, with `value`.
+- `read` with the `entry`'s `type` and `key`, and a callback answering
   `matchConditions` of `conditions`, compared with `value`.
 
 Compare the observations with `observations`, in order, the recorded

@@ -84,7 +84,7 @@ function moduleOf(spec: ModuleSpec, index: number): FeaturevisorModule {
 /** What an observation records: the envelope, the getter's value or the package's details, and context values asked for. */
 function observed(
   evaluation: AnyEvaluation,
-  kind: string,
+  source: string,
   context: Record<string, unknown>,
   keys: string[],
 ) {
@@ -99,7 +99,7 @@ function observed(
   const record: Record<string, unknown> = {
     type: evaluation.type,
     key: evaluation.key,
-    kind,
+    source,
     reason: evaluation.reason,
   };
   if (value !== undefined) record.value = value;
@@ -127,9 +127,9 @@ function run(testCase: Case) {
       afterEvaluation.push({ type: evaluation.type, key: evaluation.key });
       return evaluation;
     },
-    observeEvaluation: (evaluation, read) =>
+    observeEvaluation: (evaluation, options) =>
       void observations.push(
-        observed(evaluation, read.kind, read.context, testCase.observeContext || []),
+        observed(evaluation, options.source, options.context, testCase.observeContext || []),
       ),
   });
   f.addModule(
@@ -145,13 +145,13 @@ function run(testCase: Case) {
       f.setDatafile({ ...fixture.datafile, revision: call.revision! }, true);
       continue;
     }
-    if (call.method === "evaluateEntry" || call.method === "evaluate") {
+    if (call.method === "evaluate" || call.method === "read") {
       const entry = call.entry!;
       const request = { type: entry.type as "test", key: entry.key };
-      if (call.method === "evaluate") {
-        value = api!.evaluate(request, (scope) => scope.matchConditions(entry.conditions as never));
+      if (call.method === "read") {
+        value = api!.read(request, (scope) => scope.matchConditions(entry.conditions as never));
       } else {
-        const evaluation = api!.evaluateEntry(request, (scope) => {
+        const evaluation = api!.evaluate(request, (scope) => {
           let matched: boolean | undefined;
           const match = (conditions: unknown) => scope.matchConditions(conditions as never);
           if (entry.catch) {
@@ -166,11 +166,8 @@ function run(testCase: Case) {
               // Every condition after a failure fails too.
             }
           } else matched = match(entry.conditions);
-          const details: Record<string, unknown> = {
-            matched,
-            entry: scope.getEntry("tests", entry.key),
-          };
-          const region = scope.readContext("region");
+          const details: Record<string, unknown> = { matched };
+          const region = scope.context.region;
           if (region !== undefined) details.region = region;
           return { reason: "answered", details } as never;
         }) as AnyEvaluation & { details?: unknown };

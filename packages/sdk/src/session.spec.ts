@@ -546,7 +546,7 @@ describe("request evaluation sessions", () => {
         key: "s",
         readers: { input: () => 1 },
       });
-      api!.evaluate({ type: "schema", key: "s", context }, (scope) => scope.matchConditions(reads));
+      api!.read({ type: "schema", key: "s", context }, (scope) => scope.matchConditions(reads));
     }
     expect(sessionAssociations()).toBe(before);
   });

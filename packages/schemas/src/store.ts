@@ -42,22 +42,23 @@ export interface Store {
   /** Reports `schema_not_found` once per key and datafile. */
   reportMissing(key: string): void;
   /**
-   * Runs `callback` in a package evaluation of the schema, as a getter runs a
-   * flag's: modules' `beforeEvaluation` sees `{ type: "schema", key, context }`,
-   * and every condition reads the context they leave, so a segment or an
-   * attribute means in a schema what it means in a flag.
+   * Runs `callback` in a read of the schema, as a getter runs a flag's:
+   * modules' `beforeEvaluation` sees `{ type: "schema", key, context }`, and
+   * every condition reads the context they leave, so a segment or an attribute
+   * means in a schema what it means in a flag. Nothing is observed, for what
+   * answers nothing on its own, such as a field's description.
    */
-  evaluate<T>(key: string, context: Context | undefined, callback: (scope: Scope) => T): T;
+  read<T>(key: string, context: Context | undefined, callback: (scope: Scope) => T): T;
   /**
-   * Runs `callback` in the schema's evaluation as an answer, through every module
-   * phase, as `evaluate` does and then `afterEvaluation` and `observeEvaluation`,
-   * so modules see the validation. `callback` answers the reason and details. A
-   * condition that fails, such as one reading a dependency cycle, makes the
-   * answer `error`, while an error of the application's own that `callback`
-   * throws, such as a translator's, is thrown again once modules have seen the
+   * Runs `callback` in the schema's evaluation, through every module phase, as
+   * `read` does and then `afterEvaluation` and `observeEvaluation`, so modules
+   * see the validation. `callback` answers the reason and details. A condition
+   * that fails, such as one reading a dependency cycle, makes the answer
+   * `error`, while an error of the application's own that `callback` throws,
+   * such as a translator's, is thrown again once modules have seen the
    * evaluation fail.
    */
-  evaluateEntry(
+  evaluate(
     key: string,
     context: Context | undefined,
     callback: (scope: Scope) => {
@@ -114,13 +115,14 @@ function registerModule(f: Featurevisor): FeaturevisorModuleApi {
 
   // Only a closed instance skips a module's setup.
   if (!api) throw new Error("@featurevisor/schemas cannot use an SDK instance that is closed.");
-  if (typeof api.getEntry !== "function" || typeof api.evaluate !== "function") {
+  if (typeof api.getEntry !== "function") {
     throw new Error(
       `@featurevisor/schemas needs an @featurevisor/sdk whose modules can read datafile sections, ${FIRST_RELEASE} or later.`,
     );
   }
-  // Validations answer through every module phase since the evaluation contract.
-  if (typeof api.evaluateEntry !== "function") {
+  // Validations answer through every module phase since the evaluation contract,
+  // which renamed the earlier evaluate to read, so an SDK from before has no read.
+  if (typeof api.read !== "function") {
     throw new Error(
       "@featurevisor/schemas needs an @featurevisor/sdk whose modules answer package evaluations, the release published with it or later.",
     );
@@ -240,13 +242,13 @@ export function getStore(f: Featurevisor): Store {
       }
       return contextChanges;
     },
-    evaluate(key, context, callback) {
-      return api.evaluate({ type: "schema", key, context }, (scope) => callback(scopeOf(scope)));
+    read(key, context, callback) {
+      return api.read({ type: "schema", key, context }, (scope) => callback(scopeOf(scope)));
     },
-    evaluateEntry(key, context, callback) {
+    evaluate(key, context, callback) {
       let conditionFailed = false;
       let thrown: { error: unknown } | undefined;
-      const evaluation = api.evaluateEntry({ type: "schema", key, context }, (scope) => {
+      const evaluation = api.evaluate({ type: "schema", key, context }, (scope) => {
         try {
           return callback({
             context: scope.context,
