@@ -310,6 +310,24 @@
       "diagnostics": ["evaluation_error"]
     },
     {
+      "name": "a failed evaluation is named and observed as a successful one would be: by the feature a module redirected to, with the context after every beforeEvaluation",
+      "modules": [
+        { "beforeEvaluation": { "context": { "region": "eu" }, "featureKey": { "paid": "loop" } } }
+      ],
+      "observeContext": ["region"],
+      "calls": [{ "method": "isEnabled", "args": ["paid"], "value": false }],
+      "observations": [
+        {
+          "type": "flag",
+          "key": "loop",
+          "source": "application",
+          "reason": "error",
+          "context": { "region": "eu" }
+        }
+      ],
+      "diagnostics": ["evaluation_error"]
+    },
+    {
       "name": "read does not answer, so only what its conditions read is observed",
       "modules": [{ "afterEvaluation": { "type": "test", "set": { "reason": "changed" } } }],
       "calls": [

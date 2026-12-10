@@ -221,12 +221,18 @@ function reportEvaluationDiagnostic(
   });
 }
 
+/**
+ * A failed evaluation, named as a successful one would be: by `named`, the options after
+ * every `beforeEvaluation` that ran, so a feature a module redirected to is the one named.
+ */
 function evaluationError(
   options: Pick<EvaluateOptions, "type" | "featureKey" | "variableKey" | "reportDiagnostic">,
   error: unknown,
   report = true,
+  named: Pick<EvaluateOptions, "type" | "featureKey" | "variableKey"> = options,
 ): Evaluation {
-  const { type, featureKey, variableKey, reportDiagnostic } = options;
+  const { reportDiagnostic } = options;
+  const { type, featureKey, variableKey } = named;
   const evaluation: Evaluation = {
     type,
     key: featureKey,
@@ -309,7 +315,12 @@ export function evaluateWithModules(opts: EvaluateOptions): Evaluation {
   } catch (e) {
     // A dependency failure fails the complete public call. Nested getters
     // rethrow it, so only the outermost evaluation reports it.
-    evaluation = evaluationError(opts, e, !(e instanceof DependencyError && opts.dependencyOf));
+    evaluation = evaluationError(
+      opts,
+      e,
+      !(e instanceof DependencyError && opts.dependencyOf),
+      options,
+    );
   } finally {
     endEvaluation(options);
   }

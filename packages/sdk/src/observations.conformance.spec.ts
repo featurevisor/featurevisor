@@ -27,6 +27,7 @@ interface ModuleSpec {
   beforeEvaluation?: {
     context?: Record<string, unknown>;
     throwFor?: { type: string; key: string };
+    featureKey?: Record<string, string>;
   };
   afterEvaluation?: { type: string; set: Record<string, unknown> };
   observeEvaluation?: { throws: boolean };
@@ -52,21 +53,33 @@ const fixture = JSON.parse(
   cases: Case[];
 };
 
-/** A module that behaves as the fixture describes it. */
+const KNOWN: Record<string, string[]> = {
+  beforeEvaluation: ["context", "throwFor", "featureKey"],
+  afterEvaluation: ["type", "set"],
+  observeEvaluation: ["throws"],
+};
+
+/** A module that behaves as the fixture describes it, refusing what the runner cannot build. */
 function moduleOf(spec: ModuleSpec, index: number): FeaturevisorModule {
+  for (const [phase, parts] of Object.entries(spec)) {
+    if (!KNOWN[phase]) throw new Error(`Unknown module phase ${phase}`);
+    for (const part of Object.keys(parts as object))
+      if (KNOWN[phase].indexOf(part) === -1) throw new Error(`Unknown ${phase} part ${part}`);
+  }
   const module: FeaturevisorModule = { name: `case-module-${index}` };
   const before = spec.beforeEvaluation;
   if (before)
     module.beforeEvaluation = (options) => {
       const throwFor = before.throwFor;
-      const key =
-        (options as { featureKey?: string; key?: string }).featureKey ??
-        (options as { key?: string }).key;
+      const featureKey = (options as { featureKey?: string }).featureKey;
+      const key = featureKey ?? (options as { key?: string }).key;
       if (throwFor && options.type === throwFor.type && key === throwFor.key)
         throw new Error("module failed");
-      return before.context
-        ? { ...options, context: { ...options.context, ...before.context } }
-        : options;
+      let next = options;
+      if (before.context) next = { ...next, context: { ...next.context, ...before.context } };
+      const redirect = featureKey !== undefined && before.featureKey?.[featureKey];
+      if (redirect) next = { ...next, featureKey: redirect } as typeof options;
+      return next;
     };
   const after = spec.afterEvaluation;
   if (after)

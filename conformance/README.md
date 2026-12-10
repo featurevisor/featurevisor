@@ -343,9 +343,14 @@ in order, each behaving as described:
   every evaluation.
 - `beforeEvaluation.throwFor` throws for an evaluation of its `type` whose
   feature key, or package entry key, is its `key`.
+- `beforeEvaluation.featureKey` maps a feature key to the one to evaluate
+  instead, for every evaluation whose feature key it names.
 - `afterEvaluation` returns, for an evaluation of its `type`, a copy with the
   fields in `set`, and every other evaluation as it is.
 - `observeEvaluation.throws` throws on every observation.
+
+Refuse a case whose modules name a phase or a part the runner does not know,
+before adding any module, so a fixture that grows fails clearly.
 
 Then add a recording module, whose `afterEvaluation` records the `type` and
 `key` of what it gets and returns it unchanged, and whose `observeEvaluation`

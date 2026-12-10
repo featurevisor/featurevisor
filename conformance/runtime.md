@@ -1022,7 +1022,10 @@ is:
 when the reason is `error`. `key` names the datafile entry it read: the
 feature's key for flags, variations and a feature's variables, the feature a
 module's `beforeEvaluation` redirected to when it changed `featureKey`, a
-global variable's own key, and a package's entry key. A global variable's
+global variable's own key, and a package's entry key. A failed evaluation is
+named as a successful one would be, after every `beforeEvaluation` that ran:
+its `key` and `featureKey` name the feature a module redirected to, and its
+observers get the context those modules left. A global variable's
 evaluation has no `featureKey`, which tells it from a feature's variable of the
 same name. Feature evaluations keep every other field they have, and a
 package's evaluation carries the package's answer in `details`. `error`, and
