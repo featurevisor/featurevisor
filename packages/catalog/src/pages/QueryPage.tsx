@@ -39,7 +39,7 @@ import { toMarkdown } from "../query/markdown";
 import { evaluates, type Report } from "../query/report";
 import { summaryOf } from "../query/summary";
 import { QueryCheatSheet } from "./QueryCheatSheet";
-import { KEYWORD_CLASS, highlight } from "./queryHighlight";
+import { KEYWORD_CLASS, highlight, markErrors } from "./queryHighlight";
 import {
   EVALUATION_LIMIT,
   datafileEnvironments,
@@ -172,6 +172,9 @@ export function QueryPage() {
     [index, environments],
   );
   const parsed = React.useMemo(() => parseFql(ran, project), [ran, project]);
+  // Errors are about the query that ran, so the editor marks them only while it shows that query
+  const marked = draft === ran ? parsed.errors : undefined;
+  const editorRef = React.useRef<HTMLTextAreaElement | null>(null);
   const scenarios = useScenarioPeople(index, setKey);
   // Names the editor completes
   const completions = React.useMemo<CompletionSource>(() => {
@@ -254,8 +257,21 @@ export function QueryPage() {
         onChange={setDraft}
         onRun={() => run(draft)}
         completions={completions}
+        errors={marked}
+        textareaRef={editorRef}
       />
-      <Errors errors={parsed.errors} />
+      <Errors
+        errors={parsed.errors}
+        onSelect={
+          marked &&
+          ((error) => {
+            // Selects what the error is about, or puts the caret where something is missing
+            const textarea = editorRef.current;
+            textarea?.focus();
+            textarea?.setSelectionRange(error.start, error.end);
+          })
+        }
+      />
       {report && <Results report={report} index={index} setKey={setKey} />}
     </>
   );
@@ -533,6 +549,10 @@ function ExamplesMenu(props: {
 const EDITOR_TEXT =
   "m-0 p-4 font-mono text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]";
 
+/** A wavy line under what an error is about, as editors mark them */
+const ERROR_MARK =
+  "underline decoration-rose-500 decoration-wavy decoration-[1.5px] underline-offset-[5px] [text-decoration-skip-ink:none]";
+
 /** How each kind of completion shows its label, as the editor colours the same words */
 const COMPLETION_CLASSES: Record<CompletionKind, string> = {
   keyword: KEYWORD_CLASS,
@@ -557,11 +577,15 @@ function FqlEditor(props: {
   onChange: (value: string) => void;
   onRun: () => void;
   completions: CompletionSource;
+  /** Errors in the query shown, each underlined where it is */
+  errors?: FqlError[];
+  textareaRef?: React.MutableRefObject<HTMLTextAreaElement | null>;
 }) {
-  const { value } = props;
-  const segments = React.useMemo(() => highlight(value), [value]);
+  const { value, errors } = props;
+  const segments = React.useMemo(() => markErrors(highlight(value), errors || []), [value, errors]);
   const boxRef = React.useRef<HTMLDivElement | null>(null);
-  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const ownRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const textareaRef = props.textareaRef ?? ownRef;
   const markerRef = React.useRef<HTMLSpanElement | null>(null);
   const activeRef = React.useRef<HTMLLIElement | null>(null);
   const [caret, setCaret] = React.useState<number | null>(null);
@@ -654,8 +678,16 @@ function FqlEditor(props: {
     >
       <pre aria-hidden="true" className={`${EDITOR_TEXT} pointer-events-none text-text`}>
         {segments.map((segment, index) =>
-          segment.className ? (
-            <span key={index} className={segment.className}>
+          segment.error && !segment.text ? (
+            // Where something is missing: a mark one character wide that takes no room
+            <span key={index} className={`absolute ${ERROR_MARK}`}>
+              {"\u00a0"}
+            </span>
+          ) : segment.className || segment.error ? (
+            <span
+              key={index}
+              className={[segment.className, segment.error && ERROR_MARK].filter(Boolean).join(" ")}
+            >
               {segment.text}
             </span>
           ) : (
@@ -767,18 +799,31 @@ function FqlEditor(props: {
   );
 }
 
-function Errors(props: { errors: FqlError[] }) {
+function Errors(props: { errors: FqlError[]; onSelect?: (error: FqlError) => void }) {
   if (!props.errors.length) return null;
   return (
     <ul className="space-y-1 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800">
-      {props.errors.map((error, index) => (
-        <li key={index}>
-          <span className="font-semibold">
-            Line {error.line}, column {error.column}:
-          </span>{" "}
-          {error.message}
-        </li>
-      ))}
+      {props.errors.map((error, index) => {
+        const where = `Line ${error.line}, column ${error.column}:`;
+        return (
+          <li key={index}>
+            {/* Selects what the error is about in the editor, once it shows the query that ran */}
+            {props.onSelect ? (
+              <button
+                type="button"
+                onClick={() => props.onSelect!(error)}
+                title="Select it in the query"
+                className="cursor-pointer rounded-sm font-semibold underline decoration-rose-300 underline-offset-2 outline-none hover:decoration-rose-600 focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                {where}
+              </button>
+            ) : (
+              <span className="font-semibold">{where}</span>
+            )}{" "}
+            {error.message}
+          </li>
+        );
+      })}
     </ul>
   );
 }

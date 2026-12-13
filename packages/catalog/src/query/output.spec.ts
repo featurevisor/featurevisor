@@ -124,14 +124,18 @@ describe("query output", () => {
     expect(text).toContain(summaryOf(run("FROM features SELECT feature(key)")).lens!);
   });
 
-  it("spreads a matrix's columns across, headed by what goes across", () => {
+  it("spreads a pivot's columns across, headed by what goes across", () => {
     const result = run(
-      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production AS MATRIX BY ENVIRONMENT ORDER BY key",
+      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key",
     );
     expect(headingsOf(result)).toEqual(["key", "enabled (staging)", "enabled (production)"]);
     const [heading, checkout] = toText(result).split("\n");
     expect(heading).toBe("key       enabled (staging)  enabled (production)");
     expect(checkout).toBe("checkout  On                 50%");
+    expect(toJson(result, ["staging", "production"])).toMatchObject({
+      pivot: "environment",
+      across: ["staging", "production"],
+    });
   });
 
   it("says how many rows LIMIT left out", () => {
@@ -141,7 +145,7 @@ describe("query output", () => {
   });
 
   it("prints only the summary when nothing matches", () => {
-    expect(toText(run("FROM features WHERE key == 'nothing'"))).toBe(`0 rows · ${BETA_NOTE}`);
+    expect(toText(run("FROM features WHERE key = 'nothing'"))).toBe(`0 rows · ${BETA_NOTE}`);
   });
 
   it("paints headings bold and the summary dim only when asked", () => {
@@ -152,9 +156,9 @@ describe("query output", () => {
     expect(coloured).toContain(`\x1b[2m2 rows · ${BETA_NOTE}\x1b[22m`);
   });
 
-  it("writes the page's Markdown, splitting a matrix's columns as the table does", () => {
+  it("writes the page's Markdown, splitting a pivot's columns as the table does", () => {
     const result = run(
-      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production AS MATRIX BY ENVIRONMENT ORDER BY key",
+      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key",
     );
     expect(toMarkdown(result)).toBe(
       [
@@ -181,7 +185,7 @@ describe("query output", () => {
 
   it("gives scripts each cell's value and what decided it", () => {
     const query =
-      "FROM features WHERE key == 'checkout' SELECT key, feature(key) CONTEXT { country: 'nl', userId: 'user-1' } ENVIRONMENT production";
+      "FROM features WHERE key = 'checkout' SELECT key, feature(key) CONTEXT { country: 'nl', userId: 'user-1' } ENVIRONMENT production";
     const { report } = parseFql(query, project);
     const result = run(query);
     const json = toJson(result, datafileEnvironments(report!, true));
@@ -198,13 +202,14 @@ describe("query output", () => {
       why: { lens: "context", reason: "rule", ruleKey: "nl" },
     });
     expect(json.lenses).toEqual(["context"]);
+    expect(json.pivot).toBeUndefined();
     // Plain data, so it survives JSON as it is
     expect(JSON.parse(JSON.stringify(json))).toEqual(json);
   });
 
   it("stops at the limit a caller gives, the page's by default", () => {
     const query =
-      "FROM features SELECT key, feature(key) VARY country ['nl', 'de'] ENVIRONMENT staging, production";
+      "FROM features SELECT key, feature(key) FOR EACH country ['nl', 'de'] ENVIRONMENT staging, production";
     expect(run(query).tooMany).toBeUndefined();
     expect(run(query, 3).tooMany).toBe(8);
     expect(EVALUATION_LIMIT).toBe(20000);

@@ -85,12 +85,14 @@ async function readReport(
   );
 }
 
-/** A parse error as a compiler prints one, with the line and a caret under the column */
+/** A parse error as a compiler prints one, with the line and carets under what it is about */
 function formatParseError(error: FqlError, text: string, source: string | undefined) {
   const where = `${source ? `${source}:` : ""}${error.line}:${error.column}: ${error.message}`;
   const line = text.split(/\r?\n/)[error.line - 1];
   if (line === undefined) return where;
-  return `${where}\n  ${line}\n  ${" ".repeat(error.column - 1)}^`;
+  // As far as the range goes on this line, and one caret where something is missing
+  const width = Math.max(1, Math.min(error.end - error.start, line.length - error.column + 1));
+  return `${where}\n  ${line}\n  ${" ".repeat(error.column - 1)}${"^".repeat(width)}`;
 }
 
 /** A set's index and project, which every report against the set reads */

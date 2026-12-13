@@ -84,14 +84,14 @@ export function examplesFor(source: ExampleSource): ExampleGroup[] {
           about: "Features without an owner, a description or tests",
           query: lines(
             "FROM features",
-            "WHERE owner notExists or description notExists or tested == false",
+            "WHERE owner notExists or description notExists or not tested",
             "SELECT key, owner, description, tested",
           ),
         },
         {
           title: "Unused segments",
           about: "Segments no feature or global variable depends on",
-          query: lines("FROM segments", "WHERE usedBy == 0", "SELECT key, description"),
+          query: lines("FROM segments", "WHERE usedBy = 0", "SELECT key, description"),
         },
         ...optional(
           attribute && {
@@ -159,10 +159,10 @@ export function examplesFor(source: ExampleSource): ExampleGroup[] {
           about: "Features partly rolled out in production, furthest first",
           query: lines(
             "FROM features",
-            "WHERE rollout(feature(key)) > 0 and rollout(feature(key)) < 100",
+            "WHERE share > 0 and share < 100",
             "ENVIRONMENT production",
-            "SELECT key, owner, rollout(feature(key)) AS 'Rollout'",
-            "ORDER BY 'Rollout' DESC",
+            "SELECT key, owner, rollout(feature(key)) AS share",
+            "ORDER BY share DESC",
           ),
         },
         {
@@ -170,10 +170,10 @@ export function examplesFor(source: ExampleSource): ExampleGroup[] {
           about: "Fully on in staging, not yet for everyone in production",
           query: lines(
             "FROM features",
-            "WHERE rollout(feature(key, 'staging')) == 100",
+            "WHERE rollout(feature(key, 'staging')) = 100",
             "  and rollout(feature(key, 'production')) < 100",
-            "SELECT key, owner, feature(key, 'staging') AS 'Staging',",
-            "  feature(key, 'production') AS 'Production'",
+            "SELECT key, owner, feature(key, 'staging') AS Staging,",
+            "  feature(key, 'production') AS Production",
           ),
         },
         {
@@ -181,10 +181,10 @@ export function examplesFor(source: ExampleSource): ExampleGroup[] {
           about: "Features whose rules differ, in staging and production",
           query: lines(
             "FROM features",
-            "WHERE differs == true",
+            "WHERE differs",
             "ENVIRONMENT staging, production",
             "SELECT feature(key)",
-            "AS MATRIX BY ENVIRONMENT",
+            "PIVOT BY environment",
           ),
         },
         {
@@ -192,7 +192,7 @@ export function examplesFor(source: ExampleSource): ExampleGroup[] {
           about: "Deprecated features someone still gets in production",
           query: lines(
             "FROM features",
-            "WHERE deprecated == true and rollout(feature(key)) > 0",
+            "WHERE deprecated and rollout(feature(key)) > 0",
             "ENVIRONMENT production",
             "SELECT key, owner, feature(key)",
           ),
@@ -203,11 +203,11 @@ export function examplesFor(source: ExampleSource): ExampleGroup[] {
             about: `${feature.key} for every audience its rules name, in each environment`,
             query: lines(
               "FROM features",
-              `WHERE key == ${quote(feature.key)}`,
-              "VARY *",
+              `WHERE key = ${quote(feature.key)}`,
+              "FOR EACH *",
               "ENVIRONMENT *",
               "SELECT feature(key)",
-              "AS MATRIX BY ENVIRONMENT",
+              "PIVOT BY environment",
             ),
           },
         ),
@@ -233,9 +233,9 @@ export function examplesFor(source: ExampleSource): ExampleGroup[] {
             query: lines(
               "FROM features",
               "WHERE variations notEmpty",
-              `VARY ${attribute}`,
+              `FOR EACH ${attribute}`,
               "SELECT feature(key).variation",
-              "AS MATRIX BY ENVIRONMENT",
+              "PIVOT BY environment",
             ),
           },
         ),
@@ -246,8 +246,8 @@ export function examplesFor(source: ExampleSource): ExampleGroup[] {
               title: `Who gets ${treatment}`,
               about: `Each ${attribute} where everyone gets ${experiment.key}'s ${treatment}`,
               query: lines(
-                `VARY ${attribute}`,
-                `WHERE feature(${quote(experiment.key)}).variation == ${quote(treatment)}`,
+                `FOR EACH ${attribute}`,
+                `WHERE feature(${quote(experiment.key)}).variation = ${quote(treatment)}`,
                 `SELECT ${attribute}, feature(${quote(experiment.key)}).variation`,
               ),
             },
@@ -284,7 +284,7 @@ export function examplesFor(source: ExampleSource): ExampleGroup[] {
               title: "Columns from anywhere",
               about: `A row per ${attribute}, columns from features and a global variable`,
               query: lines(
-                `VARY ${attribute}`,
+                `FOR EACH ${attribute}`,
                 "SELECT",
                 [
                   `  ${attribute}`,
@@ -305,12 +305,12 @@ export function examplesFor(source: ExampleSource): ExampleGroup[] {
         ...optional(
           attribute && {
             title: `Global variables by ${attribute}`,
-            about: `Every global variable's value for each ${attribute} its overrides name`,
+            about: `Every global variable's value, with each ${attribute} its overrides name across the top`,
             query: lines(
               "FROM variables",
-              `VARY ${attribute}`,
+              `FOR EACH ${attribute}`,
               "SELECT variable(key)",
-              "AS MATRIX BY ENVIRONMENT",
+              `PIVOT BY ${attribute}`,
             ),
           },
         ),

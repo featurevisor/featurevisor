@@ -69,7 +69,15 @@ interface Lexed {
   type?: ExpressionTokenType;
 }
 
-function lex(source: string): Lexed[] {
+/**
+ * FQL's WHERE: a single `=` compares, `AND`, `OR` and `NOT` may be capitals, a name alone is a
+ * property rather than a segment, and a heading may take double quotes.
+ */
+export interface ColourOptions {
+  fql?: boolean;
+}
+
+function lex(source: string, fql: boolean): Lexed[] {
   const tokens: Lexed[] = [];
   let at = 0;
   let lineStart = true;
@@ -88,7 +96,8 @@ function lex(source: string): Lexed[] {
       () => ["matches", "notMatches"].includes(last()?.text ?? ""),
     ],
     ["number", /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/],
-    ["symbol", /^(?:==|!=|>=|<=|>|<)/],
+    ["symbol", fql ? /^(?:==|!=|>=|<=|=|>|<)/ : /^(?:==|!=|>=|<=|>|<)/],
+    ["word", /^"(?:[^"\\\n]|\\.)*"/, () => fql],
     ["word", /^[A-Za-z_][\w-]*(?:[./][A-Za-z_][\w-]*)*/],
     ["punctuation", /^[()[\],.*]/],
   ];
@@ -112,7 +121,7 @@ function lex(source: string): Lexed[] {
 }
 
 /** The colour of each token, from its neighbours */
-function classify(tokens: Lexed[]): Lexed[] {
+function classify(tokens: Lexed[], fql: boolean): Lexed[] {
   const parentheses: ExpressionTokenType[] = [];
   const near = (k: number, step: number) => {
     for (let j = k + step; j >= 0 && j < tokens.length; j += step)
@@ -125,7 +134,7 @@ function classify(tokens: Lexed[]): Lexed[] {
     const before = near(k, -1);
     const after = near(k, 1);
     if (token.kind === "word") {
-      if (LOGIC.includes(token.text)) token.type = "logic";
+      if (LOGIC.includes(fql ? token.text.toLowerCase() : token.text)) token.type = "logic";
       else if (CONSTANTS.includes(token.text)) token.type = "constant";
       else if (after?.text === "(" && CALLS.includes(token.text)) token.type = "call";
       else if (
@@ -141,7 +150,7 @@ function classify(tokens: Lexed[]): Lexed[] {
         after?.text === "["
       )
         token.type = "name";
-      else token.type = "segment";
+      else token.type = fql ? "name" : "segment";
     } else if (token.text === "(") {
       parentheses.push(before?.type === "call" ? "punctuation" : "logic");
       token.type = parentheses[parentheses.length - 1];
@@ -158,8 +167,9 @@ function classify(tokens: Lexed[]): Lexed[] {
 }
 
 /** An expression's tokens, one list a line, with indent guides inside groups */
-export function colourExpression(source: string): ExpressionToken[][] {
-  const tokens = classify(lex(source));
+export function colourExpression(source: string, options: ColourOptions = {}): ExpressionToken[][] {
+  const fql = Boolean(options.fql);
+  const tokens = classify(lex(source, fql), fql);
   const lines: ExpressionToken[][] = [];
   let current: Lexed[] = [];
   let depth = 0;

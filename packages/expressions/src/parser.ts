@@ -106,12 +106,15 @@ class Parser {
   private readonly maxDepth: number;
   /** The last leaf parsed, to explain what may have been meant after it. */
   private lastLeaf?: ExpressionLeafNode;
+  /** How equality is written: `==` in conditions, `=` with `singleEquals`. */
+  private readonly eq: string;
 
   constructor(
     private readonly source: string,
     private readonly options: ExpressionOptions,
   ) {
     this.maxDepth = options.maxDepth ?? DEFAULT_MAX_DEPTH;
+    this.eq = options.singleEquals ? "=" : "==";
   }
 
   run(): ExpressionNode {
@@ -370,7 +373,7 @@ class Parser {
         "A condition starts with a name, not a value.",
         start,
         start + 1,
-        "Put the name first, such as country == 'nl'.",
+        `Put the name first, such as country ${this.eq} 'nl'.`,
       );
     }
     if (!this.isName(character)) this.unexpected();
@@ -385,7 +388,7 @@ class Parser {
         // `semver(read) > name` says the same as `read > semver(name)`, and a version written
         // in quotes stays in semver(...), so `semver('5.5.0') < name` is `name > semver('5.5.0')`.
         const written =
-          /^\(\s*((?:[^()'\n]|'[^'\n]*'|\([^()\n]*\))+?)\s*\)\s*(==|!=|<=|>=|<|>)\s*([a-zA-Z_][\w./-]*)(?![\w(])/.exec(
+          /^\(\s*((?:[^()'\n]|'[^'\n]*'|\([^()\n]*\))+?)\s*\)\s*(==|!=|<=|>=|=|<|>)\s*([a-zA-Z_][\w./-]*)(?![\w(])/.exec(
             this.source.slice(nameEnd),
           );
         const flipped = written && { "<": ">", ">": "<", "<=": ">=", ">=": "<=" }[written[2]];
@@ -420,7 +423,7 @@ class Parser {
         nameEnd,
         name === "true"
           ? "Use '*' as the whole value to match everyone."
-          : "Compare a name with it, such as isPremium == " + name + ".",
+          : `Compare a name with it, such as isPremium ${this.eq} ${name}.`,
       );
     }
     const keyword = KEYWORDS.find((word) => word === name.toLowerCase());
@@ -460,8 +463,8 @@ class Parser {
         ? `A segment is named on its own: ${inside[1]}.`
         : name === "attribute" && inside
           ? valueSide
-            ? `An attribute is named on its own after an operator too: ... == ${inside[1]}`
-            : `An attribute is named on its own before its operator: ${inside[1]} == ...`
+            ? `An attribute is named on its own after an operator too: ... ${this.eq} ${inside[1]}`
+            : `An attribute is named on its own before its operator: ${inside[1]} ${this.eq} ...`
           : this.options.input
             ? "The calls are feature('...'), variable('...'), input('...') and semver('...')."
             : "The calls are feature('...'), variable('...') and semver('...').";
@@ -566,7 +569,7 @@ class Parser {
         "An input read needs a comparison.",
         start,
         subjectEnd,
-        `Compare it, such as ${subject} == 'business'.`,
+        `Compare it, such as ${subject} ${this.eq} 'business'.`,
       );
     }
     return this.leaf({
@@ -604,7 +607,7 @@ class Parser {
         "A feature on the value side reads one of its variables.",
         start,
         this.pos,
-        `Name the variable, such as feature(${quote(feature)}).threshold. Compare a flag on its own, such as feature(${quote(feature)}) == true.`,
+        `Name the variable, such as feature(${quote(feature)}).threshold. Compare a flag on its own, such as feature(${quote(feature)}) ${this.eq} true.`,
       );
     }
     if (accessor.style === "dot" && accessor.name === "variation") {
@@ -613,7 +616,7 @@ class Parser {
         "A variation is compared on the left, with a variation name.",
         accessorStart,
         this.pos,
-        `Write feature(${quote(feature)}).variation == 'control'.`,
+        `Write feature(${quote(feature)}).variation ${this.eq} 'control'.`,
       );
     }
     const path = this.parsePath();
@@ -635,7 +638,7 @@ class Parser {
           "A variable read needs a comparison.",
           start,
           subjectEnd,
-          `Compare it, such as ${subject} == true.`,
+          `Compare it, such as ${subject} ${this.eq} true.`,
         );
       }
       return this.leaf({
@@ -681,10 +684,10 @@ class Parser {
       }
       this.fail(
         "expression_feature_comparison",
-        "A feature compares only with == true or == false.",
+        `A feature compares only with ${this.eq} true or ${this.eq} false.`,
         comparison.operatorStart,
         this.comparisonEnd(comparison),
-        `Write ${subject} on its own for enabled, ${subject} == false for disabled, or read its variation with ${subject}.variation == 'control'.`,
+        `Write ${subject} on its own for enabled, ${subject} ${this.eq} false for disabled, or read its variation with ${subject}.variation ${this.eq} 'control'.`,
       );
     }
 
@@ -708,7 +711,7 @@ class Parser {
           "A variation needs a comparison.",
           start,
           this.pos,
-          `Compare it, such as ${subject} == 'control'.`,
+          `Compare it, such as ${subject} ${this.eq} 'control'.`,
         );
       }
       const value = comparison.value;
@@ -730,20 +733,20 @@ class Parser {
           "Values are quoted.",
           value.start,
           value.end,
-          `Write ${subject} == ${quote(value.attribute)}.`,
+          `Write ${subject} ${this.eq} ${quote(value.attribute)}.`,
         );
       }
       const sample = value?.type === "string" ? quote(value.value) : "'control'";
       this.fail(
         "expression_variation_comparison",
-        "A variation compares only with == and a string.",
+        `A variation compares only with ${this.eq} and a string.`,
         comparison.operatorStart,
         this.comparisonEnd(comparison),
         comparison.operator === "notEquals"
-          ? `Write not (${subject} == ${sample}).`
+          ? `Write not (${subject} ${this.eq} ${sample}).`
           : comparison.operator === "in"
-            ? `Join one comparison per variation with or, such as ${subject} == ${sample} or ${subject} == 'treatment'.`
-            : `Write ${subject} == ${sample}.`,
+            ? `Join one comparison per variation with or, such as ${subject} ${this.eq} ${sample} or ${subject} ${this.eq} 'treatment'.`
+            : `Write ${subject} ${this.eq} ${sample}.`,
       );
     }
 
@@ -757,7 +760,7 @@ class Parser {
         "A variable read needs a comparison.",
         start,
         subjectEnd,
-        `Compare it, such as ${subject} == true.`,
+        `Compare it, such as ${subject} ${this.eq} true.`,
       );
     }
     return this.leaf({
@@ -931,12 +934,13 @@ class Parser {
       (operator) => operator.toLowerCase() === word.toLowerCase(),
     );
     if (treeOperator) {
+      const spelling = TREE_OPERATOR_HINTS[treeOperator].replace(/^==/, this.eq);
       this.fail(
         "expression_tree_operator",
-        `\`${word}\` is written \`${TREE_OPERATOR_HINTS[treeOperator]}\` in an expression.`,
+        `\`${word}\` is written \`${spelling}\` in an expression.`,
         start,
         wordEnd,
-        `Write ${subject} ${TREE_OPERATOR_HINTS[treeOperator].replace("'...'", "'5.5.0'")}${treeOperator.startsWith("semver") ? "" : " ..."}.`,
+        `Write ${subject} ${spelling.replace("'...'", "'5.5.0'")}${treeOperator.startsWith("semver") ? "" : " ..."}.`,
       );
     }
     if (word.toLowerCase() === "is") {
@@ -945,7 +949,7 @@ class Parser {
         "`is` is not an operator.",
         start,
         wordEnd,
-        `Write ${subject} == ..., or ${subject} isNull for a null value.`,
+        `Write ${subject} ${this.eq} ..., or ${subject} isNull for a null value.`,
       );
     }
     if (word.toLowerCase() === "like") {
@@ -976,7 +980,7 @@ class Parser {
     if (three === "===" || three === "!==") {
       this.fail(
         "expression_triple_equals",
-        `\`${three}\` is written \`${three.slice(0, 2)}\` in an expression.`,
+        `\`${three}\` is written \`${three === "===" ? this.eq : "!="}\` in an expression.`,
         start,
         start + 3,
       );
@@ -998,6 +1002,15 @@ class Parser {
         start + 2,
       );
     }
+    if (two === "==" && this.options.singleEquals) {
+      this.fail(
+        "expression_double_equals",
+        "Equality is a single `=` here, as SQL writes it.",
+        start,
+        start + 2,
+        `Write ${subject} = ...`,
+      );
+    }
     if (two === "==" || two === "!=" || two === "<=" || two === ">=") {
       this.pos += 2;
       return two as Symbol;
@@ -1014,6 +1027,10 @@ class Parser {
     if (character === "<" || character === ">") {
       this.pos++;
       return character;
+    }
+    if (character === "=" && this.options.singleEquals) {
+      this.pos++;
+      return "==";
     }
     if (character === "=") {
       this.fail(
@@ -1540,10 +1557,12 @@ class Parser {
     if (character === "=") {
       this.fail(
         "expression_single_equals",
-        "A single `=` does not compare.",
+        this.options.singleEquals
+          ? "Expected a name before `=`."
+          : "A single `=` does not compare.",
         start,
         start + 1,
-        "Use ==.",
+        this.options.singleEquals ? undefined : "Use ==.",
       );
     }
 

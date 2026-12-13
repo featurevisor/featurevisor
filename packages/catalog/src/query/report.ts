@@ -27,8 +27,6 @@ export const SUBJECTS: Record<string, Subject> = {
   attributes: "attribute",
 };
 
-export type ReportLayout = "table" | "matrix";
-
 /**
  * An attribute the rows vary by. No values means the values the rows' conditions compare, plus
  * any other. The attribute `*` means every attribute those conditions compare.
@@ -47,7 +45,7 @@ export interface ReportVary {
   labels?: Array<string | undefined>;
 }
 
-/** The attributes a VARY sets: its own, or every key its people name, in the order they appear */
+/** The attributes a FOR EACH item sets: its own, or every key its people name, in the order they appear */
 export function varyAttributes(vary: ReportVary): string[] {
   if (!vary.people) return [vary.attribute];
   const keys = new Set<string>();
@@ -117,9 +115,11 @@ export interface Report {
   group: ReportColumn[];
   sort: ReportSort[];
   limit?: number;
-  as: ReportLayout;
-  /** What a matrix puts across the top: `BY ENVIRONMENT` each environment, `BY CONTEXT` each context */
-  across?: "environment" | "context";
+  /**
+   * What PIVOT BY puts across the top: `environment` each environment, `context` each context,
+   * or an attribute FOR EACH varies, or `at`, each of its values. None is a table.
+   */
+  pivot?: string;
 }
 
 /** Whether a report reads what someone gets, so it needs datafiles and people */
@@ -217,7 +217,7 @@ export interface ReportPerson {
   values: Record<string, unknown>;
   label: string;
   person: Person;
-  /** For each VARY list whose people `AS` names, this context's name in it, by its place in VARY */
+  /** For each FOR EACH list whose people `AS` names, this context's name in it, by its place */
   names?: Record<number, string>;
   /** CONTEXT's alone, with nothing varied, so a row's title leaves it out */
   base?: true;
@@ -226,7 +226,7 @@ export interface ReportPerson {
 const joined = (label: string, part: string) => (label ? `${label} · ${part}` : part);
 
 /** How one varied value reads in a context's name: `at 50` for a place in the rollout */
-const partOf = (attribute: string, value: unknown) =>
+export const partOf = (attribute: string, value: unknown) =>
   attribute === "at" ? `at ${formatValue(value)}` : formatValue(value);
 
 /** The contexts a report evaluates for: CONTEXT's, or one per combination of the values varied */
@@ -287,11 +287,11 @@ export function whoGetsThisQuery(
 ) {
   return [
     `FROM ${type === "feature" ? "features" : "variables"}`,
-    `WHERE key == ${quote(key)}`,
-    "VARY *",
+    `WHERE key = ${quote(key)}`,
+    "FOR EACH *",
     ...(environments.length ? [`ENVIRONMENT ${environments.join(", ")}`] : []),
     `SELECT ${type === "feature" ? "feature(key)" : "variable(key)"}`,
-    "AS MATRIX BY ENVIRONMENT",
+    "PIVOT BY environment",
   ].join("\n");
 }
 

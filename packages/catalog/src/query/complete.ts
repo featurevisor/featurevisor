@@ -79,8 +79,13 @@ const CLAUSE_ITEMS: Array<{ clause: string; item: CompletionItem }> = [
     item: { label: "AT", insert: "AT ", detail: "a place in every rollout", kind: "keyword" },
   },
   {
-    clause: "VARY",
-    item: { label: "VARY", insert: "VARY ", detail: "a row per value or context", kind: "keyword" },
+    clause: "FOR",
+    item: {
+      label: "FOR EACH",
+      insert: "FOR EACH ",
+      detail: "a row for each value or context",
+      kind: "keyword",
+    },
   },
   {
     clause: "ENVIRONMENT",
@@ -113,39 +118,26 @@ const CLAUSE_ITEMS: Array<{ clause: string; item: CompletionItem }> = [
     item: { label: "LIMIT", insert: "LIMIT ", detail: "the first rows only", kind: "keyword" },
   },
   {
-    clause: "AS",
-    item: { label: "AS TABLE", insert: "AS TABLE", detail: "layout", kind: "keyword" },
-  },
-  {
-    clause: "AS",
+    clause: "PIVOT",
     item: {
-      label: "AS MATRIX BY ENVIRONMENT",
-      insert: "AS MATRIX BY ENVIRONMENT",
-      detail: "each environment across the top",
-      kind: "keyword",
-    },
-  },
-  {
-    clause: "AS",
-    item: {
-      label: "AS MATRIX BY CONTEXT",
-      insert: "AS MATRIX BY CONTEXT",
-      detail: "each context across the top",
+      label: "PIVOT BY",
+      insert: "PIVOT BY ",
+      detail: "what goes across the top",
       kind: "keyword",
     },
   },
 ];
 
-/** What a matrix puts across the top, after `BY` */
+/** What PIVOT BY puts across the top besides an attribute's values */
 const ACROSS: Array<[string, string]> = [
-  ["ENVIRONMENT", "each environment across the top"],
-  ["CONTEXT", "each context across the top"],
+  ["environment", "each environment across the top"],
+  ["context", "each context across the top"],
 ];
 
 /** WHERE's operators for each type of property, each with what it asks */
 export const OPERATORS: Record<PropertyType, Array<[string, string]>> = {
   text: [
-    ["==", "equals"],
+    ["=", "equals"],
     ["!=", "does not equal"],
     ["in", "one of a list"],
     ["notIn", "none of a list"],
@@ -164,11 +156,11 @@ export const OPERATORS: Record<PropertyType, Array<[string, string]>> = {
     ["notEmpty", "has items"],
   ],
   boolean: [
-    ["== true", "is true"],
-    ["== false", "is false"],
+    ["= true", "is true"],
+    ["= false", "is false"],
   ],
   number: [
-    ["==", "equals"],
+    ["=", "equals"],
     ["!=", "does not equal"],
     [">", "more than"],
     [">=", "at least"],
@@ -303,7 +295,7 @@ export function completeFql(
         text: token.text,
         call:
           token.text === "(" && sig[index - 1]?.type === "word" ? sig[index - 1].text : undefined,
-        // What it follows, which tells VARY's list of contexts from an attribute's values
+        // What it follows, which tells FOR EACH's list of contexts from an attribute's values
         after: sig[index - 1]?.text,
       });
     else if (")]}".includes(token.text)) brackets.pop();
@@ -327,6 +319,32 @@ export function completeFql(
   }
   const people = fromIndex === undefined;
   const grouped = used.has("GROUP");
+  // The headings SELECT gives, which WHERE and ORDER BY may name, and what PIVOT BY may name
+  const clauseOf = (keyword: string) => {
+    const start = allStarts.find((index) => all[index].text === keyword);
+    if (start === undefined) return [];
+    const end = allStarts.find((index) => index > start);
+    return all.slice(start + 1, end).filter(significant);
+  };
+  const headings = clauseOf("SELECT").flatMap((token, index, tokens) =>
+    tokens[index - 1]?.text === "AS" && (token.type === "word" || token.type === "name")
+      ? [token.text]
+      : [],
+  );
+  const pivots = [
+    ...allStarts
+      .filter((index) => all[index].text === "FOR")
+      .flatMap((index) => {
+        const end = allStarts.find((next) => next > index);
+        let depth = 0;
+        return all.slice(index + 1, end).flatMap((token) => {
+          if (token.type === "punctuation" && "([{".includes(token.text)) depth++;
+          if (token.type === "punctuation" && ")]}".includes(token.text)) depth--;
+          return depth === 0 && token.type === "word" ? [token.text] : [];
+        });
+      }),
+    ...(clauseOf("AT").filter((token) => token.text === ",").length ? ["at"] : []),
+  ];
 
   const result = (
     items: CompletionItem[],
@@ -550,10 +568,10 @@ export function completeFql(
     }
   }
 
-  // Attributes, as keys of CONTEXT's object or of a context in VARY's list
+  // Attributes, as keys of CONTEXT's object or of a context in FOR EACH's list
   if (
     innermost?.text === "{" &&
-    (clause === "CONTEXT" || clause === "VARY") &&
+    (clause === "CONTEXT" || clause === "FOR") &&
     (previous?.text === "{" || previous?.text === ",")
   ) {
     return result(
@@ -566,47 +584,40 @@ export function completeFql(
     );
   }
 
-  // `AS` before a layout
-  if (previous?.text === "AS" && innermost === undefined) {
+  // A heading or a context's name comes after AS, written freely
+  if (previous?.text === "AS") return null;
+  // What PIVOT BY puts across the top: environments, contexts, or what FOR EACH varies
+  if (clause === "PIVOT" && innermost === undefined && previous?.text === "PIVOT")
+    return result([{ label: "BY", insert: "BY ", kind: "keyword" }]);
+  if (clause === "PIVOT" && innermost === undefined && previous?.text === "BY") {
     return result([
-      { label: "TABLE", insert: "TABLE", detail: "layout", kind: "keyword" },
       ...ACROSS.map(([word, detail]) => ({
-        label: `MATRIX BY ${word}`,
-        insert: `MATRIX BY ${word}`,
+        label: word,
+        insert: word,
         detail,
         kind: "keyword" as const,
+      })),
+      ...[...new Set(pivots)].map((name) => ({
+        label: name,
+        insert: name,
+        detail: name === "at" ? "each place across the top" : "its values across the top",
+        kind: "attribute" as const,
       })),
     ]);
   }
-  // After a matrix, what goes across it
-  if (clause === "AS" && innermost === undefined && previous?.text === "MATRIX") {
-    return result(
-      ACROSS.map(([word, detail]) => ({
-        label: `BY ${word}`,
-        insert: `BY ${word}`,
-        detail,
-        kind: "keyword" as const,
-      })),
-    );
-  }
-  if (clause === "AS" && innermost === undefined && previous?.text === "BY") {
-    return result(
-      ACROSS.map(([word, detail]) => ({ label: word, insert: word, detail, kind: "keyword" })),
-    );
-  }
-  // A context in VARY's list, named for its column. An attribute's values, as in
-  // `VARY country ['nl', OTHER]`, take no names.
+  // A context in FOR EACH's list, named for its column. An attribute's values, as in
+  // `FOR EACH country ['nl', OTHER]`, take no names.
   if (
-    clause === "VARY" &&
+    clause === "FOR" &&
     innermost?.text === "[" &&
     brackets.length === 1 &&
-    (innermost.after === "VARY" || innermost.after === ",") &&
+    (innermost.after === "EACH" || innermost.after === ",") &&
     (previous?.text === "}" || previous?.text === "OTHER")
   ) {
     return result([
       {
-        label: "AS '…'",
-        insert: "AS ''",
+        label: 'AS "…"',
+        insert: 'AS ""',
         cursor: 4,
         detail: "a name for its column",
         kind: "keyword",
@@ -618,7 +629,7 @@ export function completeFql(
   const clauseKeywords = () =>
     CLAUSE_ITEMS.filter(({ clause: name }) => {
       if (name === "FROM") return starts.size === 0;
-      if (name === "VARY") return true;
+      if (name === "FOR") return true;
       return !used.has(name);
     }).map(({ item }) => item);
   const listStart = (...keywords: string[]) =>
@@ -655,11 +666,20 @@ export function completeFql(
               },
             ]
           : [];
-      return result([...properties(), ...reads(), ...details(), ...count]);
+      const named =
+        clause === "ORDER"
+          ? headings.map((heading) => ({
+              label: heading,
+              insert: heading,
+              detail: "a heading",
+              kind: "column" as const,
+            }))
+          : [];
+      return result([...named, ...properties(), ...reads(), ...details(), ...count]);
     }
     const after: CompletionItem[] =
       clause === "SELECT"
-        ? [{ label: "AS '…'", insert: "AS ''", cursor: 4, detail: "a heading", kind: "keyword" }]
+        ? [{ label: 'AS "…"', insert: 'AS ""', cursor: 4, detail: "a heading", kind: "keyword" }]
         : clause === "ORDER"
           ? [
               {
@@ -678,8 +698,10 @@ export function completeFql(
           : [];
     return result([...after, ...clauseKeywords()]);
   }
-  if (clause === "VARY") {
-    if (listStart("VARY"))
+  if (clause === "FOR") {
+    if (previous?.text === "FOR")
+      return result([{ label: "EACH", insert: "EACH ", kind: "keyword" }]);
+    if (listStart("EACH"))
       return result([
         { label: "*", insert: "*", detail: "every attribute compared", kind: "value" },
         {
@@ -767,10 +789,16 @@ export function completeFql(
             kind: "attribute" as const,
           }));
       return result([
+        ...headings.map((heading) => ({
+          label: heading,
+          insert: heading,
+          detail: "a heading",
+          kind: "column" as const,
+        })),
         ...properties(),
         ...reads(),
         ...details(),
-        ...(used.has("VARY") || used.has("CONTEXT") ? attributes : []),
+        ...(used.has("FOR") || used.has("CONTEXT") ? attributes : []),
       ]);
     }
     if (previous?.type === "word") {

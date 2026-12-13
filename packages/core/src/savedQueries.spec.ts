@@ -51,9 +51,9 @@ describe("core: queries kept in the project", () => {
         "",
         "query: |",
         "  FROM features",
-        "  WHERE rollout(feature(key)) > 0 and rollout(feature(key)) < 100",
-        "  SELECT key, rollout(feature(key)) AS 'Rollout'",
-        "  ORDER BY 'Rollout' DESC",
+        "  WHERE share > 0 and share < 100",
+        "  SELECT key, rollout(feature(key)) AS share",
+        "  ORDER BY share DESC",
         "",
       ].join("\n"),
     );

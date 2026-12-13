@@ -13,6 +13,12 @@ export interface ExpressionOptions {
    * `valueFrom` reads the other field. Defaults to false.
    */
   input?: boolean;
+  /**
+   * Compares with a single `=`, as SQL does, and refuses `==`, for query languages built on
+   * expressions, such as Query's WHERE. Messages then write `=` too. Conditions keep `==`.
+   * Defaults to false.
+   */
+  singleEquals?: boolean;
 }
 
 export type ExpressionSeverity = "error" | "warning";

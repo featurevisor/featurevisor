@@ -18,14 +18,14 @@ describe("parseFql", () => {
       [
         "# Where is foo on?",
         "FROM features",
-        "WHERE key == 'foo' and not archived == true",
+        "WHERE key = 'foo' and not archived",
         "CONTEXT { userId: 'user-1', country: 'nl' }",
-        "VARY device ['mobile', 'desktop', OTHER], country",
+        "FOR EACH device ['mobile', 'desktop', OTHER], country",
         "ENVIRONMENT *",
-        "SELECT key, feature(key), feature(key).variation AS 'Variation'",
+        'SELECT key, feature(key), feature(key).variation AS "Variation"',
         "ORDER BY owner DESC, key",
         "LIMIT 10",
-        "AS MATRIX BY ENVIRONMENT",
+        "PIVOT BY environment",
       ].join("\n"),
       project,
     );
@@ -51,9 +51,12 @@ describe("parseFql", () => {
         { column: { expr: { kind: "property", name: "key" } }, descending: false },
       ],
       limit: 10,
-      as: "matrix",
+      pivot: "environment",
     });
-    expect(report?.where).toBeDefined();
+    expect(report?.where?.conditions).toEqual([
+      { attribute: "key", operator: "equals", value: "foo" },
+      { not: [{ attribute: "archived", operator: "equals", value: true }] },
+    ]);
   });
 
   it("places everyone in every rollout with AT, a row each for several places", () => {
@@ -64,7 +67,7 @@ describe("parseFql", () => {
       vary: [],
     });
     expect(
-      parseFql("AT 10, 90\nVARY country ['nl']\nSELECT feature('foo')", project).report?.vary,
+      parseFql("AT 10, 90\nFOR EACH country ['nl']\nSELECT feature('foo')", project).report?.vary,
     ).toEqual([
       { attribute: "country", values: ["nl"] },
       { attribute: "at", values: [10, 90] },
@@ -75,19 +78,19 @@ describe("parseFql", () => {
     expect(messages("FROM features\nCONTEXT { country: 'de', at: 20 }")).toEqual([
       "A place in the rollout is a clause of its own, as test specs write it: AT 20.",
     ]);
-    expect(messages("VARY at [10, 90]\nSELECT feature('foo')")).toEqual([
+    expect(messages("FOR EACH at [10, 90]\nSELECT feature('foo')")).toEqual([
       "Places in the rollout are a clause of their own, a row each: AT 10, 50, 90.",
     ]);
   });
 
-  it("varies contexts written out, each a combination, and puts them across a matrix", () => {
+  it("makes a row for each context written out, and puts them across the top", () => {
     const { report, errors } = parseFql(
       [
         "FROM features",
         "CONTEXT { userId: 'user-1' }",
-        "VARY [{ country: 'nl', city: 'amsterdam' }, { country: 'gb', city: 'london' }, OTHER]",
+        "FOR EACH [{ country: 'nl', city: 'amsterdam' }, { country: 'gb', city: 'london' }, OTHER]",
         "SELECT feature(key)",
-        "AS MATRIX BY CONTEXT",
+        "PIVOT BY context",
       ].join("\n"),
       project,
     );
@@ -103,28 +106,29 @@ describe("parseFql", () => {
           ],
         },
       ],
-      as: "matrix",
-      across: "context",
+      pivot: "context",
     });
     expect(report!.vary[0].labels).toBeUndefined();
-    expect(messages("FROM features\nVARY []")[0]).toMatch(/list of contexts is empty/);
-    expect(messages("FROM features\nVARY ['nl']")[0]).toMatch(/holds contexts/);
-    expect(messages("FROM features\nVARY [{ country: 'nl', at: 10 }]")[0]).toMatch(/AT 10, 50, 90/);
+    expect(messages("FROM features\nFOR EACH []")[0]).toMatch(/list of contexts is empty/);
+    expect(messages("FROM features\nFOR EACH ['nl']")[0]).toMatch(/holds contexts/);
+    expect(messages("FROM features\nFOR EACH [{ country: 'nl', at: 10 }]")[0]).toMatch(
+      /AT 10, 50, 90/,
+    );
     expect(
-      messages("VARY [{ country: 'nl' }]\nSELECT feature('foo')\nAS MATRIX BY CONTEXT"),
+      messages("FOR EACH [{ country: 'nl' }]\nSELECT feature('foo')\nPIVOT BY context"),
     ).toEqual([
-      "AS MATRIX BY CONTEXT puts each context across the top, so it needs FROM for its rows, such as FROM features.",
+      "PIVOT BY context puts each context across the top, so it needs FROM for its rows, such as FROM features.",
     ]);
   });
 
-  it("names contexts in a VARY list with AS, each once", () => {
+  it("names contexts in a FOR EACH list with AS, each once", () => {
     const { report, errors } = parseFql(
       [
         "FROM features",
-        "VARY [",
-        "  { country: 'nl', city: 'amsterdam' } AS 'Amsterdam',",
+        "FOR EACH [",
+        "  { country: 'nl', city: 'amsterdam' } AS \"Amsterdam\",",
         "  { country: 'gb', city: 'london' },",
-        "  OTHER AS 'Elsewhere'",
+        "  OTHER AS Elsewhere",
         "]",
         "SELECT feature(key)",
       ].join("\n"),
@@ -139,52 +143,118 @@ describe("parseFql", () => {
       ],
       labels: ["Amsterdam", undefined, "Elsewhere"],
     });
-    expect(messages("FROM features\nVARY [{ country: 'nl' } AS nl]")).toEqual([
-      "AS names a context with text, such as { city: 'amsterdam' } AS 'Amsterdam'.",
+    expect(messages("FROM features\nFOR EACH [{ country: 'nl' } AS 'Home']")).toEqual([
+      "Names take double quotes, such as { city: 'amsterdam' } AS \"Home\". Single quotes are text.",
     ]);
     expect(
-      errorsOf("FROM features\nVARY [{ country: 'nl' } AS 'Home', { country: 'de' } AS 'Home']"),
+      errorsOf(
+        "FROM features\nFOR EACH [{ country: 'nl' } AS \"Home\", { country: 'de' } AS \"Home\"]",
+      ),
     ).toEqual([
       {
-        message: "Two contexts are called 'Home'. Give each a name of its own.",
+        message: 'Two contexts are called "Home". Give each a name of its own.',
         line: 2,
-        column: 57,
+        column: 61,
+        start: 74,
+        end: 80,
       },
     ]);
     // A name another context already goes by is taken too
-    expect(messages("FROM features\nVARY [{ country: 'nl' } AS 'de', { country: 'de' }]")).toEqual([
-      "Two contexts are called 'de'. Give each a name of its own.",
-    ]);
+    expect(
+      messages("FROM features\nFOR EACH [{ country: 'nl' } AS de, { country: 'de' }]"),
+    ).toEqual(['Two contexts are called "de". Give each a name of its own.']);
   });
 
-  it("says what a matrix puts across the top, every time", () => {
-    const across = (layout: string) =>
-      parseFql(`FROM features\nSELECT feature(key)\n${layout}`, project).report?.across;
-    expect(across("AS MATRIX BY ENVIRONMENT")).toBe("environment");
-    expect(across("AS MATRIX BY CONTEXT")).toBe("context");
+  it("says what PIVOT BY puts across the top", () => {
+    const pivot = (query: string) => parseFql(query, project).report?.pivot;
+    expect(pivot("FROM features\nSELECT feature(key)\nPIVOT BY environment")).toBe("environment");
+    expect(pivot("FROM features\nSELECT feature(key)\nPIVOT BY context")).toBe("context");
+    expect(pivot("FROM features\nFOR EACH country\nSELECT feature(key)\nPIVOT BY country")).toBe(
+      "country",
+    );
+    expect(pivot("AT 10, 90\nSELECT feature('foo')\nPIVOT BY at")).toBe("at");
+    expect(pivot("FROM features\nSELECT key")).toBeUndefined();
     const says =
-      "AS MATRIX says what goes across the top: AS MATRIX BY ENVIRONMENT, or AS MATRIX BY CONTEXT for each context CONTEXT, VARY and AT make.";
-    expect(messages("FROM features\nSELECT feature(key)\nAS MATRIX")).toEqual([says]);
-    expect(messages("FROM features\nSELECT feature(key)\nAS MATRIX BY country")).toEqual([says]);
-    expect(messages("FROM features\nSELECT feature(key)\nAS MATRIX BY PERSON")).toEqual([
-      "Each context goes across the top with AS MATRIX BY CONTEXT, whoever or whatever it stands for.",
+      "PIVOT BY says what goes across the top: environment, context, or an attribute FOR EACH varies, such as PIVOT BY environment.";
+    expect(messages("FROM features\nSELECT feature(key)\nPIVOT")).toEqual([says]);
+    expect(messages("FROM features\nSELECT feature(key)\nPIVOT BY")).toEqual([says]);
+    expect(messages("FROM features\nSELECT feature(key)\nPIVOT BY country")).toEqual([
+      "PIVOT BY country puts each value of country across the top, so it needs FOR EACH country.",
     ]);
-    // Only after MATRIX BY: an unfinished ORDER BY leaves the next clause its own
-    expect(messages("FROM features\nORDER BY\nLIMIT 10")).toEqual(["Expected a name."]);
-    // BY CONTEXT and BY ENVIRONMENT say what goes across, rather than starting a clause
+    expect(messages("FROM features\nAT 50\nSELECT feature(key)\nPIVOT BY at")).toEqual([
+      "PIVOT BY at puts places in the rollout across the top, so it needs several: AT 10, 50, 90.",
+    ]);
     expect(
       messages(
-        "FROM features\nCONTEXT { userId: 'user-1' }\nENVIRONMENT *\nSELECT feature(key)\nAS MATRIX BY CONTEXT",
+        "FROM features\nFOR EACH [{ country: 'nl' }, OTHER]\nSELECT feature(key)\nPIVOT BY country",
       ),
-    ).toEqual([]);
+    ).toEqual([
+      "country is set by a list of contexts. PIVOT BY context puts each of them across the top.",
+    ]);
+    expect(messages("FROM features\nSELECT feature(key)\nPIVOT BY ENVIRONMENT")).toEqual([
+      "PIVOT BY names what goes across in lowercase: PIVOT BY environment.",
+    ]);
+    // An unfinished ORDER BY leaves the next clause its own
+    expect(messages("FROM features\nORDER BY\nLIMIT 10")).toEqual(["Expected a name."]);
   });
 
-  it("takes a context with CONTEXT, and says so for FOR", () => {
+  it("says what is invalid, and underlines it", () => {
+    expect(errorsOf("FROM features\nVARY country\nSELECT feature(key)")).toEqual([
+      { message: "Unexpected `VARY` after FROM.", line: 2, column: 1, start: 14, end: 26 },
+    ]);
+    expect(errorsOf("FROM features\nAS TABLE")).toEqual([
+      { message: "Unexpected `AS` after FROM.", line: 2, column: 1, start: 14, end: 22 },
+    ]);
+    expect(errorsOf("FROM features\nSELECT feature(key)\nAS MATRIX BY ENVIRONMENT")).toEqual([
+      { message: "Expected `,`.", line: 3, column: 11, start: 44, end: 46 },
+      { message: "Expected a name.", line: 3, column: 25, start: 58, end: 58 },
+    ]);
+    expect(errorsOf("FROM features\nWHERE owner == 'growth'")).toEqual([
+      {
+        message: "Equality is a single `=` here, as SQL writes it.",
+        line: 2,
+        column: 13,
+        start: 26,
+        end: 28,
+      },
+    ]);
+    // A read's key, rather than the whole read
+    expect(errorsOf("SELECT feature('fooo')")).toEqual([
+      { message: "No feature called fooo.", line: 1, column: 16, start: 15, end: 21 },
+    ]);
+    // Nothing to underline at the end of the query, so the range is empty
+    expect(errorsOf("FOR EACH country")).toMatchObject([{ start: 16, end: 16 }]);
+    // In the order they appear, though WHERE is read last
+    expect(messages("FROM features\nWHERE owner == 'growth'\nFOR EACH")).toEqual([
+      "Equality is a single `=` here, as SQL writes it.",
+      "FOR EACH takes an attribute, * or a list of contexts, such as FOR EACH country.",
+    ]);
+    expect(errorsOf("FROM features\nFOR EACH")).toEqual([
+      {
+        message: "FOR EACH takes an attribute, * or a list of contexts, such as FOR EACH country.",
+        line: 2,
+        column: 9,
+        start: 22,
+        end: 22,
+      },
+    ]);
+    expect(messages("FROM features\nSELECT owner AS 'Team'")).toEqual([
+      'Names take double quotes, such as AS "Team". Single quotes are text.',
+    ]);
+    expect(messages("FROM features\nSELECT owner AS Team\nORDER BY 'Team'")).toEqual([
+      'Names take double quotes, such as ORDER BY "Team". Single quotes are text.',
+    ]);
+  });
+
+  it("takes a context with CONTEXT, and says so for FOR alone", () => {
     expect(parseFql("FROM features\nCONTEXT { country: 'nl' }", project).report?.person).toEqual({
       country: "nl",
     });
     expect(messages("FROM features\nFOR { country: 'nl' }")).toEqual([
-      "Attributes are written with CONTEXT, as the SDK and test specs name them, such as CONTEXT { country: 'nl' }.",
+      "One context is written with CONTEXT, such as CONTEXT { country: 'nl' }, and a row for each value with FOR EACH, such as FOR EACH country.",
+    ]);
+    expect(messages("FROM features\nFOR EACH environment")).toEqual([
+      "Environments are a clause of their own: ENVIRONMENT staging, production, or ENVIRONMENT *.",
     ]);
     expect(messages("FROM features\nCONTEXT 'nl'")).toEqual([
       "CONTEXT takes attributes, such as { country: 'nl' }.",
@@ -207,7 +277,7 @@ describe("parseFql", () => {
     expect(messages("FROM features\nWHERE uses:netherlands")).toEqual([
       "uses:netherlands is a list's filter, and FQL has no property for it.",
     ]);
-    expect(messages("FROM features\nWHERE description == 'a:b'")).toEqual([]);
+    expect(messages("FROM features\nWHERE description = 'a:b'")).toEqual([]);
   });
 
   it("lists definitions without anyone to evaluate for", () => {
@@ -242,7 +312,7 @@ describe("parseFql", () => {
 
   it("swaps WHERE's reads for names the row's answers fill", () => {
     const where = parseFql(
-      "FROM features\nWHERE owner == 'growth' and rollout(feature(key)) < 100 and feature(key)",
+      "FROM features\nWHERE owner = 'growth' and rollout(feature(key)) < 100 and feature(key)",
       project,
     ).report!.where!;
     const [rollout, flag] = Object.keys(where.reads);
@@ -269,7 +339,10 @@ describe("parseFql", () => {
         environments: project.environments,
       });
       expect(errors).toEqual([]);
-      expect(report).toMatchObject({ vary: [{ attribute: "*", values: [] }], as: "matrix" });
+      expect(report).toMatchObject({
+        vary: [{ attribute: "*", values: [] }],
+        pivot: "environment",
+      });
     }
   });
 
@@ -279,7 +352,7 @@ describe("parseFql", () => {
     expect(parseFql("FROM features\nENVIRONMENT qa", project).errors[0]).toMatchObject({
       line: 2,
     });
-    expect(parseFql("FROM features\nWHERE key ==", project).errors[0]).toMatchObject({ line: 2 });
+    expect(parseFql("FROM features\nWHERE key =", project).errors[0]).toMatchObject({ line: 2 });
   });
 
   it("says how to read what someone gets, rather than naming it as a property", () => {
@@ -304,9 +377,12 @@ describe("parseFql", () => {
     expect(messages("FROM features\nSELECT key\nORDER BY count()")).toEqual([
       "count() counts groups, so it orders a report with GROUP BY.",
     ]);
-    expect(messages("FROM features\nSELECT key\nAS MATRIX BY ENVIRONMENT")[0]).toMatch(
-      /needs a read/,
-    );
+    expect(messages("FROM features\nSELECT key\nPIVOT BY environment")[0]).toMatch(/needs a read/);
+    expect(
+      messages(
+        "FROM features\nSELECT feature(key), count()\nGROUP BY feature(key)\nPIVOT BY environment",
+      ),
+    ).toEqual(["PIVOT BY cannot show groups. Leave out one or the other."]);
     expect(messages("FROM features\nLIMIT 0")[0]).toMatch(/LIMIT takes/);
     expect(messages("FROM features\nSELECT rollout(variable('checkoutSettings'))")[0]).toMatch(
       /rollout\(\) reads/,
@@ -318,15 +394,15 @@ describe("parseFql without FROM", () => {
   it("makes a row per context, with columns read from anywhere", () => {
     const { report, errors } = parseFql(
       [
-        "VARY country",
+        "FOR EACH country",
         "SELECT",
-        "  country AS 'Country',",
-        "  feature('foo') AS 'Foo on',",
+        "  country AS Country,",
+        "  feature('foo') AS \"Foo on\",",
         "  feature('foo').variation,",
         "  feature('foo').bar,",
         "  feature('foo').settings['limits.v2'][0],",
         "  variable('checkoutSettings').currency",
-        "AS MATRIX BY ENVIRONMENT",
+        "PIVOT BY environment",
       ].join("\n"),
       project,
     );
@@ -334,7 +410,7 @@ describe("parseFql without FROM", () => {
     expect(report).toMatchObject({
       subjects: [],
       person: {},
-      as: "matrix",
+      pivot: "environment",
       columns: [
         { expr: { kind: "property", name: "country" }, alias: "Country" },
         { expr: { kind: "read", read: { kind: "flag", feature: "foo" } }, alias: "Foo on" },
@@ -380,7 +456,105 @@ describe("parseFql without FROM", () => {
     expect(messages("SELECT feature('foo', 'qa')")[0]).toMatch(/^No environment called qa/);
     expect(messages("SELECT enabled, feature('foo')")[0]).toMatch(/^No attribute called enabled\./);
     expect(messages("SELECT feature(key)")[0]).toMatch(/a row per context has none/);
-    expect(messages("VARY country")[0]).toMatch(/^SELECT what to read/);
+    expect(messages("FOR EACH country")[0]).toMatch(/^SELECT what to read/);
+  });
+});
+
+describe("SQL habits in FQL", () => {
+  it("reads a name alone as true, and says so for one that is not true or false", () => {
+    expect(
+      parseFql("FROM features\nWHERE deprecated and not tested", project).report?.where?.conditions,
+    ).toEqual([
+      { attribute: "deprecated", operator: "equals", value: true },
+      { not: [{ attribute: "tested", operator: "equals", value: true }] },
+    ]);
+    expect(messages("FROM features\nWHERE owner")).toEqual([
+      "owner is text, not true or false. Compare it, such as owner exists.",
+    ]);
+    expect(messages("FROM features\nWHERE tags or usedBy")).toEqual([
+      "tags is a list, not true or false. Compare it, such as tags notEmpty.",
+      "usedBy is a number, not true or false. Compare it, such as usedBy > 0.",
+    ]);
+    // An attribute alone, in a row per context, is whatever the context holds
+    expect(messages("FOR EACH country\nWHERE device\nSELECT feature('foo')")).toEqual([]);
+  });
+
+  it("takes AND, OR and NOT in capitals, as SQL writes them", () => {
+    expect(
+      parseFql("FROM features\nWHERE deprecated AND NOT tested OR archived", project).report?.where
+        ?.conditions,
+    ).toEqual({
+      or: [
+        {
+          and: [
+            { attribute: "deprecated", operator: "equals", value: true },
+            { not: [{ attribute: "tested", operator: "equals", value: true }] },
+          ],
+        },
+        { attribute: "archived", operator: "equals", value: true },
+      ],
+    });
+  });
+
+  it("compares a heading SELECT gives, bare or in double quotes", () => {
+    const { report, errors } = parseFql(
+      [
+        "FROM features",
+        "WHERE share > 0 and share < 100 and \"Team name\" = 'growth'",
+        'SELECT key, rollout(feature(key)) AS share, owner AS "Team name"',
+        "ORDER BY share DESC",
+      ].join("\n"),
+      project,
+    );
+    expect(errors).toEqual([]);
+    const where = report!.where!;
+    const [team] = Object.keys(where.reads).filter((name) => name !== "share");
+    expect(where.reads.share).toEqual({
+      kind: "detail",
+      detail: "rollout",
+      read: { kind: "flag", feature: ROW_KEY },
+    });
+    expect(where.reads[team]).toEqual({ kind: "property", name: "owner" });
+    expect(where.names).toEqual([]);
+    expect(where.conditions).toEqual([
+      { attribute: "share", operator: "greaterThan", value: 0 },
+      { attribute: "share", operator: "lessThan", value: 100 },
+      { attribute: team, operator: "equals", value: "growth" },
+    ]);
+    expect(report!.sort).toEqual([
+      {
+        column: { expr: where.reads.share, alias: "share" },
+        descending: true,
+      },
+    ]);
+    // A flag's heading alone means on, as the read alone does
+    expect(messages("FROM features\nWHERE on\nSELECT key, feature(key) AS on")).toEqual([]);
+    expect(messages("FROM features\nWHERE share\nSELECT rollout(feature(key)) AS share")).toEqual([
+      "share is a number, not true or false. Compare it, such as share > 0.",
+    ]);
+  });
+
+  it("keeps headings apart from properties, and from each other", () => {
+    expect(messages("FROM features\nSELECT rollout(feature(key)) AS owner")).toEqual([
+      'owner is already a property, so a heading of that name would hide it. Choose another, such as "Owner".',
+    ]);
+    expect(messages("FOR EACH country\nSELECT feature('foo') AS country")).toEqual([
+      'country is already an attribute, so a heading of that name would hide it. Choose another, such as "Country".',
+    ]);
+    expect(messages("FROM features\nSELECT key AS a, owner AS a")).toEqual([
+      "Two columns are headed a. Give each a heading of its own.",
+    ]);
+    // A property other rows have is free to use
+    expect(messages("FROM features\nSELECT feature(key) AS type")).toEqual([]);
+  });
+
+  it("says text takes single quotes, and counts are not compared", () => {
+    expect(messages('FROM features\nWHERE owner = "growth"')).toEqual([
+      "No column headed growth. Text takes single quotes, such as 'growth'.",
+    ]);
+    expect(
+      messages("FROM features\nWHERE n > 1\nSELECT owner, count() AS n\nGROUP BY owner"),
+    ).toEqual(["count() counts groups, so WHERE cannot compare it."]);
   });
 });
 
@@ -424,9 +598,10 @@ describe("examplesFor", () => {
       .map((example) => example.query)
       .join("\n");
     expect(queries).toContain("WHERE owners includes 'platform-team'");
-    expect(queries).toContain("VARY country");
-    expect(queries).toContain("WHERE feature('buyButton').variation == 'treatment'");
-    expect(queries).toContain("WHERE key == 'checkout'");
+    expect(queries).toContain("FOR EACH country");
+    expect(queries).toContain("WHERE feature('buyButton').variation = 'treatment'");
+    expect(queries).toContain("WHERE key = 'checkout'");
+    expect(queries).toContain("PIVOT BY country");
     expect(titles(examplesFor(source))).toContain("Who gets treatment");
   });
 

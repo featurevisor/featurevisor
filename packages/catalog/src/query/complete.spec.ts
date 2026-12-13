@@ -51,15 +51,13 @@ describe("completeFql", () => {
       "WHERE",
       "CONTEXT",
       "AT",
-      "VARY",
+      "FOR EACH",
       "ENVIRONMENT",
       "SELECT",
       "GROUP BY",
       "ORDER BY",
       "LIMIT",
-      "AS TABLE",
-      "AS MATRIX BY ENVIRONMENT",
-      "AS MATRIX BY CONTEXT",
+      "PIVOT BY",
     ]);
     expect(choose("or|", "ORDER BY")).toBe("ORDER BY ");
     expect(labels("FROM features\nSELECT key\n|")).not.toContain("SELECT");
@@ -108,37 +106,53 @@ describe("completeFql", () => {
 
   it("offers a heading after a column, and a direction after a sort", () => {
     const heading = complete("SELECT feature('foo') |")!.items[0];
-    expect(heading).toMatchObject({ label: "AS '…'", insert: "AS ''", cursor: 4 });
-    expect(labels("SELECT feature('foo') AS |")).toEqual([
-      "TABLE",
-      "MATRIX BY ENVIRONMENT",
-      "MATRIX BY CONTEXT",
-    ]);
-    expect(labels("FROM features\nSELECT feature(key)\nAS MATRIX |")).toEqual([
-      "BY ENVIRONMENT",
-      "BY CONTEXT",
-    ]);
-    expect(labels("FROM features\nSELECT feature(key)\nAS MATRIX BY C|")).toEqual(["CONTEXT"]);
+    expect(heading).toMatchObject({ label: 'AS "…"', insert: 'AS ""', cursor: 4 });
+    expect(labels("SELECT feature('foo') AS |")).toEqual([]);
     expect(labels("FROM features\nORDER BY owner |").slice(0, 2)).toEqual(["DESC", "ASC"]);
     expect(labels("FROM features\nGROUP BY owner\nORDER BY c|")).toContain("count()");
   });
 
+  it("offers SELECT's headings where WHERE and ORDER BY can name them", () => {
+    const query = 'FROM features\nSELECT rollout(feature(key)) AS share, owner AS "Team name"';
+    expect(labels(`${query}\nORDER BY |`).slice(0, 2)).toEqual(["share", '"Team name"']);
+    expect(labels(`${query}\nWHERE |`).slice(0, 2)).toEqual(["share", '"Team name"']);
+    expect(labels(`${query}\nWHERE sh|`)).toEqual(["share"]);
+  });
+
+  it("offers what PIVOT BY can put across the top", () => {
+    expect(labels("FROM features\nSELECT feature(key)\nPIVOT |")).toEqual(["BY"]);
+    expect(labels("FROM features\nSELECT feature(key)\nPIVOT BY |")).toEqual([
+      "environment",
+      "context",
+    ]);
+    expect(
+      labels("FROM features\nFOR EACH country, device ['mobile']\nAT 10, 90\nPIVOT BY |"),
+    ).toEqual(["environment", "context", "country", "device", "at"]);
+    expect(labels("FROM features\nFOR EACH [{ country: 'nl' }]\nPIVOT BY |")).toEqual([
+      "environment",
+      "context",
+    ]);
+  });
+
   it("offers attributes, environments, contexts and limits where clauses take them", () => {
-    expect(labels("VARY |")).toEqual(["*", "[{ … }]", "country", "device", "userId"]);
-    // A person in VARY's list takes attribute keys, as CONTEXT's does
-    expect(choose("VARY [{ country: 'nl', dev|", "device")).toBe("VARY [{ country: 'nl', device: ");
+    expect(labels("FOR |")).toEqual(["EACH"]);
+    expect(labels("FOR EACH |")).toEqual(["*", "[{ … }]", "country", "device", "userId"]);
+    // A context in FOR EACH's list takes attribute keys, as CONTEXT's does
+    expect(choose("FOR EACH [{ country: 'nl', dev|", "device")).toBe(
+      "FOR EACH [{ country: 'nl', device: ",
+    );
     // A context in the list takes a name for its column
-    expect(complete("VARY [{ country: 'nl' } |")!.items[0]).toMatchObject({
-      label: "AS '…'",
-      insert: "AS ''",
+    expect(complete("FOR EACH [{ country: 'nl' } |")!.items[0]).toMatchObject({
+      label: 'AS "…"',
+      insert: 'AS ""',
       cursor: 4,
     });
-    expect(labels("VARY [{ country: 'nl' }, OTHER |")).toEqual(["AS '…'"]);
-    expect(labels("VARY [{ country: 'nl' }, OTHER] , [{ plan: 'pro' } |")).toEqual(["AS '…'"]);
+    expect(labels("FOR EACH [{ country: 'nl' }, OTHER |")).toEqual(['AS "…"']);
+    expect(labels("FOR EACH [{ country: 'nl' }, OTHER] , [{ plan: 'pro' } |")).toEqual(['AS "…"']);
     // An attribute's values, and lists inside a context, take no names
-    expect(labels("VARY country ['nl', OTHER |")).toEqual([]);
-    expect(labels("VARY [{ tags: ['web'] |")).toEqual([]);
-    expect(labels("VARY country, d|")).toEqual(["device"]);
+    expect(labels("FOR EACH country ['nl', OTHER |")).toEqual([]);
+    expect(labels("FOR EACH [{ tags: ['web'] |")).toEqual([]);
+    expect(labels("FOR EACH country, d|")).toEqual(["device"]);
     expect(labels("ENVIRONMENT staging, |")).toEqual(["*", "staging", "production"]);
     expect(labels("CONTEXT |")).toEqual(["{}", "{ … }", "scenarios/writer"]);
     expect(choose("CONTEXT { country: 'nl', dev|", "device")).toBe(
@@ -155,24 +169,21 @@ describe("completeFql", () => {
       "empty",
       "notEmpty",
     ]);
-    expect(labels("FROM features\nWHERE usedBy |")).toEqual(["==", "!=", ">", ">=", "<", "<="]);
+    expect(labels("FROM features\nWHERE usedBy |")).toEqual(["=", "!=", ">", ">=", "<", "<="]);
     expect(labels("FROM features\nWHERE deadline |")).toEqual([
       "before",
       "after",
       "exists",
       "notExists",
     ]);
-    expect(labels("FROM features\nWHERE rollout(feature(key)) |").slice(0, 2)).toEqual([
-      "==",
-      "!=",
-    ]);
+    expect(labels("FROM features\nWHERE rollout(feature(key)) |").slice(0, 2)).toEqual(["=", "!="]);
     expect(labels("FROM features\nWHERE feature(key) |").slice(0, 2)).toEqual([
-      "== true",
-      "== false",
+      "= true",
+      "= false",
     ]);
-    expect(labels("FROM features\nWHERE key == '|")).toEqual(["foo", "allowSignup"]);
+    expect(labels("FROM features\nWHERE key = '|")).toEqual(["foo", "allowSignup"]);
     expect(labels("FROM segments\nWHERE key in ['nl', '|")).toEqual(["nl", "eu"]);
-    expect(labels("FROM features\nWHERE deadlineStatus == '|")).toEqual([
+    expect(labels("FROM features\nWHERE deadlineStatus = '|")).toEqual([
       "overdue",
       "today",
       "upcoming",
@@ -182,7 +193,8 @@ describe("completeFql", () => {
     expect(choose("FROM features\nWHERE tags includes 'w|", "web")).toBe(
       "FROM features\nWHERE tags includes 'web'",
     );
-    expect(labels("FROM features\nWHERE archived == true |")).toEqual(
+    expect(labels("FROM features\nWHERE archived |")).toEqual(["= true", "= false"]);
+    expect(labels("FROM features\nWHERE archived = true |")).toEqual(
       expect.arrayContaining(["and", "or", "SELECT", "ORDER BY"]),
     );
   });

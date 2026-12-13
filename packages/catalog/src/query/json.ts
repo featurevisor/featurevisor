@@ -38,13 +38,13 @@ export interface QueryJsonRow {
 /** The result `query --json` prints, in a shape that leaves out the page's own bookkeeping */
 export interface QueryJson {
   columns: QueryJsonColumn[];
-  /** Each column's heading, with a matrix's spread columns split as tables split them */
+  /** Each column's heading, with a pivot's spread columns split as tables split them */
   headings: string[];
   rows: QueryJsonRow[];
-  matrix: boolean;
-  /** What goes across a matrix's top: environments, or each context's name */
+  /** What PIVOT BY names: `environment`, `context`, or the attribute whose values go across */
+  pivot?: string;
+  /** What goes across a pivot's top: environments, each context's name, or the values */
   across: Array<string | null>;
-  acrossKind?: "environment" | "context";
   /** Rows before LIMIT */
   total: number;
   evaluations: number;
@@ -88,9 +88,8 @@ export function toJson(result: Result, environments: Array<string | null>): Quer
       if (row.environment !== undefined) item.environment = row.environment;
       return item;
     }),
-    matrix: result.matrix,
+    ...(result.pivot ? { pivot: result.pivot } : {}),
     across: result.across,
-    ...(result.acrossKind ? { acrossKind: result.acrossKind } : {}),
     total: result.total,
     evaluations: result.evaluations,
     environments,

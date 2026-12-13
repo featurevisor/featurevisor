@@ -906,6 +906,67 @@ describe("round trips", () => {
   });
 });
 
+describe("singleEquals", () => {
+  const sql = { singleEquals: true };
+  const read = (source: string) => tree(source, { ...sql, root: false });
+  const fails = (source: string) => error(source, sql);
+
+  it("compares with a single = and keeps the other symbols", () => {
+    expect(read("country = 'nl'")).toEqual({
+      attribute: "country",
+      operator: "equals",
+      value: "nl",
+    });
+    expect(read("appVersion = semver('5.5.0')")).toEqual({
+      attribute: "appVersion",
+      operator: "semverEquals",
+      value: "5.5.0",
+    });
+    expect(read("feature('checkout') = true")).toEqual({ feature: "checkout", enabled: true });
+    expect(read("owner = maintainer")).toEqual({
+      attribute: "owner",
+      operator: "equals",
+      valueFrom: { attribute: "maintainer" },
+    });
+    expect(read("count != 3")).toEqual({ attribute: "count", operator: "notEquals", value: 3 });
+    expect(read("count <= 3")).toEqual({
+      attribute: "count",
+      operator: "lessThanOrEquals",
+      value: 3,
+    });
+    expect(read("count >= 3")).toEqual({
+      attribute: "count",
+      operator: "greaterThanOrEquals",
+      value: 3,
+    });
+  });
+
+  it("refuses == and says to write =", () => {
+    expect(fails("country == 'nl'")).toMatchObject({
+      code: "expression_double_equals",
+      message: "Equality is a single `=` here, as SQL writes it.",
+      hint: "Write country = ...",
+      start: { offset: 8 },
+    });
+    expect(fails("country === 'nl'").message).toBe("`===` is written `=` in an expression.");
+  });
+
+  it("writes = in its messages", () => {
+    expect(fails("feature('checkout') = 'on'").message).toContain("= true or = false");
+    expect(fails("isPremium equals true").hint).toBe("Write isPremium = ....");
+    expect(fails("= 'nl'").message).toBe("Expected a name before `=`.");
+  });
+
+  it("leaves conditions with ==", () => {
+    expect(error("country = 'nl'").code).toBe("expression_single_equals");
+    expect(tree("country == 'nl'", { root: false })).toEqual({
+      attribute: "country",
+      operator: "equals",
+      value: "nl",
+    });
+  });
+});
+
 describe("input()", () => {
   const input = { input: true };
   const read = (source: string) => tree(source, { ...input, root: false });

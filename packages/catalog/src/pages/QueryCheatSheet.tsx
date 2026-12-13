@@ -75,7 +75,10 @@ const CLAUSES: Array<[string, React.ReactNode]> = [
     "FROM features, variables",
     "What each row is: features, variables, segments or attributes. Left out, each row is a context.",
   ],
-  ["WHERE tags includes 'web'", "Keeps the rows that match, written as conditions are."],
+  [
+    "WHERE tags includes 'web'",
+    "Keeps the rows that match, written as conditions are, with a single = for equals.",
+  ],
   [
     "CONTEXT { country: 'nl', plan: 'pro' }",
     "The attributes every read is evaluated with. With what a feature buckets by, such as userId, its answer is exact, and without it a share. Left out, everyone.",
@@ -85,32 +88,36 @@ const CLAUSES: Array<[string, React.ReactNode]> = [
     "Places them in every rollout, as test specs write at. AT 10, 90 makes a row for each place.",
   ],
   [
-    "VARY country ['nl', 'de', OTHER]",
-    "A row per value. Alone, VARY country takes the values conditions compare, and VARY * every attribute.",
+    "FOR EACH country ['nl', 'de', OTHER]",
+    "A row for each value. Alone, FOR EACH country takes the values conditions compare, and FOR EACH * every attribute.",
   ],
   [
-    "VARY [{ country: 'nl', city: 'amsterdam' }, OTHER]",
-    "A row per context written out, so only real combinations are read, where VARY country, city crosses every value with every other.",
+    "FOR EACH [{ country: 'nl', city: 'amsterdam' }, OTHER]",
+    "A row for each context written out, so only real combinations are read, where FOR EACH country, city crosses every value with every other.",
   ],
   [
-    "VARY [{ city: 'amsterdam' } AS 'Amsterdam', OTHER AS 'Elsewhere']",
-    "AS names a context, shown in place of its attributes in its column and across a matrix.",
+    'FOR EACH [{ city: \'amsterdam\' } AS "Amsterdam", OTHER AS "Elsewhere"]',
+    "AS names a context, shown in place of its attributes in its column and across the top.",
   ],
   [
     "ENVIRONMENT staging, production",
     "Where to read, or * for all. Left out, the last environment configured.",
   ],
-  ["SELECT key, owner AS team", "The columns, each with a heading AS gives it."],
+  [
+    'SELECT key, rollout(feature(key)) AS share, owner AS "Team"',
+    "The columns, each with a heading AS gives it, one word bare or any text in double quotes. WHERE and ORDER BY can name a heading.",
+  ],
   ["GROUP BY owner", "Gathers rows, and SELECT count() counts each group."],
   ["ORDER BY owner, key DESC", "Orders the rows, ASC or DESC."],
   ["LIMIT 10", "Shows the first rows only."],
+  ["PIVOT BY environment", "Puts each environment across the top, a row per feature and context."],
   [
-    "AS MATRIX BY ENVIRONMENT",
-    "Puts each environment across the top, a row per feature and context.",
+    "PIVOT BY context",
+    "Puts each context CONTEXT, FOR EACH and AT make across the top, a row per feature. Needs FROM.",
   ],
   [
-    "AS MATRIX BY CONTEXT",
-    "Puts each context CONTEXT, VARY and AT make across the top, a row per feature. Needs FROM.",
+    "PIVOT BY country",
+    "Puts each value of an attribute FOR EACH varies across the top, or each place with PIVOT BY at.",
   ],
   ["# A note to self", "A line that starts with # is a comment."],
 ];
@@ -144,7 +151,10 @@ const VALUES: Array<[string, React.ReactNode]> = [
   ["true, false, null", "True, false and nothing."],
   ["['nl', 'de']", "A list."],
   ["{ country: 'nl', account: { seats: 60 } }", "An object, its keys bare or in quotes."],
-  ["VARY country ['nl', OTHER]", "OTHER, in a VARY list, is everyone the conditions do not name."],
+  [
+    "FOR EACH country ['nl', OTHER]",
+    "OTHER, in a FOR EACH list, is everyone the conditions do not name.",
+  ],
 ];
 
 /** What a cell says, written as cells show it */
@@ -176,13 +186,17 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
     <Code>rollout(feature(key))</Code> for partial rollouts.
   </>,
   <>
-    Alone, <Code>VARY country</Code> takes the values conditions compare exactly. Name range values,
-    such as versions, yourself. <Code>VARY *</Code> skips what features bucket by and stops before
-    48 rows.
+    Alone, <Code>FOR EACH country</Code> takes the values conditions compare exactly. Name range
+    values, such as versions, yourself. <Code>FOR EACH *</Code> skips what features bucket by and
+    stops before 48 rows.
   </>,
   <>
-    Several attributes in VARY cross every value with every other. A list of contexts reads only the
-    combinations written.
+    Several attributes in FOR EACH cross every value with every other. A list of contexts reads only
+    the combinations written.
+  </>,
+  <>
+    Text takes single quotes and headings double quotes, as in SQL:{" "}
+    <Code>owner = 'growth-team'</Code> and <Code>ORDER BY "Rollout"</Code>.
   </>,
   <>
     Without SELECT, rows show <Code>key</Code>, <Code>description</Code>, <Code>owner</Code> and{" "}
@@ -206,10 +220,10 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
 
 /** Each type of property, a comparison to show it, and the words a heading calls it */
 const TYPES: Array<{ type: PropertyType; label: string; example: string }> = [
-  { type: "text", label: "Text", example: "WHERE owner == 'growth-team'" },
+  { type: "text", label: "Text", example: "WHERE owner = 'growth-team'" },
   { type: "list", label: "Lists", example: "WHERE tags includes 'web'" },
-  { type: "boolean", label: "True or false", example: "WHERE deprecated == true" },
-  { type: "number", label: "Numbers", example: "WHERE usedBy == 0" },
+  { type: "boolean", label: "True or false", example: "WHERE deprecated and not tested" },
+  { type: "number", label: "Numbers", example: "WHERE usedBy = 0" },
   { type: "date", label: "Dates", example: "WHERE deadline before '2027-01-01'" },
 ];
 
@@ -219,9 +233,9 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
     title: "Rollouts in progress, furthest first",
     query: [
       "FROM features",
-      "WHERE rollout(feature(key)) > 0 and rollout(feature(key)) < 100",
-      "SELECT key, owner, rollout(feature(key)) AS 'Rollout'",
-      "ORDER BY 'Rollout' DESC",
+      "WHERE share > 0 and share < 100",
+      "SELECT key, owner, rollout(feature(key)) AS share",
+      "ORDER BY share DESC",
     ].join("\n"),
   },
   {
@@ -241,10 +255,10 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
     title: "Features whose environments differ",
     query: [
       "FROM features",
-      "WHERE differs == true",
+      "WHERE differs",
       "ENVIRONMENT *",
       "SELECT feature(key)",
-      "AS MATRIX BY ENVIRONMENT",
+      "PIVOT BY environment",
     ].join("\n"),
   },
   {
@@ -257,7 +271,7 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
   },
   {
     title: "Every global variable, for each audience",
-    query: ["FROM variables", "VARY *", "SELECT variable(key)", "AS MATRIX BY ENVIRONMENT"].join(
+    query: ["FROM variables", "FOR EACH *", "SELECT variable(key)", "PIVOT BY environment"].join(
       "\n",
     ),
   },
@@ -265,9 +279,9 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
     title: "Three users side by side",
     query: [
       "FROM features",
-      "VARY [{ userId: 'user-1' }, { userId: 'user-2' }, { userId: 'user-3' }]",
+      "FOR EACH [{ userId: 'user-1' }, { userId: 'user-2' }, { userId: 'user-3' }]",
       "SELECT feature(key)",
-      "AS MATRIX BY CONTEXT",
+      "PIVOT BY context",
     ].join("\n"),
   },
 ];
@@ -330,8 +344,9 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
               about={
                 <>
                   Join comparisons with <Code>and</Code>, <Code>or</Code> and <Code>not</Code>, and
-                  group them in brackets. A read alone, as <Code>WHERE feature(key)</Code>, means on
-                  for everyone in the row.
+                  group them in brackets. A name alone means true, as <Code>WHERE deprecated</Code>,
+                  and a read alone, as <Code>WHERE feature(key)</Code>, means on for everyone in the
+                  row.
                 </>
               }
             >

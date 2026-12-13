@@ -12,7 +12,7 @@ import {
 } from "./link";
 
 describe("query links", () => {
-  const query = "FROM features\nWHERE key == 'a#b?c'\nORDER BY key";
+  const query = "FROM features\nWHERE key = 'a#b?c'\nORDER BY key";
 
   it("keeps the query after #, whatever it holds", () => {
     const href = queryHref("/sets/web", query);

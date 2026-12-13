@@ -133,7 +133,7 @@ describe("core: featurevisor query", () => {
     );
 
     const passing = await query("example-1", {
-      report: "FROM features WHERE key == 'nothing'",
+      report: "FROM features WHERE key = 'nothing'",
       exitCode: true,
     });
     expect(passing).toEqual({ code: 0, stdout: "0 rows · FQL is in beta\n", stderr: "" });
@@ -147,7 +147,7 @@ describe("core: featurevisor query", () => {
         "The report does not parse.",
         "2:7: No property called ownr. Try key, kind, description, tags, owner, owners and more, or metadata.<key>.",
         "  WHERE ownr notExists",
-        "        ^",
+        "        ^^^^",
         "",
       ].join("\n"),
     );
@@ -165,7 +165,9 @@ describe("core: featurevisor query", () => {
         message: expect.stringContaining(
           "The report does not parse.\n1:21: No property called ownr.",
         ),
-        details: { errors: [{ message: expect.any(String), line: 1, column: 21 }] },
+        details: {
+          errors: [{ message: expect.any(String), line: 1, column: 21, start: 20, end: 24 }],
+        },
       },
     });
   });
@@ -184,7 +186,7 @@ describe("core: featurevisor query", () => {
 
   it("stops at the page's evaluation limit unless raised", async () => {
     const report =
-      "FROM features SELECT key, feature(key) VARY country ['nl', 'de'] ENVIRONMENT staging, production";
+      "FROM features SELECT key, feature(key) FOR EACH country ['nl', 'de'] ENVIRONMENT staging, production";
     const capped = await query("example-1", { report, maxEvaluations: 10 });
     expect(capped.code).toBe(2);
     expect(capped.stderr).toMatch(
@@ -196,7 +198,7 @@ describe("core: featurevisor query", () => {
 
   it("prints Markdown and JSON from the same rows as the table", async () => {
     const report =
-      "FROM features WHERE key in ['foo', 'bar', 'qux'] SELECT key, feature(key) ENVIRONMENT staging, production AS MATRIX BY ENVIRONMENT ORDER BY key";
+      "FROM features WHERE key in ['foo', 'bar', 'qux'] SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key";
     const markdown = await query("example-1", { report, format: "markdown" });
     expect(markdown.code).toBe(0);
     const lines = markdown.stdout.trimEnd().split("\n");
@@ -206,7 +208,7 @@ describe("core: featurevisor query", () => {
 
     const json = JSON.parse((await query("example-1", { report, json: true })).stdout);
     expect(json.environments).toEqual(["staging", "production"]);
-    expect(json.matrix).toBe(true);
+    expect(json.pivot).toBe("environment");
     expect(json.headings).toEqual(["key", "enabled (staging)", "enabled (production)"]);
     expect(json.rows.map((row: any) => row.entity.key)).toEqual(["bar", "foo", "qux"]);
     // The table, the Markdown and the JSON print the same cells
