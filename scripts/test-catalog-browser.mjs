@@ -1685,6 +1685,16 @@ async function runQueryEditor() {
     await waitFor(completions("'pro'"), "A context offers the values conditions compare");
     await press("Escape");
 
+    // A long result shows its first 500 rows, and the rest a chunk per frame once asked for
+    const plans = Array.from({ length: 251 }, (_, index) => `'plan-${index}'`).join(", ");
+    await open(`FROM features SELECT key, feature(key) FOR EACH plan [${plans}]`, 0);
+    const bodyRows = "document.querySelectorAll('table tbody tr').length";
+    const showAll =
+      "[...document.querySelectorAll('button')].find(button => button.textContent === 'Show all 502 rows')";
+    await waitFor(bodyRows + " === 500 && !!" + showAll, "A long result shows its first 500 rows");
+    await evaluate(showAll + ".click()");
+    await waitFor(bodyRows + " === 502 && !" + showAll, "Show all adds the rest");
+
     // A link to a saved query opens its text, and the Saved menu groups them by namespace
     await cdp.send("Page.navigate", { url: server.origin + "/query#key=lists/segments" });
     await waitFor(
@@ -1711,7 +1721,7 @@ async function runQueryEditor() {
     );
     assert.deepEqual(errors, [], "Browser errors in the Query editor");
     console.log(
-      "PASS Query editor completions keep the caret where it belongs, open where the query waits, offer compared values, errors dim stale results, and saved queries open",
+      "PASS Query editor completions keep the caret where it belongs, open where the query waits, offer compared values, errors dim stale results, long results show in stages, and saved queries open",
     );
   } finally {
     unlisten();

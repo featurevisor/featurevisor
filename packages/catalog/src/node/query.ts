@@ -14,6 +14,7 @@ import { summaryOf } from "../query/summary";
 import { toText } from "../query/text";
 import {
   buildCatalogQueryData,
+  getCatalogQueryExecution,
   type CatalogPlugin,
   type CatalogQueryData,
   type CatalogRuntime,
@@ -96,35 +97,33 @@ function formatParseError(error: FqlError, text: string, source: string | undefi
   return `${where}\n  ${line}\n  ${" ".repeat(error.column - 1)}${"^".repeat(width)}`;
 }
 
-/** A set's index and project, which every report against the set reads */
-export async function loadQueryData(
-  runtime: QueryRuntime,
-  rootDirectoryPath: string,
-  projectConfig: any,
-  datasource: any,
-  set?: string,
-): Promise<CatalogQueryData> {
-  return buildCatalogQueryData(runtime, rootDirectoryPath, projectConfig, datasource, set).catch(
-    (error: Error & { code?: string; details?: Record<string, unknown> }) => {
-      throw new QueryError(error.message, error.code ?? "query_project", error.details);
-    },
-  );
+/** Errors from building a query's data, as the command reports its own */
+function asQueryError(error: Error & { code?: string; details?: Record<string, unknown> }): never {
+  throw new QueryError(error.message, error.code ?? "query_project", error.details);
+}
+
+/**
+ * Whether a query may read the `targets` property, which needs every Target built in every
+ * environment. Any mention counts, even inside text, since building them is only slower.
+ */
+function readsTargets(text: string) {
+  return /\btargets\b/i.test(text);
 }
 
 /** A query kept in the set, by key, as its FQL and the name its errors give */
-export async function readSavedQuery(
-  data: CatalogQueryData,
+async function readSavedQuery(
+  datasource: any,
   key: string,
 ): Promise<{ text: string; source: string }> {
-  if (!(await data.datasource.queryExists(key))) {
-    const known: string[] = await data.datasource.listQueries();
+  if (!(await datasource.queryExists(key))) {
+    const known: string[] = await datasource.listQueries();
     throw new QueryError(
       `No query called ${key}.${known.length ? ` The project has ${known.join(", ")}.` : " The project keeps none."}`,
       "query_input",
       { key },
     );
   }
-  const saved = await data.datasource.readQuery(key);
+  const saved = await datasource.readQuery(key);
   return { text: typeof saved?.query === "string" ? saved.query : "", source: key };
 }
 
@@ -208,14 +207,22 @@ export function createQueryPlugin(
       if ("text" in given && !given.text.trim()) {
         throw new QueryError("The query is empty.", "query_input");
       }
-      const data = await loadQueryData(
+      // A saved query is read from its set first, so the data is built for what it reads
+      const execution = await getCatalogQueryExecution(
+        runtime,
+        projectConfig,
+        datasource,
+        parsed.set,
+      ).catch(asQueryError);
+      const input = "key" in given ? await readSavedQuery(execution.datasource, given.key) : given;
+      const data = await buildCatalogQueryData(
         runtime,
         rootDirectoryPath,
         projectConfig,
         datasource,
         parsed.set,
-      );
-      const input = "key" in given ? await readSavedQuery(data, given.key) : given;
+        { targets: readsTargets(input.text) },
+      ).catch(asQueryError);
       const { result, evaluated } = await runQuery(runtime, data, input.text, {
         source: input.source,
         limit,

@@ -234,6 +234,11 @@ interface CatalogBuildContext {
   realPaths?: Map<string, string>;
   /** Builds and writes the Query page's datafiles, unless false */
   datafiles?: boolean;
+  /**
+   * Works out what each Target delivers, unless false. That builds every Target's datafile in
+   * every environment, the most a query's data costs, and only the `targets` property reads it.
+   */
+  targets?: boolean;
 }
 
 type CatalogTestReportResult = NonNullable<EntityDetail["report"]>;
@@ -2457,10 +2462,13 @@ async function buildSetCatalog(
   );
 
   const relationshipsStartedAt = context.progress.step("Mapping relationships");
-  const targetMemberships = await context.runtime.getCatalogTargetMemberships(
-    projectConfig,
-    datasource,
-  );
+  // A query that never reads targets gives each Target no members rather than building them
+  const targetMemberships: Record<string, CatalogTargetMembership> =
+    context.targets === false
+      ? Object.fromEntries(
+          targetKeys.map((key) => [key, { features: [], variables: [], segments: [] }]),
+        )
+      : await context.runtime.getCatalogTargetMemberships(projectConfig, datasource);
   const usageLocations = buildUsageLocations(maps);
   const dependencyGraph = buildCatalogDependencyGraph(usageLocations);
   const nodeExists = createNodeExists(maps);
@@ -2831,7 +2839,8 @@ async function buildSetCatalog(
   }
   context.progress.done(setStartedAt);
 
-  return index;
+  // With the snapshot it read through, so datafiles built afterwards reuse its parsed definitions
+  return { index, datasource };
 }
 
 async function copyCatalogAssets(outputDirectoryPath: string) {
@@ -2857,6 +2866,24 @@ export interface CatalogQueryData {
   set: string;
 }
 
+/** The one set a query runs against, or an error naming the sets to choose from */
+export async function getCatalogQueryExecution(
+  runtime: CatalogRuntime,
+  projectConfig: any,
+  datasource: any,
+  set?: string,
+) {
+  const executions = await runtime.getProjectSetExecutions(projectConfig, datasource, set);
+  if (executions.length !== 1) {
+    const available = executions.map((execution) => execution.set);
+    throw Object.assign(
+      new Error(`Pass --set=<set> to choose a set. Available sets: ${available.join(", ")}.`),
+      { code: "missing_set", details: { available } },
+    );
+  }
+  return executions[0];
+}
+
 /**
  * The index `catalog export` writes for one set, built with the same code and nothing written, so
  * a report from the CLI answers exactly as the Query page does on a fresh export. A project with
@@ -2868,16 +2895,10 @@ export async function buildCatalogQueryData(
   projectConfig: any,
   datasource: any,
   set?: string,
+  /** `targets: false` leaves out which Targets deliver what, for a query that never reads it */
+  options: { targets?: boolean } = {},
 ): Promise<CatalogQueryData> {
-  const executions = await runtime.getProjectSetExecutions(projectConfig, datasource, set);
-  if (executions.length !== 1) {
-    const available = executions.map((execution) => execution.set);
-    throw Object.assign(
-      new Error(`Pass --set=<set> to choose a set. Available sets: ${available.join(", ")}.`),
-      { code: "missing_set", details: { available } },
-    );
-  }
-  const [execution] = executions;
+  const execution = await getCatalogQueryExecution(runtime, projectConfig, datasource, set);
   const context: CatalogBuildContext = {
     runtime,
     // The report builds only the datafiles it reads, after it parses
@@ -2892,8 +2913,9 @@ export async function buildCatalogQueryData(
     progress: new CatalogProgressReporter(rootDirectoryPath, rootDirectoryPath, () => {}),
     writer: { write: async () => {} },
     compactStorage: true,
+    targets: options.targets,
   };
-  const index = await buildSetCatalog(
+  const { index, datasource: snapshot } = await buildSetCatalog(
     context,
     execution.set,
     execution.projectConfig,
@@ -2903,7 +2925,9 @@ export async function buildCatalogQueryData(
   return {
     index,
     projectConfig: execution.projectConfig,
-    datasource: execution.datasource,
+    // The snapshot the index read, so building a datafile does not read and parse every
+    // definition again, which doubled a large project's query
+    datasource: snapshot,
     set: execution.set,
   };
 }
@@ -3095,13 +3119,14 @@ export async function exportCatalog(
       const outputRelativeDirectory = projectConfig.sets
         ? path.join("sets", execution.set)
         : "root";
-      setIndexes[execution.set || "root"] = await buildSetCatalog(
+      const built = await buildSetCatalog(
         context,
         execution.set,
         execution.projectConfig,
         execution.datasource,
         outputRelativeDirectory,
       );
+      setIndexes[execution.set || "root"] = built.index;
     }
 
     stepStartedAt = progress.step("Writing manifest");

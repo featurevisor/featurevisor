@@ -14,7 +14,7 @@ import {
   useFullView,
 } from "../components/fullView";
 import { TOKEN_CLASSES } from "../components/trees";
-import { Badge, EmptyState, EntityKey, PageHeader } from "../components/ui";
+import { Badge, Button, EmptyState, EntityKey, PageHeader } from "../components/ui";
 import { getDeadlineClock } from "../metadata";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
@@ -61,30 +61,42 @@ const SCENARIO_PEOPLE = 40;
 
 type ScenarioPerson = NonNullable<CompletionSource["scenarios"]>[number];
 
-/** Each attribute's values the conditions of every environment's datafile compare */
-function useComparedValues(wanted: boolean, environments: string[], setKey: string | undefined) {
+/**
+ * Each attribute's values the conditions compare, in the datafile a query reads unless it names
+ * environments: the last environment's, or the project's own. A query evaluating features has it
+ * loaded already, and one datafile, rather than each environment's, keeps a large project light.
+ */
+function useComparedValues(
+  wanted: boolean,
+  environment: string | null,
+  setKey: string | undefined,
+) {
   const [values, setValues] = React.useState<Record<string, unknown[]>>();
   React.useEffect(() => {
     if (!wanted) return;
     let active = true;
-    const names = environments.length ? environments : [null];
-    Promise.all(names.map((environment) => fetchDatafile(environment, setKey)))
-      .then((datafiles) => {
-        if (active) setValues(Object.fromEntries(getComparedValues(datafiles)));
+    fetchDatafile(environment, setKey)
+      .then((datafile) => {
+        if (active) setValues(Object.fromEntries(getComparedValues([datafile])));
       })
       // Without datafiles, as from an older export, values are simply not offered
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [wanted, environments, setKey]);
+  }, [wanted, environment, setKey]);
   return values;
 }
 
 /** Test scenarios' people: each scenario's context, and its place in the rollout */
-function useScenarioPeople(index: CatalogIndex | undefined, setKey: string | undefined) {
+function useScenarioPeople(
+  wanted: boolean,
+  index: CatalogIndex | undefined,
+  setKey: string | undefined,
+) {
   const [people, setPeople] = React.useState<ScenarioPerson[]>([]);
   React.useEffect(() => {
+    if (!wanted) return;
     const keys = (index?.entities.test || [])
       .filter((entity) => entity.testKind === "scenario")
       .slice(0, SCENARIO_PEOPLE)
@@ -119,7 +131,7 @@ function useScenarioPeople(index: CatalogIndex | undefined, setKey: string | und
     return () => {
       current = false;
     };
-  }, [index, setKey]);
+  }, [wanted, index, setKey]);
   return people;
 }
 
@@ -204,11 +216,16 @@ export function QueryPage() {
   // Errors are about the query that ran, so the editor marks them only while it shows that query
   const marked = draft === ran ? parsed.errors : undefined;
   const editorRef = React.useRef<HTMLTextAreaElement | null>(null);
-  const scenarios = useScenarioPeople(index, setKey);
-  // The values the project's conditions compare, read from its datafiles once the editor is
-  // first used, so writing a context offers what changes what someone gets
-  const [wantsValues, setWantsValues] = React.useState(false);
-  const comparedValues = useComparedValues(wantsValues, environments, setKey);
+  // What completions offer beyond the index loads once the editor is first used: test scenarios'
+  // contexts, each in a storage block of its own, and the values conditions compare, from a
+  // datafile. Opening the page to read results fetches neither.
+  const [editorUsed, setEditorUsed] = React.useState(false);
+  const scenarios = useScenarioPeople(editorUsed, index, setKey);
+  const comparedValues = useComparedValues(
+    editorUsed,
+    environments.length ? environments[environments.length - 1] : null,
+    setKey,
+  );
   // Names the editor completes
   const completions = React.useMemo<CompletionSource>(() => {
     const entities = index?.entities;
@@ -293,7 +310,7 @@ export function QueryPage() {
         onChange={setDraft}
         onRun={() => run(draft)}
         completions={completions}
-        onUse={() => setWantsValues(true)}
+        onUse={() => setEditorUsed(true)}
         onCompleting={setCompleting}
         errors={marked}
         textareaRef={editorRef}
@@ -958,7 +975,11 @@ function useDatafiles(wanted: Array<string | null>, setKey?: string) {
   return state.key === key ? state : { key, datafiles: undefined, error: undefined };
 }
 
-function Results(props: {
+/**
+ * Memoised, so typing in the editor never renders the rows again: its props change only when a
+ * query runs
+ */
+const Results = React.memo(function Results(props: {
   report: Report;
   index: CatalogIndex;
   setKey?: string;
@@ -1021,7 +1042,7 @@ function Results(props: {
       )}
     </div>
   );
-}
+});
 
 /** Saves text as a file, as a link with `download` does */
 function download(fileName: string, text: string, type: string) {
@@ -1113,6 +1134,9 @@ function CodeList(props: { items: string[] }) {
 }
 
 const CELL_PLACEHOLDER = <span className="text-faint">—</span>;
+
+/** Rows a result shows at first, and how many more each frame adds once all are asked for */
+const RESULT_ROWS = 500;
 
 /** A property's value, as the lists show the same things */
 function ValueView(props: {
@@ -1241,6 +1265,19 @@ function ResultTable(props: {
 }) {
   const { result } = props;
   const variations = variationsOf(result);
+  // The first rows at once, and the rest a chunk per frame once asked, so thousands of rows
+  // never block one task. Asking belongs to the result it was asked for.
+  const [asked, setAsked] = React.useState<{ result: Result; rows: number } | null>(null);
+  const shownRows = asked?.result === result ? asked.rows : RESULT_ROWS;
+  const growing = asked?.result === result && shownRows < result.rows.length;
+  React.useEffect(() => {
+    if (!growing) return;
+    const frame = window.requestAnimationFrame(() =>
+      React.startTransition(() => setAsked({ result, rows: shownRows + RESULT_ROWS })),
+    );
+    return () => window.cancelAnimationFrame(frame);
+  }, [growing, result, shownRows]);
+  const hidden = result.rows.length - shownRows;
   // A matrix splits each read into a column for each environment, or with BY CONTEXT each context
   const split = result.matrix && result.across.length > 1;
   const headingClass = (column: ResultColumn) =>
@@ -1300,7 +1337,7 @@ function ResultTable(props: {
           )}
         </thead>
         <tbody>
-          {result.rows.map((row) => (
+          {result.rows.slice(0, shownRows).map((row) => (
             <tr key={row.id} className="hover:bg-elevated/60">
               {result.columns.map((column, index) => {
                 const value = row.values[index];
@@ -1324,6 +1361,13 @@ function ResultTable(props: {
           ))}
         </tbody>
       </table>
+      {hidden > 0 && !growing && (
+        <div className="flex justify-center border-t border-border p-3">
+          <Button onClick={() => setAsked({ result, rows: shownRows + RESULT_ROWS })}>
+            Show all {result.rows.length.toLocaleString()} rows
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -241,15 +241,24 @@ function isOpenString(text: string) {
   return text.length === 1 || !text.endsWith("'") || /(^|[^\\])(\\\\)*\\'$/.test(text);
 }
 
-/** Where each word of a label starts: after a dot, dash, underscore or space, or at a capital */
+const isLower = (code: number) => code >= 97 && code <= 122;
+const isUpper = (code: number) => code >= 65 && code <= 90;
+const isDigit = (code: number) => code >= 48 && code <= 57;
+
+/** Where each word of a label starts: after a dot, dash, underscore, slash or space, or at a capital */
 function wordStarts(label: string) {
   const starts: number[] = [];
   for (let at = 0; at < label.length; at++) {
-    const before = label[at - 1];
+    const code = label.charCodeAt(at);
+    const before = label.charCodeAt(at - 1);
     if (
       at === 0 ||
-      /[._\-\s/]/.test(before) ||
-      (/[A-Z]/.test(label[at]) && /[a-z0-9]/.test(before))
+      before === 46 || // .
+      before === 95 || // _
+      before === 45 || // -
+      before === 47 || // /
+      before === 32 || // space
+      (isUpper(code) && (isLower(before) || isDigit(before)))
     )
       starts.push(at);
   }
@@ -265,7 +274,7 @@ function byWordStarts(wanted: string, lower: string, starts: number[]): number[]
       const end = next + 1 < starts.length ? starts[next + 1] : lower.length;
       // The longest run of this word first, so `exp` stays in `express`
       for (let length = Math.min(end - start, wanted.length - typed); length > 0; length--) {
-        if (lower.slice(start, start + length) !== wanted.slice(typed, typed + length)) continue;
+        if (!lower.startsWith(wanted.slice(typed, typed + length), start)) continue;
         const rest = from(typed + length, next + 1);
         if (rest) return [...Array.from({ length }, (_, at) => start + at), ...rest];
       }
@@ -275,44 +284,74 @@ function byWordStarts(wanted: string, lower: string, starts: number[]): number[]
   return from(0, 0);
 }
 
+/** Where each typed letter falls, the first place each can after the one before, if all do */
+function inOrder(wanted: string, lower: string): number[] | undefined {
+  const letters: number[] = [];
+  for (let at = 0; at < lower.length && letters.length < wanted.length; at++) {
+    if (lower[at] === wanted[letters.length]) letters.push(at);
+  }
+  return letters.length === wanted.length ? letters : undefined;
+}
+
 /**
- * How what is typed matches a label, and which of its letters: from the start, within it, at the
- * starts of its words, or its letters anywhere in order. Closer matches score lower.
+ * How what is typed matches a label, and which of its letters: from the start (0), within it
+ * (1), at the starts of its words (2), or its letters anywhere in order (3).
  */
 export function matchLabel(
   typed: string,
   label: string,
 ): { score: number; letters: number[] } | undefined {
-  if (!typed) return { score: 0, letters: [] };
+  const score = scoreLabel(typed, label);
+  if (score === undefined) return undefined;
   const lower = label.toLowerCase();
   const wanted = typed.toLowerCase();
   const run = (from: number) => Array.from({ length: wanted.length }, (_, at) => from + at);
-  if (lower.startsWith(wanted)) return { score: 0, letters: run(0) };
-  // Within a name too, once there is more than a letter to go on
-  const within = wanted.length > 1 ? lower.indexOf(wanted) : -1;
-  if (within !== -1) return { score: 1, letters: run(within) };
-  if (wanted.length < 2) return undefined;
-  const words = byWordStarts(wanted, lower, wordStarts(label));
-  if (words) return { score: 2, letters: words };
-  // Its letters in order, once there are a few
-  if (wanted.length < 3) return undefined;
-  const letters: number[] = [];
-  for (let at = 0; at < lower.length && letters.length < wanted.length; at++) {
-    if (lower[at] === wanted[letters.length]) letters.push(at);
-  }
-  return letters.length === wanted.length ? { score: 3, letters } : undefined;
+  if (score === 0) return { score, letters: run(0) };
+  if (score === 1) return { score, letters: run(lower.indexOf(wanted)) };
+  if (score === 2) return { score, letters: byWordStarts(wanted, lower, wordStarts(label))! };
+  return { score, letters: inOrder(wanted, lower)! };
 }
 
-/** The items that match what is typed, closest first, leaving out an item typed in full */
+/**
+ * The score alone, for ranking every item on each keystroke. Letters that are not even in order
+ * match neither by words nor fuzzily, so most labels of a large project stop at that cheap test.
+ */
+function scoreLabel(typed: string, label: string): number | undefined {
+  if (!typed) return 0;
+  const lower = label.toLowerCase();
+  const wanted = typed.toLowerCase();
+  if (lower.startsWith(wanted)) return 0;
+  // Within a name too, once there is more than a letter to go on
+  if (wanted.length < 2) return undefined;
+  if (lower.includes(wanted)) return 1;
+  if (!inOrder(wanted, lower)) return undefined;
+  if (byWordStarts(wanted, lower, wordStarts(label))) return 2;
+  // Its letters in order, once there are a few
+  return wanted.length > 2 ? 3 : undefined;
+}
+
+/**
+ * The items that match what is typed, closest first and otherwise in their own order, leaving out
+ * an item typed in full. Grouped by score rather than sorted, since every keystroke ranks them all.
+ */
 function filter(items: CompletionItem[], prefix: string) {
-  const matched = items
-    .map((item, index) => ({ item, index, score: matchLabel(prefix, item.label)?.score ?? -1 }))
-    .filter(({ item, score }) => score >= 0 && item.label !== prefix)
-    .sort((a, b) => a.score - b.score || a.index - b.index);
-  return {
-    items: matched.slice(0, MAX_ITEMS).map(({ item }) => item),
-    more: Math.max(0, matched.length - MAX_ITEMS),
-  };
+  const byScore: CompletionItem[][] = [[], [], [], []];
+  let matched = 0;
+  for (const item of items) {
+    if (item.label === prefix) continue;
+    const score = scoreLabel(prefix, item.label);
+    if (score === undefined) continue;
+    byScore[score].push(item);
+    matched++;
+  }
+  const shown: CompletionItem[] = [];
+  for (const group of byScore) {
+    for (const item of group) {
+      if (shown.length === MAX_ITEMS) break;
+      shown.push(item);
+    }
+  }
+  return { items: shown, more: matched - shown.length };
 }
 
 /** A value as an item, quoted as FQL writes it, or bare inside quotes already open */

@@ -26,7 +26,7 @@ function project(name: string) {
 async function query(
   name: string,
   parsed: Record<string, unknown>,
-  options: { stdin?: string; tty?: boolean } = {},
+  options: { stdin?: string; tty?: boolean; runtime?: typeof runtime } = {},
 ) {
   let stdout = "";
   let stderr = "";
@@ -43,7 +43,7 @@ async function query(
   };
   const { root, projectConfig, datasource } = project(name);
   try {
-    const code = await createQueryPlugin(runtime, () => io).handler({
+    const code = await createQueryPlugin(options.runtime ?? runtime, () => io).handler({
       rootDirectoryPath: root,
       projectConfig,
       datasource,
@@ -185,6 +185,29 @@ describe("core: featurevisor query", () => {
     const limit = await query("example-1", { fql: GAPS, maxEvaluations: 0 });
     expect(limit.code).toBe(2);
     expect(limit.stderr).toContain("--max-evaluations takes a whole number above zero");
+  });
+
+  it("builds what Targets deliver only for a query that reads targets", async () => {
+    // It builds every Target in every environment, the most a large project's query costs
+    const counted = {
+      ...runtime,
+      getCatalogTargetMemberships: jest.fn(runtime.getCatalogTargetMemberships),
+    };
+    const plain = await query("example-1", { fql: GAPS }, { runtime: counted });
+    expect(plain.code).toBe(0);
+    const saved = await query("example-1", { key: "ownerless" }, { runtime: counted });
+    expect(saved.code).toBe(0);
+    expect(counted.getCatalogTargetMemberships).not.toHaveBeenCalled();
+
+    const targeted = await query(
+      "example-1",
+      { fql: "FROM features WHERE targets notEmpty SELECT key, targets ORDER BY key LIMIT 2" },
+      { runtime: counted },
+    );
+    expect(counted.getCatalogTargetMemberships).toHaveBeenCalledTimes(1);
+    expect(targeted.stdout).toContain(
+      "allowSignup       all, mutation-conformance, signup-message",
+    );
   });
 
   it("stops at the page's evaluation limit unless raised", async () => {
