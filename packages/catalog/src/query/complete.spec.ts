@@ -1,4 +1,4 @@
-import { completeFql, type CompletionSource } from "./complete";
+import { completeFql, expectsMore, matchLabel, type CompletionSource } from "./complete";
 import { PROPERTIES } from "./report";
 
 const project: CompletionSource = {
@@ -12,6 +12,7 @@ const project: CompletionSource = {
   attributes: [{ key: "country" }, { key: "device" }, { key: "userId" }],
   tags: ["web", "checkout"],
   owners: ["growth-team"],
+  values: { country: ["nl", "de"], device: ["mobile"], loggedIn: [true] },
   scenarios: [
     {
       key: "scenarios/writer",
@@ -153,7 +154,8 @@ describe("completeFql", () => {
     expect(labels("FOR EACH country ['nl', OTHER |")).toEqual([]);
     expect(labels("FOR EACH [{ tags: ['web'] |")).toEqual([]);
     expect(labels("FOR EACH country, d|")).toEqual(["device"]);
-    expect(labels("ENVIRONMENT staging, |")).toEqual(["*", "staging", "production"]);
+    // an environment listed is not offered again, nor every environment beside it
+    expect(labels("ENVIRONMENT staging, |")).toEqual(["production"]);
     expect(labels("CONTEXT |")).toEqual(["{}", "{ … }", "scenarios/writer"]);
     expect(choose("CONTEXT { country: 'nl', dev|", "device")).toBe(
       "CONTEXT { country: 'nl', device: ",
@@ -177,10 +179,8 @@ describe("completeFql", () => {
       "notExists",
     ]);
     expect(labels("FROM features\nWHERE rollout(feature(key)) |").slice(0, 2)).toEqual(["=", "!="]);
-    expect(labels("FROM features\nWHERE feature(key) |").slice(0, 2)).toEqual([
-      "= true",
-      "= false",
-    ]);
+    // a flag alone is a condition, so it continues with AND or OR
+    expect(labels("FROM features\nWHERE feature(key) |").slice(0, 2)).toEqual(["AND", "OR"]);
     expect(labels("FROM features\nWHERE key = '|")).toEqual(["foo", "allowSignup"]);
     expect(labels("FROM segments\nWHERE key in ['nl', '|")).toEqual(["nl", "eu"]);
     expect(labels("FROM features\nWHERE deadlineStatus = '|")).toEqual([
@@ -193,9 +193,9 @@ describe("completeFql", () => {
     expect(choose("FROM features\nWHERE tags includes 'w|", "web")).toBe(
       "FROM features\nWHERE tags includes 'web'",
     );
-    expect(labels("FROM features\nWHERE archived |")).toEqual(["= true", "= false"]);
+    expect(labels("FROM features\nWHERE archived |").slice(0, 2)).toEqual(["AND", "OR"]);
     expect(labels("FROM features\nWHERE archived = true |")).toEqual(
-      expect.arrayContaining(["and", "or", "SELECT", "ORDER BY"]),
+      expect.arrayContaining(["AND", "OR", "SELECT", "ORDER BY"]),
     );
   });
 
@@ -211,6 +211,116 @@ describe("completeFql", () => {
   });
 
   it("offers nothing where it has no names to give", () => {
-    expect(labels("CONTEXT { country: '|")).toEqual([]);
+    const { values, ...withoutValues } = project;
+    expect(values).toBeDefined();
+    expect(completeFql("CONTEXT { country: '", 21, withoutValues)).toBeNull();
+  });
+
+  it("writes AND, OR and NOT in capitals, and starts a condition after any of them", () => {
+    const query = "FROM features\nWHERE owner = 'growth-team' ";
+    expect(labels(`${query}|`).slice(0, 2)).toEqual(["AND", "OR"]);
+    for (const logic of ["AND", "OR", "and"]) {
+      expect(labels(`${query}${logic} |`)).toEqual(
+        expect.arrayContaining(["owner", "deprecated", "feature(key)", "NOT"]),
+      );
+    }
+    expect(labels(`${query}AND NOT |`)).toEqual(expect.arrayContaining(["deprecated"]));
+    expect(labels(`${query}AND NOT |`)).not.toContain("NOT");
+    expect(labels("FROM features\nWHERE |")).toContain("NOT");
+  });
+
+  it("compares a heading as what its column holds, and names a column once", () => {
+    const query = "FROM features\nSELECT key, rollout(feature(key)) AS share, feature(key) AS live";
+    expect(labels(`${query}\nWHERE share |`)).toEqual(["=", "!=", ">", ">=", "<", "<="]);
+    expect(labels(`${query}\nWHERE live |`).slice(0, 2)).toEqual(["AND", "OR"]);
+    expect(labels("FROM features\nSELECT key AS k |")).not.toContain('AS "…"');
+    expect(labels("FROM features\nSELECT key AS k, owner |")[0]).toBe('AS "…"');
+  });
+
+  it("offers the values the project's conditions compare, wherever a value goes", () => {
+    expect(labels("CONTEXT { country: |")).toEqual(["'nl'", "'de'"]);
+    expect(labels("CONTEXT { country: '|")).toEqual(["nl", "de"]);
+    expect(choose("CONTEXT { country: 'n|", "nl")).toBe("CONTEXT { country: 'nl'");
+    expect(labels("FOR EACH [{ loggedIn: |")).toEqual(["true"]);
+    expect(labels("FOR EACH country [|")).toEqual(["'nl'", "'de'", "OTHER"]);
+    expect(labels("FOR EACH country ['nl', |")).toEqual(["'nl'", "'de'", "OTHER"]);
+    expect(labels("FOR EACH country ['|")).toEqual(["nl", "de"]);
+    expect(labels("FROM features\nFOR EACH device\nWHERE country = |")).toEqual(["'nl'", "'de'"]);
+    expect(labels("FOR EACH country\nWHERE country = '|")).toEqual(["nl", "de"]);
+    expect(labels("FOR EACH country\nWHERE country exists |")).not.toContain("'nl'");
+    // an attribute alone varies by every value compared, or by those listed
+    expect(labels("FROM features\nFOR EACH country |")[0]).toBe("[ … ]");
+  });
+
+  it("leaves out what a context names already, and offers another context or any other", () => {
+    expect(labels("CONTEXT { country: 'nl', |")).toEqual(["device", "userId"]);
+    expect(labels("FOR EACH [|")).toEqual(["{ … }", "OTHER"]);
+    expect(labels("FOR EACH [{ country: 'nl' } AS Dutch, |")).toEqual(["{ … }", "OTHER"]);
+  });
+
+  it("matches a name by its letters in order, and counts what the list leaves out", () => {
+    expect(labels("SELECT feature('alSig|")).toEqual(["allowSignup"]);
+    expect(labels("SELECT feature('xyz|")).toEqual([]);
+    const many: CompletionSource = {
+      ...project,
+      features: Array.from({ length: 150 }, (_, index) => ({ key: `f${index}`, variables: [] })),
+    };
+    const completion = completeFql("SELECT feature('", 16, many)!;
+    expect(completion.items).toHaveLength(100);
+    expect(completion.more).toBe(50);
+  });
+
+  it("ranks letters at the starts of words above letters anywhere, and says which matched", () => {
+    const words = ["growth.flexibleProfile", "mobile.expressFlow", "payments.expressProfile"];
+    const ranked = completeFql("SELECT feature('expFl", 21, {
+      ...project,
+      features: words.map((key) => ({ key, variables: [] })),
+    })!.items.map((item) => item.label);
+    expect(ranked).toEqual([
+      "mobile.expressFlow",
+      "growth.flexibleProfile",
+      "payments.expressProfile",
+    ]);
+
+    const marked = (typed: string, label: string) => {
+      const letters = matchLabel(typed, label)?.letters || [];
+      return label
+        .split("")
+        .map((character, at) => (letters.includes(at) ? character.toUpperCase() : character))
+        .join("");
+    };
+    expect(marked("expFl", "mobile.expressFlow")).toBe("mobile.EXPressFLow");
+    expect(marked("press", "mobile.expressFlow")).toBe("mobile.exPRESSFlow");
+    expect(marked("mob", "mobile.expressFlow")).toBe("MOBile.expressFlow");
+    expect(marked("hm", "headerMessage")).toBe("HeaderMessage");
+    expect(matchLabel("hm", "headerMessage")?.score).toBe(2);
+    expect(matchLabel("x", "mobile.expressFlow")).toBeUndefined();
+    expect(matchLabel("", "foo")).toEqual({ score: 0, letters: [] });
+  });
+
+  it("opens by itself where the query waits for something particular", () => {
+    const at = (query: string) => expectsMore(query, query.length);
+    for (const query of [
+      "FROM ",
+      "FROM features ",
+      "FROM features WHERE ",
+      "FROM features WHERE owner ",
+      "FROM features WHERE owner = ",
+      "FROM features WHERE deprecated AND ",
+      "FROM features SELECT key, ",
+      "FROM features ORDER BY key ",
+      "CONTEXT { country: ",
+      "FOR EACH [",
+    ])
+      expect([query, at(query)]).toEqual([query, true]);
+    for (const query of [
+      "",
+      "FROM features WHERE owner = 'x' ",
+      "FROM features SELECT key ",
+      "FROM features SELECT key AS share ",
+      "FROM features ORDER BY key DESC ",
+      "FROM features WHERE owner exists ",
+    ])
+      expect([query, at(query)]).toEqual([query, false]);
   });
 });

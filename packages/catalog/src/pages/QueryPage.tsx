@@ -19,9 +19,11 @@ import { getDeadlineClock } from "../metadata";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
 import type { CatalogIndex } from "../types";
-import type { Cell, Why } from "../query/engine";
+import { getComparedValues, type Cell, type Why } from "../query/engine";
 import {
   completeFql,
+  expectsMore,
+  matchLabel,
   type CompletionItem,
   type CompletionKind,
   type CompletionSource,
@@ -58,6 +60,26 @@ const FULL_VIEW_PARAM = "view";
 const SCENARIO_PEOPLE = 40;
 
 type ScenarioPerson = NonNullable<CompletionSource["scenarios"]>[number];
+
+/** Each attribute's values the conditions of every environment's datafile compare */
+function useComparedValues(wanted: boolean, environments: string[], setKey: string | undefined) {
+  const [values, setValues] = React.useState<Record<string, unknown[]>>();
+  React.useEffect(() => {
+    if (!wanted) return;
+    let active = true;
+    const names = environments.length ? environments : [null];
+    Promise.all(names.map((environment) => fetchDatafile(environment, setKey)))
+      .then((datafiles) => {
+        if (active) setValues(Object.fromEntries(getComparedValues(datafiles)));
+      })
+      // Without datafiles, as from an older export, values are simply not offered
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [wanted, environments, setKey]);
+  return values;
+}
 
 /** Test scenarios' people: each scenario's context, and its place in the rollout */
 function useScenarioPeople(index: CatalogIndex | undefined, setKey: string | undefined) {
@@ -160,23 +182,33 @@ export function QueryPage() {
   const { expanded, open, close } = useFullView(FULL_VIEW_PARAM);
   const expandRef = React.useRef<HTMLButtonElement | null>(null);
   useFocusOnClose(expanded, () => expandRef.current?.focus());
-  // Runs as you type, once you pause
-  React.useEffect(() => {
-    if (draft === ran) return;
-    const timer = setTimeout(() => run(draft), 400);
-    return () => clearTimeout(timer);
-  }, [draft, ran, run]);
-
   // Names the query may read, checked once the index loads
   const project = React.useMemo<FqlProject>(
     () => (index ? projectOf(index, environments) : { environments }),
     [index, environments],
   );
+  // Runs as you type, once you pause. A query that does not parse yet waits longer, and not at
+  // all while completions are open, since the next words often finish it: its errors would
+  // interrupt a thought. Cmd+Enter runs at once.
+  const [completing, setCompleting] = React.useState(false);
+  const draftParses = React.useMemo(
+    () => parseFql(draft, project).errors.length === 0,
+    [draft, project],
+  );
+  React.useEffect(() => {
+    if (draft === ran || (completing && !draftParses)) return;
+    const timer = setTimeout(() => run(draft), draftParses ? 400 : 1500);
+    return () => clearTimeout(timer);
+  }, [draft, ran, run, draftParses, completing]);
   const parsed = React.useMemo(() => parseFql(ran, project), [ran, project]);
   // Errors are about the query that ran, so the editor marks them only while it shows that query
   const marked = draft === ran ? parsed.errors : undefined;
   const editorRef = React.useRef<HTMLTextAreaElement | null>(null);
   const scenarios = useScenarioPeople(index, setKey);
+  // The values the project's conditions compare, read from its datafiles once the editor is
+  // first used, so writing a context offers what changes what someone gets
+  const [wantsValues, setWantsValues] = React.useState(false);
+  const comparedValues = useComparedValues(wantsValues, environments, setKey);
   // Names the editor completes
   const completions = React.useMemo<CompletionSource>(() => {
     const entities = index?.entities;
@@ -199,9 +231,10 @@ export function QueryPage() {
       })),
       tags: [...new Set(definitions.flatMap((entity) => entity.tags || []))].sort(),
       owners: [...new Set(definitions.flatMap((entity) => entity.owners || []))].sort(),
+      values: comparedValues,
       scenarios,
     };
-  }, [index, environments, scenarios]);
+  }, [index, environments, scenarios, comparedValues]);
   // Examples name this project's own features, teams and attributes
   const exampleGroups = React.useMemo(() => {
     const entities = index?.entities;
@@ -260,11 +293,14 @@ export function QueryPage() {
         onChange={setDraft}
         onRun={() => run(draft)}
         completions={completions}
+        onUse={() => setWantsValues(true)}
+        onCompleting={setCompleting}
         errors={marked}
         textareaRef={editorRef}
       />
       <Errors
         errors={parsed.errors}
+        outdated={!marked}
         onSelect={
           marked &&
           ((error) => {
@@ -568,16 +604,45 @@ const COMPLETION_CLASSES: Record<CompletionKind, string> = {
 /** Characters that open completions as they are typed: names, the start of a key, or a read */
 const OPENS_COMPLETIONS = /^[\w'.{*]$/;
 
+/** Characters that open completions where the query waits for something (`expectsMore`) */
+const WAITS = /^[ ,([:]$/;
+
+/** The list's width, wide enough for a namespaced key and what it is */
+const COMPLETIONS_WIDTH = 384;
+
+/** A label with the letters typed marked, as the list matched them */
+function Matched(props: { label: string; typed: string }) {
+  const letters = new Set(matchLabel(props.typed, props.label)?.letters);
+  if (!letters.size) return <>{props.label}</>;
+  return (
+    <>
+      {props.label.split("").map((character, at) =>
+        letters.has(at) ? (
+          <span key={at} className="font-bold underline decoration-1 underline-offset-2">
+            {character}
+          </span>
+        ) : (
+          character
+        ),
+      )}
+    </>
+  );
+}
+
 /**
  * A plain text area over its own highlighted copy, so typing, selecting and the caret are the
- * browser's own while the text shows in colour. Completions open as names are typed, or with
- * Ctrl+Space, under where the text they complete starts.
+ * browser's own while the text shows in colour. Completions open as names are typed, where the
+ * query waits for something, or with Ctrl+Space, under where the text they complete starts.
  */
 function FqlEditor(props: {
   value: string;
   onChange: (value: string) => void;
   onRun: () => void;
   completions: CompletionSource;
+  /** The editor is focused or typed in, first of all, so what completions need can load */
+  onUse?: () => void;
+  /** Whether completions are showing, while which a query that does not parse waits to run */
+  onCompleting?: (showing: boolean) => void;
   /** Errors in the query shown, each underlined where it is */
   errors?: FqlError[];
   textareaRef?: React.MutableRefObject<HTMLTextAreaElement | null>;
@@ -605,6 +670,10 @@ function FqlEditor(props: {
   );
   const items = completion?.items || [];
   const showing = items.length > 0 && position !== null;
+  const { onCompleting } = props;
+  React.useEffect(() => onCompleting?.(showing), [showing, onCompleting]);
+  // What is written of the item so far, whose letters the list marks in each label
+  const written = completion && caret !== null ? value.slice(completion.from, caret) : "";
 
   React.useLayoutEffect(() => {
     const marker = markerRef.current;
@@ -613,7 +682,7 @@ function FqlEditor(props: {
       setPosition(null);
       return;
     }
-    const width = 288;
+    const width = COMPLETIONS_WIDTH;
     setPosition({
       top: marker.offsetTop + marker.offsetHeight,
       left: Math.max(0, Math.min(marker.offsetLeft, box.clientWidth - width - 8)),
@@ -718,7 +787,14 @@ function FqlEditor(props: {
             pendingCaret.current = null;
             const input = event.nativeEvent as InputEvent;
             const typed = input.inputType === "insertText" ? input.data || "" : "";
-            if (OPENS_COMPLETIONS.test(typed.slice(-1))) setOpen(true);
+            const char = typed.slice(-1);
+            // A name, a quote or a read opens the list, and so does a space or bracket where
+            // the query waits for something particular, such as after WHERE or an operator
+            if (
+              OPENS_COMPLETIONS.test(char) ||
+              (WAITS.test(char) && expectsMore(event.target.value, event.target.selectionEnd ?? 0))
+            )
+              setOpen(true);
             else if (!input.inputType?.startsWith("delete")) setOpen(false);
             setActive(0);
           }
@@ -727,8 +803,10 @@ function FqlEditor(props: {
         }}
         onSelect={(event) => setCaret(caretOf(event.currentTarget))}
         onMouseDown={() => setOpen(false)}
+        onFocus={props.onUse}
         onBlur={() => setOpen(false)}
         onKeyDown={(event) => {
+          props.onUse?.();
           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
             event.preventDefault();
             setOpen(false);
@@ -774,8 +852,8 @@ function FqlEditor(props: {
           aria-label="Completions"
           // Keeps the caret in the text area while an item is clicked
           onMouseDown={(event) => event.preventDefault()}
-          className="absolute z-30 max-h-64 w-72 overflow-auto rounded-lg border border-border bg-surface py-1 text-xs shadow-lg"
-          style={{ top: position.top, left: position.left }}
+          className="absolute z-30 max-h-64 overflow-auto rounded-lg border border-border bg-surface py-1 text-xs shadow-lg"
+          style={{ top: position.top, left: position.left, width: COMPLETIONS_WIDTH }}
         >
           {items.map((item, index) => (
             <li
@@ -789,21 +867,33 @@ function FqlEditor(props: {
               className={`flex cursor-pointer items-baseline gap-3 px-3 py-1 ${index === active ? "bg-elevated" : ""}`}
             >
               <span className={`shrink-0 font-mono ${COMPLETION_CLASSES[item.kind]}`}>
-                {item.label}
+                <Matched label={item.label} typed={written} />
               </span>
               {item.detail && <span className="ml-auto truncate text-faint">{item.detail}</span>}
             </li>
           ))}
+          {completion?.more ? (
+            <li aria-hidden="true" className="px-3 py-1 text-faint">
+              {completion.more.toLocaleString()} more. Type to narrow them.
+            </li>
+          ) : null}
         </ul>
       )}
     </div>
   );
 }
 
-function Errors(props: { errors: FqlError[]; onSelect?: (error: FqlError) => void }) {
+function Errors(props: {
+  errors: FqlError[];
+  /** The editor shows another query now, so these fade until it runs, as results do */
+  outdated?: boolean;
+  onSelect?: (error: FqlError) => void;
+}) {
   if (!props.errors.length) return null;
   return (
-    <ul className="space-y-1 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800">
+    <ul
+      className={`space-y-1 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800 transition-opacity ${props.outdated ? "opacity-50" : ""}`}
+    >
       {props.errors.map((error, index) => {
         const where = `Line ${error.line}, column ${error.column}:`;
         return (

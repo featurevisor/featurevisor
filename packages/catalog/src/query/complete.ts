@@ -17,6 +17,11 @@ export interface CompletionSource {
   attributes: Array<{ key: string; description?: string }>;
   tags: string[];
   owners: string[];
+  /**
+   * The values the project's conditions compare each attribute with, once its datafiles are
+   * read, which are the values that change what someone gets
+   */
+  values?: Record<string, unknown[]>;
   /** Test scenarios, each a context to read for, as their spec writes it */
   scenarios?: Array<{
     key: string;
@@ -52,6 +57,8 @@ export interface Completion {
   from: number;
   to: number;
   items: CompletionItem[];
+  /** How many more match than the list shows */
+  more?: number;
 }
 
 const MAX_ITEMS = 100;
@@ -175,6 +182,30 @@ export const OPERATORS: Record<PropertyType, Array<[string, string]>> = {
   ],
 };
 
+/** WHERE's logic, written in capitals as SQL writes it, and what each does */
+const LOGIC: CompletionItem[] = [
+  { label: "AND", insert: "AND ", detail: "both must hold", kind: "operator" },
+  { label: "OR", insert: "OR ", detail: "either may hold", kind: "operator" },
+];
+const NOT: CompletionItem = {
+  label: "NOT",
+  insert: "NOT ",
+  detail: "the opposite, as NOT deprecated",
+  kind: "operator",
+};
+
+/** A word that starts a condition after it, in any case, since the parser reads both */
+const startsCondition = (text: string | undefined) =>
+  text !== undefined && ["WHERE", "AND", "OR", "NOT", "("].includes(text.toUpperCase());
+
+/** Operator words, which a value follows */
+const OPERATOR_WORDS = new Set(
+  Object.values(OPERATORS)
+    .flat()
+    .map(([operator]) => operator)
+    .filter((operator) => /^[a-z]/i.test(operator)),
+);
+
 /** Words some properties hold, offered inside a WHERE comparison's quotes */
 const PROPERTY_WORDS: Record<string, string[]> = {
   kind: ["feature", "variable", "segment", "attribute"],
@@ -210,25 +241,87 @@ function isOpenString(text: string) {
   return text.length === 1 || !text.endsWith("'") || /(^|[^\\])(\\\\)*\\'$/.test(text);
 }
 
-function rank(prefix: string, label: string) {
-  if (!prefix) return 0;
+/** Where each word of a label starts: after a dot, dash, underscore or space, or at a capital */
+function wordStarts(label: string) {
+  const starts: number[] = [];
+  for (let at = 0; at < label.length; at++) {
+    const before = label[at - 1];
+    if (
+      at === 0 ||
+      /[._\-\s/]/.test(before) ||
+      (/[A-Z]/.test(label[at]) && /[a-z0-9]/.test(before))
+    )
+      starts.push(at);
+  }
+  return starts;
+}
+
+/** The typed letters as the starts of words in order, as `expFl` in `mobile.expressFlow` */
+function byWordStarts(wanted: string, lower: string, starts: number[]): number[] | undefined {
+  const from = (typed: number, word: number): number[] | undefined => {
+    if (typed === wanted.length) return [];
+    for (let next = word; next < starts.length; next++) {
+      const start = starts[next];
+      const end = next + 1 < starts.length ? starts[next + 1] : lower.length;
+      // The longest run of this word first, so `exp` stays in `express`
+      for (let length = Math.min(end - start, wanted.length - typed); length > 0; length--) {
+        if (lower.slice(start, start + length) !== wanted.slice(typed, typed + length)) continue;
+        const rest = from(typed + length, next + 1);
+        if (rest) return [...Array.from({ length }, (_, at) => start + at), ...rest];
+      }
+    }
+    return undefined;
+  };
+  return from(0, 0);
+}
+
+/**
+ * How what is typed matches a label, and which of its letters: from the start, within it, at the
+ * starts of its words, or its letters anywhere in order. Closer matches score lower.
+ */
+export function matchLabel(
+  typed: string,
+  label: string,
+): { score: number; letters: number[] } | undefined {
+  if (!typed) return { score: 0, letters: [] };
   const lower = label.toLowerCase();
-  const wanted = prefix.toLowerCase();
-  if (lower.startsWith(wanted)) return 0;
+  const wanted = typed.toLowerCase();
+  const run = (from: number) => Array.from({ length: wanted.length }, (_, at) => from + at);
+  if (lower.startsWith(wanted)) return { score: 0, letters: run(0) };
   // Within a name too, once there is more than a letter to go on
-  if (wanted.length > 1 && lower.includes(wanted)) return 1;
-  return -1;
+  const within = wanted.length > 1 ? lower.indexOf(wanted) : -1;
+  if (within !== -1) return { score: 1, letters: run(within) };
+  if (wanted.length < 2) return undefined;
+  const words = byWordStarts(wanted, lower, wordStarts(label));
+  if (words) return { score: 2, letters: words };
+  // Its letters in order, once there are a few
+  if (wanted.length < 3) return undefined;
+  const letters: number[] = [];
+  for (let at = 0; at < lower.length && letters.length < wanted.length; at++) {
+    if (lower[at] === wanted[letters.length]) letters.push(at);
+  }
+  return letters.length === wanted.length ? { score: 3, letters } : undefined;
 }
 
 /** The items that match what is typed, closest first, leaving out an item typed in full */
 function filter(items: CompletionItem[], prefix: string) {
-  return items
-    .map((item, index) => ({ item, index, score: rank(prefix, item.label) }))
+  const matched = items
+    .map((item, index) => ({ item, index, score: matchLabel(prefix, item.label)?.score ?? -1 }))
     .filter(({ item, score }) => score >= 0 && item.label !== prefix)
-    .sort((a, b) => a.score - b.score || a.index - b.index)
-    .slice(0, MAX_ITEMS)
-    .map(({ item }) => item);
+    .sort((a, b) => a.score - b.score || a.index - b.index);
+  return {
+    items: matched.slice(0, MAX_ITEMS).map(({ item }) => item),
+    more: Math.max(0, matched.length - MAX_ITEMS),
+  };
 }
+
+/** A value as an item, quoted as FQL writes it, or bare inside quotes already open */
+const valueItem = (value: unknown, quoted: boolean, detail?: string): CompletionItem => ({
+  label: quoted ? fqlValue(value) : String(value),
+  insert: quoted ? fqlValue(value) : String(value),
+  detail,
+  kind: "value",
+});
 
 /** The read a `)` closes, as in `feature('foo')` or `feature(key, 'staging')`: its call and key */
 function readEndingAt(tokens: FqlToken[], close: number) {
@@ -269,6 +362,31 @@ function comparedColumn(tokens: FqlToken[]) {
   return column.text;
 }
 
+/** Operators that take no value after them */
+const UNARY = new Set(["exists", "notExists", "empty", "notEmpty"]);
+
+/**
+ * Whether the query waits for something particular at the caret, just after a space or a
+ * bracket: after a clause's keyword, AND, OR or NOT, an operator, a comma or an opening bracket.
+ * The editor then offers what fits without being asked. After a value, a heading's name or a
+ * direction it does not, since anything may follow.
+ */
+export function expectsMore(source: string, caret: number): boolean {
+  const tokens = lexFql(source.slice(0, caret)).filter(significant);
+  const last = tokens[tokens.length - 1];
+  if (!last) return false;
+  if (last.type === "keyword") return !["AS", "ASC", "DESC", "OTHER"].includes(last.text);
+  if (startsCondition(last.text) || last.type === "operator") return true;
+  if (OPERATOR_WORDS.has(last.text)) return !UNARY.has(last.text);
+  // A name WHERE compares takes an operator, a subject the next clause, a column its direction.
+  // A column in SELECT does not, since a list of them would open the list after each.
+  if (last.type === "word") {
+    const before = tokens[tokens.length - 2];
+    return startsCondition(before?.text) || before?.text === "FROM" || before?.text === "BY";
+  }
+  return last.type === "punctuation" && "([{,:".includes(last.text);
+}
+
 export function completeFql(
   source: string,
   caret: number,
@@ -287,7 +405,7 @@ export function completeFql(
   const previous = sig[sig.length - 1];
 
   // Where the caret sits: inside which brackets, each with the call it opens, and in which clause
-  const brackets: Array<{ text: string; call?: string; after?: string }> = [];
+  const brackets: Array<{ text: string; call?: string; after?: string; index: number }> = [];
   sig.forEach((token, index) => {
     if (token.type !== "punctuation") return;
     if ("([{".includes(token.text))
@@ -297,6 +415,7 @@ export function completeFql(
           token.text === "(" && sig[index - 1]?.type === "word" ? sig[index - 1].text : undefined,
         // What it follows, which tells FOR EACH's list of contexts from an attribute's values
         after: sig[index - 1]?.text,
+        index,
       });
     else if (")]}".includes(token.text)) brackets.pop();
   });
@@ -331,6 +450,22 @@ export function completeFql(
       ? [token.text]
       : [],
   );
+  // What each heading holds, from the column it names, so WHERE compares it as its type
+  const headingTypes = new Map<string, PropertyType | "flag">();
+  clauseOf("SELECT").forEach((token, index, tokens) => {
+    if (tokens[index - 1]?.text !== "AS" || (token.type !== "word" && token.type !== "name"))
+      return;
+    const column = tokens[index - 2];
+    if (column?.text === ")") {
+      const read = readEndingAt(tokens, index - 2);
+      headingTypes.set(
+        token.text,
+        read?.call === "rollout" ? "number" : read?.call === "feature" ? "flag" : "text",
+      );
+    } else if (column?.type === "word" && tokens[index - 3]?.text !== ".") {
+      headingTypes.set(token.text, PROPERTIES[column.text]?.type ?? "text");
+    } else headingTypes.set(token.text, "text");
+  });
   const pivots = [
     ...allStarts
       .filter((index) => all[index].text === "FOR")
@@ -349,10 +484,29 @@ export function completeFql(
   const result = (
     items: CompletionItem[],
     to = caret + (rest.match(/^[\w.-]*/)?.[0].length ?? 0),
-  ) => {
+  ): Completion | null => {
     const matched = filter(items, prefix);
-    return matched.length ? { from, to, items: matched } : null;
+    if (!matched.items.length) return null;
+    return { from, to, items: matched.items, ...(matched.more ? { more: matched.more } : {}) };
   };
+
+  const attributeKeys = new Set(project.attributes.map((item) => item.key));
+  const valuesOf = (attribute: string) => project.values?.[attribute] || [];
+  /** The attribute whose value goes at the caret: in a context, or in FOR EACH's list of values */
+  const valueAttribute = (): string | undefined => {
+    const key = sig[sig.length - 2];
+    if (innermost?.text === "{" && previous?.text === ":" && key?.type === "word") return key.text;
+    if (
+      clause === "FOR" &&
+      innermost?.text === "[" &&
+      innermost.after !== undefined &&
+      attributeKeys.has(innermost.after) &&
+      (previous?.text === "[" || previous?.text === ",")
+    )
+      return innermost.after;
+    return undefined;
+  };
+  const COMPARED = "compared in conditions";
 
   const featureKeys = () => project.features.map((item) => item.key);
   const variableKeys = () => project.variables.map((item) => item.key);
@@ -382,7 +536,18 @@ export function completeFql(
         detail: details?.get(value),
         kind,
       }));
+    // An attribute's values its conditions compare that are text, since the quotes are open
+    const compared = (attribute: string) =>
+      result(
+        strings(
+          valuesOf(attribute).filter((value): value is string => typeof value === "string"),
+          "value",
+        ).map((item) => ({ ...item, detail: COMPARED })),
+        to,
+      );
     if (call && previous?.text === ",") return result(strings(project.environments, "value"), to);
+    const attribute = call ? undefined : valueAttribute();
+    if (attribute) return compared(attribute);
     if (call === "feature")
       return result(
         strings(
@@ -412,6 +577,9 @@ export function completeFql(
               ? project.segments
               : project.attributes.map((item) => item.key),
       );
+      // An attribute WHERE compares, in a query about contexts or beside FOR EACH or CONTEXT
+      if (column && attributeKeys.has(column) && (people || !PROPERTIES[column]))
+        return compared(column);
       const values: Record<string, string[]> = {
         key: keys,
         tags: project.tags,
@@ -568,19 +736,40 @@ export function completeFql(
     }
   }
 
+  // An attribute's values the project's conditions compare, in a context or FOR EACH's list
+  const attribute = valueAttribute();
+  if (attribute) {
+    const values = valuesOf(attribute).map((value) => valueItem(value, true, COMPARED));
+    const other: CompletionItem[] =
+      innermost?.text === "["
+        ? [{ label: "OTHER", insert: "OTHER", detail: "any other value", kind: "keyword" }]
+        : [];
+    return values.length || other.length ? result([...values, ...other]) : null;
+  }
+
   // Attributes, as keys of CONTEXT's object or of a context in FOR EACH's list
   if (
     innermost?.text === "{" &&
     (clause === "CONTEXT" || clause === "FOR") &&
     (previous?.text === "{" || previous?.text === ",")
   ) {
+    // Attributes the context names already are left out
+    let depth = 0;
+    const named = new Set<string>();
+    sig.slice(innermost.index + 1).forEach((token, index, tokens) => {
+      if ("([{".includes(token.text)) depth++;
+      else if (")]}".includes(token.text)) depth--;
+      else if (depth === 0 && tokens[index + 1]?.text === ":") named.add(token.text);
+    });
     return result(
-      project.attributes.map((attribute) => ({
-        label: attribute.key,
-        insert: `${attribute.key}: `,
-        detail: attribute.description,
-        kind: "attribute",
-      })),
+      project.attributes
+        .filter((attribute) => !named.has(attribute.key))
+        .map((attribute) => ({
+          label: attribute.key,
+          insert: `${attribute.key}: `,
+          detail: attribute.description,
+          kind: "attribute",
+        })),
     );
   }
 
@@ -603,6 +792,25 @@ export function completeFql(
         detail: name === "at" ? "each place across the top" : "its values across the top",
         kind: "attribute" as const,
       })),
+    ]);
+  }
+  // FOR EACH's list of contexts takes another context, or everyone matching none of them
+  if (
+    clause === "FOR" &&
+    innermost?.text === "[" &&
+    brackets.length === 1 &&
+    (innermost.after === "EACH" || innermost.after === ",") &&
+    (previous?.text === "[" || previous?.text === ",")
+  ) {
+    return result([
+      {
+        label: "{ … }",
+        insert: "{ ",
+        detail: "a context, a combination of attributes",
+        kind: "value",
+        chain: true,
+      },
+      { label: "OTHER", insert: "OTHER", detail: "anyone matching none of them", kind: "keyword" },
     ]);
   }
   // A context in FOR EACH's list, named for its column. An attribute's values, as in
@@ -677,8 +885,21 @@ export function completeFql(
           : [];
       return result([...named, ...properties(), ...reads(), ...details(), ...count]);
     }
+    // The column being written, back to its comma, takes a heading unless it has one
+    let named = false;
+    if (clause === "SELECT") {
+      let depth = 0;
+      for (let index = sig.length - 1; index >= 0; index--) {
+        const token = sig[index];
+        if (token.type === "keyword" && token.text === "SELECT") break;
+        if (token.type !== "punctuation") named ||= depth === 0 && token.text === "AS";
+        else if (")]}".includes(token.text)) depth++;
+        else if ("([{".includes(token.text)) depth--;
+        else if (depth === 0 && token.text === ",") break;
+      }
+    }
     const after: CompletionItem[] =
-      clause === "SELECT"
+      clause === "SELECT" && !named
         ? [{ label: 'AS "…"', insert: 'AS ""', cursor: 4, detail: "a heading", kind: "keyword" }]
         : clause === "ORDER"
           ? [
@@ -718,18 +939,36 @@ export function completeFql(
           kind: "attribute" as const,
         })),
       ]);
+    // An attribute varies by every value its conditions compare, or by the values listed
+    if (previous?.type === "word" && attributeKeys.has(previous.text))
+      return result([
+        {
+          label: "[ … ]",
+          insert: "[",
+          detail: "only these values",
+          kind: "value",
+          chain: true,
+        },
+        ...clauseKeywords(),
+      ]);
     return result(clauseKeywords());
   }
   if (clause === "ENVIRONMENT") {
-    if (listStart("ENVIRONMENT"))
+    if (listStart("ENVIRONMENT")) {
+      const listed = new Set(clauseOf("ENVIRONMENT").map((token) => token.text));
       return result([
-        { label: "*", insert: "*", detail: "every environment", kind: "value" },
-        ...project.environments.map((environment) => ({
-          label: environment,
-          insert: environment,
-          kind: "value" as const,
-        })),
+        ...(listed.size
+          ? []
+          : [{ label: "*", insert: "*", detail: "every environment", kind: "value" as const }]),
+        ...project.environments
+          .filter((environment) => !listed.has(environment))
+          .map((environment) => ({
+            label: environment,
+            insert: environment,
+            kind: "value" as const,
+          })),
       ]);
+    }
     return result(clauseKeywords());
   }
   if (clause === "CONTEXT") {
@@ -779,7 +1018,15 @@ export function completeFql(
     return result(clauseKeywords());
   }
   if (clause === "WHERE") {
-    if (previous && ["WHERE", "and", "or", "not", "("].includes(previous.text)) {
+    const continuations = [...LOGIC, ...(atTop ? clauseKeywords() : [])];
+    const operatorsOf = (type: PropertyType) =>
+      OPERATORS[type].map(([operator, detail]) => ({
+        label: operator,
+        insert: operator,
+        detail,
+        kind: "operator" as const,
+      }));
+    if (startsCondition(previous?.text)) {
       const attributes = people
         ? []
         : project.attributes.map((attribute) => ({
@@ -799,8 +1046,36 @@ export function completeFql(
         ...reads(),
         ...details(),
         ...(used.has("FOR") || used.has("CONTEXT") ? attributes : []),
+        ...(previous?.text.toUpperCase() === "NOT" ? [] : [NOT]),
       ]);
     }
+    // A value after an operator: an attribute's values its conditions compare
+    const operator = previous;
+    const column = sig[sig.length - 2];
+    if (
+      operator &&
+      column &&
+      (operator.type === "operator" ||
+        (OPERATOR_WORDS.has(operator.text) && !UNARY.has(operator.text))) &&
+      column.type === "word" &&
+      attributeKeys.has(column.text) &&
+      (people || !PROPERTIES[column.text])
+    ) {
+      const values = valuesOf(column.text).map((value) => valueItem(value, true, COMPARED));
+      return values.length ? result(values) : null;
+    }
+    // A heading names its column, compared as what that column holds
+    if (
+      previous &&
+      (previous.type === "word" || previous.type === "name") &&
+      headingTypes.has(previous.text)
+    ) {
+      const type = headingTypes.get(previous.text)!;
+      return result(type === "flag" || type === "boolean" ? continuations : operatorsOf(type));
+    }
+    // A read's value after its dot, such as `.variation`, compares as text
+    if (previous?.type === "word" && sig[sig.length - 2]?.text === ".")
+      return result([...operatorsOf("text").slice(0, 4), ...continuations]);
     if (previous?.type === "word") {
       const property = people ? undefined : PROPERTIES[previous.text];
       const type: PropertyType | undefined = property
@@ -809,41 +1084,19 @@ export function completeFql(
             project.attributes.some((item) => item.key === previous.text)
           ? "text"
           : undefined;
-      if (type)
-        return result(
-          OPERATORS[type].map(([operator, detail]) => ({
-            label: operator,
-            insert: operator,
-            detail,
-            kind: "operator",
-          })),
-        );
+      // true or false alone is a condition already, as `deprecated`, and NOT gives its opposite
+      if (type === "boolean") return result(continuations);
+      if (type) return result(operatorsOf(type));
     }
     if (previous?.text === ")" && readEndingAt(sig, sig.length - 1)) {
       const read = readEndingAt(sig, sig.length - 1)!;
+      // a flag alone is a condition, fully on, and a share compares as a number
+      if (read.call === "feature") return result(continuations);
       const operators =
-        read.call === "rollout"
-          ? OPERATORS.number
-          : read.call === "feature"
-            ? OPERATORS.boolean
-            : OPERATORS.text.slice(0, 4);
-      return result([
-        ...operators.map(([operator, detail]) => ({
-          label: operator,
-          insert: operator,
-          detail,
-          kind: "operator" as const,
-        })),
-        { label: "and", insert: "and ", kind: "operator" },
-        { label: "or", insert: "or ", kind: "operator" },
-        ...(atTop ? clauseKeywords() : []),
-      ]);
+        read.call === "rollout" ? operatorsOf("number") : operatorsOf("text").slice(0, 4);
+      return result([...operators, ...continuations]);
     }
-    return result([
-      { label: "and", insert: "and ", kind: "operator" },
-      { label: "or", insert: "or ", kind: "operator" },
-      ...(atTop ? clauseKeywords() : []),
-    ]);
+    return result(continuations);
   }
   return null;
 }

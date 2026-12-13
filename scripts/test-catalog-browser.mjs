@@ -1576,7 +1576,10 @@ async function runQueryEditor() {
       datafile: {
         schemaVersion: "4",
         revision: "1",
-        segments: {},
+        // A segment comparing a plan, which a context in the editor offers as a value
+        segments: {
+          pro: { conditions: json([{ attribute: "plan", operator: "equals", value: "pro" }]) },
+        },
         features: { [featureKey]: everyone, mobileOnly: everyone },
       },
     },
@@ -1651,6 +1654,7 @@ async function runQueryEditor() {
     await waitFor("!!" + why, "The Why panel opens");
     await evaluate(editor + ".focus(); " + editor + ".setSelectionRange(13, 13)");
     await cdp.send("Input.insertText", { text: " ownr" });
+    await press("Escape");
     await waitFor(
       "!!" + results + "?.closest('[inert]') && !" + why,
       "Errors dim the last results and close the Why panel",
@@ -1660,6 +1664,26 @@ async function runQueryEditor() {
       "!!" + results + " && !" + results + ".closest('[inert]')",
       "Fixing the query brings its results back",
     );
+
+    // The list opens by itself where the query waits for something, as after WHERE. While it is
+    // open, a query that does not parse yet waits to run, and it runs once the list closes.
+    await open("FROM features SELECT key", 13);
+    await waitFor("!!" + results, "Results to begin with");
+    await cdp.send("Input.insertText", { text: " WHERE " });
+    await waitFor(completions("owner"), "Completions open after WHERE and a space");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    assert.ok(
+      await evaluate("!" + results + ".closest('[inert]')"),
+      "An unfinished query waits while completions are open",
+    );
+    await press("Escape");
+    await waitFor("!!" + results + "?.closest('[inert]')", "It runs once the list closes");
+
+    // A context offers the values the project's conditions compare, read from its datafiles
+    await open("FROM features CONTEXT { plan: ", 30);
+    await pressCtrlSpace();
+    await waitFor(completions("'pro'"), "A context offers the values conditions compare");
+    await press("Escape");
 
     // A link to a saved query opens its text, and the Saved menu groups them by namespace
     await cdp.send("Page.navigate", { url: server.origin + "/query#key=lists/segments" });
@@ -1687,7 +1711,7 @@ async function runQueryEditor() {
     );
     assert.deepEqual(errors, [], "Browser errors in the Query editor");
     console.log(
-      "PASS Query editor completions keep the caret where it belongs, errors dim stale results, and saved queries open",
+      "PASS Query editor completions keep the caret where it belongs, open where the query waits, offer compared values, errors dim stale results, and saved queries open",
     );
   } finally {
     unlisten();
