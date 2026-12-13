@@ -120,14 +120,12 @@ export async function getCatalogDatafiles(
   /** Only these, by name or null without environments, as a report from the CLI asks */
   only?: Array<string | null>,
 ): Promise<Array<{ environment: string | null; datafile: DatafileContent }>> {
-  const environments = (
-    Array.isArray(projectConfig.environments) ? projectConfig.environments : [false as const]
-  ).filter(
-    (environment): environment is string | false =>
-      !only || only.includes(environment === false ? null : (environment as string)),
-  );
+  const environments: Array<string | false> = Array.isArray(projectConfig.environments)
+    ? projectConfig.environments
+    : [false];
   const datafiles: Array<{ environment: string | null; datafile: DatafileContent }> = [];
   for (const environment of environments) {
+    if (only && !only.includes(environment || null)) continue;
     datafiles.push({
       environment: environment === false ? null : environment,
       datafile: await buildDatafile(

@@ -1,2 +1,2 @@
 export * from "./node";
-export * from "./node/query";
+export { createQueryPlugin, type QueryIO, type QueryRuntime } from "./node/query";

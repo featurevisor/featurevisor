@@ -3,6 +3,7 @@ import type { Condition } from "@featurevisor/types";
 
 import { ANY_OTHER, formatValue, type Person } from "./engine";
 import { filterToCondition } from "./fromSearch";
+import type { CatalogIndex } from "../types";
 import {
   DETAILS,
   PROPERTIES,
@@ -130,6 +131,8 @@ export function lexFql(source: string): FqlToken[] {
 }
 
 function position(source: string, offset: number) {
+  // An error can be recorded before the spaces ahead of what it is about, so it points at the word
+  while (offset < source.length && (source[offset] === " " || source[offset] === "\t")) offset++;
   const before = source.slice(0, offset).split("\n");
   return { line: before.length, column: before[before.length - 1].length + 1 };
 }
@@ -521,6 +524,18 @@ export interface FqlProject {
   features?: Record<string, string[]>;
   variables?: string[];
   attributes?: string[];
+}
+
+/** The names a report may read, from a Catalog index, as the page and `featurevisor query` check them */
+export function projectOf(index: CatalogIndex, environments: string[]): FqlProject {
+  return {
+    environments,
+    features: Object.fromEntries(
+      (index.entities.feature || []).map((entity) => [entity.key, entity.variableKeys || []]),
+    ),
+    variables: (index.entities.variable || []).map((entity) => entity.key),
+    attributes: (index.entities.attribute || []).map((entity) => entity.key),
+  };
 }
 
 /** Names that used to be columns but are what someone gets, with how to read each now */

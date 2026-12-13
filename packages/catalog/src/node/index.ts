@@ -87,7 +87,9 @@ export interface CatalogPluginHandlerOptions {
 
 export interface CatalogPlugin {
   command: string;
-  handler: (options: CatalogPluginHandlerOptions) => Promise<void | boolean>;
+  description?: string;
+  /** false fails the command with exit code 1, and a number exits with that code */
+  handler: (options: CatalogPluginHandlerOptions) => Promise<void | boolean | number>;
   examples: {
     command: string;
     description: string;
@@ -229,6 +231,8 @@ interface CatalogBuildContext {
   testReport?: CatalogTestReportIndex;
   definitions?: CatalogDefinitionCache;
   realPaths?: Map<string, string>;
+  /** Builds and writes the Query page's datafiles, unless false */
+  datafiles?: boolean;
 }
 
 type CatalogTestReportResult = NonNullable<EntityDetail["report"]>;
@@ -481,60 +485,49 @@ class CatalogProgressReporter {
   constructor(
     private readonly rootDirectoryPath: string,
     private readonly outputDirectoryPath: string,
+    /** Where the progress goes, nowhere for a Catalog built in memory */
+    private readonly log: (...parts: unknown[]) => void = console.log,
   ) {}
 
   start(options: { browserRouter: boolean; sets: boolean }) {
-    console.log("");
-    console.log(CLI_FORMAT_BOLD, "Generating Featurevisor catalog");
-    console.log(
+    this.log("");
+    this.log(CLI_FORMAT_BOLD, "Generating Featurevisor catalog");
+    this.log(
       `  ${colorize("Output", 36)}: ${formatCatalogPath(
         this.rootDirectoryPath,
         this.outputDirectoryPath,
       )}`,
     );
-    console.log(`  ${colorize("Router", 36)}: ${options.browserRouter ? "browser" : "hash"}`);
-    console.log(`  ${colorize("Sets", 36)}:   ${options.sets ? "enabled" : "none"}`);
-    console.log("");
+    this.log(`  ${colorize("Router", 36)}: ${options.browserRouter ? "browser" : "hash"}`);
+    this.log(`  ${colorize("Sets", 36)}:   ${options.sets ? "enabled" : "none"}`);
+    this.log("");
   }
 
   step(label: string, detail?: string) {
     const suffix = detail ? `: ${colorize(detail, 2)}` : "";
-    console.log(`  ${colorize("•", 36)} ${label}${suffix}`);
+    this.log(`  ${colorize("•", 36)} ${label}${suffix}`);
     return Date.now();
   }
 
   done(startedAt: number, detail?: string) {
     const suffix = detail ? ` ${detail}` : "";
-    console.log(CLI_FORMAT_DIM, `    done in ${prettyDuration(Date.now() - startedAt)}${suffix}`);
+    this.log(CLI_FORMAT_DIM, `    done in ${prettyDuration(Date.now() - startedAt)}${suffix}`);
   }
 
   setStart(set: string | undefined) {
-    console.log("");
-    console.log(CLI_FORMAT_BOLD, set ? `Set "${set}"` : "Root catalog");
+    this.log("");
+    this.log(CLI_FORMAT_BOLD, set ? `Set "${set}"` : "Root catalog");
     return Date.now();
   }
 
   complete() {
-    console.log("");
-    console.log(
+    this.log("");
+    this.log(
       CLI_FORMAT_GREEN,
       `Catalog exported to ${formatCatalogPath(this.rootDirectoryPath, this.outputDirectoryPath)}`,
     );
-    console.log(CLI_FORMAT_BOLD, `Time: ${prettyDuration(Date.now() - this.startedAt)}`);
+    this.log(CLI_FORMAT_BOLD, `Time: ${prettyDuration(Date.now() - this.startedAt)}`);
   }
-}
-
-/** A reporter that prints nothing, for building a Catalog in memory */
-class SilentProgressReporter extends CatalogProgressReporter {
-  start() {}
-  step() {
-    return Date.now();
-  }
-  done() {}
-  setStart() {
-    return Date.now();
-  }
-  complete() {}
 }
 
 function encodeKeyPath(key: string) {
@@ -2796,7 +2789,7 @@ async function buildSetCatalog(
   );
 
   // Datafiles for the Query page, built by Core, each its own content addressed document
-  if (context.runtime.getCatalogDatafiles) {
+  if (context.datafiles !== false && context.runtime.getCatalogDatafiles) {
     const datafilesStartedAt = context.progress.step("Writing datafiles");
     const datafiles = await context.runtime.getCatalogDatafiles(projectConfig, datasource);
     for (const { environment, datafile } of datafiles) {
@@ -2849,14 +2842,17 @@ export async function buildCatalogQueryData(
 ): Promise<CatalogQueryData> {
   const executions = await runtime.getProjectSetExecutions(projectConfig, datasource, set);
   if (executions.length !== 1) {
-    throw new Error(
-      `Pass --set=<set> to choose a set. Available sets: ${executions.map((execution) => execution.set).join(", ")}.`,
+    const available = executions.map((execution) => execution.set);
+    throw Object.assign(
+      new Error(`Pass --set=<set> to choose a set. Available sets: ${available.join(", ")}.`),
+      { code: "missing_set", details: { available } },
     );
   }
   const [execution] = executions;
   const context: CatalogBuildContext = {
+    runtime,
     // The report builds only the datafiles it reads, after it parses
-    runtime: { ...runtime, getCatalogDatafiles: undefined },
+    datafiles: false,
     rootDirectoryPath,
     repositorySourceRootDirectoryPath: getRepositorySourceRootDirectoryPath(rootDirectoryPath),
     // Nothing is written, so these only name where files would go
@@ -2864,7 +2860,7 @@ export async function buildCatalogQueryData(
     dataDirectoryPath: rootDirectoryPath,
     historyIndex: await getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath),
     devEditors: [],
-    progress: new SilentProgressReporter(rootDirectoryPath, rootDirectoryPath),
+    progress: new CatalogProgressReporter(rootDirectoryPath, rootDirectoryPath, () => {}),
     writer: { write: async () => {} },
     compactStorage: true,
   };

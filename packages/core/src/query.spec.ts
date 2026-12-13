@@ -13,6 +13,7 @@ import {
   reloadCatalogProject,
   resolveCatalogOverrideValue,
 } from "./catalog";
+import { formatFeaturevisorCLIError, getFeaturevisorCLIErrorExitCode } from "./error";
 import { evaluateFeature } from "./evaluate";
 import { getProjectSetExecutions } from "./sets";
 import { getTestInputFingerprint, getTestInputStatePaths } from "./tester/provenance";
@@ -35,7 +36,10 @@ function project(name: string) {
   return { root, projectConfig, datasource: new Datasource(projectConfig, root) };
 }
 
-/** Runs `featurevisor query` as the CLI would, with what it prints and its exit status */
+/**
+ * Runs `featurevisor query` as the CLI would, with what it prints and its exit status. An error
+ * goes through the CLI's own formatter onto standard error, as `runCLI` prints it.
+ */
 async function query(
   name: string,
   parsed: Record<string, unknown>,
@@ -55,13 +59,19 @@ async function query(
     env: {},
   };
   const { root, projectConfig, datasource } = project(name);
-  const code = await createQueryPlugin(runtime, () => io).handler({
-    rootDirectoryPath: root,
-    projectConfig,
-    datasource,
-    parsed,
-  });
-  return { code, stdout, stderr };
+  try {
+    const code = await createQueryPlugin(runtime, () => io).handler({
+      rootDirectoryPath: root,
+      projectConfig,
+      datasource,
+      parsed: { _: ["query"], ...parsed },
+    });
+    return { code, stdout, stderr };
+  } catch (error) {
+    const json = Boolean(parsed.json);
+    stderr += formatFeaturevisorCLIError(error, { json }) + "\n";
+    return { code: getFeaturevisorCLIErrorExitCode(error), stdout, stderr };
+  }
 }
 
 const GAPS = "FROM features WHERE owner notExists SELECT key ORDER BY key LIMIT 3";
@@ -134,15 +144,20 @@ describe("core: featurevisor query", () => {
       ].join("\n"),
     );
 
+    // With --json the error is the CLI's own shape, with the parse errors in its details
     const json = await query("example-1", {
       report: "FROM features WHERE ownr notExists",
       json: true,
     });
     expect(json.code).toBe(2);
-    expect(JSON.parse(json.stdout)).toEqual({
+    expect(json.stdout).toBe("");
+    expect(JSON.parse(json.stderr)).toEqual({
       error: {
-        message: "The report does not parse.",
-        errors: [expect.objectContaining({ line: 1, column: expect.any(Number) })],
+        code: "query_parse",
+        message: expect.stringContaining(
+          "The report does not parse.\n1:21: No property called ownr.",
+        ),
+        details: { errors: [{ message: expect.any(String), line: 1, column: 21 }] },
       },
     });
   });
@@ -150,7 +165,10 @@ describe("core: featurevisor query", () => {
   it("refuses two outputs and an unusable limit before reading the project", async () => {
     const both = await query("example-1", { report: GAPS, json: true, format: "markdown" });
     expect(both.code).toBe(2);
-    expect(JSON.parse(both.stdout).error.message).toContain("--json and --format=markdown");
+    expect(JSON.parse(both.stderr).error).toMatchObject({
+      code: "query_options",
+      message: expect.stringContaining("--json and --format=markdown"),
+    });
     const limit = await query("example-1", { report: GAPS, maxEvaluations: 0 });
     expect(limit.code).toBe(2);
     expect(limit.stderr).toContain("--max-evaluations takes a whole number above zero");

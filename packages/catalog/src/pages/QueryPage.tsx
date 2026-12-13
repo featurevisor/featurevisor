@@ -27,7 +27,7 @@ import {
   type CompletionSource,
 } from "../query/complete";
 import { FIRST_QUERY, examplesFor, type ExampleGroup, type ExampleSource } from "../query/examples";
-import { parseFql, type FqlError, type FqlProject } from "../query/fql";
+import { parseFql, projectOf, type FqlError, type FqlProject } from "../query/fql";
 import { queryHash, queryOf, searchWithoutQuery } from "../query/link";
 import { toMarkdown } from "../query/markdown";
 import { evaluates, type Report } from "../query/report";
@@ -159,20 +159,7 @@ export function QueryPage() {
 
   // Names the query may read, checked once the index loads
   const project = React.useMemo<FqlProject>(
-    () =>
-      index
-        ? {
-            environments,
-            features: Object.fromEntries(
-              (index.entities.feature || []).map((entity) => [
-                entity.key,
-                entity.variableKeys || [],
-              ]),
-            ),
-            variables: (index.entities.variable || []).map((entity) => entity.key),
-            attributes: (index.entities.attribute || []).map((entity) => entity.key),
-          }
-        : { environments },
+    () => (index ? projectOf(index, environments) : { environments }),
     [index, environments],
   );
   const parsed = React.useMemo(() => parseFql(ran, project), [ran, project]);
@@ -518,7 +505,7 @@ function FqlEditor(props: {
   // Where the caret goes once a chosen completion is in the text
   const pendingCaret = React.useRef<number | null>(null);
   // Set while a completion goes in through the browser's editing, which reports it as typing
-  const accepting = React.useRef<{ open: boolean } | null>(null);
+  const accepting = React.useRef(false);
   const listId = React.useId();
 
   const completion = React.useMemo(
@@ -563,7 +550,7 @@ function FqlEditor(props: {
     if (
       item.cursor === undefined &&
       insert.endsWith(" ") &&
-      /^\s/.test(value.slice(completion.to))
+      /\s/.test(value.charAt(completion.to))
     ) {
       insert = insert.slice(0, -1);
       target = completion.from + insert.length + 1;
@@ -581,12 +568,12 @@ function FqlEditor(props: {
     pendingCaret.current = target;
     // Through the browser's own editing, so Undo takes the completion back as it does typing
     textarea.setSelectionRange(completion.from, completion.to);
-    accepting.current = { open: Boolean(item.chain) };
+    accepting.current = true;
     let inserted = false;
     try {
       inserted = document.execCommand("insertText", false, insert);
     } finally {
-      accepting.current = null;
+      accepting.current = false;
     }
     if (!inserted) props.onChange(next);
   };
@@ -626,17 +613,16 @@ function FqlEditor(props: {
         ref={textareaRef}
         value={value}
         onChange={(event) => {
-          if (accepting.current) {
-            setOpen(accepting.current.open);
-          } else {
+          // A completion going in has set the list already
+          if (!accepting.current) {
             // Typing starts afresh: a caret a completion meant to place no longer applies
             pendingCaret.current = null;
             const input = event.nativeEvent as InputEvent;
             const typed = input.inputType === "insertText" ? input.data || "" : "";
             if (OPENS_COMPLETIONS.test(typed.slice(-1))) setOpen(true);
             else if (!input.inputType?.startsWith("delete")) setOpen(false);
+            setActive(0);
           }
-          setActive(0);
           setCaret(caretOf(event.target));
           props.onChange(event.target.value);
         }}
@@ -1258,5 +1244,3 @@ function WhyPanel(props: { title: string; cell: Cell; why: Why; onClose: () => v
     </div>
   );
 }
-
-/** The rows as a Markdown table, what goes across a matrix's top each a column of its own */

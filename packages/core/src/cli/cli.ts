@@ -1,7 +1,11 @@
 import { ProjectConfig } from "../config";
 import { Datasource } from "../datasource";
 import { REMOVED_GROUPS_MESSAGE } from "../config/removedGroups";
-import { FeaturevisorCLIError, formatFeaturevisorCLIError } from "../error";
+import {
+  FeaturevisorCLIError,
+  formatFeaturevisorCLIError,
+  getFeaturevisorCLIErrorExitCode,
+} from "../error";
 
 import {
   getBuiltinCLIOptions,
@@ -235,7 +239,7 @@ export async function runCLI(runnerOptions: RunnerOptions) {
         verbose: getBooleanArgument(args, "verbose"),
       }),
     );
-    exitCode = 1;
+    exitCode = getFeaturevisorCLIErrorExitCode(error);
   }
 
   if (exitCode !== 0) {
