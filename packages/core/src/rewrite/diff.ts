@@ -1,12 +1,12 @@
 import { align } from "./lines";
 
-type Edit = { kind: " " | "-" | "+"; line: string };
+export type Edit = { kind: " " | "-" | "+"; line: string };
 
 /**
  * Line edits along the longest common subsequence. Between two kept lines, the removed lines
  * come before the added ones, as `diff -u` prints them.
  */
-function lineEdits(before: string[], after: string[]): Edit[] {
+export function lineEdits(before: string[], after: string[]): Edit[] {
   const matched = align(before, after);
   const edits: Edit[] = [];
   let j = 0;

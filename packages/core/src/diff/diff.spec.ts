@@ -5,7 +5,13 @@ import path from "node:path";
 import { getProjectConfig } from "../config";
 import { compareValues } from "./compare";
 import { DiffGit } from "./git";
-import { diffDefinitions, diffPlugin, formatDefinitionDiff } from "./index";
+import {
+  describeSummary,
+  diffDefinitions,
+  diffPlugin,
+  formatDefinitionDiff,
+  type EntityChange,
+} from "./index";
 import { diffStyle, textStyle } from "./style";
 
 /** Every line a diff code block holds is blank, or starts with a marker a highlighter knows. */
@@ -35,6 +41,8 @@ describe("core: definition diff", () => {
     git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "fixture");
     return git("rev-parse", "HEAD");
   };
+  /** A report with its commit hashes masked, which change on every run */
+  const masked = (text: string) => text.replace(/\(([0-9a-f]{7})\)/g, "(#######)");
   // Every case's result also has to read as a diff code block.
   const diff = (options = {}) => {
     const result = diffDefinitions(root, getProjectConfig(root), options);
@@ -61,7 +69,9 @@ describe("core: definition diff", () => {
     write("features/checkout.yml", "description: Updated\n");
     commit();
     expect(diff()).toMatchObject({ reason: "primary", changes: [] });
-    expect(formatDefinitionDiff(diff())).toContain("No changes on the primary branch.");
+    expect(formatDefinitionDiff(diff())).toBe(
+      "Nothing to compare on main. Pass --from to compare with an earlier commit.",
+    );
   });
 
   it("compares a clean branch against main's tip, not the merge base", () => {
@@ -99,7 +109,7 @@ describe("core: definition diff", () => {
     write("variables/ignored.yml", "broken: [\n");
     fs.unlinkSync(path.join(root, "features/checkout.yml"));
     const result = diff();
-    expect(result.summary).toEqual({ added: 2, removed: 1, changed: 0 });
+    expect(result.summary).toEqual({ added: 2, removed: 1, changed: 0, renamed: 0, errors: 0 });
     expect(result.changes.map((change) => change.key)).toEqual(["checkout", "new", "staged"]);
   });
 
@@ -320,13 +330,37 @@ describe("core: definition diff", () => {
     expect(diff({ from: historical, to: historical }).warnings).toHaveLength(1);
   });
 
-  it("reports invalid definitions rather than partial results", () => {
+  it("reports a definition that does not parse in its place, with the rest, and fails", async () => {
     write("variables/broken.yml", "defaultValue: [\n");
-    expect(() => diff()).toThrow("Cannot parse variables/broken.yml at working-tree");
-    write("variables/broken.yml", "null\n");
-    expect(() => diff()).toThrow("Cannot parse");
-    write("variables/broken.yml", "self: &a { self: *a }\n");
-    expect(() => diff()).toThrow("Cannot parse");
+    write("features/checkout.yml", "description: Changed\nbucketBy: userId\n");
+    const result = diff();
+    expect(result.summary).toMatchObject({ changed: 1, errors: 1 });
+    expect(result.changes.find((change) => change.kind === "error")).toMatchObject({
+      entity: "variable",
+      key: "broken",
+      error: expect.stringContaining("Cannot parse variables/broken.yml in the working tree: "),
+    });
+    expect(formatDefinitionDiff(result)).toContain(
+      "! Variable broken\n  Cannot parse variables/broken.yml in the working tree",
+    );
+    expect(formatDefinitionDiff(result)).toContain(
+      "1 feature changed. 1 variable could not be compared.",
+    );
+    for (const content of ["null\n", "self: &a { self: *a }\n"]) {
+      write("variables/broken.yml", content);
+      expect(diff().changes[1]).toMatchObject({
+        kind: "error",
+        error: expect.stringContaining("Cannot parse"),
+      });
+    }
+    const handler = diffPlugin.handler({
+      rootDirectoryPath: root,
+      projectConfig: getProjectConfig(root),
+      parsed: {},
+    } as never);
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    await expect(handler).resolves.toBe(false);
+    jest.restoreAllMocks();
   });
 
   it("rejects symlinks in both working tree and commits without following them", () => {
@@ -344,10 +378,22 @@ describe("core: definition diff", () => {
     expect(() => diff({ from: linked, to: linked })).toThrow("nonregular definition");
   });
 
-  it("shows additions/removals for renamed definitions and nested rule changes by position", () => {
+  it("reports a moved definition as renamed, and nested rule changes by position", () => {
     const from = git("rev-parse", "HEAD");
     git("mv", "features/checkout.yml", "features/checkoutNew.yml");
-    expect(diff().summary).toEqual({ added: 1, removed: 1, changed: 0 });
+    const renamed = diff();
+    expect(renamed.summary).toEqual({ added: 0, removed: 0, changed: 0, renamed: 1, errors: 0 });
+    expect(renamed.changes[0]).toMatchObject({
+      kind: "renamed",
+      key: "checkoutNew",
+      previousKey: "checkout",
+      file: "features/checkoutNew.yml",
+      previousFile: "features/checkout.yml",
+      hints: [{ code: "feature_renamed" }],
+    });
+    expect(formatDefinitionDiff(renamed)).toContain(
+      "→ Feature checkout renamed to checkoutNew\n  ! A feature key is part of its bucket key",
+    );
     write(
       "features/checkoutNew.yml",
       "rules:\n  production:\n    - key: all\n      percentage: 10\n",
@@ -360,7 +406,12 @@ describe("core: definition diff", () => {
     expect(diff({ from: rulesFrom }).changes[0].changes).toEqual([
       { path: "/rules/production/0/percentage", kind: "changed", before: 10, after: 50 },
     ]);
-    expect(diff({ from, to: rulesFrom }).summary).toEqual({ added: 1, removed: 1, changed: 0 });
+    // a definition moved and changed is one removed and one added
+    expect(diff({ from, to: rulesFrom }).summary).toMatchObject({
+      added: 1,
+      removed: 1,
+      renamed: 0,
+    });
   });
 
   it("rejects directories outside Git and unsupported adapters", () => {
@@ -383,7 +434,7 @@ describe("core: definition diff", () => {
     expect(git("rev-parse", "HEAD")).toBe(head);
     expect(git("status", "--porcelain=v1")).toBe(status);
     expect(fs.existsSync(path.join(root, ".featurevisor"))).toBe(false);
-    expect(formatDefinitionDiff(result)).toContain("+ variable new");
+    expect(formatDefinitionDiff(result)).toContain("+ Variable new");
     expect(formatDefinitionDiff(result)).not.toContain("\x1b[");
     expect(formatDefinitionDiff(result, textStyle(true))).toContain("\x1b[32m");
   });
@@ -417,96 +468,74 @@ describe("core: definition diff", () => {
 
     it("writes the same change as text and as lines a highlighter colours", () => {
       const result = diff({ from: "main", to: "HEAD" });
-      expect(formatDefinitionDiff(result)).toBe(
+      expect(masked(formatDefinitionDiff(result))).toBe(
         [
-          "Comparing main → HEAD",
+          "Changes from main (#######) to HEAD (#######)",
           "",
-          "~ feature bar",
-          '  Rules ("production")',
-          '    Rule "nl" added (position 1)',
-          "      {",
-          '        "key": "nl",',
-          '        "segments": "netherlands",',
-          '        "percentage": 100',
-          "      }",
-          '    Rule "allocated" updated',
-          "      Rollout percentage: 100 → 80",
-          '  Variable "color" updated',
-          '    "defaultValue": "red" → "blue"',
+          "~ Feature bar",
+          "  Variable color updated",
+          '    Default value: "red" → "blue"',
+          "  Rules in production",
+          "    Rule nl added (position 1): 100% of netherlands",
+          "    Rule allocated updated",
+          "      Rollout: 100% → 80%",
+          "  ! Rule nl is added above rule allocated in production, so the users it matches no longer reach the rules below it.",
+          "  ! Rule allocated in production goes down from 100% to 80%, so some matching users lose the feature.",
           "",
-          "− feature baz",
-          "  Definition removed",
-          "    {",
-          '      "description": "Baz",',
-          '      "bucketBy": "userId"',
-          "    }",
+          "− Feature baz: Baz",
           "",
-          "+ feature newBanner",
-          "  Definition added",
-          "    {",
-          '      "description": "New banner",',
-          '      "bucketBy": "userId"',
-          "    }",
+          "+ Feature newBanner: New banner",
+          "  Bucket by: userId",
           "",
-          "~ segment eu",
-          '  Conditions: [{"attribute":"country","operator":"in","value":["gb"]}] → [{"attribute":"country","operator":"in","value":["gb","ch"]}]',
+          "~ Segment eu",
+          '  Conditions: country in ["gb"] → country in ["gb", "ch"]',
           "",
-          "1 added, 2 changed, 1 removed",
+          "1 feature added, 1 changed and 1 removed. 1 segment changed.",
         ].join("\n"),
       );
-      expect(formatDefinitionDiff(result, diffStyle)).toBe(
+      expect(masked(formatDefinitionDiff(result, diffStyle))).toBe(
         [
-          "@@ Comparing main → HEAD @@",
+          "@@ Changes from main (#######) to HEAD (#######) @@",
           "",
           "@@ Changed feature bar @@",
-          '   Rules ("production")',
-          '+    Rule "nl" added (position 1)',
-          "+      {",
-          '+        "key": "nl",',
-          '+        "segments": "netherlands",',
-          '+        "percentage": 100',
-          "+      }",
-          '     Rule "allocated" updated',
-          "-      Rollout percentage: 100",
-          "+      Rollout percentage: 80",
-          '   Variable "color" updated',
-          '-    "defaultValue": "red"',
-          '+    "defaultValue": "blue"',
+          "   Variable color updated",
+          '-    Default value: "red"',
+          '+    Default value: "blue"',
+          "   Rules in production",
+          "+    Rule nl added (position 1): 100% of netherlands",
+          "     Rule allocated updated",
+          "-      Rollout: 100%",
+          "+      Rollout: 80%",
+          "!  Rule nl is added above rule allocated in production, so the users it matches no longer reach the rules below it.",
+          "!  Rule allocated in production goes down from 100% to 80%, so some matching users lose the feature.",
           "",
-          "@@ Removed feature baz @@",
-          "-  Definition removed",
-          "-    {",
-          '-      "description": "Baz",',
-          '-      "bucketBy": "userId"',
-          "-    }",
+          "@@ Removed feature baz: Baz @@",
           "",
-          "@@ Added feature newBanner @@",
-          "+  Definition added",
-          "+    {",
-          '+      "description": "New banner",',
-          '+      "bucketBy": "userId"',
-          "+    }",
+          "@@ Added feature newBanner: New banner @@",
+          "+  Bucket by: userId",
           "",
           "@@ Changed segment eu @@",
-          '-  Conditions: [{"attribute":"country","operator":"in","value":["gb"]}]',
-          '+  Conditions: [{"attribute":"country","operator":"in","value":["gb","ch"]}]',
+          '-  Conditions: country in ["gb"]',
+          '+  Conditions: country in ["gb", "ch"]',
           "",
-          " 1 added, 2 changed, 1 removed",
+          " 1 feature added, 1 changed and 1 removed. 1 segment changed.",
         ].join("\n"),
       );
     });
 
     it("marks warnings and notes, and says when nothing changed", () => {
       const result = diff({ from: "main", to: "HEAD" });
-      const lines = formatDefinitionDiff(
-        { ...result, changes: [], warnings: ["Look here"], rewritten: ["segments/eu.yml"] },
-        diffStyle,
+      const lines = masked(
+        formatDefinitionDiff(
+          { ...result, changes: [], warnings: ["Look here"], rewritten: ["segments/eu.yml"] },
+          diffStyle,
+        ),
       ).split("\n");
       expect(lines).toEqual([
-        "@@ Comparing main → HEAD @@",
+        "@@ Changes from main (#######) to HEAD (#######) @@",
         "! Warning: Look here",
         "# Conditions written another way that evaluates the same, in 1 file: segments/eu.yml",
-        " No definition changes.",
+        " No definition changes. Comments, formatting and key order are not compared.",
       ]);
     });
 
@@ -609,11 +638,126 @@ describe("core: definition diff", () => {
     });
   });
 
+  describe("projects of every layout", () => {
+    it("compares the branch when a file outside the project changed, as in a monorepo", () => {
+      fs.renameSync(path.join(root, "features"), path.join(root, "flags-features"));
+      fs.rmSync(path.join(root, "featurevisor.config.js"));
+      write("apps/flags/featurevisor.config.js", "module.exports = {};\n");
+      write("apps/flags/features/checkout.yml", "description: Checkout\nbucketBy: userId\n");
+      write("README.md", "Monorepo\n");
+      commit();
+      git("switch", "-c", "work");
+      write("apps/flags/features/checkout.yml", "description: Branch\nbucketBy: userId\n");
+      commit();
+      write("README.md", "Edited elsewhere\n");
+      write("NOTES.txt", "untracked\n");
+      const project = path.join(root, "apps/flags");
+      const result = diffDefinitions(project, getProjectConfig(project));
+      expect(result).toMatchObject({ reason: "branch", branch: "work", defaultBranch: "main" });
+      expect(result.changes).toHaveLength(1);
+      // the project's own uncommitted change wins, and says what else the branch holds
+      write("apps/flags/features/checkout.yml", "description: Local\nbucketBy: userId\n");
+      const local = diffDefinitions(project, getProjectConfig(project));
+      expect(local).toMatchObject({ reason: "uncommitted", aheadOfDefault: 1 });
+      expect(masked(formatDefinitionDiff(local)).split("\n").slice(0, 2)).toEqual([
+        "Uncommitted changes, compared with HEAD (#######)",
+        "This branch also has 1 commit since main. Run featurevisor diff --from=main to include them.",
+      ]);
+    });
+
+    it("reads only the definitions that changed between two commits", () => {
+      for (let index = 0; index < 30; index++) {
+        write(`features/feature${index}.yml`, `description: Feature ${index}\nbucketBy: userId\n`);
+      }
+      const from = commit();
+      write("features/feature7.yml", "description: Changed\nbucketBy: userId\n");
+      const to = commit();
+      const contents = jest.spyOn(DiffGit.prototype, "contents");
+      expect(diff({ from, to }).changes.map((change) => change.key)).toEqual(["feature7"]);
+      const read = contents.mock.calls.flatMap(([files]) => files.map((file) => file.path));
+      contents.mockRestore();
+      expect(read.filter((file) => file.startsWith("features/"))).toEqual([
+        "features/feature7.yml",
+        "features/feature7.yml",
+      ]);
+    });
+
+    it("reads a definition moved to another set as renamed, and equal copies as added", () => {
+      write("featurevisor.config.js", "module.exports = { sets: true };\n");
+      fs.rmSync(path.join(root, "features"), { recursive: true });
+      write(
+        "sets/web/segments/nl.yml",
+        "conditions:\n  - attribute: country\n    operator: equals\n    value: nl\n",
+      );
+      write("sets/ios/features/x.yml", "description: X\nbucketBy: userId\n");
+      commit();
+      fs.renameSync(path.join(root, "sets/web/segments"), path.join(root, "sets/ios/segments"));
+      const moved = diff();
+      expect(moved.changes).toEqual([
+        expect.objectContaining({
+          kind: "renamed",
+          key: "nl",
+          set: "ios",
+          previousKey: "nl",
+          previousSet: "web",
+        }),
+      ]);
+      expect(moved.changes[0].hints).toBeUndefined();
+      expect(formatDefinitionDiff(moved)).toContain(
+        "→ Segment nl (set web) renamed to nl (set ios)",
+      );
+      write(
+        "sets/web/segments/nl.yml",
+        fs.readFileSync(path.join(root, "sets/ios/segments/nl.yml"), "utf8"),
+      );
+      write(
+        "sets/mobile/segments/nl.yml",
+        fs.readFileSync(path.join(root, "sets/ios/segments/nl.yml"), "utf8"),
+      );
+      // two copies match the one removed, so nothing is called a rename
+      expect(diff().summary).toMatchObject({ added: 2, renamed: 0, removed: 0 });
+    });
+
+    it("shows a configuration change as the lines that changed", () => {
+      write("featurevisor.config.js", 'module.exports = {\n  tags: ["all"],\n};\n');
+      const result = diff();
+      expect(formatDefinitionDiff(result).split("\n").slice(-7)).toEqual([
+        "~ Configuration featurevisor.config.js",
+        "  − module.exports = {};",
+        "  + module.exports = {",
+        '  +   tags: ["all"],',
+        "  + };",
+        "",
+        "1 configuration changed.",
+      ]);
+    });
+  });
+
+  it("counts what changed by type and kind, in words", () => {
+    const change = (entity: string, kind: string) => ({ entity, kind }) as EntityChange;
+    expect(
+      describeSummary([
+        change("feature", "changed"),
+        change("feature", "changed"),
+        change("feature", "renamed"),
+        change("feature", "removed"),
+        change("segment", "changed"),
+        change("target", "changed"),
+        change("test", "added"),
+        change("variable", "error"),
+      ]),
+    ).toBe(
+      "2 features changed, 1 renamed and 1 removed. 1 variable could not be compared. 1 segment and 1 target changed. 1 test spec added.",
+    );
+  });
+
   it("reports repositories without commits and directories outside Git clearly", () => {
     const empty = path.join(root, "empty");
     fs.mkdirSync(empty);
     execFileSync("git", ["init", "-b", "main"], { cwd: empty, stdio: "pipe" });
-    expect(() => new DiffGit(empty).select()).toThrow("Cannot resolve Git reference");
+    expect(() => new DiffGit(empty).select(undefined, undefined, ["."])).toThrow(
+      "Cannot resolve Git reference",
+    );
     expect(() => new DiffGit(os.tmpdir())).toThrow("requires a Featurevisor project");
   });
 });

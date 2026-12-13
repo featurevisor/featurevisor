@@ -12,12 +12,28 @@ export interface DiffSelection {
   from: DiffEndpoint;
   to: DiffEndpoint;
   reason: "explicit" | "uncommitted" | "primary" | "branch";
+  /** The branch HEAD is on, when it is on one and no references were given */
+  branch?: string;
+  /** The default branch, as the report names it, when it was looked for */
+  defaultBranch?: string;
+  /** Commits on this branch since the default branch, when only uncommitted changes are compared */
+  aheadOfDefault?: number;
+}
+
+interface DefaultBranch {
+  name: string;
+  ref: string;
 }
 
 export interface GitFile {
   path: string;
   oid?: string;
   mode?: string;
+}
+
+/** A branch as the report names it: main, or origin/main when only the remote one exists */
+function displayName(branch: DefaultBranch): string {
+  return branch.ref.replace(/^refs\/heads\//, "").replace(/^refs\/remotes\//, "");
 }
 
 export function diffError(message: string): never {
@@ -73,7 +89,11 @@ export class DiffGit {
     return { ref, commit };
   }
 
-  select(from?: string, to?: string): DiffSelection {
+  /**
+   * What to compare: the references given, or uncommitted changes to the project's own files
+   * (`pathspecs`), or this branch against the default branch.
+   */
+  select(from: string | undefined, to: string | undefined, pathspecs: string[]): DiffSelection {
     if (from !== undefined || to !== undefined) {
       return {
         from: this.resolve(from ?? "HEAD"),
@@ -82,10 +102,42 @@ export class DiffGit {
       };
     }
     const head = this.resolve("HEAD");
-    if (this.read(["status", "--porcelain=v1", "-z", "--untracked-files=all"]).length) {
-      return { from: head, to: { ref: "working-tree" }, reason: "uncommitted" };
-    }
     const branch = this.optional(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    const onBranch = branch ? { branch } : {};
+    // Only the project's own files count, so a file changed elsewhere in a monorepo does not
+    // hide the branch's commits.
+    const status = ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ...pathspecs];
+    if (this.read(status).length) {
+      const primary = this.defaultBranch(branch);
+      const ahead =
+        primary && branch && branch !== primary.name
+          ? Number(this.optional(["rev-list", "--count", `${primary.ref}..HEAD`])) || 0
+          : 0;
+      return {
+        from: head,
+        to: { ref: "working-tree" },
+        reason: "uncommitted",
+        ...onBranch,
+        ...(primary ? { defaultBranch: displayName(primary) } : {}),
+        ...(ahead ? { aheadOfDefault: ahead } : {}),
+      };
+    }
+    const primary = this.defaultBranch(branch);
+    if (!primary) {
+      diffError("Cannot identify the primary branch. Specify --from and --to explicitly.");
+    }
+    const named = { ...onBranch, defaultBranch: displayName(primary) };
+    return branch === primary.name
+      ? { from: head, to: head, reason: "primary", ...named }
+      : { from: this.resolve(primary.ref), to: head, reason: "branch", ...named };
+  }
+
+  /**
+   * The default branch, offline: the upstream remote's HEAD, then origin's and the other
+   * remotes', then a local main, master or init.defaultBranch, then a remote main or master.
+   * A local branch wins over its remote tracking ref.
+   */
+  private defaultBranch(branch: string | undefined): DefaultBranch | undefined {
     const upstream = branch && this.optional(["config", "--get", `branch.${branch}.remote`]);
     const remotes = this.read(["remote"]).toString().trim().split("\n").filter(Boolean);
     const orderedRemotes = Array.from(new Set([upstream, "origin", ...remotes])).filter(
@@ -126,12 +178,37 @@ export class DiffGit {
         if (primaryRef) break;
       }
     }
-    if (!primaryRef) {
-      diffError("Cannot identify the primary branch. Specify --from and --to explicitly.");
+    return primary && primaryRef ? { name: primary, ref: primaryRef } : undefined;
+  }
+
+  /** The paths whose content may differ between two endpoints, which are all that is read */
+  changed(
+    from: DiffEndpoint,
+    to: DiffEndpoint,
+    fromFiles: GitFile[],
+    toFiles: GitFile[],
+    pathspecs: string[],
+  ): Set<string> {
+    if (from.commit && to.commit) {
+      const blob = (file: GitFile) => `${file.mode} ${file.oid}`;
+      const before = new Map(fromFiles.map((file) => [file.path, blob(file)]));
+      const after = new Map(toFiles.map((file) => [file.path, blob(file)]));
+      const paths = new Set<string>();
+      for (const [file, id] of after) if (before.get(file) !== id) paths.add(file);
+      for (const file of before.keys()) if (!after.has(file)) paths.add(file);
+      return paths;
     }
-    return branch === primary
-      ? { from: head, to: head, reason: "primary" }
-      : { from: this.resolve(primaryRef), to: head, reason: "branch" };
+    const commit = from.commit ?? to.commit;
+    if (!commit) return new Set();
+    const list = (args: string[]) =>
+      this.read([...args, "--", ...pathspecs])
+        .toString()
+        .split("\0")
+        .filter(Boolean);
+    return new Set([
+      ...list(["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", commit]),
+      ...list(["ls-files", "--others", "--exclude-standard", "-z"]),
+    ]);
   }
 
   files(endpoint: DiffEndpoint): GitFile[] {

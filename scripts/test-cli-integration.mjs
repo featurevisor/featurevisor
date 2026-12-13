@@ -190,9 +190,9 @@ function testDefinitionDiff(projectDirectoryPath, sets = false) {
     ]);
   });
   run(projectDirectoryPath, ["diff"], (result) => {
-    assert.match(result.stdout, /variable diffExample/);
-    assert.match(result.stdout, /Original.*Updated/);
-    assert.match(result.stdout, /0 added, 1 changed, 0 removed/);
+    assert.match(result.stdout, /~ Variable diffExample/);
+    assert.match(result.stdout, /Default value: "Original" → "Updated"/);
+    assert.match(result.stdout, /1 variable changed\./);
   });
   runJson(projectDirectoryPath, ["diff", "--from=main", "--to=HEAD", "--json"], (value) => {
     assert.equal(value.reason, "explicit");
@@ -248,18 +248,19 @@ function testDefinitionDiff(projectDirectoryPath, sets = false) {
     ]),
   );
   run(projectDirectoryPath, ["diff"], (result) => {
-    assert.match(result.stdout, /Rule "newAudience" added \(position 1\)/);
-    assert.match(result.stdout, /Rule "obsolete" removed/);
-    assert.match(result.stdout, /Rule "rollout" updated/);
-    assert.match(result.stdout, /Rollout percentage: 10 → 50/);
+    assert.match(result.stdout, /Rule newAudience added \(position 1\): 5% of everyone/);
+    assert.match(result.stdout, /Rule obsolete removed: 0% of everyone/);
+    assert.match(result.stdout, /Rule rollout updated/);
+    assert.match(result.stdout, /Rollout: 10% → 50%/);
     assert.match(result.stdout, /Rule order \(reordered\)/);
-    assert.doesNotMatch(result.stdout, /Rule "catchAll" updated|\/rules\//);
+    assert.match(result.stdout, /! Rules (in production )?are reordered/);
+    assert.doesNotMatch(result.stdout, /Rule catchAll updated|\/rules\//);
   });
   runJson(projectDirectoryPath, ["diff", "--json"], (value) => {
     assert.equal(value.changes[0].key, "diffRuleExample");
     assert.ok(value.changes[0].changes.some((change) => change.path.startsWith("/rules/")));
     assert.ok(
-      value.changes[0].details[0].children.some((detail) => detail.label === 'Rule "rollout"'),
+      value.changes[0].details[0].children.some((detail) => detail.label === "Rule rollout"),
     );
   });
 }

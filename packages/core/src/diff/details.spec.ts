@@ -1,5 +1,5 @@
 import { sameConditions, withBuiltConditions, type ConditionsView } from "./conditions";
-import { describeDefinitionChanges, formatDetails } from "./details";
+import { describeDefinitionChanges, formatDefinition, formatDetails } from "./details";
 import { diffStyle } from "./style";
 /** Every line a diff code block holds is blank, or starts with a marker a highlighter knows. */
 const expectDiffLines = (output: string) => {
@@ -100,10 +100,10 @@ describe("core: Featurevisor diff details", () => {
       const output = report(before, after, entity);
       expect(output).toContain("Metadata");
       expect(output).toContain("Owner");
-      expect(output).toContain('Deadline "review"');
+      expect(output).toContain("Deadline review");
       expect(output).toContain("Done");
-      expect(output).toContain('Deadline "deprecate"');
-      expect(output).toContain('Deadline "remove"');
+      expect(output).toContain("Deadline deprecate");
+      expect(output).toContain("Deadline remove");
       expect(output).toContain('"jira"');
     }
     expect(report({}, before)).toContain("Metadata");
@@ -144,8 +144,10 @@ describe("core: Featurevisor diff details", () => {
       mutated([{ "items:append": "a" }, { "items:append": "c" }, { count: 1 }]),
       "variable",
     );
-    expect(output).toContain('Mutation at position 2: {"items:append":"b"} → {"items:append":"c"}');
-    expect(output).toContain("Mutation at position 3 added");
+    expect(output).toContain(
+      'Mutation at position 2: { "items:append": "b" } → { "items:append": "c" }',
+    );
+    expect(output).toContain("Mutation at position 3 added: { count: 1 }");
     expect(output).not.toContain("position 1");
     expect(report(mutated([{ count: 1 }]), mutated([]), "variable")).toContain(
       "Mutation at position 1 removed",
@@ -191,14 +193,14 @@ describe("core: Featurevisor diff details", () => {
         ],
       });
       expect(report(definition(1), definition(2))).toContain(
-        'Mutation at position 1: {"count":1} → {"count":2}',
+        "Mutation at position 1: { count: 1 } → { count: 2 }",
       );
     }
     const nested = (value: number) => ({
       overrides: { production: [{ conditions: "*", key: "parent", overrides: overrides(value) }] },
     });
     expect(report(nested(1), nested(2), "variable")).toContain(
-      'Mutation at position 1: {"count":1} → {"count":2}',
+      "Mutation at position 1: { count: 1 } → { count: 2 }",
     );
   });
 
@@ -209,7 +211,7 @@ describe("core: Featurevisor diff details", () => {
       "variable",
     );
     expect(output).not.toContain("Form:");
-    expect(output).toContain('"mutate":');
+    expect(output).toBe("  Default value: { mutate: { count: 1 } } → { mutate: [{ count: 1 }] }");
     expect(report({}, mutated([]), "variable")).not.toBe("");
   });
 
@@ -219,19 +221,15 @@ describe("core: Featurevisor diff details", () => {
       feature({ production: [rule("rollout", 50)] }),
     );
     expect(output).toBe(
-      [
-        '  Rules ("production")',
-        '    Rule "rollout" updated',
-        "      Rollout percentage: 10 → 50",
-      ].join("\n"),
+      ["  Rules in production", "    Rule rollout updated", "      Rollout: 10% → 50%"].join("\n"),
     );
     expect(output).not.toContain("/rules/");
   });
 
   it("reports insertions without pretending subsequent rules changed", () => {
     const output = report(feature([rule("existing")]), feature([rule("new"), rule("existing")]));
-    expect(output).toContain('Rule "new" added (position 1)');
-    expect(output).not.toContain('Rule "existing"');
+    expect(output).toContain("Rule new added (position 1): 100% of everyone");
+    expect(output).not.toContain("Rule existing");
     expect(output).not.toContain("reordered");
   });
 
@@ -240,23 +238,28 @@ describe("core: Featurevisor diff details", () => {
       feature([rule("removed"), rule("existing")]),
       feature([rule("existing")]),
     );
-    expect(output).toContain('Rule "removed" removed');
-    expect(output).not.toContain('Rule "existing"');
+    expect(output).toContain("Rule removed removed: 100% of everyone");
+    expect(output).not.toContain("Rule existing");
     expect(output).not.toContain("reordered");
   });
 
   it("reports a real reorder separately, including concurrent updates", () => {
     const output = report(feature([rule("a"), rule("b")]), feature([rule("b", 50), rule("a")]));
-    expect(output).toContain('Rule "b" updated');
-    expect(output).not.toContain('Rule "a" updated');
-    expect(output).toContain('Rule order (reordered): ["a","b"] → ["b","a"]');
+    expect(output).toContain("Rule b updated");
+    expect(output).not.toContain("Rule a updated");
+    expect(output).toContain("Rule order (reordered): a, b → b, a");
   });
 
-  it("treats a renamed key as removal and addition", () => {
-    const output = report(feature([rule("old")]), feature([rule("new")]));
-    expect(output).toContain('Rule "old" removed');
-    expect(output).toContain('Rule "new" added');
-    expect(output).not.toContain("updated");
+  it("reads a key renamed in place as a rename, and a moved or changed one as removed and added", () => {
+    expect(report(feature([rule("old")]), feature([rule("new")]))).toBe(
+      ["  Rules", "    Rule renamed: old → new"].join("\n"),
+    );
+    const changed = report(feature([rule("old")]), feature([rule("new", 50)]));
+    expect(changed).toContain("Rule old removed: 100% of everyone");
+    expect(changed).toContain("Rule new added (position 1): 50% of everyone");
+    expect(changed).not.toContain("renamed");
+    const moved = report(feature([rule("old"), rule("b")]), feature([rule("b"), rule("new")]));
+    expect(moved).not.toContain("renamed");
   });
 
   it("handles environment addition and removal and direct rule lists", () => {
@@ -264,12 +267,10 @@ describe("core: Featurevisor diff details", () => {
       feature({ staging: [rule("all")] }),
       feature({ production: [rule("all")] }),
     );
-    expect(output).toContain('Rules ("staging")');
-    expect(output).toContain('Rule "all" removed');
-    expect(output).toContain('Rules ("production")');
-    expect(output).toContain('Rule "all" added');
-    expect(report({}, feature([rule("all")]))).toContain('Rule "all" added');
-    expect(report(feature([rule("all")]), {})).toContain('Rule "all" removed');
+    expect(output).toContain("Rules in staging removed\n    Rule all: 100% of everyone");
+    expect(output).toContain("Rules in production added\n    Rule all: 100% of everyone");
+    expect(report({}, feature([rule("all")]))).toContain("Rules added\n    Rule all");
+    expect(report(feature([rule("all")]), {})).toContain("Rules removed\n    Rule all");
   });
 
   it("keeps nested global overrides under their named parents", () => {
@@ -286,10 +287,10 @@ describe("core: Featurevisor diff details", () => {
       },
     });
     const output = report(variable("Learn more"), variable("Explore"), "variable");
-    expect(output).toContain('Overrides ("production")');
-    expect(output).toContain('Override "netherlands" updated');
-    expect(output).toContain('Override "amsterdam" updated');
-    expect(output).toContain('"cta.title": "Learn more" → "Explore"');
+    expect(output).toContain("Overrides in production");
+    expect(output).toContain("Override netherlands updated");
+    expect(output).toContain("Override amsterdam updated");
+    expect(output).toContain('cta.title: "Learn more" → "Explore"');
     expect(output).toContain("Mutations");
   });
 
@@ -300,10 +301,10 @@ describe("core: Featurevisor diff details", () => {
       { overrides: [override("c"), override("new"), override("a")] },
       "variable",
     );
-    expect(output).toContain('Override "b" removed');
-    expect(output).toContain('Override "new" added (position 2)');
-    expect(output).toContain("Override order (reordered)");
-    expect(output).not.toContain('Override "c" updated');
+    expect(output).toContain('Override b removed: "b" when everyone');
+    expect(output).toContain('Override new added (position 2): "new" when everyone');
+    expect(output).toContain("Override order (reordered): a, b, c → c, new, a");
+    expect(output).not.toContain("Override c updated");
   });
 
   it("matches variations by value and their variable overrides by key", () => {
@@ -317,10 +318,10 @@ describe("core: Featurevisor diff details", () => {
       { variations: [variation("control", "Original")] },
       { variations: [variation("test", "Test"), variation("control", "Updated")] },
     );
-    expect(output).toContain('Variation "test" added');
-    expect(output).toContain('Variation "control" updated');
-    expect(output).toContain('Variable "banner" updated');
-    expect(output).toContain('Override "mobile" updated');
+    expect(output).toContain("Variation test added (position 1)");
+    expect(output).toContain("Variation control updated");
+    expect(output).toContain("Overrides of variable banner updated");
+    expect(output).toContain("Override mobile updated");
     expect(output).toContain('Value: "Original" → "Updated"');
   });
 
@@ -334,7 +335,7 @@ describe("core: Featurevisor diff details", () => {
           },
         },
       ]);
-    expect(report(rules(1), rules(2))).toContain('Override "mobile" updated');
+    expect(report(rules(1), rules(2))).toContain("Override mobile updated\n          Value: 1 → 2");
   });
 
   it("identifies feature variables by their schema map keys", () => {
@@ -347,9 +348,13 @@ describe("core: Featurevisor diff details", () => {
         },
       },
     );
-    expect(output).toContain('Variable "retries" updated');
-    expect(output).toContain('"defaultValue": 1 → 3');
-    expect(output).toContain('Variable "banner" added');
+    expect(output).toBe(
+      [
+        "  Variable retries updated",
+        "    Default value: 1 → 3",
+        '  Variable banner added: string, default "Hello"',
+      ].join("\n"),
+    );
   });
 
   it.each([
@@ -373,8 +378,9 @@ describe("core: Featurevisor diff details", () => {
       { defaultValue: { rules: [rule("b"), rule("a")] } },
       "variable",
     );
-    expect(output).toContain('"rules":');
-    expect(output).not.toContain('Rule "');
+    // a payload is a value, compared line by line however its fields are named
+    expect(output).toContain("Default value\n");
+    expect(output).not.toContain("Rule ");
     expect(output).not.toContain("reordered");
   });
 
@@ -424,8 +430,9 @@ describe("core: Featurevisor diff details", () => {
 
     it("show on one line each, as expressions in a project that writes them", () => {
       const changed = [{ attribute: "plan", operator: "in", value: ["paid"] }];
+      // in words in a project that writes trees, as Catalog writes them
       expect(written()(tree, changed)).toBe(
-        '  Conditions: [{"attribute":"plan","operator":"in","value":["paid","enterprise"]}] → [{"attribute":"plan","operator":"in","value":["paid"]}]',
+        '  Conditions: plan in ["paid", "enterprise"] → plan in ["paid"]',
       );
       expect(written(expressions)(tree, changed)).toBe(
         "  Conditions: plan in ['paid', 'enterprise'] → plan in ['paid']",
@@ -436,11 +443,14 @@ describe("core: Featurevisor diff details", () => {
     });
   });
 
-  it("has no detail changes for mapping reordering and renders added definitions as blocks", () => {
+  it("has no detail changes for mapping reordering and writes added definitions field by field", () => {
     expect(describeDefinitionChanges("feature", { a: 1, b: 2 }, { b: 2, a: 1 })).toEqual([]);
-    expect(report(undefined, { defaultValue: 3 }, "variable")).toContain(
-      'Definition added\n    {\n      "defaultValue": 3\n    }',
-    );
+    const added = describeDefinitionChanges("variable", undefined, {
+      description: "Shown in the heading",
+      type: "integer",
+      defaultValue: 3,
+    });
+    expect(formatDefinition(added, "added")).toEqual(["  Type: integer", "  Default value: 3"]);
   });
 
   describe("in a diff code block", () => {
@@ -452,28 +462,46 @@ describe("core: Featurevisor diff details", () => {
 
     it("writes a changed value as a removed line and an added line", () => {
       expect(formatDetails(changedRule, diffStyle)).toEqual([
-        '   Rules ("production")',
-        '     Rule "allocated" updated',
-        "-      Rollout percentage: 100",
-        "+      Rollout percentage: 80",
+        "   Rules in production",
+        "     Rule allocated updated",
+        "-      Rollout: 100%",
+        "+      Rollout: 80%",
       ]);
       expect(formatDetails(changedRule)).toEqual([
-        '  Rules ("production")',
-        '    Rule "allocated" updated',
-        "      Rollout percentage: 100 → 80",
+        "  Rules in production",
+        "    Rule allocated updated",
+        "      Rollout: 100% → 80%",
       ]);
     });
 
     it("marks every line of an added or removed value", () => {
-      const lines = formatDetails(
-        describeDefinitionChanges("variable", undefined, { defaultValue: 3 }),
+      const lines = formatDefinition(
+        describeDefinitionChanges("variable", undefined, {
+          defaultValue: { title: "A title long enough to be written as a block of lines" },
+        }),
+        "added",
         diffStyle,
       );
       expect(lines).toEqual([
-        "+  Definition added",
+        "+  Default value",
         "+    {",
-        '+      "defaultValue": 3',
+        '+      "title": "A title long enough to be written as a block of lines"',
         "+    }",
+      ]);
+      const removed = formatDetails(
+        describeDefinitionChanges(
+          "feature",
+          { rules: [{ key: "a", conditions: "*", percentage: 5, variables: { x: 1 } }] },
+          { rules: [] },
+        ),
+        diffStyle,
+      );
+      expect(removed).toEqual([
+        "   Rules",
+        "-    Rule a removed",
+        "-      Conditions: everyone",
+        "-      Rollout: 5%",
+        "-      Variable x: 1",
       ]);
     });
 
@@ -500,8 +528,209 @@ describe("core: Featurevisor diff details", () => {
         ),
         diffStyle,
       );
-      expect(lines).toContain('-    Rule order (reordered): ["a","b"]');
-      expect(lines).toContain('+    Rule order (reordered): ["b","a"]');
+      expect(lines).toContain("-    Rule order (reordered): a, b");
+      expect(lines).toContain("+    Rule order (reordered): b, a");
+    });
+  });
+
+  describe("in words, for every entity type", () => {
+    const lines = (entity: string, before: unknown, after: unknown) =>
+      report(before, after, entity).split("\n");
+
+    it("reads names as added and removed, switches as on and off, and shares as percentages", () => {
+      expect(
+        lines(
+          "feature",
+          { tags: ["all", "web"], expose: { production: true } },
+          { tags: ["all", "ios"], archived: true, expose: { production: false } },
+        ),
+      ).toEqual([
+        "  Archived: off → on",
+        "  Tags: + ios, − web",
+        "  Expose in production: on → off",
+      ]);
+      expect(
+        lines("target", { includeFeatures: ["a*"] }, { includeFeatures: ["b*", "a*"] }),
+      ).toEqual(["  Include features: + b*"]);
+      expect(lines("target", { tags: ["a", "b"] }, { tags: ["b", "a"] })).toEqual([
+        "  Tags (reordered): a, b → b, a",
+      ]);
+    });
+
+    it("reads force entries by environment, by position, in brief when they fit", () => {
+      const force = (value: string) => ({
+        force: {
+          production: [
+            { conditions: { attribute: "userId", operator: "equals", value }, variation: "b" },
+          ],
+        },
+      });
+      expect(lines("feature", force("1"), force("2"))).toEqual([
+        "  Force in production",
+        "    Force entry 1 updated",
+        '      Conditions: userId equals "1" → userId equals "2"',
+      ]);
+      expect(lines("feature", {}, force("1"))).toEqual([
+        "  Force in production added",
+        '    Force entry 1: variation b when userId equals "1"',
+      ]);
+    });
+
+    it("pairs items without identities as a text diff does, so one removed moves no other", () => {
+      const assertion = (at: number, country: string) => ({
+        environment: "staging",
+        at,
+        context: { country },
+        expectedToBeEnabled: true,
+      });
+      const before = {
+        assertions: [assertion(10, "nl"), assertion(20, "de"), assertion(30, "ch")],
+      };
+      const after = { assertions: [assertion(10, "nl"), { ...assertion(30, "ch"), at: 35 }] };
+      expect(lines("test", before, after)).toEqual([
+        "  Assertions",
+        "    Assertion 2 (staging, at 20) removed",
+        "      Environment: staging",
+        "      At: 20",
+        "      Context",
+        '        country: "de"',
+        "      Expected to be enabled: true",
+        "    Assertion 3, now 2 (staging, at 35) updated",
+        "      At: 30 → 35",
+      ]);
+    });
+
+    it("writes conditions in words, and a change to several as an outline of what changed", () => {
+      const conditions = (countries: string[]) => ({
+        conditions: [
+          { attribute: "continent", operator: "equals", value: "europe" },
+          { or: ["mobile", { attribute: "country", operator: "notIn", value: countries }] },
+        ],
+      });
+      expect(lines("segment", conditions(["gb"]), conditions(["gb", "ch"]))).toEqual([
+        "  Conditions",
+        '      continent equals "europe"',
+        "      any of",
+        "        mobile",
+        '    −   country notIn ["gb"]',
+        '    +   country notIn ["gb", "ch"]',
+      ]);
+      expect(
+        lines(
+          "feature",
+          { conditions: { feature: "checkout" } },
+          { conditions: { not: [{ feature: "checkout", variation: "b" }] } },
+        ),
+      ).toEqual(['  Conditions: checkout is enabled → not checkout has variation "b"']);
+    });
+
+    it("writes a long value as a line diff of blocks, with a little around what changed", () => {
+      const value = (last: string) => ({
+        defaultValue: { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, last },
+      });
+      expect(lines("variable", value("before"), value("after"))).toEqual([
+        "  Default value",
+        "      ⋯",
+        '        "f": 6,',
+        '        "g": 7,',
+        '        "h": 8,',
+        '    −   "last": "before"',
+        '    +   "last": "after"',
+        "      }",
+      ]);
+      expect(lines("feature", { description: "One line" }, { description: "Two\nlines" })).toEqual([
+        "  Description",
+        "    − One line",
+        "    + Two",
+        "    + lines",
+      ]);
+    });
+
+    it("reads schemas, attributes and targets by their own keys, and properties by name", () => {
+      expect(
+        lines(
+          "schema",
+          { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+          {
+            type: "object",
+            properties: {
+              title: { type: "string", maxLength: 80 },
+              alignment: { type: "string", enum: ["left"] },
+            },
+            required: [],
+          },
+        ),
+      ).toEqual([
+        "  Property title updated",
+        "    Max length added: 80",
+        "  Property alignment added: string, one of left",
+        "  Required: − title",
+      ]);
+      expect(lines("attribute", { type: "string" }, { type: "integer", deprecated: true })).toEqual(
+        ["  Deprecated: off → on", "  Type: string → integer"],
+      );
+    });
+
+    it("writes a definition added field by field, without its description or what labels name", () => {
+      const added = describeDefinitionChanges("feature", undefined, {
+        description: "Heads the definition",
+        bucketBy: "userId",
+        variations: [{ value: "control", weight: 100, description: "Control" }],
+        rules: { production: [{ key: "all", conditions: "*", percentage: 10 }] },
+      });
+      expect(formatDefinition(added, "added")).toEqual([
+        "  Bucket by: userId",
+        "  Variations",
+        "    Variation control",
+        '      Description: "Control"',
+        "      Weight: 100%",
+        "  Rules in production",
+        "    Rule all: 10% of everyone",
+      ]);
+      const spec = describeDefinitionChanges("test", undefined, {
+        feature: "foo",
+        assertions: Array.from({ length: 7 }, (_, index) => ({ description: `Case ${index}` })),
+      });
+      expect(formatDefinition(spec, "added")).toEqual([
+        "  7 assertions",
+        '    Assertion "Case 0"',
+        '    Assertion "Case 1"',
+        '    Assertion "Case 2"',
+        '    Assertion "Case 3"',
+        '    Assertion "Case 4"',
+        "    and 2 more",
+      ]);
+    });
+
+    it("reads a scenario's checks by key, or in brief by what each is about", () => {
+      expect(
+        lines(
+          "scenario",
+          { checks: [{ key: "signup", feature: "foo", enabled: true }] },
+          { checks: [{ key: "signup", feature: "foo", enabled: false }] },
+        ),
+      ).toEqual(["  Checks", "    Check signup updated", "      Enabled: true → false"]);
+      expect(
+        lines(
+          "scenario",
+          {},
+          {
+            checks: [{ variable: "policy", path: "limit", operator: "greaterThan", value: 3 }],
+          },
+        ),
+      ).toEqual(["  Checks added", "    Check 1 (variable policy): limit greaterThan 3"]);
+      expect(
+        lines(
+          "scenario",
+          { checks: [{ segment: "eu", matches: true }] },
+          {
+            checks: [
+              { segment: "eu", matches: true },
+              { feature: "foo", variation: "b" },
+            ],
+          },
+        ),
+      ).toEqual(["  Checks", '    Check 2 (feature foo) added (position 2): has variation "b"']);
     });
   });
 });
