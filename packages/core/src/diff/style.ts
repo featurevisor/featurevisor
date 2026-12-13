@@ -1,3 +1,12 @@
+import {
+  CLI_COLOR_CYAN,
+  CLI_COLOR_DIM,
+  CLI_COLOR_GREEN,
+  CLI_COLOR_RED,
+  CLI_COLOR_YELLOW,
+  colorize,
+} from "../tester/cliFormat";
+
 /**
  * How a diff report is written. One walk over a result asks a style for each kind of line,
  * so the text and diff formats always use the same words and differ only in how a line is
@@ -28,28 +37,35 @@ export interface DiffStyle {
 
 /** The report as people read it, painted with ANSI colours when asked to */
 export function textStyle(colour = false): DiffStyle {
-  const paint = (value: string, code: number) => (colour ? `\x1b[${code}m${value}\x1b[0m` : value);
+  const paint = (value: string, code: number) => (colour ? colorize(value, code) : value);
   return {
     comparing: (text) => text,
-    warning: (text) => [paint(`Warning: ${text}`, 33)],
-    note: (text) => [paint(text, 2)],
+    warning: (text) => [paint(`Warning: ${text}`, CLI_COLOR_YELLOW)],
+    note: (text) => [paint(text, CLI_COLOR_DIM)],
     context: (text) => text,
     heading: (kind, entity, name) => {
-      const code = kind === "added" ? 32 : kind === "removed" ? 31 : 33;
-      const marker = kind === "added" ? "+" : kind === "removed" ? "−" : "~";
+      const [marker, code] =
+        kind === "added"
+          ? ["+", CLI_COLOR_GREEN]
+          : kind === "removed"
+            ? ["−", CLI_COLOR_RED]
+            : ["~", CLI_COLOR_YELLOW];
       return paint(`${marker} ${entity} ${name}`, code);
     },
-    group: (indent, label, suffix) => `${indent}${paint(label, 36)}${suffix}`,
-    added: (indent, text, suffix = "") => `${indent}${paint(text, 32)}${suffix}`,
-    removed: (indent, text, suffix = "") => `${indent}${paint(text, 31)}${suffix}`,
+    group: (indent, label, suffix) => `${indent}${paint(label, CLI_COLOR_CYAN)}${suffix}`,
+    added: (indent, text, suffix = "") => `${indent}${paint(text, CLI_COLOR_GREEN)}${suffix}`,
+    removed: (indent, text, suffix = "") => `${indent}${paint(text, CLI_COLOR_RED)}${suffix}`,
     changed: (indent, label, before, after) => [
-      `${indent}${label}: ${paint(before, 31)} → ${paint(after, 32)}`,
+      `${indent}${label}: ${paint(before, CLI_COLOR_RED)} → ${paint(after, CLI_COLOR_GREEN)}`,
     ],
-    inheritance: (indent, text) => `${indent}${paint(text, 36)}`,
+    inheritance: (indent, text) => `${indent}${paint(text, CLI_COLOR_CYAN)}`,
   };
 }
 
-/** A name can hold a line break, which would start a line without a marker. */
+/**
+ * A name or a value can hold a line break, which would start a line without a marker, so every
+ * single line keeps it as `\n`. Warnings and notes are messages, and mark each of their lines.
+ */
 const oneLine = (text: string) => text.replace(/\r|\n/g, (char) => (char === "\n" ? "\\n" : "\\r"));
 
 const marked = (marker: string, text: string) =>
@@ -67,12 +83,12 @@ export const diffStyle: DiffStyle = {
   context: (text) => ` ${oneLine(text)}`,
   heading: (kind, entity, name) =>
     `@@ ${kind === "added" ? "Added" : kind === "removed" ? "Removed" : "Changed"} ${entity} ${oneLine(name)} @@`,
-  group: (indent, label, suffix) => ` ${indent}${label}${suffix}`,
-  added: (indent, text, suffix = "") => `+${indent}${text}${suffix}`,
-  removed: (indent, text, suffix = "") => `-${indent}${text}${suffix}`,
+  group: (indent, label, suffix) => ` ${indent}${oneLine(label + suffix)}`,
+  added: (indent, text, suffix = "") => `+${indent}${oneLine(text + suffix)}`,
+  removed: (indent, text, suffix = "") => `-${indent}${oneLine(text + suffix)}`,
   changed: (indent, label, before, after) => [
-    `-${indent}${label}: ${before}`,
-    `+${indent}${label}: ${after}`,
+    `-${indent}${oneLine(`${label}: ${before}`)}`,
+    `+${indent}${oneLine(`${label}: ${after}`)}`,
   ],
-  inheritance: (indent, text) => ` ${indent}${text}`,
+  inheritance: (indent, text) => ` ${indent}${oneLine(text)}`,
 };

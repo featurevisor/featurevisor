@@ -468,15 +468,14 @@ export const diffPlugin: Plugin = {
       to: parsed.to,
       set: parsed.set,
     });
-    console.log(
-      parsed.json
-        ? JSON.stringify(result, null, parsed.pretty ? 2 : undefined)
-        : formatDefinitionDiff(
-            result,
-            parsed.format === "diff"
-              ? diffStyle
-              : textStyle(!!process.stdout.isTTY && !process.env.NO_COLOR),
-          ),
-    );
+    if (parsed.json) {
+      console.log(JSON.stringify(result, null, parsed.pretty ? 2 : undefined));
+      return;
+    }
+    const style =
+      parsed.format === "diff"
+        ? diffStyle
+        : textStyle(!!process.stdout.isTTY && !process.env.NO_COLOR);
+    console.log(formatDefinitionDiff(result, style));
   },
 };

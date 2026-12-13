@@ -3,6 +3,7 @@ export const CLI_FORMAT_GREEN = "\x1b[32m%s\x1b[0m";
 export const CLI_FORMAT_YELLOW = "\x1b[33m%s\x1b[0m";
 export const CLI_FORMAT_DIM = "\x1b[2m%s\x1b[0m";
 
+export const CLI_COLOR_RED = 31;
 export const CLI_COLOR_GREEN = 32;
 export const CLI_COLOR_YELLOW = 33;
 export const CLI_COLOR_CYAN = 36;

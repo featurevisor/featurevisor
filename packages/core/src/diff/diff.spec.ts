@@ -5,7 +5,9 @@ import path from "node:path";
 import { getProjectConfig } from "../config";
 import { compareValues } from "./compare";
 import { DiffGit } from "./git";
-import { diffDefinitions, formatDefinitionDiff } from "./index";
+import { diffDefinitions, diffPlugin, formatDefinitionDiff } from "./index";
+import { diffStyle, textStyle } from "./style";
+
 /** Every line a diff code block holds is blank, or starts with a marker a highlighter knows. */
 const expectDiffLines = (output: string) => {
   for (const line of output.split("\n")) {
@@ -14,9 +16,6 @@ const expectDiffLines = (output: string) => {
     expect(line).toMatch(/^($|[+\-!#] | |@@ .* @@$)/);
   }
 };
-
-import { diffStyle, textStyle } from "./style";
-import { diffPlugin } from "./index";
 
 describe("core: definition diff", () => {
   let root: string;
