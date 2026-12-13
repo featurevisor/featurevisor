@@ -264,13 +264,6 @@ export function QueryPage() {
     setDraft(query);
     run(query);
   };
-  const examples = (
-    <ExamplesMenu
-      label="Examples"
-      groups={exampleGroups}
-      onChoose={(example) => choose(example.query)}
-    />
-  );
   // Queries the project keeps, grouped by their namespace, each opened by its key
   const namespace = manifest.projectConfig.namespaceCharacter || ".";
   const savedGroups: MenuGroup[] = [];
@@ -295,9 +288,9 @@ export function QueryPage() {
       },
     );
   };
+  // Saved comes first when the project keeps any, and is left out when it keeps none
   const menus = (
     <div className="flex items-center gap-2">
-      {examples}
       {savedGroups.length > 0 && (
         <ExamplesMenu
           label="Saved"
@@ -305,6 +298,11 @@ export function QueryPage() {
           onChoose={(example) => example.key && openSaved(example.key)}
         />
       )}
+      <ExamplesMenu
+        label="Examples"
+        groups={exampleGroups}
+        onChoose={(example) => choose(example.query)}
+      />
     </div>
   );
   // A link naming a saved query this set does not keep says so, above the query it shows instead

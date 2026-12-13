@@ -1631,6 +1631,10 @@ async function runQueryEditor() {
       editor + "?.value === " + json(saved["lists/segments"]),
       "A link by key opens the saved query",
     );
+    await waitFor(
+      "(() => { const labels = [...document.querySelectorAll('button')].map(button => button.textContent.trim()); const saved = labels.findIndex(label => label.startsWith('Saved')); return saved !== -1 && saved < labels.findIndex(label => label.startsWith('Examples')); })()",
+      "The Saved menu comes before Examples",
+    );
     await evaluate(
       "[...document.querySelectorAll('button')].find(button => button.textContent.trim().startsWith('Saved')).click()",
     );
