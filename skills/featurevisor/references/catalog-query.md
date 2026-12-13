@@ -13,7 +13,7 @@ npx featurevisor query --key=rollouts.inProgress
 ```
 
 - `--json` prints the rows with each cell's `text`, `value` and `why`, which is what to parse. `--pretty` indents it.
-- `--format=markdown` prints a Markdown table for a pull request comment.
+- `--format=markdown` prints a Markdown table, its columns lined up as Prettier would, for a pull request comment.
 - `--exit-code` exits with 1 when rows come back, so a query that finds problems is a CI check. A query that does not run exits with 2, and its error names the line and column with carets under the place.
 - `--max-evaluations=<n>` raises the limit of 20,000, and `--set=<set>` picks a set.
 - Standard input works too: `cat gaps.fql | npx featurevisor query`.

@@ -203,7 +203,7 @@ describe("core: featurevisor query", () => {
     expect(markdown.code).toBe(0);
     const lines = markdown.stdout.trimEnd().split("\n");
     expect(lines[0]).toBe("| key | enabled (staging) | enabled (production) |");
-    expect(lines[1]).toBe("| --- | --- | --- |");
+    expect(lines[1]).toBe("| --- | ----------------- | -------------------- |");
     expect(lines.slice(2).map((line) => line.split(" | ")[0])).toEqual(["| bar", "| foo", "| qux"]);
 
     const json = JSON.parse((await query("example-1", { fql: report, json: true })).stdout);
@@ -215,7 +215,7 @@ describe("core: featurevisor query", () => {
     const table = (await query("example-1", { fql: report })).stdout;
     for (const row of json.rows) {
       const texts = [row.values[0].text, ...row.values[1].map((cell: any) => cell.text)];
-      expect(markdown.stdout).toContain(`| ${texts.join(" | ")} |`);
+      expect(markdown.stdout).toMatch(new RegExp(`^\\| ${texts.join(" +\\| ")} +\\|$`, "m"));
       expect(table).toMatch(new RegExp(`^${texts.join(" +")}$`, "m"));
     }
   });

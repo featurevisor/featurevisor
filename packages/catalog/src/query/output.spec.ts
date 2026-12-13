@@ -166,10 +166,10 @@ describe("query output", () => {
     );
     expect(toMarkdown(result)).toBe(
       [
-        "| key | enabled (staging) | enabled (production) |",
-        "| --- | --- | --- |",
-        "| checkout | On | 50% |",
-        "| search | On | Off |",
+        "| key      | enabled (staging) | enabled (production) |",
+        "| -------- | ----------------- | -------------------- |",
+        "| checkout | On                | 50%                  |",
+        "| search   | On                | Off                  |",
       ].join("\n"),
     );
   });
@@ -185,6 +185,29 @@ describe("query output", () => {
     const { report } = parseFql("FROM features SELECT key, description", project);
     const result = runReport({ report: report!, index: pipes, hasEnvironments: true, clock });
     expect(toMarkdown(result).split("\n")[2]).toBe("| checkout | One \\| two three |");
+  });
+
+  it("lines Markdown columns up, counting wide letters as two and padding empty cells", () => {
+    const wide = {
+      ...index,
+      entities: {
+        ...index.entities,
+        feature: [
+          summary("checkout", { description: "お支払い" }),
+          summary("search", { description: "" }),
+        ],
+      },
+    } as CatalogIndex;
+    const { report } = parseFql("FROM features SELECT key, description ORDER BY key", project);
+    const result = runReport({ report: report!, index: wide, hasEnvironments: true, clock });
+    expect(toMarkdown(result)).toBe(
+      [
+        "| key      | description |",
+        "| -------- | ----------- |",
+        "| checkout | お支払い    |",
+        "| search   |             |",
+      ].join("\n"),
+    );
   });
 
   it("gives scripts each cell's value and what decided it", () => {

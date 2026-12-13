@@ -18,7 +18,7 @@ export interface TextOptions {
 }
 
 /** Characters as a terminal counts them, so wide letters and emoji keep the columns aligned */
-function width(text: string) {
+export function width(text: string) {
   let count = 0;
   for (const character of text) {
     const code = character.codePointAt(0)!;
