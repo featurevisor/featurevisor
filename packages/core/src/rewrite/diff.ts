@@ -3,11 +3,16 @@ import { align } from "./lines";
 type Edit = { kind: " " | "-" | "+"; line: string };
 
 /**
- * Line edits along the longest common subsequence. Between two kept lines, the removed lines
- * come before the added ones, as `diff -u` prints them.
+ * Line edits along the longest common subsequence, or along the lines another alignment
+ * matches. Between two kept lines, the removed lines come before the added ones, as `diff -u`
+ * prints them.
  */
-function lineEdits(before: string[], after: string[]): Edit[] {
-  const matched = align(before, after);
+export function lineEdits(
+  before: string[],
+  after: string[],
+  alignment: (a: string[], b: string[]) => number[] = align,
+): Edit[] {
+  const matched = alignment(before, after);
   const edits: Edit[] = [];
   let j = 0;
   before.forEach((line, i) => {

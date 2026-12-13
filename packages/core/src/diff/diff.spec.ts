@@ -5,7 +5,23 @@ import path from "node:path";
 import { getProjectConfig } from "../config";
 import { compareValues } from "./compare";
 import { DiffGit } from "./git";
-import { diffDefinitions, formatDefinitionDiff } from "./index";
+import {
+  describeSummary,
+  diffDefinitions,
+  diffPlugin,
+  formatDefinitionDiff,
+  type EntityChange,
+} from "./index";
+import { diffStyle, textStyle } from "./style";
+
+/** Every line a diff code block holds is blank, or starts with a marker a highlighter knows. */
+const expectDiffLines = (output: string) => {
+  for (const line of output.split("\n")) {
+    expect(line).not.toContain("\x1b");
+    expect(line).not.toMatch(/^(--- |\+\+\+ )/);
+    expect(line).toMatch(/^($|[+\-!#] | |@@ .* @@$)/);
+  }
+};
 
 describe("core: definition diff", () => {
   let root: string;
@@ -25,7 +41,17 @@ describe("core: definition diff", () => {
     git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "fixture");
     return git("rev-parse", "HEAD");
   };
-  const diff = (options = {}) => diffDefinitions(root, getProjectConfig(root), options);
+  /** A report with its commit hashes masked, which change on every run */
+  const masked = (text: string) =>
+    text
+      .replace(/\(([0-9a-f]{7})\)/g, "(#######)")
+      .replace(/--from=[0-9a-f]{7}\b/g, "--from=#######");
+  // Every case's result also has to read as a diff code block.
+  const diff = (options = {}) => {
+    const result = diffDefinitions(root, getProjectConfig(root), options);
+    expectDiffLines(formatDefinitionDiff(result, diffStyle));
+    return result;
+  };
 
   beforeEach(() => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-diff-")));
@@ -46,21 +72,64 @@ describe("core: definition diff", () => {
     write("features/checkout.yml", "description: Updated\n");
     commit();
     expect(diff()).toMatchObject({ reason: "primary", changes: [] });
-    expect(formatDefinitionDiff(diff())).toContain("No changes on the primary branch.");
+    expect(formatDefinitionDiff(diff())).toBe(
+      "Nothing to compare on main. Pass --from to compare with an earlier commit.",
+    );
   });
 
-  it("compares a clean branch against main's tip, not the merge base", () => {
+  it("compares a clean branch from where it left main, as a pull request does", () => {
+    const base = git("rev-parse", "HEAD").trim();
     git("switch", "-c", "work");
     write("features/checkout.yml", "description: Branch\n");
     commit();
     git("switch", "main");
+    // main moves on after the branch left it, which is not the branch's change
     write("features/checkout.yml", "description: Primary\n");
+    write("features/search.yml", "description: Only on main\n");
     commit();
     git("switch", "work");
-    expect(diff()).toMatchObject({
+    const result = diff();
+    expect(result).toMatchObject({
       reason: "branch",
-      changes: [{ changes: [{ path: "/description", before: "Primary", after: "Branch" }] }],
+      mergeBase: base,
+      from: { ref: "refs/heads/main", commit: base },
     });
+    expect(result.changes.map((change) => change.key)).toEqual(["checkout"]);
+    expect(result.changes[0].changes).toContainEqual(
+      expect.objectContaining({ path: "/description", after: "Branch" }),
+    );
+    expect(masked(formatDefinitionDiff(result)).split("\n")[0]).toBe(
+      "Changes on work since it branched from main (#######)",
+    );
+    // naming main compares with its tip, exactly as given
+    expect(diff({ from: "main", to: "HEAD" }).changes.map((change) => change.key)).toEqual([
+      "checkout",
+      "search",
+    ]);
+  });
+
+  it("compares unpushed commits on main with its upstream, and nothing once they are pushed", () => {
+    const pushed = git("rev-parse", "HEAD").trim();
+    git("remote", "add", "origin", root);
+    git("update-ref", "refs/remotes/origin/main", pushed);
+    git("config", "branch.main.remote", "origin");
+    git("config", "branch.main.merge", "refs/heads/main");
+    expect(diff()).toMatchObject({ reason: "primary" });
+    write("features/checkout.yml", "description: Not pushed\n");
+    commit();
+    const result = diff();
+    expect(result).toMatchObject({
+      reason: "upstream",
+      upstream: "origin/main",
+      mergeBase: pushed,
+      from: { ref: "refs/remotes/origin/main", commit: pushed },
+      changes: [{ key: "checkout" }],
+    });
+    expect(masked(formatDefinitionDiff(result)).split("\n")[0]).toBe(
+      "Unpushed changes on main, compared with origin/main (#######)",
+    );
+    git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD").trim());
+    expect(diff()).toMatchObject({ reason: "primary" });
   });
 
   it.each(["main", "work"])("prioritizes uncommitted changes on %s", (branch) => {
@@ -84,7 +153,7 @@ describe("core: definition diff", () => {
     write("variables/ignored.yml", "broken: [\n");
     fs.unlinkSync(path.join(root, "features/checkout.yml"));
     const result = diff();
-    expect(result.summary).toEqual({ added: 2, removed: 1, changed: 0 });
+    expect(result.summary).toEqual({ added: 2, removed: 1, changed: 0, renamed: 0, errors: 0 });
     expect(result.changes.map((change) => change.key)).toEqual(["checkout", "new", "staged"]);
   });
 
@@ -305,13 +374,37 @@ describe("core: definition diff", () => {
     expect(diff({ from: historical, to: historical }).warnings).toHaveLength(1);
   });
 
-  it("reports invalid definitions rather than partial results", () => {
+  it("reports a definition that does not parse in its place, with the rest, and fails", async () => {
     write("variables/broken.yml", "defaultValue: [\n");
-    expect(() => diff()).toThrow("Cannot parse variables/broken.yml at working-tree");
-    write("variables/broken.yml", "null\n");
-    expect(() => diff()).toThrow("Cannot parse");
-    write("variables/broken.yml", "self: &a { self: *a }\n");
-    expect(() => diff()).toThrow("Cannot parse");
+    write("features/checkout.yml", "description: Changed\nbucketBy: userId\n");
+    const result = diff();
+    expect(result.summary).toMatchObject({ changed: 1, errors: 1 });
+    expect(result.changes.find((change) => change.kind === "error")).toMatchObject({
+      entity: "variable",
+      key: "broken",
+      error: expect.stringContaining("Cannot parse variables/broken.yml in the working tree: "),
+    });
+    expect(formatDefinitionDiff(result)).toContain(
+      "! Variable broken\n  Cannot parse variables/broken.yml in the working tree",
+    );
+    expect(formatDefinitionDiff(result)).toContain(
+      "1 feature changed. 1 variable could not be compared.",
+    );
+    for (const content of ["null\n", "self: &a { self: *a }\n"]) {
+      write("variables/broken.yml", content);
+      expect(diff().changes[1]).toMatchObject({
+        kind: "error",
+        error: expect.stringContaining("Cannot parse"),
+      });
+    }
+    const handler = diffPlugin.handler({
+      rootDirectoryPath: root,
+      projectConfig: getProjectConfig(root),
+      parsed: {},
+    } as never);
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    await expect(handler).resolves.toBe(2);
+    jest.restoreAllMocks();
   });
 
   it("rejects symlinks in both working tree and commits without following them", () => {
@@ -329,10 +422,22 @@ describe("core: definition diff", () => {
     expect(() => diff({ from: linked, to: linked })).toThrow("nonregular definition");
   });
 
-  it("shows additions/removals for renamed definitions and nested rule changes by position", () => {
+  it("reports a moved definition as renamed, and nested rule changes by position", () => {
     const from = git("rev-parse", "HEAD");
     git("mv", "features/checkout.yml", "features/checkoutNew.yml");
-    expect(diff().summary).toEqual({ added: 1, removed: 1, changed: 0 });
+    const renamed = diff();
+    expect(renamed.summary).toEqual({ added: 0, removed: 0, changed: 0, renamed: 1, errors: 0 });
+    expect(renamed.changes[0]).toMatchObject({
+      kind: "renamed",
+      key: "checkoutNew",
+      previousKey: "checkout",
+      file: "features/checkoutNew.yml",
+      previousFile: "features/checkout.yml",
+      hints: [{ code: "feature_renamed" }],
+    });
+    expect(formatDefinitionDiff(renamed)).toContain(
+      "→ Feature checkout renamed to checkoutNew\n  ! A feature key is part of its bucket key",
+    );
     write(
       "features/checkoutNew.yml",
       "rules:\n  production:\n    - key: all\n      percentage: 10\n",
@@ -345,7 +450,12 @@ describe("core: definition diff", () => {
     expect(diff({ from: rulesFrom }).changes[0].changes).toEqual([
       { path: "/rules/production/0/percentage", kind: "changed", before: 10, after: 50 },
     ]);
-    expect(diff({ from, to: rulesFrom }).summary).toEqual({ added: 1, removed: 1, changed: 0 });
+    // a definition moved and changed is one removed and one added
+    expect(diff({ from, to: rulesFrom }).summary).toMatchObject({
+      added: 1,
+      removed: 1,
+      renamed: 0,
+    });
   });
 
   it("rejects directories outside Git and unsupported adapters", () => {
@@ -368,9 +478,126 @@ describe("core: definition diff", () => {
     expect(git("rev-parse", "HEAD")).toBe(head);
     expect(git("status", "--porcelain=v1")).toBe(status);
     expect(fs.existsSync(path.join(root, ".featurevisor"))).toBe(false);
-    expect(formatDefinitionDiff(result)).toContain("+ variable new");
+    expect(formatDefinitionDiff(result)).toContain("+ Variable new");
     expect(formatDefinitionDiff(result)).not.toContain("\x1b[");
-    expect(formatDefinitionDiff(result, true)).toContain("\x1b[32m");
+    expect(formatDefinitionDiff(result, textStyle(true))).toContain("\x1b[32m");
+  });
+
+  describe("as a diff code block", () => {
+    const bar = (production: string, color: string) =>
+      `description: Bar\nbucketBy: userId\nvariablesSchema:\n  color:\n    type: string\n    defaultValue: ${color}\nrules:\n  production:\n${production}`;
+    const allocated = (percentage: number) =>
+      `    - key: allocated\n      conditions: "*"\n      percentage: ${percentage}\n`;
+    const segment = (countries: string[]) =>
+      `description: EU\nconditions:\n  - attribute: country\n    operator: in\n    value: [${countries.join(", ")}]\n`;
+
+    beforeEach(() => {
+      write("features/bar.yml", bar(allocated(100), "red"));
+      write("features/baz.yml", "description: Baz\nbucketBy: userId\n");
+      write("segments/eu.yml", segment(["gb"]));
+      commit();
+      git("switch", "-c", "work");
+      write(
+        "features/bar.yml",
+        bar(
+          `    - key: nl\n      segments: netherlands\n      percentage: 100\n${allocated(80)}`,
+          "blue",
+        ),
+      );
+      write("segments/eu.yml", segment(["gb", "ch"]));
+      write("features/newBanner.yml", "description: New banner\nbucketBy: userId\n");
+      fs.unlinkSync(path.join(root, "features/baz.yml"));
+      commit();
+    });
+
+    it("writes the same change as text and as lines a highlighter colours", () => {
+      const result = diff({ from: "main", to: "HEAD" });
+      expect(masked(formatDefinitionDiff(result))).toBe(
+        [
+          "Changes from main (#######) to HEAD (#######)",
+          "",
+          "~ Feature bar",
+          "  Variable color updated",
+          '    Default value: "red" → "blue"',
+          "  Rules in production",
+          "    Rule nl added (position 1): 100% of netherlands",
+          "    Rule allocated updated",
+          "      Rollout: 100% → 80%",
+          "  ! Rule nl is added above rule allocated in production, so the users it matches no longer reach the rules below it.",
+          "  ! Rule allocated in production goes down from 100% to 80%, so some matching users lose the feature.",
+          "",
+          "− Feature baz: Baz",
+          "",
+          "+ Feature newBanner: New banner",
+          "  Bucket by: userId",
+          "",
+          "~ Segment eu",
+          '  Conditions: country in ["gb"] → country in ["gb", "ch"]',
+          "",
+          "1 feature added, 1 changed and 1 removed. 1 segment changed.",
+        ].join("\n"),
+      );
+      expect(masked(formatDefinitionDiff(result, diffStyle))).toBe(
+        [
+          "@@ Changes from main (#######) to HEAD (#######) @@",
+          "",
+          "@@ Changed feature bar @@",
+          "   Variable color updated",
+          '-    Default value: "red"',
+          '+    Default value: "blue"',
+          "   Rules in production",
+          "+    Rule nl added (position 1): 100% of netherlands",
+          "     Rule allocated updated",
+          "-      Rollout: 100%",
+          "+      Rollout: 80%",
+          "!  Rule nl is added above rule allocated in production, so the users it matches no longer reach the rules below it.",
+          "!  Rule allocated in production goes down from 100% to 80%, so some matching users lose the feature.",
+          "",
+          "@@ Removed feature baz: Baz @@",
+          "",
+          "@@ Added feature newBanner: New banner @@",
+          "+  Bucket by: userId",
+          "",
+          "@@ Changed segment eu @@",
+          '-  Conditions: country in ["gb"]',
+          '+  Conditions: country in ["gb", "ch"]',
+          "",
+          " 1 feature added, 1 changed and 1 removed. 1 segment changed.",
+        ].join("\n"),
+      );
+    });
+
+    it("marks warnings and notes, and says when nothing changed", () => {
+      const result = diff({ from: "main", to: "HEAD" });
+      const lines = masked(
+        formatDefinitionDiff(
+          { ...result, changes: [], warnings: ["Look here"], rewritten: ["segments/eu.yml"] },
+          diffStyle,
+        ),
+      ).split("\n");
+      expect(lines).toEqual([
+        "@@ Changes from main (#######) to HEAD (#######) @@",
+        "! Warning: Look here",
+        "# Conditions written another way that evaluates the same, in 1 file: segments/eu.yml",
+        " No definition changes. Comments, formatting and key order are not compared.",
+      ]);
+    });
+
+    it("fails with --json, which names a different output", async () => {
+      const handler = (parsed: Record<string, unknown>) =>
+        diffPlugin.handler({
+          rootDirectoryPath: root,
+          projectConfig: getProjectConfig(root),
+          parsed,
+        } as never);
+      const error = jest.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        await expect(handler({ format: "diff", json: true })).resolves.toBe(2);
+        expect(JSON.parse(error.mock.calls[0][0]).error.message).toContain("--format=diff");
+      } finally {
+        error.mockRestore();
+      }
+    });
   });
 
   describe("environments that inherit", () => {
@@ -461,11 +688,257 @@ describe("core: definition diff", () => {
     });
   });
 
+  describe("projects of every layout", () => {
+    it("compares the branch when a file outside the project changed, as in a monorepo", () => {
+      fs.renameSync(path.join(root, "features"), path.join(root, "flags-features"));
+      fs.rmSync(path.join(root, "featurevisor.config.js"));
+      write("apps/flags/featurevisor.config.js", "module.exports = {};\n");
+      write("apps/flags/features/checkout.yml", "description: Checkout\nbucketBy: userId\n");
+      write("README.md", "Monorepo\n");
+      commit();
+      git("switch", "-c", "work");
+      write("apps/flags/features/checkout.yml", "description: Branch\nbucketBy: userId\n");
+      commit();
+      write("README.md", "Edited elsewhere\n");
+      write("NOTES.txt", "untracked\n");
+      const project = path.join(root, "apps/flags");
+      const result = diffDefinitions(project, getProjectConfig(project));
+      expect(result).toMatchObject({ reason: "branch", branch: "work", defaultBranch: "main" });
+      expect(result.changes).toHaveLength(1);
+      // the project's own uncommitted change wins, and says what else the branch holds
+      write("apps/flags/features/checkout.yml", "description: Local\nbucketBy: userId\n");
+      const local = diffDefinitions(project, getProjectConfig(project));
+      expect(local).toMatchObject({ reason: "uncommitted", aheadOfDefault: 1 });
+      expect(masked(formatDefinitionDiff(local)).split("\n").slice(0, 2)).toEqual([
+        "Uncommitted changes, compared with HEAD (#######)",
+        "This branch also has 1 commit since main. Run featurevisor diff --from=####### to include them.",
+      ]);
+    });
+
+    it("notes only commits that change the project, and leaves stray files out", () => {
+      git("switch", "-c", "work");
+      write("features/checkout.yml", "description: Branch\nbucketBy: userId\n");
+      commit();
+      write("README.md", "Only the readme\n");
+      commit();
+      // a backup a merge tool leaves behind is not a change to the project
+      write("features/checkout.yml.orig", "description: Old\n");
+      expect(diff()).toMatchObject({ reason: "branch", changes: [{ key: "checkout" }] });
+      write("features/checkout.yml", "description: Local\nbucketBy: userId\n");
+      expect(diff()).toMatchObject({ reason: "uncommitted", aheadOfDefault: 1 });
+    });
+
+    it("reads a configuration checked out with Windows line endings by what changed", () => {
+      write("featurevisor.config.js", "module.exports = {\n  tags: [],\n};\n");
+      commit();
+      // checked out again as Git for Windows checks out, with its line endings
+      git("config", "core.autocrlf", "true");
+      fs.rmSync(path.join(root, "featurevisor.config.js"));
+      git("checkout", "--", "featurevisor.config.js");
+      expect(fs.readFileSync(path.join(root, "featurevisor.config.js"), "utf8")).toContain("\r\n");
+      expect(git("status", "--porcelain")).toBe("");
+      write("features/checkout.yml", "description: Local\nbucketBy: userId\n");
+      const result = diff();
+      expect(result.changes.map((change) => change.entity)).toEqual(["feature"]);
+      expect(result.warnings).toEqual([]);
+      write(
+        "featurevisor.config.js",
+        "module.exports = {\r\n  tags: [],\r\n  environments: [],\r\n};\r\n",
+      );
+      const config = diff().changes.find((change) => change.entity === "config")!;
+      expect(config.details[0].lines!.filter((line) => line.kind !== " ")).toEqual([
+        { kind: "+", text: "  environments: []," },
+      ]);
+    });
+
+    it("reads an attribute whose mutation conditions are only written another way as rewritten", () => {
+      const attribute = (conditions: string) =>
+        `type: string\nmutations:\n  - conditions:\n${conditions}    mutate: {}\n`;
+      write(
+        "attributes/country.yml",
+        attribute("      - attribute: plan\n        operator: equals\n        value: pro\n"),
+      );
+      commit();
+      write(
+        "attributes/country.yml",
+        attribute("      attribute: plan\n      operator: equals\n      value: pro\n"),
+      );
+      expect(diff()).toMatchObject({ changes: [], rewritten: ["attributes/country.yml"] });
+    });
+
+    it("finds a project reached through a symbolic link", () => {
+      const link = path.join(os.tmpdir(), `featurevisor-diff-link-${process.pid}-${Date.now()}`);
+      fs.symlinkSync(root, link);
+      try {
+        write("features/checkout.yml", "description: Local\nbucketBy: userId\n");
+        expect(diffDefinitions(link, getProjectConfig(link))).toMatchObject({
+          reason: "uncommitted",
+          changes: [{ key: "checkout", file: "features/checkout.yml" }],
+        });
+      } finally {
+        fs.unlinkSync(link);
+      }
+    });
+
+    it("reads a test spec renamed with its feature as following it", () => {
+      const spec = (feature: string) =>
+        `feature: ${feature}\nassertions:\n  - at: 40\n    expectedToBeEnabled: false\n`;
+      write("tests/features/checkout.spec.yml", spec("checkout"));
+      commit();
+      fs.renameSync(
+        path.join(root, "features/checkout.yml"),
+        path.join(root, "features/payment.yml"),
+      );
+      fs.rmSync(path.join(root, "tests/features/checkout.spec.yml"));
+      write("tests/features/payment.spec.yml", spec("payment"));
+      const result = diff();
+      expect(result.summary).toMatchObject({ renamed: 2, added: 0, removed: 0 });
+      expect(result.changes.find((change) => change.entity === "test")).toMatchObject({
+        kind: "renamed",
+        key: "features.payment.spec",
+        previousKey: "features.checkout.spec",
+        subject: { entity: "feature", key: "payment" },
+        previousSubject: { entity: "feature", key: "checkout" },
+      });
+      expect(formatDefinitionDiff(result)).toContain(
+        "→ Test spec for feature checkout renamed to payment",
+      );
+      // a spec whose files are not named after its feature is named by its files
+      fs.renameSync(
+        path.join(root, "tests/features/payment.spec.yml"),
+        path.join(root, "tests/features/payment-extra.spec.yml"),
+      );
+      expect(formatDefinitionDiff(diff())).toContain(
+        "→ Test spec features.checkout.spec renamed to features.payment-extra.spec",
+      );
+      fs.renameSync(
+        path.join(root, "tests/features/payment-extra.spec.yml"),
+        path.join(root, "tests/features/payment.spec.yml"),
+      );
+      // a spec that changed in more than its subject stays removed and added
+      write("tests/features/payment.spec.yml", spec("payment").replace("40", "60"));
+      expect(diff().summary).toMatchObject({ renamed: 1, added: 1, removed: 1 });
+    });
+
+    it("cuts a long description in a heading between characters, never inside one", () => {
+      const description = `${"a".repeat(78)}😀 and more`;
+      write("features/long.yml", `description: "${description}"\nbucketBy: userId\n`);
+      const heading = formatDefinitionDiff(diff())
+        .split("\n")
+        .find((line) => line.includes("long"));
+      expect(heading).toBe(`+ Feature long: ${"a".repeat(78)}😀…`);
+    });
+
+    it("reads only the definitions that changed between two commits", () => {
+      for (let index = 0; index < 30; index++) {
+        write(`features/feature${index}.yml`, `description: Feature ${index}\nbucketBy: userId\n`);
+      }
+      const from = commit();
+      write("features/feature7.yml", "description: Changed\nbucketBy: userId\n");
+      const to = commit();
+      const contents = jest.spyOn(DiffGit.prototype, "contents");
+      expect(diff({ from, to }).changes.map((change) => change.key)).toEqual(["feature7"]);
+      const read = contents.mock.calls.flatMap(([files]) => files.map((file) => file.path));
+      contents.mockRestore();
+      expect(read.filter((file) => file.startsWith("features/"))).toEqual([
+        "features/feature7.yml",
+        "features/feature7.yml",
+      ]);
+    });
+
+    it("reads a definition moved to another set as renamed, and equal copies as added", () => {
+      write("featurevisor.config.js", "module.exports = { sets: true };\n");
+      fs.rmSync(path.join(root, "features"), { recursive: true });
+      write(
+        "sets/web/segments/nl.yml",
+        "conditions:\n  - attribute: country\n    operator: equals\n    value: nl\n",
+      );
+      write("sets/ios/features/x.yml", "description: X\nbucketBy: userId\n");
+      commit();
+      fs.renameSync(path.join(root, "sets/web/segments"), path.join(root, "sets/ios/segments"));
+      const moved = diff();
+      expect(moved.changes).toEqual([
+        expect.objectContaining({
+          kind: "renamed",
+          key: "nl",
+          set: "ios",
+          previousKey: "nl",
+          previousSet: "web",
+        }),
+      ]);
+      expect(moved.changes[0].hints).toBeUndefined();
+      expect(formatDefinitionDiff(moved)).toContain(
+        "→ Segment nl (set web) renamed to nl (set ios)",
+      );
+      write(
+        "sets/web/segments/nl.yml",
+        fs.readFileSync(path.join(root, "sets/ios/segments/nl.yml"), "utf8"),
+      );
+      write(
+        "sets/mobile/segments/nl.yml",
+        fs.readFileSync(path.join(root, "sets/ios/segments/nl.yml"), "utf8"),
+      );
+      // two copies match the one removed, so nothing is called a rename
+      expect(diff().summary).toMatchObject({ added: 2, renamed: 0, removed: 0 });
+    });
+
+    it("counts only the chosen set's files as uncommitted changes with --set", () => {
+      write("featurevisor.config.js", "module.exports = { sets: true };\n");
+      fs.rmSync(path.join(root, "features"), { recursive: true });
+      write("sets/web/features/x.yml", "description: X\nbucketBy: userId\n");
+      write("sets/ios/features/y.yml", "description: Y\nbucketBy: userId\n");
+      commit();
+      git("switch", "-c", "work");
+      write("sets/ios/features/y.yml", "description: Changed\nbucketBy: userId\n");
+      commit();
+      write("sets/web/features/x.yml", "description: Local\nbucketBy: userId\n");
+      expect(diff({ set: "ios" })).toMatchObject({
+        reason: "branch",
+        changes: [{ key: "y", set: "ios" }],
+      });
+      expect(diff()).toMatchObject({ reason: "uncommitted", changes: [{ key: "x", set: "web" }] });
+    });
+
+    it("shows a configuration change as the lines that changed", () => {
+      write("featurevisor.config.js", 'module.exports = {\n  tags: ["all"],\n};\n');
+      const result = diff();
+      expect(formatDefinitionDiff(result).split("\n").slice(-7)).toEqual([
+        "~ Configuration featurevisor.config.js",
+        "  − module.exports = {};",
+        "  + module.exports = {",
+        '  +   tags: ["all"],',
+        "  + };",
+        "",
+        "1 configuration changed.",
+      ]);
+    });
+  });
+
+  it("counts what changed by type and kind, in words", () => {
+    const change = (entity: string, kind: string) => ({ entity, kind }) as EntityChange;
+    expect(
+      describeSummary([
+        change("feature", "changed"),
+        change("feature", "changed"),
+        change("feature", "renamed"),
+        change("feature", "removed"),
+        change("segment", "changed"),
+        change("target", "changed"),
+        change("test", "added"),
+        change("variable", "error"),
+      ]),
+    ).toBe(
+      "2 features changed, 1 renamed and 1 removed. 1 variable could not be compared. 1 segment and 1 target changed. 1 test spec added.",
+    );
+  });
+
   it("reports repositories without commits and directories outside Git clearly", () => {
     const empty = path.join(root, "empty");
     fs.mkdirSync(empty);
     execFileSync("git", ["init", "-b", "main"], { cwd: empty, stdio: "pipe" });
-    expect(() => new DiffGit(empty).select()).toThrow("Cannot resolve Git reference");
+    expect(() => new DiffGit(empty).select(undefined, undefined, ["."])).toThrow(
+      "Cannot resolve Git reference",
+    );
     expect(() => new DiffGit(os.tmpdir())).toThrow("requires a Featurevisor project");
   });
 });

@@ -120,7 +120,7 @@ npx featurevisor diff
 npx featurevisor diff --from=main --to=HEAD
 ```
 
-Semantic definition changes: rollout percentages, added or removed rules and overrides, changed values. Use it for "what does this branch change?" and to summarize your own edits.
+Definition changes in words: rollout percentages, added or removed rules and overrides, changed values, renames, and `!` hints for changes that move users. Use it for "what does this branch change?" and to summarize your own edits.
 
 ## What does the project contain?
 

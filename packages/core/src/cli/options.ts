@@ -103,6 +103,11 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     ...setOption,
     from: { type: "string", description: "starting Git reference (or working-tree)" },
     to: { type: "string", description: "ending Git reference (or working-tree)" },
+    format: {
+      type: "string",
+      choices: ["text", "diff"],
+      description: "text (default), or diff for a diff code block that colours lines in a comment",
+    },
   },
   evaluate: {
     ...outputOptions,

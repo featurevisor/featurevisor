@@ -11,13 +11,39 @@ export interface DiffEndpoint {
 export interface DiffSelection {
   from: DiffEndpoint;
   to: DiffEndpoint;
-  reason: "explicit" | "uncommitted" | "primary" | "branch";
+  reason: "explicit" | "uncommitted" | "primary" | "branch" | "upstream";
+  /** The branch HEAD is on, when it is on one and no references were given */
+  branch?: string;
+  /** The default branch, as the report names it, when it was looked for */
+  defaultBranch?: string;
+  /** The branch HEAD's commits are pushed to, as the report names it, when they are compared */
+  upstream?: string;
+  /**
+   * Where HEAD's history leaves the default branch, or its upstream: the commit a branch is
+   * compared from, so what the default branch gained since is not read as this branch's change
+   */
+  mergeBase?: string;
+  /**
+   * Commits on this branch since the default branch that change the project, when only
+   * uncommitted changes are compared
+   */
+  aheadOfDefault?: number;
+}
+
+interface DefaultBranch {
+  name: string;
+  ref: string;
 }
 
 export interface GitFile {
   path: string;
   oid?: string;
   mode?: string;
+}
+
+/** A branch as the report names it: main, or origin/main when only the remote one exists */
+function displayName(branch: DefaultBranch): string {
+  return branch.ref.replace(/^refs\/heads\//, "").replace(/^refs\/remotes\//, "");
 }
 
 export function diffError(message: string): never {
@@ -27,10 +53,16 @@ export function diffError(message: string): never {
 /** Read Git without a shell, network access, or optional index refresh writes. */
 export class DiffGit {
   readonly root: string;
+  /**
+   * The directory's path from the root, with a trailing slash, as Git resolves it, so a project
+   * reached through a symbolic link or a substituted drive is found in its repository
+   */
+  readonly prefix: string;
 
   constructor(directory: string) {
     try {
       this.root = this.run(directory, ["rev-parse", "--show-toplevel"]).toString().trim();
+      this.prefix = this.run(directory, ["rev-parse", "--show-prefix"]).toString().trim();
     } catch {
       diffError("The diff command requires a Featurevisor project in a Git working tree.");
     }
@@ -73,7 +105,45 @@ export class DiffGit {
     return { ref, commit };
   }
 
-  select(from?: string, to?: string): DiffSelection {
+  /** Whether the project has uncommitted changes, counting only files `counts` accepts */
+  private uncommitted(pathspecs: string[], counts: (file: string) => boolean): boolean {
+    const status = ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ...pathspecs];
+    const entries = this.read(status).toString().split("\0");
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
+      if (!entry) continue;
+      if (counts(entry.slice(3))) return true;
+      // a rename or copy names the file it came from next
+      if (entry[0] === "R" || entry[0] === "C") {
+        const original = entries[++index];
+        if (original && counts(original)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Commits in `range` that change the project's own files */
+  private count(range: string, pathspecs: string[]): number {
+    return Number(this.optional(["rev-list", "--count", range, "--", ...pathspecs])) || 0;
+  }
+
+  /** Where HEAD's history and a branch's meet, when they share one */
+  private mergeBase(ref: string): string | undefined {
+    return this.optional(["merge-base", ref, "HEAD"]);
+  }
+
+  /**
+   * What to compare: the references given, or uncommitted changes to the project's own files
+   * (`pathspecs`, of which only files `counts` accepts count, such as definitions and not a
+   * stray backup), or this branch since it left the default branch, or the default branch's
+   * unpushed commits.
+   */
+  select(
+    from: string | undefined,
+    to: string | undefined,
+    pathspecs: string[],
+    counts: (file: string) => boolean = () => true,
+  ): DiffSelection {
     if (from !== undefined || to !== undefined) {
       return {
         from: this.resolve(from ?? "HEAD"),
@@ -82,10 +152,65 @@ export class DiffGit {
       };
     }
     const head = this.resolve("HEAD");
-    if (this.read(["status", "--porcelain=v1", "-z", "--untracked-files=all"]).length) {
-      return { from: head, to: { ref: "working-tree" }, reason: "uncommitted" };
-    }
     const branch = this.optional(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    const onBranch = branch ? { branch } : {};
+    // Only the project's own files count, so a file changed elsewhere in a monorepo does not
+    // hide the branch's commits.
+    if (this.uncommitted(pathspecs, counts)) {
+      const primary = this.defaultBranch(branch);
+      const ahead =
+        primary && branch && branch !== primary.name
+          ? this.count(`${primary.ref}..HEAD`, pathspecs)
+          : 0;
+      const base = ahead ? this.mergeBase(primary!.ref) : undefined;
+      return {
+        from: head,
+        to: { ref: "working-tree" },
+        reason: "uncommitted",
+        ...onBranch,
+        ...(primary ? { defaultBranch: displayName(primary) } : {}),
+        ...(base ? { mergeBase: base } : {}),
+        ...(ahead ? { aheadOfDefault: ahead } : {}),
+      };
+    }
+    const primary = this.defaultBranch(branch);
+    if (!primary) {
+      diffError("Cannot identify the primary branch. Specify --from and --to explicitly.");
+    }
+    const named = { ...onBranch, defaultBranch: displayName(primary) };
+    if (branch === primary.name) {
+      // commits on the default branch not pushed yet are what is about to be shared
+      const upstream = this.optional(["rev-parse", "--symbolic-full-name", "@{upstream}"]);
+      const unpushed = upstream ? this.count(`${upstream}..HEAD`, pathspecs) : 0;
+      const base = upstream && unpushed ? this.mergeBase(upstream) : undefined;
+      if (upstream && base) {
+        return {
+          from: { ref: upstream, commit: base },
+          to: head,
+          reason: "upstream",
+          ...named,
+          upstream: upstream.replace(/^refs\/remotes\//, "").replace(/^refs\/heads\//, ""),
+          mergeBase: base,
+        };
+      }
+      return { from: head, to: head, reason: "primary", ...named };
+    }
+    // Where the branch left the default branch, as a pull request compares, so what the default
+    // branch gained since is not read as this branch undoing it. Unrelated histories compare
+    // with the default branch itself.
+    const tip = this.resolve(primary.ref);
+    const base = this.mergeBase(primary.ref);
+    return base
+      ? { from: { ...tip, commit: base }, to: head, reason: "branch", ...named, mergeBase: base }
+      : { from: tip, to: head, reason: "branch", ...named };
+  }
+
+  /**
+   * The default branch, offline: the upstream remote's HEAD, then origin's and the other
+   * remotes', then a local main, master or init.defaultBranch, then a remote main or master.
+   * A local branch wins over its remote tracking ref.
+   */
+  private defaultBranch(branch: string | undefined): DefaultBranch | undefined {
     const upstream = branch && this.optional(["config", "--get", `branch.${branch}.remote`]);
     const remotes = this.read(["remote"]).toString().trim().split("\n").filter(Boolean);
     const orderedRemotes = Array.from(new Set([upstream, "origin", ...remotes])).filter(
@@ -126,17 +251,45 @@ export class DiffGit {
         if (primaryRef) break;
       }
     }
-    if (!primaryRef) {
-      diffError("Cannot identify the primary branch. Specify --from and --to explicitly.");
-    }
-    return branch === primary
-      ? { from: head, to: head, reason: "primary" }
-      : { from: this.resolve(primaryRef), to: head, reason: "branch" };
+    return primary && primaryRef ? { name: primary, ref: primaryRef } : undefined;
   }
 
-  files(endpoint: DiffEndpoint): GitFile[] {
+  /** The paths whose content may differ between two endpoints, which are all that is read */
+  changed(
+    from: DiffEndpoint,
+    to: DiffEndpoint,
+    fromFiles: GitFile[],
+    toFiles: GitFile[],
+    pathspecs: string[],
+  ): Set<string> {
+    if (from.commit && to.commit) {
+      const blob = (file: GitFile) => `${file.mode} ${file.oid}`;
+      const before = new Map(fromFiles.map((file) => [file.path, blob(file)]));
+      const after = new Map(toFiles.map((file) => [file.path, blob(file)]));
+      const paths = new Set<string>();
+      for (const [file, id] of after) if (before.get(file) !== id) paths.add(file);
+      for (const file of before.keys()) if (!after.has(file)) paths.add(file);
+      return paths;
+    }
+    const commit = from.commit ?? to.commit;
+    if (!commit) return new Set();
+    const list = (args: string[]) =>
+      this.read([...args, "--", ...pathspecs])
+        .toString()
+        .split("\0")
+        .filter(Boolean);
+    return new Set([
+      ...list(["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", commit]),
+      ...list(["ls-files", "--others", "--exclude-standard", "-z"]),
+    ]);
+  }
+
+  /** The files at an endpoint under the project's own paths, `pathspecs` */
+  files(endpoint: DiffEndpoint, pathspecs: string[] = ["."]): GitFile[] {
+    // ls-tree takes plain paths, and the root is every path
+    const paths = pathspecs.includes(".") ? [] : ["--", ...pathspecs];
     if (endpoint.commit) {
-      return this.read(["ls-tree", "-r", "-z", "--full-tree", endpoint.commit])
+      return this.read(["ls-tree", "-r", "-z", "--full-tree", endpoint.commit, ...paths])
         .toString()
         .split("\0")
         .filter(Boolean)
@@ -146,12 +299,21 @@ export class DiffGit {
           return { path: record.slice(tab + 1), mode, oid };
         });
     }
-    if (this.read(["ls-files", "--unmerged", "-z"]).length) {
+    // only a conflict in the project's own files stops the comparison
+    if (this.read(["ls-files", "--unmerged", "-z", "--", ...pathspecs]).length) {
       diffError("Resolve Git merge conflicts before comparing the working tree.");
     }
     return Array.from(
       new Set(
-        this.read(["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
+        this.read([
+          "ls-files",
+          "--cached",
+          "--others",
+          "--exclude-standard",
+          "-z",
+          "--",
+          ...pathspecs,
+        ])
           .toString()
           .split("\0")
           .filter(Boolean),
