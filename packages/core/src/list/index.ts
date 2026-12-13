@@ -9,6 +9,7 @@ import type {
   FeatureAssertion,
   SegmentAssertion,
   Target,
+  Query,
   Schema,
   ParsedVariable,
   TestVariable,
@@ -304,6 +305,8 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
     entityKeys = await datasource.listTargets();
   } else if (entityType === "variable") {
     entityKeys = await datasource.listVariables();
+  } else if (entityType === "query") {
+    entityKeys = await datasource.listQueries();
   }
 
   if (entityKeys.length === 0) {
@@ -381,6 +384,8 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
       entity = (await datasource.readTarget(key)) as T;
     } else if (entityType === "variable") {
       entity = (await datasource.readVariable(key)) as T;
+    } else if (entityType === "query") {
+      entity = (await datasource.readQuery(key)) as T;
     }
 
     if (entityType !== "test") {
@@ -925,12 +930,12 @@ function printResult({ result, entityType, options }) {
   }
 
   if (result.length === 0) {
-    console.log(CLI_FORMAT_YELLOW, `No ${entityType}s found.`);
+    console.log(CLI_FORMAT_YELLOW, `No ${plural(entityType)} found.`);
     return;
   }
 
   console.log("");
-  console.log(CLI_FORMAT_BOLD, `${ucfirst(entityType)}s`);
+  console.log(CLI_FORMAT_BOLD, ucfirst(plural(entityType)));
   console.log("");
 
   for (const item of result) {
@@ -951,7 +956,7 @@ function printResult({ result, entityType, options }) {
   console.log("");
   console.log(
     CLI_FORMAT_GREEN,
-    `Found ${result.length} ${entityType}${result.length === 1 ? "" : "s"}.`,
+    `Found ${result.length} ${result.length === 1 ? entityType : plural(entityType)}.`,
   );
 }
 
@@ -1072,6 +1077,9 @@ function printDatafiles({ result, options }: { result: DatafileFile[]; options: 
   );
 }
 
+/** An entity type's plural, as list prints it */
+const plural = (entityType: string) => (entityType === "query" ? "queries" : `${entityType}s`);
+
 const listSelectors = [
   "datafiles",
   "features",
@@ -1082,6 +1090,7 @@ const listSelectors = [
   "targets",
   "variables",
   "scenarios",
+  "queries",
 ] as const;
 
 function toFlag(option: string) {
@@ -1436,6 +1445,12 @@ export async function listProject(deps: Dependencies) {
     const result = await listEntities<ParsedVariable>(deps, "variable");
     return printResult({ result, entityType: "variable", options });
   }
+
+  // queries kept in the project, which `featurevisor query --key` runs
+  if (options.queries) {
+    const result = await listEntities<Query>(deps, "query");
+    return printResult({ result, entityType: "query", options });
+  }
 }
 
 export const listPlugin: Plugin = {
@@ -1466,6 +1481,10 @@ export const listPlugin: Plugin = {
     {
       command: "list --tests",
       description: "List tests",
+    },
+    {
+      command: "list --queries",
+      description: "List queries kept in the project",
     },
   ],
 };

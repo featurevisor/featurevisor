@@ -1,7 +1,8 @@
 import type { EntityType, Test } from "@featurevisor/types";
 import type { CatalogStorageDescriptor } from "./storage";
 
-export type CatalogEntityType = Exclude<EntityType, "scenario">;
+/** Entity types with pages of their own. Saved queries are listed on the Query page instead. */
+export type CatalogEntityType = Exclude<EntityType, "scenario" | "query">;
 export type EntityPath =
   | "features"
   | "segments"
@@ -88,21 +89,26 @@ export interface EntitySummary {
   href: string;
 }
 
+/** A query kept in the project's queries directory, as the Query page lists and runs it */
+export interface SavedQuery {
+  key: string;
+  description?: string;
+  query: string;
+  owners?: string[];
+}
+
 export interface CatalogIndex {
   set: string;
   counts: Record<CatalogEntityType, number>;
   entities: Record<CatalogEntityType, EntitySummary[]>;
+  /** The set's saved queries, in key order, when it keeps any */
+  queries?: SavedQuery[];
 }
 
 export interface CatalogManifest {
   schemaVersion: string;
   generatedAt: string;
   router?: "hash" | "browser";
-  /**
-   * Exported with `--with-query`: the Query page, in beta, is linked from the sidebar, lists and
-   * Overviews. Without it, the page still answers at `/query` for anyone who visits it.
-   */
-  query?: boolean;
   storage?: CatalogStorageDescriptor;
   sets: boolean;
   setKeys: string[];

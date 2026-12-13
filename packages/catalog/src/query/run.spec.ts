@@ -178,9 +178,9 @@ describe("runReport, definitions", () => {
 
   it("reads several kinds of rows at once", () => {
     expect(
-      run("FROM features, variables\nWHERE owner == 'platform-team'\nSELECT kind, key").rows,
+      run("FROM features, variables\nWHERE owner = 'platform-team'\nSELECT kind, key").rows,
     ).toEqual(["feature | search", "variable | supportEmail"]);
-    expect(run("FROM segments\nWHERE usedBy == 0").rows).toEqual(["unused |  |  | "]);
+    expect(run("FROM segments\nWHERE usedBy = 0").rows).toEqual(["unused |  |  | "]);
   });
 
   it("knows deadlines, overdue first, and when things changed", () => {
@@ -210,11 +210,11 @@ describe("runReport, what people get", () => {
     ).toEqual(["checkout | 50%"]);
     expect(
       run(
-        "FROM features\nWHERE rollout(feature(key, 'staging')) == 100 and rollout(feature(key, 'production')) < 100\nSELECT feature(key, 'staging'), feature(key, 'production')",
+        "FROM features\nWHERE rollout(feature(key, 'staging')) = 100 and rollout(feature(key, 'production')) < 100\nSELECT feature(key, 'staging'), feature(key, 'production')",
       ).rows,
     ).toEqual(["checkout | On | 50%", "legacy | On | Off"]);
     expect(
-      run("FROM features\nWHERE deprecated == true and feature(key)\nENVIRONMENT staging").rows,
+      run("FROM features\nWHERE deprecated = true and feature(key)\nENVIRONMENT staging").rows,
     ).toEqual(["legacy | On"]);
   });
 
@@ -230,7 +230,7 @@ describe("runReport, what people get", () => {
     expect(result.rows[1].values[2]).toMatchObject({ text: "100%", detail: "rollout" });
     expect(
       run(
-        "VARY country ['nl', 'de']\nENVIRONMENT production\nSELECT country, override(variable('supportEmail')), rollout(feature('checkout', 'staging'))",
+        "FOR EACH country ['nl', 'de']\nENVIRONMENT production\nSELECT country, override(variable('supportEmail')), rollout(feature('checkout', 'staging'))",
       ),
     ).toMatchObject({
       headings: ["country", "supportEmail override", "checkout rollout in staging"],
@@ -258,12 +258,42 @@ describe("runReport, what people get", () => {
     ]);
   });
 
-  it("varies people into a matrix, environments across the top", () => {
+  it("makes a row for each context, environments across the top", () => {
     const { headings, rows } = run(
-      "FROM features\nWHERE key == 'checkout'\nVARY country ['nl', OTHER]\nENVIRONMENT staging, production\nSELECT feature(key)\nAS MATRIX BY ENVIRONMENT",
+      "FROM features\nWHERE key = 'checkout'\nFOR EACH country ['nl', OTHER]\nENVIRONMENT staging, production\nSELECT feature(key)\nPIVOT BY environment",
     );
     expect(headings).toEqual(["key", "country", "enabled"]);
     expect(rows).toEqual(["checkout | nl | On / On", "checkout | (any other) | On / 50%"]);
+  });
+
+  it("puts one attribute's values across the top, a row for the rest of each context", () => {
+    const { headings, rows, result } = run(
+      [
+        "FROM features",
+        "WHERE key = 'checkout'",
+        "FOR EACH country ['nl', OTHER], device ['mobile', 'desktop']",
+        "ENVIRONMENT staging, production",
+        "SELECT feature(key)",
+        "PIVOT BY country",
+      ].join("\n"),
+    );
+    expect(result).toMatchObject({ across: ["nl", "(any other)"], pivot: "country", matrix: true });
+    expect(headings).toEqual(["key", "device", "environment", "enabled"]);
+    expect(rows).toEqual([
+      "checkout | mobile | staging | On / On",
+      "checkout | mobile | production | On / 50%",
+      "checkout | desktop | staging | On / On",
+      "checkout | desktop | production | On / 50%",
+    ]);
+  });
+
+  it("puts places in the rollout across the top, naming the context each row is", () => {
+    const { headings, rows, result } = run(
+      "AT 10, 90\nCONTEXT { country: 'de' }\nENVIRONMENT production\nSELECT feature('checkout')\nPIVOT BY at",
+    );
+    expect(result).toMatchObject({ across: ["at 10", "at 90"], pivot: "at" });
+    expect(headings).toEqual(["context", "checkout enabled"]);
+    expect(rows).toEqual(["de | On / Off"]);
   });
 
   it("reads an experiment's split and its variable for each variation", () => {
@@ -302,22 +332,22 @@ describe("runReport, what people get", () => {
     expect(compared.get("seats")).toEqual([10, 50]);
   });
 
-  it("picks rows by their properties before VARY finds values", () => {
+  it("picks rows by their properties before FOR EACH finds values", () => {
     // checkout compares country, search compares nothing, so only search's own rows remain
     expect(
       run(
-        "FROM features\nWHERE key == 'search' and country != 'de'\nVARY country\nSELECT feature(key)",
+        "FROM features\nWHERE key = 'search' and country != 'de'\nFOR EACH country\nSELECT feature(key)",
       ).rows,
     ).toEqual(["search | (any other) | On"]);
   });
 
   it("compares two properties of a row", () => {
-    expect(run("FROM features\nWHERE key == bucketBy\nSELECT key").rows).toEqual([]);
+    expect(run("FROM features\nWHERE key = bucketBy\nSELECT key").rows).toEqual([]);
     expect(
       run("FROM features\nWHERE key != bucketBy and owners includes 'platform-team'\nSELECT key")
         .rows,
     ).toEqual(["search"]);
-    expect(parseFql("FROM features\nWHERE key == nonsense", project).errors[0].message).toContain(
+    expect(parseFql("FROM features\nWHERE key = nonsense", project).errors[0].message).toContain(
       "nonsense",
     );
     // A read compares either way round, as the row holds what it answers.
@@ -329,7 +359,7 @@ describe("runReport, what people get", () => {
     expect(either[0]).toEqual(either[1]);
   });
 
-  it("leaves out of VARY * what the features a report requires bucket by", () => {
+  it("leaves out of FOR EACH * what the features a report requires bucket by", () => {
     const required = datafile({
       pricing: {
         ...pricing,
@@ -351,7 +381,7 @@ describe("runReport, what people get", () => {
       value: "vip@example.com",
       conditions: JSON.stringify([{ feature: "pricing", variation: "treatment" }]),
     });
-    const { report } = parseFql("FROM variables\nVARY *\nSELECT variable(key)", project);
+    const { report } = parseFql("FROM variables\nFOR EACH *\nSELECT variable(key)", project);
     const result = runReport({
       report: report!,
       index,
@@ -375,8 +405,8 @@ describe("runReport, what people get", () => {
     const { result, headings, rows } = run(
       [
         "FROM features",
-        "WHERE key == 'checkout'",
-        "VARY [{ country: 'nl', plan: 'pro' }, { country: 'de' }, OTHER]",
+        "WHERE key = 'checkout'",
+        "FOR EACH [{ country: 'nl', plan: 'pro' }, { country: 'de' }, OTHER]",
         "ENVIRONMENT production",
         "SELECT feature(key)",
       ].join("\n"),
@@ -390,21 +420,21 @@ describe("runReport, what people get", () => {
     expect(result.evaluations).toBe(3);
   });
 
-  it("puts each context across the top of a matrix BY CONTEXT, a row per environment", () => {
+  it("puts each context across the top with PIVOT BY context, a row per environment", () => {
     const { result, headings, rows } = run(
       [
         "FROM features",
         "WHERE key in ['checkout', 'legacy']",
-        "VARY [{ country: 'nl' }, { country: 'de' }]",
+        "FOR EACH [{ country: 'nl' }, { country: 'de' }]",
         "ENVIRONMENT staging, production",
         "SELECT feature(key)",
-        "AS MATRIX BY CONTEXT",
+        "PIVOT BY context",
       ].join("\n"),
     );
-    expect(result).toMatchObject({ across: ["nl", "de"], acrossKind: "context" });
+    expect(result).toMatchObject({ across: ["nl", "de"], pivot: "context" });
     // OTHER is named once across the top, whatever the contexts name
     const other = run(
-      "FROM features\nWHERE key == 'checkout'\nVARY [{ country: 'nl', plan: 'pro' }, OTHER]\nSELECT feature(key)\nAS MATRIX BY CONTEXT",
+      "FROM features\nWHERE key = 'checkout'\nFOR EACH [{ country: 'nl', plan: 'pro' }, OTHER]\nSELECT feature(key)\nPIVOT BY context",
     );
     expect(other.result.across).toEqual(["nl · pro", "(any other)"]);
     expect(headings).toEqual(["key", "environment", "enabled"]);
@@ -416,13 +446,13 @@ describe("runReport, what people get", () => {
     ]);
   });
 
-  it("shows the names AS gives contexts, in a column of their own and across a matrix", () => {
+  it("shows the names AS gives contexts, in a column of their own and across the top", () => {
     const list =
-      "VARY [{ country: 'nl', plan: 'pro' } AS 'Dutch pros', { country: 'de' }, OTHER AS 'Elsewhere']";
+      "FOR EACH [{ country: 'nl', plan: 'pro' } AS \"Dutch pros\", { country: 'de' }, OTHER AS Elsewhere]";
     const table = run(
       [
         "FROM features",
-        "WHERE key == 'checkout'",
+        "WHERE key = 'checkout'",
         list,
         "ENVIRONMENT production",
         "SELECT feature(key)",
@@ -439,9 +469,9 @@ describe("runReport, what people get", () => {
       run(
         [
           "FROM features",
-          "WHERE key == 'checkout'",
+          "WHERE key = 'checkout'",
           list,
-          "VARY device ['mobile']",
+          "FOR EACH device ['mobile']",
           "ENVIRONMENT production",
           "SELECT feature(key)",
         ].join("\n"),
@@ -450,11 +480,11 @@ describe("runReport, what people get", () => {
     const matrix = run(
       [
         "FROM features",
-        "WHERE key == 'checkout'",
+        "WHERE key = 'checkout'",
         list,
         "ENVIRONMENT production",
         "SELECT feature(key)",
-        "AS MATRIX BY CONTEXT",
+        "PIVOT BY context",
       ].join("\n"),
     );
     expect(matrix.result.across).toEqual(["Dutch pros", "de", "Elsewhere"]);
@@ -464,7 +494,7 @@ describe("runReport, what people get", () => {
   it("names places in the rollout as at, and a single context by its attributes", () => {
     expect(
       run(
-        "FROM features\nWHERE key == 'checkout'\nENVIRONMENT production\nAT 10, 90\nSELECT feature(key)\nAS MATRIX BY CONTEXT",
+        "FROM features\nWHERE key = 'checkout'\nENVIRONMENT production\nAT 10, 90\nSELECT feature(key)\nPIVOT BY context",
       ).result.across,
     ).toEqual(["at 10", "at 90"]);
     expect(run("CONTEXT { country: 'nl' }\nSELECT feature('checkout')").rows).toEqual(["nl | On"]);
@@ -473,7 +503,7 @@ describe("runReport, what people get", () => {
 
   it("makes a row per person, filtered by what they get", () => {
     const query =
-      "VARY country ['nl', 'de']\nENVIRONMENT production\nSELECT country, feature('checkout'), variable('supportEmail')";
+      "FOR EACH country ['nl', 'de']\nENVIRONMENT production\nSELECT country, feature('checkout'), variable('supportEmail')";
     expect(run(query).rows).toEqual(["nl | On | hulp@example.com", "de | 50% | help@example.com"]);
     expect(run(`${query}\nWHERE feature('checkout')`).rows).toEqual(["nl | On | hulp@example.com"]);
   });

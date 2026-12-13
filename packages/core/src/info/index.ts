@@ -76,6 +76,9 @@ export async function showProjectInfo(deps: Dependencies) {
   const schemas = await datasource.listSchemas();
   const targets = await datasource.listTargets();
   const variables = await datasource.listVariables();
+  // a datasource from before queries, such as a custom one, keeps none
+  const queries: string[] =
+    typeof datasource.listQueries === "function" ? await datasource.listQueries() : [];
 
   let variablesCount = 0;
   for (const featureKey of features) {
@@ -93,6 +96,7 @@ export async function showProjectInfo(deps: Dependencies) {
   printInfoLine("Total Variables (in features)", variablesCount);
   printInfoLine("Total schemas", schemas.length);
   printInfoLine("Total targets", targets.length);
+  printInfoLine("Total queries", queries.length);
 
   console.log("");
 
@@ -104,7 +108,7 @@ export async function showProjectInfo(deps: Dependencies) {
     const testSpec = await datasource.readTest(test);
 
     for (const assertion of testSpec.assertions) {
-      if (assertion.matrix) {
+      if ("matrix" in assertion && assertion.matrix) {
         const combinations = getMatrixCombinations(assertion.matrix);
         assertionsCount += combinations.length;
       } else {

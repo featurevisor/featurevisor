@@ -135,6 +135,8 @@ export class FilesystemAdapter extends Adapter {
       return this.config.targetsDirectoryPath;
     } else if (entityType === "test" || entityType === "scenario") {
       return this.config.testsDirectoryPath;
+    } else if (entityType === "query") {
+      return this.config.queriesDirectoryPath;
     }
 
     return this.config.attributesDirectoryPath;
@@ -631,6 +633,8 @@ export class FilesystemAdapter extends Adapter {
         pathPatterns = [this.config.targetsDirectoryPath];
       } else if (entityType === "test" || entityType === "scenario") {
         pathPatterns = [this.config.testsDirectoryPath];
+      } else if (entityType === "query") {
+        pathPatterns = [this.config.queriesDirectoryPath];
       }
     } else {
       pathPatterns = [

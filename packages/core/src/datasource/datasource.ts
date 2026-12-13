@@ -6,6 +6,8 @@ import type {
   Attribute,
   FeatureKey,
   Test,
+  Query,
+  QueryKey,
   EnvironmentKey,
   ExistingState,
   SegmentKey,
@@ -369,6 +371,19 @@ export class Datasource {
 
   deleteTarget(targetKey: TargetKey) {
     return this.adapter.deleteEntity("target", targetKey);
+  }
+
+  // queries
+  listQueries() {
+    return this.adapter.listEntities("query");
+  }
+
+  queryExists(queryKey: QueryKey) {
+    return this.adapter.entityExists("query", queryKey);
+  }
+
+  readQuery(queryKey: QueryKey) {
+    return this.adapter.readEntity<Query>("query", queryKey);
   }
 
   // tests

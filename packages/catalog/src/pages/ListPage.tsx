@@ -780,6 +780,7 @@ const TEST_KIND_LABELS: Record<string, string> = {
   segment: "Segment",
   variable: "Variable",
   scenario: "Scenario",
+  query: "Query",
 };
 
 function TestListRow(props: {
@@ -1184,7 +1185,7 @@ export function ListPage() {
           {filtered.length !== index.entities[type].length && visible.length < filtered.length
             ? ` (${filtered.length} matches)`
             : ""}
-          {manifest.query && QUERY_TYPES.has(type) && (
+          {QUERY_TYPES.has(type) && (
             <>
               {" · "}
               <Link

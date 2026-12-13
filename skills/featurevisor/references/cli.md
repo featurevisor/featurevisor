@@ -225,6 +225,7 @@ npx featurevisor list --targets --json
 npx featurevisor list --tests --json
 npx featurevisor list --scenarios --json
 npx featurevisor list --datafiles --json
+npx featurevisor list --queries --json
 ```
 
 Feature filters combine with AND:
@@ -263,6 +264,26 @@ npx featurevisor find-usage --segment=netherlands --authors
 ```
 
 One query per call. `--feature` lists the features and global variables referencing it. `--variable` lists what the variable depends on and what references it. `--authors` adds the Git authors of each file. Archived users are marked `(archived)`, and the unused lists ignore archived definitions on both sides. Run it before renaming, archiving or deleting anything. Application code is not part of the project, so search it separately.
+
+## query
+
+```bash
+npx featurevisor query "FROM features WHERE owner notExists SELECT key, description"
+npx featurevisor query --file=gaps.fql --json --pretty
+npx featurevisor query --key=rollouts.inProgress --format=markdown
+npx featurevisor query --key=ownerless --exit-code
+```
+
+Answers a question across the project as a table, written in FQL, which [catalog-query.md](catalog-query.md) teaches. It reads the definitions on disk, builds each environment's datafile in memory and evaluates with the JavaScript SDK, so nothing has to be built first and its answers match `evaluate`. Queries are in beta, so FQL and this command may change in a minor release.
+
+- The query comes as an argument, from `--file`, from standard input, or by key from `queries/` with `--key`.
+- Environments come from the query's `ENVIRONMENT` clause, never `--environment`. `--set=<set>` picks a set.
+- `--json` prints `headings`, `rows`, `total`, `evaluations`, `environments`, `lenses` and `missing`, the attributes CONTEXT would need for one context's answer. Each row has `values`, and each value its `text`, its `value` and, for what someone gets, `why`: the reason, the rule and the share. `--pretty` indents it.
+- `--format=markdown` prints a Markdown table for a pull request comment, and `--format=csv` CSV for a spreadsheet.
+- `--exit-code` exits with 1 when rows come back, so a query that should find nothing is a CI check.
+- A query that does not run exits with 2. Its error names the line and column, with carets under the place. With `--json` the code is `query_parse` for FQL that does not parse, `query_limit` past `--max-evaluations` (20,000 by default), `query_input` for no query or more than one, a missing file or an unknown key, or `query_options` for `--json` beside `--format` or a `--max-evaluations` that is not a whole number above 0.
+
+Saved queries live in `queries/<key>.yml`: `lint` parses each against the project, `fmt` formats them, `list --queries` lists them and `diff` shows their changes ([catalog-query.md](catalog-query.md#saved-queries)).
 
 ## find-duplicate-segments
 
@@ -345,10 +366,9 @@ npx featurevisor catalog --port=4000
 npx featurevisor catalog export
 npx featurevisor catalog export --out-dir=./out --hash-router
 npx featurevisor catalog serve
-npx featurevisor catalog --with-query
 ```
 
-`catalog` exports, serves at `http://127.0.0.1:3000` and reloads on every saved change. When the project's remote is on GitHub, GitLab or Bitbucket, each definition has a Propose change link that opens it in the Git host's editor, which suits people who would rather not clone the repository. `catalog export` writes a static site to `catalog/` for hosting. `--hash-router` suits static hosts without a fallback to `index.html`. `--test-report=<file>` shows results from a saved `test --json` report. `--with-query` links the Query page, in beta, from the sidebar, lists and Overviews, for FQL reports ([catalog-query.md](catalog-query.md)). The page answers at `/query` without it too. Set `catalogBasePath` in the configuration to host it under a path. Full docs: <https://featurevisor.com/docs/catalog/>.
+`catalog` exports, serves at `http://127.0.0.1:3000` and reloads on every saved change. When the project's remote is on GitHub, GitLab or Bitbucket, each definition has a Propose change link that opens it in the Git host's editor, which suits people who would rather not clone the repository. `catalog export` writes a static site to `catalog/` for hosting. `--hash-router` suits static hosts without a fallback to `index.html`. `--test-report=<file>` shows results from a saved `test --json` report. Its sidebar links the Query page, in beta, for FQL queries ([catalog-query.md](catalog-query.md)). Set `catalogBasePath` in the configuration to host it under a path. Full docs: <https://featurevisor.com/docs/catalog/>.
 
 ## version
 

@@ -346,6 +346,8 @@ export const ENTITY_SHAPES: Record<string, Shape> = {
     promotable: ON_UNLESS_WRITTEN,
     assertions: list(assertion, "Assertion", "assertion"),
   })),
+  // a query kept in the project: its FQL, which reads as the lines that changed
+  query: map(keyOrder.query, () => ({ metadata: METADATA, query: VALUE })),
   // a scenario spec is one assertion at the top level of its file
   scenario: map(keyOrder.assertion, assertionFields),
 };

@@ -829,6 +829,33 @@ describe("core: definition diff", () => {
       expect(heading).toBe(`+ Feature long: ${"a".repeat(78)}😀…`);
     });
 
+    it("reads queries kept in the project in words", () => {
+      const query = (select: string) =>
+        `description: Features nobody owns\n\nquery: |\n  FROM features\n  WHERE owner notExists\n  SELECT ${select}\n`;
+      write("queries/ownerless.yml", query("key"));
+      commit();
+      write("queries/ownerless.yml", query("key, description"));
+      write("queries/rollouts.yml", "description: Rollouts in progress\n\nquery: FROM features\n");
+      const result = diff();
+      expect(result.changes.map((change) => [change.entity, change.key, change.kind])).toEqual([
+        ["query", "ownerless", "changed"],
+        ["query", "rollouts", "added"],
+      ]);
+      expect(formatDefinitionDiff(result).split("\n").slice(2)).toEqual([
+        "~ Query ownerless",
+        "  Query",
+        "      FROM features",
+        "      WHERE owner notExists",
+        "    − SELECT key",
+        "    + SELECT key, description",
+        "",
+        "+ Query rollouts: Rollouts in progress",
+        '  Query: "FROM features"',
+        "",
+        "1 query added and 1 changed.",
+      ]);
+    });
+
     it("reads only the definitions that changed between two commits", () => {
       for (let index = 0; index < 30; index++) {
         write(`features/feature${index}.yml`, `description: Feature ${index}\nbucketBy: userId\n`);

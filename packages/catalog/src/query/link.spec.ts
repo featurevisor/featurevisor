@@ -1,9 +1,18 @@
 import { parsePath } from "react-router-dom";
 
-import { isQueryHash, queryHash, queryHref, queryOf, searchWithoutQuery } from "./link";
+import {
+  isQueryHash,
+  queryHash,
+  queryHref,
+  queryOf,
+  savedQueryHash,
+  savedQueryHref,
+  savedQueryKeyOf,
+  searchWithoutQuery,
+} from "./link";
 
 describe("query links", () => {
-  const query = "FROM features\nWHERE key == 'a#b?c'\nORDER BY key";
+  const query = "FROM features\nWHERE key = 'a#b?c'\nORDER BY key";
 
   it("keeps the query after #, whatever it holds", () => {
     const href = queryHref("/sets/web", query);
@@ -26,6 +35,16 @@ describe("query links", () => {
     const route = parsePath(new URL(url).hash.slice(1));
     expect(route.pathname).toBe("/sets/web/query");
     expect(queryOf({ hash: route.hash ?? "", search: route.search ?? "" })).toBe(query);
+  });
+
+  it("names a saved query by its key, which always opens its current text", () => {
+    expect(savedQueryHref("/sets/web", "rollouts.inProgress")).toBe(
+      "/sets/web/query#key=rollouts.inProgress",
+    );
+    expect(savedQueryKeyOf({ hash: savedQueryHash("checkout/a b") })).toBe("checkout/a b");
+    expect(savedQueryKeyOf({ hash: queryHash(query) })).toBe(null);
+    expect(queryOf({ hash: savedQueryHash("ownerless"), search: "" })).toBe(null);
+    expect(isQueryHash(savedQueryHash("ownerless"))).toBe(true);
   });
 
   it("tells a query from an anchor", () => {

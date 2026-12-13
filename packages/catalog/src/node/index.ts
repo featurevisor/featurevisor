@@ -27,6 +27,7 @@ import type {
   EntitySummary,
   HistoryEntry as CatalogHistoryEntry,
   LastModified,
+  SavedQuery,
 } from "../types";
 import { getComparisonReads } from "@featurevisor/expressions";
 
@@ -87,7 +88,9 @@ export interface CatalogPluginHandlerOptions {
 
 export interface CatalogPlugin {
   command: string;
-  handler: (options: CatalogPluginHandlerOptions) => Promise<void | boolean>;
+  description?: string;
+  /** false fails the command with exit code 1, and a number exits with that code */
+  handler: (options: CatalogPluginHandlerOptions) => Promise<void | boolean | number>;
   examples: {
     command: string;
     description: string;
@@ -117,6 +120,8 @@ export interface CatalogRuntime {
   getCatalogDatafiles?: (
     projectConfig: any,
     datasource: any,
+    /** Only these, by name or null without environments, rather than every environment */
+    environments?: Array<string | null>,
   ) => Promise<Array<{ environment: string | null; datafile: unknown }>>;
 }
 
@@ -155,11 +160,6 @@ export interface CatalogExportOptions {
   changedPaths?: string[];
   /** Branch for source and edit links, instead of discovering it from Git. */
   branch?: string;
-  /**
-   * Link the Query page, in beta, from the sidebar, lists and Overviews. The page answers at
-   * `/query` either way, for anyone who visits it.
-   */
-  query?: boolean;
 }
 
 export interface CatalogServeOptions {
@@ -173,8 +173,6 @@ export interface CatalogServeOptions {
   testReport?: string;
   /** Branch for source and edit links, instead of discovering it from Git. */
   branch?: string;
-  /** Link the Query page, in beta, as `CatalogExportOptions.query` does */
-  query?: boolean;
 }
 
 export interface CatalogServerHandle {
@@ -227,6 +225,13 @@ interface CatalogBuildContext {
   testReport?: CatalogTestReportIndex;
   definitions?: CatalogDefinitionCache;
   realPaths?: Map<string, string>;
+  /** Builds and writes the Query page's datafiles, unless false */
+  datafiles?: boolean;
+  /**
+   * Works out what each Target delivers, unless false. That builds every Target's datafile in
+   * every environment, the most a query's data costs, and only the `targets` property reads it.
+   */
+  targets?: boolean;
 }
 
 type CatalogTestReportResult = NonNullable<EntityDetail["report"]>;
@@ -479,46 +484,48 @@ class CatalogProgressReporter {
   constructor(
     private readonly rootDirectoryPath: string,
     private readonly outputDirectoryPath: string,
+    /** Where the progress goes, nowhere for a Catalog built in memory */
+    private readonly log: (...parts: unknown[]) => void = console.log,
   ) {}
 
   start(options: { browserRouter: boolean; sets: boolean }) {
-    console.log("");
-    console.log(CLI_FORMAT_BOLD, "Generating Featurevisor catalog");
-    console.log(
+    this.log("");
+    this.log(CLI_FORMAT_BOLD, "Generating Featurevisor catalog");
+    this.log(
       `  ${colorize("Output", 36)}: ${formatCatalogPath(
         this.rootDirectoryPath,
         this.outputDirectoryPath,
       )}`,
     );
-    console.log(`  ${colorize("Router", 36)}: ${options.browserRouter ? "browser" : "hash"}`);
-    console.log(`  ${colorize("Sets", 36)}:   ${options.sets ? "enabled" : "none"}`);
-    console.log("");
+    this.log(`  ${colorize("Router", 36)}: ${options.browserRouter ? "browser" : "hash"}`);
+    this.log(`  ${colorize("Sets", 36)}:   ${options.sets ? "enabled" : "none"}`);
+    this.log("");
   }
 
   step(label: string, detail?: string) {
     const suffix = detail ? `: ${colorize(detail, 2)}` : "";
-    console.log(`  ${colorize("•", 36)} ${label}${suffix}`);
+    this.log(`  ${colorize("•", 36)} ${label}${suffix}`);
     return Date.now();
   }
 
   done(startedAt: number, detail?: string) {
     const suffix = detail ? ` ${detail}` : "";
-    console.log(CLI_FORMAT_DIM, `    done in ${prettyDuration(Date.now() - startedAt)}${suffix}`);
+    this.log(CLI_FORMAT_DIM, `    done in ${prettyDuration(Date.now() - startedAt)}${suffix}`);
   }
 
   setStart(set: string | undefined) {
-    console.log("");
-    console.log(CLI_FORMAT_BOLD, set ? `Set "${set}"` : "Root catalog");
+    this.log("");
+    this.log(CLI_FORMAT_BOLD, set ? `Set "${set}"` : "Root catalog");
     return Date.now();
   }
 
   complete() {
-    console.log("");
-    console.log(
+    this.log("");
+    this.log(
       CLI_FORMAT_GREEN,
       `Catalog exported to ${formatCatalogPath(this.rootDirectoryPath, this.outputDirectoryPath)}`,
     );
-    console.log(CLI_FORMAT_BOLD, `Time: ${prettyDuration(Date.now() - this.startedAt)}`);
+    this.log(CLI_FORMAT_BOLD, `Time: ${prettyDuration(Date.now() - this.startedAt)}`);
   }
 }
 
@@ -661,6 +668,32 @@ function getTestSummaryFields(testSpec: CatalogTestSpec): Partial<EntitySummary>
 
 function getCatalogTestIdentity(source: CatalogTestSource, key: string) {
   return JSON.stringify([source, key]);
+}
+
+/** The set's saved queries, in key order. One that does not read as a query is left out, as lint reports it. */
+async function readSavedQueries(datasource: any): Promise<SavedQuery[]> {
+  if (typeof datasource.listQueries !== "function") return [];
+  const keys: string[] = [...(await datasource.listQueries())].sort();
+  const queries: SavedQuery[] = [];
+  for (const key of keys) {
+    try {
+      const saved = await datasource.readQuery(key);
+      if (!saved || typeof saved.query !== "string") continue;
+      const owner = saved.metadata?.owner;
+      const owners = (Array.isArray(owner) ? owner : [owner]).filter(
+        (value): value is string => typeof value === "string",
+      );
+      queries.push({
+        key,
+        query: saved.query,
+        ...(typeof saved.description === "string" ? { description: saved.description } : {}),
+        ...(owners.length ? { owners } : {}),
+      });
+    } catch {
+      // lint reports a file that does not parse
+    }
+  }
+  return queries;
 }
 
 async function readCatalogTestSpecs(datasource: any, testKeys: string[], scenarioKeys: string[]) {
@@ -2422,10 +2455,13 @@ async function buildSetCatalog(
   );
 
   const relationshipsStartedAt = context.progress.step("Mapping relationships");
-  const targetMemberships = await context.runtime.getCatalogTargetMemberships(
-    projectConfig,
-    datasource,
-  );
+  // A query that never reads targets gives each Target no members rather than building them
+  const targetMemberships: Record<string, CatalogTargetMembership> =
+    context.targets === false
+      ? Object.fromEntries(
+          targetKeys.map((key) => [key, { features: [], variables: [], segments: [] }]),
+        )
+      : await context.runtime.getCatalogTargetMemberships(projectConfig, datasource);
   const usageLocations = buildUsageLocations(maps);
   const dependencyGraph = buildCatalogDependencyGraph(usageLocations);
   const nodeExists = createNodeExists(maps);
@@ -2459,6 +2495,8 @@ async function buildSetCatalog(
       variable: [],
     },
   };
+  const queries = await readSavedQueries(datasource);
+  if (queries.length) index.queries = queries;
 
   const historyStartedAt = context.progress.step("Writing history pages");
   await writeHistoryPages(context.writer, path.join(outputDirectoryPath, "history"), history);
@@ -2781,7 +2819,7 @@ async function buildSetCatalog(
   );
 
   // Datafiles for the Query page, built by Core, each its own content addressed document
-  if (context.runtime.getCatalogDatafiles) {
+  if (context.datafiles !== false && context.runtime.getCatalogDatafiles) {
     const datafilesStartedAt = context.progress.step("Writing datafiles");
     const datafiles = await context.runtime.getCatalogDatafiles(projectConfig, datasource);
     for (const { environment, datafile } of datafiles) {
@@ -2794,7 +2832,8 @@ async function buildSetCatalog(
   }
   context.progress.done(setStartedAt);
 
-  return index;
+  // With the snapshot it read through, so datafiles built afterwards reuse its parsed definitions
+  return { index, datasource };
 }
 
 async function copyCatalogAssets(outputDirectoryPath: string) {
@@ -2808,6 +2847,82 @@ async function copyCatalogAssets(outputDirectoryPath: string) {
   }
 
   await fs.promises.cp(catalogDistPath, outputDirectoryPath, { recursive: true });
+}
+
+/** One set's Catalog index, built in memory as the export builds it, for reports run from the CLI */
+export interface CatalogQueryData {
+  index: CatalogIndex;
+  /** The set's own project configuration and datasource, which build its datafiles */
+  projectConfig: any;
+  datasource: any;
+  /** Empty for a project without sets */
+  set: string;
+}
+
+/** The one set a query runs against, or an error naming the sets to choose from */
+export async function getCatalogQueryExecution(
+  runtime: CatalogRuntime,
+  projectConfig: any,
+  datasource: any,
+  set?: string,
+) {
+  const executions = await runtime.getProjectSetExecutions(projectConfig, datasource, set);
+  if (executions.length !== 1) {
+    const available = executions.map((execution) => execution.set);
+    throw Object.assign(
+      new Error(`Pass --set=<set> to choose a set. Available sets: ${available.join(", ")}.`),
+      { code: "missing_set", details: { available } },
+    );
+  }
+  return executions[0];
+}
+
+/**
+ * The index `catalog export` writes for one set, built with the same code and nothing written, so
+ * a report from the CLI answers exactly as the Query page does on a fresh export. A project with
+ * sets needs `set`.
+ */
+export async function buildCatalogQueryData(
+  runtime: CatalogRuntime,
+  rootDirectoryPath: string,
+  projectConfig: any,
+  datasource: any,
+  set?: string,
+  /** `targets: false` leaves out which Targets deliver what, for a query that never reads it */
+  options: { targets?: boolean } = {},
+): Promise<CatalogQueryData> {
+  const execution = await getCatalogQueryExecution(runtime, projectConfig, datasource, set);
+  const context: CatalogBuildContext = {
+    runtime,
+    // The report builds only the datafiles it reads, after it parses
+    datafiles: false,
+    rootDirectoryPath,
+    repositorySourceRootDirectoryPath: getRepositorySourceRootDirectoryPath(rootDirectoryPath),
+    // Nothing is written, so these only name where files would go
+    outputDirectoryPath: rootDirectoryPath,
+    dataDirectoryPath: rootDirectoryPath,
+    historyIndex: await getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath),
+    devEditors: [],
+    progress: new CatalogProgressReporter(rootDirectoryPath, rootDirectoryPath, () => {}),
+    writer: { write: async () => {} },
+    compactStorage: true,
+    targets: options.targets,
+  };
+  const { index, datasource: snapshot } = await buildSetCatalog(
+    context,
+    execution.set,
+    execution.projectConfig,
+    execution.datasource,
+    projectConfig.sets ? path.join("sets", execution.set) : "root",
+  );
+  return {
+    index,
+    projectConfig: execution.projectConfig,
+    // The snapshot the index read, so building a datafile does not read and parse every
+    // definition again, which doubled a large project's query
+    datasource: snapshot,
+    set: execution.set,
+  };
 }
 
 export async function exportCatalog(
@@ -2997,13 +3112,14 @@ export async function exportCatalog(
       const outputRelativeDirectory = projectConfig.sets
         ? path.join("sets", execution.set)
         : "root";
-      setIndexes[execution.set || "root"] = await buildSetCatalog(
+      const built = await buildSetCatalog(
         context,
         execution.set,
         execution.projectConfig,
         execution.datasource,
         outputRelativeDirectory,
       );
+      setIndexes[execution.set || "root"] = built.index;
     }
 
     stepStartedAt = progress.step("Writing manifest");
@@ -3020,7 +3136,6 @@ export async function exportCatalog(
       schemaVersion: CATALOG_SCHEMA_VERSION,
       generatedAt: new Date().toISOString(),
       router: options.browserRouter === false ? "hash" : "browser",
-      ...(options.query ? { query: true } : {}),
       sets: projectConfig.sets,
       setKeys: projectConfig.sets ? sortSetKeys(executions.map((execution) => execution.set)) : [],
       projectConfig: {
@@ -3288,7 +3403,6 @@ export async function serveCatalog(
       copyAssets: options.copyAssets,
       testReport: options.testReport,
       branch: options.branch,
-      query: options.query,
     });
   }
 
@@ -3566,11 +3680,6 @@ export function createCatalogApi(runtime: CatalogRuntime) {
   };
 }
 
-/** `--with-query` links the Query page, in beta, from the sidebar, lists and Overviews */
-function withQuery(parsed: CatalogPluginParsedOptions): boolean {
-  return Boolean(parsed.withQuery || parsed["with-query"]);
-}
-
 function shouldCopyAssets(parsed: CatalogPluginParsedOptions) {
   return parsed.assets !== false && parsed.noAssets !== true && parsed["no-assets"] !== true;
 }
@@ -3647,7 +3756,6 @@ export async function startCatalogDevMode(
     testReport: parsed.testReport || parsed["test-report"],
     devSession,
     compactStorage: true,
-    query: withQuery(parsed),
     ...getCatalogSerializationOptions(parsed),
   });
   const server = await api.serveCatalog(rootDirectoryPath, projectConfig, datasource, {
@@ -3784,7 +3892,6 @@ export async function startCatalogDevMode(
         devSession: nextDevSession,
         changedPaths: configChanged || gitChanged || testsChanged ? undefined : changedPaths,
         compactStorage: true,
-        query: withQuery(parsed),
         ...getCatalogSerializationOptions(parsed),
       });
       devSession = nextDevSession;
@@ -3876,7 +3983,6 @@ export function createCatalogPlugin(
           testReport: parsed.testReport || parsed["test-report"],
           compactStorage: true,
           branch: parsed.branch,
-          query: withQuery(parsed),
           ...getCatalogSerializationOptions(parsed),
         });
       }
@@ -3890,7 +3996,6 @@ export function createCatalogPlugin(
           copyAssets: shouldCopyAssets(parsed),
           testReport: parsed.testReport || parsed["test-report"],
           branch: parsed.branch,
-          query: withQuery(parsed),
         });
       }
     },
@@ -3906,10 +4011,6 @@ export function createCatalogPlugin(
       {
         command: "catalog serve",
         description: "Serve the generated Catalog locally",
-      },
-      {
-        command: "catalog --with-query",
-        description: "Link the Query page, in beta, from the Catalog's sidebar and lists",
       },
     ],
   };

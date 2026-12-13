@@ -266,6 +266,27 @@ function testDefinitionDiff(projectDirectoryPath, sets = false) {
   });
 }
 
+function testSavedQueries(projectDirectoryPath) {
+  console.log("\nTesting queries kept in examples/example-1");
+  runJson(projectDirectoryPath, ["list", "--queries", "--json"], (queries) => {
+    assert.deepEqual(
+      queries.map((query) => query.key),
+      ["ownerless", "rollouts.inProgress"],
+    );
+  });
+  runJson(projectDirectoryPath, ["query", "--key=rollouts.inProgress", "--json"], (result) => {
+    assert.ok(result.rows.length > 0);
+  });
+  pass("query --key runs a query kept in the project");
+  fail(projectDirectoryPath, ["query", "--key=nope"], /No query called nope/);
+  // a saved query is a check in CI: it fails when it returns rows
+  fail(
+    projectDirectoryPath,
+    ["query", "--key=rollouts.inProgress", "--exit-code"],
+    /returned \d+ rows?, and --exit-code expects none/,
+  );
+}
+
 function testDeadlineWarnings(projectDirectoryPath) {
   // Example 1 plans removing discount by 2026-11-30T17:00:00Z, and deprecating redesign by 1 November
   runJson(projectDirectoryPath, ["lint", "--json", "--now=2026-11-30T12:00:00Z"], (report) => {
@@ -2347,6 +2368,7 @@ try {
   testScenarioChecks(standardProject);
   testMutationPrecomputation(standardProject);
   testOrderedMutationCodeGeneration(standardProject);
+  testSavedQueries(standardProject);
   testSetProject(setProject);
   testInheritingEnvironments();
   testCompositionProject();

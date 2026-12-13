@@ -86,6 +86,7 @@ const DIRECTORY_OPTIONS = [
   "variablesDirectoryPath",
   "targetsDirectoryPath",
   "testsDirectoryPath",
+  "queriesDirectoryPath",
 ];
 
 /** The keys grouped by lane in each kind of definition */

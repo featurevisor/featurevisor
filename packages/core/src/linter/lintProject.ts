@@ -40,6 +40,8 @@ import { hasEmbed } from "../schemaNodes";
 import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
 import { getTargetZodSchema } from "./targetSchema";
+import { getQueryZodSchema } from "./querySchema";
+import type { FqlProject } from "@featurevisor/catalog";
 import { describeSchemaV2TargetIssue, findSchemaV2TargetIssues } from "./schemaV2Targets";
 import { describeEnginesIssue, findEnginesIssues } from "../engines";
 import { getFeaturevisorVersion } from "../utils/featurevisorVersion";
@@ -108,7 +110,8 @@ export type LintEntityType =
   | "target"
   | "variable"
   | "test"
-  | "scenario";
+  | "scenario"
+  | "query";
 
 export interface LintProjectOptions {
   keyPattern?: string;
@@ -257,7 +260,8 @@ export async function lintProject(
   }
 
   function logProgress(count: number, entityType: LintEntityType) {
-    log(`Linting ${count} ${entityType}${count === 1 ? "" : "s"}...\n`);
+    const plural = entityType === "query" ? "queries" : `${entityType}s`;
+    log(`Linting ${count} ${count === 1 ? entityType : plural}...\n`);
   }
 
   function getFullPathFromKey(type: LintEntityType, key: string, relative = false) {
@@ -281,6 +285,8 @@ export async function lintProject(
       fullPath = path.join(projectConfig.targetsDirectoryPath, fileName);
     } else if (type === "variable") {
       fullPath = path.join(projectConfig.variablesDirectoryPath, fileName);
+    } else if (type === "query") {
+      fullPath = path.join(projectConfig.queriesDirectoryPath, fileName);
     } else {
       fullPath = path.join(projectConfig.testsDirectoryPath, fileName);
     }
@@ -310,6 +316,9 @@ export async function lintProject(
     }
     if (type === "variable") {
       return projectConfig.variablesDirectoryPath;
+    }
+    if (type === "query") {
+      return projectConfig.queriesDirectoryPath;
     }
 
     return projectConfig.testsDirectoryPath;
@@ -393,12 +402,13 @@ export async function lintProject(
     fullPath: string,
     stringPath: (string | number)[],
     range: { start: ExpressionPosition; end: ExpressionPosition },
+    within = "expression",
   ): LintErrorItem {
     const location = locateExpression(fullPath, stringPath, range.start, range.end);
     if (!location) {
       return {
         ...item,
-        message: `${item.message} (line ${range.start.line}, column ${range.start.column} of the expression)`,
+        message: `${item.message} (line ${range.start.line}, column ${range.start.column} of the ${within})`,
       };
     }
     const located: LintErrorItem = {
@@ -1928,6 +1938,97 @@ export async function lintProject(
           await reportTestKeyCollisions(error.collisions);
       }
       return [];
+    }
+  }
+
+  // lint queries kept in the project: their shape, then their FQL against the project's names
+  // a datasource from before queries, such as a custom one, keeps none
+  const queries: string[] =
+    typeof datasource.listQueries === "function" ? await datasource.listQueries() : [];
+
+  if (!options.entityType || options.entityType === "query") {
+    await lintReservedNamespaceCharacterInEntityPaths("query");
+
+    const filteredKeys = !keyPattern ? queries : queries.filter((key) => keyPattern.test(key));
+
+    if (filteredKeys.length > 0) {
+      logProgress(filteredKeys.length, "query");
+    }
+
+    const queryZodSchema = getQueryZodSchema(projectConfig);
+    // Catalog's parser, loaded only for a project that keeps queries
+    let parsing: { parseFql: typeof import("@featurevisor/catalog").parseFql; project: FqlProject };
+    const parserFor = async () => {
+      if (parsing) return parsing;
+      const { parseFql } = await import("@featurevisor/catalog");
+      const featureVariables: Record<string, string[]> = {};
+      for (const key of features) {
+        featureVariables[key] = Object.keys(featuresByKey[key]?.variablesSchema || {});
+      }
+      parsing = {
+        parseFql,
+        project: {
+          environments: projectConfig.environments || [],
+          features: featureVariables,
+          variables,
+          attributes,
+        },
+      };
+      return parsing;
+    };
+
+    for (const key of filteredKeys) {
+      const fullPath = getFullPathFromKey("query", key);
+
+      if (!isValidEntityKey(key, projectConfig.namespaceCharacter)) {
+        await reportSimpleError({
+          entityType: "query",
+          key,
+          fullPath,
+          message: `Invalid name: "${key}"`,
+          detail: ENTITY_NAME_REGEX_ERROR,
+          code: "invalid_name",
+        });
+      }
+
+      try {
+        const parsed = await datasource.readQuery(key);
+        const result = queryZodSchema.safeParse(parsed, diagnosticParseOptions);
+
+        if (!result.success && "error" in result) {
+          await reportZodValidationError("query", key, fullPath, result.error);
+        } else {
+          const { parseFql, project } = await parserFor();
+          // Each at its line and column in the file, with the line and carets under the place
+          for (const error of parseFql(parsed.query, project).errors) {
+            const item = locateExpressionItem(
+              {
+                filePath: path.relative(process.cwd(), fullPath),
+                entityType: "query",
+                key,
+                path: ["query"],
+                code: "invalid_query",
+                message: `The query does not parse: ${error.message}`,
+              },
+              fullPath,
+              ["query"],
+              {
+                start: { offset: error.start, line: error.line, column: error.column },
+                end: {
+                  offset: error.end,
+                  line: error.line,
+                  column: error.column + error.end - error.start,
+                },
+              },
+              "query",
+            );
+            await printExpressionError(item, fullPath);
+          }
+        }
+        await reportDeadlines("query", key, fullPath, parsed);
+      } catch (error) {
+        await reportThrownError("query", key, fullPath, error);
+      }
     }
   }
 

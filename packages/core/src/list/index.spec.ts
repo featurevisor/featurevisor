@@ -954,7 +954,7 @@ describe("core: list", function () {
 
     test("validates the flags", async () => {
       await expect(listProject(deps({ tests: true, owner: ["a"] }))).rejects.toThrow(
-        "Option --owner can only be used with --features, --variables, --segments, --attributes, --targets, --schemas.",
+        "Option --owner can only be used with --features, --variables, --segments, --attributes, --targets, --schemas, --queries.",
       );
       await expect(
         listProject(deps({ features: true, now: "2027-01-15T12:00:00Z" })),

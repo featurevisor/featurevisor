@@ -58,6 +58,9 @@ import { getTargetSchemaKeys, getTargetsSchemaKeys } from "../targeting";
 
 type ConflictPolicy = "source" | "destination" | "fail";
 type PromotionAuditFormat = "json" | "markdown";
+/** What promotion moves between sets. Saved queries stay in the set they were written for. */
+type PromotedType = Exclude<EntityType, "query">;
+
 type EntityValue =
   | Attribute
   | Segment
@@ -112,7 +115,7 @@ export interface PromoteProjectSetsResult {
     tags: string[];
     conflicts: ConflictPolicy;
   };
-  dependencies: Record<EntityType, number>;
+  dependencies: Record<PromotedType, number>;
   files: {
     created: string[];
     updated: string[];
@@ -1852,7 +1855,7 @@ function getEntityFilePath(
 ) {
   if (type === "scenario" && datasource) return datasource.getScenarioSourcePath(key);
   if (type === "test" && datasource) return datasource.getTestSourcePath(key);
-  const directories: Record<EntityType, string> = {
+  const directories: Record<PromotedType, string> = {
     attribute: projectConfig.attributesDirectoryPath,
     segment: projectConfig.segmentsDirectoryPath,
     feature: projectConfig.featuresDirectoryPath,

@@ -37,6 +37,7 @@ const entities = [
   "attribute",
   "schema",
   "target",
+  "query",
   "test",
   "scenario",
 ] as const;
@@ -124,6 +125,9 @@ function describeDeliveredWidening(
   ]);
 }
 
+/** An entity type's plural, as its directory and its test specs' directory name it */
+const plural = (entity: string) => (entity === "query" ? "queries" : `${entity}s`);
+
 /** A file that could not be parsed at one endpoint */
 class UnparsableFile extends Error {}
 
@@ -176,7 +180,7 @@ export function diffDefinitions(
       .filter((entity) => entity !== "scenario")
       .map((entity) => ({
         entity,
-        prefix: prefix(projectConfig[`${entity}sDirectoryPath`]),
+        prefix: prefix(projectConfig[`${plural(entity)}DirectoryPath`]),
       }))
       .sort((a, b) => b.prefix.length - a.prefix.length);
   const roots = config.sets ? [] : directories(config);
@@ -670,6 +674,7 @@ const ENTITY_WORDS: Record<EntityType, [string, string]> = {
   attribute: ["attribute", "attributes"],
   schema: ["schema", "schemas"],
   target: ["target", "targets"],
+  query: ["query", "queries"],
   test: ["test spec", "test specs"],
   scenario: ["scenario", "scenarios"],
   config: ["configuration", "configurations"],
@@ -773,7 +778,7 @@ function subjectOf(entity: EntityType, value: unknown): EntityChange["subject"] 
 const usualSpecKey = (
   { entity, key }: { entity: string; key: string },
   namespaceCharacter: string,
-) => `${entity}s${namespaceCharacter}${key}.spec`;
+) => `${plural(entity)}${namespaceCharacter}${key}.spec`;
 
 /**
  * A renamed test spec that followed the definition it tests, with both its files named after

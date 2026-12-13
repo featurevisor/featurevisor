@@ -160,6 +160,7 @@ const keys = {
   ArrowUp: { code: "ArrowUp", keyCode: 38 },
   Escape: { code: "Escape", keyCode: 27 },
   Enter: { code: "Enter", keyCode: 13 },
+  Tab: { code: "Tab", keyCode: 9 },
   "/": { code: "Slash", keyCode: 191, text: "/" },
 };
 
@@ -180,6 +181,19 @@ async function press(key) {
   });
 }
 
+/** Ctrl+Space, which opens the Query editor's completions */
+async function pressCtrlSpace() {
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await cdp.send("Input.dispatchKeyEvent", {
+      type,
+      key: " ",
+      code: "Space",
+      windowsVirtualKeyCode: 32,
+      modifiers: 2,
+    });
+  }
+}
+
 async function reload() {
   const previous = await evaluate("performance.timeOrigin");
   await cdp.send("Page.reload", { ignoreCache: true });
@@ -193,7 +207,7 @@ function inDays(days) {
 
 function fixture(
   directory,
-  { sets, environments, inherit, metadata, base, plans = ["free", "premium"] },
+  { sets, environments, inherit, metadata, base, plans = ["free", "premium"], queries = {} },
 ) {
   const configuration = {
     sets,
@@ -431,6 +445,8 @@ function fixture(
           },
         ],
       }),
+      listQueries: async () => Object.keys(queries),
+      readQuery: async (key) => ({ description: "Saved " + key, query: queries[key] }),
       listScenarios: async () => [scenarioKey],
       readScenario: async () => ({
         description: "Ready for " + plan,
@@ -1535,6 +1551,186 @@ async function runInteractions() {
   }
 }
 
+async function runQueryEditor() {
+  const directory = join(temporary, "query-editor");
+  mkdirSync(directory, { recursive: true });
+  // Queries the project keeps, one in a namespace, which the Saved menu groups by it
+  const saved = {
+    ownerless: "FROM features\nWHERE owner notExists\nSELECT key\n",
+    "lists/segments": "FROM segments\nSELECT key\n",
+  };
+  const data = fixture(directory, {
+    base: "/",
+    sets: false,
+    environments: false,
+    queries: saved,
+  });
+  // A datafile the page evaluates with, every feature on for everyone, so reads explain themselves
+  const everyone = {
+    bucketBy: "userId",
+    traffic: [{ key: "everyone", conditions: "*", percentage: 100000, allocation: [] }],
+  };
+  data.runtime.getCatalogDatafiles = async () => [
+    {
+      environment: null,
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        // A segment comparing a plan, which a context in the editor offers as a value
+        segments: {
+          pro: { conditions: json([{ attribute: "plan", operator: "equals", value: "pro" }]) },
+        },
+        features: { [featureKey]: everyone, mobileOnly: everyone },
+      },
+    },
+  ];
+  await exportQuietly(data, directory, { browserRouter: true });
+  server = await startServer(data, directory, false);
+  const errors = [];
+  const unlisten = cdp.listen(({ method, params }) => {
+    if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails);
+  });
+  const editor = "document.querySelector('textarea[aria-label=\"FQL query\"]')";
+  const state = (value, caret) =>
+    editor +
+    ".value === " +
+    json(value) +
+    " && " +
+    editor +
+    ".selectionStart === " +
+    caret +
+    " && " +
+    editor +
+    ".selectionEnd === " +
+    caret;
+  const open = async (query, caret) => {
+    await cdp.send("Page.navigate", {
+      url: server.origin + "/query#" + new URLSearchParams({ q: query }),
+    });
+    await waitFor(editor + "?.value === " + json(query), "The editor shows " + query);
+    await evaluate(
+      editor + ".focus(); " + editor + ".setSelectionRange(" + caret + ", " + caret + ")",
+    );
+  };
+  const completions = (label) =>
+    "[...document.querySelectorAll('[role=option]')].some(option => option.textContent.startsWith(" +
+    json(label) +
+    "))";
+  try {
+    // Completing a word written in full inside it changes no text. The caret still moves past the
+    // word, and typing elsewhere afterwards leaves the caret where the typing is.
+    const query = "FROM features SELECT key, owner, tags";
+    await open(query, 28);
+    await pressCtrlSpace();
+    await waitFor(completions("owner"), "Completions for a word the caret is inside");
+    await press("Tab");
+    await waitFor(state(query, 31), "The caret moves past the completed word");
+    await evaluate(editor + ".setSelectionRange(8, 8)");
+    await cdp.send("Input.insertText", { text: "X" });
+    await waitFor(
+      state("FROM feaXtures SELECT key, owner, tags", 9),
+      "Typing elsewhere keeps the caret after what was typed",
+    );
+
+    // A keyword's own space is not doubled before a space, and Undo takes a completion back
+    await open("FROM features WHE owner notExists", 17);
+    await pressCtrlSpace();
+    await waitFor(completions("WHERE"), "Completions for a keyword");
+    await press("Tab");
+    await waitFor(state("FROM features WHERE owner notExists", 20), "One space after WHERE");
+    await evaluate("document.execCommand('undo')");
+    await waitFor(
+      editor + ".value === " + json("FROM features WHE owner notExists"),
+      "Undo takes the completion back",
+    );
+
+    // A query that runs with errors keeps the last results, dimmed and out of reach, and closes
+    // the Why panel, which explained them
+    const why = "document.querySelector('[aria-label^=\"Why:\"]')";
+    const results = "document.querySelector('table')";
+    await open("FROM features SELECT key, feature(key)", 13);
+    await waitFor("!!document.querySelector('button[title=\"Why?\"]')", "Results with Why buttons");
+    await evaluate("document.querySelector('button[title=\"Why?\"]').click()");
+    await waitFor("!!" + why, "The Why panel opens");
+    await evaluate(editor + ".focus(); " + editor + ".setSelectionRange(13, 13)");
+    await cdp.send("Input.insertText", { text: " ownr" });
+    await press("Escape");
+    await waitFor(
+      "!!" + results + "?.closest('[inert]') && !" + why,
+      "Errors dim the last results and close the Why panel",
+    );
+    await evaluate("document.execCommand('undo')");
+    await waitFor(
+      "!!" + results + " && !" + results + ".closest('[inert]')",
+      "Fixing the query brings its results back",
+    );
+
+    // The list opens by itself where the query waits for something, as after WHERE. While it is
+    // open, a query that does not parse yet waits to run, and it runs once the list closes.
+    await open("FROM features SELECT key", 13);
+    await waitFor("!!" + results, "Results to begin with");
+    await cdp.send("Input.insertText", { text: " WHERE " });
+    await waitFor(completions("owner"), "Completions open after WHERE and a space");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    assert.ok(
+      await evaluate("!" + results + ".closest('[inert]')"),
+      "An unfinished query waits while completions are open",
+    );
+    await press("Escape");
+    await waitFor("!!" + results + "?.closest('[inert]')", "It runs once the list closes");
+
+    // A context offers the values the project's conditions compare, read from its datafiles
+    await open("FROM features CONTEXT { plan: ", 30);
+    await pressCtrlSpace();
+    await waitFor(completions("'pro'"), "A context offers the values conditions compare");
+    await press("Escape");
+
+    // A long result shows its first 500 rows, and the rest a chunk per frame once asked for
+    const plans = Array.from({ length: 251 }, (_, index) => `'plan-${index}'`).join(", ");
+    await open(`FROM features SELECT key, feature(key) FOR EACH plan [${plans}]`, 0);
+    const bodyRows = "document.querySelectorAll('table tbody tr').length";
+    const showAll =
+      "[...document.querySelectorAll('button')].find(button => button.textContent === 'Show all 502 rows')";
+    await waitFor(bodyRows + " === 500 && !!" + showAll, "A long result shows its first 500 rows");
+    await evaluate(showAll + ".click()");
+    await waitFor(bodyRows + " === 502 && !" + showAll, "Show all adds the rest");
+
+    // A link to a saved query opens its text, and the Saved menu groups them by namespace
+    await cdp.send("Page.navigate", { url: server.origin + "/query#key=lists/segments" });
+    await waitFor(
+      editor + "?.value === " + json(saved["lists/segments"]),
+      "A link by key opens the saved query",
+    );
+    await waitFor(
+      "(() => { const labels = [...document.querySelectorAll('button')].map(button => button.textContent.trim()); const saved = labels.findIndex(label => label.startsWith('Saved')); return saved !== -1 && saved < labels.findIndex(label => label.startsWith('Examples')); })()",
+      "The Saved menu comes before Examples",
+    );
+    await evaluate(
+      "[...document.querySelectorAll('button')].find(button => button.textContent.trim().startsWith('Saved')).click()",
+    );
+    await waitFor(
+      "[...document.querySelectorAll('[role=menu] div')].some(node => node.textContent === 'lists')",
+      "The Saved menu names the namespace",
+    );
+    await evaluate(
+      "[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.startsWith('ownerless')).click()",
+    );
+    await waitFor(
+      "location.hash === '#key=ownerless' && " + editor + ".value === " + json(saved.ownerless),
+      "Choosing a saved query opens it by its key",
+    );
+    assert.deepEqual(errors, [], "Browser errors in the Query editor");
+    console.log(
+      "PASS Query editor completions keep the caret where it belongs, open where the query waits, offer compared values, errors dim stale results, long results show in stages, and saved queries open",
+    );
+  } finally {
+    unlisten();
+    await cdp.send("Page.navigate", { url: "about:blank" });
+    await server.close();
+    server = undefined;
+  }
+}
+
 async function main() {
   try {
     const browser = [
@@ -1606,10 +1802,11 @@ async function main() {
     await runLiveReload(false);
     await runLiveReload(true);
     await runInteractions();
+    await runQueryEditor();
     console.log(
       "Catalog isolated Chrome suite passed: " +
         count +
-        " deployment/project combinations, live reload in both routers, and keyboard interactions.",
+        " deployment/project combinations, live reload in both routers, keyboard interactions and the Query editor.",
     );
   } catch (error) {
     console.error(error);

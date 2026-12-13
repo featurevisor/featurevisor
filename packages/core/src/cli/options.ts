@@ -86,10 +86,6 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     assets: { type: "boolean", description: "copy Catalog UI assets" },
     noAssets: { type: "boolean", description: "skip copying Catalog UI assets" },
     hashRouter: { type: "boolean", description: "use hash based browser routes" },
-    withQuery: {
-      type: "boolean",
-      description: "link the Query page, in beta, from the sidebar and lists",
-    },
     testReport: {
       type: "string",
       description: "show results from a `featurevisor test --json` report file",
@@ -107,6 +103,26 @@ const definitions: Record<string, CLIOptionDefinitions> = {
       type: "string",
       choices: ["text", "diff"],
       description: "text (default), or diff for a diff code block that colours lines in a comment",
+    },
+  },
+  query: {
+    ...outputOptions,
+    ...setOption,
+    file: { type: "string", description: "read the FQL query from a file" },
+    key: { type: "string", description: "run a query kept in the project's queries directory" },
+    format: {
+      type: "string",
+      choices: ["text", "markdown", "csv"],
+      description:
+        "print a text table, a Markdown table for pull request comments, or CSV for spreadsheets",
+    },
+    exitCode: {
+      type: "boolean",
+      description: "exit with 1 when the query returns any rows",
+    },
+    maxEvaluations: {
+      type: "number",
+      description: "evaluations a query may run, 20000 by default",
     },
   },
   evaluate: {
@@ -192,6 +208,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
         "target",
         "test",
         "scenario",
+        "query",
       ],
     },
     keyPattern: { type: "string", description: "filter entity keys by regular expression" },
@@ -254,6 +271,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
         "variable",
         "test",
         "scenario",
+        "query",
       ],
     },
     keyPattern: { type: "string", description: "filter entity keys by regular expression" },
@@ -298,6 +316,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     schemas: { type: "boolean", description: "list reusable schemas" },
     attributes: { type: "boolean", description: "list context attributes" },
     targets: { type: "boolean", description: "list build targets" },
+    queries: { type: "boolean", description: "list queries kept in the project" },
     variables: { type: "boolean", description: "list global variables" },
     tests: { type: "boolean", description: "list test specifications" },
     scenarios: { type: "boolean", description: "list authored scenario definitions" },

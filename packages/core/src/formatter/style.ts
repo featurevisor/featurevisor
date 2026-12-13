@@ -216,6 +216,8 @@ export const HOUSE_STYLE = {
     deadline: ["by", "done", "description"],
     /** A feature, segment, variable or schema test spec */
     test: ["feature", "segment", "variable", "schema", "promotable", "assertions"],
+    /** A query kept in the project, its FQL last, as it reads best below what it is for */
+    query: ["description", "metadata", "query"],
     /** An assertion, its children, and a scenario spec, which is one assertion */
     assertion: [
       "key",

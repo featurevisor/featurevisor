@@ -2,16 +2,21 @@ import * as React from "react";
 
 import { FullViewDialog, isMac } from "../components/fullView";
 import { OPERATORS } from "../query/complete";
-import { DETAILS, PROPERTIES, type Detail, type PropertyType } from "../query/report";
+import { DETAILS, PROPERTIES, type Detail, type PropertyType, type Subject } from "../query/report";
 
 import { highlight } from "./queryHighlight";
 
 /**
  * FQL at a glance, over the page as the full view is: the one rule, every clause, reads and
- * details, values, what WHERE compares, worked examples to try, and every property. The details,
- * operators and properties come from the registries the language itself uses, so the sheet
- * never falls behind them.
+ * details, values, what WHERE compares, how to read results, the page itself, worked examples to
+ * try, and every property with its type and kinds. The details, operators and properties come
+ * from the registries the language itself uses, so the sheet never falls behind them.
  */
+
+/** Text that is not FQL, such as a command or a link, in the code's own face */
+function Mono(props: { children: string }) {
+  return <code className="font-mono text-xs text-text">{props.children}</code>;
+}
 
 /** FQL coloured as the editor colours it */
 function Code(props: { children: string; block?: boolean }) {
@@ -75,7 +80,10 @@ const CLAUSES: Array<[string, React.ReactNode]> = [
     "FROM features, variables",
     "What each row is: features, variables, segments or attributes. Left out, each row is a context.",
   ],
-  ["WHERE tags includes 'web'", "Keeps the rows that match, written as conditions are."],
+  [
+    "WHERE tags includes 'web'",
+    "Keeps the rows that match, written as conditions are, with a single = for equals.",
+  ],
   [
     "CONTEXT { country: 'nl', plan: 'pro' }",
     "The attributes every read is evaluated with. With what a feature buckets by, such as userId, its answer is exact, and without it a share. Left out, everyone.",
@@ -85,32 +93,36 @@ const CLAUSES: Array<[string, React.ReactNode]> = [
     "Places them in every rollout, as test specs write at. AT 10, 90 makes a row for each place.",
   ],
   [
-    "VARY country ['nl', 'de', OTHER]",
-    "A row per value. Alone, VARY country takes the values conditions compare, and VARY * every attribute.",
+    "FOR EACH country ['nl', 'de', OTHER]",
+    "A row for each value. Alone, FOR EACH country takes the values conditions compare, and FOR EACH * every attribute.",
   ],
   [
-    "VARY [{ country: 'nl', city: 'amsterdam' }, OTHER]",
-    "A row per context written out, so only real combinations are read, where VARY country, city crosses every value with every other.",
+    "FOR EACH [{ country: 'nl', city: 'amsterdam' }, OTHER]",
+    "A row for each context written out, so only real combinations are read, where FOR EACH country, city crosses every value with every other.",
   ],
   [
-    "VARY [{ city: 'amsterdam' } AS 'Amsterdam', OTHER AS 'Elsewhere']",
-    "AS names a context, shown in place of its attributes in its column and across a matrix.",
+    'FOR EACH [{ city: \'amsterdam\' } AS "Amsterdam", OTHER AS "Elsewhere"]',
+    "AS names a context, shown in place of its attributes in its column and across the top.",
   ],
   [
     "ENVIRONMENT staging, production",
     "Where to read, or * for all. Left out, the last environment configured.",
   ],
-  ["SELECT key, owner AS team", "The columns, each with a heading AS gives it."],
+  [
+    'SELECT key, rollout(feature(key)) AS share, owner AS "Team"',
+    "The columns, each with a heading AS gives it, one word bare or any text in double quotes. WHERE and ORDER BY can name a heading.",
+  ],
   ["GROUP BY owner", "Gathers rows, and SELECT count() counts each group."],
   ["ORDER BY owner, key DESC", "Orders the rows, ASC or DESC."],
   ["LIMIT 10", "Shows the first rows only."],
+  ["PIVOT BY environment", "Puts each environment across the top, a row per feature and context."],
   [
-    "AS MATRIX BY ENVIRONMENT",
-    "Puts each environment across the top, a row per feature and context.",
+    "PIVOT BY context",
+    "Puts each context CONTEXT, FOR EACH and AT make across the top, a row per feature. Needs FROM.",
   ],
   [
-    "AS MATRIX BY CONTEXT",
-    "Puts each context CONTEXT, VARY and AT make across the top, a row per feature. Needs FROM.",
+    "PIVOT BY country",
+    "Puts each value of an attribute FOR EACH varies across the top, or each place with PIVOT BY at.",
   ],
   ["# A note to self", "A line that starts with # is a comment."],
 ];
@@ -122,10 +134,13 @@ const READS: Array<[string, React.ReactNode]> = [
     "The row's own feature, FROM features. variable(key) reads the row's own variable.",
   ],
   ["feature('pricing').variation", "Its variation, or how everyone splits between them."],
-  ["feature('buyButton').label", "One of its variables."],
+  [
+    "feature('buyButton').label",
+    "One of its variables, and a path inside one as .name, [0] or ['a.b'].",
+  ],
   [
     "variable('checkoutSettings').currency",
-    "A global variable, and a path inside it, as .name or [0].",
+    "A global variable, and a path inside it the same way.",
   ],
   ["feature(key, 'staging')", "In an environment of its own, whatever ENVIRONMENT says."],
 ];
@@ -139,12 +154,19 @@ const DETAIL_READS: Record<Detail, string> = {
 };
 
 const VALUES: Array<[string, React.ReactNode]> = [
-  ["'nl'", "Text, in single quotes, with \\' for a quote inside."],
+  [
+    "'nl'",
+    "Text, in single quotes, with \\' for a quote inside. A bare word is a name, so text always takes quotes.",
+  ],
   ["42, -5, 2.5", "Numbers."],
   ["true, false, null", "True, false and nothing."],
   ["['nl', 'de']", "A list."],
   ["{ country: 'nl', account: { seats: 60 } }", "An object, its keys bare or in quotes."],
-  ["VARY country ['nl', OTHER]", "OTHER, in a VARY list, is everyone the conditions do not name."],
+  ['AS "Team name"', "Double quotes name a heading or a context, as SQL quotes names, never text."],
+  [
+    "FOR EACH country ['nl', OTHER]",
+    "OTHER, in a FOR EACH list, is everyone the conditions do not name.",
+  ],
 ];
 
 /** What a cell says, written as cells show it */
@@ -152,16 +174,19 @@ const CELLS: Array<[string, React.ReactNode]> = [
   ["On, Off", "On or off for everyone in the row, or for its one context."],
   ["25%", "On for that share of the row's audience."],
   ["control 50% · treatment 50%", "How the audience splits, as shares of the whole row."],
+  ["treatment", "The one variation everyone in the row gets."],
   ["control: Buy · treatment: Buy now", "A variable whose value differs by variation."],
   ["Next day 50%", "A variable's value for the share a rollout turns on. The rest get it off."],
   ["support@example.com varies", "A value read at one place in a rollout it changes with."],
   ["None", "On, with no variation."],
+  ['""', "Empty text, apart from no value at all."],
+  ["—", "Nothing to show: no value, not in that environment, or a detail with nothing to name."],
 ];
 
 /** The line above the results names how cells read */
 const LENSES: Array<[string, React.ReactNode]> = [
   ["Audience", "Everyone matching each row, so rollouts read as shares."],
-  ["One context", "CONTEXT has what each feature buckets by, or the report has AT."],
+  ["One context", "CONTEXT has what each feature buckets by, or the query has AT."],
   ["Mixed", "Some of each, and the line under it names what CONTEXT lacks."],
   ["Exact", "Everyone matching each row gets the same value."],
 ];
@@ -176,40 +201,115 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
     <Code>rollout(feature(key))</Code> for partial rollouts.
   </>,
   <>
-    Alone, <Code>VARY country</Code> takes the values conditions compare exactly. Name range values,
-    such as versions, yourself. <Code>VARY *</Code> skips what features bucket by and stops before
-    48 rows.
+    Alone, <Code>FOR EACH country</Code> takes the values conditions compare exactly, in the rows
+    WHERE keeps. Name range values, such as versions, yourself. <Code>FOR EACH *</Code> skips what
+    features bucket by and stops before 48 rows.
   </>,
   <>
-    Several attributes in VARY cross every value with every other. A list of contexts reads only the
-    combinations written.
+    Several attributes in FOR EACH cross every value with every other. A list of contexts reads only
+    the combinations written.
+  </>,
+  <>
+    Text takes single quotes and headings double quotes, as in SQL:{" "}
+    <Code>owner = 'growth-team'</Code> and <Code>ORDER BY "Rollout"</Code>.
   </>,
   <>
     Without SELECT, rows show <Code>key</Code>, <Code>description</Code>, <Code>owner</Code> and{" "}
-    <Code>tags</Code>, or the row's own read when the report evaluates. Without FROM, SELECT is
+    <Code>tags</Code>, or the row's own read when the query evaluates. Without FROM, SELECT is
     needed and bare names are the context's attributes.
   </>,
   <>
     <Code>GROUP BY tags</Code> counts a list once per item, a read groups by its answer, and groups
-    sort by count unless ORDER BY says otherwise.
+    sort by count unless ORDER BY says otherwise. <Code>SELECT count()</Code> alone counts every row
+    WHERE keeps.
+  </>,
+  <>
+    <Code>environment</Code> names each row's environment once a query evaluates, for WHERE, SELECT,
+    GROUP BY and ORDER BY.
   </>,
   <>
     ORDER BY sorts a flag by its share, <Code>deadlineStatus</Code> by urgency and text naturally,
     blanks last.
   </>,
-  <>A report runs up to 20,000 evaluations: rows × contexts × environments × reads.</>,
+  <>A query runs up to 20,000 evaluations: rows × contexts × environments × reads.</>,
+];
+
+/** What the page does around the language */
+const ON_THIS_PAGE: React.ReactNode[] = [
   <>
-    The query lives in the link after <Code>#</Code>, so Copy link shares the report, and Copy as
-    Markdown copies its table.
+    Suggestions open as you type, and the query runs once you pause. An error underlines what it is
+    about, clicking it selects that in the query, and the last results stay below, dimmed, until the
+    query runs again.
+  </>,
+  <>
+    Examples ask questions in the project&apos;s own names. Saved lists the queries the project
+    keeps in its <Mono>queries</Mono> directory, and a link opens one by key, as{" "}
+    <Mono>#key=rollouts.inProgress</Mono>.
+  </>,
+  <>
+    Open in Query under a list writes its search as WHERE, and Who gets this? on an Overview asks it
+    of one feature or global variable.
+  </>,
+  <>
+    The query lives in the link after <Mono>#</Mono>, so Copy link shares it. Copy as Markdown
+    copies the table and Download CSV saves it. A long answer shows its first 500 rows, and Show all
+    adds the rest.
+  </>,
+  <>
+    <Mono>npx featurevisor query</Mono> runs the same FQL in a terminal, and with{" "}
+    <Mono>--exit-code</Mono> fails a check in CI when rows come back.
   </>,
 ];
 
+/** A list of sentences, each after a dot */
+function Notes(props: { items: React.ReactNode[] }) {
+  return (
+    <ul className="space-y-2 rounded-lg border border-border px-4 py-3 text-sm text-muted">
+      {props.items.map((item, index) => (
+        <li key={index} className="flex gap-2">
+          <span aria-hidden="true" className="text-faint">
+            ·
+          </span>
+          <span>{item}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A property's type in words */
+const TYPE_WORDS: Record<PropertyType, string> = {
+  text: "text",
+  list: "list",
+  boolean: "true or false",
+  number: "number",
+  date: "date",
+};
+
+const KIND_WORDS: Record<Subject, string> = {
+  feature: "features",
+  variable: "variables",
+  segment: "segments",
+  attribute: "attributes",
+};
+
+/** Its type, and the kinds of row that have it unless every kind does */
+const propertyFacts = (type: PropertyType, subjects: Subject[]) =>
+  [
+    TYPE_WORDS[type],
+    subjects.length < Object.keys(KIND_WORDS).length
+      ? subjects.map((subject) => KIND_WORDS[subject]).join(", ")
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
 /** Each type of property, a comparison to show it, and the words a heading calls it */
 const TYPES: Array<{ type: PropertyType; label: string; example: string }> = [
-  { type: "text", label: "Text", example: "WHERE owner == 'growth-team'" },
+  { type: "text", label: "Text", example: "WHERE owner = 'growth-team'" },
   { type: "list", label: "Lists", example: "WHERE tags includes 'web'" },
-  { type: "boolean", label: "True or false", example: "WHERE deprecated == true" },
-  { type: "number", label: "Numbers", example: "WHERE usedBy == 0" },
+  { type: "boolean", label: "True or false", example: "WHERE deprecated and not tested" },
+  { type: "number", label: "Numbers", example: "WHERE usedBy = 0" },
   { type: "date", label: "Dates", example: "WHERE deadline before '2027-01-01'" },
 ];
 
@@ -219,9 +319,28 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
     title: "Rollouts in progress, furthest first",
     query: [
       "FROM features",
-      "WHERE rollout(feature(key)) > 0 and rollout(feature(key)) < 100",
-      "SELECT key, owner, rollout(feature(key)) AS 'Rollout'",
-      "ORDER BY 'Rollout' DESC",
+      "WHERE share > 0 and share < 100",
+      "SELECT key, owner, rollout(feature(key)) AS share",
+      "ORDER BY share DESC",
+    ].join("\n"),
+  },
+  {
+    title: "Ready to clean up: fully on, no variations",
+    query: [
+      "FROM features",
+      "WHERE variations empty and rollout(feature(key)) = 100",
+      "SELECT key, owner, updated",
+      "ORDER BY updated",
+    ].join("\n"),
+  },
+  {
+    title: "Features whose environments differ",
+    query: [
+      "FROM features",
+      "WHERE differs",
+      "ENVIRONMENT *",
+      "SELECT feature(key)",
+      "PIVOT BY environment",
     ].join("\n"),
   },
   {
@@ -234,18 +353,23 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
     ].join("\n"),
   },
   {
-    title: "How many each team owns",
-    query: ["FROM features, variables", "SELECT owner, count()", "GROUP BY owner"].join("\n"),
-  },
-  {
-    title: "Features whose environments differ",
+    title: "Three users side by side",
     query: [
       "FROM features",
-      "WHERE differs == true",
-      "ENVIRONMENT *",
+      "FOR EACH [{ userId: 'user-1' }, { userId: 'user-2' }, { userId: 'user-3' }]",
       "SELECT feature(key)",
-      "AS MATRIX BY ENVIRONMENT",
+      "PIVOT BY context",
     ].join("\n"),
+  },
+  {
+    title: "Every global variable, for each audience",
+    query: ["FROM variables", "FOR EACH *", "SELECT variable(key)", "PIVOT BY environment"].join(
+      "\n",
+    ),
+  },
+  {
+    title: "How many each team owns",
+    query: ["FROM features, variables", "SELECT owner, count()", "GROUP BY owner"].join("\n"),
   },
   {
     title: "Gaps to fill",
@@ -256,18 +380,21 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
     ].join("\n"),
   },
   {
-    title: "Every global variable, for each audience",
-    query: ["FROM variables", "VARY *", "SELECT variable(key)", "AS MATRIX BY ENVIRONMENT"].join(
-      "\n",
-    ),
+    title: "Deadlines coming up, overdue first",
+    query: [
+      "FROM features, variables, segments",
+      "WHERE deadlineStatus in ['overdue', 'today', 'upcoming']",
+      "SELECT kind, key, owner, deadlineType, deadline",
+      "ORDER BY deadlineStatus, deadline",
+    ].join("\n"),
   },
   {
-    title: "Three users side by side",
+    title: "Changed lately",
     query: [
-      "FROM features",
-      "VARY [{ userId: 'user-1' }, { userId: 'user-2' }, { userId: 'user-3' }]",
-      "SELECT feature(key)",
-      "AS MATRIX BY CONTEXT",
+      "FROM features, variables, segments",
+      "SELECT kind, key, updated, updatedBy",
+      "ORDER BY updated DESC",
+      "LIMIT 10",
     ].join("\n"),
   },
 ];
@@ -305,7 +432,7 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
           <div className="grid gap-8 lg:grid-cols-2">
             <Section
               title="Clauses"
-              about="FROM comes first, and the rest in any order, one a line by habit. Keywords are capitals."
+              about="FROM comes first, and the rest in any order, each once but FOR EACH, one a line by habit. Keywords are capitals."
             >
               <Rows rows={CLAUSES} />
             </Section>
@@ -329,9 +456,10 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
               title="Comparing in WHERE"
               about={
                 <>
-                  Join comparisons with <Code>and</Code>, <Code>or</Code> and <Code>not</Code>, and
-                  group them in brackets. A read alone, as <Code>WHERE feature(key)</Code>, means on
-                  for everyone in the row.
+                  Join comparisons with <Code>and</Code>, <Code>or</Code> and <Code>not</Code>, in
+                  capitals if you prefer, and group them in brackets. A name alone means true, as{" "}
+                  <Code>WHERE deprecated</Code>, and a read alone, as{" "}
+                  <Code>WHERE feature(key)</Code>, means on for everyone in the row.
                 </>
               }
             >
@@ -374,18 +502,14 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                 <Rows rows={LENSES} plain />
               </Section>
             </div>
-            <Section title="Good to know">
-              <ul className="space-y-2 rounded-lg border border-border px-4 py-3 text-sm text-muted">
-                {GOOD_TO_KNOW.map((item, index) => (
-                  <li key={index} className="flex gap-2">
-                    <span aria-hidden="true" className="text-faint">
-                      ·
-                    </span>
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </Section>
+            <div className="space-y-8">
+              <Section title="Good to know">
+                <Notes items={GOOD_TO_KNOW} />
+              </Section>
+              <Section title="On this page">
+                <Notes items={ON_THIS_PAGE} />
+              </Section>
+            </div>
           </div>
 
           <Section title="Examples" about="Each runs in any project. Try one, then change it.">
@@ -415,9 +539,10 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
             title="Properties"
             about={
               <>
-                What FROM's rows have, for SELECT, WHERE, GROUP BY and ORDER BY. A row per context
-                has its attributes instead, and <Code>metadata.jira</Code> reads anything in a
-                definition's metadata.
+                What FROM's rows have, for SELECT, WHERE, GROUP BY and ORDER BY, with each
+                one&apos;s type and the kinds of row that have it, where not all do. A row per
+                context has its attributes instead, and <Code>metadata.jira</Code> reads anything in
+                a definition&apos;s metadata.
               </>
             }
           >
@@ -427,7 +552,13 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                   <dt className="shrink-0">
                     <Code>{name}</Code>
                   </dt>
-                  <dd className="min-w-0 text-xs text-muted">{property.about}</dd>
+                  <dd className="min-w-0 text-xs text-muted">
+                    {property.about}
+                    <span className="text-faint">
+                      {" · "}
+                      {propertyFacts(property.type, property.subjects)}
+                    </span>
+                  </dd>
                 </div>
               ))}
             </dl>

@@ -19,6 +19,7 @@ import {
 import {
   columnHeading,
   exprText,
+  partOf,
   peopleOf,
   propertyOf,
   readOf,
@@ -47,11 +48,11 @@ export const EVALUATION_LIMIT = 20000;
 
 /**
  * The automatic column naming each row's context, in a report without FROM that names nothing
- * else, and with `:` and a VARY list's place, the names its AS gives. No attribute is written so.
+ * else, and with `:` and a FOR EACH list's place, the names its AS gives. No attribute is written so.
  */
 const CONTEXT_COLUMN = "@context";
 
-/** Rows `VARY *` grows into at most, so a matrix stays readable */
+/** Rows `FOR EACH *` grows into at most, so a pivot stays readable */
 const AUTOMATIC_ROWS = 48;
 
 export interface ResultValue {
@@ -74,7 +75,7 @@ export interface ResultValue {
 export interface ResultColumn {
   column: ReportColumn;
   heading: Heading;
-  /** In a matrix, a value for each of what goes across the top: environments, or contexts */
+  /** In a pivot, a value for each of what goes across the top: environments, contexts or values */
   spread: boolean;
   /** The report added it, so every row says what it is about */
   automatic?: boolean;
@@ -85,7 +86,7 @@ export interface ResultRow {
   entity?: { subject: Subject; summary: EntitySummary };
   person?: ReportPerson;
   environment?: string | null;
-  /** One per column, or one for each of what goes across the top, for a matrix column */
+  /** One per column, or one for each of what goes across the top, for a pivoted column */
   values: Array<ResultValue | ResultValue[]>;
   /** What the row is, for the Why panel's title */
   title: string;
@@ -94,10 +95,11 @@ export interface ResultRow {
 export interface Result {
   columns: ResultColumn[];
   rows: ResultRow[];
-  /** What goes across a matrix's top: its environments, or with BY CONTEXT each context's name */
+  /** What goes across a pivot's top: environments, each context's name, or one attribute's values */
   across: Array<string | null>;
-  /** Which of the two goes across */
-  acrossKind?: "environment" | "context";
+  /** What PIVOT BY names: `environment`, `context`, or the attribute whose values go across */
+  pivot?: string;
+  /** Pivoted, with something across the top */
   matrix: boolean;
   /** Rows before LIMIT */
   total: number;
@@ -120,6 +122,8 @@ export interface RunInput {
   datafiles?: Map<string | null, DatafileContent>;
   hasEnvironments: boolean;
   clock: DeadlineClock;
+  /** Evaluations a report may run, the page's EVALUATION_LIMIT unless given */
+  limit?: number;
 }
 
 /** The environments a report evaluates in: its own, and any a read names */
@@ -193,7 +197,7 @@ function resolveVary(vary: ReportVary[], compared: Map<string, unknown[]>, bucke
 
 /**
  * WHERE's parts that compare properties alone: the whole of it, or those an `and` joins. They
- * pick rows before anyone is evaluated, so VARY finds values only in the rows a report keeps.
+ * pick rows before anyone is evaluated, so FOR EACH finds values only in the rows a report keeps.
  */
 function propertyParts(where: ReportWhere): unknown[] {
   const properties = (conditions: unknown): boolean => {
@@ -300,21 +304,40 @@ export function runReport(input: RunInput): Result {
       bucketAttributes(loaded, [...walked]),
     );
   }
-  const people: Array<ReportPerson | undefined> = evaluating
-    ? peopleOf(report.person, vary)
-    : [undefined];
+  const pivot = evaluating ? report.pivot : undefined;
+  const matrix = pivot !== undefined;
+  const acrossEnvironments = pivot === "environment";
+  const acrossContexts = pivot === "context";
+  // Pivoting by an attribute puts its values across, each row the contexts without it
+  const pivoted =
+    matrix && !acrossEnvironments && !acrossContexts
+      ? vary.find((item) => !item.people && item.attribute === pivot)
+      : undefined;
+  /** The context a row stands for when one attribute's values go across: the rest of it */
+  const rowPerson = new Map<ReportPerson, ReportPerson>();
+  let people: Array<ReportPerson | undefined> = [undefined];
+  if (evaluating && pivoted) {
+    // Its values vary last, so each row's contexts come together, in the order of its values
+    const others = vary.filter((item) => item !== pivoted);
+    const down = peopleOf(report.person, others);
+    const all = peopleOf(report.person, [...others, pivoted]);
+    const width = all.length / down.length;
+    all.forEach((person, index) => rowPerson.set(person, down[Math.floor(index / width)]));
+    vary = [...others, pivoted];
+    people = all;
+  } else if (evaluating) {
+    people = peopleOf(report.person, vary);
+  }
   const environments: Array<string | null> = evaluating
     ? input.hasEnvironments
       ? report.environments
       : [null]
     : [null];
-  const matrix = report.as === "matrix" && evaluating;
-  const acrossContexts = matrix && report.across === "context";
-  // A read spreads across the top: across contexts every read does, and across environments only
-  // a read without an environment of its own
+  // A read spreads across the top: across environments only a read without an environment of
+  // its own, and across contexts or an attribute's values every read
   const spreads = (column: ReportColumn) => {
     const read = readOf(column.expr);
-    return read !== undefined && (acrossContexts || read.environment === undefined);
+    return read !== undefined && (!acrossEnvironments || read.environment === undefined);
   };
   const grouped =
     report.group.length > 0 || report.columns.some((column) => column.expr.kind === "count");
@@ -333,10 +356,12 @@ export function runReport(input: RunInput): Result {
       addAutomatic({ expr: { kind: "property", name: "environment" } });
   } else {
     if (!perPerson && !named("key")) addAutomatic({ expr: { kind: "property", name: "key" } });
-    // A matrix BY CONTEXT names each context across the top instead, and a list whose contexts
-    // AS names shows those names in a column of its own rather than their attributes
+    // PIVOT BY context names each context across the top instead, as PIVOT BY an attribute does
+    // its values, and a list whose contexts AS names shows those names in a column of its own
+    // rather than their attributes
     if (!acrossContexts) {
       vary.forEach((item, place) => {
+        if (item === pivoted) return;
         if (item.labels)
           addAutomatic({ expr: { kind: "property", name: `${CONTEXT_COLUMN}:${place}` } });
         else
@@ -351,12 +376,7 @@ export function runReport(input: RunInput): Result {
       !report.columns.some((column) => column.expr.kind === "property")
     )
       addAutomatic({ expr: { kind: "property", name: CONTEXT_COLUMN } });
-    if (
-      evaluating &&
-      (!matrix || acrossContexts) &&
-      environments.length > 1 &&
-      !named("environment")
-    )
+    if (evaluating && !acrossEnvironments && environments.length > 1 && !named("environment"))
       addAutomatic({ expr: { kind: "property", name: "environment" } });
   }
   columns.push(...report.columns);
@@ -380,8 +400,14 @@ export function runReport(input: RunInput): Result {
       automatic: automatic.has(column) || undefined,
     })),
     rows,
-    across: !matrix ? [] : acrossContexts ? people.map((person) => person.label) : environments,
-    acrossKind: matrix ? (acrossContexts ? "context" : "environment") : undefined,
+    across: !matrix
+      ? []
+      : acrossEnvironments
+        ? environments
+        : acrossContexts
+          ? people.map((person) => person!.label)
+          : (pivoted?.values || []).map((value) => partOf(pivoted!.attribute, value)),
+    pivot,
     matrix,
     total,
     evaluations,
@@ -390,7 +416,8 @@ export function runReport(input: RunInput): Result {
     people: people.length,
     ...extra,
   });
-  if (evaluations > EVALUATION_LIMIT) return result([], 0, { tooMany: evaluations });
+  if (evaluations > (input.limit ?? EVALUATION_LIMIT))
+    return result([], 0, { tooMany: evaluations });
 
   const lenses = new Set<Lens | "exact">();
   const missing = new Set<string>();
@@ -571,33 +598,37 @@ export function runReport(input: RunInput): Result {
       );
     }
   } else if (matrix) {
-    // Each entity and context a row with environments across the top, or with BY CONTEXT, each
-    // entity and environment a row with contexts across the top
+    // Each entity and context a row with environments across the top, or each entity and
+    // environment a row with contexts across it, or with the attribute's values across it, each
+    // entity, environment and the rest of its context
+    const placeOf = (row: Evaluated): RowPlace =>
+      acrossEnvironments
+        ? { ...row, environment: null }
+        : { ...row, person: acrossContexts ? undefined : rowPerson.get(row.person!) };
     const byRow = new Map<string, Evaluated[]>();
     for (const row of evaluated) {
-      const id = acrossContexts
-        ? idOf({ ...row, person: undefined })
-        : idOf({ ...row, environment: null });
+      const id = idOf(placeOf(row));
       byRow.set(id, [...(byRow.get(id) || []), row]);
     }
     rows = [...byRow.entries()]
       .filter(([, group]) => group.some((row) => row.kept))
       .map(([id, group]) => {
         const first = group[0];
+        const place = placeOf(first);
         return {
           id,
           entity: first.entity,
-          person: acrossContexts ? undefined : first.person,
-          environment: acrossContexts && evaluating ? first.environment : undefined,
+          person: place.person,
+          environment: acrossEnvironments ? undefined : first.environment,
           values: columns.map((column) => {
             const text = exprText(column.expr);
-            return spreads(column)
-              ? group.map((row) => row.values.get(text) ?? EMPTY)
-              : (first.values.get(text) ?? EMPTY);
+            if (spreads(column)) return group.map((row) => row.values.get(text) ?? EMPTY);
+            // The context column names the row's own context, without the values across it
+            if (pivoted && place.person && exprText(column.expr) === CONTEXT_COLUMN)
+              return { text: place.person.label, raw: place.person.label };
+            return first.values.get(text) ?? EMPTY;
           }),
-          title: acrossContexts
-            ? describe({ ...first, person: undefined })
-            : describe({ ...first, environment: null }),
+          title: describe(place),
           sortValues: sortValue(first.values),
         };
       });
