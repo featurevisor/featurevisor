@@ -160,6 +160,7 @@ const keys = {
   ArrowUp: { code: "ArrowUp", keyCode: 38 },
   Escape: { code: "Escape", keyCode: 27 },
   Enter: { code: "Enter", keyCode: 13 },
+  Tab: { code: "Tab", keyCode: 9 },
   "/": { code: "Slash", keyCode: 191, text: "/" },
 };
 
@@ -178,6 +179,19 @@ async function press(key) {
     code,
     windowsVirtualKeyCode: keyCode,
   });
+}
+
+/** Ctrl+Space, which opens the Query editor's completions */
+async function pressCtrlSpace() {
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await cdp.send("Input.dispatchKeyEvent", {
+      type,
+      key: " ",
+      code: "Space",
+      windowsVirtualKeyCode: 32,
+      modifiers: 2,
+    });
+  }
 }
 
 async function reload() {
@@ -1535,6 +1549,79 @@ async function runInteractions() {
   }
 }
 
+async function runQueryEditor() {
+  const directory = join(temporary, "query-editor");
+  mkdirSync(directory, { recursive: true });
+  const data = fixture(directory, { base: "/", sets: false, environments: false });
+  await exportQuietly(data, directory, { browserRouter: true, query: true });
+  server = await startServer(data, directory, false);
+  const errors = [];
+  const unlisten = cdp.listen(({ method, params }) => {
+    if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails);
+  });
+  const editor = "document.querySelector('textarea[aria-label=\"FQL query\"]')";
+  const state = (value, caret) =>
+    editor +
+    ".value === " +
+    json(value) +
+    " && " +
+    editor +
+    ".selectionStart === " +
+    caret +
+    " && " +
+    editor +
+    ".selectionEnd === " +
+    caret;
+  const open = async (query, caret) => {
+    await cdp.send("Page.navigate", {
+      url: server.origin + "/query#" + new URLSearchParams({ q: query }),
+    });
+    await waitFor(editor + "?.value === " + json(query), "The editor shows " + query);
+    await evaluate(
+      editor + ".focus(); " + editor + ".setSelectionRange(" + caret + ", " + caret + ")",
+    );
+  };
+  const completions = (label) =>
+    "[...document.querySelectorAll('[role=option]')].some(option => option.textContent.startsWith(" +
+    json(label) +
+    "))";
+  try {
+    // Completing a word written in full inside it changes no text. The caret still moves past the
+    // word, and typing elsewhere afterwards leaves the caret where the typing is.
+    const query = "FROM features SELECT key, owner, tags";
+    await open(query, 28);
+    await pressCtrlSpace();
+    await waitFor(completions("owner"), "Completions for a word the caret is inside");
+    await press("Tab");
+    await waitFor(state(query, 31), "The caret moves past the completed word");
+    await evaluate(editor + ".setSelectionRange(8, 8)");
+    await cdp.send("Input.insertText", { text: "X" });
+    await waitFor(
+      state("FROM feaXtures SELECT key, owner, tags", 9),
+      "Typing elsewhere keeps the caret after what was typed",
+    );
+
+    // A keyword's own space is not doubled before a space, and Undo takes a completion back
+    await open("FROM features WHE owner notExists", 17);
+    await pressCtrlSpace();
+    await waitFor(completions("WHERE"), "Completions for a keyword");
+    await press("Tab");
+    await waitFor(state("FROM features WHERE owner notExists", 20), "One space after WHERE");
+    await evaluate("document.execCommand('undo')");
+    await waitFor(
+      editor + ".value === " + json("FROM features WHE owner notExists"),
+      "Undo takes the completion back",
+    );
+    assert.deepEqual(errors, [], "Browser errors in the Query editor");
+    console.log("PASS Query editor completions keep the caret where it belongs");
+  } finally {
+    unlisten();
+    await cdp.send("Page.navigate", { url: "about:blank" });
+    await server.close();
+    server = undefined;
+  }
+}
+
 async function main() {
   try {
     const browser = [
@@ -1606,10 +1693,11 @@ async function main() {
     await runLiveReload(false);
     await runLiveReload(true);
     await runInteractions();
+    await runQueryEditor();
     console.log(
       "Catalog isolated Chrome suite passed: " +
         count +
-        " deployment/project combinations, live reload in both routers, and keyboard interactions.",
+        " deployment/project combinations, live reload in both routers, keyboard interactions and the Query editor.",
     );
   } catch (error) {
     console.error(error);

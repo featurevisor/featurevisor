@@ -117,10 +117,15 @@ export async function getCatalogTargetMemberships(
 export async function getCatalogDatafiles(
   projectConfig: ProjectConfig,
   datasource: Datasource,
+  /** Only these, by name or null without environments, as a report from the CLI asks */
+  only?: Array<string | null>,
 ): Promise<Array<{ environment: string | null; datafile: DatafileContent }>> {
-  const environments: Array<string | false> = Array.isArray(projectConfig.environments)
-    ? projectConfig.environments
-    : [false];
+  const environments = (
+    Array.isArray(projectConfig.environments) ? projectConfig.environments : [false as const]
+  ).filter(
+    (environment): environment is string | false =>
+      !only || only.includes(environment === false ? null : (environment as string)),
+  );
   const datafiles: Array<{ environment: string | null; datafile: DatafileContent }> = [];
   for (const environment of environments) {
     datafiles.push({

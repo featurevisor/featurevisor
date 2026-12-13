@@ -1,5 +1,5 @@
 import type { Plugin } from "./cli";
-import { createCatalogPlugin } from "@featurevisor/catalog";
+import { createCatalogPlugin, createQueryPlugin } from "@featurevisor/catalog";
 
 import { initPlugin } from "../init";
 import { lintPlugin } from "../linter";
@@ -60,6 +60,7 @@ export const projectBasedPlugins: Plugin[] = [
   diffPlugin,
   convertPlugin,
   createCatalogPlugin(catalogRuntime),
+  createQueryPlugin(catalogRuntime),
 ];
 
 // that load the project themselves, since its configuration may not load yet

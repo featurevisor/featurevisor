@@ -120,6 +120,8 @@ export interface RunInput {
   datafiles?: Map<string | null, DatafileContent>;
   hasEnvironments: boolean;
   clock: DeadlineClock;
+  /** Evaluations a report may run, the page's EVALUATION_LIMIT unless given */
+  limit?: number;
 }
 
 /** The environments a report evaluates in: its own, and any a read names */
@@ -390,7 +392,8 @@ export function runReport(input: RunInput): Result {
     people: people.length,
     ...extra,
   });
-  if (evaluations > EVALUATION_LIMIT) return result([], 0, { tooMany: evaluations });
+  if (evaluations > (input.limit ?? EVALUATION_LIMIT))
+    return result([], 0, { tooMany: evaluations });
 
   const lenses = new Set<Lens | "exact">();
   const missing = new Set<string>();

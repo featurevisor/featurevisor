@@ -117,6 +117,8 @@ export interface CatalogRuntime {
   getCatalogDatafiles?: (
     projectConfig: any,
     datasource: any,
+    /** Only these, by name or null without environments, rather than every environment */
+    environments?: Array<string | null>,
   ) => Promise<Array<{ environment: string | null; datafile: unknown }>>;
 }
 
@@ -520,6 +522,19 @@ class CatalogProgressReporter {
     );
     console.log(CLI_FORMAT_BOLD, `Time: ${prettyDuration(Date.now() - this.startedAt)}`);
   }
+}
+
+/** A reporter that prints nothing, for building a Catalog in memory */
+class SilentProgressReporter extends CatalogProgressReporter {
+  start() {}
+  step() {
+    return Date.now();
+  }
+  done() {}
+  setStart() {
+    return Date.now();
+  }
+  complete() {}
 }
 
 function encodeKeyPath(key: string) {
@@ -2808,6 +2823,64 @@ async function copyCatalogAssets(outputDirectoryPath: string) {
   }
 
   await fs.promises.cp(catalogDistPath, outputDirectoryPath, { recursive: true });
+}
+
+/** One set's Catalog index, built in memory as the export builds it, for reports run from the CLI */
+export interface CatalogQueryData {
+  index: CatalogIndex;
+  /** The set's own project configuration and datasource, which build its datafiles */
+  projectConfig: any;
+  datasource: any;
+  /** Empty for a project without sets */
+  set: string;
+}
+
+/**
+ * The index `catalog export` writes for one set, built with the same code and nothing written, so
+ * a report from the CLI answers exactly as the Query page does on a fresh export. A project with
+ * sets needs `set`.
+ */
+export async function buildCatalogQueryData(
+  runtime: CatalogRuntime,
+  rootDirectoryPath: string,
+  projectConfig: any,
+  datasource: any,
+  set?: string,
+): Promise<CatalogQueryData> {
+  const executions = await runtime.getProjectSetExecutions(projectConfig, datasource, set);
+  if (executions.length !== 1) {
+    throw new Error(
+      `Pass --set=<set> to choose a set. Available sets: ${executions.map((execution) => execution.set).join(", ")}.`,
+    );
+  }
+  const [execution] = executions;
+  const context: CatalogBuildContext = {
+    // The report builds only the datafiles it reads, after it parses
+    runtime: { ...runtime, getCatalogDatafiles: undefined },
+    rootDirectoryPath,
+    repositorySourceRootDirectoryPath: getRepositorySourceRootDirectoryPath(rootDirectoryPath),
+    // Nothing is written, so these only name where files would go
+    outputDirectoryPath: rootDirectoryPath,
+    dataDirectoryPath: rootDirectoryPath,
+    historyIndex: await getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath),
+    devEditors: [],
+    progress: new SilentProgressReporter(rootDirectoryPath, rootDirectoryPath),
+    writer: { write: async () => {} },
+    compactStorage: true,
+  };
+  const index = await buildSetCatalog(
+    context,
+    execution.set,
+    execution.projectConfig,
+    execution.datasource,
+    projectConfig.sets ? path.join("sets", execution.set) : "root",
+  );
+  return {
+    index,
+    projectConfig: execution.projectConfig,
+    datasource: execution.datasource,
+    set: execution.set,
+  };
 }
 
 export async function exportCatalog(

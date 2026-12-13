@@ -1,0 +1,288 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+
+import { buildCatalogQueryData, createQueryPlugin, exportCatalog } from "@featurevisor/catalog";
+import type { QueryIO } from "@featurevisor/catalog";
+
+import { getProjectConfig } from "./config";
+import { Datasource } from "./datasource";
+import {
+  getCatalogDatafiles,
+  getCatalogTargetMemberships,
+  reloadCatalogProject,
+  resolveCatalogOverrideValue,
+} from "./catalog";
+import { evaluateFeature } from "./evaluate";
+import { getProjectSetExecutions } from "./sets";
+import { getTestInputFingerprint, getTestInputStatePaths } from "./tester/provenance";
+
+const runtime = {
+  getTestInputFingerprint,
+  getTestInputStatePaths,
+  getProjectSetExecutions,
+  getCatalogTargetMemberships,
+  getCatalogDatafiles,
+  reloadCatalogProject,
+  resolveOverrideValue: resolveCatalogOverrideValue,
+};
+
+const examples = path.resolve(__dirname, "../../../examples");
+
+function project(name: string) {
+  const root = path.join(examples, name);
+  const projectConfig = getProjectConfig(root);
+  return { root, projectConfig, datasource: new Datasource(projectConfig, root) };
+}
+
+/** Runs `featurevisor query` as the CLI would, with what it prints and its exit status */
+async function query(
+  name: string,
+  parsed: Record<string, unknown>,
+  options: { stdin?: string; tty?: boolean } = {},
+) {
+  let stdout = "";
+  let stderr = "";
+  const io: QueryIO = {
+    stdin: Object.assign(
+      (async function* () {
+        if (options.stdin !== undefined) yield options.stdin;
+      })(),
+      { isTTY: options.stdin === undefined },
+    ),
+    stdout: { isTTY: options.tty, write: (text: string) => (stdout += text) },
+    stderr: { write: (text: string) => (stderr += text) },
+    env: {},
+  };
+  const { root, projectConfig, datasource } = project(name);
+  const code = await createQueryPlugin(runtime, () => io).handler({
+    rootDirectoryPath: root,
+    projectConfig,
+    datasource,
+    parsed,
+  });
+  return { code, stdout, stderr };
+}
+
+const GAPS = "FROM features WHERE owner notExists SELECT key ORDER BY key LIMIT 3";
+
+describe("core: featurevisor query", () => {
+  jest.setTimeout(60000);
+
+  let scratch: string;
+  beforeAll(() => {
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-query-"));
+  });
+  afterAll(() => fs.rmSync(scratch, { recursive: true, force: true }));
+
+  it("reads a report from an argument, a file or standard input, alike", async () => {
+    const file = path.join(scratch, "gaps.fql");
+    fs.writeFileSync(file, GAPS);
+    const fromArgument = await query("example-1", { report: GAPS });
+    const fromFile = await query("example-1", { file });
+    const fromStdin = await query("example-1", {}, { stdin: GAPS });
+    expect(fromArgument.code).toBe(0);
+    expect(fromArgument.stdout).toMatch(/^key\n\w+\n\w+\n\w+\n\n3 of \d+ rows · FQL is in beta\n$/);
+    expect(fromFile).toEqual(fromArgument);
+    expect(fromStdin).toEqual(fromArgument);
+  });
+
+  it("says how to give a report when there is none, or two", async () => {
+    const none = await query("example-1", {});
+    expect(none.code).toBe(2);
+    expect(none.stderr).toContain(
+      "Give a report as an argument, with --file, or on standard input",
+    );
+    const both = await query("example-1", { report: GAPS, file: "gaps.fql" });
+    expect(both.code).toBe(2);
+    expect(both.stderr).toContain("not both");
+    const missing = await query("example-1", { file: "nowhere.fql" });
+    expect(missing.code).toBe(2);
+    expect(missing.stderr).toContain("No report file at nowhere.fql");
+    const empty = await query("example-1", {}, { stdin: "  \n" });
+    expect(empty.code).toBe(2);
+    expect(empty.stderr).toContain("The report is empty");
+  });
+
+  it("fails a check with --exit-code when rows come back, naming the report", async () => {
+    const file = path.join(scratch, "gaps.fql");
+    fs.writeFileSync(file, GAPS);
+    const failing = await query("example-1", { file, exitCode: true });
+    expect(failing.code).toBe(1);
+    expect(failing.stdout).toContain("FQL is in beta");
+    expect(failing.stderr).toMatch(
+      /gaps\.fql returned 3 of \d+ rows, and --exit-code expects none/,
+    );
+
+    const passing = await query("example-1", {
+      report: "FROM features WHERE key == 'nothing'",
+      exitCode: true,
+    });
+    expect(passing).toEqual({ code: 0, stdout: "0 rows · FQL is in beta\n", stderr: "" });
+  });
+
+  it("points at a report that does not parse, and exits apart from failing rows", async () => {
+    const result = await query("example-1", { report: "FROM features\nWHERE ownr notExists" });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe(
+      [
+        "The report does not parse.",
+        "2:7: No property called ownr. Try key, kind, description, tags, owner, owners and more, or metadata.<key>.",
+        "  WHERE ownr notExists",
+        "        ^",
+        "",
+      ].join("\n"),
+    );
+
+    const json = await query("example-1", {
+      report: "FROM features WHERE ownr notExists",
+      json: true,
+    });
+    expect(json.code).toBe(2);
+    expect(JSON.parse(json.stdout)).toEqual({
+      error: {
+        message: "The report does not parse.",
+        errors: [expect.objectContaining({ line: 1, column: expect.any(Number) })],
+      },
+    });
+  });
+
+  it("refuses two outputs and an unusable limit before reading the project", async () => {
+    const both = await query("example-1", { report: GAPS, json: true, format: "markdown" });
+    expect(both.code).toBe(2);
+    expect(JSON.parse(both.stdout).error.message).toContain("--json and --format=markdown");
+    const limit = await query("example-1", { report: GAPS, maxEvaluations: 0 });
+    expect(limit.code).toBe(2);
+    expect(limit.stderr).toContain("--max-evaluations takes a whole number above zero");
+  });
+
+  it("stops at the page's evaluation limit unless raised", async () => {
+    const report =
+      "FROM features SELECT key, feature(key) VARY country ['nl', 'de'] ENVIRONMENT staging, production";
+    const capped = await query("example-1", { report, maxEvaluations: 10 });
+    expect(capped.code).toBe(2);
+    expect(capped.stderr).toMatch(
+      /The report needs (\d+) evaluations, more than the limit of 10\. .* --max-evaluations=\1\./,
+    );
+    const raised = await query("example-1", { report, maxEvaluations: 100000 });
+    expect(raised.code).toBe(0);
+  });
+
+  it("prints Markdown and JSON from the same rows as the table", async () => {
+    const report =
+      "FROM features WHERE key in ['foo', 'bar', 'qux'] SELECT key, feature(key) ENVIRONMENT staging, production AS MATRIX BY ENVIRONMENT ORDER BY key";
+    const markdown = await query("example-1", { report, format: "markdown" });
+    expect(markdown.code).toBe(0);
+    const lines = markdown.stdout.trimEnd().split("\n");
+    expect(lines[0]).toBe("| key | enabled (staging) | enabled (production) |");
+    expect(lines[1]).toBe("| --- | --- | --- |");
+    expect(lines.slice(2).map((line) => line.split(" | ")[0])).toEqual(["| bar", "| foo", "| qux"]);
+
+    const json = JSON.parse((await query("example-1", { report, json: true })).stdout);
+    expect(json.environments).toEqual(["staging", "production"]);
+    expect(json.matrix).toBe(true);
+    expect(json.headings).toEqual(["key", "enabled (staging)", "enabled (production)"]);
+    expect(json.rows.map((row: any) => row.entity.key)).toEqual(["bar", "foo", "qux"]);
+    // The table, the Markdown and the JSON print the same cells
+    const table = (await query("example-1", { report })).stdout;
+    for (const row of json.rows) {
+      const texts = [row.values[0].text, ...row.values[1].map((cell: any) => cell.text)];
+      expect(markdown.stdout).toContain(`| ${texts.join(" | ")} |`);
+      expect(table).toMatch(new RegExp(`^${texts.join(" +")}$`, "m"));
+    }
+  });
+
+  it("paints the table only for a terminal", async () => {
+    const coloured = await query("example-1", { report: GAPS }, { tty: true });
+    expect(coloured.stdout.startsWith("\x1b[1mkey")).toBe(true);
+    expect((await query("example-1", { report: GAPS })).stdout).not.toContain("\x1b[");
+  });
+
+  it("queries one set at a time", async () => {
+    const unset = await query("example-sets", { report: "FROM features SELECT key" });
+    expect(unset.code).toBe(2);
+    expect(unset.stderr).toContain(
+      "Pass --set=<set> to choose a set. Available sets: admin, storefront.",
+    );
+    const unknown = await query("example-sets", {
+      report: "FROM features SELECT key",
+      set: "nope",
+    });
+    expect(unknown.code).toBe(2);
+    expect(unknown.stderr).toContain('Unknown set "nope"');
+    const admin = await query("example-sets", { report: "FROM features SELECT key", set: "admin" });
+    expect(admin.code).toBe(0);
+    expect(admin.stdout).toContain("promoBanner");
+  });
+
+  it("evaluates a project without environments in its one datafile", async () => {
+    const result = await query("example-no-environments", {
+      report: "FROM features SELECT key, feature(key) LIMIT 2",
+      json: true,
+    });
+    expect(result.code).toBe(0);
+    const json = JSON.parse(result.stdout);
+    expect(json.environments).toEqual([null]);
+    expect(json.evaluations).toBeGreaterThan(0);
+  });
+
+  it("builds the index the export writes, so it answers as the page does", async () => {
+    const { root, projectConfig, datasource } = project("example-1");
+    const outDir = path.join(scratch, "catalog");
+    await exportCatalog(runtime, root, projectConfig, datasource, {
+      outDir,
+      copyAssets: false,
+      compactStorage: false,
+      query: true,
+    });
+    const exported = JSON.parse(
+      fs.readFileSync(path.join(outDir, "data", "root", "index.json"), "utf8"),
+    );
+    const built = await buildCatalogQueryData(runtime, root, projectConfig, datasource);
+    expect(JSON.parse(JSON.stringify(built.index))).toEqual(exported);
+  });
+
+  it("answers as featurevisor evaluate does", async () => {
+    const { root, projectConfig, datasource } = project("example-1");
+    const features = ["foo", "bar", "qux", "allowSignup", "baz", "sidebar"];
+    const contexts = [
+      { country: "nl", userId: "user-1", deviceId: "device-1" },
+      { country: "de", userId: "user-2", deviceId: "device-2" },
+    ];
+    for (const context of contexts) {
+      const report = `FROM features WHERE key in [${features.map((key) => `'${key}'`).join(", ")}] SELECT key, feature(key), feature(key).variation CONTEXT ${JSON.stringify(context).replace(/"/g, "'")} ENVIRONMENT staging, production`;
+      const json = JSON.parse((await query("example-1", { report, json: true })).stdout);
+      expect(json.rows).toHaveLength(features.length * 2);
+      for (const row of json.rows) {
+        const printed: string[] = [];
+        const log = jest.spyOn(console, "log").mockImplementation((text: string) => {
+          printed.push(text);
+        });
+        try {
+          await evaluateFeature({ rootDirectoryPath: root, projectConfig, datasource } as any, {
+            feature: row.entity.key,
+            environment: row.environment,
+            context,
+            json: true,
+          });
+        } finally {
+          log.mockRestore();
+        }
+        const evaluated = JSON.parse(printed.join(""));
+        // Several environments add an environment column, so cells are found by their heading
+        const enabled = row.values[json.headings.indexOf("enabled")];
+        const variation = row.values[json.headings.indexOf("variation")];
+        expect([row.entity.key, row.environment, enabled.value]).toEqual([
+          row.entity.key,
+          row.environment,
+          evaluated.flag.enabled,
+        ]);
+        expect([row.entity.key, row.environment, variation.value ?? null]).toEqual([
+          row.entity.key,
+          row.environment,
+          evaluated.flag.enabled ? (evaluated.variation?.variation?.value ?? null) : null,
+        ]);
+      }
+    }
+  });
+});

@@ -29,7 +29,9 @@ import {
 import { FIRST_QUERY, examplesFor, type ExampleGroup, type ExampleSource } from "../query/examples";
 import { parseFql, type FqlError, type FqlProject } from "../query/fql";
 import { queryHash, queryOf, searchWithoutQuery } from "../query/link";
+import { toMarkdown } from "../query/markdown";
 import { evaluates, type Report } from "../query/report";
+import { summaryOf } from "../query/summary";
 import { QueryCheatSheet } from "./QueryCheatSheet";
 import { KEYWORD_CLASS, highlight } from "./queryHighlight";
 import {
@@ -515,6 +517,8 @@ function FqlEditor(props: {
   const [position, setPosition] = React.useState<{ top: number; left: number } | null>(null);
   // Where the caret goes once a chosen completion is in the text
   const pendingCaret = React.useRef<number | null>(null);
+  // Set while a completion goes in through the browser's editing, which reports it as typing
+  const accepting = React.useRef<{ open: boolean } | null>(null);
   const listId = React.useId();
 
   const completion = React.useMemo(
@@ -551,11 +555,40 @@ function FqlEditor(props: {
   }, [active, showing]);
 
   const accept = (item: CompletionItem) => {
-    if (!completion) return;
-    pendingCaret.current = completion.from + (item.cursor ?? item.insert.length);
+    const textarea = textareaRef.current;
+    if (!completion || !textarea) return;
+    let insert = item.insert;
+    let target = completion.from + (item.cursor ?? insert.length);
+    // A keyword's space is not doubled where one already follows, and the caret steps over it
+    if (
+      item.cursor === undefined &&
+      insert.endsWith(" ") &&
+      /^\s/.test(value.slice(completion.to))
+    ) {
+      insert = insert.slice(0, -1);
+      target = completion.from + insert.length + 1;
+    }
+    const next = value.slice(0, completion.from) + insert + value.slice(completion.to);
     setActive(0);
     setOpen(Boolean(item.chain));
-    props.onChange(value.slice(0, completion.from) + item.insert + value.slice(completion.to));
+    if (next === value) {
+      // Completing a word already written in full changes no text, so nothing later would move
+      // the caret. It moves now, rather than at the next keystroke.
+      textarea.setSelectionRange(target, target);
+      setCaret(target);
+      return;
+    }
+    pendingCaret.current = target;
+    // Through the browser's own editing, so Undo takes the completion back as it does typing
+    textarea.setSelectionRange(completion.from, completion.to);
+    accepting.current = { open: Boolean(item.chain) };
+    let inserted = false;
+    try {
+      inserted = document.execCommand("insertText", false, insert);
+    } finally {
+      accepting.current = null;
+    }
+    if (!inserted) props.onChange(next);
   };
 
   const caretOf = (textarea: HTMLTextAreaElement) =>
@@ -593,10 +626,16 @@ function FqlEditor(props: {
         ref={textareaRef}
         value={value}
         onChange={(event) => {
-          const input = event.nativeEvent as InputEvent;
-          const typed = input.inputType === "insertText" ? input.data || "" : "";
-          if (OPENS_COMPLETIONS.test(typed.slice(-1))) setOpen(true);
-          else if (!input.inputType?.startsWith("delete")) setOpen(false);
+          if (accepting.current) {
+            setOpen(accepting.current.open);
+          } else {
+            // Typing starts afresh: a caret a completion meant to place no longer applies
+            pendingCaret.current = null;
+            const input = event.nativeEvent as InputEvent;
+            const typed = input.inputType === "insertText" ? input.data || "" : "";
+            if (OPENS_COMPLETIONS.test(typed.slice(-1))) setOpen(true);
+            else if (!input.inputType?.startsWith("delete")) setOpen(false);
+          }
           setActive(0);
           setCaret(caretOf(event.target));
           props.onChange(event.target.value);
@@ -792,27 +831,7 @@ function Summary(props: { result: Result }) {
       setCopied(what);
       setTimeout(() => setCopied(""), 1500);
     });
-  const grouped = result.columns.some((column) => column.column.expr.kind === "count");
-  const noun = grouped ? "group" : "row";
-  const shown =
-    result.rows.length < result.total
-      ? `${result.rows.length} of ${result.total} ${noun}s`
-      : `${result.total} ${noun}${result.total === 1 ? "" : "s"}`;
-  const { lenses } = result;
-  const lens = !result.evaluations
-    ? undefined
-    : lenses.has("audience")
-      ? lenses.has("context")
-        ? "Mixed: some cells describe audiences, others one context"
-        : "Audience: a share of everyone matching each row, as rollouts give it"
-      : lenses.has("context")
-        ? "One context: the exact answer for each row's context"
-        : "Exact: everyone matching each row gets the same value";
-  // Some answers are one context's and some are shares: say what CONTEXT lacks for the rest
-  const missing =
-    lenses.has("audience") && lenses.has("context") && result.missing.length
-      ? result.missing
-      : undefined;
+  const { shown, lens, missing } = summaryOf(result);
 
   return (
     <div className="space-y-1">
@@ -1241,25 +1260,3 @@ function WhyPanel(props: { title: string; cell: Cell; why: Why; onClose: () => v
 }
 
 /** The rows as a Markdown table, what goes across a matrix's top each a column of its own */
-function toMarkdown(result: Result) {
-  const escape = (text: string) => text.replace(/\|/g, "\\|").replace(/\n/g, " ");
-  // Split as the table splits: only when more than one environment or context goes across
-  const split = result.matrix && result.across.length > 1;
-  const headings = result.columns.flatMap((column) =>
-    column.spread && split
-      ? result.across.map((label) => `${column.heading.text} (${label ?? "none"})`)
-      : [column.heading.text],
-  );
-  const line = (cells: string[]) => `| ${cells.map(escape).join(" | ")} |`;
-  return [
-    line(headings),
-    line(headings.map(() => "---")),
-    ...result.rows.map((row) =>
-      line(
-        row.values.flatMap((value) =>
-          (Array.isArray(value) ? value : [value]).map((item) => item.text),
-        ),
-      ),
-    ),
-  ].join("\n");
-}

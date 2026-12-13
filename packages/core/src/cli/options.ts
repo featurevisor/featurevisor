@@ -109,6 +109,24 @@ const definitions: Record<string, CLIOptionDefinitions> = {
       description: "text (default), or diff for a diff code block that colours lines in a comment",
     },
   },
+  query: {
+    ...outputOptions,
+    ...setOption,
+    file: { type: "string", description: "read the FQL report from a file" },
+    format: {
+      type: "string",
+      choices: ["text", "markdown"],
+      description: "print a text table, or a Markdown table for pull request comments",
+    },
+    exitCode: {
+      type: "boolean",
+      description: "exit with 1 when the report returns any rows",
+    },
+    maxEvaluations: {
+      type: "number",
+      description: "evaluations a report may run, 20000 by default",
+    },
+  },
   evaluate: {
     ...outputOptions,
     ...setOption,
