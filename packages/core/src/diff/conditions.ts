@@ -24,7 +24,8 @@ export interface ConditionsView {
   expressions: boolean;
 }
 
-const KINDS = ["feature", "segment", "variable", "schema"];
+/** The entity types whose conditions Core finds by their location, as the builder reads them */
+export const LOCATED_KINDS = ["feature", "segment", "variable", "schema"];
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -100,7 +101,7 @@ export function sameConditions(before: unknown, after: unknown, view: Conditions
 
 /** A definition with every `conditions` value as the tree it builds, for comparing meaning */
 export function withBuiltConditions(entity: string, value: unknown, view: ConditionsView) {
-  if (!KINDS.includes(entity) || !isObject(value)) return value;
+  if (!LOCATED_KINDS.includes(entity) || !isObject(value)) return value;
   const paths: ConditionPath[] = [];
   visitConditionLocations(entity as "feature", value, (_location, conditions, path) => {
     if (conditions !== undefined) paths.push(path);

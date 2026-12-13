@@ -769,6 +769,26 @@ function subjectOf(entity: EntityType, value: unknown): EntityChange["subject"] 
  * An entity as its heading names it: a test spec by what it tests, with its file's key when
  * that is not the usual one, and a scenario by its file without `scenarios` and `.spec`
  */
+/** A test spec's key as its subject names it, such as features.checkout.spec */
+const usualSpecKey = (
+  { entity, key }: { entity: string; key: string },
+  namespaceCharacter: string,
+) => `${entity}s${namespaceCharacter}${key}.spec`;
+
+/**
+ * A renamed test spec that followed the definition it tests, with both its files named after
+ * that definition, so its heading names the definition, not its files
+ */
+function followsSubject(change: EntityChange, namespaceCharacter: string): boolean {
+  return (
+    change.kind === "renamed" &&
+    !!change.previousSubject &&
+    !!change.subject &&
+    change.previousKey === usualSpecKey(change.previousSubject, namespaceCharacter) &&
+    change.key === usualSpecKey(change.subject, namespaceCharacter)
+  );
+}
+
 function entityName(change: EntityChange, namespaceCharacter: string): string {
   const set = (value?: string) => (value !== undefined ? ` (set ${value})` : "");
   const plain = (key: string) => {
@@ -777,16 +797,16 @@ function entityName(change: EntityChange, namespaceCharacter: string): string {
     const prefix = `scenarios${namespaceCharacter}`;
     return withoutSpec.startsWith(prefix) ? withoutSpec.slice(prefix.length) : withoutSpec;
   };
-  if (change.kind === "renamed" && change.previousSubject) {
-    const { entity, key } = change.previousSubject;
+  if (followsSubject(change, namespaceCharacter)) {
+    const { entity, key } = change.previousSubject!;
     return `for ${entity} ${key}${set(change.previousSet)}`;
   }
   if (change.kind === "renamed") return `${plain(change.previousKey!)}${set(change.previousSet)}`;
   const describedAs = change.description ? `: ${change.description}` : "";
   if (change.subject) {
     const { entity, key } = change.subject;
-    const usual = `${entity}s${namespaceCharacter}${key}.spec`;
-    const file = change.key === usual ? "" : `${change.key} `;
+    const file =
+      change.key === usualSpecKey(change.subject, namespaceCharacter) ? "" : `${change.key} `;
     return `${file}for ${entity} ${key}${set(change.set)}`;
   }
   return `${plain(change.key)}${set(change.set)}${describedAs}`;
@@ -830,7 +850,7 @@ export function formatDefinitionDiff(
     const name = entityName(change, namespaceCharacter);
     const renamedTo =
       change.kind === "renamed"
-        ? `${change.previousSubject && change.subject ? change.subject.key : change.key}${change.set !== undefined ? ` (set ${change.set})` : ""}`
+        ? `${followsSubject(change, namespaceCharacter) ? change.subject!.key : change.key}${change.set !== undefined ? ` (set ${change.set})` : ""}`
         : undefined;
     const kind = change.kind === "error" ? "broken" : change.kind;
     output.push("", style.heading(kind, type, name, renamedTo));

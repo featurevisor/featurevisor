@@ -1,5 +1,5 @@
 import { HOUSE_STYLE } from "../formatter/style";
-import type { ValueFormat } from "./values";
+import { record, type ValueFormat } from "./values";
 
 /**
  * What each part of a definition is, so one walk can compare and describe every entity type.
@@ -41,7 +41,7 @@ export type Shape =
  * - `assertion`: by `key`, then by `description`, then by position
  * - `position`: by position
  */
-export type Identity = "key" | "value" | "optionalKey" | "assertion" | "position";
+type Identity = "key" | "value" | "optionalKey" | "assertion" | "position";
 
 /** An item on one line, when it says everything the item holds */
 export type Brief = (item: Record<string, unknown>, words: BriefWords) => string | undefined;
@@ -129,9 +129,6 @@ function schemaFields(): Record<string, Shape> {
     issues: environments(list(schemaIssue, "Issue", "optionalKey")),
   };
 }
-
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** A schema on one line, when it is only a type: `string`, `array of string`, `schema link` */
 const schemaBrief: Brief = (item, words) => {

@@ -7,6 +7,7 @@ import { alignLines } from "./align";
 import {
   built,
   conditionLines,
+  LOCATED_KINDS,
   describeConditions,
   sameConditions,
   withBuiltConditions,
@@ -19,6 +20,7 @@ import {
   fitsOnOneLine,
   inline,
   nameOf,
+  record,
   type Stringify,
   type ValueFormat,
   without,
@@ -55,8 +57,6 @@ export interface DiffView extends ConditionsView {
 }
 
 type RecordValue = Record<string, unknown>;
-const record = (value: unknown): value is RecordValue =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 const own = (value: RecordValue, key: string) => Object.prototype.hasOwnProperty.call(value, key);
 const field = (value: RecordValue, key: string) => (own(value, key) ? value[key] : undefined);
 
@@ -150,6 +150,8 @@ function changedConditions(
       before: describeConditions(before, view),
       after: describeConditions(after, view),
     };
+    // conditions that read alike, such as two malformed groups, read as written
+    if (text.before === text.after) return changedValue(label, before, after, view);
     if (fitsOnOneLine(text.before) && fitsOnOneLine(text.after)) {
       return [{ label, kind: "changed", before, after, text }];
     }
@@ -1025,18 +1027,11 @@ function withBuiltShape(shape: Shape, value: unknown, view: DiffView): unknown {
         ]),
       );
     }
-    case "dict":
-      if (!record(value)) return value;
-      return Object.fromEntries(
-        Object.entries(value).map(([key, child]) => [
-          key,
-          withBuiltShape(shape.value, child, view),
-        ]),
-      );
     case "list":
       return Array.isArray(value)
         ? value.map((child) => withBuiltShape(shape.item, child, view))
         : value;
+    case "dict":
     case "environments":
       if (record(value)) {
         return Object.fromEntries(
@@ -1046,14 +1041,12 @@ function withBuiltShape(shape: Shape, value: unknown, view: DiffView): unknown {
           ]),
         );
       }
-      return withBuiltShape(shape.value, value, view);
+      // one value for every environment alike is that value
+      return shape.kind === "environments" ? withBuiltShape(shape.value, value, view) : value;
     default:
       return value;
   }
 }
-
-/** The entity types whose conditions Core finds by location, as the builder reads them */
-const LOCATED = ["feature", "segment", "variable", "schema"];
 
 /**
  * A definition with every `conditions` value as the tree it builds, so definitions that only
@@ -1061,7 +1054,7 @@ const LOCATED = ["feature", "segment", "variable", "schema"];
  * schema mutations, are read through their shape.
  */
 export function withMeaning(entity: string, value: unknown, view: DiffView): unknown {
-  if (LOCATED.includes(entity)) return withBuiltConditions(entity, value, view);
+  if (LOCATED_KINDS.includes(entity)) return withBuiltConditions(entity, value, view);
   const shape = ENTITY_SHAPES[entity];
   return shape ? withBuiltShape(shape, value, view) : value;
 }

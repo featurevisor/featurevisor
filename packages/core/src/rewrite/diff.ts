@@ -1,6 +1,6 @@
 import { align } from "./lines";
 
-export type Edit = { kind: " " | "-" | "+"; line: string };
+type Edit = { kind: " " | "-" | "+"; line: string };
 
 /**
  * Line edits along the longest common subsequence, or along the lines another alignment

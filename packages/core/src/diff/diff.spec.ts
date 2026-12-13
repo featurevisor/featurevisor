@@ -803,6 +803,18 @@ describe("core: definition diff", () => {
       expect(formatDefinitionDiff(result)).toContain(
         "→ Test spec for feature checkout renamed to payment",
       );
+      // a spec whose files are not named after its feature is named by its files
+      fs.renameSync(
+        path.join(root, "tests/features/payment.spec.yml"),
+        path.join(root, "tests/features/payment-extra.spec.yml"),
+      );
+      expect(formatDefinitionDiff(diff())).toContain(
+        "→ Test spec features.checkout.spec renamed to features.payment-extra.spec",
+      );
+      fs.renameSync(
+        path.join(root, "tests/features/payment-extra.spec.yml"),
+        path.join(root, "tests/features/payment.spec.yml"),
+      );
       // a spec that changed in more than its subject stays removed and added
       write("tests/features/payment.spec.yml", spec("payment").replace("40", "60"));
       expect(diff().summary).toMatchObject({ renamed: 1, added: 1, removed: 1 });

@@ -46,7 +46,7 @@ export interface DiffStyle {
   error(indent: string, text: string): string;
 }
 
-export type HeadingKind = "added" | "removed" | "changed" | "renamed" | "broken";
+type HeadingKind = "added" | "removed" | "changed" | "renamed" | "broken";
 
 /** Each kind of heading's marker and colour in text, and its word in a diff block */
 const HEADINGS: Record<HeadingKind, { marker: string; colour: number; word: string }> = {

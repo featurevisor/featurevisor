@@ -817,4 +817,10 @@ describe("core: diff reads values written another way for what they mean", () =>
       '    Assertion 2 (staging, at 40): country "ch"',
     ]);
   });
+
+  it("writes conditions that read alike, such as two malformed groups, as written", () => {
+    expect(report({ conditions: { and: "x" } }, { conditions: { or: 5 } })).toBe(
+      '  Conditions: { and: "x" } → { or: 5 }',
+    );
+  });
 });

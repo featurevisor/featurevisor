@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { nameOf, without } from "./values";
+import { nameOf, record, without } from "./values";
 
 /**
  * A change that moves users or leaves a definition out of datafiles, which a reviewer should
@@ -22,10 +22,6 @@ export interface DiffHint {
     | "archived";
   message: string;
 }
-
-type RecordValue = Record<string, unknown>;
-const record = (value: unknown): value is RecordValue =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** A list, or lists by environment, as lists by environment, with "" for a project without */
 function byEnvironment(value: unknown): Record<string, unknown[]> {

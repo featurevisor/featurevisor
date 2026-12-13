@@ -4,7 +4,7 @@
  */
 
 /** The longest a value may be and still be written on one line */
-export const INLINE_WIDTH = 60;
+const INLINE_WIDTH = 60;
 
 const BARE_NAME = /^[A-Za-z0-9._\-*/]+$/;
 const BARE_KEY = /^[A-Za-z_$][\w$-]*$/;
@@ -59,7 +59,7 @@ export function fitsOnOneLine(text: string): boolean {
 export type Stringify = (value: unknown) => string;
 
 /** JSON with two space indents, for values a project's parser cannot write */
-export const stringifyJson: Stringify = (value) => JSON.stringify(value, null, 2);
+const stringifyJson: Stringify = (value) => JSON.stringify(value, null, 2);
 
 /** The lines a value takes as a block */
 export function blockLines(value: unknown, stringify: Stringify = stringifyJson): string[] {
@@ -72,6 +72,10 @@ export function blockLines(value: unknown, stringify: Stringify = stringifyJson)
   }
   return text.replace(/\n+$/, "").split("\n");
 }
+
+/** Whether a value is a plain object, not null or a list */
+export const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** An object without one of its keys, to compare two items alike in all but their identity */
 export function without(value: Record<string, unknown>, key: string): Record<string, unknown> {
