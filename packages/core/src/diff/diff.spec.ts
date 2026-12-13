@@ -6,6 +6,17 @@ import { getProjectConfig } from "../config";
 import { compareValues } from "./compare";
 import { DiffGit } from "./git";
 import { diffDefinitions, formatDefinitionDiff } from "./index";
+/** Every line a diff code block holds is blank, or starts with a marker a highlighter knows. */
+const expectDiffLines = (output: string) => {
+  for (const line of output.split("\n")) {
+    expect(line).not.toContain("\x1b");
+    expect(line).not.toMatch(/^(--- |\+\+\+ )/);
+    expect(line).toMatch(/^($|[+\-!#] | |@@ .* @@$)/);
+  }
+};
+
+import { diffStyle, textStyle } from "./style";
+import { diffPlugin } from "./index";
 
 describe("core: definition diff", () => {
   let root: string;
@@ -25,7 +36,12 @@ describe("core: definition diff", () => {
     git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "fixture");
     return git("rev-parse", "HEAD");
   };
-  const diff = (options = {}) => diffDefinitions(root, getProjectConfig(root), options);
+  // Every case's result also has to read as a diff code block.
+  const diff = (options = {}) => {
+    const result = diffDefinitions(root, getProjectConfig(root), options);
+    expectDiffLines(formatDefinitionDiff(result, diffStyle));
+    return result;
+  };
 
   beforeEach(() => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-diff-")));
@@ -370,7 +386,140 @@ describe("core: definition diff", () => {
     expect(fs.existsSync(path.join(root, ".featurevisor"))).toBe(false);
     expect(formatDefinitionDiff(result)).toContain("+ variable new");
     expect(formatDefinitionDiff(result)).not.toContain("\x1b[");
-    expect(formatDefinitionDiff(result, true)).toContain("\x1b[32m");
+    expect(formatDefinitionDiff(result, textStyle(true))).toContain("\x1b[32m");
+  });
+
+  describe("as a diff code block", () => {
+    const bar = (production: string, color: string) =>
+      `description: Bar\nbucketBy: userId\nvariablesSchema:\n  color:\n    type: string\n    defaultValue: ${color}\nrules:\n  production:\n${production}`;
+    const allocated = (percentage: number) =>
+      `    - key: allocated\n      conditions: "*"\n      percentage: ${percentage}\n`;
+    const segment = (countries: string[]) =>
+      `description: EU\nconditions:\n  - attribute: country\n    operator: in\n    value: [${countries.join(", ")}]\n`;
+
+    beforeEach(() => {
+      write("features/bar.yml", bar(allocated(100), "red"));
+      write("features/baz.yml", "description: Baz\nbucketBy: userId\n");
+      write("segments/eu.yml", segment(["gb"]));
+      commit();
+      git("switch", "-c", "work");
+      write(
+        "features/bar.yml",
+        bar(
+          `    - key: nl\n      segments: netherlands\n      percentage: 100\n${allocated(80)}`,
+          "blue",
+        ),
+      );
+      write("segments/eu.yml", segment(["gb", "ch"]));
+      write("features/newBanner.yml", "description: New banner\nbucketBy: userId\n");
+      fs.unlinkSync(path.join(root, "features/baz.yml"));
+      commit();
+    });
+
+    it("writes the same change as text and as lines a highlighter colours", () => {
+      const result = diff({ from: "main", to: "HEAD" });
+      expect(formatDefinitionDiff(result)).toBe(
+        [
+          "Comparing main → HEAD",
+          "",
+          "~ feature bar",
+          '  Rules ("production")',
+          '    Rule "nl" added (position 1)',
+          "      {",
+          '        "key": "nl",',
+          '        "segments": "netherlands",',
+          '        "percentage": 100',
+          "      }",
+          '    Rule "allocated" updated',
+          "      Rollout percentage: 100 → 80",
+          '  Variable "color" updated',
+          '    "defaultValue": "red" → "blue"',
+          "",
+          "− feature baz",
+          "  Definition removed",
+          "    {",
+          '      "description": "Baz",',
+          '      "bucketBy": "userId"',
+          "    }",
+          "",
+          "+ feature newBanner",
+          "  Definition added",
+          "    {",
+          '      "description": "New banner",',
+          '      "bucketBy": "userId"',
+          "    }",
+          "",
+          "~ segment eu",
+          '  Conditions: [{"attribute":"country","operator":"in","value":["gb"]}] → [{"attribute":"country","operator":"in","value":["gb","ch"]}]',
+          "",
+          "1 added, 2 changed, 1 removed",
+        ].join("\n"),
+      );
+      expect(formatDefinitionDiff(result, diffStyle)).toBe(
+        [
+          "@@ Comparing main → HEAD @@",
+          "",
+          "@@ Changed feature bar @@",
+          '   Rules ("production")',
+          '+    Rule "nl" added (position 1)',
+          "+      {",
+          '+        "key": "nl",',
+          '+        "segments": "netherlands",',
+          '+        "percentage": 100',
+          "+      }",
+          '     Rule "allocated" updated',
+          "-      Rollout percentage: 100",
+          "+      Rollout percentage: 80",
+          '   Variable "color" updated',
+          '-    "defaultValue": "red"',
+          '+    "defaultValue": "blue"',
+          "",
+          "@@ Removed feature baz @@",
+          "-  Definition removed",
+          "-    {",
+          '-      "description": "Baz",',
+          '-      "bucketBy": "userId"',
+          "-    }",
+          "",
+          "@@ Added feature newBanner @@",
+          "+  Definition added",
+          "+    {",
+          '+      "description": "New banner",',
+          '+      "bucketBy": "userId"',
+          "+    }",
+          "",
+          "@@ Changed segment eu @@",
+          '-  Conditions: [{"attribute":"country","operator":"in","value":["gb"]}]',
+          '+  Conditions: [{"attribute":"country","operator":"in","value":["gb","ch"]}]',
+          "",
+          " 1 added, 2 changed, 1 removed",
+        ].join("\n"),
+      );
+    });
+
+    it("marks warnings and notes, and says when nothing changed", () => {
+      const result = diff({ from: "main", to: "HEAD" });
+      const lines = formatDefinitionDiff(
+        { ...result, changes: [], warnings: ["Look here"], rewritten: ["segments/eu.yml"] },
+        diffStyle,
+      ).split("\n");
+      expect(lines).toEqual([
+        "@@ Comparing main → HEAD @@",
+        "! Warning: Look here",
+        "# Conditions written another way that evaluates the same, in 1 file: segments/eu.yml",
+        " No definition changes.",
+      ]);
+    });
+
+    it("fails with --json, which names a different output", async () => {
+      const handler = (parsed: Record<string, unknown>) =>
+        diffPlugin.handler({
+          rootDirectoryPath: root,
+          projectConfig: getProjectConfig(root),
+          parsed,
+        } as never);
+      await expect(handler({ format: "diff", json: true })).rejects.toThrow("--format=diff");
+    });
   });
 
   describe("environments that inherit", () => {

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { ENVIRONMENT_KEYS, writesEnvironment } from "../config/environmentSettings";
 import { DEADLINE_FIELDS } from "../metadata";
+import { textStyle, type DiffStyle } from "./style";
 import { describeConditions, sameConditions, type ConditionsView } from "./conditions";
 
 /** Authored identities for readable reports, separate from positional JSON field changes. */
@@ -380,38 +381,54 @@ export function describeDefinitionChanges(
   return fields(before, after, context, view);
 }
 
-export function formatDetails(details: DiffDetail[], colour = false, indent = 2): string[] {
-  const paint = (value: string, code: number) => (colour ? `\x1b[${code}m${value}\x1b[0m` : value);
+export function formatDetails(
+  details: DiffDetail[],
+  style: DiffStyle = textStyle(),
+  indent = 2,
+): string[] {
   const lines: string[] = [];
   for (const detail of details) {
     const prefix = " ".repeat(indent);
     if (detail.children) {
       lines.push(
-        `${prefix}${paint(detail.label, 36)}${/^(Rule|Override|Variation|Variable) "/.test(detail.label) ? " updated" : ""}`,
+        style.group(
+          prefix,
+          detail.label,
+          /^(Rule|Override|Variation|Variable) "/.test(detail.label) ? " updated" : "",
+        ),
       );
-      lines.push(...formatDetails(detail.children, colour, indent + 2));
+      lines.push(...formatDetails(detail.children, style, indent + 2));
       continue;
     }
     if (detail.kind === "changed" || detail.kind === "reordered") {
       const before = detail.text?.before ?? quote(detail.before);
       const after = detail.text?.after ?? quote(detail.after);
       lines.push(
-        `${prefix}${detail.label}${detail.kind === "reordered" ? " (reordered)" : ""}: ${paint(before, 31)} → ${paint(after, 32)}`,
+        ...style.changed(
+          prefix,
+          `${detail.label}${detail.kind === "reordered" ? " (reordered)" : ""}`,
+          before,
+          after,
+        ),
       );
     } else {
-      const code = detail.kind === "added" ? 32 : 31;
+      const write = detail.kind === "added" ? style.added : style.removed;
       lines.push(
-        `${prefix}${paint(detail.label + " " + detail.kind, code)}${detail.position ? ` (position ${detail.position})` : ""}`,
+        write(
+          prefix,
+          detail.label + " " + detail.kind,
+          detail.position ? ` (position ${detail.position})` : "",
+        ),
       );
       const text = detail.kind === "added" ? detail.text?.after : detail.text?.before;
       if (text !== undefined) {
-        lines.push(`${prefix}  ${paint(text, code)}`);
+        lines.push(write(`${prefix}  `, text));
         continue;
       }
       const value = detail.kind === "added" ? detail.after : detail.before;
       // Definitions are printed as readable blocks, not long single line JSON objects.
       for (const line of JSON.stringify(value, null, 2).split("\n")) {
-        lines.push(`${prefix}  ${paint(line, code)}`);
+        lines.push(write(`${prefix}  `, line));
       }
     }
   }

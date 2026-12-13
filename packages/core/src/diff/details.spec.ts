@@ -1,10 +1,22 @@
 import { sameConditions, withBuiltConditions, type ConditionsView } from "./conditions";
 import { describeDefinitionChanges, formatDetails } from "./details";
+import { diffStyle } from "./style";
+/** Every line a diff code block holds is blank, or starts with a marker a highlighter knows. */
+const expectDiffLines = (output: string) => {
+  for (const line of output.split("\n")) {
+    expect(line).not.toContain("\x1b");
+    expect(line).not.toMatch(/^(--- |\+\+\+ )/);
+    expect(line).toMatch(/^($|[+\-!#] | |@@ .* @@$)/);
+  }
+};
 
 const rule = (key: string, percentage = 100) => ({ key, conditions: "*", percentage });
 const feature = (rules: unknown) => ({ rules });
-const report = (before: unknown, after: unknown, entity = "feature") =>
-  formatDetails(describeDefinitionChanges(entity, before, after)).join("\n");
+const report = (before: unknown, after: unknown, entity = "feature") => {
+  const details = describeDefinitionChanges(entity, before, after);
+  expectDiffLines(formatDetails(details, diffStyle).join("\n"));
+  return formatDetails(details).join("\n");
+};
 
 describe("core: diff reads a flipped comparison of two reads as the same", () => {
   const view: ConditionsView = { options: {}, expressions: false };
@@ -385,10 +397,16 @@ describe("core: Featurevisor diff details", () => {
 
   describe("conditions", () => {
     const tree = [{ attribute: "plan", operator: "in", value: ["paid", "enterprise"] }];
-    const written = (view?: ConditionsView) => (before: unknown, after: unknown) =>
-      formatDetails(
-        describeDefinitionChanges("segment", { conditions: before }, { conditions: after }, view),
-      ).join("\n");
+    const written = (view?: ConditionsView) => (before: unknown, after: unknown) => {
+      const details = describeDefinitionChanges(
+        "segment",
+        { conditions: before },
+        { conditions: after },
+        view,
+      );
+      expectDiffLines(formatDetails(details, diffStyle).join("\n"));
+      return formatDetails(details).join("\n");
+    };
     const expressions: ConditionsView = { options: {}, expressions: true };
 
     it("are unchanged when written as an expression building the same tree", () => {
@@ -423,5 +441,67 @@ describe("core: Featurevisor diff details", () => {
     expect(report(undefined, { defaultValue: 3 }, "variable")).toContain(
       'Definition added\n    {\n      "defaultValue": 3\n    }',
     );
+  });
+
+  describe("in a diff code block", () => {
+    const changedRule = describeDefinitionChanges(
+      "feature",
+      { rules: { production: [rule("allocated", 100)] } },
+      { rules: { production: [rule("allocated", 80)] } },
+    );
+
+    it("writes a changed value as a removed line and an added line", () => {
+      expect(formatDetails(changedRule, diffStyle)).toEqual([
+        '   Rules ("production")',
+        '     Rule "allocated" updated',
+        "-      Rollout percentage: 100",
+        "+      Rollout percentage: 80",
+      ]);
+      expect(formatDetails(changedRule)).toEqual([
+        '  Rules ("production")',
+        '    Rule "allocated" updated',
+        "      Rollout percentage: 100 → 80",
+      ]);
+    });
+
+    it("marks every line of an added or removed value", () => {
+      const lines = formatDetails(
+        describeDefinitionChanges("variable", undefined, { defaultValue: 3 }),
+        diffStyle,
+      );
+      expect(lines).toEqual([
+        "+  Definition added",
+        "+    {",
+        '+      "defaultValue": 3',
+        "+    }",
+      ]);
+    });
+
+    it("writes conditions on one line each side", () => {
+      const lines = formatDetails(
+        describeDefinitionChanges(
+          "segment",
+          { conditions: [{ attribute: "plan", operator: "equals", value: "a" }] },
+          { conditions: [{ attribute: "plan", operator: "equals", value: "b" }] },
+        ),
+        diffStyle,
+      );
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toMatch(/^-  Conditions: /);
+      expect(lines[1]).toMatch(/^\+  Conditions: /);
+    });
+
+    it("marks a reordered list on both sides", () => {
+      const lines = formatDetails(
+        describeDefinitionChanges(
+          "feature",
+          { rules: { production: [rule("a"), rule("b")] } },
+          { rules: { production: [rule("b"), rule("a")] } },
+        ),
+        diffStyle,
+      );
+      expect(lines).toContain('-    Rule order (reordered): ["a","b"]');
+      expect(lines).toContain('+    Rule order (reordered): ["b","a"]');
+    });
   });
 });

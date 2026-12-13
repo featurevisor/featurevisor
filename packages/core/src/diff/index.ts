@@ -15,6 +15,7 @@ import {
   type DiffDetail,
   type InheritanceChange,
 } from "./details";
+import { diffStyle, textStyle, type DiffStyle } from "./style";
 import { DiffGit, diffError, type DiffSelection, type GitFile } from "./git";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import { getTargetSchemaKeys } from "../targeting";
@@ -389,47 +390,53 @@ export function diffDefinitions(
   return result;
 }
 
-export function formatDefinitionDiff(result: DefinitionDiff, colour = false): string {
-  const paint = (value: string, code: number) => (colour ? `\x1b[${code}m${value}\x1b[0m` : value);
-  const lines = [`Comparing ${result.from.ref} → ${result.to.ref}`];
-  for (const warning of result.warnings) lines.push(paint(`Warning: ${warning}`, 33));
+export function formatDefinitionDiff(
+  result: DefinitionDiff,
+  style: DiffStyle = textStyle(),
+): string {
+  const lines = [style.comparing(`Comparing ${result.from.ref} → ${result.to.ref}`)];
+  for (const warning of result.warnings) lines.push(...style.warning(warning));
   if (result.rewritten.length) {
     const count = result.rewritten.length;
     lines.push(
-      paint(
+      ...style.note(
         `Conditions written another way that evaluates the same, in ${count} ${count === 1 ? "file" : "files"}: ${result.rewritten.slice(0, 5).join(", ")}${count > 5 ? ` and ${count - 5} more` : ""}`,
-        2,
       ),
     );
   }
   if (!result.changes.length) {
     lines.push(
-      result.reason === "primary" ? "No changes on the primary branch." : "No definition changes.",
+      style.context(
+        result.reason === "primary"
+          ? "No changes on the primary branch."
+          : "No definition changes.",
+      ),
     );
     return lines.join("\n");
   }
   for (const entity of result.changes) {
-    const code = entity.kind === "added" ? 32 : entity.kind === "removed" ? 31 : 33;
-    const marker = entity.kind === "added" ? "+" : entity.kind === "removed" ? "−" : "~";
     lines.push(
       "",
-      paint(
-        `${marker} ${entity.entity} ${entity.key}${entity.set ? ` (set: ${entity.set})` : ""}`,
-        code,
+      style.heading(
+        entity.kind,
+        entity.entity,
+        `${entity.key}${entity.set ? ` (set: ${entity.set})` : ""}`,
       ),
     );
     if (entity.entity === "config") {
-      lines.push(`  ${entity.kind}: ${entity.file}`);
+      lines.push(style.context(`  ${entity.kind}: ${entity.file}`));
       continue;
     }
-    lines.push(...formatDetails(entity.details, colour));
+    lines.push(...formatDetails(entity.details, style));
     for (const change of entity.inheritance || []) {
-      lines.push(`  ${paint(formatInheritanceChange(change), 36)}`);
+      lines.push(style.inheritance("  ", formatInheritanceChange(change)));
     }
   }
   lines.push(
     "",
-    `${result.summary.added} added, ${result.summary.changed} changed, ${result.summary.removed} removed`,
+    style.context(
+      `${result.summary.added} added, ${result.summary.changed} changed, ${result.summary.removed} removed`,
+    ),
   );
   return lines.join("\n");
 }
@@ -447,8 +454,15 @@ export const diffPlugin: Plugin = {
       command: "diff --from=HEAD --to=working-tree --json",
       description: "Compare uncommitted definitions as JSON",
     },
+    {
+      command: "diff --from=main --to=HEAD --format=diff",
+      description: "Compare for a diff code block, to colour lines in a comment",
+    },
   ],
   handler: async ({ rootDirectoryPath, projectConfig, parsed }) => {
+    if (parsed.format === "diff" && parsed.json) {
+      diffError("--format=diff cannot be used with --json. Choose one output.");
+    }
     const result = diffDefinitions(rootDirectoryPath, projectConfig, {
       from: parsed.from,
       to: parsed.to,
@@ -457,7 +471,12 @@ export const diffPlugin: Plugin = {
     console.log(
       parsed.json
         ? JSON.stringify(result, null, parsed.pretty ? 2 : undefined)
-        : formatDefinitionDiff(result, !!process.stdout.isTTY && !process.env.NO_COLOR),
+        : formatDefinitionDiff(
+            result,
+            parsed.format === "diff"
+              ? diffStyle
+              : textStyle(!!process.stdout.isTTY && !process.env.NO_COLOR),
+          ),
     );
   },
 };
