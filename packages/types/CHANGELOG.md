@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.19.0](https://github.com/featurevisor/featurevisor/compare/v4.18.0...v4.19.0) (2026-12-13)
+
+### Features
+
+* queries from the CLI and saved in the project ([#454](https://github.com/featurevisor/featurevisor/issues/454)) ([a9c4ed4](https://github.com/featurevisor/featurevisor/commit/a9c4ed412b672d4ad4c1b03fd68886492a6af728))
+
+
 ## [4.16.0](https://github.com/featurevisor/featurevisor/compare/v4.15.0...v4.16.0) (2026-12-08)
 
 ### Features
