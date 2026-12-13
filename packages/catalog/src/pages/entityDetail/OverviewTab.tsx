@@ -68,7 +68,7 @@ export function OverviewTab() {
 
   return (
     <div className="space-y-6">
-      {/* A ready Query report, linked only where the Catalog offers Query, in beta */}
+      {/* A ready Query report, linked only where the Catalog offers Query */}
       {manifest.query && (detail.type === "feature" || detail.type === "variable") && (
         <WhoGetsThis type={detail.type} entityKey={detail.key} setKey={setKey} />
       )}

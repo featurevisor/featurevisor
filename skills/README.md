@@ -40,7 +40,7 @@ One skill, `featurevisor`, for Featurevisor v4:
 - **Testing**: feature, segment and global variable specs, checks, standalone scenarios, matrices, targets, JSON reports and exact case reruns.
 - **Querying**: `list`, `find-usage`, `find-duplicate-segments`, `evaluate --explain`, `assess-distribution` and `diff` for answering questions without reading YAML by hand.
 - **Visual review**: the Catalog in watch mode, so changes made by prompt appear in the browser as they are saved.
-- **Catalog queries**: FQL reports on the Catalog's Query page, in beta with `--with-query`, for questions across the whole project as shareable tables, from rollouts in progress to what several users get.
+- **Catalog queries**: FQL reports from `featurevisor query` and the Catalog's Query page, for questions across the whole project as shareable tables, from rollouts in progress to what several users get.
 - **Applications**: the JavaScript SDK in Node.js, browsers, edge runtimes and React Native, React and Vue, typed code generation, validating forms and API bodies with `@featurevisor/schemas`, SDKs in other languages and their spec runners, and OpenFeature providers.
 - **Recipes**: gradual rollouts, A/B and multivariate tests, kill switches, scheduled launches, early access programmes, entitlements, version gates and flag cleanup.
 - **Upgrades**: v3 to v4 and v2 to v3, for projects and applications, in an order that keeps them deployable. `migrate` rewrites a v3 project's definitions for v4.

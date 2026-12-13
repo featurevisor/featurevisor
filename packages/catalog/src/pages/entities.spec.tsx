@@ -232,7 +232,7 @@ describe("Catalog entity surfaces", () => {
     expect(html).not.toContain(">Groups<");
   });
 
-  it("links Query, in beta, only from a Catalog run with --with-query", () => {
+  it("links Query only from a Catalog run with --with-query", () => {
     const shell = (query?: boolean) =>
       renderToStaticMarkup(
         <MemoryRouter initialEntries={["/features"]}>
@@ -243,7 +243,7 @@ describe("Catalog entity surfaces", () => {
       );
     expect(shell()).not.toContain('href="/query"');
     expect(shell(true)).toContain('href="/query"');
-    expect(shell(true)).toContain(">Beta<");
+    expect(shell(true)).not.toContain(">Beta<");
   });
 
   it("names a watch mode refresh to the second and a static export to the minute", () => {

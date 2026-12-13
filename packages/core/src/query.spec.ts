@@ -75,7 +75,7 @@ describe("core: featurevisor query", () => {
     const fromFile = await query("example-1", { file });
     const fromStdin = await query("example-1", {}, { stdin: GAPS });
     expect(fromArgument.code).toBe(0);
-    expect(fromArgument.stdout).toMatch(/^key\n\w+\n\w+\n\w+\n\n3 of \d+ rows · FQL is in beta\n$/);
+    expect(fromArgument.stdout).toMatch(/^key\n\w+\n\w+\n\w+\n\n3 of \d+ rows\n$/);
     expect(fromFile).toEqual(fromArgument);
     expect(fromStdin).toEqual(fromArgument);
   });
@@ -127,7 +127,7 @@ describe("core: featurevisor query", () => {
     fs.writeFileSync(file, GAPS);
     const failing = await query("example-1", { file, exitCode: true });
     expect(failing.code).toBe(1);
-    expect(failing.stdout).toContain("FQL is in beta");
+    expect(failing.stdout).toMatch(/\n3 of \d+ rows\n$/);
     expect(failing.stderr).toMatch(
       /gaps\.fql returned 3 of \d+ rows, and --exit-code expects none/,
     );
@@ -136,7 +136,7 @@ describe("core: featurevisor query", () => {
       fql: "FROM features WHERE key = 'nothing'",
       exitCode: true,
     });
-    expect(passing).toEqual({ code: 0, stdout: "0 rows · FQL is in beta\n", stderr: "" });
+    expect(passing).toEqual({ code: 0, stdout: "0 rows\n", stderr: "" });
   });
 
   it("points at a query that does not parse, and exits apart from failing rows", async () => {

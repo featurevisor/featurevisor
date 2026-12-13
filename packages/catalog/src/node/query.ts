@@ -10,7 +10,7 @@ import { toMarkdown } from "../query/markdown";
 import { evaluates } from "../query/report";
 import { EVALUATION_LIMIT, datafileEnvironments, runReport, type Result } from "../query/run";
 import { summaryOf } from "../query/summary";
-import { BETA_NOTE, toText } from "../query/text";
+import { toText } from "../query/text";
 import {
   buildCatalogQueryData,
   type CatalogPlugin,
@@ -189,7 +189,7 @@ export function createQueryPlugin(
 ): CatalogPlugin {
   return {
     command: "query [fql]",
-    description: `Run an FQL query against the project, as the Catalog's Query page does (${BETA_NOTE})`,
+    description: "Run an FQL query against the project, as the Catalog's Query page does",
     handler: async ({ rootDirectoryPath, projectConfig, datasource, parsed }) => {
       const io = getIO();
       if (parsed.json && parsed.format === "markdown") {

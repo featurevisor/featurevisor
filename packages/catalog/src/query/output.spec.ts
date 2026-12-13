@@ -8,7 +8,7 @@ import { toJson } from "./json";
 import { toMarkdown } from "./markdown";
 import { EVALUATION_LIMIT, datafileEnvironments, runReport } from "./run";
 import { headingsOf, summaryOf } from "./summary";
-import { BETA_NOTE, toText, valueText } from "./text";
+import { toText, valueText } from "./text";
 
 const nl = JSON.stringify([{ attribute: "country", operator: "equals", value: "nl" }]);
 
@@ -89,7 +89,7 @@ describe("query output", () => {
         "checkout  growth-team, payments  Pay in one step  false",
         "search    platform-team                           true",
         "",
-        `2 rows · ${BETA_NOTE}`,
+        "2 rows",
       ].join("\n"),
     );
   });
@@ -145,13 +145,11 @@ describe("query output", () => {
   });
 
   it("says how many rows LIMIT left out", () => {
-    expect(toText(run("FROM features SELECT key ORDER BY key LIMIT 1"))).toContain(
-      `1 of 2 rows · ${BETA_NOTE}`,
-    );
+    expect(toText(run("FROM features SELECT key ORDER BY key LIMIT 1"))).toContain("1 of 2 rows");
   });
 
   it("prints only the summary when nothing matches", () => {
-    expect(toText(run("FROM features WHERE key = 'nothing'"))).toBe(`0 rows · ${BETA_NOTE}`);
+    expect(toText(run("FROM features WHERE key = 'nothing'"))).toBe("0 rows");
   });
 
   it("paints headings bold and the summary dim only when asked", () => {
@@ -159,7 +157,7 @@ describe("query output", () => {
     expect(toText(result)).not.toContain("\x1b[");
     const coloured = toText(result, { colour: true });
     expect(coloured.split("\n")[0]).toBe("\x1b[1mkey\x1b[22m");
-    expect(coloured).toContain(`\x1b[2m2 rows · ${BETA_NOTE}\x1b[22m`);
+    expect(coloured).toContain("\x1b[2m2 rows\x1b[22m");
   });
 
   it("writes the page's Markdown, splitting a pivot's columns as the table does", () => {

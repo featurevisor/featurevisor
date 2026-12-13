@@ -161,7 +161,7 @@ export interface CatalogExportOptions {
   /** Branch for source and edit links, instead of discovering it from Git. */
   branch?: string;
   /**
-   * Link the Query page, in beta, from the sidebar, lists and Overviews. The page answers at
+   * Link the Query page from the sidebar, lists and Overviews. The page answers at
    * `/query` either way, for anyone who visits it.
    */
   query?: boolean;
@@ -178,7 +178,7 @@ export interface CatalogServeOptions {
   testReport?: string;
   /** Branch for source and edit links, instead of discovering it from Git. */
   branch?: string;
-  /** Link the Query page, in beta, as `CatalogExportOptions.query` does */
+  /** Link the Query page as `CatalogExportOptions.query` does */
   query?: boolean;
 }
 
@@ -3667,7 +3667,7 @@ export function createCatalogApi(runtime: CatalogRuntime) {
   };
 }
 
-/** `--with-query` links the Query page, in beta, from the sidebar, lists and Overviews */
+/** `--with-query` links the Query page from the sidebar, lists and Overviews */
 function withQuery(parsed: CatalogPluginParsedOptions): boolean {
   return Boolean(parsed.withQuery || parsed["with-query"]);
 }
@@ -4010,7 +4010,7 @@ export function createCatalogPlugin(
       },
       {
         command: "catalog --with-query",
-        description: "Link the Query page, in beta, from the Catalog's sidebar and lists",
+        description: "Link the Query page from the Catalog's sidebar and lists",
       },
     ],
   };

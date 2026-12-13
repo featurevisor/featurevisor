@@ -2,7 +2,7 @@
 
 FQL is a small read-only query language that answers questions about a project as tables. Run a query with `featurevisor query`, keep the ones a team needs in `queries/`, and open them on the Catalog's **Query** page. Both read what is defined, and what people get by evaluating with the real SDK against the datafiles `build` would write. The public docs are at https://featurevisor.com/docs/queries/.
 
-FQL is in **beta**. The language may still change, so check `npx featurevisor query --help`, or the cheat sheet on the page (its **?** button), when something here does not parse.
+When something here does not parse, check `npx featurevisor query --help`, or the cheat sheet on the page (its **?** button).
 
 ## Running a query from the CLI
 

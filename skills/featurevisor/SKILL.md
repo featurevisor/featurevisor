@@ -186,8 +186,8 @@ Every CLI command is local and safe to run without asking, `fmt` included, excep
 | `npx featurevisor generate-code --language typescript --out-dir ./src`                    | Typed bindings for applications                                      |
 | `npx featurevisor build --no-state-files`                                                 | Build datafiles without touching state                               |
 | `npx featurevisor catalog`                                                                | Browsable read-only project UI with live reload                      |
-| `npx featurevisor catalog --with-query`                                                   | The same, with the Query page for FQL queries, in beta               |
-| `npx featurevisor query "<FQL>" --json`                                                   | A question across the project, answered as a table, in beta          |
+| `npx featurevisor catalog --with-query`                                                   | The same, with the Query page for FQL queries                        |
+| `npx featurevisor query "<FQL>" --json`                                                   | A question across the project, answered as a table                   |
 
 **Prefer the CLI to reading YAML by hand** for questions such as "what uses segment X?" or "why is this feature off for me?". Its `--json` output is authoritative and parseable. Repeatable `--target=<target>` options evaluate, test or list against specific target datafiles. Full reference: [cli.md](references/cli.md). Question playbook: [querying.md](references/querying.md).
 
@@ -309,7 +309,7 @@ Run `npx featurevisor evaluate --feature=<key> --context='{…}' --explain` rath
 
 `npx featurevisor catalog` serves a read-only UI of the whole project at `http://127.0.0.1:3000` and reloads on every saved change. For sessions with several changes, or users who prefer not to read YAML, start it once in the background and open the URL in your browser tool if you have one, or give it to the user. Use `--port=<n>` if 3000 is taken.
 
-For questions across the whole project as a table, such as what is rolling out, what differs between environments or what several people get, write an FQL query, in beta. Run it with `npx featurevisor query "<FQL>" --json` to read the answer yourself, or hand the user a link to the Catalog's **Query** page (`/query#q=…`), which answers at `/query` even without `--with-query`. Read [catalog-query.md](references/catalog-query.md) first.
+For questions across the whole project as a table, such as what is rolling out, what differs between environments or what several people get, write an FQL query. Run it with `npx featurevisor query "<FQL>" --json` to read the answer yourself, or hand the user a link to the Catalog's **Query** page (`/query#q=…`), which answers at `/query` even without `--with-query`. Read [catalog-query.md](references/catalog-query.md) first.
 
 ### Upgrades
 

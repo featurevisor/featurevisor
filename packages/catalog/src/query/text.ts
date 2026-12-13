@@ -1,8 +1,6 @@
 import type { Result, ResultValue } from "./run";
 import { headingsOf, summaryOf } from "./summary";
 
-export const BETA_NOTE = "FQL is in beta";
-
 /**
  * A value as a terminal table prints it: a list comma separated, a boolean as true or false,
  * nothing for no value, and an evaluated cell as the page writes it, such as `on` or `50%`
@@ -84,7 +82,7 @@ export function toText(result: Result, options: TextOptions = {}) {
   const evaluations = result.evaluations
     ? `, ${result.evaluations} evaluation${result.evaluations === 1 ? "" : "s"}`
     : "";
-  lines.push(dim(`${summary.shown}${evaluations} · ${BETA_NOTE}`));
+  lines.push(dim(`${summary.shown}${evaluations}`));
   if (summary.lens) lines.push(dim(summary.lens));
   if (summary.missing) {
     const missing = summary.missing;
