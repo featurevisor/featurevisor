@@ -86,7 +86,7 @@ function withOrderedSides(value: unknown): unknown {
 }
 
 /** The tree a `conditions` value builds, with its expressions expanded, in its simplest form */
-function built(value: unknown, view: ConditionsView): unknown {
+export function built(value: unknown, view: ConditionsView): unknown {
   if (value === undefined) return value;
   return simplestConditions(
     withOrderedSides(withPathLists(expandConditions(value as Conditions, view.options).conditions)),

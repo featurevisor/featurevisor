@@ -14,6 +14,7 @@ export interface DiffHint {
     | "variations_changed"
     | "rule_percentage_lowered"
     | "rule_weights_set"
+    | "rule_reallocated"
     | "rule_renamed"
     | "rule_added_above"
     | "rules_reordered"
@@ -39,7 +40,13 @@ function byEnvironment(value: unknown): Record<string, unknown[]> {
 
 const where = (environment: string) => (environment ? ` in ${nameOf(environment)}` : "");
 
-type Rule = { key?: unknown; percentage?: unknown; variationWeights?: unknown };
+type Rule = {
+  key?: unknown;
+  percentage?: unknown;
+  variationWeights?: unknown;
+  enabled?: unknown;
+  variation?: unknown;
+};
 
 const keyOf = (rule: unknown) =>
   record(rule) && typeof rule.key === "string" ? rule.key : undefined;
@@ -50,24 +57,49 @@ function alike(before: unknown, after: unknown) {
   return isDeepStrictEqual(without(before, "key"), without(after, "key"));
 }
 
+/**
+ * What a lowered rule means for its users. A rule's `enabled` decides the flag whatever the
+ * bucket, unless it drops to 0%, and nobody has a feature a rule disables. Its `variation`
+ * decides the variation, so allocation moves nobody.
+ */
+function lowered(rule: Rule, was: number, now: number, variations: boolean): string | undefined {
+  if (rule.enabled === false) return undefined;
+  const losesFeature = rule.enabled === undefined || now === 0;
+  const switchesVariation = variations && rule.variation === undefined;
+  const change = `goes down from ${was}% to ${now}%`;
+  if (losesFeature) {
+    const allocation = switchesVariation
+      ? " Its allocation restarts, so users may switch variation."
+      : "";
+    return `${change}, so some matching users lose the feature.${allocation}`;
+  }
+  return switchesVariation
+    ? `${change}, so its allocation restarts and users may switch variation.`
+    : undefined;
+}
+
 function ruleHints(environment: string, before: unknown[], after: unknown[], variations: boolean) {
   const hints: DiffHint[] = [];
   const previous = new Map(before.map((rule) => [keyOf(rule), rule as Rule]));
   const next = new Map(after.map((rule) => [keyOf(rule), rule as Rule]));
   if (previous.has(undefined) || next.has(undefined)) return hints;
   const renamed = new Set<string>();
-  // A rule whose key alone changed, in the same place, is a new rule to the builder.
+  // A rule whose key changed, in the same place, is a new rule to the builder, whether or not
+  // anything else about it changed.
   before.forEach((rule, index) => {
     const key = keyOf(rule)!;
     const other = after[index];
     const otherKey = keyOf(other);
-    if (otherKey && !next.has(key) && !previous.has(otherKey) && alike(rule, other)) {
-      renamed.add(key).add(otherKey);
+    if (otherKey && !next.has(key) && !previous.has(otherKey)) {
+      // a rule alike but for its key is that rule renamed. One that differs more is also new
+      // to the rules below it, which the hint for a rule added above says.
+      const same = alike(rule, other);
+      if (same) renamed.add(key).add(otherKey);
       // without variations a rule allocates nothing, so its key decides nobody's outcome
       if (!variations) return;
       hints.push({
         code: "rule_renamed",
-        message: `Rule ${nameOf(key)}${where(environment)} is now ${nameOf(otherKey)}, so the builder treats it as a new rule and allocates its users again.`,
+        message: `Rule ${nameOf(key)}${where(environment)} ${same ? "is now" : "is replaced by"} ${nameOf(otherKey)}, so the builder treats it as a new rule and allocates its users again.`,
       });
     }
   });
@@ -90,17 +122,34 @@ function ruleHints(environment: string, before: unknown[], after: unknown[], var
     }
     const { percentage: was } = old;
     const { percentage: now } = rule as Rule;
-    if (typeof was === "number" && typeof now === "number" && now < was) {
-      hints.push({
-        code: "rule_percentage_lowered",
-        message: `Rule ${nameOf(key)}${where(environment)} goes down from ${was}% to ${now}%, so some matching users lose the feature.${variations ? " Its allocation restarts, so users may switch variation." : ""}`,
-      });
+    const numbers = typeof was === "number" && typeof now === "number";
+    if (numbers && now < was) {
+      const effect = lowered(rule as Rule, was, now, variations);
+      if (effect) {
+        hints.push({
+          code: "rule_percentage_lowered",
+          message: `Rule ${nameOf(key)}${where(environment)} ${effect}`,
+        });
+      }
     }
     const weights = (rule as Rule).variationWeights;
     if (weights !== undefined && !isDeepStrictEqual(weights, old.variationWeights)) {
       hints.push({
         code: "rule_weights_set",
         message: `Rule ${nameOf(key)}${where(environment)} sets its own variation weights, so its allocation restarts on every build.`,
+      });
+    } else if (
+      weights !== undefined &&
+      numbers &&
+      now > was &&
+      variations &&
+      (rule as Rule).variation === undefined
+    ) {
+      // A rule with its own weights is allocated again on every build, so raising it does not
+      // build on the users it had, as raising other rules does.
+      hints.push({
+        code: "rule_reallocated",
+        message: `Rule ${nameOf(key)}${where(environment)} goes up from ${was}% to ${now}% with its own variation weights, so its users are allocated again and some may switch variation.`,
       });
     }
   }
@@ -137,6 +186,16 @@ function exposureHints(before: unknown, after: unknown): DiffHint[] {
     }
     // from not exposed at all, any tags expose it more, not less
     if (!Array.isArray(now) || was === false) return [];
+    // no tags at all is no tagged datafile
+    if (!now.length) {
+      if (Array.isArray(was) && !was.length) return [];
+      return [
+        {
+          code: "exposure_removed",
+          message: `Now exposed to no tags${where(environment)}, so every tagged datafile leaves it out.`,
+        },
+      ];
+    }
     const lost = Array.isArray(was) ? was.filter((tag) => !now.includes(tag)) : undefined;
     if (lost && !lost.length) return [];
     const message = lost
@@ -148,6 +207,16 @@ function exposureHints(before: unknown, after: unknown): DiffHint[] {
 
 /** Datafiles leave these out when archived. Attributes, schemas and the rest never reach one. */
 const ARCHIVED_LEFT_OUT = ["feature", "segment", "variable"];
+
+/**
+ * A bucketBy as the bucket key it builds: one attribute alone, in a list or as the only choice
+ * of `or`, builds the same key (sdk/src/bucketer.ts)
+ */
+function bucketKeyOf(value: unknown): unknown {
+  if (typeof value === "string") return [value];
+  if (record(value) && Array.isArray(value.or) && value.or.length === 1) return value.or;
+  return value;
+}
 
 /** Hints for a definition that changed */
 export function describeHints(
@@ -163,7 +232,12 @@ export function describeHints(
     hints.push({ code: "archived", message: "Archived, so every datafile leaves it out." });
   }
   if (entity !== "feature") return hints;
-  if (!isDeepStrictEqual(before.bucketBy ?? defaultBucketBy, after.bucketBy ?? defaultBucketBy)) {
+  if (
+    !isDeepStrictEqual(
+      bucketKeyOf(before.bucketBy ?? defaultBucketBy),
+      bucketKeyOf(after.bucketBy ?? defaultBucketBy),
+    )
+  ) {
     hints.push({
       code: "bucket_by_changed",
       message: "Bucket by changed, so every user is bucketed again.",

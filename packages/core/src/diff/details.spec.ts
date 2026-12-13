@@ -1,5 +1,10 @@
 import { sameConditions, withBuiltConditions, type ConditionsView } from "./conditions";
-import { describeDefinitionChanges, formatDefinition, formatDetails } from "./details";
+import {
+  describeDefinition,
+  describeDefinitionChanges,
+  formatDefinition,
+  formatDetails,
+} from "./details";
 import { diffStyle } from "./style";
 /** Every line a diff code block holds is blank, or starts with a marker a highlighter knows. */
 const expectDiffLines = (output: string) => {
@@ -771,5 +776,45 @@ describe("core: Featurevisor diff details", () => {
         ),
       ).toEqual(["  Checks", '    Check 2 (feature foo) added (position 2): has variation "b"']);
     });
+  });
+});
+
+describe("core: diff reads values written another way for what they mean", () => {
+  it("writes values a format reads alike as written, such as one bucketBy attribute", () => {
+    expect(report({ bucketBy: "userId" }, { bucketBy: ["userId"] })).toBe(
+      '  Bucket by: "userId" → ["userId"]',
+    );
+  });
+
+  it("pairs force entries whose conditions are only written another way", () => {
+    const entry = (conditions: unknown, variation = "treatment") => ({ conditions, variation });
+    const userId = { attribute: "userId", operator: "equals", value: "test-force-id" };
+    const before = { force: [entry([userId]), entry("*", "control")] };
+    const after = { force: [entry(userId), entry("*", "treatment")] };
+    expect(report(before, after)).toBe(
+      ["  Force", "    Force entry 2 updated", "      Variation: control → treatment"].join("\n"),
+    );
+  });
+
+  it("names assertions that read alike by what they test with, when they are added", () => {
+    const assertion = (country: string) => ({
+      environment: "staging",
+      at: 40,
+      context: { country },
+      expectedToBeEnabled: true,
+    });
+    const lines = formatDefinition(
+      describeDefinition(
+        "test",
+        { feature: "footer", assertions: [assertion("de"), assertion("ch")] },
+        "added",
+      ),
+      "added",
+    );
+    expect(lines).toEqual([
+      "  2 assertions",
+      '    Assertion 1 (staging, at 40): country "de"',
+      '    Assertion 2 (staging, at 40): country "ch"',
+    ]);
   });
 });

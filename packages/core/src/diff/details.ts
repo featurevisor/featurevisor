@@ -3,11 +3,13 @@ import { isDeepStrictEqual } from "node:util";
 import { ENVIRONMENT_KEYS, writesEnvironment } from "../config/environmentSettings";
 import { DEADLINE_FIELDS } from "../metadata";
 import { lineEdits } from "../rewrite/diff";
-import { align } from "../rewrite/lines";
+import { alignLines } from "./align";
 import {
+  built,
   conditionLines,
   describeConditions,
   sameConditions,
+  withBuiltConditions,
   type ConditionsView,
 } from "./conditions";
 import { ENTITY_SHAPES, titleOf, type Brief, type BriefWords, type Shape } from "./shapes";
@@ -72,7 +74,7 @@ const CONTEXT = 3;
 
 /** The lines of two blocks that changed, with up to three lines around each change */
 export function lineDiff(before: string[], after: string[]): DiffLine[] {
-  const edits = lineEdits(before, after);
+  const edits = lineEdits(before, after, alignLines);
   const near = edits.map((_, index) =>
     edits
       .slice(Math.max(0, index - CONTEXT), index + CONTEXT + 1)
@@ -106,6 +108,8 @@ function changedValue(
   format?: ValueFormat,
 ): DiffDetail[] {
   const text = { before: inline(before, format), after: inline(after, format) };
+  // values a format writes alike, such as userId and [userId] as names, read as written
+  if (format && text.before === text.after) return changedValue(label, before, after, view);
   const multiline = (value: unknown) => typeof value === "string" && value.includes("\n");
   if (
     fitsOnOneLine(text.before) &&
@@ -252,10 +256,16 @@ const MOST_PAIRS_WEIGHED = 250_000;
  * between them the most alike, in order. An item inserted or removed then changes no other.
  * Each pair is [before index, after index], one side missing for an item added or removed.
  */
-function pairs(before: unknown[], after: unknown[]): Array<[number?, number?]> {
-  const matched = align(
-    before.map((value) => JSON.stringify(value)),
-    after.map((value) => JSON.stringify(value)),
+function pairs(
+  before: unknown[],
+  after: unknown[],
+  /** An item as it is compared, such as with its conditions as the trees they build */
+  comparable: (value: unknown) => unknown = (value) => value,
+): Array<[number?, number?]> {
+  const forms = { before: before.map(comparable), after: after.map(comparable) };
+  const matched = alignLines(
+    forms.before.map((value) => JSON.stringify(value)),
+    forms.after.map((value) => JSON.stringify(value)),
   );
   const result: Array<[number?, number?]> = [];
   // leaves only for items left between equal ones, measured once each
@@ -281,9 +291,9 @@ function pairs(before: unknown[], after: unknown[]): Array<[number?, number?]> {
     const width = columns + 1;
     const alike = new Float64Array(rows * columns);
     for (let row = 0; row < rows; row++) {
-      const left = (previous[i + row] ??= leaves(before[i + row]));
+      const left = (previous[i + row] ??= leaves(forms.before[i + row]));
       for (let column = 0; column < columns; column++) {
-        const right = (next[j + column] ??= leaves(after[j + column]));
+        const right = (next[j + column] ??= leaves(forms.after[j + column]));
         alike[row * columns + column] = likeness(left, right);
       }
     }
@@ -458,7 +468,10 @@ function changedList(
       const at = was === index ? `${index + 1}` : `${was + 1}, now ${index + 1}`;
       return explained ? `${shape.noun} at position ${at}` : `${shape.noun} ${at}${about(value)}`;
     };
-    for (const [from, to] of pairs(before, after)) {
+    // items alike once their conditions are built pair, so a condition written another way
+    // changes no item
+    const comparable = (value: unknown) => withBuiltShape(shape.item, value, view);
+    for (const [from, to] of pairs(before, after, comparable)) {
       if (from === undefined) {
         children.push({
           ...describeAs(
@@ -914,9 +927,24 @@ function describeTestSpec(
 ): DiffDetail[] {
   const assertions = Array.isArray(value.assertions) ? value.assertions : [];
   const list = shape.fields().assertions as ListShape;
-  const named: DiffDetail[] = assertions
-    .slice(0, LISTED_ASSERTIONS)
-    .map((assertion, index) => ({ label: itemLabel(list, assertion, index)[0], kind }));
+  const listed = assertions.slice(0, LISTED_ASSERTIONS);
+  const labels = listed.map((assertion, index) => itemLabel(list, assertion, index)[0]);
+  // assertions named alike but for their number say what they test with, when it is short
+  const alike = (label: string) => label.replace(/^\S+ \d+/, "");
+  const repeated = new Set(
+    labels.map(alike).filter((about, index, all) => all.indexOf(about) !== index),
+  );
+  const named: DiffDetail[] = listed.map((assertion, index) => {
+    const context = record(assertion) && record(assertion.context) ? assertion.context : undefined;
+    const words = context
+      ? Object.entries(context)
+          .map(([key, value]) => `${nameOf(key)} ${inline(value)}`)
+          .join(", ")
+      : "";
+    const withContext =
+      repeated.has(alike(labels[index])) && words && fitsOnOneLine(`${labels[index]}: ${words}`);
+    return { label: withContext ? `${labels[index]}: ${words}` : labels[index], kind };
+  });
   if (assertions.length > LISTED_ASSERTIONS) {
     named.push({ label: `and ${assertions.length - LISTED_ASSERTIONS} more`, kind });
   }
@@ -981,6 +1009,62 @@ export function formatInheritanceChange({
 }
 
 const TREES: DiffView = { options: {}, expressions: false };
+
+/** A value with every `conditions` its shape holds as the tree it builds, for comparing meaning */
+function withBuiltShape(shape: Shape, value: unknown, view: DiffView): unknown {
+  switch (shape.kind) {
+    case "conditions":
+      return built(value, view);
+    case "map": {
+      if (!record(value)) return value;
+      const shapes = shape.fields();
+      return Object.fromEntries(
+        Object.entries(value).map(([key, child]) => [
+          key,
+          shapes[key] ? withBuiltShape(shapes[key], child, view) : child,
+        ]),
+      );
+    }
+    case "dict":
+      if (!record(value)) return value;
+      return Object.fromEntries(
+        Object.entries(value).map(([key, child]) => [
+          key,
+          withBuiltShape(shape.value, child, view),
+        ]),
+      );
+    case "list":
+      return Array.isArray(value)
+        ? value.map((child) => withBuiltShape(shape.item, child, view))
+        : value;
+    case "environments":
+      if (record(value)) {
+        return Object.fromEntries(
+          Object.entries(value).map(([key, child]) => [
+            key,
+            withBuiltShape(shape.value, child, view),
+          ]),
+        );
+      }
+      return withBuiltShape(shape.value, value, view);
+    default:
+      return value;
+  }
+}
+
+/** The entity types whose conditions Core finds by location, as the builder reads them */
+const LOCATED = ["feature", "segment", "variable", "schema"];
+
+/**
+ * A definition with every `conditions` value as the tree it builds, so definitions that only
+ * write conditions another way compare equal. Other entity types, such as attributes with
+ * schema mutations, are read through their shape.
+ */
+export function withMeaning(entity: string, value: unknown, view: DiffView): unknown {
+  if (LOCATED.includes(entity)) return withBuiltConditions(entity, value, view);
+  const shape = ENTITY_SHAPES[entity];
+  return shape ? withBuiltShape(shape, value, view) : value;
+}
 
 export function describeDefinitionChanges(
   entity: string,

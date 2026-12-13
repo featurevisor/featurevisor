@@ -161,30 +161,43 @@ In a project that allows expressions, declared conditions print as expressions, 
 npx featurevisor diff
 npx featurevisor diff --from=main --to=HEAD
 npx featurevisor diff --from=HEAD --to=working-tree --json --pretty
+npx featurevisor diff --from=main --to=HEAD --format=diff
 ```
 
-Compares authored definitions between Git references, semantically:
+Compares authored definitions between Git references, in words:
 
 ```text
-Comparing HEAD → working-tree
+Changes on checkout-rollout since it branched from main (6f3c763)
 
-~ feature checkout
-  Rules
-    Rule "everyone" updated
-      Rollout percentage: 10 → 25
+~ Feature checkout
+  Rules in production
+    Rule everyone updated
+      Rollout: 50% → 30%
+  ! Rule everyone in production goes down from 50% to 30%, so some matching users lose the feature.
 
-+ variable maintenanceMode
-  Definition added
+→ Feature liveChat renamed to supportChat
+  ! A feature key is part of its bucket key, so every user is bucketed again.
 
-1 added, 1 changed, 0 removed
++ Variable maintenanceMode: Kill switch for the whole checkout
+  Tags: web, mobile
+  Metadata
+    Owner: "platform-team"
+  Type: boolean
+  Default value: false
+
+1 feature changed and 1 renamed. 1 variable added.
 ```
 
-- Without options it compares `HEAD` with the working tree when there are uncommitted changes, otherwise the current branch with the primary branch.
+- Without options it compares `HEAD` with the working tree when the project has uncommitted changes, otherwise a branch with where it left the primary branch, as a pull request does, or on the primary branch its unpushed commits with its upstream. The first line says which. Only the project's definitions and configuration count as uncommitted.
+- Every definition type reads in words: rollouts as shares, switches as `on` and `off`, conditions in words or as expressions, long values as only their changed lines. A removed definition is one line, an added one is written out, and a definition removed and another added with the same value is one rename.
 - Rules and overrides match by key, variations by value and variables by name, so inserting a rule is one addition rather than changes to every rule after it. Formatting, comments and key order are ignored.
 - Conditions that evaluate the same are the same, such as an expression and the tree it builds, or a list of one condition and that condition. Files that only change like this, after `convert` or `fmt --simplify`, are listed apart and not reported as changed.
+- `!` lines are hints about users who move: a feature renamed or bucketed by something else, variations or weights changed, a rule lowered, replaced, added above others or reordered, exposure removed or a definition archived. They compare the definitions at both ends, not the last build's state files. JSON gives each one's `code` and `message` under `hints`.
+- A file that does not parse is listed as `! Feature <key>` with the parser's message, the rest still prints, and the command exits with 2, as it does for any error.
+- `--format=diff` prints the same report for a `diff` code block, for a pull request comment. Wrap it in a fence of four backticks.
 - It reads definitions only. It does not evaluate, lint or build.
 
-Use it to summarize your own changes for the user, and to review a branch.
+Use it to summarize your own changes for the user, repeating its hints, and to review a branch. Full docs: <https://featurevisor.com/docs/cli/#diff>.
 
 ## build
 

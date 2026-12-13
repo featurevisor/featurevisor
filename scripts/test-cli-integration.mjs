@@ -205,7 +205,8 @@ function testDefinitionDiff(projectDirectoryPath, sets = false) {
     fail(projectDirectoryPath, ["diff", "--set=missing"], /does not exist/);
   }
   const invalid = execute(projectDirectoryPath, ["diff", "--from=missing", "--json"]);
-  assert.equal(invalid.status, 1);
+  // errors exit with 2, as fmt's and query's do
+  assert.equal(invalid.status, 2);
   assert.equal(JSON.parse(invalid.stderr).error.code, "diff_error");
   assert.equal(invalid.stdout, "");
   pass("diff reports structured failures without partial output");

@@ -8,6 +8,7 @@ import { FilesystemAdapter } from "../datasource/filesystemAdapter";
 import { compareValues, type ValueChange } from "./compare";
 import { withBuiltConditions } from "./conditions";
 import {
+  withMeaning,
   describeDefinition,
   describeDefinitionChanges,
   describeInheritanceChanges,
@@ -22,6 +23,7 @@ import {
 import { describeHints, describeRenameHints, type DiffHint } from "./hints";
 import { diffStyle, textStyle, type DiffStyle } from "./style";
 import { DiffGit, diffError, type DiffSelection, type GitFile } from "./git";
+import { formatFeaturevisorCLIError } from "../error";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import { getTargetSchemaKeys } from "../targeting";
 import { describeEnvironmentsWidening } from "./schemaWidening";
@@ -60,6 +62,8 @@ export interface EntityChange extends Entity {
   description?: string;
   /** What a test spec tests */
   subject?: { entity: string; key: string };
+  /** What a renamed test spec tested before, when it follows a renamed definition */
+  previousSubject?: { entity: string; key: string };
   /** Changes that move users or leave the definition out of datafiles */
   hints?: DiffHint[];
   /** What this change means for environments that inherit, when anything */
@@ -123,13 +127,17 @@ function describeDeliveredWidening(
 /** A file that could not be parsed at one endpoint */
 class UnparsableFile extends Error {}
 
-/** The first line of a description, short enough for a heading */
+/** The first line of a description, short enough for a heading, never cut inside a character */
 function headline(description: unknown): string | undefined {
   if (typeof description !== "string") return undefined;
   const line = description.trim().split("\n")[0];
   if (!line) return undefined;
-  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+  const characters = Array.from(line);
+  return characters.length > 80 ? `${characters.slice(0, 79).join("")}…` : line;
 }
+
+/** Text with Windows line endings as Unix ones, as Git compares a file checked out with them */
+const unixLines = (text: string | undefined) => text?.replace(/\r\n/g, "\n");
 
 export function diffDefinitions(
   rootDirectoryPath: string,
@@ -144,12 +152,19 @@ export function diffDefinitions(
   }
   const git = new DiffGit(rootDirectoryPath);
   const parser = config.parser as CustomParser;
+  // Paths from the repository's root, through the project's own path as Git resolves it, so a
+  // project reached through a symbolic link is found in its repository.
   const relative = (directory: string): string => {
-    const value = path.relative(git.root, directory).split(path.sep).join("/");
+    const fromProject = path.relative(rootDirectoryPath, directory);
+    const value = path.isAbsolute(fromProject)
+      ? fromProject
+      : path.posix
+          .normalize(`${git.prefix}${fromProject.split(path.sep).join("/")}`)
+          .replace(/\/$/, "");
     if (value === ".." || value.startsWith("../") || path.isAbsolute(value)) {
       diffError("All compared definition directories must be inside the Git working tree.");
     }
-    return value;
+    return value === "." ? "" : value;
   };
   const configPath = relative(path.join(rootDirectoryPath, CONFIG_MODULE_NAME));
   const prefix = (directory: string) => {
@@ -176,7 +191,21 @@ export function diffDefinitions(
   const pathspecs = owned.some((value) => value === "")
     ? ["."]
     : Array.from(new Set(owned.map((value) => value.replace(/\/$/, ""))));
-  const selection = git.select(options.from, options.to, pathspecs);
+  // A file that is neither a definition nor the configuration, such as a backup left by a
+  // merge tool, is not a change to compare. A symbolic link is, since the comparison reports it.
+  const symbolicLink = (file: string) => {
+    try {
+      return fs.lstatSync(path.join(git.root, file)).isSymbolicLink();
+    } catch {
+      return false;
+    }
+  };
+  const selection = git.select(
+    options.from,
+    options.to,
+    pathspecs,
+    (file) => file === configPath || file.endsWith(`.${parser.extension}`) || symbolicLink(file),
+  );
   const beforeFiles = git.files(selection.from, pathspecs);
   const afterFiles = git.files(selection.to, pathspecs);
   const allFiles = [...beforeFiles, ...afterFiles];
@@ -347,9 +376,14 @@ export function diffDefinitions(
   const changedSchemas: Array<{ key: string; set?: string }> = [];
   /** The signatures of added and removed definitions' values, to find renames among them */
   const signatures = new Map<EntityChange, string>();
+  /** Added and removed definitions' values as compared, for test specs that follow a rename */
+  const meanings = new Map<EntityChange, unknown>();
   for (const file of compared) {
-    const previousContent = before.contents.get(file);
-    const nextContent = after.contents.get(file);
+    // the configuration compares as text, whatever line endings its checkout has
+    const text = (content: string | undefined) =>
+      file === configPath ? unixLines(content) : content;
+    const previousContent = text(before.contents.get(file));
+    const nextContent = text(after.contents.get(file));
     if (previousContent === nextContent) continue;
     const entity = { ...identified.get(file)! };
     let previous: unknown;
@@ -382,8 +416,8 @@ export function diffDefinitions(
     if (
       kind === "changed" &&
       !compareValues(
-        withBuiltConditions(entity.entity, previous, view),
-        withBuiltConditions(entity.entity, next, view),
+        withMeaning(entity.entity, previous, view),
+        withMeaning(entity.entity, next, view),
       ).length
     ) {
       result.rewritten.push(file);
@@ -423,10 +457,9 @@ export function diffDefinitions(
       if (description) change.description = description;
       // A removed definition is named only. An added one is written out in words.
       if (kind === "added") change.details = describeDefinition(entity.entity, next, kind, view);
-      signatures.set(
-        change,
-        signature(entity.entity, withBuiltConditions(entity.entity, value, view)),
-      );
+      const meaning = withMeaning(entity.entity, value, view);
+      meanings.set(change, meaning);
+      signatures.set(change, signature(entity.entity, meaning));
     }
     const inheritance = describeInheritanceChanges(
       entity.entity,
@@ -437,7 +470,7 @@ export function diffDefinitions(
     if (inheritance.length) change.inheritance = inheritance;
     result.changes.push(change);
   }
-  result.changes = findRenames(result.changes, signatures);
+  result.changes = findRenames(result.changes, signatures, meanings);
   for (const change of result.changes) {
     if (change.kind !== "error") result.summary[change.kind]++;
   }
@@ -502,8 +535,8 @@ export function diffDefinitions(
   const currentConfig = git
     .contents([{ path: configPath }], { ref: "working-tree" })
     .get(configPath);
-  const configs = [before.contents.get(configPath), after.contents.get(configPath)];
-  if (configs[0] !== configs[1] || configs[0] !== currentConfig) {
+  const configs = [before.contents.get(configPath), after.contents.get(configPath)].map(unixLines);
+  if (configs[0] !== configs[1] || configs[0] !== unixLines(currentConfig)) {
     result.warnings.push(
       "Compared or current project configuration differs. Definitions are compared using the current parser and directory layout; historical layouts may contain additional files. Review configuration and directory moves with git diff. Historical configuration is not executed.",
     );
@@ -538,6 +571,7 @@ function signature(entity: string, value: unknown): string {
 function findRenames(
   changes: EntityChange[],
   signatures: Map<EntityChange, string>,
+  meanings: Map<EntityChange, unknown>,
 ): EntityChange[] {
   const byValue = new Map<string, { removed: EntityChange[]; added: EntityChange[] }>();
   for (const change of changes) {
@@ -569,6 +603,57 @@ function findRenames(
     if (hints.length) renamed.hints = hints;
     replaced.set(next, renamed);
     replaced.set(previous, undefined);
+  }
+  // A test spec renamed with the definition it tests, and changed only to name it, follows
+  // that rename: removed, it reads the same as the one added once its subject's key is the
+  // new one.
+  const renamedTo = new Map<string, string>();
+  for (const [change, renamed] of replaced) {
+    if (renamed && renamed.previousKey !== renamed.key && change.kind === "added") {
+      renamedTo.set(
+        `${renamed.entity}\u0000${renamed.set ?? ""}\u0000${renamed.previousKey}`,
+        renamed.key,
+      );
+    }
+  }
+  if (renamedTo.size) {
+    const unpaired = (kind: "added" | "removed") =>
+      changes.filter(
+        (change) => change.entity === "test" && change.kind === kind && !replaced.has(change),
+      );
+    const added = new Map<string, EntityChange[]>();
+    for (const change of unpaired("added")) {
+      const id = signatures.get(change)!;
+      added.set(id, [...(added.get(id) ?? []), change]);
+    }
+    for (const previous of unpaired("removed")) {
+      const subject = previous.subject;
+      const key =
+        subject &&
+        renamedTo.get(`${subject.entity}\u0000${previous.set ?? ""}\u0000${subject.key}`);
+      const value = meanings.get(previous);
+      if (!subject || !key || !value || typeof value !== "object") continue;
+      const followed = signature("test", { ...(value as object), [subject.entity]: key });
+      const candidates = added.get(followed) ?? [];
+      if (candidates.length !== 1) continue;
+      const [next] = candidates;
+      replaced.set(next, {
+        entity: next.entity,
+        key: next.key,
+        ...(next.set !== undefined ? { set: next.set } : {}),
+        file: next.file,
+        kind: "renamed",
+        previousKey: previous.key,
+        previousFile: previous.file,
+        ...(previous.set !== undefined ? { previousSet: previous.set } : {}),
+        subject: { entity: subject.entity, key },
+        previousSubject: subject,
+        changes: [],
+        details: [],
+      });
+      replaced.set(previous, undefined);
+      added.delete(followed);
+    }
   }
   return changes.flatMap((change) => {
     if (!replaced.has(change)) return [change];
@@ -654,8 +739,15 @@ export function describeSelection(result: DiffSelection): string {
   switch (result.reason) {
     case "uncommitted":
       return `Uncommitted changes, compared with HEAD${short(result.from.commit)}`;
-    case "branch":
-      return `Changes on ${result.branch ?? `HEAD${short(result.to.commit)}`}, compared with ${result.defaultBranch ?? result.from.ref}${short(result.from.commit)}`;
+    case "branch": {
+      const branch = result.branch ?? `HEAD${short(result.to.commit)}`;
+      const primary = result.defaultBranch ?? result.from.ref;
+      return result.mergeBase
+        ? `Changes on ${branch} since it branched from ${primary}${short(result.mergeBase)}`
+        : `Changes on ${branch}, compared with ${primary}${short(result.from.commit)}`;
+    }
+    case "upstream":
+      return `Unpushed changes on ${result.branch}, compared with ${result.upstream}${short(result.from.commit)}`;
     case "primary":
       return `Nothing to compare on ${result.defaultBranch ?? "the primary branch"}. Pass --from to compare with an earlier commit.`;
     default:
@@ -685,6 +777,10 @@ function entityName(change: EntityChange, namespaceCharacter: string): string {
     const prefix = `scenarios${namespaceCharacter}`;
     return withoutSpec.startsWith(prefix) ? withoutSpec.slice(prefix.length) : withoutSpec;
   };
+  if (change.kind === "renamed" && change.previousSubject) {
+    const { entity, key } = change.previousSubject;
+    return `for ${entity} ${key}${set(change.previousSet)}`;
+  }
   if (change.kind === "renamed") return `${plain(change.previousKey!)}${set(change.previousSet)}`;
   const describedAs = change.description ? `: ${change.description}` : "";
   if (change.subject) {
@@ -706,7 +802,7 @@ export function formatDefinitionDiff(
     const commits = result.aheadOfDefault === 1 ? "1 commit" : `${result.aheadOfDefault} commits`;
     output.push(
       ...style.note(
-        `This branch also has ${commits} since ${result.defaultBranch}. Run featurevisor diff --from=${result.defaultBranch} to include them.`,
+        `This branch also has ${commits} since ${result.defaultBranch}. Run featurevisor diff --from=${result.mergeBase ? result.mergeBase.slice(0, 7) : result.defaultBranch} to include them.`,
       ),
     );
   }
@@ -734,7 +830,7 @@ export function formatDefinitionDiff(
     const name = entityName(change, namespaceCharacter);
     const renamedTo =
       change.kind === "renamed"
-        ? `${change.key}${change.set !== undefined ? ` (set ${change.set})` : ""}`
+        ? `${change.previousSubject && change.subject ? change.subject.key : change.key}${change.set !== undefined ? ` (set ${change.set})` : ""}`
         : undefined;
     const kind = change.kind === "error" ? "broken" : change.kind;
     output.push("", style.heading(kind, type, name, renamedTo));
@@ -772,14 +868,23 @@ export const diffPlugin: Plugin = {
     },
   ],
   handler: async ({ rootDirectoryPath, projectConfig, parsed }) => {
-    if (parsed.format === "diff" && parsed.json) {
-      diffError("--format=diff cannot be used with --json. Choose one output.");
+    // Errors exit with 2, as fmt's and query's do, which leaves 1 to mean changes were found.
+    let result: DefinitionDiff;
+    try {
+      if (parsed.format === "diff" && parsed.json) {
+        diffError("--format=diff cannot be used with --json. Choose one output.");
+      }
+      result = diffDefinitions(rootDirectoryPath, projectConfig, {
+        from: parsed.from,
+        to: parsed.to,
+        set: parsed.set,
+      });
+    } catch (error) {
+      console.error(
+        formatFeaturevisorCLIError(error, { json: !!parsed.json, pretty: !!parsed.pretty }),
+      );
+      return 2;
     }
-    const result = diffDefinitions(rootDirectoryPath, projectConfig, {
-      from: parsed.from,
-      to: parsed.to,
-      set: parsed.set,
-    });
     if (parsed.json) {
       console.log(JSON.stringify(result, null, parsed.pretty ? 2 : undefined));
     } else {
@@ -790,6 +895,6 @@ export const diffPlugin: Plugin = {
       console.log(formatDefinitionDiff(result, style, projectConfig.namespaceCharacter));
     }
     // A definition that could not be compared fails the command, after the rest is reported.
-    return result.summary.errors === 0;
+    return result.summary.errors === 0 ? 0 : 2;
   },
 };

@@ -151,7 +151,7 @@ Run this loop after every change. It is how you prove a change does what the use
 3. **Specs.** Add or update the matching spec in the same change, then run `npx featurevisor test --key-pattern=<key>`. A failure prints a rerun command with an exact `--case`. `--json` gives each case's `errors` with `path`, `expected` and `actual`.
 4. **Explain representative contexts.** `npx featurevisor evaluate --feature=<key> --context='{…}' --explain` shows the matched rule, the bucket, and pass or fail for each condition. Use one context inside the audience and one outside it.
 5. **Coverage gaps.** `npx featurevisor test --uncovered` lists features and global variables without specs.
-6. **Summarize the change.** `npx featurevisor diff` reports semantic changes against `HEAD`, such as `Rule "everyone" updated, Rollout percentage: 10 → 25`. Use it for your summary to the user.
+6. **Summarize the change.** `npx featurevisor diff` reports your uncommitted changes, or a clean branch's changes since it left the primary branch, in words, such as `Rule everyone updated` and `Rollout: 10% → 25%`. Lines marked `!` are hints: changes that move users, such as a lowered rollout or a renamed feature. Use it for your summary to the user, and repeat every hint.
 
 `npx featurevisor build --no-state-files` confirms the datafiles build, and a running `npx featurevisor catalog` shows every change as it is saved.
 
