@@ -86,11 +86,22 @@ describe("core: queries kept in the project", () => {
     expect(errors).toEqual([
       expect.stringMatching(/^bare description: Required/),
       "bare metadata: Missing metadata, which this project requires on queries.",
-      "typo query: The query does not parse, at line 2, column 7: No property called ownr. Try key, kind, description, tags, owner, owners and more, or metadata.<key>.",
+      "typo query: The query does not parse: No property called ownr. Try key, kind, description, tags, owner, owners and more, or metadata.<key>.",
       expect.stringMatching(
-        /^unknown query: The query does not parse, at line 1, column \d+: No environment called staging\. The project has production\./,
+        /^unknown query: The query does not parse: No environment called staging\. The project has production\./,
       ),
     ]);
+    // At the file's own line and column, inside the block scalar and on one line alike
+    const at = (key: string) =>
+      result.errors
+        .filter((error) => error.key === key)
+        .map(({ line, column, endColumn }) => ({
+          line,
+          column,
+          endColumn,
+        }));
+    expect(at("typo")).toEqual([{ line: 6, column: 9, endColumn: 13 }]);
+    expect(at("unknown")).toEqual([{ line: 4, column: 34, endColumn: 41 }]);
   });
 
   it("lints a query spec's subject and expectations", async () => {

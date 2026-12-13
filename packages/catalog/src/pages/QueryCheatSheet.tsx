@@ -171,7 +171,7 @@ const CELLS: Array<[string, React.ReactNode]> = [
 /** The line above the results names how cells read */
 const LENSES: Array<[string, React.ReactNode]> = [
   ["Audience", "Everyone matching each row, so rollouts read as shares."],
-  ["One context", "CONTEXT has what each feature buckets by, or the report has AT."],
+  ["One context", "CONTEXT has what each feature buckets by, or the query has AT."],
   ["Mixed", "Some of each, and the line under it names what CONTEXT lacks."],
   ["Exact", "Everyone matching each row gets the same value."],
 ];
@@ -200,7 +200,7 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
   </>,
   <>
     Without SELECT, rows show <Code>key</Code>, <Code>description</Code>, <Code>owner</Code> and{" "}
-    <Code>tags</Code>, or the row's own read when the report evaluates. Without FROM, SELECT is
+    <Code>tags</Code>, or the row's own read when the query evaluates. Without FROM, SELECT is
     needed and bare names are the context's attributes.
   </>,
   <>
@@ -211,9 +211,9 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
     ORDER BY sorts a flag by its share, <Code>deadlineStatus</Code> by urgency and text naturally,
     blanks last.
   </>,
-  <>A report runs up to 20,000 evaluations: rows × contexts × environments × reads.</>,
+  <>A query runs up to 20,000 evaluations: rows × contexts × environments × reads.</>,
   <>
-    The query lives in the link after <Code>#</Code>, so Copy link shares the report, and Copy as
+    The query lives in the link after <Code>#</Code>, so Copy link shares the results, and Copy as
     Markdown copies its table.
   </>,
 ];

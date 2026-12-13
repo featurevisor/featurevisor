@@ -3118,7 +3118,10 @@ export async function exportCatalog(
       schemaVersion: CATALOG_SCHEMA_VERSION,
       generatedAt: new Date().toISOString(),
       router: options.browserRouter === false ? "hash" : "browser",
-      ...(options.query ? { query: true } : {}),
+      // A project that keeps saved queries has opted in already, so its queries are reachable
+      ...(options.query || Object.values(setIndexes).some((index) => index.queries?.length)
+        ? { query: true }
+        : {}),
       sets: projectConfig.sets,
       setKeys: projectConfig.sets ? sortSetKeys(executions.map((execution) => execution.set)) : [],
       projectConfig: {

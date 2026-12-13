@@ -35,13 +35,18 @@ export function summaryOf(result: Result): ResultSummary {
   return { shown, lens, missing };
 }
 
-/** Each heading, with a matrix's spread columns split by what goes across, as the table splits them */
+/** Each heading, with a pivot's spread columns split by what goes across, as the table splits them */
 export function headingsOf(result: Result): string[] {
-  // Split as the table splits: only when more than one environment or context goes across
+  // Split as the table splits: only when more than one environment, context or value goes across
   const split = result.matrix && result.across.length > 1;
   return result.columns.flatMap((column) =>
     column.spread && split
-      ? result.across.map((label) => `${column.heading.text} (${label ?? "none"})`)
+      ? result.across.map((label) =>
+          // `(any other)` keeps its own brackets, rather than gaining a second pair
+          /^\(.*\)$/.test(label ?? "")
+            ? `${column.heading.text} ${label}`
+            : `${column.heading.text} (${label ?? "none"})`,
+        )
       : [column.heading.text],
   );
 }

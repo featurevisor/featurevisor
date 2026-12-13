@@ -2038,7 +2038,7 @@ describe("catalog export", () => {
     ]);
   });
 
-  it("records --with-query in the manifest, and leaves it out otherwise", async () => {
+  it("records --with-query, or saved queries, in the manifest, and leaves it out otherwise", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-query-"));
     const read = () =>
       JSON.parse(fs.readFileSync(path.join(root, "catalog", "data", "manifest.json"), "utf8"));
@@ -2055,6 +2055,19 @@ describe("catalog export", () => {
       ...options,
       query: true,
     });
+    expect(read().query).toBe(true);
+    // A project that keeps saved queries links the page without the option
+    await exportCatalog(
+      createRuntime(),
+      root,
+      createProjectConfig(root),
+      {
+        ...createDatasource(),
+        listQueries: async () => ["ownerless"],
+        readQuery: async () => ({ description: "Without an owner", query: "FROM features" }),
+      },
+      options,
+    );
     expect(read().query).toBe(true);
   });
 

@@ -68,10 +68,10 @@ describe("core: featurevisor query", () => {
   });
   afterAll(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
-  it("reads a report from an argument, a file or standard input, alike", async () => {
+  it("reads a query from an argument, a file or standard input, alike", async () => {
     const file = path.join(scratch, "gaps.fql");
     fs.writeFileSync(file, GAPS);
-    const fromArgument = await query("example-1", { report: GAPS });
+    const fromArgument = await query("example-1", { fql: GAPS });
     const fromFile = await query("example-1", { file });
     const fromStdin = await query("example-1", {}, { stdin: GAPS });
     expect(fromArgument.code).toBe(0);
@@ -80,27 +80,27 @@ describe("core: featurevisor query", () => {
     expect(fromStdin).toEqual(fromArgument);
   });
 
-  it("says how to give a report when there is none, or two", async () => {
+  it("says how to give a query when there is none, or two", async () => {
     const none = await query("example-1", {});
     expect(none.code).toBe(2);
     expect(none.stderr).toContain(
-      "Give a report as an argument, with --file, with --key, or on standard input",
+      "Give a query as an argument, with --file, with --key, or on standard input",
     );
     for (const two of [
-      { report: GAPS, file: "gaps.fql" },
-      { report: GAPS, key: "ownerless" },
+      { fql: GAPS, file: "gaps.fql" },
+      { fql: GAPS, key: "ownerless" },
       { file: "gaps.fql", key: "ownerless" },
     ]) {
       const both = await query("example-1", two);
       expect(both.code).toBe(2);
-      expect(both.stderr).toContain("Give the report one way");
+      expect(both.stderr).toContain("Give the query one way");
     }
     const missing = await query("example-1", { file: "nowhere.fql" });
     expect(missing.code).toBe(2);
-    expect(missing.stderr).toContain("No report file at nowhere.fql");
+    expect(missing.stderr).toContain("No query file at nowhere.fql");
     const empty = await query("example-1", {}, { stdin: "  \n" });
     expect(empty.code).toBe(2);
-    expect(empty.stderr).toContain("The report is empty");
+    expect(empty.stderr).toContain("The query is empty");
   });
 
   it("runs a query kept in the project by its key, as its FQL runs", async () => {
@@ -108,7 +108,7 @@ describe("core: featurevisor query", () => {
     const { datasource } = project("example-1");
     const text = (await datasource.readQuery("rollouts.inProgress")).query;
     expect(saved.code).toBe(0);
-    expect(saved).toEqual(await query("example-1", { report: text, json: true }));
+    expect(saved).toEqual(await query("example-1", { fql: text, json: true }));
     expect(JSON.parse(saved.stdout).rows.length).toBeGreaterThan(0);
 
     const unknown = await query("example-1", { key: "nope" });
@@ -122,7 +122,7 @@ describe("core: featurevisor query", () => {
     expect(check.stderr).toMatch(/^ownerless returned \d+ rows, and --exit-code expects none/);
   });
 
-  it("fails a check with --exit-code when rows come back, naming the report", async () => {
+  it("fails a check with --exit-code when rows come back, naming the query", async () => {
     const file = path.join(scratch, "gaps.fql");
     fs.writeFileSync(file, GAPS);
     const failing = await query("example-1", { file, exitCode: true });
@@ -133,18 +133,18 @@ describe("core: featurevisor query", () => {
     );
 
     const passing = await query("example-1", {
-      report: "FROM features WHERE key = 'nothing'",
+      fql: "FROM features WHERE key = 'nothing'",
       exitCode: true,
     });
     expect(passing).toEqual({ code: 0, stdout: "0 rows · FQL is in beta\n", stderr: "" });
   });
 
-  it("points at a report that does not parse, and exits apart from failing rows", async () => {
-    const result = await query("example-1", { report: "FROM features\nWHERE ownr notExists" });
+  it("points at a query that does not parse, and exits apart from failing rows", async () => {
+    const result = await query("example-1", { fql: "FROM features\nWHERE ownr notExists" });
     expect(result.code).toBe(2);
     expect(result.stderr).toBe(
       [
-        "The report does not parse.",
+        "The query does not parse.",
         "2:7: No property called ownr. Try key, kind, description, tags, owner, owners and more, or metadata.<key>.",
         "  WHERE ownr notExists",
         "        ^^^^",
@@ -154,7 +154,7 @@ describe("core: featurevisor query", () => {
 
     // With --json the error is the CLI's own shape, with the parse errors in its details
     const json = await query("example-1", {
-      report: "FROM features WHERE ownr notExists",
+      fql: "FROM features WHERE ownr notExists",
       json: true,
     });
     expect(json.code).toBe(2);
@@ -163,7 +163,7 @@ describe("core: featurevisor query", () => {
       error: {
         code: "query_parse",
         message: expect.stringContaining(
-          "The report does not parse.\n1:21: No property called ownr.",
+          "The query does not parse.\n1:21: No property called ownr.",
         ),
         details: {
           errors: [{ message: expect.any(String), line: 1, column: 21, start: 20, end: 24 }],
@@ -173,13 +173,13 @@ describe("core: featurevisor query", () => {
   });
 
   it("refuses two outputs and an unusable limit before reading the project", async () => {
-    const both = await query("example-1", { report: GAPS, json: true, format: "markdown" });
+    const both = await query("example-1", { fql: GAPS, json: true, format: "markdown" });
     expect(both.code).toBe(2);
     expect(JSON.parse(both.stderr).error).toMatchObject({
       code: "query_options",
       message: expect.stringContaining("--json and --format=markdown"),
     });
-    const limit = await query("example-1", { report: GAPS, maxEvaluations: 0 });
+    const limit = await query("example-1", { fql: GAPS, maxEvaluations: 0 });
     expect(limit.code).toBe(2);
     expect(limit.stderr).toContain("--max-evaluations takes a whole number above zero");
   });
@@ -187,32 +187,32 @@ describe("core: featurevisor query", () => {
   it("stops at the page's evaluation limit unless raised", async () => {
     const report =
       "FROM features SELECT key, feature(key) FOR EACH country ['nl', 'de'] ENVIRONMENT staging, production";
-    const capped = await query("example-1", { report, maxEvaluations: 10 });
+    const capped = await query("example-1", { fql: report, maxEvaluations: 10 });
     expect(capped.code).toBe(2);
     expect(capped.stderr).toMatch(
-      /The report needs (\d+) evaluations, more than the limit of 10\. .* --max-evaluations=\1\./,
+      /The query needs (\d+) evaluations, more than the limit of 10\. .* --max-evaluations=\1\./,
     );
-    const raised = await query("example-1", { report, maxEvaluations: 100000 });
+    const raised = await query("example-1", { fql: report, maxEvaluations: 100000 });
     expect(raised.code).toBe(0);
   });
 
   it("prints Markdown and JSON from the same rows as the table", async () => {
     const report =
       "FROM features WHERE key in ['foo', 'bar', 'qux'] SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key";
-    const markdown = await query("example-1", { report, format: "markdown" });
+    const markdown = await query("example-1", { fql: report, format: "markdown" });
     expect(markdown.code).toBe(0);
     const lines = markdown.stdout.trimEnd().split("\n");
     expect(lines[0]).toBe("| key | enabled (staging) | enabled (production) |");
     expect(lines[1]).toBe("| --- | --- | --- |");
     expect(lines.slice(2).map((line) => line.split(" | ")[0])).toEqual(["| bar", "| foo", "| qux"]);
 
-    const json = JSON.parse((await query("example-1", { report, json: true })).stdout);
+    const json = JSON.parse((await query("example-1", { fql: report, json: true })).stdout);
     expect(json.environments).toEqual(["staging", "production"]);
     expect(json.pivot).toBe("environment");
     expect(json.headings).toEqual(["key", "enabled (staging)", "enabled (production)"]);
     expect(json.rows.map((row: any) => row.entity.key)).toEqual(["bar", "foo", "qux"]);
     // The table, the Markdown and the JSON print the same cells
-    const table = (await query("example-1", { report })).stdout;
+    const table = (await query("example-1", { fql: report })).stdout;
     for (const row of json.rows) {
       const texts = [row.values[0].text, ...row.values[1].map((cell: any) => cell.text)];
       expect(markdown.stdout).toContain(`| ${texts.join(" | ")} |`);
@@ -221,31 +221,31 @@ describe("core: featurevisor query", () => {
   });
 
   it("paints the table only for a terminal", async () => {
-    const coloured = await query("example-1", { report: GAPS }, { tty: true });
+    const coloured = await query("example-1", { fql: GAPS }, { tty: true });
     expect(coloured.stdout.startsWith("\x1b[1mkey")).toBe(true);
-    expect((await query("example-1", { report: GAPS })).stdout).not.toContain("\x1b[");
+    expect((await query("example-1", { fql: GAPS })).stdout).not.toContain("\x1b[");
   });
 
   it("queries one set at a time", async () => {
-    const unset = await query("example-sets", { report: "FROM features SELECT key" });
+    const unset = await query("example-sets", { fql: "FROM features SELECT key" });
     expect(unset.code).toBe(2);
     expect(unset.stderr).toContain(
       "Pass --set=<set> to choose a set. Available sets: admin, storefront.",
     );
     const unknown = await query("example-sets", {
-      report: "FROM features SELECT key",
+      fql: "FROM features SELECT key",
       set: "nope",
     });
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain('Unknown set "nope"');
-    const admin = await query("example-sets", { report: "FROM features SELECT key", set: "admin" });
+    const admin = await query("example-sets", { fql: "FROM features SELECT key", set: "admin" });
     expect(admin.code).toBe(0);
     expect(admin.stdout).toContain("promoBanner");
   });
 
   it("evaluates a project without environments in its one datafile", async () => {
     const result = await query("example-no-environments", {
-      report: "FROM features SELECT key, feature(key) LIMIT 2",
+      fql: "FROM features SELECT key, feature(key) LIMIT 2",
       json: true,
     });
     expect(result.code).toBe(0);
@@ -279,7 +279,7 @@ describe("core: featurevisor query", () => {
     ];
     for (const context of contexts) {
       const report = `FROM features WHERE key in [${features.map((key) => `'${key}'`).join(", ")}] SELECT key, feature(key), feature(key).variation CONTEXT ${JSON.stringify(context).replace(/"/g, "'")} ENVIRONMENT staging, production`;
-      const json = JSON.parse((await query("example-1", { report, json: true })).stdout);
+      const json = JSON.parse((await query("example-1", { fql: report, json: true })).stdout);
       expect(json.rows).toHaveLength(features.length * 2);
       for (const row of json.rows) {
         const printed: string[] = [];

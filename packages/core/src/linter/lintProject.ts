@@ -402,12 +402,13 @@ export async function lintProject(
     fullPath: string,
     stringPath: (string | number)[],
     range: { start: ExpressionPosition; end: ExpressionPosition },
+    within = "expression",
   ): LintErrorItem {
     const location = locateExpression(fullPath, stringPath, range.start, range.end);
     if (!location) {
       return {
         ...item,
-        message: `${item.message} (line ${range.start.line}, column ${range.start.column} of the expression)`,
+        message: `${item.message} (line ${range.start.line}, column ${range.start.column} of the ${within})`,
       };
     }
     const located: LintErrorItem = {
@@ -1998,15 +1999,30 @@ export async function lintProject(
           await reportZodValidationError("query", key, fullPath, result.error);
         } else {
           const { parseFql, project } = await parserFor();
+          // Each at its line and column in the file, with the line and carets under the place
           for (const error of parseFql(parsed.query, project).errors) {
-            await reportSimpleError({
-              entityType: "query",
-              key,
+            const item = locateExpressionItem(
+              {
+                filePath: path.relative(process.cwd(), fullPath),
+                entityType: "query",
+                key,
+                path: ["query"],
+                code: "invalid_query",
+                message: `The query does not parse: ${error.message}`,
+              },
               fullPath,
-              message: `The query does not parse, at line ${error.line}, column ${error.column}: ${error.message}`,
-              pathParts: ["query"],
-              code: "invalid_query",
-            });
+              ["query"],
+              {
+                start: { offset: error.start, line: error.line, column: error.column },
+                end: {
+                  offset: error.end,
+                  line: error.line,
+                  column: error.column + error.end - error.start,
+                },
+              },
+              "query",
+            );
+            await printExpressionError(item, fullPath);
           }
         }
         await reportDeadlines("query", key, fullPath, parsed);

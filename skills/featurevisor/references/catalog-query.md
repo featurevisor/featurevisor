@@ -1,10 +1,42 @@
-# Querying the Catalog with FQL
+# Querying a project with FQL
 
-The Catalog's **Query** page answers questions about a project as tables, written in FQL, a small read-only query language. It reads what is defined from the Catalog's index, and what people get by evaluating with the real SDK against the same datafiles `build` writes. A report lives in its link, so it can be shared and reopened as it was.
+FQL is a small read-only query language that answers questions about a project as tables. Run a query with `featurevisor query`, keep the ones a team needs in `queries/`, and open them on the Catalog's **Query** page. Both read what is defined, and what people get by evaluating with the real SDK against the datafiles `build` would write. The public docs are at https://featurevisor.com/docs/queries/.
 
-Query is in **beta**. The language may still change, so check the cheat sheet on the page (its **?** button) when something here does not parse.
+FQL is in **beta**. The language may still change, so check `npx featurevisor query --help`, or the cheat sheet on the page (its **?** button), when something here does not parse.
 
-## Turning it on
+## Running a query from the CLI
+
+```bash
+npx featurevisor query "FROM features WHERE owner notExists SELECT key, description"
+npx featurevisor query --file=gaps.fql
+npx featurevisor query --key=rollouts.inProgress
+```
+
+- `--json` prints the rows with each cell's `text`, `value` and `why`, which is what to parse. `--pretty` indents it.
+- `--format=markdown` prints a Markdown table for a pull request comment.
+- `--exit-code` exits with 1 when rows come back, so a query that finds problems is a CI check. A query that does not run exits with 2, and its error names the line and column with carets under the place.
+- `--max-evaluations=<n>` raises the limit of 20,000, and `--set=<set>` picks a set.
+- Standard input works too: `cat gaps.fql | npx featurevisor query`.
+
+## Saved queries
+
+A query a team asks again belongs in `queries/<key>.yml`, with `description` (required), `metadata` (optional) and `query`, the FQL as a block. Subdirectories are namespaces, so `queries/rollouts/inProgress.yml` is `rollouts.inProgress`. Lint parses each one against the project, `fmt` formats them, and `npx featurevisor list --queries` lists them. In a project with Sets, each set keeps its own.
+
+A test spec holds one to its answer:
+
+```yaml
+query: ownerless
+
+assertions:
+  - description: Only these two have no owner yet
+    expectedKeys:
+      - chatFileUpload
+      - showCookieBanner
+```
+
+`expectedKeys` is each row's key in order, or each group's title, and `expectedRows` how many rows come back before LIMIT. `npx featurevisor test --entity-type=query` runs them. Native SDK runners skip query specs.
+
+## Turning it on in the Catalog
 
 ```bash
 npx featurevisor catalog --with-query
@@ -12,7 +44,7 @@ npx featurevisor catalog export --with-query
 npx featurevisor catalog serve --with-query
 ```
 
-`--with-query` links the page from the Catalog: **Query** in the sidebar with a Beta badge, **Open in Query** under the lists of features, global variables, segments and attributes, and **Who gets this?** on each feature's and global variable's Overview. Without it, nothing links to the page, but it still answers at `/query` for anyone who visits it, so you can always link a user straight to a report.
+`--with-query` links the page from the Catalog: **Query** in the sidebar with a Beta badge, **Open in Query** under the lists of features, global variables, segments and attributes, and **Who gets this?** on each feature's and global variable's Overview. A project that keeps saved queries links it without the flag, with a **Saved** menu of them, and `/query#key=<key>` opens one by key. Otherwise nothing links to the page, but it still answers at `/query` for anyone who visits it, so you can always link a user straight to a query.
 
 ## Linking to a report
 
@@ -35,16 +67,16 @@ With a browser tool, open a report's link, wait for that line, then read the tab
 
 ## When to use FQL, and when the CLI
 
-| Need                                                             | Use                                          |
-| ---------------------------------------------------------------- | -------------------------------------------- |
-| Many definitions, contexts or environments at once, as one table | FQL                                          |
-| Counts, grouping and sorting across the project                  | FQL                                          |
-| A report someone else can open, change and share                 | FQL link                                     |
-| Every condition, probe and bucket behind one evaluation          | `npx featurevisor evaluate --explain`        |
-| Scripts, CI and anything that must be parsed                     | The CLI's `--json` output ([cli.md](cli.md)) |
-| What changed between Git references                              | `npx featurevisor diff`                      |
+| Need                                                             | Use                                                                           |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Many definitions, contexts or environments at once, as one table | FQL                                                                           |
+| Counts, grouping and sorting across the project                  | FQL                                                                           |
+| A report someone else can open, change and share                 | FQL link                                                                      |
+| Every condition, probe and bucket behind one evaluation          | `npx featurevisor evaluate --explain`                                         |
+| Scripts, CI and anything that must be parsed                     | `featurevisor query --json`, or another command's `--json` ([cli.md](cli.md)) |
+| What changed between Git references                              | `npx featurevisor diff`                                                       |
 
-FQL runs in the browser, not as a command, so the CLI stays the authority for automation. Both evaluate with the same SDK.
+FQL runs from the CLI and in the Catalog alike, with the same SDK `evaluate` uses, so a query's answer equals `evaluate --json` for the same feature, context and environment.
 
 ## The one rule
 

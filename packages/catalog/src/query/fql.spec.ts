@@ -375,7 +375,7 @@ describe("parseFql", () => {
       "key is not in GROUP BY. SELECT what GROUP BY names, and count().",
     ]);
     expect(messages("FROM features\nSELECT key\nORDER BY count()")).toEqual([
-      "count() counts groups, so it orders a report with GROUP BY.",
+      "count() counts groups, so it orders a query with GROUP BY.",
     ]);
     expect(messages("FROM features\nSELECT key\nPIVOT BY environment")[0]).toMatch(/needs a read/);
     expect(

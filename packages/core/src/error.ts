@@ -28,8 +28,8 @@ function getCLIErrorFields(error: unknown): FeaturevisorCLIErrorOptions | undefi
   if (!(error instanceof Error) || typeof (error as { code?: unknown }).code !== "string") {
     return undefined;
   }
-  const { code, details, exitCode } = error as Error & Partial<FeaturevisorCLIErrorOptions>;
-  return { code: code!, details, exitCode };
+  // Checked above to carry a code, so it has the shape already
+  return error as Error & FeaturevisorCLIErrorOptions;
 }
 
 /** The status the CLI exits with after an error */

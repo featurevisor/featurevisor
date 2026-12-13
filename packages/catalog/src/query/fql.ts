@@ -1332,9 +1332,9 @@ export function parseFql(
     }
     if (report.group.length || counting) {
       if (item.expr.kind !== "count" && !groupTexts.has(exprText(item.expr)))
-        fail(`ORDER a grouped report by what GROUP BY names, or by count().`, item.offset);
+        fail(`ORDER a grouped query by what GROUP BY names, or by count().`, item.offset);
     } else if (item.expr.kind === "count") {
-      fail("count() counts groups, so it orders a report with GROUP BY.", item.offset);
+      fail("count() counts groups, so it orders a query with GROUP BY.", item.offset);
       continue;
     } else {
       check(item, "ORDER BY");

@@ -65,7 +65,7 @@ async function readReport(
   const given = [argument, file, key].filter((value) => typeof value === "string").length;
   if (given > 1) {
     throw new QueryError(
-      "Give the report one way: as an argument, with --file, or with --key.",
+      "Give the query one way: as an argument, with --file, or with --key.",
       "query_input",
     );
   }
@@ -73,14 +73,14 @@ async function readReport(
   if (typeof file === "string") {
     const filePath = path.resolve(rootDirectoryPath, file);
     if (!fs.existsSync(filePath)) {
-      throw new QueryError(`No report file at ${file}.`, "query_input", { file });
+      throw new QueryError(`No query file at ${file}.`, "query_input", { file });
     }
     return { text: fs.readFileSync(filePath, "utf8"), source: file };
   }
   if (typeof argument === "string") return { text: argument };
   if (!io.stdin.isTTY) return { text: await readStream(io.stdin) };
   throw new QueryError(
-    'Give a report as an argument, with --file, with --key, or on standard input, such as: featurevisor query "FROM features WHERE owner notExists"',
+    'Give a query as an argument, with --file, with --key, or on standard input, such as: featurevisor query "FROM features WHERE owner notExists"',
     "query_input",
   );
 }
@@ -138,14 +138,14 @@ export async function runQuery(
   text: string,
   options: { source?: string; limit?: number } = {},
 ): Promise<{ result: Result; evaluated: string[] }> {
-  if (!text.trim()) throw new QueryError("The report is empty.", "query_input");
+  if (!text.trim()) throw new QueryError("The query is empty.", "query_input");
   const limit = options.limit ?? EVALUATION_LIMIT;
   const environments: string[] = data.projectConfig.environments || [];
   const { report, errors } = parseFql(text, projectOf(data.index, environments));
   if (!report || errors.length) {
     throw new QueryError(
       [
-        "The report does not parse.",
+        "The query does not parse.",
         ...errors.map((error) => formatParseError(error, text, options.source)),
       ].join("\n"),
       "query_parse",
@@ -174,7 +174,7 @@ export async function runQuery(
   });
   if (result.tooMany) {
     throw new QueryError(
-      `The report needs ${result.tooMany} evaluations, more than the limit of ${limit}. Narrow it with WHERE, fewer values, columns or environments, or raise the limit with --max-evaluations=${result.tooMany}.`,
+      `The query needs ${result.tooMany} evaluations, more than the limit of ${limit}. Narrow it with WHERE, fewer values, columns or environments, or raise the limit with --max-evaluations=${result.tooMany}.`,
       "query_limit",
       { evaluations: result.tooMany, limit },
     );
@@ -188,8 +188,8 @@ export function createQueryPlugin(
   getIO: () => QueryIO = () => process,
 ): CatalogPlugin {
   return {
-    command: "query [report]",
-    description: `Run an FQL report against the project, as the Catalog's Query page does (${BETA_NOTE})`,
+    command: "query [fql]",
+    description: `Run an FQL query against the project, as the Catalog's Query page does (${BETA_NOTE})`,
     handler: async ({ rootDirectoryPath, projectConfig, datasource, parsed }) => {
       const io = getIO();
       if (parsed.json && parsed.format === "markdown") {
@@ -203,9 +203,9 @@ export function createQueryPlugin(
         throw new QueryError("--max-evaluations takes a whole number above zero.", "query_options");
       }
 
-      const given = await readReport(parsed.report, parsed.file, parsed.key, rootDirectoryPath, io);
+      const given = await readReport(parsed.fql, parsed.file, parsed.key, rootDirectoryPath, io);
       if ("text" in given && !given.text.trim()) {
-        throw new QueryError("The report is empty.", "query_input");
+        throw new QueryError("The query is empty.", "query_input");
       }
       const data = await loadQueryData(
         runtime,
@@ -230,7 +230,7 @@ export function createQueryPlugin(
 
       if (parsed.exitCode && result.rows.length) {
         io.stderr.write(
-          `${input.source ?? "The report"} returned ${summaryOf(result).shown}, and --exit-code expects none.\n`,
+          `${input.source ?? "The query"} returned ${summaryOf(result).shown}, and --exit-code expects none.\n`,
         );
         return 1;
       }
@@ -246,16 +246,16 @@ export function createQueryPlugin(
         description: "Run a query kept in the project's queries directory, by its key",
       },
       {
-        command: "query --file=reports/gaps.fql --exit-code",
-        description: "Fail when a report in a file returns any rows",
+        command: "query --file=gaps.fql --exit-code",
+        description: "Fail when a query in a file returns any rows",
       },
       {
-        command: "query --file=reports/gaps.fql --format=markdown",
-        description: "Print a report as a Markdown table, for a pull request comment",
+        command: "query --file=gaps.fql --format=markdown",
+        description: "Print a query's rows as a Markdown table, for a pull request comment",
       },
       {
-        command: "query --file=reports/gaps.fql --json",
-        description: "Print a report's rows and why each cell reads as it does, for scripts",
+        command: "query --file=gaps.fql --json",
+        description: "Print a query's rows and why each cell reads as it does, for scripts",
       },
     ],
   };

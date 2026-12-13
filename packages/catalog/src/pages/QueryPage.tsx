@@ -892,7 +892,7 @@ function Results(props: { report: Report; index: CatalogIndex; setKey?: string }
     return (
       <EmptyState
         title={`${result.tooMany.toLocaleString()} evaluations is more than the page runs at once`}
-        description={`It runs up to ${EVALUATION_LIMIT.toLocaleString()}. Narrow the report with WHERE, fewer values, columns or environments.`}
+        description={`It runs up to ${EVALUATION_LIMIT.toLocaleString()}. Narrow the query with WHERE, fewer values, columns or environments.`}
       />
     );
   }

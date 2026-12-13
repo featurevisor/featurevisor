@@ -112,7 +112,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
   query: {
     ...outputOptions,
     ...setOption,
-    file: { type: "string", description: "read the FQL report from a file" },
+    file: { type: "string", description: "read the FQL query from a file" },
     key: { type: "string", description: "run a query kept in the project's queries directory" },
     format: {
       type: "string",
@@ -121,11 +121,11 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     },
     exitCode: {
       type: "boolean",
-      description: "exit with 1 when the report returns any rows",
+      description: "exit with 1 when the query returns any rows",
     },
     maxEvaluations: {
       type: "number",
-      description: "evaluations a report may run, 20000 by default",
+      description: "evaluations a query may run, 20000 by default",
     },
   },
   evaluate: {
