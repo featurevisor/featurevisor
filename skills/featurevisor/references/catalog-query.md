@@ -1,6 +1,6 @@
 # Querying a project with FQL
 
-FQL is a small read-only query language that answers questions about a project as tables. Run a query with `featurevisor query`, keep the ones a team needs in `queries/`, and open them on the Catalog's **Query** page. Both read what is defined, and what people get by evaluating with the real SDK against the datafiles `build` would write. The public docs are at https://featurevisor.com/docs/queries/.
+FQL is a small read-only query language that answers questions about a project as tables. Run a query with `featurevisor query`, keep the ones a team needs in `queries/`, and open them on the Catalog's **Query** page. Both read what is defined, and what people get by evaluating with the real SDK against the datafiles `build` would write. The public docs are at https://featurevisor.com/docs/queries/. Queries are in beta, so FQL and `featurevisor query` may still change in a minor release.
 
 When something here does not parse, check `npx featurevisor query --help`, or the cheat sheet on the page (its **?** button).
 
@@ -25,15 +25,9 @@ A query a team asks again belongs in `queries/<key>.yml`, with `description` (re
 
 Saved queries have no test specs. A query that should find nothing is a check in CI instead: `npx featurevisor query --key=<key> --exit-code` exits with 1 and prints the rows when any come back. Prefer lint for what lint already knows, such as `requireMetadataIn` with a `metadataSchema` that requires `owner`, and test specs for what users get.
 
-## Turning it on in the Catalog
+## In the Catalog
 
-```bash
-npx featurevisor catalog --with-query
-npx featurevisor catalog export --with-query
-npx featurevisor catalog serve --with-query
-```
-
-`--with-query` links the page from the Catalog: **Query** in the sidebar, **Open in Query** under the lists of features, global variables, segments and attributes, and **Who gets this?** on each feature's and global variable's Overview. A project that keeps saved queries links it without the flag, with a **Saved** menu of them, and `/query#key=<key>` opens one by key. Otherwise nothing links to the page, but it still answers at `/query` for anyone who visits it, so you can always link a user straight to a query.
+Every Catalog links the page: **Query** in the sidebar, marked Beta, **Open in Query** under the lists of features, global variables, segments and attributes, with the list's search written as WHERE, and **Who gets this?** on each feature's and global variable's Overview. A project that keeps saved queries gets a **Saved** menu of them, and `/query#key=<key>` opens one by key.
 
 ## Linking to a report
 
@@ -48,9 +42,9 @@ Encode it as form parameters, with `new URLSearchParams({ q: query }).toString()
 ## Using the page
 
 - **Writing.** The editor runs a report 400 milliseconds after typing stops, or at once with Cmd+Enter (Ctrl+Enter elsewhere). A query that does not parse yet waits longer, and not at all while completions are open. Completions open by themselves as names are typed and where the query waits for something, such as after WHERE, an operator or a comma, and Ctrl+Space opens them anywhere. They offer what fits at the caret: clauses, AND, OR and NOT, properties, reads, feature and variable keys, environments, attributes, operators for a column's type, values from the project, the values its conditions compare inside contexts and FOR EACH lists, and test scenarios after CONTEXT. Typed letters match the starts of words too, as `expFl` for `mobile.expressFlow`.
-- **Errors** list under the editor as "Line 2, column 13:" with a sentence saying what to write instead. The last good result stays below them.
+- **Errors** list under the editor as "Line 2, column 13:" with a sentence saying what to write instead. The last good result stays below them, dimmed and out of reach, and errors about a query the editor no longer shows fade until it runs.
 - **Examples**, above the editor, holds ready questions that name the project's own team, attribute, experiment and feature. **?** opens a cheat sheet of the whole language, with examples to try. The button beside it opens a full view for wide reports.
-- **Results** start with a line such as "12 rows, 36 evaluations · Audience", then the table. Keys link to their pages. Any evaluated cell opens a Why panel. **Copy link**, **Copy as Markdown** and **Download CSV** take the report away.
+- **Results** start with a line such as "12 rows, 36 evaluations · Audience", then the table. Keys link to their pages. Any evaluated cell opens a Why panel. A long result shows its first 500 rows, and **Show all** adds the rest. **Copy link**, **Copy as Markdown** and **Download CSV** take the whole report away.
 
 With a browser tool, open a report's link, wait for that line, then read the table or the errors. Without one, give the user the link.
 

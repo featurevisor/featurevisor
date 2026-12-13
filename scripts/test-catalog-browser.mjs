@@ -1584,7 +1584,7 @@ async function runQueryEditor() {
       },
     },
   ];
-  await exportQuietly(data, directory, { browserRouter: true, query: true });
+  await exportQuietly(data, directory, { browserRouter: true });
   server = await startServer(data, directory, false);
   const errors = [];
   const unlisten = cdp.listen(({ method, params }) => {

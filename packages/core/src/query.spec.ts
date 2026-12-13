@@ -291,7 +291,6 @@ describe("core: featurevisor query", () => {
       outDir,
       copyAssets: false,
       compactStorage: false,
-      query: true,
     });
     const exported = JSON.parse(
       fs.readFileSync(path.join(outDir, "data", "root", "index.json"), "utf8"),

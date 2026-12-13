@@ -504,7 +504,6 @@ function withEmptyState(className: string, state: { isActive: boolean }, count?:
 
 function Sidebar(props: { setKey?: string }) {
   const { index } = useCatalogIndex(props.setKey);
-  const { manifest } = useCatalog();
   const basePath = getBasePath(props.setKey);
   const mobileNavRef = React.useRef<HTMLElement | null>(null);
   const mobileFade = useScrollFade(mobileNavRef);
@@ -551,11 +550,8 @@ function Sidebar(props: { setKey?: string }) {
           },
         ]
       : []),
-    // Only a Catalog run or export with `--with-query`, or a project with saved queries, links it.
-    // The sidebar marks it Beta, the only place that says so.
-    ...(manifest.query
-      ? [{ to: `${basePath}/query`, label: "Query", end: false, badge: "Beta" }]
-      : []),
+    // Query is in beta, which the sidebar says beside it
+    { to: `${basePath}/query`, label: "Query", end: false, badge: "Beta" },
     { to: `${basePath}/history`, label: "History", end: false },
   ];
 

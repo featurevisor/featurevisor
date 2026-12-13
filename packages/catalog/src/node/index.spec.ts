@@ -2038,7 +2038,7 @@ describe("catalog export", () => {
     ]);
   });
 
-  it("records --with-query, or saved queries, in the manifest, and leaves it out otherwise", async () => {
+  it("needs no switch in the manifest for Query, which every Catalog links", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-query-"));
     const read = () =>
       JSON.parse(fs.readFileSync(path.join(root, "catalog", "data", "manifest.json"), "utf8"));
@@ -2050,13 +2050,8 @@ describe("catalog export", () => {
       createDatasource(),
       options,
     );
-    expect(read().query).toBeUndefined();
-    await exportCatalog(createRuntime(), root, createProjectConfig(root), createDatasource(), {
-      ...options,
-      query: true,
-    });
-    expect(read().query).toBe(true);
-    // A project that keeps saved queries links the page without the option
+    expect(read()).not.toHaveProperty("query");
+    // Nor for a project that keeps saved queries
     await exportCatalog(
       createRuntime(),
       root,
@@ -2068,7 +2063,7 @@ describe("catalog export", () => {
       },
       options,
     );
-    expect(read().query).toBe(true);
+    expect(read()).not.toHaveProperty("query");
   });
 
   it("writes the datafiles Core builds beside the index, for the Query page", async () => {

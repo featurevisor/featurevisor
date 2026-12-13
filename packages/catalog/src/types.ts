@@ -109,12 +109,6 @@ export interface CatalogManifest {
   schemaVersion: string;
   generatedAt: string;
   router?: "hash" | "browser";
-  /**
-   * Exported with `--with-query`, or from a project that keeps saved queries: the Query page is
-   * linked from the sidebar, lists and Overviews. Without either, the page still answers at
-   * `/query` for anyone who visits it.
-   */
-  query?: boolean;
   storage?: CatalogStorageDescriptor;
   sets: boolean;
   setKeys: string[];
