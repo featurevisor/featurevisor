@@ -63,7 +63,7 @@ The same request ("add a feature at 10%") produces different files depending on 
 | `plugins`                                                     | `[]`                               | custom CLI commands ([plugins-datasource.md](plugins-datasource.md))                                                          |
 | `adapter`                                                     | filesystem                         | custom datasource adapter                                                                                                     |
 
-Directories: `attributesDirectoryPath`, `segmentsDirectoryPath`, `featuresDirectoryPath`, `variablesDirectoryPath`, `schemasDirectoryPath`, `targetsDirectoryPath`, `testsDirectoryPath`, `setsDirectoryPath`, `datafilesDirectoryPath`, `stateDirectoryPath` and `catalogDirectoryPath`. File names: `datafileNamePattern` (default `featurevisor-%s.json`) and `revisionFileName` (default `REVISION`).
+Directories: `attributesDirectoryPath`, `segmentsDirectoryPath`, `featuresDirectoryPath`, `variablesDirectoryPath`, `schemasDirectoryPath`, `targetsDirectoryPath`, `testsDirectoryPath`, `queriesDirectoryPath`, `setsDirectoryPath`, `datafilesDirectoryPath`, `stateDirectoryPath` and `catalogDirectoryPath`. File names: `datafileNamePattern` (default `featurevisor-%s.json`) and `revisionFileName` (default `REVISION`).
 
 ## Environments
 

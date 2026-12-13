@@ -361,7 +361,7 @@ export const PROPERTIES: Record<string, Property> = {
   },
   status: {
     type: "text",
-    about: "production, other or disabled, as the list shows",
+    about: "production, other or disabled, or enabled without environments, as lists show",
     subjects: ["feature"],
     get: (entity) => entity.environmentStatus,
     order: ["production", "enabled", "other", "disabled"],

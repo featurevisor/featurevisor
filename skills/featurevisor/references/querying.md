@@ -30,6 +30,31 @@ For a global variable, pass `--variable` instead. The explanation names the matc
 3. The exact context it passed, including attribute names and types.
 4. Sticky values set in the application, which win over the datafile.
 
+## A question across the project, as one table
+
+When the answer is a table over many definitions, contexts or environments, one FQL query gives it in one call, with the counting, grouping, sorting and side by side comparison that `list` filters lack. Read [catalog-query.md](catalog-query.md) before writing one, then run it:
+
+```bash
+npx featurevisor query "FROM features WHERE differs ENVIRONMENT * SELECT feature(key) PIVOT BY environment" --json --pretty
+```
+
+| Question                                     | FQL                                                                                                                                |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| What is rolling out, and how far?            | `FROM features WHERE share > 0 and share < 100 SELECT key, owner, rollout(feature(key)) AS share ORDER BY share DESC`              |
+| Where do environments differ?                | `FROM features WHERE differs ENVIRONMENT * SELECT feature(key) PIVOT BY environment`                                               |
+| What is fully on in staging but not live?    | `FROM features WHERE rollout(feature(key, 'staging')) = 100 and rollout(feature(key, 'production')) < 100 SELECT key, owner`       |
+| What does one user get, and why?             | `FROM features CONTEXT { userId: 'user-1', country: 'de' } SELECT key, feature(key), feature(key).variation, reason(feature(key))` |
+| What do several users get, side by side?     | `FROM features FOR EACH [{ userId: 'user-1' }, { userId: 'user-2' }] SELECT feature(key) PIVOT BY context`                         |
+| Who gets this feature, by every audience?    | `FROM features WHERE key = 'checkout' FOR EACH * ENVIRONMENT * SELECT feature(key) PIVOT BY environment`                           |
+| How many does each team own?                 | `FROM features, variables SELECT owner, count() GROUP BY owner`                                                                    |
+| What lacks an owner, a description or tests? | `FROM features, variables WHERE owner notExists or description notExists or not tested SELECT kind, key, owner`                    |
+| Which deadlines are due?                     | `FROM features, variables, segments WHERE deadlineStatus in ['overdue', 'today'] SELECT kind, key, owner, deadlineType, deadline`  |
+| Which flags are candidates for cleanup?      | `FROM features WHERE variations empty and rollout(feature(key)) = 100 SELECT key, owner, updated ORDER BY updated`                 |
+
+Adapt the keys, attributes and environments to the project, and read the answers from the output rather than predicting them. Each value in `--json` carries `why`, with the reason and the rule. Keep using `evaluate --explain` for every condition and bucket behind one answer, and `find-usage` for dependencies at any depth, since FQL's `segments`, `attributes` and `requires` are direct.
+
+When the user should see the answer, give them a Catalog link to the query rather than pasting rows ([catalog-query.md](catalog-query.md#linking-to-a-report)): they can sort it, change it and copy it as Markdown. A question the team asks again belongs in `queries/` as a saved query, and one that should find nothing can fail CI with `npx featurevisor query --key=<key> --exit-code` ([catalog-query.md](catalog-query.md#saved-queries)).
+
 ## What is enabled where?
 
 Without environments:
@@ -47,7 +72,11 @@ npx featurevisor list --features --enabled-in=staging --disabled-in=production -
 npx featurevisor list --features --not-defined-in=dev --json --pretty
 ```
 
-The last is the "waiting to be released" report. These filters read rule percentages only: a feature with a 0% rule can still be on for a force entry, and a rule above 0% can still be off behind root conditions.
+The last is the "waiting to be released" report. These filters read rule percentages only: a feature with a 0% rule can still be on for a force entry, and a rule above 0% can still be off behind root conditions. For what everyone actually gets, every feature in every environment at once, evaluate instead:
+
+```bash
+npx featurevisor query "FROM features ENVIRONMENT * SELECT feature(key) PIVOT BY environment"
+```
 
 ## Experiments, variables and tests
 
@@ -97,7 +126,7 @@ npx featurevisor list --features --enabled --without-variations --json --pretty
 npx featurevisor list --features --enabled-in=production --without-variations --json --pretty
 ```
 
-The first is for projects without environments, the second for projects with them.
+The first is for projects without environments, the second for projects with them. `FROM features WHERE variations empty and rollout(feature(key)) = 100 SELECT key, owner, updated ORDER BY updated` finds the same candidates through evaluation, oldest change first.
 
 Confirm every environment's last rule is `conditions: '*'` at 100, check age in Git, then follow the [cleanup recipe](recipes.md#cleaning-up-stale-flags).
 

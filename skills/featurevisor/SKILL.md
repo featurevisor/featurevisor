@@ -308,7 +308,9 @@ Run `npx featurevisor evaluate --feature=<key> --context='{…}' --explain` rath
 
 `npx featurevisor catalog` serves a read-only UI of the whole project at `http://127.0.0.1:3000` and reloads on every saved change. For sessions with several changes, or users who prefer not to read YAML, start it once in the background and open the URL in your browser tool if you have one, or give it to the user. Use `--port=<n>` if 3000 is taken.
 
-For questions across the whole project as a table, such as what is rolling out, what differs between environments or what several people get, write an FQL query. Run it with `npx featurevisor query "<FQL>" --json` to read the answer yourself, or hand the user a link to the Catalog's **Query** page (`/query#q=…`). Queries are in beta, so FQL may still change. Read [catalog-query.md](references/catalog-query.md) first.
+### Questions across the project
+
+For a question answered as a table, such as what is rolling out, what differs between environments, what several users get or who owns what, write an FQL query rather than chaining `list` calls. Run it with `npx featurevisor query "<FQL>" --json` to read the answer yourself, and hand the user a link to the Catalog's **Query** page (`/query#q=…`) when they should see it. Keep a query the team asks again in `queries/<key>.yml`, and fail CI with `npx featurevisor query --key=<key> --exit-code` when it should find nothing. Queries are in beta, so FQL may still change. Read [catalog-query.md](references/catalog-query.md) first, and [querying.md](references/querying.md#a-question-across-the-project-as-one-table) maps common questions to queries.
 
 ### Upgrades
 

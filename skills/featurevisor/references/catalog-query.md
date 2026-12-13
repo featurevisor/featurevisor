@@ -12,16 +12,32 @@ npx featurevisor query --file=gaps.fql
 npx featurevisor query --key=rollouts.inProgress
 ```
 
-- `--json` prints the rows with each cell's `text`, `value` and `why`, which is what to parse. `--pretty` indents it.
+- `--json` prints the rows with each cell's `text`, `value` and `why`, which is what to parse, beside `headings`, `total`, `evaluations`, `environments`, `lenses` and `missing`, the attributes CONTEXT would need for one context's answer. `--pretty` indents it.
 - `--format=markdown` prints a Markdown table, its columns lined up as Prettier would, for a pull request comment.
 - `--format=csv` prints CSV, a header row then a line per row, for a spreadsheet. Lists are quoted, as `"web, mobile"`.
 - `--exit-code` exits with 1 when rows come back, so a query that finds problems is a CI check. A query that does not run exits with 2, and its error names the line and column with carets under the place.
-- `--max-evaluations=<n>` raises the limit of 20,000, and `--set=<set>` picks a set.
+- `--max-evaluations=<n>` raises the limit of 20,000, and `--set=<set>` picks a set. Environments come from the query's ENVIRONMENT clause, never `--environment`.
 - Standard input works too: `cat gaps.fql | npx featurevisor query`.
 
 ## Saved queries
 
-A query a team asks again belongs in `queries/<key>.yml`, with `description` (required), `metadata` (optional) and `query`, the FQL as a block. Subdirectories are namespaces, so `queries/rollouts/inProgress.yml` is `rollouts.inProgress`. Lint parses each one against the project, `fmt` formats them, and `npx featurevisor list --queries` lists them. In a project with Sets, each set keeps its own.
+A query a team asks again belongs in `queries/<key>.yml`, with `description` (required), `metadata` (optional) and `query`, the FQL as a block. Subdirectories are namespaces, so `queries/rollouts/inProgress.yml` is `rollouts.inProgress`:
+
+```yaml
+description: Features partly rolled out in production, furthest first
+
+metadata:
+  owner: platform-team
+
+query: |
+  FROM features
+  WHERE share > 0 and share < 100
+  ENVIRONMENT production
+  SELECT key, owner, rollout(feature(key)) AS share
+  ORDER BY share DESC
+```
+
+Lint parses each one against the project, so a renamed feature, variable, attribute or environment fails the queries that read it in the same pull request. `metadata` follows the project's `metadataSchema`, and `requireMetadataIn: ['queries']` requires it ([metadata.md](metadata.md)). `fmt` formats them, `npx featurevisor list --queries` lists them, and `diff` shows their changes. In a project with Sets, each set keeps its own.
 
 Saved queries have no test specs. A query that should find nothing is a check in CI instead: `npx featurevisor query --key=<key> --exit-code` exits with 1 and prints the rows when any come back. Prefer lint for what lint already knows, such as `requireMetadataIn` with a `metadataSchema` that requires `owner`, and test specs for what users get.
 
@@ -42,7 +58,7 @@ Encode it as form parameters, with `new URLSearchParams({ q: query }).toString()
 ## Using the page
 
 - **Writing.** The editor runs a report 400 milliseconds after typing stops, or at once with Cmd+Enter (Ctrl+Enter elsewhere). A query that does not parse yet waits longer, and not at all while completions are open. Completions open by themselves as names are typed and where the query waits for something, such as after WHERE, an operator or a comma, and Ctrl+Space opens them anywhere. They offer what fits at the caret: clauses, AND, OR and NOT, properties, reads, feature and variable keys, environments, attributes, operators for a column's type, values from the project, the values its conditions compare inside contexts and FOR EACH lists, and test scenarios after CONTEXT. Typed letters match the starts of words too, as `expFl` for `mobile.expressFlow`.
-- **Errors** list under the editor as "Line 2, column 13:" with a sentence saying what to write instead. The last good result stays below them, dimmed and out of reach, and errors about a query the editor no longer shows fade until it runs.
+- **Errors** list under the editor as "Line 2, column 13:" with a sentence saying what to write instead, and the query underlines what each is about. Clicking an error selects that place in the editor. The last good result stays below them, dimmed and out of reach, and errors about a query the editor no longer shows fade until it runs.
 - **Examples**, above the editor, holds ready questions that name the project's own team, attribute, experiment and feature. **?** opens a cheat sheet of the whole language, with examples to try. The button beside it opens a full view for wide reports.
 - **Results** start with a line such as "12 rows, 36 evaluations · Audience", then the table. Keys link to their pages. Any evaluated cell opens a Why panel. A long result shows its first 500 rows, and **Show all** adds the rest. **Copy link**, **Copy as Markdown** and **Download CSV** take the whole report away.
 
@@ -178,7 +194,7 @@ WHERE is a condition expression over the row's properties, the context's attribu
 | Numbers       | `usedBy = 0`                   | `=` `!=` `>` `>=` `<` `<=`                                                              |
 | Dates         | `deadline before '2027-01-01'` | `before` `after` `exists` `notExists`                                                   |
 
-`and`, `or` and `not` may be written in capitals too. A name alone means true, so it has to be true or false: `WHERE owner` is an error that says how to compare text. A heading compares its column's value, `WHERE share > 0` after `SELECT rollout(feature(key)) AS share`, and one with spaces takes double quotes, `WHERE "Team name" = 'growth-team'`. A heading may not take a property's or an attribute's name, so neither hides the other. A read alone, `WHERE feature(key)`, means on for everyone in the row. Under the audience lens a share is neither true nor false, so compare `rollout(feature(key))` for partial rollouts. Comparisons of properties pick rows before anything is evaluated, which keeps large projects fast and makes FOR EACH find values only in the rows kept. A list page's filter such as `tag:web` is not FQL: the error gives the condition it means, here `tags includes 'web'`.
+`and`, `or` and `not` may be written in capitals too. A bare word on either side of a comparison is a name, a property, an attribute or a heading, so text always takes quotes: `owner = growth` looks for a property called `growth`. A name alone means true, so it has to be true or false: `WHERE owner` is an error that says how to compare text. A heading compares its column's value, `WHERE share > 0` after `SELECT rollout(feature(key)) AS share`, and one with spaces takes double quotes, `WHERE "Team name" = 'growth-team'`. A heading may not take a property's or an attribute's name, so neither hides the other. A read alone, `WHERE feature(key)`, means on for everyone in the row. Under the audience lens a share is neither true nor false, so compare `rollout(feature(key))` for partial rollouts. Comparisons of properties pick rows before anything is evaluated, which keeps large projects fast and makes FOR EACH find values only in the rows kept. A list page's filter such as `tag:web` is not FQL: the error gives the condition it means, here `tags includes 'web'`.
 
 ## Columns and rows
 
@@ -446,6 +462,7 @@ Each error points at its line and column, and most say what to write instead.
 | Text in double quotes                               | Text uses single quotes. Double quotes name a heading                                                                                           |
 | A heading in single quotes                          | Write it bare, `AS share`, or in double quotes, `AS "Rollout share"`                                                                            |
 | `WHERE owner`                                       | A name alone means true, so compare text: `owner exists`                                                                                        |
+| `owner = growth`, "No property called growth"       | Quote text: `owner = 'growth'`                                                                                                                  |
 | `WHERE tag:web`                                     | A list's filter. Write the condition the error gives: `tags includes 'web'`                                                                     |
 | `feature(key)` without FROM features                | Name a key, as `feature('checkout')`, or add `FROM features`                                                                                    |
 | `rollout()` of a variation or variable              | `rollout()` takes a flag read, as `rollout(feature(key))`                                                                                       |
