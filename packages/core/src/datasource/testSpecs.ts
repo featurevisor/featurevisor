@@ -1,6 +1,6 @@
 import type { TestEntityType } from "@featurevisor/types";
 
-const owners = ["feature", "segment", "variable", "schema"] as const;
+const owners = ["feature", "segment", "variable", "schema", "query"] as const;
 
 export function testSpecKeyFromStorageKey(key: string): string {
   return key.endsWith(".spec") ? key.slice(0, -5) : key;
@@ -30,7 +30,7 @@ export function classifyTestSpec(value: unknown): TestEntityType {
   const presentOwners = owners.filter((owner) => hasOwn(value, owner));
   if (presentOwners.length > 1) {
     throw new Error(
-      "Test spec must have exactly one root owner: feature, segment, variable or schema",
+      "Test spec must have exactly one root owner: feature, segment, variable, schema or query",
     );
   }
   if (presentOwners.length === 1) {
@@ -43,6 +43,6 @@ export function classifyTestSpec(value: unknown): TestEntityType {
     return "scenario";
   }
   throw new Error(
-    "Test spec must have a root feature, segment, variable or schema, or scenario checks",
+    "Test spec must have a root feature, segment, variable, schema or query, or scenario checks",
   );
 }

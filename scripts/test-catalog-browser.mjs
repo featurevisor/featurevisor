@@ -207,7 +207,7 @@ function inDays(days) {
 
 function fixture(
   directory,
-  { sets, environments, inherit, metadata, base, plans = ["free", "premium"] },
+  { sets, environments, inherit, metadata, base, plans = ["free", "premium"], queries = {} },
 ) {
   const configuration = {
     sets,
@@ -445,6 +445,8 @@ function fixture(
           },
         ],
       }),
+      listQueries: async () => Object.keys(queries),
+      readQuery: async (key) => ({ description: "Saved " + key, query: queries[key] }),
       listScenarios: async () => [scenarioKey],
       readScenario: async () => ({
         description: "Ready for " + plan,
@@ -1552,7 +1554,17 @@ async function runInteractions() {
 async function runQueryEditor() {
   const directory = join(temporary, "query-editor");
   mkdirSync(directory, { recursive: true });
-  const data = fixture(directory, { base: "/", sets: false, environments: false });
+  // Queries the project keeps, one in a namespace, which the Saved menu groups by it
+  const saved = {
+    ownerless: "FROM features\nWHERE owner notExists\nSELECT key\n",
+    "lists/segments": "FROM segments\nSELECT key\n",
+  };
+  const data = fixture(directory, {
+    base: "/",
+    sets: false,
+    environments: false,
+    queries: saved,
+  });
   await exportQuietly(data, directory, { browserRouter: true, query: true });
   server = await startServer(data, directory, false);
   const errors = [];
@@ -1612,8 +1624,31 @@ async function runQueryEditor() {
       editor + ".value === " + json("FROM features WHE owner notExists"),
       "Undo takes the completion back",
     );
+
+    // A link to a saved query opens its text, and the Saved menu groups them by namespace
+    await cdp.send("Page.navigate", { url: server.origin + "/query#key=lists/segments" });
+    await waitFor(
+      editor + "?.value === " + json(saved["lists/segments"]),
+      "A link by key opens the saved query",
+    );
+    await evaluate(
+      "[...document.querySelectorAll('button')].find(button => button.textContent.trim().startsWith('Saved')).click()",
+    );
+    await waitFor(
+      "[...document.querySelectorAll('[role=menu] div')].some(node => node.textContent === 'lists')",
+      "The Saved menu names the namespace",
+    );
+    await evaluate(
+      "[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.startsWith('ownerless')).click()",
+    );
+    await waitFor(
+      "location.hash === '#key=ownerless' && " + editor + ".value === " + json(saved.ownerless),
+      "Choosing a saved query opens it by its key",
+    );
     assert.deepEqual(errors, [], "Browser errors in the Query editor");
-    console.log("PASS Query editor completions keep the caret where it belongs");
+    console.log(
+      "PASS Query editor completions keep the caret where it belongs, and saved queries open",
+    );
   } finally {
     unlisten();
     await cdp.send("Page.navigate", { url: "about:blank" });

@@ -28,6 +28,7 @@ export const FORMAT_ENTITY_TYPES: EntityType[] = [
   "target",
   "test",
   "scenario",
+  "query",
 ];
 
 type Shape =
@@ -168,6 +169,7 @@ const SHAPES: Record<EntityType, Shape> = {
   test: file(keyOrder.test, () => ({ assertions: list(assertion, blankLines.assertions) })),
   // a scenario spec is one assertion at the top level of its file
   scenario: file(keyOrder.assertion, assertionChildren),
+  query: file(keyOrder.query, () => ({ metadata })),
 };
 
 function childShape(shape: Shape, key: string | number): Shape {

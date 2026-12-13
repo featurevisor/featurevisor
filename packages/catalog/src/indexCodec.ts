@@ -1,4 +1,4 @@
-import type { CatalogEntityType, CatalogIndex, EntitySummary } from "./types";
+import type { CatalogEntityType, CatalogIndex, EntitySummary, SavedQuery } from "./types";
 import { entityTypeToPath } from "./entityTypes";
 
 type Kind = "string" | "strings" | "boolean" | "number" | "modified";
@@ -96,7 +96,29 @@ export function encodeCatalogIndex(index: CatalogIndex): unknown {
       return [type, { length: rows.length, columns }];
     }),
   );
-  return { format, version: 1, set: index.set, counts: index.counts, strings, entities };
+  return {
+    format,
+    version: 1,
+    set: index.set,
+    counts: index.counts,
+    strings,
+    entities,
+    // few, and read whole by the Query page, so kept as written
+    ...(index.queries?.length ? { queries: index.queries } : {}),
+  };
+}
+
+/** Saved queries as the index holds them, each with a key and its FQL */
+function savedQueries(value: unknown): SavedQuery[] | undefined {
+  if (value === undefined) return undefined;
+  return array(value).map((item) => {
+    const query = record(item);
+    if (typeof query.key !== "string" || typeof query.query !== "string") invalid();
+    if (query.description !== undefined && typeof query.description !== "string") invalid();
+    if (query.owners !== undefined && !array(query.owners).every((o) => typeof o === "string"))
+      invalid();
+    return query as unknown as SavedQuery;
+  });
 }
 
 function invalid(): never {
@@ -126,6 +148,7 @@ export function decodeCatalogIndex(raw: unknown): CatalogIndex {
   // Legacy compatibility checks the envelope, not every authored summary value.
   if (!Object.prototype.hasOwnProperty.call(root, "format")) {
     for (const type of entityTypes) array(entities[type]);
+    savedQueries(root.queries);
     return raw as CatalogIndex;
   }
   if (root.format !== format || root.version !== 1) invalid();
@@ -188,5 +211,11 @@ export function decodeCatalogIndex(raw: unknown): CatalogIndex {
       return [type, rows];
     }),
   );
-  return { set: root.set, counts, entities: decoded } as unknown as CatalogIndex;
+  const queries = savedQueries(root.queries);
+  return {
+    set: root.set,
+    counts,
+    entities: decoded,
+    ...(queries ? { queries } : {}),
+  } as unknown as CatalogIndex;
 }

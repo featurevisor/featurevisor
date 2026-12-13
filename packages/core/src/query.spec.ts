@@ -7,26 +7,9 @@ import type { QueryIO } from "@featurevisor/catalog";
 
 import { getProjectConfig } from "./config";
 import { Datasource } from "./datasource";
-import {
-  getCatalogDatafiles,
-  getCatalogTargetMemberships,
-  reloadCatalogProject,
-  resolveCatalogOverrideValue,
-} from "./catalog";
+import { catalogRuntime as runtime } from "./catalogRuntime";
 import { formatFeaturevisorCLIError, getFeaturevisorCLIErrorExitCode } from "./error";
 import { evaluateFeature } from "./evaluate";
-import { getProjectSetExecutions } from "./sets";
-import { getTestInputFingerprint, getTestInputStatePaths } from "./tester/provenance";
-
-const runtime = {
-  getTestInputFingerprint,
-  getTestInputStatePaths,
-  getProjectSetExecutions,
-  getCatalogTargetMemberships,
-  getCatalogDatafiles,
-  reloadCatalogProject,
-  resolveOverrideValue: resolveCatalogOverrideValue,
-};
 
 const examples = path.resolve(__dirname, "../../../examples");
 
@@ -101,17 +84,42 @@ describe("core: featurevisor query", () => {
     const none = await query("example-1", {});
     expect(none.code).toBe(2);
     expect(none.stderr).toContain(
-      "Give a report as an argument, with --file, or on standard input",
+      "Give a report as an argument, with --file, with --key, or on standard input",
     );
-    const both = await query("example-1", { report: GAPS, file: "gaps.fql" });
-    expect(both.code).toBe(2);
-    expect(both.stderr).toContain("not both");
+    for (const two of [
+      { report: GAPS, file: "gaps.fql" },
+      { report: GAPS, key: "ownerless" },
+      { file: "gaps.fql", key: "ownerless" },
+    ]) {
+      const both = await query("example-1", two);
+      expect(both.code).toBe(2);
+      expect(both.stderr).toContain("Give the report one way");
+    }
     const missing = await query("example-1", { file: "nowhere.fql" });
     expect(missing.code).toBe(2);
     expect(missing.stderr).toContain("No report file at nowhere.fql");
     const empty = await query("example-1", {}, { stdin: "  \n" });
     expect(empty.code).toBe(2);
     expect(empty.stderr).toContain("The report is empty");
+  });
+
+  it("runs a query kept in the project by its key, as its FQL runs", async () => {
+    const saved = await query("example-1", { key: "rollouts.inProgress", json: true });
+    const { datasource } = project("example-1");
+    const text = (await datasource.readQuery("rollouts.inProgress")).query;
+    expect(saved.code).toBe(0);
+    expect(saved).toEqual(await query("example-1", { report: text, json: true }));
+    expect(JSON.parse(saved.stdout).rows.length).toBeGreaterThan(0);
+
+    const unknown = await query("example-1", { key: "nope" });
+    expect(unknown.code).toBe(2);
+    expect(unknown.stderr).toContain(
+      "No query called nope. The project has ownerless, rollouts.inProgress.",
+    );
+    // a check in CI names the query it ran
+    const check = await query("example-1", { key: "ownerless", exitCode: true });
+    expect(check.code).toBe(1);
+    expect(check.stderr).toMatch(/^ownerless returned \d+ rows, and --exit-code expects none/);
   });
 
   it("fails a check with --exit-code when rows come back, naming the report", async () => {

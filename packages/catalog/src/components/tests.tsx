@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import type {
   FeatureAssertion,
+  QueryAssertion,
   ScenarioAssertion,
   SchemaAssertion,
   SegmentAssertion,
@@ -11,7 +12,8 @@ import type {
 } from "@featurevisor/types";
 
 import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent } from "./ui";
-import { entityLabels, getEntityRoute } from "../entityTypes";
+import { entityLabels, getBasePath, getEntityRoute } from "../entityTypes";
+import { savedQueryHref } from "../query/link";
 import { TestReferences } from "./testNavigation";
 import { CheckSentence, getCheckLogic } from "./checkSentence";
 import type { CatalogEntityType, TestReportResult } from "../types";
@@ -370,6 +372,46 @@ function describeExpectedIssue(issue: NonNullable<SchemaAssertion["expectedIssue
     .join(" · ");
 }
 
+/** What a saved query is expected to return, with a link that runs it on the Query page */
+function QueryAssertionContent(props: {
+  assertion: QueryAssertion;
+  queryKey: string;
+  setKey?: string;
+}) {
+  const { assertion } = props;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {assertion.expectedRows !== undefined && (
+          <LabelValueBadge label="Rows" value={String(assertion.expectedRows)} compact />
+        )}
+        <Link
+          to={savedQueryHref(getBasePath(props.setKey), props.queryKey)}
+          className="text-xs font-medium text-primary hover:underline"
+        >
+          Run {props.queryKey} on the Query page
+        </Link>
+      </div>
+      {assertion.expectedKeys && (
+        <section>
+          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">
+            Rows, in order
+          </h4>
+          {assertion.expectedKeys.length ? (
+            <ol className="list-decimal space-y-0.5 pl-5 font-mono text-xs text-text">
+              {assertion.expectedKeys.map((key, index) => (
+                <li key={`${index}:${key}`}>{key}</li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-sm text-muted">None</p>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
 function SchemaAssertionContent(props: { assertion: SchemaAssertion }) {
   const { assertion } = props;
   return (
@@ -676,6 +718,13 @@ export function getAssertionSummary(
     parts.push(
       (assertion as SegmentAssertion).expectedToMatch ? "expects a match" : "expects no match",
     );
+  } else if ("query" in test) {
+    const query = assertion as QueryAssertion;
+    parts.push(
+      query.expectedKeys
+        ? `expects ${query.expectedKeys.length ? query.expectedKeys.join(", ") : "no rows"}`
+        : `expects ${pluralize(query.expectedRows ?? 0, "row")}`,
+    );
   } else if ("schema" in test) {
     const schema = assertion as SchemaAssertion;
     parts.push(
@@ -952,6 +1001,12 @@ function TestSpec(props: {
                         selectedPermalink={props.selectedPermalink}
                         setKey={props.setKey}
                         ownerVariable={(props.test as { variable: string }).variable}
+                      />
+                    ) : "query" in props.test ? (
+                      <QueryAssertionContent
+                        assertion={assertion as QueryAssertion}
+                        queryKey={(props.test as { query: string }).query}
+                        setKey={props.setKey}
                       />
                     ) : "schema" in props.test ? (
                       <SchemaAssertionContent assertion={assertion as SchemaAssertion} />

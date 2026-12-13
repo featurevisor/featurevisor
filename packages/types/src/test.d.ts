@@ -30,7 +30,7 @@ export interface AssertionMatrix {
   [key: string]: AssertionMatrixValue[];
 }
 
-export type TestEntityType = "feature" | "segment" | "variable" | "scenario" | "schema";
+export type TestEntityType = "feature" | "segment" | "variable" | "scenario" | "schema" | "query";
 
 /** Normalized input for CLI test runners, independent of report and datafile versions. */
 export interface TestExecutionDocument {
@@ -373,13 +373,33 @@ export interface TestSchema {
   assertions: SchemaAssertion[];
 }
 
-export type Test = TestSegment | TestFeature | TestVariable | TestScenario | TestSchema;
+export interface QueryAssertion {
+  _case?: TestCaseExecutionMetadata;
+  key?: string;
+  promotable?: boolean;
+  description?: string;
+  /** How many rows the query returns, before any LIMIT */
+  expectedRows?: number;
+  /** Each row's key, or for a row that is a group its title, in the query's order */
+  expectedKeys?: string[];
+}
+
+/** A spec for a query kept in the project, run as `featurevisor query --key` runs it */
+export interface TestQuery {
+  _test?: TestExecutionMetadata;
+  key?: string;
+  promotable?: boolean;
+  query: string;
+  assertions: QueryAssertion[];
+}
+
+export type Test = TestSegment | TestFeature | TestVariable | TestScenario | TestSchema | TestQuery;
 
 /**
  * Used by test runner
  */
 export interface TestResultAssertionError {
-  type: "flag" | "variation" | "variable" | "segment" | "evaluation" | "check" | "schema";
+  type: "flag" | "variation" | "variable" | "segment" | "evaluation" | "check" | "schema" | "query";
   expected: unknown;
   actual: unknown;
   message?: string;
@@ -399,7 +419,7 @@ export interface TestResultAssertion {
 }
 
 export interface TestResult {
-  type: "feature" | "segment" | "variable" | "scenario" | "schema";
+  type: "feature" | "segment" | "variable" | "scenario" | "schema" | "query";
   key: string;
   notFound?: boolean;
   passed: boolean;

@@ -22,6 +22,7 @@ export const SCHEMAS_DIRECTORY_NAME = "schemas";
 export const VARIABLES_DIRECTORY_NAME = "variables";
 export const TARGETS_DIRECTORY_NAME = "targets";
 export const TESTS_DIRECTORY_NAME = "tests";
+export const QUERIES_DIRECTORY_NAME = "queries";
 export const STATE_DIRECTORY_NAME = ".featurevisor";
 export const DATAFILES_DIRECTORY_NAME = "datafiles";
 export const DATAFILE_NAME_PATTERN = "featurevisor-%s.json";
@@ -56,6 +57,8 @@ export interface ProjectConfig {
   variablesDirectoryPath: string;
   targetsDirectoryPath: string;
   testsDirectoryPath: string;
+  /** Queries kept in the project, run by key and listed on the Catalog's Query page */
+  queriesDirectoryPath: string;
   stateDirectoryPath: string;
   datafilesDirectoryPath: string;
   datafileNamePattern: string;
@@ -156,6 +159,7 @@ export function getProjectConfig(rootDirectoryPath: string): ProjectConfig {
     variablesDirectoryPath: path.join(rootDirectoryPath, VARIABLES_DIRECTORY_NAME),
     targetsDirectoryPath: path.join(rootDirectoryPath, TARGETS_DIRECTORY_NAME),
     testsDirectoryPath: path.join(rootDirectoryPath, TESTS_DIRECTORY_NAME),
+    queriesDirectoryPath: path.join(rootDirectoryPath, QUERIES_DIRECTORY_NAME),
     stateDirectoryPath: path.join(rootDirectoryPath, STATE_DIRECTORY_NAME),
     datafilesDirectoryPath: path.join(rootDirectoryPath, DATAFILES_DIRECTORY_NAME),
     datafileNamePattern: DATAFILE_NAME_PATTERN,
@@ -404,6 +408,7 @@ export function getProjectConfigForSet(projectConfig: ProjectConfig, set: string
     variablesDirectoryPath: path.join(setRootDirectoryPath, VARIABLES_DIRECTORY_NAME),
     targetsDirectoryPath: path.join(setRootDirectoryPath, TARGETS_DIRECTORY_NAME),
     testsDirectoryPath: path.join(setRootDirectoryPath, TESTS_DIRECTORY_NAME),
+    queriesDirectoryPath: path.join(setRootDirectoryPath, QUERIES_DIRECTORY_NAME),
     stateDirectoryPath: path.join(projectConfig.stateDirectoryPath, SETS_DIRECTORY_NAME, set),
     datafilesDirectoryPath: path.join(projectConfig.datafilesDirectoryPath, set),
   };

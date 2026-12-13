@@ -33,7 +33,25 @@ export function searchWithoutQuery(search: string): string {
   return rest ? `?${rest}` : "";
 }
 
-/** Whether a fragment holds a query rather than naming an anchor to scroll to */
+/** Where a link to a saved query names it, as `#key=checkout.rollouts` */
+const SAVED = "key";
+
+/** The fragment that opens a saved query by its key, which always runs its current text */
+export function savedQueryHash(key: string): string {
+  return `#${new URLSearchParams({ [SAVED]: key })}`;
+}
+
+/** A link to the Query page that runs a saved query, under a Set's base path or none */
+export function savedQueryHref(basePath: string, key: string): string {
+  return `${basePath}/query${savedQueryHash(key)}`;
+}
+
+/** The saved query a location names, if any */
+export function savedQueryKeyOf(location: { hash: string }): string | null {
+  return new URLSearchParams(location.hash.slice(1)).get(SAVED);
+}
+
+/** Whether a fragment holds a query, or names a saved one, rather than an anchor to scroll to */
 export function isQueryHash(hash: string): boolean {
-  return hash.startsWith(`#${PARAM}=`);
+  return hash.startsWith(`#${PARAM}=`) || hash.startsWith(`#${SAVED}=`);
 }

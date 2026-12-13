@@ -28,7 +28,13 @@ import {
 } from "../query/complete";
 import { FIRST_QUERY, examplesFor, type ExampleGroup, type ExampleSource } from "../query/examples";
 import { parseFql, projectOf, type FqlError, type FqlProject } from "../query/fql";
-import { queryHash, queryOf, searchWithoutQuery } from "../query/link";
+import {
+  queryHash,
+  queryOf,
+  savedQueryHash,
+  savedQueryKeyOf,
+  searchWithoutQuery,
+} from "../query/link";
 import { toMarkdown } from "../query/markdown";
 import { evaluates, type Report } from "../query/report";
 import { summaryOf } from "../query/summary";
@@ -105,8 +111,11 @@ export function QueryPage() {
     () => manifest.projectConfig.environments || [],
     [manifest.projectConfig.environments],
   );
-  // The query lives after `#`, so a long one is never cut off on its way to a server
-  const written = queryOf(location) ?? FIRST_QUERY;
+  // The query lives after `#`, so a long one is never cut off on its way to a server. A link to a
+  // saved query names it by key instead, so it always opens the query as the project has it now.
+  const savedKey = queryOf(location) === null ? savedQueryKeyOf(location) : null;
+  const saved = savedKey ? index?.queries?.find((query) => query.key === savedKey) : undefined;
+  const written = queryOf(location) ?? saved?.query ?? FIRST_QUERY;
   const [draft, setDraft] = React.useState(written);
   const [ran, setRan] = React.useState(written);
   // The cheat sheet, and what to give focus back to once it closes
@@ -255,7 +264,55 @@ export function QueryPage() {
     setDraft(query);
     run(query);
   };
-  const examples = <ExamplesMenu groups={exampleGroups} onChoose={choose} />;
+  const examples = (
+    <ExamplesMenu
+      label="Examples"
+      groups={exampleGroups}
+      onChoose={(example) => choose(example.query)}
+    />
+  );
+  // Queries the project keeps, grouped by their namespace, each opened by its key
+  const namespace = manifest.projectConfig.namespaceCharacter || ".";
+  const savedGroups: MenuGroup[] = [];
+  for (const query of index.queries || []) {
+    const cut = query.key.lastIndexOf(namespace);
+    const section = cut === -1 ? "In this project" : query.key.slice(0, cut);
+    let group = savedGroups.find((candidate) => candidate.section === section);
+    if (!group) savedGroups.push((group = { section, examples: [] }));
+    group.examples.push({
+      key: query.key,
+      title: cut === -1 ? query.key : query.key.slice(cut + 1),
+      about: query.description || "",
+      query: query.query,
+    });
+  }
+  const openSaved = (key: string) => {
+    const { pathname, search } = where.current;
+    navigate(
+      { pathname, search: searchWithoutQuery(search), hash: savedQueryHash(key) },
+      {
+        replace: true,
+      },
+    );
+  };
+  const menus = (
+    <div className="flex items-center gap-2">
+      {examples}
+      {savedGroups.length > 0 && (
+        <ExamplesMenu
+          label="Saved"
+          groups={savedGroups}
+          onChoose={(example) => example.key && openSaved(example.key)}
+        />
+      )}
+    </div>
+  );
+  // A link naming a saved query this set does not keep says so, above the query it shows instead
+  const missing = savedKey && !saved && (
+    <p role="status" className="text-sm text-muted">
+      No saved query called <code className="font-mono text-text">{savedKey}</code> in this project.
+    </p>
+  );
   const closeHelp = () => {
     setHelping(false);
     requestAnimationFrame(() => helpOpener.current?.focus());
@@ -289,7 +346,7 @@ export function QueryPage() {
       />
       <div className="space-y-4 px-6">
         <div className="flex items-center justify-between gap-3">
-          {examples}
+          {menus}
           <div className="flex items-center gap-2">
             {help}
             <button
@@ -304,6 +361,7 @@ export function QueryPage() {
             </button>
           </div>
         </div>
+        {missing}
         {!expanded && workspace}
       </div>
       {expanded && (
@@ -315,7 +373,7 @@ export function QueryPage() {
         >
           <div className="h-full space-y-4 overflow-auto p-4">
             <div className="flex items-center justify-between gap-3">
-              {examples}
+              {menus}
               {help}
             </div>
             {workspace}
@@ -371,7 +429,15 @@ function menuPlace(button: HTMLElement) {
 }
 
 /** Questions ready to run, by what they are about */
-function ExamplesMenu(props: { groups: ExampleGroup[]; onChoose: (query: string) => void }) {
+/** An item of the Examples or Saved menu, a saved one with its key */
+type MenuItem = ExampleGroup["examples"][number] & { key?: string };
+type MenuGroup = { section: string; examples: MenuItem[] };
+
+function ExamplesMenu(props: {
+  label: string;
+  groups: MenuGroup[];
+  onChoose: (item: MenuItem) => void;
+}) {
   const [open, setOpen] = React.useState(false);
   const buttonRef = React.useRef<HTMLButtonElement | null>(null);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
@@ -421,7 +487,7 @@ function ExamplesMenu(props: { groups: ExampleGroup[]; onChoose: (query: string)
         onClick={() => setOpen((current) => !current)}
         className="flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-300 bg-surface px-3 py-1 text-xs font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50"
       >
-        Examples
+        {props.label}
         <span aria-hidden="true" className="text-faint">
           ▾
         </span>
@@ -442,17 +508,19 @@ function ExamplesMenu(props: { groups: ExampleGroup[]; onChoose: (query: string)
                 </div>
                 {group.examples.map((example) => (
                   <button
-                    key={example.title}
+                    key={example.key ?? example.title}
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setOpen(false);
-                      props.onChoose(example.query);
+                      props.onChoose(example);
                     }}
                     className="block w-full cursor-pointer px-3 py-1.5 text-left hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
                   >
                     <span className="block text-sm font-medium text-text">{example.title}</span>
-                    <span className="block text-xs text-muted">{example.about}</span>
+                    {example.about && (
+                      <span className="block text-xs text-muted">{example.about}</span>
+                    )}
                   </button>
                 ))}
               </div>

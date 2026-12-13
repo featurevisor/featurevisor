@@ -69,6 +69,28 @@ describe("Catalog index codec", () => {
     expect(encodeCatalogIndex(original)).toEqual(encoded);
   });
 
+  it("keeps a set's saved queries as written, and rejects one without its FQL", () => {
+    const queries = [
+      { key: "ownerless", query: "FROM features\nWHERE owner notExists\n" },
+      {
+        key: "rollouts.inProgress",
+        description: "Partly rolled out",
+        query: "FROM features",
+        owners: ["platform-team"],
+      },
+    ];
+    const original = { ...index([complete]), queries };
+    expect(decodeCatalogIndex(JSON.parse(JSON.stringify(encodeCatalogIndex(original))))).toEqual(
+      original,
+    );
+    // a set without any keeps the index as it was
+    expect(encodeCatalogIndex(index([complete]))).not.toHaveProperty("queries");
+    const encoded = encodeCatalogIndex(original) as Record<string, unknown>;
+    expect(() => decodeCatalogIndex({ ...encoded, queries: [{ key: "x" }] })).toThrow(
+      "Invalid Catalog index",
+    );
+  });
+
   it("shares strings across fields and types and reduces repeated summaries", () => {
     const original = index(Array.from({ length: 100 }, () => complete));
     const encoded = encodeCatalogIndex(original) as { strings: string[] };

@@ -27,6 +27,7 @@ import type {
   EntitySummary,
   HistoryEntry as CatalogHistoryEntry,
   LastModified,
+  SavedQuery,
 } from "../types";
 import { getComparisonReads } from "@featurevisor/expressions";
 
@@ -656,7 +657,7 @@ function getTestSummaryFields(testSpec: CatalogTestSpec): Partial<EntitySummary>
     };
   }
 
-  const kind = (["feature", "segment", "variable"] as const).find(
+  const kind = (["feature", "segment", "variable", "query"] as const).find(
     (candidate) => typeof test[candidate] === "string",
   );
 
@@ -669,6 +670,32 @@ function getTestSummaryFields(testSpec: CatalogTestSpec): Partial<EntitySummary>
 
 function getCatalogTestIdentity(source: CatalogTestSource, key: string) {
   return JSON.stringify([source, key]);
+}
+
+/** The set's saved queries, in key order. One that does not read as a query is left out, as lint reports it. */
+async function readSavedQueries(datasource: any): Promise<SavedQuery[]> {
+  if (typeof datasource.listQueries !== "function") return [];
+  const keys: string[] = [...(await datasource.listQueries())].sort();
+  const queries: SavedQuery[] = [];
+  for (const key of keys) {
+    try {
+      const saved = await datasource.readQuery(key);
+      if (!saved || typeof saved.query !== "string") continue;
+      const owner = saved.metadata?.owner;
+      const owners = (Array.isArray(owner) ? owner : [owner]).filter(
+        (value): value is string => typeof value === "string",
+      );
+      queries.push({
+        key,
+        query: saved.query,
+        ...(typeof saved.description === "string" ? { description: saved.description } : {}),
+        ...(owners.length ? { owners } : {}),
+      });
+    } catch {
+      // lint reports a file that does not parse
+    }
+  }
+  return queries;
 }
 
 async function readCatalogTestSpecs(datasource: any, testKeys: string[], scenarioKeys: string[]) {
@@ -2467,6 +2494,8 @@ async function buildSetCatalog(
       variable: [],
     },
   };
+  const queries = await readSavedQueries(datasource);
+  if (queries.length) index.queries = queries;
 
   const historyStartedAt = context.progress.step("Writing history pages");
   await writeHistoryPages(context.writer, path.join(outputDirectoryPath, "history"), history);

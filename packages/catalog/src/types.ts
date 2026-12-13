@@ -1,7 +1,8 @@
 import type { EntityType, Test } from "@featurevisor/types";
 import type { CatalogStorageDescriptor } from "./storage";
 
-export type CatalogEntityType = Exclude<EntityType, "scenario">;
+/** Entity types with pages of their own. Saved queries are listed on the Query page instead. */
+export type CatalogEntityType = Exclude<EntityType, "scenario" | "query">;
 export type EntityPath =
   | "features"
   | "segments"
@@ -63,7 +64,7 @@ export interface EntitySummary {
   variableType?: string;
   isComposed?: boolean;
   hasTests?: boolean;
-  testKind?: "feature" | "segment" | "variable" | "scenario";
+  testKind?: "feature" | "segment" | "variable" | "scenario" | "query";
   testSubject?: string;
   assertionCount?: number;
   childCount?: number;
@@ -88,10 +89,20 @@ export interface EntitySummary {
   href: string;
 }
 
+/** A query kept in the project's queries directory, as the Query page lists and runs it */
+export interface SavedQuery {
+  key: string;
+  description?: string;
+  query: string;
+  owners?: string[];
+}
+
 export interface CatalogIndex {
   set: string;
   counts: Record<CatalogEntityType, number>;
   entities: Record<CatalogEntityType, EntitySummary[]>;
+  /** The set's saved queries, in key order, when it keeps any */
+  queries?: SavedQuery[];
 }
 
 export interface CatalogManifest {

@@ -19,6 +19,7 @@ function minimalProjectConfig(): ProjectConfig {
     targetsDirectoryPath: "",
     variablesDirectoryPath: "",
     testsDirectoryPath: "",
+    queriesDirectoryPath: "",
     stateDirectoryPath: "",
     datafilesDirectoryPath: "",
     datafileNamePattern: "",

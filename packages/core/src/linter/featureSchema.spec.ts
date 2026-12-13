@@ -22,6 +22,7 @@ function minimalProjectConfig(overrides: Partial<ProjectConfig> = {}): ProjectCo
     targetsDirectoryPath: "",
     variablesDirectoryPath: "",
     testsDirectoryPath: "",
+    queriesDirectoryPath: "",
     stateDirectoryPath: "",
     datafilesDirectoryPath: "",
     datafileNamePattern: "",

@@ -157,6 +157,8 @@ export function migrateProject(
       variable: () => migrateVariable(value, inSet, migration),
       target: () => value,
       test: () => migrateTest(value, migration),
+      // queries came after version 3, so there is nothing to migrate
+      query: () => value,
     };
     migrated.set(file, { value: kinds[file.kind](), migration });
   }

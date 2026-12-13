@@ -1,0 +1,11 @@
+description: Features partly rolled out in production, furthest first
+
+metadata:
+  owner: platform-team
+
+query: |
+  FROM features
+  WHERE rollout(feature(key)) > 0 and rollout(feature(key)) < 100
+  ENVIRONMENT production
+  SELECT key, owner, rollout(feature(key)) AS 'Rollout'
+  ORDER BY 'Rollout' DESC

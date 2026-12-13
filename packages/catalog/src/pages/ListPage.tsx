@@ -780,6 +780,7 @@ const TEST_KIND_LABELS: Record<string, string> = {
   segment: "Segment",
   variable: "Variable",
   scenario: "Scenario",
+  query: "Query",
 };
 
 function TestListRow(props: {

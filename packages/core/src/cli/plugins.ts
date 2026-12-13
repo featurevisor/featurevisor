@@ -19,27 +19,10 @@ import { diffPlugin } from "../diff";
 import { fmtPlugin } from "../formatter";
 import { migratePlugin } from "../migrate";
 import { convertPlugin } from "../convert";
-import { getProjectSetExecutions } from "../sets";
-import { getTestInputFingerprint, getTestInputStatePaths } from "../tester/provenance";
-import {
-  getCatalogDatafiles,
-  getCatalogTargetMemberships,
-  reloadCatalogProject,
-  resolveCatalogOverrideValue,
-} from "../catalog";
+import { catalogRuntime } from "../catalogRuntime";
 
 // that do not require an existing project
 export const nonProjectPlugins: Plugin[] = [initPlugin];
-
-const catalogRuntime = {
-  getTestInputFingerprint,
-  getTestInputStatePaths,
-  getProjectSetExecutions,
-  getCatalogTargetMemberships,
-  getCatalogDatafiles,
-  reloadCatalogProject,
-  resolveOverrideValue: resolveCatalogOverrideValue,
-};
 
 // that require an existing Featurevisor project
 export const projectBasedPlugins: Plugin[] = [
