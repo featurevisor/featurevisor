@@ -6,6 +6,7 @@ import type { DatafileContent } from "@featurevisor/types";
 import { getDeadlineClock } from "../metadata";
 import { parseFql, projectOf, type FqlError } from "../query/fql";
 import { toJson } from "../query/json";
+import { toCsv } from "../query/csv";
 import { toMarkdown } from "../query/markdown";
 import { evaluates } from "../query/report";
 import { EVALUATION_LIMIT, datafileEnvironments, runReport, type Result } from "../query/run";
@@ -192,9 +193,9 @@ export function createQueryPlugin(
     description: "Run an FQL query against the project, as the Catalog's Query page does",
     handler: async ({ rootDirectoryPath, projectConfig, datasource, parsed }) => {
       const io = getIO();
-      if (parsed.json && parsed.format === "markdown") {
+      if (parsed.json && parsed.format && parsed.format !== "text") {
         throw new QueryError(
-          "--json and --format=markdown each name an output. Use one.",
+          `--json and --format=${parsed.format} each name an output. Use one.`,
           "query_options",
         );
       }
@@ -220,13 +221,14 @@ export function createQueryPlugin(
         limit,
       });
 
-      io.stdout.write(
-        (parsed.json
-          ? JSON.stringify(toJson(result, evaluated), null, parsed.pretty ? 2 : undefined)
-          : parsed.format === "markdown"
-            ? toMarkdown(result)
-            : toText(result, { colour: Boolean(io.stdout.isTTY) && !io.env.NO_COLOR })) + "\n",
-      );
+      const output = parsed.json
+        ? JSON.stringify(toJson(result, evaluated), null, parsed.pretty ? 2 : undefined)
+        : parsed.format === "markdown"
+          ? toMarkdown(result)
+          : parsed.format === "csv"
+            ? toCsv(result)
+            : toText(result, { colour: Boolean(io.stdout.isTTY) && !io.env.NO_COLOR });
+      io.stdout.write(output + "\n");
 
       if (parsed.exitCode && result.rows.length) {
         io.stderr.write(
@@ -252,6 +254,10 @@ export function createQueryPlugin(
       {
         command: "query --file=gaps.fql --format=markdown",
         description: "Print a query's rows as a Markdown table, for a pull request comment",
+      },
+      {
+        command: "query --file=gaps.fql --format=csv > gaps.csv",
+        description: "Save a query's rows as CSV, for a spreadsheet",
       },
       {
         command: "query --file=gaps.fql --json",

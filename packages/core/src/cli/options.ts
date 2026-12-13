@@ -116,8 +116,9 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     key: { type: "string", description: "run a query kept in the project's queries directory" },
     format: {
       type: "string",
-      choices: ["text", "markdown"],
-      description: "print a text table, or a Markdown table for pull request comments",
+      choices: ["text", "markdown", "csv"],
+      description:
+        "print a text table, a Markdown table for pull request comments, or CSV for spreadsheets",
     },
     exitCode: {
       type: "boolean",

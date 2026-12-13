@@ -14,6 +14,7 @@ npx featurevisor query --key=rollouts.inProgress
 
 - `--json` prints the rows with each cell's `text`, `value` and `why`, which is what to parse. `--pretty` indents it.
 - `--format=markdown` prints a Markdown table, its columns lined up as Prettier would, for a pull request comment.
+- `--format=csv` prints CSV, a header row then a line per row, for a spreadsheet. Lists are quoted, as `"web, mobile"`.
 - `--exit-code` exits with 1 when rows come back, so a query that finds problems is a CI check. A query that does not run exits with 2, and its error names the line and column with carets under the place.
 - `--max-evaluations=<n>` raises the limit of 20,000, and `--set=<set>` picks a set.
 - Standard input works too: `cat gaps.fql | npx featurevisor query`.
@@ -61,7 +62,7 @@ Encode it as form parameters, with `new URLSearchParams({ q: query }).toString()
 - **Writing.** The editor runs a report 400 milliseconds after typing stops, or at once with Cmd+Enter (Ctrl+Enter elsewhere). Ctrl+Space offers what fits at the caret: clauses, properties, reads, feature and variable keys, environments, attributes, operators for a property's type, values from the project, and test scenarios after CONTEXT.
 - **Errors** list under the editor as "Line 2, column 13:" with a sentence saying what to write instead. The last good result stays below them.
 - **Examples**, above the editor, holds ready questions that name the project's own team, attribute, experiment and feature. **?** opens a cheat sheet of the whole language, with examples to try. The button beside it opens a full view for wide reports.
-- **Results** start with a line such as "12 rows, 36 evaluations · Audience", then the table. Keys link to their pages. Any evaluated cell opens a Why panel. **Copy link** and **Copy as Markdown** take the report away.
+- **Results** start with a line such as "12 rows, 36 evaluations · Audience", then the table. Keys link to their pages. Any evaluated cell opens a Why panel. **Copy link**, **Copy as Markdown** and **Download CSV** take the report away.
 
 With a browser tool, open a report's link, wait for that line, then read the table or the errors. Without one, give the user the link.
 

@@ -26,6 +26,7 @@ import {
   type CompletionKind,
   type CompletionSource,
 } from "../query/complete";
+import { toCsv } from "../query/csv";
 import { FIRST_QUERY, examplesFor, type ExampleGroup, type ExampleSource } from "../query/examples";
 import { parseFql, projectOf, type FqlError, type FqlProject } from "../query/fql";
 import {
@@ -272,7 +273,7 @@ export function QueryPage() {
           })
         }
       />
-      {report && <Results report={report} index={index} setKey={setKey} />}
+      {report && <Results report={report} index={index} setKey={setKey} name={saved?.key} />}
     </>
   );
   // An example replaces what is typed, and runs at once
@@ -861,7 +862,13 @@ function useDatafiles(wanted: Array<string | null>, setKey?: string) {
   return state.key === key ? state : { key, datafiles: undefined, error: undefined };
 }
 
-function Results(props: { report: Report; index: CatalogIndex; setKey?: string }) {
+function Results(props: {
+  report: Report;
+  index: CatalogIndex;
+  setKey?: string;
+  /** A saved query's key, which names a download */
+  name?: string;
+}) {
   const { report, index, setKey } = props;
   const { manifest } = useCatalog();
   const hasEnvironments = Boolean(manifest.projectConfig.environments?.length);
@@ -892,7 +899,7 @@ function Results(props: { report: Report; index: CatalogIndex; setKey?: string }
   }
   return (
     <div className="space-y-3">
-      <Summary result={result} />
+      <Summary result={result} name={props.name} />
       {result.rows.length === 0 ? (
         <EmptyState title="Nothing matches" />
       ) : (
@@ -914,7 +921,19 @@ function Results(props: { report: Report; index: CatalogIndex; setKey?: string }
   );
 }
 
-function Summary(props: { result: Result }) {
+/** Saves text as a file, as a link with `download` does */
+function download(fileName: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url));
+}
+
+function Summary(props: { result: Result; name?: string }) {
   const { result } = props;
   const [copied, setCopied] = React.useState("");
   const copy = (what: string, text: string) =>
@@ -922,6 +941,10 @@ function Summary(props: { result: Result }) {
       setCopied(what);
       setTimeout(() => setCopied(""), 1500);
     });
+  // The CSV `query --format=csv` prints, after a byte order mark so a spreadsheet reads it as UTF-8.
+  // A saved query names the file by its key.
+  const downloadCsv = () =>
+    download(`${props.name ?? "query"}.csv`, `\uFEFF${toCsv(result)}\n`, "text/csv;charset=utf-8");
   const { shown, lens, missing } = summaryOf(result);
 
   return (
@@ -951,6 +974,13 @@ function Summary(props: { result: Result }) {
             onClick={() => copy("markdown", toMarkdown(result))}
           >
             {copied === "markdown" ? "Copied" : "Copy as Markdown"}
+          </button>
+          <button
+            type="button"
+            className="cursor-pointer font-medium text-muted hover:text-text"
+            onClick={downloadCsv}
+          >
+            Download CSV
           </button>
         </span>
       </div>

@@ -179,6 +179,9 @@ describe("core: featurevisor query", () => {
       code: "query_options",
       message: expect.stringContaining("--json and --format=markdown"),
     });
+    const csv = await query("example-1", { fql: GAPS, json: true, format: "csv" });
+    expect(csv.code).toBe(2);
+    expect(JSON.parse(csv.stderr).error.message).toContain("--json and --format=csv");
     const limit = await query("example-1", { fql: GAPS, maxEvaluations: 0 });
     expect(limit.code).toBe(2);
     expect(limit.stderr).toContain("--max-evaluations takes a whole number above zero");
@@ -196,7 +199,7 @@ describe("core: featurevisor query", () => {
     expect(raised.code).toBe(0);
   });
 
-  it("prints Markdown and JSON from the same rows as the table", async () => {
+  it("prints Markdown, CSV and JSON from the same rows as the table", async () => {
     const report =
       "FROM features WHERE key in ['foo', 'bar', 'qux'] SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key";
     const markdown = await query("example-1", { fql: report, format: "markdown" });
@@ -211,11 +214,15 @@ describe("core: featurevisor query", () => {
     expect(json.pivot).toBe("environment");
     expect(json.headings).toEqual(["key", "enabled (staging)", "enabled (production)"]);
     expect(json.rows.map((row: any) => row.entity.key)).toEqual(["bar", "foo", "qux"]);
-    // The table, the Markdown and the JSON print the same cells
+    const csv = await query("example-1", { fql: report, format: "csv" });
+    expect(csv.code).toBe(0);
+    expect(csv.stdout.split("\n")[0]).toBe("key,enabled (staging),enabled (production)");
+    // The table, the Markdown, the CSV and the JSON print the same cells
     const table = (await query("example-1", { fql: report })).stdout;
     for (const row of json.rows) {
       const texts = [row.values[0].text, ...row.values[1].map((cell: any) => cell.text)];
       expect(markdown.stdout).toMatch(new RegExp(`^\\| ${texts.join(" +\\| ")} +\\|$`, "m"));
+      expect(csv.stdout).toMatch(new RegExp(`^${texts.join(",")}$`, "m"));
       expect(table).toMatch(new RegExp(`^${texts.join(" +")}$`, "m"));
     }
   });

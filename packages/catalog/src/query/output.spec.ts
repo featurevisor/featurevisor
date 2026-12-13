@@ -5,6 +5,7 @@ import type { CatalogIndex, EntitySummary } from "../types";
 
 import { parseFql } from "./fql";
 import { toJson } from "./json";
+import { toCsv } from "./csv";
 import { toMarkdown } from "./markdown";
 import { EVALUATION_LIMIT, datafileEnvironments, runReport } from "./run";
 import { headingsOf, summaryOf } from "./summary";
@@ -208,6 +209,38 @@ describe("query output", () => {
         "| search   |             |",
       ].join("\n"),
     );
+  });
+
+  it("writes CSV with the text table's cells, a pivot's columns split", () => {
+    expect(
+      toCsv(run("FROM features SELECT key, owners, description, deprecated ORDER BY key")),
+    ).toBe(
+      [
+        "key,owners,description,deprecated",
+        'checkout,"growth-team, payments",Pay in one step,false',
+        "search,platform-team,,true",
+      ].join("\n"),
+    );
+    const result = run(
+      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key",
+    );
+    expect(toCsv(result)).toBe(
+      ["key,enabled (staging),enabled (production)", "checkout,On,50%", "search,On,Off"].join("\n"),
+    );
+    expect(toCsv(run("FROM features WHERE key = 'nothing' SELECT key"))).toBe("key");
+  });
+
+  it("quotes CSV fields with commas, quotes, line breaks or space at an end", () => {
+    const awkward = {
+      ...index,
+      entities: {
+        ...index.entities,
+        feature: [summary("checkout", { description: 'Say "hi", then\nleave ' })],
+      },
+    } as CatalogIndex;
+    const { report } = parseFql("FROM features SELECT key, description", project);
+    const result = runReport({ report: report!, index: awkward, hasEnvironments: true, clock });
+    expect(toCsv(result)).toBe('key,description\ncheckout,"Say ""hi"", then\nleave "');
   });
 
   it("gives scripts each cell's value and what decided it", () => {
