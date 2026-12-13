@@ -211,7 +211,7 @@ function changedNames(
 /** The field `about` names an item by, which its fields then leave out */
 function subjectOf(item: unknown): string[] {
   if (!record(item)) return [];
-  const key = ["feature", "segment", "variable", "schema"].find(
+  const key = ["feature", "segment", "variable", "schema", "query"].find(
     (name) => typeof item[name] === "string",
   );
   return key ? [key] : [];
@@ -220,7 +220,7 @@ function subjectOf(item: unknown): string[] {
 /** What the item at a position is about, for lists matched by position */
 function about(item: unknown): string {
   if (!record(item)) return "";
-  for (const key of ["feature", "segment", "variable", "schema"]) {
+  for (const key of ["feature", "segment", "variable", "schema", "query"]) {
     if (typeof item[key] === "string") return ` (${key} ${nameOf(item[key])})`;
   }
   const where = [
