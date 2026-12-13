@@ -763,7 +763,7 @@ export function describeSelection(result: DiffSelection): string {
 /** What a test spec tests, from its value */
 function subjectOf(entity: EntityType, value: unknown): EntityChange["subject"] {
   if (entity !== "test" || !value || typeof value !== "object") return undefined;
-  for (const type of ["feature", "segment", "variable", "schema", "query"]) {
+  for (const type of ["feature", "segment", "variable", "schema"]) {
     const key = (value as Record<string, unknown>)[type];
     if (typeof key === "string") return { entity: type, key };
   }

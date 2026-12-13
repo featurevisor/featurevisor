@@ -330,7 +330,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     },
     entityType: {
       type: "string",
-      choices: ["feature", "segment", "variable", "scenario", "schema", "query"],
+      choices: ["feature", "segment", "variable", "scenario", "schema"],
     },
     applyMatrix: { type: "boolean", description: "expand test assertion matrices" },
     assertionPattern: { type: "string", description: "filter assertion descriptions" },
@@ -397,7 +397,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     assertionPattern: { type: "string", description: "filter assertions by regular expression" },
     entityType: {
       type: "string",
-      choices: ["feature", "segment", "variable", "scenario", "schema", "query"],
+      choices: ["feature", "segment", "variable", "scenario", "schema"],
     },
     onlyFailures: { type: "boolean" },
     quiet: { type: "boolean", description: "suppress SDK warnings" },

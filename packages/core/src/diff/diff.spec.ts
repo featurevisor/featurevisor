@@ -829,25 +829,19 @@ describe("core: definition diff", () => {
       expect(heading).toBe(`+ Feature long: ${"a".repeat(78)}😀…`);
     });
 
-    it("reads queries kept in the project, and their specs, in words", () => {
+    it("reads queries kept in the project in words", () => {
       const query = (select: string) =>
         `description: Features nobody owns\n\nquery: |\n  FROM features\n  WHERE owner notExists\n  SELECT ${select}\n`;
-      const spec = (rows: number, keys: string[]) =>
-        `query: ownerless\n\nassertions:\n  - expectedRows: ${rows}\n    expectedKeys:\n${keys.map((key) => `      - ${key}\n`).join("")}`;
       write("queries/ownerless.yml", query("key"));
-      write("tests/queries/ownerless.spec.yml", spec(1, ["checkout"]));
       commit();
       write("queries/ownerless.yml", query("key, description"));
-      write("tests/queries/ownerless.spec.yml", spec(2, ["checkout", "search"]));
       write("queries/rollouts.yml", "description: Rollouts in progress\n\nquery: FROM features\n");
       const result = diff();
       expect(result.changes.map((change) => [change.entity, change.key, change.kind])).toEqual([
         ["query", "ownerless", "changed"],
         ["query", "rollouts", "added"],
-        ["test", "queries.ownerless.spec", "changed"],
       ]);
-      const report = formatDefinitionDiff(result).split("\n");
-      expect(report.slice(2, 13)).toEqual([
+      expect(formatDefinitionDiff(result).split("\n").slice(2)).toEqual([
         "~ Query ownerless",
         "  Query",
         "      FROM features",
@@ -858,9 +852,8 @@ describe("core: definition diff", () => {
         "+ Query rollouts: Rollouts in progress",
         '  Query: "FROM features"',
         "",
-        "~ Test spec for query ownerless",
+        "1 query added and 1 changed.",
       ]);
-      expect(report[report.length - 1]).toBe("1 query added and 1 changed. 1 test spec changed.");
     });
 
     it("reads only the definitions that changed between two commits", () => {

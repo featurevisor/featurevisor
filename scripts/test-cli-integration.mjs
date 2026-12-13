@@ -274,28 +274,17 @@ function testSavedQueries(projectDirectoryPath) {
       ["ownerless", "rollouts.inProgress"],
     );
   });
-  let rows;
   runJson(projectDirectoryPath, ["query", "--key=rollouts.inProgress", "--json"], (result) => {
-    rows = result.rows.map((row) => row.entity?.key ?? row.title);
-    assert.ok(rows.length > 0);
+    assert.ok(result.rows.length > 0);
   });
   pass("query --key runs a query kept in the project");
   fail(projectDirectoryPath, ["query", "--key=nope"], /No query called nope/);
-
-  const spec = join(projectDirectoryPath, "tests", "queries", "rollouts.spec.yml");
-  mkdirSync(join(projectDirectoryPath, "tests", "queries"), { recursive: true });
-  writeFileSync(
-    spec,
-    `query: rollouts.inProgress\n\nassertions:\n  - expectedRows: ${rows.length}\n\n  - expectedKeys: [${rows.join(", ")}]\n`,
+  // a saved query is a check in CI: it fails when it returns rows
+  fail(
+    projectDirectoryPath,
+    ["query", "--key=rollouts.inProgress", "--exit-code"],
+    /returned \d+ rows?, and --exit-code expects none/,
   );
-  run(projectDirectoryPath, ["lint", "--entityType=test"]);
-  run(projectDirectoryPath, ["test", "--entityType=query"], (result) => {
-    assert.match(result.stdout, /query "rollouts\.inProgress"/);
-  });
-  writeFileSync(spec, "query: rollouts.inProgress\n\nassertions:\n  - expectedRows: 0\n");
-  fail(projectDirectoryPath, ["test", "--entityType=query"], /Expected 0 rows, got \d+/);
-  rmSync(join(projectDirectoryPath, "tests", "queries"), { recursive: true, force: true });
-  pass("query specs check a saved query's rows in featurevisor test");
 }
 
 function testDeadlineWarnings(projectDirectoryPath) {

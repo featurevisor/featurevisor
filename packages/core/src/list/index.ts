@@ -16,7 +16,6 @@ import type {
   VariableAssertion,
   TestScenario,
   TestSchema,
-  TestQuery,
   SchemaAssertion,
   ScenarioAssertion,
   Test,
@@ -641,8 +640,7 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
         (test as TestSegment).segment ||
         (test as TestVariable).variable ||
         (test as TestScenario).scenario ||
-        (test as unknown as TestSchema).schema ||
-        (test as unknown as TestQuery).query;
+        (test as unknown as TestSchema).schema;
       const testEntityType = (test as TestSegment).segment
         ? "segment"
         : (test as TestVariable).variable
@@ -651,14 +649,10 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
             ? "scenario"
             : (test as unknown as TestSchema).schema
               ? "schema"
-              : (test as unknown as TestQuery).query
-                ? "query"
-                : "feature";
+              : "feature";
       // A runner that validates with a schemas package asks for schema specs with --with-schemas.
       if (options.executionProtocol && testEntityType === "schema" && !options.withSchemas)
         continue;
-      // Queries run only in Node, through the Catalog's engine, so native runners never get them.
-      if (options.executionProtocol && testEntityType === "query") continue;
       let testAssertions = test.assertions;
       const set =
         typeof options.set === "string"
@@ -796,20 +790,6 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
             );
           }
           testAssertions = assertionsAfterApplyingMatrix as unknown as typeof testAssertions;
-        } else if (testEntityType === "query") {
-          // a query spec has no matrix, so each assertion is one case
-          testAssertions = testAssertions.map((assertion, aIndex) => ({
-            ...assertion,
-            _case: getTestCaseMetadata(
-              set,
-              testEntityType,
-              key,
-              assertion as never,
-              aIndex,
-              null,
-              {},
-            ),
-          })) as typeof testAssertions;
         }
       }
 

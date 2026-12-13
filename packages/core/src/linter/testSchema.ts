@@ -166,7 +166,6 @@ export function getTestAuthoringShapes(
   featuresByKey: Record<string, ParsedFeature> = {},
   segmentsByKey: Record<string, Segment> = {},
   availableSchemaKeys: string[] = [],
-  availableQueryKeys: string[] = [],
 ) {
   const checksZodSchema = getChecksZodSchema();
   /** Feature assertions named sticky features `sticky` before v4. */
@@ -1030,58 +1029,11 @@ export function getTestAuthoringShapes(
     })
     .strict();
 
-  /** A spec for a query kept in the project, asserting what its rows are */
-  const queryTestZodSchema = z
-    .object({
-      promotable: z.boolean().optional(),
-      query: refineWithMessage(
-        z.string(),
-        (value) => availableQueryKeys.includes(value),
-        (value) => `Unknown query "${value}".${suggestKey(value, availableQueryKeys)}`,
-      ),
-      assertions: z
-        .array(
-          z
-            .object({
-              key: z.string().min(1).optional(),
-              promotable: z.boolean().optional(),
-              description: z.string().optional(),
-              expectedRows: z.number().int().min(0).optional(),
-              expectedKeys: z.array(z.string()).optional(),
-            })
-            .strict()
-            .superRefine((assertion, ctx) => {
-              if (assertion.expectedRows === undefined && !assertion.expectedKeys) {
-                ctx.addIssue({
-                  code: "custom",
-                  path: ["expectedRows"],
-                  message: "Add `expectedRows` or `expectedKeys`.",
-                });
-              }
-              if (
-                assertion.expectedRows !== undefined &&
-                assertion.expectedKeys &&
-                assertion.expectedKeys.length !== assertion.expectedRows
-              ) {
-                ctx.addIssue({
-                  code: "custom",
-                  path: ["expectedKeys"],
-                  message: `${assertion.expectedKeys.length} keys for ${assertion.expectedRows} rows. Expect as many keys as rows, or one of the two.`,
-                });
-              }
-            }),
-        )
-        .min(1, "Test spec must contain at least one assertion")
-        .superRefine(validateAssertionKeys),
-    })
-    .strict();
-
   const schema = z.unknown().superRefine((value, ctx) => {
     const candidate = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
     // The first of these keys a spec has decides which kind of spec it is.
     const shapes: Record<string, z.ZodTypeAny> = {
       schema: schemaTestZodSchema,
-      query: queryTestZodSchema,
       feature: featureTestZodSchema,
       segment: segmentTestZodSchema,
       variable: variableTestZodSchema,

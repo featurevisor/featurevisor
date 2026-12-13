@@ -282,8 +282,6 @@ function assertionFields(): Record<string, Shape> {
     context: dict(VALUE),
     defaultVariableValues: dict(VALUE),
     expectedVariables: dict(VALUE),
-    // a query's rows by key, in the order it returns them
-    expectedKeys: NAMES,
     checks: list(check, "Check", "optionalKey", checkBrief),
     children: list(assertion, "Child assertion", "assertion"),
   };
@@ -345,7 +343,6 @@ export const ENTITY_SHAPES: Record<string, Shape> = {
     segment: NAME,
     variable: NAME,
     schema: NAME,
-    query: NAME,
     promotable: ON_UNLESS_WRITTEN,
     assertions: list(assertion, "Assertion", "assertion"),
   })),

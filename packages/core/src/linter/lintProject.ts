@@ -2044,7 +2044,6 @@ export async function lintProject(
     featuresByKey,
     segmentsByKey,
     schemas,
-    queries,
   );
 
   if (!options.entityType || options.entityType === "test") {

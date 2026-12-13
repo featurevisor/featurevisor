@@ -6,11 +6,10 @@ import { getProjectConfig } from "./config";
 import { Datasource } from "./datasource";
 import { lintProject } from "./linter/lintProject";
 import { listEntities } from "./list";
-import { testQuery } from "./tester/testQuery";
 
 /**
- * Queries kept in a project's queries directory: lint checks their FQL against the project,
- * test specs assert their rows, and native runners never receive their specs.
+ * Queries kept in a project's queries directory: lint checks their FQL against the project, and
+ * a check in CI runs one with `featurevisor query --key --exit-code`. They have no test specs.
  */
 describe("core: queries kept in the project", () => {
   jest.setTimeout(60000);
@@ -104,92 +103,17 @@ describe("core: queries kept in the project", () => {
     expect(at("unknown")).toEqual([{ line: 4, column: 34, endColumn: 41 }]);
   });
 
-  it("lints a query spec's subject and expectations", async () => {
+  it("has no test specs, so a spec that names a query fails lint", async () => {
     write(
       "tests/queries/rollouts.spec.yml",
       "query: rollouts.inProgress\nassertions:\n  - expectedRows: 2\n",
     );
-    expect((await lint("test")).errors).toEqual([]);
-
-    write(
-      "tests/queries/wrong.spec.yml",
-      "query: rollouts.inProgres\nassertions:\n  - description: Nothing expected\n  - expectedRows: 2\n    expectedKeys: [checkout]\n",
-    );
-    const messages = (await lint("test")).errors.map(
-      ({ path: at, message }) => `${at.join(".")}: ${message}`,
-    );
+    const messages = (await lint("test")).errors.map(({ message }) => message);
     expect(messages).toEqual([
-      expect.stringMatching(
-        /^query: Unknown query "rollouts\.inProgres"\. Did you mean "rollouts\.inProgress"\?/,
+      expect.stringContaining(
+        "Test spec must have a root feature, segment, variable or schema, or scenario checks",
       ),
-      "assertions.0.expectedRows: Add `expectedRows` or `expectedKeys`.",
-      "assertions.1.expectedKeys: 1 keys for 2 rows. Expect as many keys as rows, or one of the two.",
     ]);
-  });
-
-  it("runs a query spec once, checking how many rows and which, in order", async () => {
-    const { projectConfig, datasource } = dependencies();
-    const result = await testQuery(root, projectConfig, datasource, {
-      query: "rollouts.inProgress",
-      assertions: [
-        { description: "Two partly rolled out", expectedRows: 2 },
-        { expectedKeys: ["checkout", "legacy"] },
-        { expectedKeys: ["legacy", "checkout"] },
-        { expectedRows: 3 },
-      ],
-    });
-    expect(result).toMatchObject({ type: "query", key: "rollouts.inProgress", passed: false });
-    expect(result.assertions.map(({ description, passed }) => [description, passed])).toEqual([
-      ["Two partly rolled out", true],
-      ["returns checkout, legacy", true],
-      ["returns legacy, checkout", false],
-      ["returns 3 rows", false],
-    ]);
-    expect(result.assertions[2].errors?.[0].message).toBe(
-      "Expected rows legacy, checkout, got checkout, legacy.",
-    );
-    expect(result.assertions[3].errors?.[0].message).toBe("Expected 3 rows, got 2.");
-
-    const missing = await testQuery(root, projectConfig, datasource, {
-      query: "nowhere",
-      assertions: [{ expectedRows: 0 }],
-    });
-    expect(missing).toMatchObject({ notFound: true, passed: false });
-  });
-
-  it("fails every assertion with the reason when the query does not run", async () => {
-    write("queries/typo.yml", "description: A typo\nquery: FROM features WHERE ownr notExists\n");
-    const { projectConfig, datasource } = dependencies();
-    const result = await testQuery(root, projectConfig, datasource, {
-      query: "typo",
-      assertions: [{ expectedRows: 0 }, { expectedKeys: [] }],
-    });
-    expect(result.passed).toBe(false);
-    for (const assertion of result.assertions) {
-      expect(assertion.errors?.[0].message).toContain("typo:1:21: No property called ownr");
-    }
-  });
-
-  it("lists query specs for Node's runner, and never for native runners", async () => {
-    write(
-      "tests/queries/rollouts.spec.yml",
-      "query: rollouts.inProgress\nassertions:\n  - expectedRows: 2\n",
-    );
-    const deps = (options: Record<string, unknown>) => ({ ...dependencies(), options }) as any;
-    const [spec] = await listEntities<any>(
-      deps({ applyMatrix: true, executionMetadata: true }),
-      "test",
-    );
-    expect(spec.query).toBe("rollouts.inProgress");
-    expect(spec._test.entityType).toBe("query");
-    expect(spec.assertions[0]._case.id).toBe(
-      JSON.stringify([null, "query", "queries.rollouts", 0, null]),
-    );
-    expect(
-      await listEntities(deps({ executionProtocol: true, applyMatrix: true }), "test"),
-    ).toEqual([]);
-    expect(await listEntities(deps({ entityType: "query" }), "test")).toHaveLength(1);
-    expect(await listEntities(deps({ entityType: "feature" }), "test")).toHaveLength(0);
   });
 
   it("lists queries with what they are for, by owner and key pattern", async () => {

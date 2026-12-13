@@ -23,19 +23,7 @@ npx featurevisor query --key=rollouts.inProgress
 
 A query a team asks again belongs in `queries/<key>.yml`, with `description` (required), `metadata` (optional) and `query`, the FQL as a block. Subdirectories are namespaces, so `queries/rollouts/inProgress.yml` is `rollouts.inProgress`. Lint parses each one against the project, `fmt` formats them, and `npx featurevisor list --queries` lists them. In a project with Sets, each set keeps its own.
 
-A test spec holds one to its answer:
-
-```yaml
-query: ownerless
-
-assertions:
-  - description: Only these two have no owner yet
-    expectedKeys:
-      - chatFileUpload
-      - showCookieBanner
-```
-
-`expectedKeys` is each row's key in order, or each group's title, and `expectedRows` how many rows come back before LIMIT. `npx featurevisor test --entity-type=query` runs them. Native SDK runners skip query specs.
+Saved queries have no test specs. A query that should find nothing is a check in CI instead: `npx featurevisor query --key=<key> --exit-code` exits with 1 and prints the rows when any come back. Prefer lint for what lint already knows, such as `requireMetadataIn` with a `metadataSchema` that requires `owner`, and test specs for what users get.
 
 ## Turning it on in the Catalog
 
@@ -45,7 +33,7 @@ npx featurevisor catalog export --with-query
 npx featurevisor catalog serve --with-query
 ```
 
-`--with-query` links the page from the Catalog: **Query** in the sidebar with a Beta badge, **Open in Query** under the lists of features, global variables, segments and attributes, and **Who gets this?** on each feature's and global variable's Overview. A project that keeps saved queries links it without the flag, with a **Saved** menu of them, and `/query#key=<key>` opens one by key. Otherwise nothing links to the page, but it still answers at `/query` for anyone who visits it, so you can always link a user straight to a query.
+`--with-query` links the page from the Catalog: **Query** in the sidebar, **Open in Query** under the lists of features, global variables, segments and attributes, and **Who gets this?** on each feature's and global variable's Overview. A project that keeps saved queries links it without the flag, with a **Saved** menu of them, and `/query#key=<key>` opens one by key. Otherwise nothing links to the page, but it still answers at `/query` for anyone who visits it, so you can always link a user straight to a query.
 
 ## Linking to a report
 
@@ -483,4 +471,4 @@ Each error points at its line and column, and most say what to write instead.
 - FOR EACH lists values found in conditions only with exact operators. Name range values yourself.
 - `uses:` and `usedby:` list filters follow dependencies at any depth. FQL's `segments`, `attributes` and `requires` are direct.
 - The datafiles the page evaluates come from the export, so a stale export answers for the stale project. A running `npx featurevisor catalog` re-exports on every saved change.
-- In beta, so prefer the cheat sheet's syntax when this reference and the page disagree, and tell the user.
+- When this reference and the page's cheat sheet disagree, prefer the cheat sheet's syntax, and tell the user.

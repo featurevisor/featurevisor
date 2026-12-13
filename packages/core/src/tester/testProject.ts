@@ -6,7 +6,6 @@ import type {
   TestVariable,
   TestScenario,
   TestSchema,
-  TestQuery,
   Test,
   DatafileContent,
   TestResult,
@@ -17,7 +16,6 @@ import { testSegment } from "./testSegment";
 import { testFeature } from "./testFeature";
 import { testVariable } from "./testVariable";
 import { testSchema } from "./testSchema";
-import { testQuery } from "./testQuery";
 import { CLI_FORMAT_BOLD } from "./cliFormat";
 import { Dependencies } from "../dependencies";
 import { prettyDuration } from "./prettyDuration";
@@ -49,7 +47,7 @@ export interface TestProjectOptions {
   showDatafile?: boolean;
   onlyFailures?: boolean;
   quiet?: boolean;
-  entityType?: "feature" | "segment" | "variable" | "scenario" | "schema" | "query";
+  entityType?: "feature" | "segment" | "variable" | "scenario" | "schema";
   inflate?: number;
   target?: string | string[];
   case?: string;
@@ -78,10 +76,7 @@ export function filterTestForTargets(test: Test, selectedTargetKeys?: string[]):
   if (!selectedTargetKeys) return test;
 
   const assertions = test.assertions.filter(
-    (assertion) =>
-      !("target" in assertion) ||
-      !assertion.target ||
-      selectedTargetKeys.includes(assertion.target),
+    (assertion) => !assertion.target || selectedTargetKeys.includes(assertion.target),
   );
   if ("segment" in test && assertions.length === test.assertions.length) return test;
 
@@ -162,14 +157,12 @@ export async function executeTest(
   const tAsVariable = test as TestVariable;
   const tAsScenario = test as TestScenario;
   const tAsSchema = test as TestSchema;
-  const tAsQuery = test as TestQuery;
   const key =
     tAsSegment.segment ||
     tAsFeature.feature ||
     tAsVariable.variable ||
     tAsScenario.scenario ||
-    tAsSchema.schema ||
-    tAsQuery.query;
+    tAsSchema.schema;
   const type = tAsScenario.scenario
     ? "scenario"
     : tAsSegment.segment
@@ -178,9 +171,7 @@ export async function executeTest(
         ? "variable"
         : tAsSchema.schema
           ? "schema"
-          : tAsQuery.query
-            ? "query"
-            : "feature";
+          : "feature";
 
   const executionResult: ExecutionResult = {
     passed: true,
@@ -199,9 +190,7 @@ export async function executeTest(
   }
 
   let testResult;
-  if (type === "query") {
-    testResult = await testQuery(rootDirectoryPath, projectConfig, datasource, tAsQuery, options);
-  } else if (type === "schema") {
+  if (type === "schema") {
     testResult = await testSchema(datasource, tAsSchema, options, datafileContentByKey);
   } else if (type === "segment") {
     testResult = await testSegment(datasource, tAsSegment, options, datafileContentByKey);

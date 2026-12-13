@@ -64,7 +64,7 @@ export interface EntitySummary {
   variableType?: string;
   isComposed?: boolean;
   hasTests?: boolean;
-  testKind?: "feature" | "segment" | "variable" | "scenario" | "query";
+  testKind?: "feature" | "segment" | "variable" | "scenario";
   testSubject?: string;
   assertionCount?: number;
   childCount?: number;
@@ -110,9 +110,9 @@ export interface CatalogManifest {
   generatedAt: string;
   router?: "hash" | "browser";
   /**
-   * Exported with `--with-query`, or from a project that keeps saved queries: the Query page, in
-   * beta, is linked from the sidebar, lists and Overviews. Without either, the page still answers
-   * at `/query` for anyone who visits it.
+   * Exported with `--with-query`, or from a project that keeps saved queries: the Query page is
+   * linked from the sidebar, lists and Overviews. Without either, the page still answers at
+   * `/query` for anyone who visits it.
    */
   query?: boolean;
   storage?: CatalogStorageDescriptor;
