@@ -718,6 +718,23 @@ describe("core: definition diff", () => {
       expect(diff().summary).toMatchObject({ added: 2, renamed: 0, removed: 0 });
     });
 
+    it("counts only the chosen set's files as uncommitted changes with --set", () => {
+      write("featurevisor.config.js", "module.exports = { sets: true };\n");
+      fs.rmSync(path.join(root, "features"), { recursive: true });
+      write("sets/web/features/x.yml", "description: X\nbucketBy: userId\n");
+      write("sets/ios/features/y.yml", "description: Y\nbucketBy: userId\n");
+      commit();
+      git("switch", "-c", "work");
+      write("sets/ios/features/y.yml", "description: Changed\nbucketBy: userId\n");
+      commit();
+      write("sets/web/features/x.yml", "description: Local\nbucketBy: userId\n");
+      expect(diff({ set: "ios" })).toMatchObject({
+        reason: "branch",
+        changes: [{ key: "y", set: "ios" }],
+      });
+      expect(diff()).toMatchObject({ reason: "uncommitted", changes: [{ key: "x", set: "web" }] });
+    });
+
     it("shows a configuration change as the lines that changed", () => {
       write("featurevisor.config.js", 'module.exports = {\n  tags: ["all"],\n};\n');
       const result = diff();

@@ -92,11 +92,13 @@ const environments = (value: Shape): Shape => ({ kind: "environments", value });
 const only = (item: Record<string, unknown>, keys: string[]) =>
   Object.keys(item).every((key) => keys.includes(key));
 
+/** Switches whose absence means off, or on, so writing one reads `off → on` */
 const OFF_UNLESS_WRITTEN: Shape = { kind: "value", format: "switch", absent: false };
+const ON_UNLESS_WRITTEN: Shape = { kind: "value", format: "switch", absent: true };
 const LIFECYCLE = {
   archived: OFF_UNLESS_WRITTEN,
   deprecated: OFF_UNLESS_WRITTEN,
-  promotable: SWITCH,
+  promotable: ON_UNLESS_WRITTEN,
 };
 
 const schemaMutation: Shape = map(keyOrder.schemaMutation, () => ({
@@ -118,7 +120,7 @@ function schemaFields(): Record<string, Shape> {
     format: NAME,
     enum: NAMES,
     items: schemaNode,
-    uniqueItems: SWITCH,
+    uniqueItems: OFF_UNLESS_WRITTEN,
     properties: dict(schemaNode, "Property"),
     required: NAMES,
     optionSchema: schemaNode,
@@ -152,7 +154,7 @@ const schemaBrief: Brief = (item, words) => {
 const schemaNode: Shape = map(keyOrder.schemaNode, schemaFields, schemaBrief);
 
 const featureVariableOverride: Shape = map(keyOrder.featureVariableOverride, () => ({
-  promotable: SWITCH,
+  promotable: ON_UNLESS_WRITTEN,
   conditions: CONDITIONS,
   segments: CONDITIONS,
   mutate: MUTATIONS,
@@ -169,7 +171,7 @@ const variableOverridesByVariable = dict(
 );
 
 const rule: Shape = map(keyOrder.rule, () => ({
-  promotable: SWITCH,
+  promotable: ON_UNLESS_WRITTEN,
   conditions: CONDITIONS,
   segments: CONDITIONS,
   percentage: PERCENT,
@@ -220,7 +222,7 @@ const variationBrief: Brief = (item) =>
 
 const variableSchema: Shape = map(keyOrder.variableSchema, () => ({
   ...schemaFields(),
-  useDefaultWhenDisabled: SWITCH,
+  useDefaultWhenDisabled: OFF_UNLESS_WRITTEN,
 }));
 
 const variableSchemaBrief: Brief = (item, words) =>
@@ -229,9 +231,9 @@ const variableSchemaBrief: Brief = (item, words) =>
     : undefined;
 
 const variableOverride: Shape = map(keyOrder.variableOverride, () => ({
-  promotable: SWITCH,
+  promotable: ON_UNLESS_WRITTEN,
   conditions: CONDITIONS,
-  continue: SWITCH,
+  continue: OFF_UNLESS_WRITTEN,
   mutate: MUTATIONS,
   overrides: list(variableOverride, "Override", "key", overrideBrief),
 }));
@@ -276,7 +278,7 @@ const check: Shape = map(keyOrder.check, () => ({
 
 function assertionFields(): Record<string, Shape> {
   return {
-    promotable: SWITCH,
+    promotable: ON_UNLESS_WRITTEN,
     matrix: dict(VALUE),
     environment: NAME,
     target: NAME,
@@ -302,14 +304,15 @@ export const ENTITY_SHAPES: Record<string, Shape> = {
     variations: list(variation, "Variation", "value", variationBrief),
     force: environments(list(force, "Force entry", "position", forceBrief)),
     rules: environments(list(rule, "Rule", "key", ruleBrief)),
-    expose: environments({ kind: "value", format: "names" }),
+    // a feature is exposed unless told otherwise
+    expose: environments({ kind: "value", format: "names", absent: true }),
   })),
   variable: map(keyOrder.variable, () => ({
     ...schemaFields(),
     tags: NAMES,
     metadata: METADATA,
     conditions: CONDITIONS,
-    useDefaultWhenDisabled: SWITCH,
+    useDefaultWhenDisabled: OFF_UNLESS_WRITTEN,
     overrides: environments(list(variableOverride, "Override", "key", overrideBrief)),
   })),
   segment: map(keyOrder.segment, () => ({
@@ -325,7 +328,7 @@ export const ENTITY_SHAPES: Record<string, Shape> = {
     embed: dict(NAME, "Embedded in"),
   })),
   target: map(keyOrder.target, () => ({
-    promotable: SWITCH,
+    promotable: ON_UNLESS_WRITTEN,
     metadata: METADATA,
     tag: NAME,
     tags: NAMES,
@@ -343,7 +346,7 @@ export const ENTITY_SHAPES: Record<string, Shape> = {
     segment: NAME,
     variable: NAME,
     schema: NAME,
-    promotable: SWITCH,
+    promotable: ON_UNLESS_WRITTEN,
     assertions: list(assertion, "Assertion", "assertion"),
   })),
   // a scenario spec is one assertion at the top level of its file

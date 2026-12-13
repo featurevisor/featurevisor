@@ -211,9 +211,12 @@ export class DiffGit {
     ]);
   }
 
-  files(endpoint: DiffEndpoint): GitFile[] {
+  /** The files at an endpoint under the project's own paths, `pathspecs` */
+  files(endpoint: DiffEndpoint, pathspecs: string[] = ["."]): GitFile[] {
+    // ls-tree takes plain paths, and the root is every path
+    const paths = pathspecs.includes(".") ? [] : ["--", ...pathspecs];
     if (endpoint.commit) {
-      return this.read(["ls-tree", "-r", "-z", "--full-tree", endpoint.commit])
+      return this.read(["ls-tree", "-r", "-z", "--full-tree", endpoint.commit, ...paths])
         .toString()
         .split("\0")
         .filter(Boolean)
@@ -223,12 +226,21 @@ export class DiffGit {
           return { path: record.slice(tab + 1), mode, oid };
         });
     }
-    if (this.read(["ls-files", "--unmerged", "-z"]).length) {
+    // only a conflict in the project's own files stops the comparison
+    if (this.read(["ls-files", "--unmerged", "-z", "--", ...pathspecs]).length) {
       diffError("Resolve Git merge conflicts before comparing the working tree.");
     }
     return Array.from(
       new Set(
-        this.read(["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
+        this.read([
+          "ls-files",
+          "--cached",
+          "--others",
+          "--exclude-standard",
+          "-z",
+          "--",
+          ...pathspecs,
+        ])
           .toString()
           .split("\0")
           .filter(Boolean),

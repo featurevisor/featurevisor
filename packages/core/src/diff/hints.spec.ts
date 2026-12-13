@@ -19,6 +19,8 @@ describe("core: diff review hints", () => {
     expect(codes(feature({}), feature({ bucketBy: ["userId", "deviceId"] }))).toEqual([
       "bucket_by_changed",
     ]);
+    // writing out the project's default changes nothing
+    expect(describeHints("feature", {}, { bucketBy: "userId" }, "userId")).toEqual([]);
     expect(describeRenameHints("feature")).toEqual([
       expect.objectContaining({ code: "feature_renamed" }),
     ]);
@@ -65,9 +67,14 @@ describe("core: diff review hints", () => {
     expect(
       codes(feature({ rules: [rule("a")] }), feature({ rules: [rule("a", 100, weights)] })),
     ).toEqual(["rule_weights_set"]);
-    expect(codes(feature({ rules: [rule("a")] }), feature({ rules: [rule("b")] }))).toEqual([
-      "rule_renamed",
-    ]);
+    // a rule's key decides an allocation only when the feature has variations
+    expect(
+      codes(
+        feature({ variations, rules: [rule("a")] }),
+        feature({ variations, rules: [rule("b")] }),
+      ),
+    ).toEqual(["rule_renamed"]);
+    expect(codes(feature({ rules: [rule("a")] }), feature({ rules: [rule("b")] }))).toEqual([]);
     expect(
       codes(feature({ rules: [rule("a")] }), feature({ rules: [rule("new"), rule("a")] })),
     ).toEqual(["rule_added_above"]);
@@ -82,6 +89,8 @@ describe("core: diff review hints", () => {
 
   it("says when a definition leaves datafiles: archived, or exposed to fewer", () => {
     expect(codes({}, { archived: true }, "variable")).toEqual(["archived"]);
+    // attributes and schemas never reach a datafile, so archiving one leaves nothing out
+    expect(codes({}, { archived: true }, "attribute")).toEqual([]);
     expect(codes({ archived: true }, { archived: false }, "variable")).toEqual([]);
     const exposed = (expose: unknown) => feature({ expose });
     expect(codes(exposed(undefined), exposed({ production: false }))).toEqual(["exposure_removed"]);
@@ -91,5 +100,6 @@ describe("core: diff review hints", () => {
     ).toBe("Now exposed only to tag web in production, so other datafiles leave it out.");
     expect(codes(exposed({ production: false }), exposed(undefined))).toEqual([]);
     expect(codes(exposed(["web"]), exposed(["web", "ios"]))).toEqual([]);
+    expect(codes(exposed({ production: false }), exposed({ production: ["web"] }))).toEqual([]);
   });
 });

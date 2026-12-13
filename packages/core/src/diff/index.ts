@@ -1,6 +1,5 @@
 import path from "node:path";
 import fs from "node:fs";
-import { isDeepStrictEqual } from "node:util";
 import type { CustomParser } from "@featurevisor/parsers";
 import type { Schema, Target } from "@featurevisor/types";
 import type { Plugin } from "../cli";
@@ -168,13 +167,18 @@ export function diffDefinitions(
   const roots = config.sets ? [] : directories(config);
   const setsPrefix = config.sets ? prefix(config.setsDirectoryPath) : "";
   // The project's own files: its definition directories, or its sets, and its configuration
-  const owned = [...(config.sets ? [setsPrefix] : roots.map((root) => root.prefix)), configPath];
+  const owned = [
+    ...(config.sets
+      ? [options.set !== undefined ? `${setsPrefix}${options.set}` : setsPrefix]
+      : roots.map((root) => root.prefix)),
+    configPath,
+  ];
   const pathspecs = owned.some((value) => value === "")
     ? ["."]
     : Array.from(new Set(owned.map((value) => value.replace(/\/$/, ""))));
   const selection = git.select(options.from, options.to, pathspecs);
-  const beforeFiles = git.files(selection.from);
-  const afterFiles = git.files(selection.to);
+  const beforeFiles = git.files(selection.from, pathspecs);
+  const afterFiles = git.files(selection.to, pathspecs);
   const allFiles = [...beforeFiles, ...afterFiles];
   const sets = new Set<string>();
   if (config.sets) {
@@ -341,8 +345,8 @@ export function diffDefinitions(
   };
   /** Schemas whose files changed, by set, to find the schemas that embed them. */
   const changedSchemas: Array<{ key: string; set?: string }> = [];
-  /** The values of added and removed definitions, to find renames among them */
-  const values = new Map<EntityChange, unknown>();
+  /** The signatures of added and removed definitions' values, to find renames among them */
+  const signatures = new Map<EntityChange, string>();
   for (const file of compared) {
     const previousContent = before.contents.get(file);
     const nextContent = after.contents.get(file);
@@ -411,7 +415,7 @@ export function diffDefinitions(
       ];
     } else if (kind === "changed") {
       change.details = describeDefinitionChanges(entity.entity, previous, next, view);
-      const hints = describeHints(entity.entity, previous, next);
+      const hints = describeHints(entity.entity, previous, next, config.defaultBucketBy);
       if (hints.length) change.hints = hints;
     } else {
       const value = (next ?? previous) as Record<string, unknown>;
@@ -419,7 +423,10 @@ export function diffDefinitions(
       if (description) change.description = description;
       // A removed definition is named only. An added one is written out in words.
       if (kind === "added") change.details = describeDefinition(entity.entity, next, kind, view);
-      values.set(change, withBuiltConditions(entity.entity, value, view));
+      signatures.set(
+        change,
+        signature(entity.entity, withBuiltConditions(entity.entity, value, view)),
+      );
     }
     const inheritance = describeInheritanceChanges(
       entity.entity,
@@ -430,7 +437,7 @@ export function diffDefinitions(
     if (inheritance.length) change.inheritance = inheritance;
     result.changes.push(change);
   }
-  findRenames(result.changes, values);
+  result.changes = findRenames(result.changes, signatures);
   for (const change of result.changes) {
     if (change.kind !== "error") result.summary[change.kind]++;
   }
@@ -507,21 +514,45 @@ export function diffDefinitions(
 const lines = (text: unknown) =>
   typeof text === "string" ? text.replace(/\n$/, "").split("\n") : [];
 
+/** A value as text, the same for equal values whatever order their keys are written in */
+function signature(entity: string, value: unknown): string {
+  const sorted = (item: unknown): unknown =>
+    Array.isArray(item)
+      ? item.map(sorted)
+      : item !== null && typeof item === "object"
+        ? Object.fromEntries(
+            Object.keys(item)
+              .sort()
+              .map((key) => [key, sorted((item as Record<string, unknown>)[key])]),
+          )
+        : item;
+  return `${entity}\u0000${JSON.stringify(sorted(value))}`;
+}
+
 /**
  * A definition removed and another of its type added with the same value is one renamed, or
  * moved to another set. Only exact pairs count: a value matching several stays added and
- * removed.
+ * removed. Definitions are grouped by their value's signature, so a directory of thousands
+ * moved is matched in one pass.
  */
-function findRenames(changes: EntityChange[], values: Map<EntityChange, unknown>) {
-  const removed = changes.filter((change) => change.kind === "removed");
-  const added = changes.filter((change) => change.kind === "added");
-  const same = (left: EntityChange, right: EntityChange) =>
-    left.entity === right.entity && isDeepStrictEqual(values.get(left), values.get(right));
-  for (const previous of removed) {
-    const matches = added.filter((next) => same(previous, next));
-    if (matches.length !== 1) continue;
-    const next = matches[0];
-    if (removed.filter((other) => same(other, next)).length !== 1) continue;
+function findRenames(
+  changes: EntityChange[],
+  signatures: Map<EntityChange, string>,
+): EntityChange[] {
+  const byValue = new Map<string, { removed: EntityChange[]; added: EntityChange[] }>();
+  for (const change of changes) {
+    if (change.kind !== "added" && change.kind !== "removed") continue;
+    const id = signatures.get(change)!;
+    const sides = byValue.get(id) ?? { removed: [], added: [] };
+    sides[change.kind].push(change);
+    byValue.set(id, sides);
+  }
+  // each change a rename replaces, by the rename, or by nothing for the removed side
+  const replaced = new Map<EntityChange, EntityChange | undefined>();
+  for (const { removed, added } of byValue.values()) {
+    if (removed.length !== 1 || added.length !== 1) continue;
+    const [previous] = removed;
+    const [next] = added;
     const renamed: EntityChange = {
       entity: next.entity,
       key: next.key,
@@ -536,9 +567,14 @@ function findRenames(changes: EntityChange[], values: Map<EntityChange, unknown>
     };
     const hints = previous.key !== next.key ? describeRenameHints(next.entity) : [];
     if (hints.length) renamed.hints = hints;
-    changes.splice(changes.indexOf(next), 1, renamed);
-    changes.splice(changes.indexOf(previous), 1);
+    replaced.set(next, renamed);
+    replaced.set(previous, undefined);
   }
+  return changes.flatMap((change) => {
+    if (!replaced.has(change)) return [change];
+    const renamed = replaced.get(change);
+    return renamed ? [renamed] : [];
+  });
 }
 
 /** Entity types as the report names them, in the order its closing line counts them */

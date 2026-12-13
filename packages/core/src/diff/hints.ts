@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { nameOf } from "./values";
+import { nameOf, without } from "./values";
 
 /**
  * A change that moves users or leaves a definition out of datafiles, which a reviewer should
@@ -47,12 +47,7 @@ const keyOf = (rule: unknown) =>
 /** Two rules alike in everything but their key */
 function alike(before: unknown, after: unknown) {
   if (!record(before) || !record(after)) return false;
-  const withoutKey = (rule: RecordValue) => {
-    const rest = { ...rule };
-    delete rest.key;
-    return rest;
-  };
-  return isDeepStrictEqual(withoutKey(before), withoutKey(after));
+  return isDeepStrictEqual(without(before, "key"), without(after, "key"));
 }
 
 function ruleHints(environment: string, before: unknown[], after: unknown[], variations: boolean) {
@@ -68,6 +63,8 @@ function ruleHints(environment: string, before: unknown[], after: unknown[], var
     const otherKey = keyOf(other);
     if (otherKey && !next.has(key) && !previous.has(otherKey) && alike(rule, other)) {
       renamed.add(key).add(otherKey);
+      // without variations a rule allocates nothing, so its key decides nobody's outcome
+      if (!variations) return;
       hints.push({
         code: "rule_renamed",
         message: `Rule ${nameOf(key)}${where(environment)} is now ${nameOf(otherKey)}, so the builder treats it as a new rule and allocates its users again.`,
@@ -138,7 +135,8 @@ function exposureHints(before: unknown, after: unknown): DiffHint[] {
         },
       ];
     }
-    if (!Array.isArray(now)) return [];
+    // from not exposed at all, any tags expose it more, not less
+    if (!Array.isArray(now) || was === false) return [];
     const lost = Array.isArray(was) ? was.filter((tag) => !now.includes(tag)) : undefined;
     if (lost && !lost.length) return [];
     const message = lost
@@ -148,15 +146,24 @@ function exposureHints(before: unknown, after: unknown): DiffHint[] {
   });
 }
 
+/** Datafiles leave these out when archived. Attributes, schemas and the rest never reach one. */
+const ARCHIVED_LEFT_OUT = ["feature", "segment", "variable"];
+
 /** Hints for a definition that changed */
-export function describeHints(entity: string, before: unknown, after: unknown): DiffHint[] {
+export function describeHints(
+  entity: string,
+  before: unknown,
+  after: unknown,
+  /** The project's defaultBucketBy, which a feature without its own uses */
+  defaultBucketBy?: unknown,
+): DiffHint[] {
   if (!record(before) || !record(after)) return [];
   const hints: DiffHint[] = [];
-  if (before.archived !== true && after.archived === true) {
+  if (ARCHIVED_LEFT_OUT.includes(entity) && before.archived !== true && after.archived === true) {
     hints.push({ code: "archived", message: "Archived, so every datafile leaves it out." });
   }
   if (entity !== "feature") return hints;
-  if (!isDeepStrictEqual(before.bucketBy, after.bucketBy)) {
+  if (!isDeepStrictEqual(before.bucketBy ?? defaultBucketBy, after.bucketBy ?? defaultBucketBy)) {
     hints.push({
       code: "bucket_by_changed",
       message: "Bucket by changed, so every user is bucketed again.",

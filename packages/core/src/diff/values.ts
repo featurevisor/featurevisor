@@ -72,3 +72,10 @@ export function blockLines(value: unknown, stringify: Stringify = stringifyJson)
   }
   return text.replace(/\n+$/, "").split("\n");
 }
+
+/** An object without one of its keys, to compare two items alike in all but their identity */
+export function without(value: Record<string, unknown>, key: string): Record<string, unknown> {
+  const rest = { ...value };
+  delete rest[key];
+  return rest;
+}

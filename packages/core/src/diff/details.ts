@@ -19,6 +19,7 @@ import {
   nameOf,
   type Stringify,
   type ValueFormat,
+  without,
 } from "./values";
 
 /** A line of a value written as a block: kept, removed or added */
@@ -115,6 +116,19 @@ function changedValue(
     return [{ label, kind: "changed", before, after, text }];
   }
   const lines = lineDiff(blockLines(before, view.stringify), blockLines(after, view.stringify));
+  // blocks alike line for line, such as text differing only in its final line break, read
+  // as their quoted values, which show the difference
+  if (lines.every((line) => line.kind === " ")) {
+    return [
+      {
+        label,
+        kind: "changed",
+        before,
+        after,
+        text: { before: inline(before), after: inline(after) },
+      },
+    ];
+  }
   return [{ label, kind: "changed", before, after, lines }];
 }
 
@@ -151,12 +165,31 @@ function changedNames(
   if (!Array.isArray(before) || !Array.isArray(after) || ![...before, ...after].every(scalar)) {
     return changedValue(label, before, after, view, "names");
   }
-  const previous = before.map((item) => inline(item, "names"));
-  const next = after.map((item) => inline(item, "names"));
-  const added = next.filter((item) => !previous.includes(item));
-  const removed = previous.filter((item) => !next.includes(item));
+  // compared by value, so 1 and "1" differ though they read alike, and written as names
+  const identity = (item: unknown) => JSON.stringify(item);
+  const previous = new Set(before.map(identity));
+  const next = new Set(after.map(identity));
+  const added = after.filter((item) => !previous.has(identity(item)));
+  const removed = before.filter((item) => !next.has(identity(item)));
   if (added.length || removed.length) {
-    return [{ label, kind: "changed", before, after, items: { added, removed } }];
+    // names bare when every item is one, otherwise values, so 1 and "1" never read alike
+    const strings = [...before, ...after].every((item) => typeof item === "string");
+    const names = (items: unknown[]) =>
+      items.map((item) => inline(item, strings ? "names" : "value"));
+    return [
+      {
+        label,
+        kind: "changed",
+        before,
+        after,
+        items: { added: names(added), removed: names(removed) },
+      },
+    ];
+  }
+  // the same names with some repeated a different number of times is a changed value
+  const sorted = (items: unknown[]) => items.map(identity).sort();
+  if (!isDeepStrictEqual(sorted(before), sorted(after))) {
+    return changedValue(label, before, after, view, "names");
   }
   return [
     {
@@ -164,7 +197,7 @@ function changedNames(
       kind: "reordered",
       before,
       after,
-      text: { before: previous.join(", "), after: next.join(", ") },
+      text: { before: inline(before, "names"), after: inline(after, "names") },
     },
   ];
 }
@@ -211,6 +244,9 @@ function likeness(left: Map<string, string>, right: Map<string, string>): number
 /** Items at least this alike are one item changed, and less alike ones one removed and one added */
 const ALIKE = 0.5;
 
+/** The most pairs of items one gap weighs, about 2 MB of tables */
+const MOST_PAIRS_WEIGHED = 250_000;
+
 /**
  * Items without an identity, paired as a text diff pairs lines: equal items first, then
  * between them the most alike, in order. An item inserted or removed then changes no other.
@@ -222,33 +258,57 @@ function pairs(before: unknown[], after: unknown[]): Array<[number?, number?]> {
     after.map((value) => JSON.stringify(value)),
   );
   const result: Array<[number?, number?]> = [];
-  const previous = before.map((value) => leaves(value));
-  const next = after.map((value) => leaves(value));
+  // leaves only for items left between equal ones, measured once each
+  const previous: Array<Map<string, string> | undefined> = [];
+  const next: Array<Map<string, string> | undefined> = [];
   let i = 0;
   let j = 0;
   const gap = (endI: number, endJ: number) => {
     const rows = endI - i;
     const columns = endJ - j;
+    // a gap too large to weigh every pair is paired by position, as lines are without a diff
+    if (rows * columns > MOST_PAIRS_WEIGHED) {
+      for (let offset = 0; offset < Math.max(rows, columns); offset++) {
+        result.push([
+          offset < rows ? i + offset : undefined,
+          offset < columns ? j + offset : undefined,
+        ]);
+      }
+      i = endI;
+      j = endJ;
+      return;
+    }
+    const width = columns + 1;
+    const alike = new Float64Array(rows * columns);
+    for (let row = 0; row < rows; row++) {
+      const left = (previous[i + row] ??= leaves(before[i + row]));
+      for (let column = 0; column < columns; column++) {
+        const right = (next[j + column] ??= leaves(after[j + column]));
+        alike[row * columns + column] = likeness(left, right);
+      }
+    }
     // the best total likeness pairing items in order, from each corner to the end of the gap
-    const best: number[][] = Array.from({ length: rows + 1 }, () => new Array(columns + 1).fill(0));
-    const score = (row: number, column: number) => likeness(previous[i + row], next[j + column]);
+    const best = new Float64Array((rows + 1) * width);
+    const paired = (row: number, column: number) => {
+      const score = alike[row * columns + column];
+      return score >= ALIKE ? score + best[(row + 1) * width + column + 1] : 0;
+    };
     for (let row = rows - 1; row >= 0; row--) {
       for (let column = columns - 1; column >= 0; column--) {
-        const alike = score(row, column);
-        best[row][column] = Math.max(
-          best[row + 1][column],
-          best[row][column + 1],
-          alike >= ALIKE ? alike + best[row + 1][column + 1] : 0,
+        best[row * width + column] = Math.max(
+          best[(row + 1) * width + column],
+          best[row * width + column + 1],
+          paired(row, column),
         );
       }
     }
     let row = 0;
     let column = 0;
     while (row < rows && column < columns) {
-      const alike = score(row, column);
-      if (alike >= ALIKE && best[row][column] === alike + best[row + 1][column + 1]) {
+      const score = paired(row, column);
+      if (score > 0 && best[row * width + column] === score) {
         result.push([i + row++, j + column++]);
-      } else if (best[row + 1][column] >= best[row][column + 1]) {
+      } else if (best[(row + 1) * width + column] >= best[row * width + column + 1]) {
         result.push([i + row++, undefined]);
       } else {
         result.push([undefined, j + column++]);
@@ -450,16 +510,11 @@ function renames(
   previousIds: string[],
   shape: ListShape,
 ) {
-  const without = (value: unknown) => {
-    if (!record(value)) return value;
-    const rest = { ...value };
-    delete rest[identity];
-    return rest;
-  };
+  const bare = (value: unknown) => (record(value) ? without(value, identity) : value);
   nextIds.forEach((id, index) => {
     const old = previousIds[index];
     if (old === undefined || previous.has(id) || next.has(old)) return;
-    if (!isDeepStrictEqual(without(previous.get(old)), without(next.get(id)))) return;
+    if (!isDeepStrictEqual(bare(previous.get(old)), bare(next.get(id)))) return;
     const removed = children.findIndex(
       (detail) => detail.kind === "removed" && detail.before === previous.get(old),
     );
@@ -592,6 +647,10 @@ function compare(
   view: DiffView,
 ): DiffDetail[] {
   if (isDeepStrictEqual(before, after)) return [];
+  // A value for every environment alike, as in a project without environments, is that value.
+  if (shape.kind === "environments" && !record(before) && !record(after)) {
+    return compare(shape.value, label, before, after, view);
+  }
   // Entries by environment, or entries that name themselves, added or removed together read
   // one by one, as they would among others.
   const oneByOne = (value: unknown) =>
@@ -602,7 +661,9 @@ function compare(
   if (after === undefined && oneByOne(before)) return compare(shape, label, before, {}, view);
   // A switch that is off unless written, such as archived, reads off → on when it is written.
   if (shape.kind === "value" && shape.absent !== undefined) {
-    return changedValue(label, before ?? shape.absent, after ?? shape.absent, view, shape.format);
+    const [was, now] = [before ?? shape.absent, after ?? shape.absent];
+    // writing out what leaving it out means changes nothing, so it reads as written
+    if (!isDeepStrictEqual(was, now)) return changedValue(label, was, now, view, shape.format);
   }
   if (before === undefined) return [describeAs("added", shape, label, after, view)];
   if (after === undefined) return [describeAs("removed", shape, label, before, view)];

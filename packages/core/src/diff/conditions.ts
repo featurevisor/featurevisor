@@ -129,6 +129,8 @@ function words(value: unknown, nested = false): string {
     if (operator in value) {
       const items = Array.isArray(value[operator]) ? (value[operator] as unknown[]) : [];
       if (operator !== "not") return group(operator, items, nested);
+      // an empty group matches nobody, negated or not, as the SDK answers it
+      if (!items.length) return "no match (empty group)";
       // not: [a, b] negates every item together, so it reads as not (a and b)
       return `not ${items.length === 1 ? words(items[0], true) : group("and", items, true)}`;
     }
@@ -160,8 +162,9 @@ function read(value: Record<string, unknown>): string {
       : typeof value.path === "string" && value.path
         ? `.${value.path}`
         : "";
+    // a variable reads as one, so it is never taken for an attribute of the same name
     const name = typeof value.feature === "string" ? `${value.feature} › ` : "";
-    return `${name}${value.variable}${path}`;
+    return `variable ${name}${value.variable}${path}`;
   }
   return JSON.stringify(value);
 }
@@ -182,7 +185,7 @@ function leaf(value: Record<string, unknown>): string {
     (operator === "matches" || operator === "notMatches") && typeof value.value === "string";
   const flags = typeof value.regexFlags === "string" ? value.regexFlags : "";
   const right = isObject(value.valueFrom)
-    ? (value.valueFrom.attribute !== undefined ? "attribute " : "") + read(value.valueFrom)
+    ? (typeof value.valueFrom.attribute === "string" ? "attribute " : "") + read(value.valueFrom)
     : pattern
       ? `/${value.value}/${flags}`
       : "value" in value
@@ -203,6 +206,7 @@ function outline(value: unknown, depth = 0, root = true): string[] {
   const indent = "  ".repeat(depth);
   if (Array.isArray(value)) {
     if (value.length === 1) return outline(value[0], depth, root);
+    if (!value.length) return [`${indent}${words(value)}`];
     return root
       ? value.flatMap((item) => outline(item, depth, false))
       : [`${indent}all of`, ...value.flatMap((item) => outline(item, depth + 1, false))];

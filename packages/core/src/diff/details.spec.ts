@@ -549,12 +549,51 @@ describe("core: Featurevisor diff details", () => {
         "  Tags: + ios, − web",
         "  Expose in production: on → off",
       ]);
+      // a switch left out means what its absence means, on for expose and promotable
+      expect(lines("feature", {}, { expose: { production: false }, promotable: false })).toEqual([
+        "  Promotable: on → off",
+        "  Expose in production: on → off",
+      ]);
+      expect(lines("feature", { expose: false }, {})).toEqual(["  Expose: off → on"]);
       expect(
         lines("target", { includeFeatures: ["a*"] }, { includeFeatures: ["b*", "a*"] }),
       ).toEqual(["  Include features: + b*"]);
       expect(lines("target", { tags: ["a", "b"] }, { tags: ["b", "a"] })).toEqual([
         "  Tags (reordered): a, b → b, a",
       ]);
+    });
+
+    it("shows what changed however small: a switch written out, a final line break, a type", () => {
+      expect(lines("feature", {}, { archived: false })).toEqual(["  Archived added: off"]);
+      expect(lines("variable", { defaultValue: "a\n" }, { defaultValue: "a" })).toEqual([
+        '  Default value: "a\\n" → "a"',
+      ]);
+      expect(lines("schema", { enum: [1, 2] }, { enum: ["1", 2] })).toEqual(['  Enum: + "1", − 1']);
+      expect(lines("feature", { tags: ["a", "a"] }, { tags: ["a"] })).toEqual(["  Tags: a, a → a"]);
+    });
+
+    it("reads conditions as the SDK answers them, and a variable as one", () => {
+      const segment = (conditions: unknown) => ({ conditions });
+      expect(lines("segment", segment({ not: [] }), segment("*"))).toEqual([
+        "  Conditions: no match (empty group) → everyone",
+      ]);
+      expect(lines("segment", segment([]), segment(["a", "b"]))).toEqual([
+        "  Conditions",
+        "    − no match (empty group)",
+        "    + a",
+        "    + b",
+      ]);
+      expect(
+        lines(
+          "segment",
+          segment({ variable: "maxSeats", operator: "exists" }),
+          segment({
+            attribute: "seats",
+            operator: "lessThan",
+            valueFrom: { variable: "maxSeats" },
+          }),
+        ),
+      ).toEqual(["  Conditions: variable maxSeats exists → seats lessThan variable maxSeats"]);
     });
 
     it("reads force entries by environment, by position, in brief when they fit", () => {
