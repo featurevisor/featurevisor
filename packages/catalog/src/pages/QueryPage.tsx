@@ -250,6 +250,8 @@ export function QueryPage() {
   if (error) return <EmptyState title="Unable to load catalog index" description={error} />;
   if (!index) return null;
   const report = parsed.report || lastGood;
+  // A query that ran with errors keeps the last good one's results, dimmed and out of reach
+  const stale = !parsed.report;
   // Shown in one place at a time, so a report evaluates once
   const workspace = (
     <>
@@ -273,7 +275,11 @@ export function QueryPage() {
           })
         }
       />
-      {report && <Results report={report} index={index} setKey={setKey} name={saved?.key} />}
+      {report && (
+        <div className={`transition-opacity ${stale ? "opacity-40" : ""}`} inert={stale}>
+          <Results report={report} index={index} setKey={setKey} name={saved?.key} stale={stale} />
+        </div>
+      )}
     </>
   );
   // An example replaces what is typed, and runs at once
@@ -868,8 +874,10 @@ function Results(props: {
   setKey?: string;
   /** A saved query's key, which names a download */
   name?: string;
+  /** The query that ran has errors, so these are the last good query's results */
+  stale?: boolean;
 }) {
-  const { report, index, setKey } = props;
+  const { report, index, setKey, stale } = props;
   const { manifest } = useCatalog();
   const hasEnvironments = Boolean(manifest.projectConfig.environments?.length);
   const wanted = evaluates(report) ? datafileEnvironments(report, hasEnvironments) : [];
@@ -884,8 +892,12 @@ function Results(props: {
     [report, index, datafiles, hasEnvironments, clock],
   );
   const [why, setWhy] = React.useState<{ title: string; cell: Cell } | null>(null);
-  // A new report has new cells, so an open explanation would be about the old one
+  // A new report has new cells, so an open explanation would be about the old one, and errors
+  // in the query that ran leave it explaining results no longer current
   React.useEffect(() => setWhy(null), [report]);
+  React.useEffect(() => {
+    if (stale) setWhy(null);
+  }, [stale]);
 
   if (error) return <EmptyState title="Unable to evaluate" description={error} />;
   if (!result) return <p className="text-sm text-muted">Loading datafiles…</p>;

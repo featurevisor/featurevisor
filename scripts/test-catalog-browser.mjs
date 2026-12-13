@@ -1565,6 +1565,22 @@ async function runQueryEditor() {
     environments: false,
     queries: saved,
   });
+  // A datafile the page evaluates with, every feature on for everyone, so reads explain themselves
+  const everyone = {
+    bucketBy: "userId",
+    traffic: [{ key: "everyone", conditions: "*", percentage: 100000, allocation: [] }],
+  };
+  data.runtime.getCatalogDatafiles = async () => [
+    {
+      environment: null,
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: { [featureKey]: everyone, mobileOnly: everyone },
+      },
+    },
+  ];
   await exportQuietly(data, directory, { browserRouter: true, query: true });
   server = await startServer(data, directory, false);
   const errors = [];
@@ -1625,6 +1641,26 @@ async function runQueryEditor() {
       "Undo takes the completion back",
     );
 
+    // A query that runs with errors keeps the last results, dimmed and out of reach, and closes
+    // the Why panel, which explained them
+    const why = "document.querySelector('[aria-label^=\"Why:\"]')";
+    const results = "document.querySelector('table')";
+    await open("FROM features SELECT key, feature(key)", 13);
+    await waitFor("!!document.querySelector('button[title=\"Why?\"]')", "Results with Why buttons");
+    await evaluate("document.querySelector('button[title=\"Why?\"]').click()");
+    await waitFor("!!" + why, "The Why panel opens");
+    await evaluate(editor + ".focus(); " + editor + ".setSelectionRange(13, 13)");
+    await cdp.send("Input.insertText", { text: " ownr" });
+    await waitFor(
+      "!!" + results + "?.closest('[inert]') && !" + why,
+      "Errors dim the last results and close the Why panel",
+    );
+    await evaluate("document.execCommand('undo')");
+    await waitFor(
+      "!!" + results + " && !" + results + ".closest('[inert]')",
+      "Fixing the query brings its results back",
+    );
+
     // A link to a saved query opens its text, and the Saved menu groups them by namespace
     await cdp.send("Page.navigate", { url: server.origin + "/query#key=lists/segments" });
     await waitFor(
@@ -1651,7 +1687,7 @@ async function runQueryEditor() {
     );
     assert.deepEqual(errors, [], "Browser errors in the Query editor");
     console.log(
-      "PASS Query editor completions keep the caret where it belongs, and saved queries open",
+      "PASS Query editor completions keep the caret where it belongs, errors dim stale results, and saved queries open",
     );
   } finally {
     unlisten();
