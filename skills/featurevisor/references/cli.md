@@ -249,7 +249,7 @@ Feature filters combine with AND:
 
 Use `--enabled-in` and `--disabled-in` in projects with environments, and `--enabled` and `--disabled` in projects without them. The CLI rejects the wrong pair, and unknown environment names, with `invalid_environment`. Force entries and root conditions are not considered, only rule percentages.
 
-Segments, attributes, variables, schemas and targets take `--key-pattern`, `--description`, `--archived`, `--promotable`, `--owner` and `--deadline`. Variables also take `--tag`, `--target` and `--with-tests` or `--without-tests`. `list --tests --apply-matrix --json` expands matrices into individual assertions. `list --datafiles` shows built datafiles with their sizes, so run `build` first.
+Segments, attributes, variables, schemas and targets take `--key-pattern`, `--description`, `--archived`, `--promotable`, `--owner` and `--deadline`. Global variables also take `--tag`, `--target` and `--with-tests` or `--without-tests`, schemas `--tag` and `--target`, and segments `--with-tests` or `--without-tests`. `list --tests --apply-matrix --json` expands matrices into individual assertions. `list --datafiles` shows built datafiles with their sizes, so run `build` first.
 
 ## find-usage
 
