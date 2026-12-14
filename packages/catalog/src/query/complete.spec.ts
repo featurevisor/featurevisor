@@ -137,6 +137,12 @@ describe("completeFql", () => {
       "ENVIRONMENT",
       "CONTEXT",
     ]);
+    // FQL's own columns where several environments or places make rows
+    expect(labels("FROM features\nENVIRONMENT *\nSELECT feature(key)\nORDER BY |")).toContain(
+      "ENVIRONMENT",
+    );
+    expect(labels("FROM features\nAT 10, 90\nSELECT feature(key)\nGROUP BY |")).toContain("AT");
+    expect(labels("FROM features\nSELECT feature(key)\nORDER BY |")).not.toContain("ENVIRONMENT");
     // A capital after BY stays in its clause, so the editor still completes it
     expect(labels("FROM features\nSELECT feature(key)\nPIVOT BY ENV|")).toEqual(["ENVIRONMENT"]);
   });

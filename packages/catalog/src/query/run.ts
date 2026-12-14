@@ -22,6 +22,7 @@ import {
   columnHeading,
   ENVIRONMENT_COLUMN,
   exprText,
+  isRowProperty,
   partOf,
   peopleOf,
   propertyOf,
@@ -351,9 +352,6 @@ export function runReport(input: RunInput): Result {
   const automatic = new Set<ReportColumn>();
   const named = (name: string) =>
     report.columns.some((column) => column.expr.kind === "property" && column.expr.name === name);
-  /** Whether the rows have a property of an attribute's name, which a bare name reads instead */
-  const shadowed = (name: string) =>
-    Boolean(propertyOf(name)?.subjects.some((subject) => report.subjects.includes(subject)));
   const addAutomatic = (column: ReportColumn) => {
     automatic.add(column);
     columns.push(column);
@@ -375,7 +373,7 @@ export function runReport(input: RunInput): Result {
           for (const name of varyAttributes(item)) {
             // A property of the same name keeps its own, so the attribute's column holds the
             // attribute's values
-            if (shadowed(name))
+            if (isRowProperty(name, report.subjects))
               addAutomatic({ expr: { kind: "property", name: `${ATTRIBUTE_COLUMN}${name}` } });
             else if (!named(name)) addAutomatic({ expr: { kind: "property", name } });
           }

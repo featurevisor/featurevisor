@@ -275,3 +275,26 @@ describe("query output", () => {
     expect(EVALUATION_LIMIT).toBe(20000);
   });
 });
+
+describe("query output for scripts, with places in the rollout", () => {
+  it("gives a row's place a field of its own, beside the attributes it varies", () => {
+    const query =
+      "FROM features WHERE key = 'checkout' FOR EACH country ['nl'] AT 10, 90 SELECT feature(key) ENVIRONMENT production";
+    const { report } = parseFql(query, project);
+    const json = toJson(run(query), datafileEnvironments(report!, true));
+    expect(json.rows.map((row) => ({ context: row.context, at: row.at }))).toEqual([
+      { context: { country: "nl" }, at: 10 },
+      { context: { country: "nl" }, at: 90 },
+    ]);
+    // Places alone vary no attribute, so the rows have no context to list
+    const places = "FROM features WHERE key = 'checkout' AT 10, 90 SELECT feature(key)";
+    const alone = toJson(
+      run(places),
+      datafileEnvironments(parseFql(places, project).report!, true),
+    );
+    expect(alone.rows.map((row) => [row.context, row.at])).toEqual([
+      [undefined, 10],
+      [undefined, 90],
+    ]);
+  });
+});

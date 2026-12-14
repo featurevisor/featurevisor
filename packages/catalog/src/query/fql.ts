@@ -11,6 +11,7 @@ import {
   ROW_KEY,
   SUBJECTS,
   exprText,
+  isRowProperty,
   propertyOf,
   readOf,
   type Detail,
@@ -42,11 +43,12 @@ import {
  *   LIMIT 20
  *   PIVOT BY ENVIRONMENT
  *
- * A bare name is a property of the row, such as `owner` or `bucketBy`, an attribute of the context,
- * or a heading SELECT gives, and alone in WHERE it means true. FQL's own words are capitals: its
- * clauses, and the environment, the context and the place in the rollout where PIVOT BY, and for
- * ENVIRONMENT also SELECT, GROUP BY and ORDER BY, name them. So lowercase `environment`, `context`
- * and `at` are always a project's own attributes. A call reads what someone gets, as conditions read it:
+ * A bare name is a property of the row, such as `owner` or `bucketBy`, an attribute of the
+ * context, or a heading SELECT gives, and alone in WHERE it means true. FQL's own words are
+ * capitals: its clauses, and the environment, the context and the place in the rollout where
+ * PIVOT BY, and for ENVIRONMENT and AT also SELECT, GROUP BY and ORDER BY, name them. So
+ * lowercase `environment`, `context` and `at` are always a project's own attributes. A call reads
+ * what someone gets, as conditions read it:
  * `feature('foo')`, its `.variation` or a variable, or `variable('foo')`, with `key` standing for
  * the row's own key and an environment of its own as a second argument. `rollout()`, `rule()`,
  * `reason()` and `override()` read what an evaluation says beside its answer, and `count()`
@@ -1193,17 +1195,28 @@ export function parseFql(
   // Whether AT places everyone, for a column of the place
   const placed = place !== undefined || report.vary.some((vary) => vary.attribute === PLACE);
 
-  /** What to write instead of an unknown name that is one of FQL's own words in lowercase */
-  const ownWord = (name: string, place: string) =>
-    name === "environment"
-      ? place === "WHERE"
-        ? "environment is not an attribute of this project. Choose environments with ENVIRONMENT, such as ENVIRONMENT production."
-        : `environment is not an attribute of this project. FQL's own words are capitals, such as ${place} ENVIRONMENT.`
-      : name === "context"
-        ? "context is not an attribute of this project. Contexts go across the top with PIVOT BY CONTEXT."
-        : name === "at"
-          ? "at is not an attribute of this project. Places in the rollout are a clause of their own: AT 10, 50, 90."
-          : undefined;
+  /**
+   * What to write instead of FQL's own words in lowercase, in a project without such an
+   * attribute: in capitals in PIVOT BY, SELECT, GROUP BY and ORDER BY, or a clause of their own
+   */
+  const ownWord = (name: string, clause: string) =>
+    clause === "PIVOT BY"
+      ? name === "environment"
+        ? "Environments go across the top with PIVOT BY ENVIRONMENT."
+        : name === "context"
+          ? "Contexts go across the top with PIVOT BY CONTEXT."
+          : name === "at"
+            ? "Places in the rollout go across the top with PIVOT BY AT."
+            : undefined
+      : name === "environment"
+        ? clause === "WHERE"
+          ? "environment is not an attribute of this project. Choose environments with ENVIRONMENT, such as ENVIRONMENT production."
+          : `environment is not an attribute of this project. FQL's own words are capitals, such as ${clause} ENVIRONMENT.`
+        : name === "context"
+          ? "context is not an attribute of this project. Contexts go across the top with PIVOT BY CONTEXT."
+          : name === "at"
+            ? "at is not an attribute of this project. Places in the rollout are a clause of their own: AT 10, 50, 90."
+            : undefined;
 
   /** Checks an expression's names against the rows and the project */
   const check = (item: Located, place: "SELECT" | "GROUP BY" | "ORDER BY" | "WHERE") => {
@@ -1433,12 +1446,6 @@ export function parseFql(
     const own = report.vary.some(
       (vary) => !vary.people && vary.attribute === (pivot === "AT" ? PLACE : pivot),
     );
-    // A lowercase name is an attribute, so FQL's own words say how to write them
-    const instead: Record<string, string> = {
-      environment: "Environments go across the top with PIVOT BY ENVIRONMENT.",
-      context: "Contexts go across the top with PIVOT BY CONTEXT.",
-      at: "Places in the rollout go across the top with PIVOT BY AT.",
-    };
     if (!evaluating)
       fail("PIVOT BY shows what people get, so it needs a read, such as SELECT feature(key).", at);
     else if (report.group.length || counting)
@@ -1457,9 +1464,8 @@ export function parseFql(
       fail(
         report.vary.some((vary) => vary.people && varyAttributes(vary).includes(pivot))
           ? `${pivot} is set by a list of contexts. PIVOT BY CONTEXT puts each of them across the top.`
-          : instead[pivot] && !isAttribute(pivot)
-            ? instead[pivot]
-            : `PIVOT BY ${pivot} puts each value of ${pivot} across the top, so it needs FOR EACH ${pivot}.`,
+          : (!isAttribute(pivot) && ownWord(pivot, "PIVOT BY")) ||
+              `PIVOT BY ${pivot} puts each value of ${pivot} across the top, so it needs FOR EACH ${pivot}.`,
         at,
       );
   }
@@ -1470,8 +1476,7 @@ export function parseFql(
     for (const vary of report.vary) {
       if (vary.people || vary.attribute === PLACE) continue;
       const name = vary.attribute;
-      if (!propertyOf(name)?.subjects.some((subject) => report.subjects.includes(subject)))
-        continue;
+      if (!isRowProperty(name, report.subjects)) continue;
       for (const item of selected || [])
         if (item.alias === undefined && item.expr.kind === "property" && item.expr.name === name)
           fail(

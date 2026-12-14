@@ -930,7 +930,19 @@ export function completeFql(
               kind: "column" as const,
             }))
           : [];
-      return result([...named, ...properties(), ...reads(), ...details(), ...count]);
+      // FQL's own columns, in capitals, when several environments or places make rows
+      const several = clauseOf("ENVIRONMENT").some(
+        (token) => token.text === "*" || token.text === ",",
+      );
+      const own: CompletionItem[] = [
+        ...(several
+          ? [{ label: "ENVIRONMENT", insert: "ENVIRONMENT", detail: "the row's environment" }]
+          : []),
+        ...(places
+          ? [{ label: "AT", insert: "AT", detail: "the row's place in the rollout" }]
+          : []),
+      ].map((item) => ({ ...item, kind: "keyword" as const }));
+      return result([...named, ...own, ...properties(), ...reads(), ...details(), ...count]);
     }
     // The column being written, back to its comma, takes a heading unless it has one
     let named = false;

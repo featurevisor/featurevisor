@@ -1,4 +1,4 @@
-import type { Cell, Why } from "./engine";
+import { PLACE, type Cell, type Why } from "./engine";
 import type { Result, ResultValue } from "./run";
 import { headingsOf } from "./summary";
 
@@ -31,6 +31,8 @@ export interface QueryJsonRow {
   entity?: { type: string; key: string };
   /** The values this row's context varies, by attribute */
   context?: Record<string, unknown>;
+  /** Where AT places this row in every rollout, when several places make rows */
+  at?: number;
   environment?: string | null;
   values: Array<QueryJsonValue | QueryJsonValue[]>;
 }
@@ -84,7 +86,12 @@ export function toJson(result: Result, environments: Array<string | null>): Quer
         ),
       };
       if (row.entity) item.entity = { type: row.entity.subject, key: row.entity.summary.key };
-      if (row.person && !row.person.base) item.context = row.person.values;
+      if (row.person && !row.person.base) {
+        // AT's place is FQL's own, so it has a field of its own beside the attributes
+        const { [PLACE]: at, ...context } = row.person.values;
+        if (Object.keys(context).length) item.context = context;
+        if (typeof at === "number") item.at = at;
+      }
       if (row.environment !== undefined) item.environment = row.environment;
       return item;
     }),

@@ -12,7 +12,7 @@ npx featurevisor query --file=gaps.fql
 npx featurevisor query --key=rollouts.inProgress
 ```
 
-- `--json` prints the rows with each cell's `text`, `value` and `why`, which is what to parse, beside `headings`, `total`, `evaluations`, `environments`, `lenses` and `missing`, the attributes CONTEXT would need for one context's answer. `--pretty` indents it.
+- `--json` prints the rows, each with its `entity`, the attributes its `context` varies, its place `at` in the rollout and its `environment` when those make rows, and its cells in `values`, each with its `text`, `value` and `why`, which is what to parse, beside `headings`, `total`, `evaluations`, `environments`, `lenses` and `missing`, the attributes CONTEXT would need for one context's answer. `--pretty` indents it.
 - `--format=markdown` prints a Markdown table, its columns lined up as Prettier would, for a pull request comment.
 - `--format=csv` prints CSV, a header row then a line per row, for a spreadsheet. Lists are quoted, as `"web, mobile"`.
 - `--exit-code` exits with 1 when rows come back, so a query that finds problems is a CI check. A query that does not run exits with 2, and its error names the line and column with carets under the place.

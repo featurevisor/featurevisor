@@ -158,7 +158,6 @@ export function readText(read: Read): string {
   return `${call}${formatPath([read.variable, ...read.path])}`;
 }
 
-/** An expression as FQL writes it, the same however it was spaced, for matching SORT and GROUP */
 /**
  * FQL's own environment as a column, named ENVIRONMENT in a query. Its name is one no attribute
  * can have, so a project's own `environment` attribute keeps its name.
@@ -185,6 +184,11 @@ export const shownName = (name: string) =>
 export const writtenName = (name: string) =>
   name === ENVIRONMENT_COLUMN ? "ENVIRONMENT" : name === PLACE ? "AT" : shownName(name);
 
+/** Whether rows of these kinds have a property of this name, which a bare name then reads */
+export const isRowProperty = (name: string, subjects: Subject[]) =>
+  Boolean(propertyOf(name)?.subjects.some((subject) => subjects.includes(subject)));
+
+/** An expression as FQL writes it, the same however it was spaced, for matching SORT and GROUP */
 export function exprText(expr: Expr): string {
   if (expr.kind === "property") return expr.name;
   if (expr.kind === "count") return "count()";
