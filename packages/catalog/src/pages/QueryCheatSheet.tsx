@@ -42,13 +42,22 @@ function Code(props: { children: string; block?: boolean }) {
   );
 }
 
-function Section(props: { title: string; about?: React.ReactNode; children: React.ReactNode }) {
+/** A section's heading, and what it is about when it says */
+function SectionHead(props: { title: string; about?: React.ReactNode; className?: string }) {
   return (
-    <section className="min-w-0 space-y-2">
+    <div className={`min-w-0 space-y-2 ${props.className ?? ""}`}>
       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-faint">
         {props.title}
       </h3>
       {props.about && <p className="text-sm text-muted">{props.about}</p>}
+    </div>
+  );
+}
+
+function Section(props: { title: string; about?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="min-w-0 space-y-2">
+      <SectionHead title={props.title} about={props.about} />
       {props.children}
     </section>
   );
@@ -68,8 +77,9 @@ function Rows(props: { rows: Array<[string, React.ReactNode]>; plain?: boolean }
         >
           <dt className="min-w-0">
             {props.plain ? (
-              // A cell's parts break at their dots, never inside one, as "treatment: Buy now"
-              <span className="font-mono text-xs leading-5 text-text">
+              // A cell's parts break at their dots, never inside one, as "treatment: Buy now". A
+              // block of its own, so its first line starts level with the words beside it
+              <span className="block font-mono text-xs leading-5 text-text">
                 {code.split(" · ").map((part, index) => (
                   <React.Fragment key={index}>
                     {index > 0 && " · "}
@@ -434,7 +444,7 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
     >
       <div className="h-full overflow-auto">
         <div className="mx-auto max-w-6xl space-y-8 px-4 py-5 sm:px-6">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 lg:gap-x-8">
             <div className="rounded-lg border border-border bg-elevated px-4 py-3">
               <Code block>owner, tags, bucketBy</Code>
               <p className="mt-1 text-sm text-muted">
@@ -450,15 +460,19 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
           </div>
 
           {/* Writing a query on the left, comparing and reading its results on the right, so the
-              long list of clauses sits beside as much as it holds and neither column runs on */}
-          <div className="grid gap-8 lg:grid-cols-2">
-            <div className="min-w-0 space-y-8">
-              <Section
-                title="Clauses"
-                about="FROM comes first, and the rest in any order, each once but FOR EACH, one a line by habit. Keywords are capitals."
-              >
-                <Rows rows={CLAUSES} />
-              </Section>
+              long list of clauses sits beside as much as it holds and neither column runs on. The
+              first heading of each column shares a row with the other's, so the two tables below
+              them start level however long either introduction runs. On a phone each heading
+              stays above its own table. The cards above and the examples below keep the same
+              gutter, so every column edge lines up from top to bottom. */}
+          <div className="grid gap-x-8 gap-y-2 lg:grid-cols-2">
+            <SectionHead
+              className="lg:col-start-1 lg:row-start-1"
+              title="Clauses"
+              about="FROM comes first, and the rest in any order, each once but FOR EACH, one a line by habit. Keywords are capitals."
+            />
+            <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-start-2">
+              <Rows rows={CLAUSES} />
               <Section title="Reads">
                 <Rows rows={READS} />
               </Section>
@@ -474,40 +488,40 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                 <Rows rows={VALUES} />
               </Section>
             </div>
-            <div className="min-w-0 space-y-8">
-              <Section
-                title="Comparing in WHERE"
-                about={
-                  <>
-                    Join comparisons with <Code>and</Code>, <Code>or</Code> and <Code>not</Code>, in
-                    capitals if you prefer, and group them in brackets. A name alone means true, as{" "}
-                    <Code>WHERE deprecated</Code>, and a read alone, as{" "}
-                    <Code>WHERE feature(key)</Code>, means on for everyone in the row.
-                  </>
-                }
-              >
-                <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border">
-                  {TYPES.map(({ type, label, example }) => (
-                    <div key={type} className="space-y-1.5 px-3 py-2">
-                      <dt className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                        <span className="text-sm font-medium text-text">{label}</span>
-                        <Code>{example}</Code>
-                      </dt>
-                      <dd className="flex flex-wrap gap-1">
-                        {OPERATORS[type].map(([operator, about]) => (
-                          <span
-                            key={operator}
-                            title={about}
-                            className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-muted"
-                          >
-                            {operator}
-                          </span>
-                        ))}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </Section>
+            <SectionHead
+              className="mt-6 lg:col-start-2 lg:row-start-1 lg:mt-0"
+              title="Comparing in WHERE"
+              about={
+                <>
+                  Join comparisons with <Code>and</Code>, <Code>or</Code> and <Code>not</Code>, in
+                  capitals if you prefer, and group them in brackets. A name alone means true, as{" "}
+                  <Code>WHERE deprecated</Code>, and a read alone, as{" "}
+                  <Code>WHERE feature(key)</Code>, means on for everyone in the row.
+                </>
+              }
+            />
+            <div className="min-w-0 space-y-8 lg:col-start-2 lg:row-start-2">
+              <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+                {TYPES.map(({ type, label, example }) => (
+                  <div key={type} className="space-y-1.5 px-3 py-2">
+                    <dt className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <span className="text-sm font-medium text-text">{label}</span>
+                      <Code>{example}</Code>
+                    </dt>
+                    <dd className="flex flex-wrap gap-1">
+                      {OPERATORS[type].map(([operator, about]) => (
+                        <span
+                          key={operator}
+                          title={about}
+                          className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-muted"
+                        >
+                          {operator}
+                        </span>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
               <Section
                 title="Reading results"
                 about="Click any evaluated cell for its Why: the rule, the reason, the share and what it depends on."
@@ -527,7 +541,7 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
           </div>
 
           <Section title="Examples" about="Each runs in any project. Try one, then change it.">
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid gap-3 lg:grid-cols-2 lg:gap-x-8">
               {CHEAT_SHEET_EXAMPLES.map((example) => (
                 <div
                   key={example.title}
