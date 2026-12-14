@@ -619,6 +619,23 @@ describe("SQL habits in FQL", () => {
     expect(messages("FROM features\nSELECT feature(key) AS type")).toEqual([]);
   });
 
+  it("asks for a time and a timezone with a date, which would otherwise match nothing", () => {
+    expect(errorsOf("FROM features\nWHERE deadline before '2027-01-01'")).toEqual([
+      {
+        message:
+          "A date takes a time and a timezone, as conditions write it, such as '2027-01-01T00:00:00Z'.",
+        line: 2,
+        column: 23,
+        start: 36,
+        end: 48,
+      },
+    ]);
+    expect(messages("FROM features\nWHERE deadline after 'soon'")).toEqual([
+      "A date takes a time and a timezone, as conditions write it, such as '2027-01-01T00:00:00Z'.",
+    ]);
+    expect(messages("FROM features\nWHERE deadline before '2027-01-01T00:00:00Z'")).toEqual([]);
+  });
+
   it("says text takes single quotes, and counts are not compared", () => {
     expect(messages('FROM features\nWHERE owner = "growth"')).toEqual([
       "Text takes single quotes, such as 'growth'.",

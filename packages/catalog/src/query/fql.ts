@@ -1,4 +1,5 @@
 import { compile } from "@featurevisor/expressions";
+import { getPortableTimestamp } from "@featurevisor/sdk";
 import type { Condition } from "@featurevisor/types";
 
 import { ANY_OTHER, formatValue, PLACE, type Person } from "./engine";
@@ -783,6 +784,21 @@ function parseWhere(
     const leaf = conditions as Record<string, unknown>;
     if (typeof leaf.attribute === "string") {
       nameOf(leaf.attribute);
+      // A date compares as conditions compare it, so it needs a time and a timezone. Without
+      // them it would match nothing, and the table would come back empty without a word.
+      if (
+        (leaf.operator === "before" || leaf.operator === "after") &&
+        typeof leaf.value === "string" &&
+        getPortableTimestamp(leaf.value) === null
+      ) {
+        const at = text.indexOf(`'${leaf.value}'`);
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(leaf.value) ? leaf.value : "2027-01-01";
+        throw new Failure(
+          `A date takes a time and a timezone, as conditions write it, such as '${day}T00:00:00Z'.`,
+          offset + Math.max(0, at),
+          at < 0 ? undefined : offset + at + leaf.value.length + 2,
+        );
+      }
       // A bare name after the operator compares with another property of the row, and a read
       // such as variable('x') with what it answers, either way round.
       if (leaf.valueFrom !== undefined) {

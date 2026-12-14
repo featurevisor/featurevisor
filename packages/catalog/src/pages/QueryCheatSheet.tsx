@@ -346,7 +346,7 @@ const TYPES: Array<{ type: PropertyType; label: string; example: string }> = [
   { type: "list", label: "Lists", example: "WHERE tags includes 'web'" },
   { type: "boolean", label: "True or false", example: "WHERE deprecated and not tested" },
   { type: "number", label: "Numbers", example: "WHERE usedBy = 0" },
-  { type: "date", label: "Dates", example: "WHERE deadline before '2027-01-01'" },
+  { type: "date", label: "Dates", example: "WHERE deadline before '2027-01-01T00:00:00Z'" },
 ];
 
 /** Questions that run in any project */

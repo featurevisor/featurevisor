@@ -136,6 +136,8 @@ A detail wraps a read and gives what its evaluation says beside the answer.
 | `reason(feature(key))`    | Why it evaluated as it did: `rule`, `no_match`, `conditions_unmet`, `forced`, `allocated` and others |
 | `override(variable(key))` | The key of the override a value came from, for global and feature variables                          |
 
+A detail of a variation or variable read gives that read's own evaluation. A force entry that sets only a variation leaves the flag's `reason(feature('pricing'))` at `rule`, while `reason(feature('pricing').variation)` says `forced`.
+
 ## Contexts and lenses
 
 A context is whatever the attributes describe: a user, a device, an organization or a service, as an SDK evaluates it. Each read is answered in one of two ways, decided per feature by its own `bucketBy`:
@@ -186,13 +188,13 @@ Completions after CONTEXT offer the project's test scenarios. Choosing one write
 
 WHERE is a condition expression over the row's properties, the context's attributes, reads and the headings SELECT gives. Environments are chosen with ENVIRONMENT, never in WHERE. It compares with a single `=`, as SQL does, where conditions in YAML write `==`. Operators by type:
 
-| Type          | Example                        | Operators                                                                               |
-| ------------- | ------------------------------ | --------------------------------------------------------------------------------------- |
-| Text          | `owner = 'growth-team'`        | `=` `!=` `in` `notIn` `contains` `startsWith` `endsWith` `matches` `exists` `notExists` |
-| Lists         | `tags includes 'web'`          | `includes` `notIncludes` `includesAny` `empty` `notEmpty`                               |
-| True or false | `deprecated and not tested`    | the name alone, `not`, or `= true` `= false`                                            |
-| Numbers       | `usedBy = 0`                   | `=` `!=` `>` `>=` `<` `<=`                                                              |
-| Dates         | `deadline before '2027-01-01'` | `before` `after` `exists` `notExists`                                                   |
+| Type          | Example                                  | Operators                                                                               |
+| ------------- | ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| Text          | `owner = 'growth-team'`                  | `=` `!=` `in` `notIn` `contains` `startsWith` `endsWith` `matches` `exists` `notExists` |
+| Lists         | `tags includes 'web'`                    | `includes` `notIncludes` `includesAny` `empty` `notEmpty`                               |
+| True or false | `deprecated and not tested`              | the name alone, `not`, or `= true` `= false`                                            |
+| Numbers       | `usedBy = 0`                             | `=` `!=` `>` `>=` `<` `<=`                                                              |
+| Dates         | `deadline before '2027-01-01T00:00:00Z'` | `before` `after` `exists` `notExists`                                                   |
 
 `and`, `or` and `not` may be written in capitals too. A bare word on either side of a comparison is a name, a property, an attribute or a heading, so text always takes quotes: `owner = growth` looks for a property called `growth`. A name alone means true, so it has to be true or false: `WHERE owner` is an error that says how to compare text. A heading compares its column's value, `WHERE share > 0` after `SELECT rollout(feature(key)) AS share`. WHERE names a heading as one bare word, so a heading with spaces, such as `AS 'Team name'`, is only shown: compare what its column reads instead. A heading may not take a property's or an attribute's name, so neither hides the other. A read alone, `WHERE feature(key)`, means on for everyone in the row. Under the audience lens a share is neither true nor false, so compare `rollout(feature(key))` for partial rollouts. Comparisons of properties pick rows before anything is evaluated, which keeps large projects fast and makes FOR EACH find values only in the rows kept. A list page's filter such as `tag:web` is not FQL: the error gives the condition it means, here `tags includes 'web'`.
 
@@ -430,6 +432,57 @@ FROM variables
 FOR EACH country ['nl', 'de', OTHER]
 ENVIRONMENT production
 SELECT key, variable(key), override(variable(key))
+```
+
+**Due this year and still live, with the ticket to close**
+
+```fql
+FROM features
+WHERE deadline before '2027-01-01T00:00:00Z'
+SELECT key, owner, metadata.jira AS ticket, deadlineType AS 'due for', deadline, rollout(feature(key, 'production')) AS live
+ORDER BY deadline
+```
+
+A date needs a time and a timezone, as conditions write it. `'2027-01-01'` alone is an error that says so, since it would match nothing.
+
+**Why each user gets their variation, forced or allocated**
+
+```fql
+FOR EACH [{ userId: 'qa-user-1' } AS QA, { userId: 'user-1' }, { userId: 'user-7' }]
+ENVIRONMENT production
+SELECT feature('pricing').variation AS pricing, reason(feature('pricing')) AS flag, reason(feature('pricing').variation) AS why
+```
+
+**One user through rollouts, with a global variable that depends on one**
+
+```fql
+CONTEXT { country: 'de' }
+AT 10, 30, 60, 90
+ENVIRONMENT production
+SELECT AT, feature('checkout') AS checkout, variable('checkoutSettings').paymentMethods AS payments
+```
+
+`checkoutSettings` reads `checkout` in its root conditions, so its override reaches only the places where `checkout` is on.
+
+**Markets across environments, where rules differ**
+
+```fql
+FROM features
+WHERE differs
+FOR EACH country ['nl', 'de']
+ENVIRONMENT *
+SELECT feature(key)
+PIVOT BY ENVIRONMENT
+```
+
+**Each team's features by how far they are on**
+
+```fql
+FROM features
+ENVIRONMENT production
+SELECT owner, feature(key), count()
+GROUP BY owner, feature(key)
+ORDER BY owner
 ```
 
 **Checking a change before review**: run the same report with `feature(key, 'staging')` beside `feature(key, 'production')`, or on the branch's running Catalog beside the deployed one, and compare the two links.
