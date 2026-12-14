@@ -621,6 +621,10 @@ export interface FqlProject {
   timestamps?: string[];
 }
 
+/** A full timestamp to suggest for a date written alone, or a stand in for anything else */
+const timestampFor = (value: unknown) =>
+  `${typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "2027-01-01"}T00:00:00Z`;
+
 /** The names a report may read, from a Catalog index, as the page and `featurevisor query` check them */
 export function projectOf(index: CatalogIndex, environments: string[]): FqlProject {
   return {
@@ -797,9 +801,8 @@ function parseWhere(
         getPortableTimestamp(leaf.value) === null
       ) {
         const at = text.indexOf(`'${leaf.value}'`);
-        const day = /^\d{4}-\d{2}-\d{2}$/.test(leaf.value) ? leaf.value : "2027-01-01";
         throw new Failure(
-          `A date takes a time and a timezone, as conditions write it, such as '${day}T00:00:00Z'.`,
+          `A date takes a time and a timezone, as conditions write it, such as '${timestampFor(leaf.value)}'.`,
           offset + Math.max(0, at),
           at < 0 ? undefined : offset + at + leaf.value.length + 2,
         );
@@ -893,10 +896,8 @@ export function parseFql(
       return;
     const written = typeof value === "string" ? `'${value}'` : String(value);
     const at = source.indexOf(written, from);
-    const day =
-      typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "2027-01-01";
     throw new Failure(
-      `${attribute} is a timestamp, so it takes a time and a timezone, such as '${day}T00:00:00Z'.`,
+      `${attribute} is a timestamp, so it takes a time and a timezone, such as '${timestampFor(value)}'.`,
       at < 0 ? from : at,
       at < 0 ? undefined : at + written.length,
     );
