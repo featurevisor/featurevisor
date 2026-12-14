@@ -13,26 +13,31 @@ import { highlight } from "./queryHighlight";
  * from the registries the language itself uses, so the sheet never falls behind them.
  */
 
-/** Text that is not FQL, such as a command or a link, in the code's own face */
+/** Text that is not FQL, such as a command or a link, in the code's own face, kept on one line */
 function Mono(props: { children: string }) {
-  return <code className="font-mono text-xs text-text">{props.children}</code>;
+  return <code className="whitespace-nowrap font-mono text-xs text-text">{props.children}</code>;
 }
 
-/** FQL coloured as the editor colours it */
+/**
+ * FQL coloured as the editor colours it. In a sentence it keeps to one line. As a block, it wraps
+ * at spaces and before a path's dot, never inside a token, so `'growth-team'` never breaks at its
+ * hyphen and `variable('checkoutSettings').currency` breaks before `.currency`.
+ */
 function Code(props: { children: string; block?: boolean }) {
   return (
     <code
-      className={`${props.block ? "block" : ""} whitespace-pre-wrap break-words font-mono text-xs leading-5 text-text`}
+      className={`${props.block ? "block whitespace-pre-wrap break-words" : "whitespace-nowrap"} font-mono text-xs leading-5 text-text`}
     >
-      {highlight(props.children).map((segment, index) =>
-        segment.className ? (
-          <span key={index} className={segment.className}>
-            {segment.text}
-          </span>
-        ) : (
-          segment.text
-        ),
-      )}
+      {highlight(props.children).map((segment, index) => (
+        <React.Fragment key={index}>
+          {segment.text === "." && <wbr />}
+          {segment.className ? (
+            <span className={`whitespace-nowrap ${segment.className}`}>{segment.text}</span>
+          ) : (
+            segment.text
+          )}
+        </React.Fragment>
+      ))}
     </code>
   );
 }
@@ -63,9 +68,17 @@ function Rows(props: { rows: Array<[string, React.ReactNode]>; plain?: boolean }
         >
           <dt className="min-w-0">
             {props.plain ? (
-              <span className="font-mono text-xs leading-5 text-text">{code}</span>
+              // A cell's parts break at their dots, never inside one, as "treatment: Buy now"
+              <span className="font-mono text-xs leading-5 text-text">
+                {code.split(" · ").map((part, index) => (
+                  <React.Fragment key={index}>
+                    {index > 0 && " · "}
+                    <span className="whitespace-nowrap">{part}</span>
+                  </React.Fragment>
+                ))}
+              </span>
             ) : (
-              <Code>{code}</Code>
+              <Code block>{code}</Code>
             )}
           </dt>
           <dd className="text-sm text-muted">{text}</dd>
@@ -110,7 +123,7 @@ const CLAUSES: Array<[string, React.ReactNode]> = [
   ],
   [
     "SELECT key, rollout(feature(key)) AS share, owner AS 'Team name'",
-    "The columns, each with a heading AS gives it, one word bare or any text in single quotes. WHERE and ORDER BY name a heading of one word, as WHERE share > 0.",
+    "The columns, each with a heading AS gives it: one word, or text in single quotes. WHERE and ORDER BY name a heading of one word.",
   ],
   ["GROUP BY owner", "Gathers rows, and SELECT count() counts each group."],
   ["ORDER BY owner, key DESC", "Orders the rows, ASC or DESC."],
@@ -161,7 +174,7 @@ const VALUES: Array<[string, React.ReactNode]> = [
   ["42, -5, 2.5", "Numbers."],
   ["true, false, null", "True, false and nothing."],
   ["['nl', 'de']", "A list."],
-  ["{ country: 'nl', account: { seats: 60 } }", "An object, its keys bare or in quotes."],
+  ["{ account: { seats: 60 } }", "An object, its keys bare or in quotes."],
   [
     "AS 'Team name'",
     "A heading or a context's name is text to show, so it takes single quotes too.",
@@ -213,9 +226,9 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
     the combinations written.
   </>,
   <>
-    Quotes are always single, for text and for headings alike: <Code>owner = 'growth-team'</Code>{" "}
-    and <Code>AS 'Rollout share'</Code>. WHERE and ORDER BY name a heading as one bare word, such as{" "}
-    <Code>ORDER BY share</Code>.
+    FQL has no double quotes. Text and headings both take single quotes, as{" "}
+    <Code>owner = 'growth-team'</Code> and <Code>AS 'Rollout share'</Code>, and WHERE and ORDER BY
+    name a heading as one bare word, such as <Code>ORDER BY share</Code>.
   </>,
   <>
     Without SELECT, rows show <Code>key</Code>, <Code>description</Code>, <Code>owner</Code> and{" "}
@@ -297,7 +310,10 @@ const KIND_WORDS: Record<Subject, string> = {
   attribute: "attributes",
 };
 
-/** Its type, and the kinds of row that have it unless every kind does */
+/**
+ * Its type, and the kinds of row that have it unless every kind does. A no break space before
+ * each dot keeps it on the line it follows, so a wrapped line never starts with one.
+ */
 const propertyFacts = (type: PropertyType, subjects: Subject[]) =>
   [
     TYPE_WORDS[type],
@@ -306,7 +322,7 @@ const propertyFacts = (type: PropertyType, subjects: Subject[]) =>
       : "",
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join("\u00a0· ");
 
 /** Each type of property, a comparison to show it, and the words a heading calls it */
 const TYPES: Array<{ type: PropertyType; label: string; example: string }> = [
@@ -360,9 +376,9 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
     title: "Three users side by side",
     query: [
       "FROM features",
-      "FOR EACH [{ userId: 'user-1' }, { userId: 'user-2' }, { userId: 'user-3' }]",
+      "FOR EACH userId ['user-1', 'user-2', 'user-3']",
       "SELECT feature(key)",
-      "PIVOT BY context",
+      "PIVOT BY userId",
     ].join("\n"),
   },
   {
@@ -433,14 +449,16 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
             </div>
           </div>
 
+          {/* Writing a query on the left, comparing and reading its results on the right, so the
+              long list of clauses sits beside as much as it holds and neither column runs on */}
           <div className="grid gap-8 lg:grid-cols-2">
-            <Section
-              title="Clauses"
-              about="FROM comes first, and the rest in any order, each once but FOR EACH, one a line by habit. Keywords are capitals."
-            >
-              <Rows rows={CLAUSES} />
-            </Section>
-            <div className="space-y-8">
+            <div className="min-w-0 space-y-8">
+              <Section
+                title="Clauses"
+                about="FROM comes first, and the rest in any order, each once but FOR EACH, one a line by habit. Keywords are capitals."
+              >
+                <Rows rows={CLAUSES} />
+              </Section>
               <Section title="Reads">
                 <Rows rows={READS} />
               </Section>
@@ -452,50 +470,44 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                   ])}
                 />
               </Section>
+              <Section title="Values" about="Written as conditions write them.">
+                <Rows rows={VALUES} />
+              </Section>
             </div>
-          </div>
-
-          <div className="grid gap-8 lg:grid-cols-2">
-            <Section
-              title="Comparing in WHERE"
-              about={
-                <>
-                  Join comparisons with <Code>and</Code>, <Code>or</Code> and <Code>not</Code>, in
-                  capitals if you prefer, and group them in brackets. A name alone means true, as{" "}
-                  <Code>WHERE deprecated</Code>, and a read alone, as{" "}
-                  <Code>WHERE feature(key)</Code>, means on for everyone in the row.
-                </>
-              }
-            >
-              <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border">
-                {TYPES.map(({ type, label, example }) => (
-                  <div key={type} className="space-y-1.5 px-3 py-2">
-                    <dt className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                      <span className="text-sm font-medium text-text">{label}</span>
-                      <Code>{example}</Code>
-                    </dt>
-                    <dd className="flex flex-wrap gap-1">
-                      {OPERATORS[type].map(([operator, about]) => (
-                        <span
-                          key={operator}
-                          title={about}
-                          className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-muted"
-                        >
-                          {operator}
-                        </span>
-                      ))}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </Section>
-            <Section title="Values" about="Written as conditions write them.">
-              <Rows rows={VALUES} />
-            </Section>
-          </div>
-
-          <div className="grid gap-8 lg:grid-cols-2">
-            <div className="space-y-8">
+            <div className="min-w-0 space-y-8">
+              <Section
+                title="Comparing in WHERE"
+                about={
+                  <>
+                    Join comparisons with <Code>and</Code>, <Code>or</Code> and <Code>not</Code>, in
+                    capitals if you prefer, and group them in brackets. A name alone means true, as{" "}
+                    <Code>WHERE deprecated</Code>, and a read alone, as{" "}
+                    <Code>WHERE feature(key)</Code>, means on for everyone in the row.
+                  </>
+                }
+              >
+                <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+                  {TYPES.map(({ type, label, example }) => (
+                    <div key={type} className="space-y-1.5 px-3 py-2">
+                      <dt className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <span className="text-sm font-medium text-text">{label}</span>
+                        <Code>{example}</Code>
+                      </dt>
+                      <dd className="flex flex-wrap gap-1">
+                        {OPERATORS[type].map(([operator, about]) => (
+                          <span
+                            key={operator}
+                            title={about}
+                            className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-muted"
+                          >
+                            {operator}
+                          </span>
+                        ))}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </Section>
               <Section
                 title="Reading results"
                 about="Click any evaluated cell for its Why: the rule, the reason, the share and what it depends on."
@@ -505,8 +517,6 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
               <Section title="Lenses" about="The line above the results says how its cells read.">
                 <Rows rows={LENSES} plain />
               </Section>
-            </div>
-            <div className="space-y-8">
               <Section title="Good to know">
                 <Notes items={GOOD_TO_KNOW} />
               </Section>
@@ -559,7 +569,7 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                   <dd className="min-w-0 text-xs text-muted">
                     {property.about}
                     <span className="text-faint">
-                      {" · "}
+                      {"\u00a0· "}
                       {propertyFacts(property.type, property.subjects)}
                     </span>
                   </dd>
