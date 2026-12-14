@@ -13,37 +13,51 @@ import { highlight } from "./queryHighlight";
  * from the registries the language itself uses, so the sheet never falls behind them.
  */
 
-/** Text that is not FQL, such as a command or a link, in the code's own face */
+/** Text that is not FQL, such as a command or a link, in the code's own face, kept on one line */
 function Mono(props: { children: string }) {
-  return <code className="font-mono text-xs text-text">{props.children}</code>;
+  return <code className="whitespace-nowrap font-mono text-xs text-text">{props.children}</code>;
 }
 
-/** FQL coloured as the editor colours it */
+/**
+ * FQL coloured as the editor colours it. In a sentence it keeps to one line. As a block, it wraps
+ * at spaces and before a path's dot, never inside a token, so `'growth-team'` never breaks at its
+ * hyphen and `variable('checkoutSettings').currency` breaks before `.currency`.
+ */
 function Code(props: { children: string; block?: boolean }) {
   return (
     <code
-      className={`${props.block ? "block" : ""} whitespace-pre-wrap break-words font-mono text-xs leading-5 text-text`}
+      className={`${props.block ? "block whitespace-pre-wrap break-words" : "whitespace-nowrap"} font-mono text-xs leading-5 text-text`}
     >
-      {highlight(props.children).map((segment, index) =>
-        segment.className ? (
-          <span key={index} className={segment.className}>
-            {segment.text}
-          </span>
-        ) : (
-          segment.text
-        ),
-      )}
+      {highlight(props.children).map((segment, index) => (
+        <React.Fragment key={index}>
+          {segment.text === "." && <wbr />}
+          {segment.className ? (
+            <span className={`whitespace-nowrap ${segment.className}`}>{segment.text}</span>
+          ) : (
+            segment.text
+          )}
+        </React.Fragment>
+      ))}
     </code>
+  );
+}
+
+/** A section's heading, and what it is about when it says */
+function SectionHead(props: { title: string; about?: React.ReactNode; className?: string }) {
+  return (
+    <div className={`min-w-0 space-y-2 ${props.className ?? ""}`}>
+      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-faint">
+        {props.title}
+      </h3>
+      {props.about && <p className="text-sm text-muted">{props.about}</p>}
+    </div>
   );
 }
 
 function Section(props: { title: string; about?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="min-w-0 space-y-2">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-        {props.title}
-      </h3>
-      {props.about && <p className="text-sm text-muted">{props.about}</p>}
+      <SectionHead title={props.title} about={props.about} />
       {props.children}
     </section>
   );
@@ -63,9 +77,18 @@ function Rows(props: { rows: Array<[string, React.ReactNode]>; plain?: boolean }
         >
           <dt className="min-w-0">
             {props.plain ? (
-              <span className="font-mono text-xs leading-5 text-text">{code}</span>
+              // A cell's parts break at their dots, never inside one, as "treatment: Buy now". A
+              // block of its own, so its first line starts level with the words beside it
+              <span className="block font-mono text-xs leading-5 text-text">
+                {code.split(" · ").map((part, index) => (
+                  <React.Fragment key={index}>
+                    {index > 0 && " · "}
+                    <span className="whitespace-nowrap">{part}</span>
+                  </React.Fragment>
+                ))}
+              </span>
             ) : (
-              <Code>{code}</Code>
+              <Code block>{code}</Code>
             )}
           </dt>
           <dd className="text-sm text-muted">{text}</dd>
@@ -101,7 +124,7 @@ const CLAUSES: Array<[string, React.ReactNode]> = [
     "A row for each context written out, so only real combinations are read, where FOR EACH country, city crosses every value with every other.",
   ],
   [
-    'FOR EACH [{ city: \'amsterdam\' } AS "Amsterdam", OTHER AS "Elsewhere"]',
+    "FOR EACH [{ city: 'amsterdam' } AS 'Amsterdam', OTHER AS Elsewhere]",
     "AS names a context, shown in place of its attributes in its column and across the top.",
   ],
   [
@@ -109,20 +132,20 @@ const CLAUSES: Array<[string, React.ReactNode]> = [
     "Where to read, or * for all. Left out, the last environment configured.",
   ],
   [
-    'SELECT key, rollout(feature(key)) AS share, owner AS "Team"',
-    "The columns, each with a heading AS gives it, one word bare or any text in double quotes. WHERE and ORDER BY can name a heading.",
+    "SELECT key, rollout(feature(key)) AS share, owner AS 'Team name'",
+    "The columns, each with a heading AS gives it: one word, or text in single quotes. WHERE and ORDER BY name a heading of one word.",
   ],
   ["GROUP BY owner", "Gathers rows, and SELECT count() counts each group."],
   ["ORDER BY owner, key DESC", "Orders the rows, ASC or DESC."],
   ["LIMIT 10", "Shows the first rows only."],
-  ["PIVOT BY environment", "Puts each environment across the top, a row per feature and context."],
+  ["PIVOT BY ENVIRONMENT", "Puts each environment across the top, a row per feature and context."],
   [
-    "PIVOT BY context",
+    "PIVOT BY CONTEXT",
     "Puts each context CONTEXT, FOR EACH and AT make across the top, a row per feature. Needs FROM.",
   ],
   [
     "PIVOT BY country",
-    "Puts each value of an attribute FOR EACH varies across the top, or each place with PIVOT BY at.",
+    "Puts each value of an attribute FOR EACH varies across the top, or each place with PIVOT BY AT.",
   ],
   ["# A note to self", "A line that starts with # is a comment."],
 ];
@@ -161,8 +184,11 @@ const VALUES: Array<[string, React.ReactNode]> = [
   ["42, -5, 2.5", "Numbers."],
   ["true, false, null", "True, false and nothing."],
   ["['nl', 'de']", "A list."],
-  ["{ country: 'nl', account: { seats: 60 } }", "An object, its keys bare or in quotes."],
-  ['AS "Team name"', "Double quotes name a heading or a context, as SQL quotes names, never text."],
+  ["{ account: { seats: 60 } }", "An object, its keys bare or in quotes."],
+  [
+    "AS 'Team name'",
+    "A heading or a context's name is text to show, so it takes single quotes too.",
+  ],
   [
     "FOR EACH country ['nl', OTHER]",
     "OTHER, in a FOR EACH list, is everyone the conditions do not name.",
@@ -210,8 +236,9 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
     the combinations written.
   </>,
   <>
-    Text takes single quotes and headings double quotes, as in SQL:{" "}
-    <Code>owner = 'growth-team'</Code> and <Code>ORDER BY "Rollout"</Code>.
+    FQL has no double quotes. Text and headings both take single quotes, as{" "}
+    <Code>owner = 'growth-team'</Code> and <Code>AS 'Rollout share'</Code>, and WHERE and ORDER BY
+    name a heading as one bare word, such as <Code>ORDER BY share</Code>.
   </>,
   <>
     Without SELECT, rows show <Code>key</Code>, <Code>description</Code>, <Code>owner</Code> and{" "}
@@ -224,8 +251,14 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
     WHERE keeps.
   </>,
   <>
-    <Code>environment</Code> names each row's environment once a query evaluates, for WHERE, SELECT,
-    GROUP BY and ORDER BY.
+    FQL's own words are capitals, <Code>ENVIRONMENT</Code>, <Code>CONTEXT</Code> and <Code>AT</Code>{" "}
+    included, as in <Code>PIVOT BY ENVIRONMENT</Code> and <Code>ORDER BY ENVIRONMENT</Code>. A
+    lowercase name is always a property or one of your attributes, even one called{" "}
+    <Code>environment</Code>.
+  </>,
+  <>
+    With FROM, a bare name is the rows' property. An attribute FOR EACH varies under a property's
+    name, such as <Code>owner</Code>, keeps a column of its own.
   </>,
   <>
     ORDER BY sorts a flag by its share, <Code>deadlineStatus</Code> by urgency and text naturally,
@@ -293,7 +326,10 @@ const KIND_WORDS: Record<Subject, string> = {
   attribute: "attributes",
 };
 
-/** Its type, and the kinds of row that have it unless every kind does */
+/**
+ * Its type, and the kinds of row that have it unless every kind does. A no break space before
+ * each dot keeps it on the line it follows, so a wrapped line never starts with one.
+ */
 const propertyFacts = (type: PropertyType, subjects: Subject[]) =>
   [
     TYPE_WORDS[type],
@@ -302,7 +338,7 @@ const propertyFacts = (type: PropertyType, subjects: Subject[]) =>
       : "",
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join("\u00a0· ");
 
 /** Each type of property, a comparison to show it, and the words a heading calls it */
 const TYPES: Array<{ type: PropertyType; label: string; example: string }> = [
@@ -310,7 +346,7 @@ const TYPES: Array<{ type: PropertyType; label: string; example: string }> = [
   { type: "list", label: "Lists", example: "WHERE tags includes 'web'" },
   { type: "boolean", label: "True or false", example: "WHERE deprecated and not tested" },
   { type: "number", label: "Numbers", example: "WHERE usedBy = 0" },
-  { type: "date", label: "Dates", example: "WHERE deadline before '2027-01-01'" },
+  { type: "date", label: "Dates", example: "WHERE deadline before '2027-01-01T00:00:00Z'" },
 ];
 
 /** Questions that run in any project */
@@ -340,7 +376,7 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
       "WHERE differs",
       "ENVIRONMENT *",
       "SELECT feature(key)",
-      "PIVOT BY environment",
+      "PIVOT BY ENVIRONMENT",
     ].join("\n"),
   },
   {
@@ -356,14 +392,14 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
     title: "Three users side by side",
     query: [
       "FROM features",
-      "FOR EACH [{ userId: 'user-1' }, { userId: 'user-2' }, { userId: 'user-3' }]",
+      "FOR EACH userId ['user-1', 'user-2', 'user-3']",
       "SELECT feature(key)",
-      "PIVOT BY context",
+      "PIVOT BY userId",
     ].join("\n"),
   },
   {
     title: "Every global variable, for each audience",
-    query: ["FROM variables", "FOR EACH *", "SELECT variable(key)", "PIVOT BY environment"].join(
+    query: ["FROM variables", "FOR EACH *", "SELECT variable(key)", "PIVOT BY ENVIRONMENT"].join(
       "\n",
     ),
   },
@@ -414,7 +450,7 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
     >
       <div className="h-full overflow-auto">
         <div className="mx-auto max-w-6xl space-y-8 px-4 py-5 sm:px-6">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 lg:gap-x-8">
             <div className="rounded-lg border border-border bg-elevated px-4 py-3">
               <Code block>owner, tags, bucketBy</Code>
               <p className="mt-1 text-sm text-muted">
@@ -429,14 +465,20 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
             </div>
           </div>
 
-          <div className="grid gap-8 lg:grid-cols-2">
-            <Section
+          {/* Writing a query on the left, comparing and reading its results on the right, so the
+              long list of clauses sits beside as much as it holds and neither column runs on. The
+              first heading of each column shares a row with the other's, so the two tables below
+              them start level however long either introduction runs. On a phone each heading
+              stays above its own table. The cards above and the examples below keep the same
+              gutter, so every column edge lines up from top to bottom. */}
+          <div className="grid gap-x-8 gap-y-2 lg:grid-cols-2">
+            <SectionHead
+              className="lg:col-start-1 lg:row-start-1"
               title="Clauses"
               about="FROM comes first, and the rest in any order, each once but FOR EACH, one a line by habit. Keywords are capitals."
-            >
+            />
+            <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-start-2">
               <Rows rows={CLAUSES} />
-            </Section>
-            <div className="space-y-8">
               <Section title="Reads">
                 <Rows rows={READS} />
               </Section>
@@ -448,11 +490,12 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                   ])}
                 />
               </Section>
+              <Section title="Values" about="Written as conditions write them.">
+                <Rows rows={VALUES} />
+              </Section>
             </div>
-          </div>
-
-          <div className="grid gap-8 lg:grid-cols-2">
-            <Section
+            <SectionHead
+              className="mt-6 lg:col-start-2 lg:row-start-1 lg:mt-0"
               title="Comparing in WHERE"
               about={
                 <>
@@ -462,7 +505,8 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                   <Code>WHERE feature(key)</Code>, means on for everyone in the row.
                 </>
               }
-            >
+            />
+            <div className="min-w-0 space-y-8 lg:col-start-2 lg:row-start-2">
               <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border">
                 {TYPES.map(({ type, label, example }) => (
                   <div key={type} className="space-y-1.5 px-3 py-2">
@@ -484,14 +528,6 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                   </div>
                 ))}
               </dl>
-            </Section>
-            <Section title="Values" about="Written as conditions write them.">
-              <Rows rows={VALUES} />
-            </Section>
-          </div>
-
-          <div className="grid gap-8 lg:grid-cols-2">
-            <div className="space-y-8">
               <Section
                 title="Reading results"
                 about="Click any evaluated cell for its Why: the rule, the reason, the share and what it depends on."
@@ -501,8 +537,6 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
               <Section title="Lenses" about="The line above the results says how its cells read.">
                 <Rows rows={LENSES} plain />
               </Section>
-            </div>
-            <div className="space-y-8">
               <Section title="Good to know">
                 <Notes items={GOOD_TO_KNOW} />
               </Section>
@@ -513,7 +547,7 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
           </div>
 
           <Section title="Examples" about="Each runs in any project. Try one, then change it.">
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid gap-3 lg:grid-cols-2 lg:gap-x-8">
               {CHEAT_SHEET_EXAMPLES.map((example) => (
                 <div
                   key={example.title}
@@ -555,7 +589,7 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                   <dd className="min-w-0 text-xs text-muted">
                     {property.about}
                     <span className="text-faint">
-                      {" · "}
+                      {"\u00a0· "}
                       {propertyFacts(property.type, property.subjects)}
                     </span>
                   </dd>

@@ -1972,6 +1972,8 @@ export async function lintProject(
           features: featureVariables,
           variables,
           attributes,
+          // Their values compare only with a time and a timezone, as FQL then checks
+          timestamps: attributes.filter((key) => attributesByKey[key]?.format === "date-time"),
         },
       };
       return parsing;

@@ -29,7 +29,13 @@ describe("the skill's FQL", () => {
     expect(queries.length).toBeGreaterThan(30);
   });
 
+  // The attributes its examples read, so a lowercase environment, context or at, which would be
+  // an attribute, fails rather than passing for one
+  const attributes = ["country", "userId", "deviceId", "device", "plan", "city", "account"];
+
   it.each(queries)("%s: parses %s", (_, query) => {
-    expect(parseFql(query, { environments: ["staging", "production"] }).errors).toEqual([]);
+    expect(parseFql(query, { environments: ["staging", "production"], attributes }).errors).toEqual(
+      [],
+    );
   });
 });

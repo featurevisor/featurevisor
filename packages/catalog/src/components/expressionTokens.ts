@@ -71,7 +71,7 @@ interface Lexed {
 
 /**
  * FQL's WHERE: a single `=` compares, `AND`, `OR` and `NOT` may be capitals, a name alone is a
- * property rather than a segment, and a heading may take double quotes.
+ * property or a heading rather than a segment.
  */
 export interface ColourOptions {
   fql?: boolean;
@@ -97,7 +97,6 @@ function lex(source: string, fql: boolean): Lexed[] {
     ],
     ["number", /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/],
     ["symbol", fql ? /^(?:==|!=|>=|<=|=|>|<)/ : /^(?:==|!=|>=|<=|>|<)/],
-    ["word", /^"(?:[^"\\\n]|\\.)*"/, () => fql],
     ["word", /^[A-Za-z_][\w-]*(?:[./][A-Za-z_][\w-]*)*/],
     ["punctuation", /^[()[\],.*]/],
   ];

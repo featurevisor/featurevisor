@@ -127,7 +127,7 @@ describe("query output", () => {
 
   it("spreads a pivot's columns across, headed by what goes across", () => {
     const result = run(
-      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key",
+      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY ENVIRONMENT ORDER BY key",
     );
     expect(headingsOf(result)).toEqual(["key", "enabled (staging)", "enabled (production)"]);
     // OTHER's own brackets are not doubled
@@ -140,7 +140,7 @@ describe("query output", () => {
     expect(heading).toBe("key       enabled (staging)  enabled (production)");
     expect(checkout).toBe("checkout  On                 50%");
     expect(toJson(result, ["staging", "production"])).toMatchObject({
-      pivot: "environment",
+      pivot: "ENVIRONMENT",
       across: ["staging", "production"],
     });
   });
@@ -163,7 +163,7 @@ describe("query output", () => {
 
   it("writes the page's Markdown, splitting a pivot's columns as the table does", () => {
     const result = run(
-      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key",
+      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY ENVIRONMENT ORDER BY key",
     );
     expect(toMarkdown(result)).toBe(
       [
@@ -222,7 +222,7 @@ describe("query output", () => {
       ].join("\n"),
     );
     const result = run(
-      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key",
+      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY ENVIRONMENT ORDER BY key",
     );
     expect(toCsv(result)).toBe(
       ["key,enabled (staging),enabled (production)", "checkout,On,50%", "search,On,Off"].join("\n"),
@@ -273,5 +273,28 @@ describe("query output", () => {
     expect(run(query).tooMany).toBeUndefined();
     expect(run(query, 3).tooMany).toBe(8);
     expect(EVALUATION_LIMIT).toBe(20000);
+  });
+});
+
+describe("query output for scripts, with places in the rollout", () => {
+  it("gives a row's place a field of its own, beside the attributes it varies", () => {
+    const query =
+      "FROM features WHERE key = 'checkout' FOR EACH country ['nl'] AT 10, 90 SELECT feature(key) ENVIRONMENT production";
+    const { report } = parseFql(query, project);
+    const json = toJson(run(query), datafileEnvironments(report!, true));
+    expect(json.rows.map((row) => ({ context: row.context, at: row.at }))).toEqual([
+      { context: { country: "nl" }, at: 10 },
+      { context: { country: "nl" }, at: 90 },
+    ]);
+    // Places alone vary no attribute, so the rows have no context to list
+    const places = "FROM features WHERE key = 'checkout' AT 10, 90 SELECT feature(key)";
+    const alone = toJson(
+      run(places),
+      datafileEnvironments(parseFql(places, project).report!, true),
+    );
+    expect(alone.rows.map((row) => [row.context, row.at])).toEqual([
+      [undefined, 10],
+      [undefined, 90],
+    ]);
   });
 });

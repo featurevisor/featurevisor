@@ -11,14 +11,18 @@ import {
   formatValue,
   getComparedValues,
   globalVariableCell,
+  PLACE,
   rolloutOf,
   variationCell,
   type Cell,
   type Lens,
 } from "./engine";
 import {
+  ATTRIBUTE_COLUMN,
   columnHeading,
+  ENVIRONMENT_COLUMN,
   exprText,
+  isRowProperty,
   partOf,
   peopleOf,
   propertyOf,
@@ -97,7 +101,7 @@ export interface Result {
   rows: ResultRow[];
   /** What goes across a pivot's top: environments, each context's name, or one attribute's values */
   across: Array<string | null>;
-  /** What PIVOT BY names: `environment`, `context`, or the attribute whose values go across */
+  /** What PIVOT BY names: `ENVIRONMENT`, `CONTEXT`, `AT`, or the attribute whose values go across */
   pivot?: string;
   /** Pivoted, with something across the top */
   matrix: boolean;
@@ -306,12 +310,13 @@ export function runReport(input: RunInput): Result {
   }
   const pivot = evaluating ? report.pivot : undefined;
   const matrix = pivot !== undefined;
-  const acrossEnvironments = pivot === "environment";
-  const acrossContexts = pivot === "context";
-  // Pivoting by an attribute puts its values across, each row the contexts without it
+  const acrossEnvironments = pivot === "ENVIRONMENT";
+  const acrossContexts = pivot === "CONTEXT";
+  // Pivoting by an attribute, or by AT's places, puts its values across, each row the contexts
+  // without it
   const pivoted =
     matrix && !acrossEnvironments && !acrossContexts
-      ? vary.find((item) => !item.people && item.attribute === pivot)
+      ? vary.find((item) => !item.people && item.attribute === (pivot === "AT" ? PLACE : pivot))
       : undefined;
   /** The context a row stands for when one attribute's values go across: the rest of it */
   const rowPerson = new Map<ReportPerson, ReportPerson>();
@@ -352,11 +357,11 @@ export function runReport(input: RunInput): Result {
     columns.push(column);
   };
   if (grouped) {
-    if (evaluating && environments.length > 1 && !named("environment"))
-      addAutomatic({ expr: { kind: "property", name: "environment" } });
+    if (evaluating && environments.length > 1 && !named(ENVIRONMENT_COLUMN))
+      addAutomatic({ expr: { kind: "property", name: ENVIRONMENT_COLUMN } });
   } else {
     if (!perPerson && !named("key")) addAutomatic({ expr: { kind: "property", name: "key" } });
-    // PIVOT BY context names each context across the top instead, as PIVOT BY an attribute does
+    // PIVOT BY CONTEXT names each context across the top instead, as PIVOT BY an attribute does
     // its values, and a list whose contexts AS names shows those names in a column of its own
     // rather than their attributes
     if (!acrossContexts) {
@@ -366,7 +371,11 @@ export function runReport(input: RunInput): Result {
           addAutomatic({ expr: { kind: "property", name: `${CONTEXT_COLUMN}:${place}` } });
         else
           for (const name of varyAttributes(item)) {
-            if (!named(name)) addAutomatic({ expr: { kind: "property", name } });
+            // A property of the same name keeps its own, so the attribute's column holds the
+            // attribute's values
+            if (isRowProperty(name, report.subjects))
+              addAutomatic({ expr: { kind: "property", name: `${ATTRIBUTE_COLUMN}${name}` } });
+            else if (!named(name)) addAutomatic({ expr: { kind: "property", name } });
           }
       });
     }
@@ -376,8 +385,8 @@ export function runReport(input: RunInput): Result {
       !report.columns.some((column) => column.expr.kind === "property")
     )
       addAutomatic({ expr: { kind: "property", name: CONTEXT_COLUMN } });
-    if (evaluating && !acrossEnvironments && environments.length > 1 && !named("environment"))
-      addAutomatic({ expr: { kind: "property", name: "environment" } });
+    if (evaluating && !acrossEnvironments && environments.length > 1 && !named(ENVIRONMENT_COLUMN))
+      addAutomatic({ expr: { kind: "property", name: ENVIRONMENT_COLUMN } });
   }
   columns.push(...report.columns);
   const groupColumns = grouped
@@ -387,18 +396,33 @@ export function runReport(input: RunInput): Result {
   const exprs = neededExprs(report, [...columns, ...groupColumns]);
   const readCount = [...exprs.values()].filter((expr) => readOf(expr)).length;
   const evaluations = entities.length * people.length * environments.length * readCount;
+  /** FQL's own columns: the environment, the context and the place in the rollout */
+  const own = (column: ReportColumn) =>
+    column.expr.kind === "property" &&
+    (column.expr.name === ENVIRONMENT_COLUMN ||
+      column.expr.name === PLACE ||
+      column.expr.name.startsWith(CONTEXT_COLUMN));
+  const shown = columns.map((column) => ({
+    column,
+    heading:
+      automatic.has(column) &&
+      column.expr.kind === "property" &&
+      column.expr.name.startsWith(CONTEXT_COLUMN)
+        ? { text: "context" }
+        : columnHeading(column),
+    spread: matrix && spreads(column),
+    automatic: automatic.has(column) || undefined,
+  }));
+  // Beside an attribute's column of the same name, FQL's own is headed in capitals, as its
+  // words are written, such as ENVIRONMENT beside a project's own environment attribute
+  const headed = shown.map((item) =>
+    own(item.column) &&
+    shown.some((other) => !own(other.column) && other.heading.text === item.heading.text)
+      ? { ...item, heading: { ...item.heading, text: item.heading.text.toUpperCase() } }
+      : item,
+  );
   const result = (rows: ResultRow[], total = rows.length, extra: Partial<Result> = {}): Result => ({
-    columns: columns.map((column) => ({
-      column,
-      heading:
-        automatic.has(column) &&
-        column.expr.kind === "property" &&
-        column.expr.name.startsWith(CONTEXT_COLUMN)
-          ? { text: "context" }
-          : columnHeading(column),
-      spread: matrix && spreads(column),
-      automatic: automatic.has(column) || undefined,
-    })),
+    columns: headed,
     rows,
     across: !matrix
       ? []
@@ -432,8 +456,12 @@ export function runReport(input: RunInput): Result {
         const label = person.names?.[Number(name.slice(CONTEXT_COLUMN.length + 1))];
         return label === undefined ? EMPTY : { text: label, raw: label };
       }
-      if (name === "environment" && evaluating)
+      if (name === ENVIRONMENT_COLUMN)
         return { text: place.environment ?? "", raw: place.environment };
+      if (name.startsWith(ATTRIBUTE_COLUMN)) {
+        const attribute = person?.person[name.slice(ATTRIBUTE_COLUMN.length)];
+        return attribute === undefined ? EMPTY : { text: formatValue(attribute), raw: attribute };
+      }
       if (entity) {
         const property = propertyOf(name);
         if (property && property.subjects.includes(entity.subject)) {
@@ -503,10 +531,11 @@ export function runReport(input: RunInput): Result {
         for (const [text, expr] of exprs) values.set(text, valueOf(expr, place));
         let kept = true;
         if (where && !whereEarly) {
+          // The context's attributes, then the row's properties. ENVIRONMENT chooses
+          // environments, so WHERE never reads one, and `environment` is an attribute here.
           const context: Record<string, unknown> = {
             ...(person?.person || {}),
             ...(entity ? rowContext(entity.summary, entity.subject, clock) : {}),
-            environment,
           };
           for (const [name, expr] of Object.entries(where.reads))
             context[name] = values.get(exprText(expr))?.raw;

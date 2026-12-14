@@ -103,6 +103,23 @@ describe("core: queries kept in the project", () => {
     expect(at("unknown")).toEqual([{ line: 4, column: 34, endColumn: 41 }]);
   });
 
+  it("refuses a timestamp attribute's date without a time, which would match nothing", async () => {
+    write("attributes/date.yml", "description: Today\ntype: string\nformat: date-time\n");
+    write(
+      "queries/launchDay.yml",
+      "description: On launch day\nmetadata:\n  owner: a\nquery: |\n  FOR EACH date ['2026-11-27']\n  SELECT feature('checkout')\n",
+    );
+    const errors = (await lint("query")).errors.map(({ key, message }) => `${key}: ${message}`);
+    expect(errors).toEqual([
+      "launchDay: The query does not parse: date is a timestamp, so it takes a time and a timezone, such as '2026-11-27T00:00:00Z'.",
+    ]);
+    write(
+      "queries/launchDay.yml",
+      "description: On launch day\nmetadata:\n  owner: a\nquery: |\n  FOR EACH date ['2026-11-27T12:00:00Z']\n  SELECT feature('checkout')\n",
+    );
+    expect((await lint("query")).errors).toEqual([]);
+  });
+
   it("has no test specs, so a spec that names a query fails lint", async () => {
     write(
       "tests/queries/rollouts.spec.yml",

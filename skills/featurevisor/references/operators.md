@@ -6,20 +6,20 @@ Operators apply to attribute and variable leaves in [conditions](conditions.md),
 
 ## By type
 
-| Operator                                                                                                                        | Works on                    | Matches when                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------- |
-| `equals`, `notEquals`                                                                                                           | strings, numbers, booleans  | strictly equal, or not. `notEquals` also matches a missing value |
-| `greaterThan`, `greaterThanOrEquals`, `lessThan`, `lessThanOrEquals`                                                            | `integer`, `number`         | numeric comparison                                               |
-| `contains`, `notContains`, `startsWith`, `endsWith`                                                                             | `string`                    | text comparison                                                  |
-| `matches`, `notMatches`                                                                                                         | `string`                    | portable regular expression, optional `regexFlags`               |
-| `in`, `notIn`                                                                                                                   | `string` attribute          | value is in the list of strings, or not                          |
-| `includes`, `notIncludes`                                                                                                       | `array`                     | array contains the value, or not                                 |
-| `includesAny`, `notIncludesAny`                                                                                                 | `array`                     | array contains any candidate, or none                            |
-| `before`, `after`                                                                                                               | timestamp strings           | strictly before or after the timestamp                           |
-| `semverEquals`, `semverNotEquals`, `semverGreaterThan`, `semverGreaterThanOrEquals`, `semverLessThan`, `semverLessThanOrEquals` | version strings             | version comparison                                               |
-| `exists`, `notExists`                                                                                                           | any                         | present in context, or absent                                    |
-| `isNull`, `notNull`                                                                                                             | any                         | explicit `null`, or present and not null                         |
-| `empty`, `notEmpty`                                                                                                             | `string`, `array`, `object` | shallow size is zero, or not                                     |
+| Operator                                                                                                                        | Works on                      | Matches when                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------- |
+| `equals`, `notEquals`                                                                                                           | strings, numbers, booleans    | strictly equal, or not. `notEquals` also matches a missing value |
+| `greaterThan`, `greaterThanOrEquals`, `lessThan`, `lessThanOrEquals`                                                            | `integer`, `number`           | numeric comparison                                               |
+| `contains`, `notContains`, `startsWith`, `endsWith`                                                                             | `string`                      | text comparison                                                  |
+| `matches`, `notMatches`                                                                                                         | `string`                      | portable regular expression, optional `regexFlags`               |
+| `in`, `notIn`                                                                                                                   | `string`, `integer`, `number` | value is in the list, of the attribute's own type, or not        |
+| `includes`, `notIncludes`                                                                                                       | `array`                       | array contains the value, or not                                 |
+| `includesAny`, `notIncludesAny`                                                                                                 | `array`                       | array contains any candidate, or none                            |
+| `before`, `after`                                                                                                               | timestamp strings             | strictly before or after the timestamp                           |
+| `semverEquals`, `semverNotEquals`, `semverGreaterThan`, `semverGreaterThanOrEquals`, `semverLessThan`, `semverLessThanOrEquals` | version strings               | version comparison                                               |
+| `exists`, `notExists`                                                                                                           | any                           | present in context, or absent                                    |
+| `isNull`, `notNull`                                                                                                             | any                           | explicit `null`, or present and not null                         |
+| `empty`, `notEmpty`                                                                                                             | `string`, `array`, `object`   | shallow size is zero, or not                                     |
 
 `exists`, `notExists`, `isNull`, `notNull`, `empty` and `notEmpty` take no `value`.
 
@@ -27,7 +27,7 @@ Operators apply to attribute and variable leaves in [conditions](conditions.md),
 
 Lint compares each operator with the declared attribute or variable type:
 
-- `in` and `notIn` on attributes need a `string` attribute, including nested paths, and a list of strings. For numbers, put `equals` leaves in an `or` group. In variable conditions the list may also hold numbers and `null`, never booleans. Compare booleans with `equals`.
+- `in` and `notIn` on attributes need a `string`, `integer` or `number` attribute, including nested paths, and a list of its own type: strings for a string, numbers for an integer or a number. A boolean attribute takes `equals`. In variable conditions the list may also hold numbers and `null`, never booleans. Compare booleans with `equals`.
 - Numeric operators need `integer` or `number`. Text operators need `string`.
 - A `string` with `format: date-time` takes only `before`, `after`, `exists`, `notExists`, `isNull` and `notNull`. To compare a timestamp as text too, declare a plain `string`.
 - `semver*` values must be versions the operators can compare.

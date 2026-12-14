@@ -107,32 +107,44 @@ describe("completeFql", () => {
 
   it("offers a heading after a column, and a direction after a sort", () => {
     const heading = complete("SELECT feature('foo') |")!.items[0];
-    expect(heading).toMatchObject({ label: 'AS "…"', insert: 'AS ""', cursor: 4 });
+    expect(heading).toMatchObject({ label: "AS '…'", insert: "AS ''", cursor: 4 });
     expect(labels("SELECT feature('foo') AS |")).toEqual([]);
+    // A heading in quotes is written freely
+    expect(labels("FROM features\nSELECT owner AS 'Te|")).toEqual([]);
     expect(labels("FROM features\nORDER BY owner |").slice(0, 2)).toEqual(["DESC", "ASC"]);
     expect(labels("FROM features\nGROUP BY owner\nORDER BY c|")).toContain("count()");
   });
 
-  it("offers SELECT's headings where WHERE and ORDER BY can name them", () => {
-    const query = 'FROM features\nSELECT rollout(feature(key)) AS share, owner AS "Team name"';
-    expect(labels(`${query}\nORDER BY |`).slice(0, 2)).toEqual(["share", '"Team name"']);
-    expect(labels(`${query}\nWHERE |`).slice(0, 2)).toEqual(["share", '"Team name"']);
+  it("offers SELECT's headings of one word where WHERE and ORDER BY can name them", () => {
+    const query =
+      "FROM features\nSELECT rollout(feature(key)) AS share, owner AS 'team', tags AS 'Its tags'";
+    expect(labels(`${query}\nORDER BY |`).slice(0, 3)).toEqual(["share", "team", "key"]);
+    expect(labels(`${query}\nWHERE |`).slice(0, 3)).toEqual(["share", "team", "key"]);
     expect(labels(`${query}\nWHERE sh|`)).toEqual(["share"]);
   });
 
   it("offers what PIVOT BY can put across the top", () => {
     expect(labels("FROM features\nSELECT feature(key)\nPIVOT |")).toEqual(["BY"]);
+    // FQL's own in capitals, then what FOR EACH varies
     expect(labels("FROM features\nSELECT feature(key)\nPIVOT BY |")).toEqual([
-      "environment",
-      "context",
+      "ENVIRONMENT",
+      "CONTEXT",
     ]);
     expect(
       labels("FROM features\nFOR EACH country, device ['mobile']\nAT 10, 90\nPIVOT BY |"),
-    ).toEqual(["environment", "context", "country", "device", "at"]);
+    ).toEqual(["ENVIRONMENT", "CONTEXT", "AT", "country", "device"]);
     expect(labels("FROM features\nFOR EACH [{ country: 'nl' }]\nPIVOT BY |")).toEqual([
-      "environment",
-      "context",
+      "ENVIRONMENT",
+      "CONTEXT",
     ]);
+    // FQL's own columns where several environments or places make rows
+    expect(labels("FROM features\nENVIRONMENT *\nSELECT feature(key)\nORDER BY |")).toContain(
+      "ENVIRONMENT",
+    );
+    expect(labels("FROM features\nAT 10, 90\nSELECT feature(key)\nGROUP BY |")).toContain("AT");
+    expect(labels("FROM features\nSELECT feature(key)\nORDER BY |")).not.toContain("ENVIRONMENT");
+    // A capital after BY stays in its clause, so the editor still completes it
+    expect(labels("FROM features\nSELECT feature(key)\nPIVOT BY ENV|")).toEqual(["ENVIRONMENT"]);
   });
 
   it("offers attributes, environments, contexts and limits where clauses take them", () => {
@@ -144,12 +156,12 @@ describe("completeFql", () => {
     );
     // A context in the list takes a name for its column
     expect(complete("FOR EACH [{ country: 'nl' } |")!.items[0]).toMatchObject({
-      label: 'AS "…"',
-      insert: 'AS ""',
+      label: "AS '…'",
+      insert: "AS ''",
       cursor: 4,
     });
-    expect(labels("FOR EACH [{ country: 'nl' }, OTHER |")).toEqual(['AS "…"']);
-    expect(labels("FOR EACH [{ country: 'nl' }, OTHER] , [{ plan: 'pro' } |")).toEqual(['AS "…"']);
+    expect(labels("FOR EACH [{ country: 'nl' }, OTHER |")).toEqual(["AS '…'"]);
+    expect(labels("FOR EACH [{ country: 'nl' }, OTHER] , [{ plan: 'pro' } |")).toEqual(["AS '…'"]);
     // An attribute's values, and lists inside a context, take no names
     expect(labels("FOR EACH country ['nl', OTHER |")).toEqual([]);
     expect(labels("FOR EACH [{ tags: ['web'] |")).toEqual([]);
@@ -233,8 +245,11 @@ describe("completeFql", () => {
     const query = "FROM features\nSELECT key, rollout(feature(key)) AS share, feature(key) AS live";
     expect(labels(`${query}\nWHERE share |`)).toEqual(["=", "!=", ">", ">=", "<", "<="]);
     expect(labels(`${query}\nWHERE live |`).slice(0, 2)).toEqual(["AND", "OR"]);
-    expect(labels("FROM features\nSELECT key AS k |")).not.toContain('AS "…"');
-    expect(labels("FROM features\nSELECT key AS k, owner |")[0]).toBe('AS "…"');
+    expect(labels("FROM features\nSELECT key AS k |")).not.toContain("AS '…'");
+    expect(labels("FROM features\nSELECT key AS k, owner |")[0]).toBe("AS '…'");
+    // A heading of one word in quotes compares as its column holds, as a bare one does
+    const quoted = "FROM features\nSELECT key, rollout(feature(key)) AS 'share'";
+    expect(labels(`${quoted}\nWHERE share |`)).toEqual(["=", "!=", ">", ">=", "<", "<="]);
   });
 
   it("offers the values the project's conditions compare, wherever a value goes", () => {

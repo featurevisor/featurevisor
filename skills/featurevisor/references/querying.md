@@ -35,17 +35,17 @@ For a global variable, pass `--variable` instead. The explanation names the matc
 When the answer is a table over many definitions, contexts or environments, one FQL query gives it in one call, with the counting, grouping, sorting and side by side comparison that `list` filters lack. Read [catalog-query.md](catalog-query.md) before writing one, then run it:
 
 ```bash
-npx featurevisor query "FROM features WHERE differs ENVIRONMENT * SELECT feature(key) PIVOT BY environment" --json --pretty
+npx featurevisor query "FROM features WHERE differs ENVIRONMENT * SELECT feature(key) PIVOT BY ENVIRONMENT" --json --pretty
 ```
 
 | Question                                     | FQL                                                                                                                                |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | What is rolling out, and how far?            | `FROM features WHERE share > 0 and share < 100 SELECT key, owner, rollout(feature(key)) AS share ORDER BY share DESC`              |
-| Where do environments differ?                | `FROM features WHERE differs ENVIRONMENT * SELECT feature(key) PIVOT BY environment`                                               |
+| Where do environments differ?                | `FROM features WHERE differs ENVIRONMENT * SELECT feature(key) PIVOT BY ENVIRONMENT`                                               |
 | What is fully on in staging but not live?    | `FROM features WHERE rollout(feature(key, 'staging')) = 100 and rollout(feature(key, 'production')) < 100 SELECT key, owner`       |
 | What does one user get, and why?             | `FROM features CONTEXT { userId: 'user-1', country: 'de' } SELECT key, feature(key), feature(key).variation, reason(feature(key))` |
-| What do several users get, side by side?     | `FROM features FOR EACH [{ userId: 'user-1' }, { userId: 'user-2' }] SELECT feature(key) PIVOT BY context`                         |
-| Who gets this feature, by every audience?    | `FROM features WHERE key = 'checkout' FOR EACH * ENVIRONMENT * SELECT feature(key) PIVOT BY environment`                           |
+| What do several users get, side by side?     | `FROM features FOR EACH [{ userId: 'user-1' }, { userId: 'user-2' }] SELECT feature(key) PIVOT BY CONTEXT`                         |
+| Who gets this feature, by every audience?    | `FROM features WHERE key = 'checkout' FOR EACH * ENVIRONMENT * SELECT feature(key) PIVOT BY ENVIRONMENT`                           |
 | How many does each team own?                 | `FROM features, variables SELECT owner, count() GROUP BY owner`                                                                    |
 | What lacks an owner, a description or tests? | `FROM features, variables WHERE owner notExists or description notExists or not tested SELECT kind, key, owner`                    |
 | Which deadlines are due?                     | `FROM features, variables, segments WHERE deadlineStatus in ['overdue', 'today'] SELECT kind, key, owner, deadlineType, deadline`  |
@@ -75,7 +75,7 @@ npx featurevisor list --features --not-defined-in=dev --json --pretty
 The last is the "waiting to be released" report. These filters read rule percentages only: a feature with a 0% rule can still be on for a force entry, and a rule above 0% can still be off behind root conditions. For what everyone actually gets, every feature in every environment at once, evaluate instead:
 
 ```bash
-npx featurevisor query "FROM features ENVIRONMENT * SELECT feature(key) PIVOT BY environment"
+npx featurevisor query "FROM features ENVIRONMENT * SELECT feature(key) PIVOT BY ENVIRONMENT"
 ```
 
 ## Experiments, variables and tests

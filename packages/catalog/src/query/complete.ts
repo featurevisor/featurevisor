@@ -135,10 +135,10 @@ const CLAUSE_ITEMS: Array<{ clause: string; item: CompletionItem }> = [
   },
 ];
 
-/** What PIVOT BY puts across the top besides an attribute's values */
+/** What PIVOT BY puts across the top besides an attribute's values, in capitals as FQL's own */
 const ACROSS: Array<[string, string]> = [
-  ["environment", "each environment across the top"],
-  ["context", "each context across the top"],
+  ["ENVIRONMENT", "each environment across the top"],
+  ["CONTEXT", "each context across the top"],
 ];
 
 /** WHERE's operators for each type of property, each with what it asks */
@@ -484,26 +484,34 @@ export function completeFql(
     const end = allStarts.find((index) => index > start);
     return all.slice(start + 1, end).filter(significant);
   };
-  const headings = clauseOf("SELECT").flatMap((token, index, tokens) =>
-    tokens[index - 1]?.text === "AS" && (token.type === "word" || token.type === "name")
-      ? [token.text]
-      : [],
-  );
+  // A heading WHERE and ORDER BY can name: one word, bare or in single quotes after AS
+  const headingAfter = (token: FqlToken, before: FqlToken | undefined) =>
+    before?.text !== "AS"
+      ? undefined
+      : token.type === "word"
+        ? token.text
+        : token.type === "string" && /^'[A-Za-z_][\w-]*'$/.test(token.text)
+          ? token.text.slice(1, -1)
+          : undefined;
+  const headings = clauseOf("SELECT").flatMap((token, index, tokens) => {
+    const heading = headingAfter(token, tokens[index - 1]);
+    return heading ? [heading] : [];
+  });
   // What each heading holds, from the column it names, so WHERE compares it as its type
   const headingTypes = new Map<string, PropertyType | "flag">();
   clauseOf("SELECT").forEach((token, index, tokens) => {
-    if (tokens[index - 1]?.text !== "AS" || (token.type !== "word" && token.type !== "name"))
-      return;
+    const heading = headingAfter(token, tokens[index - 1]);
+    if (!heading) return;
     const column = tokens[index - 2];
     if (column?.text === ")") {
       const read = readEndingAt(tokens, index - 2);
       headingTypes.set(
-        token.text,
+        heading,
         read?.call === "rollout" ? "number" : read?.call === "feature" ? "flag" : "text",
       );
     } else if (column?.type === "word" && tokens[index - 3]?.text !== ".") {
-      headingTypes.set(token.text, PROPERTIES[column.text]?.type ?? "text");
-    } else headingTypes.set(token.text, "text");
+      headingTypes.set(heading, PROPERTIES[column.text]?.type ?? "text");
+    } else headingTypes.set(heading, "text");
   });
   const pivots = [
     ...allStarts
@@ -517,8 +525,9 @@ export function completeFql(
           return depth === 0 && token.type === "word" ? [token.text] : [];
         });
       }),
-    ...(clauseOf("AT").filter((token) => token.text === ",").length ? ["at"] : []),
   ];
+  // Several places in the rollout can go across too
+  const places = clauseOf("AT").some((token) => token.text === ",");
 
   const result = (
     items: CompletionItem[],
@@ -555,6 +564,8 @@ export function completeFql(
 
   // A string: keys and environments inside a read, values in WHERE comparisons
   if (inString) {
+    // A heading or a context's name in quotes is written freely
+    if (previous?.text === "AS") return null;
     const inside = rest.match(/^(?:[^'\\\n]|\\.)*/)![0].length;
     let to = caret + inside;
     const call =
@@ -819,16 +830,13 @@ export function completeFql(
     return result([{ label: "BY", insert: "BY ", kind: "keyword" }]);
   if (clause === "PIVOT" && innermost === undefined && previous?.text === "BY") {
     return result([
-      ...ACROSS.map(([word, detail]) => ({
-        label: word,
-        insert: word,
-        detail,
-        kind: "keyword" as const,
-      })),
+      ...[...ACROSS, ...(places ? [["AT", "each place across the top"]] : [])].map(
+        ([word, detail]) => ({ label: word, insert: word, detail, kind: "keyword" as const }),
+      ),
       ...[...new Set(pivots)].map((name) => ({
         label: name,
         insert: name,
-        detail: name === "at" ? "each place across the top" : "its values across the top",
+        detail: "its values across the top",
         kind: "attribute" as const,
       })),
     ]);
@@ -863,8 +871,8 @@ export function completeFql(
   ) {
     return result([
       {
-        label: 'AS "…"',
-        insert: 'AS ""',
+        label: "AS '…'",
+        insert: "AS ''",
         cursor: 4,
         detail: "a name for its column",
         kind: "keyword",
@@ -922,7 +930,19 @@ export function completeFql(
               kind: "column" as const,
             }))
           : [];
-      return result([...named, ...properties(), ...reads(), ...details(), ...count]);
+      // FQL's own columns, in capitals, when several environments or places make rows
+      const several = clauseOf("ENVIRONMENT").some(
+        (token) => token.text === "*" || token.text === ",",
+      );
+      const own: CompletionItem[] = [
+        ...(several
+          ? [{ label: "ENVIRONMENT", insert: "ENVIRONMENT", detail: "the row's environment" }]
+          : []),
+        ...(places
+          ? [{ label: "AT", insert: "AT", detail: "the row's place in the rollout" }]
+          : []),
+      ].map((item) => ({ ...item, kind: "keyword" as const }));
+      return result([...named, ...own, ...properties(), ...reads(), ...details(), ...count]);
     }
     // The column being written, back to its comma, takes a heading unless it has one
     let named = false;
@@ -939,7 +959,7 @@ export function completeFql(
     }
     const after: CompletionItem[] =
       clause === "SELECT" && !named
-        ? [{ label: 'AS "…"', insert: 'AS ""', cursor: 4, detail: "a heading", kind: "keyword" }]
+        ? [{ label: "AS '…'", insert: "AS ''", cursor: 4, detail: "a heading", kind: "keyword" }]
         : clause === "ORDER"
           ? [
               {
@@ -1104,11 +1124,7 @@ export function completeFql(
       return values.length ? result(values) : null;
     }
     // A heading names its column, compared as what that column holds
-    if (
-      previous &&
-      (previous.type === "word" || previous.type === "name") &&
-      headingTypes.has(previous.text)
-    ) {
+    if (previous && previous.type === "word" && headingTypes.has(previous.text)) {
       const type = headingTypes.get(previous.text)!;
       return result(type === "flag" || type === "boolean" ? continuations : operatorsOf(type));
     }

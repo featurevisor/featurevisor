@@ -224,7 +224,7 @@ describe("core: featurevisor query", () => {
 
   it("prints Markdown, CSV and JSON from the same rows as the table", async () => {
     const report =
-      "FROM features WHERE key in ['foo', 'bar', 'qux'] SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key";
+      "FROM features WHERE key in ['foo', 'bar', 'qux'] SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY ENVIRONMENT ORDER BY key";
     const markdown = await query("example-1", { fql: report, format: "markdown" });
     expect(markdown.code).toBe(0);
     const lines = markdown.stdout.trimEnd().split("\n");
@@ -234,7 +234,7 @@ describe("core: featurevisor query", () => {
 
     const json = JSON.parse((await query("example-1", { fql: report, json: true })).stdout);
     expect(json.environments).toEqual(["staging", "production"]);
-    expect(json.pivot).toBe("environment");
+    expect(json.pivot).toBe("ENVIRONMENT");
     expect(json.headings).toEqual(["key", "enabled (staging)", "enabled (production)"]);
     expect(json.rows.map((row: any) => row.entity.key)).toEqual(["bar", "foo", "qux"]);
     const csv = await query("example-1", { fql: report, format: "csv" });

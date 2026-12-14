@@ -23,15 +23,22 @@ describe("highlight", () => {
       "FROM features",
       "# rollouts",
       "WHERE share > 0 AND NOT deprecated",
-      "  and (owner = 'growth' or \"Team name\" exists)",
-      'SELECT rollout(feature(key)) AS share, owner AS "Team name"',
-      "PIVOT BY environment",
+      "  and (owner = 'growth' or team exists)",
+      "SELECT rollout(feature(key)) AS share, owner AS team, tags AS 'Its tags'",
+      "PIVOT BY ENVIRONMENT",
     ].join("\n");
     expect(
       highlight(source)
         .map((segment) => segment.text)
         .join(""),
     ).toBe(source);
+    // Double quotes are not FQL, but keep their characters too
+    const quoted = 'FROM features\nWHERE "Its tags" exists\nSELECT tags AS "Its tags"';
+    expect(
+      highlight(quoted)
+        .map((segment) => segment.text)
+        .join(""),
+    ).toBe(quoted);
   });
 });
 

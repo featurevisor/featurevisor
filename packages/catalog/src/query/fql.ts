@@ -1,15 +1,18 @@
 import { compile } from "@featurevisor/expressions";
+import { getPortableTimestamp } from "@featurevisor/sdk";
 import type { Condition } from "@featurevisor/types";
 
-import { ANY_OTHER, formatValue, type Person } from "./engine";
+import { ANY_OTHER, formatValue, PLACE, type Person } from "./engine";
 import { filterToCondition } from "./fromSearch";
 import type { CatalogIndex } from "../types";
 import {
   DETAILS,
+  ENVIRONMENT_COLUMN,
   PROPERTIES,
   ROW_KEY,
   SUBJECTS,
   exprText,
+  isRowProperty,
   propertyOf,
   readOf,
   type Detail,
@@ -24,6 +27,7 @@ import {
   type ReportWhere,
   type Subject,
   varyAttributes,
+  writtenName,
 } from "./report";
 
 /**
@@ -35,23 +39,29 @@ import {
  *   AT 20
  *   FOR EACH country, device ['mobile', OTHER]
  *   ENVIRONMENT staging, production
- *   SELECT key, owner, rollout(feature(key)) AS share, feature(key).variation AS "Variation"
+ *   SELECT key, owner, rollout(feature(key)) AS share, feature(key).variation AS 'Variation'
  *   ORDER BY owner, key DESC
  *   LIMIT 20
- *   PIVOT BY environment
+ *   PIVOT BY ENVIRONMENT
  *
- * A bare name is a property of the row, such as `owner` or `bucketBy`, or a heading SELECT gives,
- * and alone in WHERE it means true. A call reads what someone gets, as conditions read it:
+ * A bare name is a property of the row, such as `owner` or `bucketBy`, an attribute of the
+ * context, or a heading SELECT gives, and alone in WHERE it means true. FQL's own words are
+ * capitals: its clauses, and the environment, the context and the place in the rollout where
+ * PIVOT BY, and for ENVIRONMENT and AT also SELECT, GROUP BY and ORDER BY, name them. So
+ * lowercase `environment`, `context` and `at` are always a project's own attributes. A call reads
+ * what someone gets, as conditions read it:
  * `feature('foo')`, its `.variation` or a variable, or `variable('foo')`, with `key` standing for
  * the row's own key and an environment of its own as a second argument. `rollout()`, `rule()`,
  * `reason()` and `override()` read what an evaluation says beside its answer, and `count()`
- * counts the rows GROUP BY gathers. WHERE compares with a single `=`, as SQL does, and text
- * takes single quotes, while a heading with spaces takes double quotes.
+ * counts the rows GROUP BY gathers. WHERE compares with a single `=`, as SQL does. Text takes
+ * single quotes, and so does a heading or a context's name after AS, which is text to show, as
+ * NRQL labels its columns. WHERE and ORDER BY name a heading as one bare word. FQL has no double
+ * quotes.
  *
  * AT places everyone in every rollout at a position from 0 to 100, as test specs write `at`, and
  * several positions make a row each. Without FROM, each row is a context, one per combination
- * CONTEXT, AT and FOR EACH give. PIVOT BY puts each environment, each context, or each value of
- * one attribute FOR EACH varies, across the top.
+ * CONTEXT, AT and FOR EACH give. PIVOT BY puts each environment, each context, each place, or each
+ * value of one attribute FOR EACH varies, across the top.
  */
 
 export const CLAUSES = [
@@ -70,8 +80,14 @@ export const CLAUSES = [
 type ClauseKeyword = (typeof CLAUSES)[number];
 const KEYWORDS = new Set<string>([...CLAUSES, "EACH", "AS", "OTHER", "BY", "ASC", "DESC"]);
 
-/** What PIVOT BY names besides an attribute: each environment, or each context, across the top */
-export const PIVOTS = ["environment", "context"];
+/**
+ * What PIVOT BY names besides an attribute, in capitals as FQL's own words are: each environment,
+ * each context or each place in the rollout across the top
+ */
+export const PIVOTS = ["ENVIRONMENT", "CONTEXT", "AT"];
+
+/** The clauses whose items may be FQL's own dimensions, ENVIRONMENT, CONTEXT and AT, after BY */
+const ITEM_CLAUSES = new Set(["SELECT", "GROUP", "ORDER", "PIVOT"]);
 
 /** Calls a column can make, each reading what someone gets or counting rows */
 export const READ_CALLS = ["feature", "variable"];
@@ -91,7 +107,6 @@ export type FqlTokenType =
   | "keyword"
   | "comment"
   | "string"
-  | "name"
   | "number"
   | "word"
   | "operator"
@@ -110,8 +125,8 @@ const RULES: Array<[FqlTokenType, RegExp]> = [
   ["space", /^[ \t]+/],
   ["newline", /^\r?\n/],
   ["string", /^'(?:[^'\\\n]|\\.)*'?/],
-  // A heading or a context's name, in double quotes as SQL quotes names
-  ["name", /^"(?:[^"\\\n]|\\.)*"?/],
+  // Double quotes are not FQL, so text in them is one token, which an error underlines whole
+  ["other", /^"(?:[^"\\\n]|\\.)*"?/],
   ["number", /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/],
   ["operator", /^(?:==|!=|>=|<=|=|>|<)/],
   ["word", /^[A-Za-z_][\w-]*(?:[./][A-Za-z_][\w-]*)*/],
@@ -149,9 +164,9 @@ const UNDERLINED = new Set<FqlTokenType>([
   "keyword",
   "word",
   "string",
-  "name",
   "number",
   "operator",
+  "other",
 ]);
 
 /**
@@ -188,15 +203,33 @@ interface Clause {
   text: string;
 }
 
-/** The tokens that start a clause: its keyword, outside brackets and braces */
+/**
+ * The tokens that start a clause: its keyword, outside brackets and braces. ENVIRONMENT, CONTEXT
+ * and AT right after SELECT, BY or a comma in SELECT, GROUP BY, ORDER BY or PIVOT BY name what the
+ * clause takes, as in PIVOT BY ENVIRONMENT, so they start nothing.
+ */
 export function clauseStarts(tokens: FqlToken[]): Set<number> {
   const starts = new Set<number>();
   let depth = 0;
+  let clause: string | undefined;
+  let previous: FqlToken | undefined;
   tokens.forEach((token, index) => {
     if (token.type === "punctuation" && "([{".includes(token.text)) depth++;
     if (token.type === "punctuation" && ")]}".includes(token.text)) depth--;
-    if (depth !== 0 || token.type !== "keyword") return;
-    if ((CLAUSES as readonly string[]).includes(token.text)) starts.add(index);
+    const item =
+      PIVOTS.includes(token.text) &&
+      clause !== undefined &&
+      ITEM_CLAUSES.has(clause) &&
+      (previous?.text === "BY" ||
+        previous?.text === "," ||
+        (clause === "SELECT" && previous?.text === "SELECT"));
+    if (token.type !== "space" && token.type !== "newline" && token.type !== "comment")
+      previous = token;
+    if (depth !== 0 || token.type !== "keyword" || item) return;
+    if ((CLAUSES as readonly string[]).includes(token.text)) {
+      starts.add(index);
+      clause = token.text;
+    }
   });
   return starts;
 }
@@ -395,6 +428,10 @@ class Literals {
   expr(): Located {
     const offset = this.here();
     const name = this.word();
+    // FQL's own environment and place in the rollout, in capitals, as columns of a row
+    if (name === "ENVIRONMENT")
+      return { offset, expr: { kind: "property", name: ENVIRONMENT_COLUMN } };
+    if (name === "AT") return { offset, expr: { kind: "property", name: PLACE } };
     if (this.peek() !== "(" || !CALLS.includes(name))
       return { offset, expr: { kind: "property", name } };
     if (name === "count") {
@@ -529,24 +566,26 @@ class Literals {
   }
 
   /**
-   * A name `AS` gives, or ORDER BY refers to: one word bare, or any text in double quotes, as SQL
-   * quotes names. Single quotes are text, so a name in them says how to write it.
+   * Quoted text where it does not belong, in single or double quotes, as an error that says how to
+   * write it. The message is given the text between the quotes.
+   */
+  quoted(message: (text: string) => string): never {
+    const offset = this.here();
+    const match = /^(["'])((?:(?!\1)[^\\\n]|\\.)*)\1?/.exec(this.text.slice(this.at))!;
+    throw new Failure(message(match[2].replace(/\\(.)/g, "$1")), offset, offset + match[0].length);
+  }
+
+  /**
+   * A heading `AS` gives, or a context's name: one word bare, or any text in single quotes, as
+   * NRQL labels its columns. A name is text to show, so it is quoted as text is.
    */
   name(example: (text: string) => string): string {
     const offset = this.here();
-    if (this.peek() === "'") {
-      const text = String(this.value());
-      throw new Failure(
-        `Names take double quotes, such as ${example(text)}. Single quotes are text.`,
-        offset,
-      );
-    }
-    if (this.peek() !== '"') return this.word();
-    const match = /^"((?:[^"\\\n]|\\.)*)"/.exec(this.text.slice(this.at));
-    if (!match) this.fail('Close the name with `"`.');
-    const name = match[1].replace(/\\(.)/g, "$1");
-    if (!name.trim()) throw new Failure("A name in double quotes needs text.", offset);
-    this.at += match[0].length;
+    if (this.peek() === '"')
+      this.quoted((text) => `Names take single quotes, such as ${example(text)}.`);
+    if (this.peek() !== "'") return this.word();
+    const name = String(this.value());
+    if (!name.trim()) throw new Failure("A name in single quotes needs text.", offset);
     return name;
   }
 
@@ -555,7 +594,7 @@ class Literals {
     const item: SelectItem = this.expr();
     if (this.keyword("AS")) {
       item.aliasOffset = this.here();
-      item.alias = this.name((text) => `AS "${text}"`);
+      item.alias = this.name((text) => `AS '${text}'`);
     }
     return item;
   }
@@ -578,7 +617,13 @@ export interface FqlProject {
   features?: Record<string, string[]>;
   variables?: string[];
   attributes?: string[];
+  /** Attributes whose values are timestamps (`format: date-time`), compared only with a time */
+  timestamps?: string[];
 }
+
+/** A full timestamp to suggest for a date written alone, or a stand in for anything else */
+const timestampFor = (value: unknown) =>
+  `${typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "2027-01-01"}T00:00:00Z`;
 
 /** The names a report may read, from a Catalog index, as the page and `featurevisor query` check them */
 export function projectOf(index: CatalogIndex, environments: string[]): FqlProject {
@@ -589,6 +634,9 @@ export function projectOf(index: CatalogIndex, environments: string[]): FqlProje
     ),
     variables: (index.entities.variable || []).map((entity) => entity.key),
     attributes: (index.entities.attribute || []).map((entity) => entity.key),
+    timestamps: (index.entities.attribute || [])
+      .filter((entity) => entity.attributeFormat === "date-time")
+      .map((entity) => entity.key),
   };
 }
 
@@ -634,7 +682,7 @@ const TYPE_WORDS: Record<PropertyType, string> = {
 /**
  * WHERE as conditions, each read swapped for a name of the same length that the row's context
  * then holds the read's answer under, so errors point where they did in the text. A heading
- * SELECT gives is a name too, bare or in double quotes, and reads its column's value. `AND`,
+ * SELECT gives is a bare name too, and reads its column's value. `AND`,
  * `OR` and `NOT` may be capitals, as SQL writes them, and a name alone means true.
  */
 function parseWhere(
@@ -672,6 +720,11 @@ function parseWhere(
       throw new Failure("count() counts groups, so WHERE cannot compare it.", at);
     return expr;
   };
+  /** What to write for a heading in quotes, since WHERE names one bare */
+  const bare = (name: string) =>
+    /^[A-Za-z_][\w-]*$/.test(name)
+      ? `WHERE names a heading bare, such as ${name}.`
+      : "WHERE names a heading as one word, such as share. Give this column one, or compare what it reads.";
   let count = 0;
   for (const [index, token] of tokens.entries()) {
     if (token.start < copied) continue;
@@ -686,19 +739,12 @@ function parseWhere(
       replacement = placeholder(count++, end - token.start);
       reads[replacement] = item.expr;
       located.push(item);
-    } else if (token.type === "name") {
-      // A heading with spaces, in double quotes as SQL quotes names
-      if (token.text.length < 2 || !token.text.endsWith('"'))
-        throw new Failure('Close the name with `"`.', offset + token.start);
-      const name = token.text.slice(1, -1).replace(/\\(.)/g, "$1");
-      const expr = heading(name, offset + token.start);
-      if (!expr)
-        throw new Failure(
-          `No column headed ${name}. Text takes single quotes, such as '${name}'.`,
-          offset + token.start,
-        );
-      replacement = placeholder(count++, token.text.length);
-      reads[replacement] = expr;
+    } else if (token.type === "other" && token.text.startsWith('"')) {
+      // Double quotes are not FQL: text takes single quotes, and a heading is named bare
+      literals.seek(token.start);
+      literals.quoted((name) =>
+        headings.has(name) ? bare(name) : `Text takes single quotes, such as '${name}'.`,
+      );
     } else if (token.type === "word" && ["AND", "OR", "NOT"].includes(token.text)) {
       replacement = token.text.toLowerCase();
     } else {
@@ -712,6 +758,17 @@ function parseWhere(
   const result = compile(substituted, { root: true, singleEquals: true });
   if (result.errors.length) {
     const error = result.errors[0];
+    // A heading in single quotes where a condition starts, as AS writes it, is named bare. Text
+    // that matches a heading where a value goes is still text.
+    const quoted =
+      error.code === "expression_value_first"
+        ? tokens.find((token) => token.type === "string" && token.start === error.start.offset)
+        : undefined;
+    const name = quoted && /^'((?:[^'\\\n]|\\.)*)/.exec(quoted.text)![1].replace(/\\(.)/g, "$1");
+    if (quoted && name !== undefined && headings.has(name)) {
+      literals.seek(quoted.start);
+      literals.quoted(bare);
+    }
     throw new Failure(error.message, offset + error.start.offset, offset + error.end.offset);
   }
   const names = new Set<string>();
@@ -736,6 +793,20 @@ function parseWhere(
     const leaf = conditions as Record<string, unknown>;
     if (typeof leaf.attribute === "string") {
       nameOf(leaf.attribute);
+      // A date compares as conditions compare it, so it needs a time and a timezone. Without
+      // them it would match nothing, and the table would come back empty without a word.
+      if (
+        (leaf.operator === "before" || leaf.operator === "after") &&
+        typeof leaf.value === "string" &&
+        getPortableTimestamp(leaf.value) === null
+      ) {
+        const at = text.indexOf(`'${leaf.value}'`);
+        throw new Failure(
+          `A date takes a time and a timezone, as conditions write it, such as '${timestampFor(leaf.value)}'.`,
+          offset + Math.max(0, at),
+          at < 0 ? undefined : offset + at + leaf.value.length + 2,
+        );
+      }
       // A bare name after the operator compares with another property of the row, and a read
       // such as variable('x') with what it answers, either way round.
       if (leaf.valueFrom !== undefined) {
@@ -788,7 +859,7 @@ function guesses(tokens: FqlToken[]): Array<{ message: string; start: number }> 
     if (depth === 0 && significant(token)) top.push(token);
   }
   top.forEach((token, index) => {
-    const [next, after] = top.slice(index + 1, index + 3).map((item) => item.text);
+    const [next] = top.slice(index + 1, index + 2).map((item) => item.text);
     const say = (message: string) => found.push({ message, start: token.start });
     if (token.text === "FOR" && next !== "EACH")
       say(
@@ -796,13 +867,6 @@ function guesses(tokens: FqlToken[]): Array<{ message: string; start: number }> 
       );
     else if (token.text === "SORT" && next === "BY")
       say("Rows are ordered with ORDER BY, such as ORDER BY key.");
-    // ENVIRONMENT and CONTEXT in capitals would start clauses of their own
-    else if (
-      token.text === "PIVOT" &&
-      next === "BY" &&
-      (after === "ENVIRONMENT" || after === "CONTEXT")
-    )
-      say(`PIVOT BY names what goes across in lowercase: PIVOT BY ${after.toLowerCase()}.`);
   });
   return found;
 }
@@ -820,6 +884,24 @@ export function parseFql(
   const tokens = lexFql(source);
   const fail = (message: string, offset: number, end?: number) =>
     errors.push({ message, ...located(source, tokens, offset, end) });
+
+  /**
+   * Refuses a value a timestamp attribute could not compare, underlined where it is written after
+   * `from`. The SDK compares a timestamp only with a time and a timezone, so a date alone would
+   * match no condition, and every answer would be wrong without a word.
+   */
+  const timestamps = new Set(project.timestamps || []);
+  const timestamp = (attribute: string, value: unknown, from: number) => {
+    if (!timestamps.has(attribute) || value === ANY_OTHER || getPortableTimestamp(value) !== null)
+      return;
+    const written = typeof value === "string" ? `'${value}'` : String(value);
+    const at = source.indexOf(written, from);
+    throw new Failure(
+      `${attribute} is a timestamp, so it takes a time and a timezone, such as '${timestampFor(value)}'.`,
+      at < 0 ? from : at,
+      at < 0 ? undefined : at + written.length,
+    );
+  };
 
   // Natural guesses say what to write, before clauses split on them
   for (const guess of guesses(tokens)) fail(guess.message, guess.start);
@@ -847,7 +929,7 @@ export function parseFql(
   const seen = new Set<string>();
   let selected: SelectItem[] | undefined;
   let grouped: Located[] = [];
-  let sorted: Array<{ item: Located & { alias?: string }; descending: boolean }> = [];
+  let sorted: Array<{ item: Located; descending: boolean }> = [];
   let whereClause: Clause | undefined;
   let person: Person | undefined;
   let place: number | undefined;
@@ -883,13 +965,15 @@ export function parseFql(
             "CONTEXT takes attributes, such as { country: 'nl' }.",
             clause.textStart,
           );
-        if ("at" in value) {
+        if ("at" in value && !project.attributes?.includes("at")) {
           const at = (value as Person).at;
           throw new Failure(
             `A place in the rollout is a clause of its own, as test specs write it: AT ${typeof at === "number" ? at : 50}.`,
             clause.textStart + Math.max(0, clause.text.search(/\bat\b/)),
           );
         }
+        for (const [attribute, given] of Object.entries(value))
+          timestamp(attribute, given, clause.textStart);
         person = value as Person;
       } else if (clause.keyword === "AT") {
         const positions = literals.items(() => {
@@ -905,7 +989,7 @@ export function parseFql(
         if (positions.length === 1) place = positions[0];
         else {
           varied = true;
-          report.vary.push({ attribute: "at", values: [...new Set(positions)] });
+          report.vary.push({ attribute: PLACE, values: [...new Set(positions)] });
         }
       } else if (clause.keyword === "FOR") {
         literals.keyword("EACH");
@@ -936,16 +1020,18 @@ export function parseFql(
                     "A list in FOR EACH holds contexts, such as [{ country: 'nl', city: 'amsterdam' }, OTHER].",
                     at,
                   );
-                if ("at" in entry)
+                if ("at" in entry && !project.attributes?.includes("at"))
                   throw new Failure(
                     "Places in the rollout are a clause of their own, a row each: AT 10, 50, 90.",
                     at,
                   );
+                for (const [attribute, given] of Object.entries(entry))
+                  timestamp(attribute, given, at);
               }
               let label: string | undefined;
               if (literals.keyword("AS")) {
                 labelOffsets[people.length] = literals.here();
-                label = literals.name((text) => `{ city: 'amsterdam' } AS "${text}"`);
+                label = literals.name((text) => `{ city: 'amsterdam' } AS '${text}'`);
               }
               people.push(entry as NonNullable<ReportVary["people"]>[number]);
               labels.push(label);
@@ -989,7 +1075,7 @@ export function parseFql(
           } else {
             const offset = literals.here();
             const attribute = literals.word();
-            if (attribute === "at")
+            if (attribute === "at" && !project.attributes?.includes("at"))
               throw new Failure(
                 "Places in the rollout are a clause of their own, a row each: AT 10, 50, 90.",
                 offset,
@@ -1000,6 +1086,7 @@ export function parseFql(
                 offset,
               );
             const values = literals.peek() === "[" ? literals.list(true) : [];
+            for (const given of values) timestamp(attribute, given, offset);
             report.vary.push({ attribute, values } satisfies ReportVary);
           }
           if (literals.done()) break;
@@ -1028,15 +1115,14 @@ export function parseFql(
       } else if (clause.keyword === "ORDER") {
         literals.keyword("BY");
         sorted = literals.items(() => {
-          // A heading in double quotes names a SELECT column
-          const quoted = literals.peek() === '"' || literals.peek() === "'";
-          const item: Located & { alias?: string } = quoted
-            ? {
-                offset: literals.here(),
-                expr: { kind: "property", name: "" },
-                alias: literals.name((text) => `ORDER BY "${text}"`),
-              }
-            : literals.expr();
+          // A heading is named bare, as a property is, since quotes hold text
+          if (literals.peek() === "'" || literals.peek() === '"')
+            literals.quoted((text) =>
+              /^[A-Za-z_][\w-]*$/.test(text)
+                ? `ORDER BY names a heading bare, such as ORDER BY ${text}.`
+                : "ORDER BY names a heading as one word, such as ORDER BY share, or sorts by what its column reads.",
+            );
+          const item = literals.expr();
           const descending = literals.keyword("DESC");
           if (!descending) literals.keyword("ASC");
           return { item, descending };
@@ -1049,7 +1135,7 @@ export function parseFql(
         report.limit = value;
       } else if (clause.keyword === "PIVOT") {
         const across =
-          "PIVOT BY says what goes across the top: environment, context, or an attribute FOR EACH varies, such as PIVOT BY environment.";
+          "PIVOT BY says what goes across the top: ENVIRONMENT, CONTEXT, AT, or an attribute FOR EACH varies, such as PIVOT BY ENVIRONMENT.";
         if (!literals.keyword("BY") || literals.done()) throw new Failure(across, clause.start);
         pivotOffset = literals.here();
         report.pivot = literals.word();
@@ -1107,8 +1193,8 @@ export function parseFql(
   }
   if (errors.length) return { errors: inOrder(errors) };
   // One AT position joins the person, and several make a row each, after FOR EACH's own
-  if (place !== undefined) person = { ...(person || {}), at: place };
-  const positions = report.vary.findIndex((vary) => vary.attribute === "at");
+  if (place !== undefined) person = { ...(person || {}), [PLACE]: place };
+  const positions = report.vary.findIndex((vary) => vary.attribute === PLACE);
   if (positions >= 0) report.vary.push(...report.vary.splice(positions, 1));
 
   const people = report.subjects.length === 0;
@@ -1136,17 +1222,48 @@ export function parseFql(
     if (alias === undefined || headings.get(alias) !== item.expr) continue;
     const property = propertyOf(alias);
     const taken =
-      (evaluating && alias === "environment") ||
       ownAttributes.includes(alias) ||
       (people
         ? Boolean(project.attributes?.includes(alias))
         : Boolean(property?.subjects.some((subject) => report.subjects.includes(subject))));
     if (taken)
       fail(
-        `${alias} is already ${people || !property ? "an attribute" : "a property"}, so a heading of that name would hide it. Choose another, such as "${alias[0].toUpperCase()}${alias.slice(1)}".`,
+        `${alias} is already ${people || !property ? "an attribute" : "a property"}, so a heading of that name would hide it. Choose another, such as ${alias[0].toUpperCase()}${alias.slice(1)}.`,
+        item.aliasOffset ?? item.offset,
+      );
+    // The column of environments is headed environment too
+    else if (evaluating && alias === "environment")
+      fail(
+        "environment heads the column of environments, so a heading of that name would hide it. Choose another, such as Environment.",
         item.aliasOffset ?? item.offset,
       );
   }
+
+  // Whether AT places everyone, for a column of the place
+  const placed = place !== undefined || report.vary.some((vary) => vary.attribute === PLACE);
+
+  /**
+   * What to write instead of FQL's own words in lowercase, in a project without such an
+   * attribute: in capitals in PIVOT BY, SELECT, GROUP BY and ORDER BY, or a clause of their own
+   */
+  const ownWord = (name: string, clause: string) =>
+    clause === "PIVOT BY"
+      ? name === "environment"
+        ? "Environments go across the top with PIVOT BY ENVIRONMENT."
+        : name === "context"
+          ? "Contexts go across the top with PIVOT BY CONTEXT."
+          : name === "at"
+            ? "Places in the rollout go across the top with PIVOT BY AT."
+            : undefined
+      : name === "environment"
+        ? clause === "WHERE"
+          ? "environment is not an attribute of this project. Choose environments with ENVIRONMENT, such as ENVIRONMENT production."
+          : `environment is not an attribute of this project. FQL's own words are capitals, such as ${clause} ENVIRONMENT.`
+        : name === "context"
+          ? "context is not an attribute of this project. Contexts go across the top with PIVOT BY CONTEXT."
+          : name === "at"
+            ? "at is not an attribute of this project. Places in the rollout are a clause of their own: AT 10, 50, 90."
+            : undefined;
 
   /** Checks an expression's names against the rows and the project */
   const check = (item: Located, place: "SELECT" | "GROUP BY" | "ORDER BY" | "WHERE") => {
@@ -1158,11 +1275,41 @@ export function parseFql(
     }
     if (expr.kind === "property") {
       const { name } = expr;
-      if (name === "environment" && evaluating) return;
+      if (name === ENVIRONMENT_COLUMN) {
+        if (place === "WHERE")
+          fail(
+            "Choose environments with ENVIRONMENT, such as ENVIRONMENT production.",
+            item.offset,
+          );
+        else if (!evaluating)
+          fail(
+            "ENVIRONMENT names where a row is read, so it needs a read, such as SELECT feature(key).",
+            item.offset,
+          );
+        return;
+      }
+      if (name === PLACE) {
+        if (place === "WHERE")
+          fail("Places in the rollout are a clause of their own: AT 10, 50, 90.", item.offset);
+        else if (!placed)
+          fail(
+            "AT is the place in the rollout, so it needs AT, such as AT 10, 50, 90.",
+            item.offset,
+          );
+        return;
+      }
+      if (name === "CONTEXT") {
+        fail(
+          "CONTEXT goes across the top with PIVOT BY CONTEXT, and is not a column.",
+          item.offset,
+        );
+        return;
+      }
       if (people) {
         if (!isAttribute(name))
           fail(
-            `No attribute called ${name}. Read a feature with feature('key'), or a global variable with variable('key').`,
+            ownWord(name, place) ??
+              `No attribute called ${name}. Read a feature with feature('key'), or a global variable with variable('key').`,
             item.offset,
           );
         return;
@@ -1183,7 +1330,11 @@ export function parseFql(
       const known = Object.keys(PROPERTIES).filter((key) =>
         report.subjects.some((subject) => PROPERTIES[key].subjects.includes(subject)),
       );
-      fail(`No property called ${name}. Try ${some(known)}, or metadata.<key>.`, item.offset);
+      fail(
+        ownWord(name, place) ??
+          `No property called ${name}. Try ${some(known)}, or metadata.<key>.`,
+        item.offset,
+      );
       return;
     }
     const read = expr.read;
@@ -1304,7 +1455,7 @@ export function parseFql(
       if (item.expr.kind !== "count" && !groupTexts.has(exprText(item.expr)))
         fail(
           report.group.length
-            ? `${exprText(item.expr)} is not in GROUP BY. SELECT what GROUP BY names, and count().`
+            ? `${item.expr.kind === "property" ? writtenName(item.expr.name) : exprText(item.expr)} is not in GROUP BY. SELECT what GROUP BY names, and count().`
             : "count() counts groups. Add GROUP BY, such as GROUP BY owner, or SELECT count() alone.",
           item.offset,
         );
@@ -1316,16 +1467,9 @@ export function parseFql(
     const byHeading = report.columns.find(
       (column) =>
         column.alias !== undefined &&
-        (column.alias === item.alias ||
-          (item.expr.kind === "property" && column.alias === item.expr.name)),
+        item.expr.kind === "property" &&
+        column.alias === item.expr.name,
     );
-    if (item.alias !== undefined && !byHeading) {
-      fail(
-        `No column headed ${item.alias}. ORDER BY names a heading AS gives, or an expression.`,
-        item.offset,
-      );
-      continue;
-    }
     if (byHeading) {
       report.sort.push({ column: byHeading, descending } satisfies ReportSort);
       continue;
@@ -1342,33 +1486,60 @@ export function parseFql(
     report.sort.push({ column: { expr: item.expr }, descending });
   }
 
-  // PIVOT BY puts environments, contexts or one attribute's values across the top
+  // PIVOT BY puts environments, contexts, places or one attribute's values across the top
   const pivot = report.pivot;
   if (pivot !== undefined) {
     const at = pivotOffset!;
-    const own = report.vary.some((vary) => !vary.people && vary.attribute === pivot);
+    const own = report.vary.some(
+      (vary) => !vary.people && vary.attribute === (pivot === "AT" ? PLACE : pivot),
+    );
     if (!evaluating)
       fail("PIVOT BY shows what people get, so it needs a read, such as SELECT feature(key).", at);
     else if (report.group.length || counting)
       fail("PIVOT BY cannot show groups. Leave out one or the other.", at);
-    else if (pivot === "context" && people)
+    else if (pivot === "CONTEXT" && people)
       fail(
-        "PIVOT BY context puts each context across the top, so it needs FROM for its rows, such as FROM features.",
+        "PIVOT BY CONTEXT puts each context across the top, so it needs FROM for its rows, such as FROM features.",
         at,
       );
-    else if (pivot === "at" && !own)
+    else if (pivot === "AT" && !own)
       fail(
-        "PIVOT BY at puts places in the rollout across the top, so it needs several: AT 10, 50, 90.",
+        "PIVOT BY AT puts places in the rollout across the top, so it needs several: AT 10, 50, 90.",
         at,
       );
     else if (!PIVOTS.includes(pivot) && !own)
       fail(
         report.vary.some((vary) => vary.people && varyAttributes(vary).includes(pivot))
-          ? `${pivot} is set by a list of contexts. PIVOT BY context puts each of them across the top.`
-          : `PIVOT BY ${pivot} puts each value of ${pivot} across the top, so it needs FOR EACH ${pivot}.`,
+          ? `${pivot} is set by a list of contexts. PIVOT BY CONTEXT puts each of them across the top.`
+          : (!isAttribute(pivot) && ownWord(pivot, "PIVOT BY")) ||
+              `PIVOT BY ${pivot} puts each value of ${pivot} across the top, so it needs FOR EACH ${pivot}.`,
         at,
       );
   }
+
+  // With FROM, a bare name is the rows' property, so an attribute FOR EACH varies under the same
+  // name has a column of its own, and a query must not leave a reader guessing which it means
+  if (!people)
+    for (const vary of report.vary) {
+      if (vary.people || vary.attribute === PLACE) continue;
+      const name = vary.attribute;
+      if (!isRowProperty(name, report.subjects)) continue;
+      for (const item of selected || [])
+        if (item.alias === undefined && item.expr.kind === "property" && item.expr.name === name)
+          fail(
+            `${name} is a property of these rows and an attribute FOR EACH varies, so two columns would be headed ${name}. Give the property a heading of its own, such as ${name} AS ${name[0].toUpperCase()}${name.slice(1)}.`,
+            item.offset,
+          );
+      if (report.where?.names.includes(name)) {
+        const first = vary.values.find((value) => value !== ANY_OTHER);
+        const example =
+          typeof first === "string" ? `'${first.replace(/'/g, "\\'")}'` : (first ?? "'…'");
+        fail(
+          `${name} is a property of these rows and an attribute FOR EACH varies, so WHERE cannot tell which it compares. FOR EACH already picks the attribute's values. To compare the property, write the contexts out, such as FOR EACH [{ ${name}: ${example} }, OTHER].`,
+          offsetOf(name),
+        );
+      }
+    }
 
   return errors.length ? { errors: inOrder(errors) } : { report, errors };
 }
