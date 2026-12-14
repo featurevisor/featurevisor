@@ -617,6 +617,8 @@ export interface FqlProject {
   features?: Record<string, string[]>;
   variables?: string[];
   attributes?: string[];
+  /** Attributes whose values are timestamps (`format: date-time`), compared only with a time */
+  timestamps?: string[];
 }
 
 /** The names a report may read, from a Catalog index, as the page and `featurevisor query` check them */
@@ -628,6 +630,9 @@ export function projectOf(index: CatalogIndex, environments: string[]): FqlProje
     ),
     variables: (index.entities.variable || []).map((entity) => entity.key),
     attributes: (index.entities.attribute || []).map((entity) => entity.key),
+    timestamps: (index.entities.attribute || [])
+      .filter((entity) => entity.attributeFormat === "date-time")
+      .map((entity) => entity.key),
   };
 }
 
@@ -877,6 +882,26 @@ export function parseFql(
   const fail = (message: string, offset: number, end?: number) =>
     errors.push({ message, ...located(source, tokens, offset, end) });
 
+  /**
+   * Refuses a value a timestamp attribute could not compare, underlined where it is written after
+   * `from`. The SDK compares a timestamp only with a time and a timezone, so a date alone would
+   * match no condition, and every answer would be wrong without a word.
+   */
+  const timestamps = new Set(project.timestamps || []);
+  const timestamp = (attribute: string, value: unknown, from: number) => {
+    if (!timestamps.has(attribute) || value === ANY_OTHER || getPortableTimestamp(value) !== null)
+      return;
+    const written = typeof value === "string" ? `'${value}'` : String(value);
+    const at = source.indexOf(written, from);
+    const day =
+      typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "2027-01-01";
+    throw new Failure(
+      `${attribute} is a timestamp, so it takes a time and a timezone, such as '${day}T00:00:00Z'.`,
+      at < 0 ? from : at,
+      at < 0 ? undefined : at + written.length,
+    );
+  };
+
   // Natural guesses say what to write, before clauses split on them
   for (const guess of guesses(tokens)) fail(guess.message, guess.start);
   if (errors.length) return { errors };
@@ -946,6 +971,8 @@ export function parseFql(
             clause.textStart + Math.max(0, clause.text.search(/\bat\b/)),
           );
         }
+        for (const [attribute, given] of Object.entries(value))
+          timestamp(attribute, given, clause.textStart);
         person = value as Person;
       } else if (clause.keyword === "AT") {
         const positions = literals.items(() => {
@@ -997,6 +1024,8 @@ export function parseFql(
                     "Places in the rollout are a clause of their own, a row each: AT 10, 50, 90.",
                     at,
                   );
+                for (const [attribute, given] of Object.entries(entry))
+                  timestamp(attribute, given, at);
               }
               let label: string | undefined;
               if (literals.keyword("AS")) {
@@ -1056,6 +1085,7 @@ export function parseFql(
                 offset,
               );
             const values = literals.peek() === "[" ? literals.list(true) : [];
+            for (const given of values) timestamp(attribute, given, offset);
             report.vary.push({ attribute, values } satisfies ReportVary);
           }
           if (literals.done()) break;

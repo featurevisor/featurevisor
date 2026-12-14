@@ -636,6 +636,34 @@ describe("SQL habits in FQL", () => {
     expect(messages("FROM features\nWHERE deadline before '2027-01-01T00:00:00Z'")).toEqual([]);
   });
 
+  it("asks for a time and a timezone with a timestamp attribute's value in a context", () => {
+    const dated = {
+      ...project,
+      attributes: [...(project.attributes || []), "date"],
+      timestamps: ["date"],
+    };
+    const errorsIn = (query: string) => parseFql(query, dated).errors;
+    const says =
+      "date is a timestamp, so it takes a time and a timezone, such as '2026-11-27T00:00:00Z'.";
+    expect(errorsIn("FOR EACH date ['2026-11-27']\nSELECT feature('foo')")).toEqual([
+      { message: says, line: 1, column: 16, start: 15, end: 27 },
+    ]);
+    expect(
+      errorsIn("CONTEXT { date: '2026-11-27' }\nSELECT feature('foo')").map((e) => e.message),
+    ).toEqual([says]);
+    expect(
+      errorsIn(
+        "FOR EACH [{ country: 'nl', date: '2026-11-27' }, OTHER]\nSELECT feature('foo')",
+      ).map((e) => e.message),
+    ).toEqual([says]);
+    // A full timestamp, OTHER, and attributes that are not timestamps pass
+    expect(
+      errorsIn(
+        "FOR EACH date ['2026-11-27T12:00:00Z', OTHER], country ['2026-11-27']\nSELECT feature('foo')",
+      ),
+    ).toEqual([]);
+  });
+
   it("says text takes single quotes, and counts are not compared", () => {
     expect(messages('FROM features\nWHERE owner = "growth"')).toEqual([
       "Text takes single quotes, such as 'growth'.",
