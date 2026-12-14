@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.20.0](https://github.com/featurevisor/featurevisor/compare/v4.19.0...v4.20.0) (2026-12-14)
+
+### Features
+
+* single quotes in FQL, capitals for its own words, and checked dates ([#455](https://github.com/featurevisor/featurevisor/issues/455)) ([e7a0ebf](https://github.com/featurevisor/featurevisor/commit/e7a0ebf6bee94aaaacd86103ce6e302c1873fe85))
+
+
 ## [4.19.0](https://github.com/featurevisor/featurevisor/compare/v4.18.0...v4.19.0) (2026-12-13)
 
 ### Features
