@@ -545,11 +545,41 @@ describe("SQL habits in FQL", () => {
       "team",
       "Its tags",
     ]);
-    // A heading in double quotes, as SQL would write it, says how to name it
-    expect(
-      messages("FROM features\nWHERE \"Its tags\" includes 'web'\nSELECT key, tags AS 'Its tags'"),
-    ).toEqual([
-      "WHERE names a heading as one word, such as share. Give this column one, or compare what it reads.",
+    // A heading in quotes, as SQL or AS would write it, says how to name it
+    const share = "SELECT rollout(feature(key)) AS 'share'";
+    expect(errorsOf(`FROM features\nWHERE "share" > 0\n${share}`)).toEqual([
+      {
+        message: "WHERE names a heading bare, such as share.",
+        line: 2,
+        column: 7,
+        start: 20,
+        end: 27,
+      },
+    ]);
+    expect(errorsOf(`FROM features\nWHERE 'share' > 0\n${share}`)).toEqual([
+      {
+        message: "WHERE names a heading bare, such as share.",
+        line: 2,
+        column: 7,
+        start: 20,
+        end: 27,
+      },
+    ]);
+    expect(messages(`FROM features\nWHERE owner = 'x' and 'share' > 0\n${share}`)).toEqual([
+      "WHERE names a heading bare, such as share.",
+    ]);
+    for (const quote of ['"', "'"])
+      expect(
+        messages(
+          `FROM features\nWHERE ${quote}Its tags${quote} includes 'web'\nSELECT key, tags AS 'Its tags'`,
+        ),
+      ).toEqual([
+        "WHERE names a heading as one word, such as share. Give this column one, or compare what it reads.",
+      ]);
+    // Text that matches a heading is text where a value goes, and other text first is a value
+    expect(messages(`FROM features\nWHERE owner = 'share'\n${share}`)).toEqual([]);
+    expect(messages("FROM features\nWHERE 'nl' = owner")).toEqual([
+      "A condition starts with a name, not a value.",
     ]);
     // A flag's heading alone means on, as the read alone does
     expect(messages("FROM features\nWHERE on\nSELECT key, feature(key) AS on")).toEqual([]);

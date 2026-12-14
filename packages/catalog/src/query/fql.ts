@@ -675,6 +675,11 @@ function parseWhere(
       throw new Failure("count() counts groups, so WHERE cannot compare it.", at);
     return expr;
   };
+  /** What to write for a heading in quotes, since WHERE names one bare */
+  const bare = (name: string) =>
+    /^[A-Za-z_][\w-]*$/.test(name)
+      ? `WHERE names a heading bare, such as ${name}.`
+      : "WHERE names a heading as one word, such as share. Give this column one, or compare what it reads.";
   let count = 0;
   for (const [index, token] of tokens.entries()) {
     if (token.start < copied) continue;
@@ -693,9 +698,7 @@ function parseWhere(
       // Double quotes are not FQL: text takes single quotes, and a heading is named bare
       literals.seek(token.start);
       literals.quoted((name) =>
-        headings.has(name)
-          ? `WHERE names a heading as one word, such as share. Give this column one, or compare what it reads.`
-          : `Text takes single quotes, such as '${name}'.`,
+        headings.has(name) ? bare(name) : `Text takes single quotes, such as '${name}'.`,
       );
     } else if (token.type === "word" && ["AND", "OR", "NOT"].includes(token.text)) {
       replacement = token.text.toLowerCase();
@@ -710,6 +713,17 @@ function parseWhere(
   const result = compile(substituted, { root: true, singleEquals: true });
   if (result.errors.length) {
     const error = result.errors[0];
+    // A heading in single quotes where a condition starts, as AS writes it, is named bare. Text
+    // that matches a heading where a value goes is still text.
+    const quoted =
+      error.code === "expression_value_first"
+        ? tokens.find((token) => token.type === "string" && token.start === error.start.offset)
+        : undefined;
+    const name = quoted && /^'((?:[^'\\\n]|\\.)*)/.exec(quoted.text)![1].replace(/\\(.)/g, "$1");
+    if (quoted && name !== undefined && headings.has(name)) {
+      literals.seek(quoted.start);
+      literals.quoted(bare);
+    }
     throw new Failure(error.message, offset + error.start.offset, offset + error.end.offset);
   }
   const names = new Set<string>();
