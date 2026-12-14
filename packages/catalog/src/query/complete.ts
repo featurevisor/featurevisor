@@ -135,10 +135,10 @@ const CLAUSE_ITEMS: Array<{ clause: string; item: CompletionItem }> = [
   },
 ];
 
-/** What PIVOT BY puts across the top besides an attribute's values */
+/** What PIVOT BY puts across the top besides an attribute's values, in capitals as FQL's own */
 const ACROSS: Array<[string, string]> = [
-  ["environment", "each environment across the top"],
-  ["context", "each context across the top"],
+  ["ENVIRONMENT", "each environment across the top"],
+  ["CONTEXT", "each context across the top"],
 ];
 
 /** WHERE's operators for each type of property, each with what it asks */
@@ -525,8 +525,9 @@ export function completeFql(
           return depth === 0 && token.type === "word" ? [token.text] : [];
         });
       }),
-    ...(clauseOf("AT").filter((token) => token.text === ",").length ? ["at"] : []),
   ];
+  // Several places in the rollout can go across too
+  const places = clauseOf("AT").some((token) => token.text === ",");
 
   const result = (
     items: CompletionItem[],
@@ -829,16 +830,13 @@ export function completeFql(
     return result([{ label: "BY", insert: "BY ", kind: "keyword" }]);
   if (clause === "PIVOT" && innermost === undefined && previous?.text === "BY") {
     return result([
-      ...ACROSS.map(([word, detail]) => ({
-        label: word,
-        insert: word,
-        detail,
-        kind: "keyword" as const,
-      })),
+      ...[...ACROSS, ...(places ? [["AT", "each place across the top"]] : [])].map(
+        ([word, detail]) => ({ label: word, insert: word, detail, kind: "keyword" as const }),
+      ),
       ...[...new Set(pivots)].map((name) => ({
         label: name,
         insert: name,
-        detail: name === "at" ? "each place across the top" : "its values across the top",
+        detail: "its values across the top",
         kind: "attribute" as const,
       })),
     ]);

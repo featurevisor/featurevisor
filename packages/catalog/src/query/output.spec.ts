@@ -127,7 +127,7 @@ describe("query output", () => {
 
   it("spreads a pivot's columns across, headed by what goes across", () => {
     const result = run(
-      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key",
+      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY ENVIRONMENT ORDER BY key",
     );
     expect(headingsOf(result)).toEqual(["key", "enabled (staging)", "enabled (production)"]);
     // OTHER's own brackets are not doubled
@@ -140,7 +140,7 @@ describe("query output", () => {
     expect(heading).toBe("key       enabled (staging)  enabled (production)");
     expect(checkout).toBe("checkout  On                 50%");
     expect(toJson(result, ["staging", "production"])).toMatchObject({
-      pivot: "environment",
+      pivot: "ENVIRONMENT",
       across: ["staging", "production"],
     });
   });
@@ -163,7 +163,7 @@ describe("query output", () => {
 
   it("writes the page's Markdown, splitting a pivot's columns as the table does", () => {
     const result = run(
-      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key",
+      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY ENVIRONMENT ORDER BY key",
     );
     expect(toMarkdown(result)).toBe(
       [
@@ -222,7 +222,7 @@ describe("query output", () => {
       ].join("\n"),
     );
     const result = run(
-      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY environment ORDER BY key",
+      "FROM features SELECT key, feature(key) ENVIRONMENT staging, production PIVOT BY ENVIRONMENT ORDER BY key",
     );
     expect(toCsv(result)).toBe(
       ["key,enabled (staging),enabled (production)", "checkout,On,50%", "search,On,Off"].join("\n"),

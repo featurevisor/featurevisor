@@ -25,7 +25,7 @@ describe("highlight", () => {
       "WHERE share > 0 AND NOT deprecated",
       "  and (owner = 'growth' or team exists)",
       "SELECT rollout(feature(key)) AS share, owner AS team, tags AS 'Its tags'",
-      "PIVOT BY environment",
+      "PIVOT BY ENVIRONMENT",
     ].join("\n");
     expect(
       highlight(source)

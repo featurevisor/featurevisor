@@ -138,14 +138,14 @@ const CLAUSES: Array<[string, React.ReactNode]> = [
   ["GROUP BY owner", "Gathers rows, and SELECT count() counts each group."],
   ["ORDER BY owner, key DESC", "Orders the rows, ASC or DESC."],
   ["LIMIT 10", "Shows the first rows only."],
-  ["PIVOT BY environment", "Puts each environment across the top, a row per feature and context."],
+  ["PIVOT BY ENVIRONMENT", "Puts each environment across the top, a row per feature and context."],
   [
-    "PIVOT BY context",
+    "PIVOT BY CONTEXT",
     "Puts each context CONTEXT, FOR EACH and AT make across the top, a row per feature. Needs FROM.",
   ],
   [
     "PIVOT BY country",
-    "Puts each value of an attribute FOR EACH varies across the top, or each place with PIVOT BY at.",
+    "Puts each value of an attribute FOR EACH varies across the top, or each place with PIVOT BY AT.",
   ],
   ["# A note to self", "A line that starts with # is a comment."],
 ];
@@ -251,8 +251,14 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
     WHERE keeps.
   </>,
   <>
-    <Code>environment</Code> names each row's environment once a query evaluates, for WHERE, SELECT,
-    GROUP BY and ORDER BY.
+    FQL's own words are capitals, <Code>ENVIRONMENT</Code>, <Code>CONTEXT</Code> and <Code>AT</Code>{" "}
+    included, as in <Code>PIVOT BY ENVIRONMENT</Code> and <Code>ORDER BY ENVIRONMENT</Code>. A
+    lowercase name is always a property or one of your attributes, even one called{" "}
+    <Code>environment</Code>.
+  </>,
+  <>
+    With FROM, a bare name is the rows' property. An attribute FOR EACH varies under a property's
+    name, such as <Code>owner</Code>, keeps a column of its own.
   </>,
   <>
     ORDER BY sorts a flag by its share, <Code>deadlineStatus</Code> by urgency and text naturally,
@@ -370,7 +376,7 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
       "WHERE differs",
       "ENVIRONMENT *",
       "SELECT feature(key)",
-      "PIVOT BY environment",
+      "PIVOT BY ENVIRONMENT",
     ].join("\n"),
   },
   {
@@ -393,7 +399,7 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
   },
   {
     title: "Every global variable, for each audience",
-    query: ["FROM variables", "FOR EACH *", "SELECT variable(key)", "PIVOT BY environment"].join(
+    query: ["FROM variables", "FOR EACH *", "SELECT variable(key)", "PIVOT BY ENVIRONMENT"].join(
       "\n",
     ),
   },

@@ -9,7 +9,7 @@ import {
 } from "../metadata";
 import type { EntitySummary } from "../types";
 
-import { ANY_OTHER, formatValue, type Person } from "./engine";
+import { ANY_OTHER, formatValue, PLACE, type Person } from "./engine";
 
 /**
  * A Query report, as FQL describes it. Rows are definitions, features, global variables,
@@ -159,6 +159,32 @@ export function readText(read: Read): string {
 }
 
 /** An expression as FQL writes it, the same however it was spaced, for matching SORT and GROUP */
+/**
+ * FQL's own environment as a column, named ENVIRONMENT in a query. Its name is one no attribute
+ * can have, so a project's own `environment` attribute keeps its name.
+ */
+export const ENVIRONMENT_COLUMN = "@environment";
+
+/**
+ * An attribute FOR EACH varies, shown in a column of its own when the rows have a property of
+ * the same name, so the column holds the attribute's values rather than the property's
+ */
+export const ATTRIBUTE_COLUMN = "@attribute:";
+
+/** A column's name as a heading shows it: FQL's own in lowercase, an attribute by its name */
+export const shownName = (name: string) =>
+  name === ENVIRONMENT_COLUMN
+    ? "environment"
+    : name === PLACE
+      ? "at"
+      : name.startsWith(ATTRIBUTE_COLUMN)
+        ? name.slice(ATTRIBUTE_COLUMN.length)
+        : name;
+
+/** A name as a query writes it, for messages: FQL's own environment and place in capitals */
+export const writtenName = (name: string) =>
+  name === ENVIRONMENT_COLUMN ? "ENVIRONMENT" : name === PLACE ? "AT" : shownName(name);
+
 export function exprText(expr: Expr): string {
   if (expr.kind === "property") return expr.name;
   if (expr.kind === "count") return "count()";
@@ -196,7 +222,7 @@ function readHeading(read: Read): Omit<Heading, "text"> & { words: string } {
 
 export function columnHeading(column: ReportColumn): Heading {
   const { expr } = column;
-  if (expr.kind === "property") return { text: column.alias ?? expr.name };
+  if (expr.kind === "property") return { text: column.alias ?? shownName(expr.name) };
   if (expr.kind === "count") return { text: column.alias ?? "count" };
   const { words, ...heading } = readHeading(expr.read);
   if (expr.kind === "read") return { ...heading, text: column.alias ?? words };
@@ -227,7 +253,7 @@ const joined = (label: string, part: string) => (label ? `${label} · ${part}` :
 
 /** How one varied value reads in a context's name: `at 50` for a place in the rollout */
 export const partOf = (attribute: string, value: unknown) =>
-  attribute === "at" ? `at ${formatValue(value)}` : formatValue(value);
+  attribute === PLACE ? `at ${formatValue(value)}` : formatValue(value);
 
 /** The contexts a report evaluates for: CONTEXT's, or one per combination of the values varied */
 export function peopleOf(person: Person | undefined, vary: ReportVary[]): ReportPerson[] {
@@ -291,7 +317,7 @@ export function whoGetsThisQuery(
     "FOR EACH *",
     ...(environments.length ? [`ENVIRONMENT ${environments.join(", ")}`] : []),
     `SELECT ${type === "feature" ? "feature(key)" : "variable(key)"}`,
-    "PIVOT BY environment",
+    "PIVOT BY ENVIRONMENT",
   ].join("\n");
 }
 

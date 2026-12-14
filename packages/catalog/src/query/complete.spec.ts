@@ -125,17 +125,20 @@ describe("completeFql", () => {
 
   it("offers what PIVOT BY can put across the top", () => {
     expect(labels("FROM features\nSELECT feature(key)\nPIVOT |")).toEqual(["BY"]);
+    // FQL's own in capitals, then what FOR EACH varies
     expect(labels("FROM features\nSELECT feature(key)\nPIVOT BY |")).toEqual([
-      "environment",
-      "context",
+      "ENVIRONMENT",
+      "CONTEXT",
     ]);
     expect(
       labels("FROM features\nFOR EACH country, device ['mobile']\nAT 10, 90\nPIVOT BY |"),
-    ).toEqual(["environment", "context", "country", "device", "at"]);
+    ).toEqual(["ENVIRONMENT", "CONTEXT", "AT", "country", "device"]);
     expect(labels("FROM features\nFOR EACH [{ country: 'nl' }]\nPIVOT BY |")).toEqual([
-      "environment",
-      "context",
+      "ENVIRONMENT",
+      "CONTEXT",
     ]);
+    // A capital after BY stays in its clause, so the editor still completes it
+    expect(labels("FROM features\nSELECT feature(key)\nPIVOT BY ENV|")).toEqual(["ENVIRONMENT"]);
   });
 
   it("offers attributes, environments, contexts and limits where clauses take them", () => {

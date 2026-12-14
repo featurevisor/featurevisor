@@ -118,9 +118,15 @@ function apart<T>(
   }
 }
 
-/** The person's context, without `at`, and where they sit in a rollout when they say */
+/**
+ * Where AT places a person in every rollout, kept in their context under a key no attribute can
+ * have, so a project's own `at` attribute reaches the SDK as any other does
+ */
+export const PLACE = "@at";
+
+/** The person's context, without their place, and where they sit in a rollout when AT says */
 function placement(person: Person) {
-  const { at: position, ...context } = person;
+  const { [PLACE]: position, ...context } = person;
   return {
     context: context as Context,
     position: typeof position === "number" ? position * (MAX_BUCKETED_NUMBER / 100) : undefined,
@@ -350,7 +356,7 @@ export function flagCell(
     reason: evaluation.reason,
     ruleKey: evaluation.ruleKey,
     forced: evaluation.reason === "forced" || undefined,
-    at: typeof person.at === "number" ? person.at : undefined,
+    at: typeof person[PLACE] === "number" ? person[PLACE] : undefined,
     bucketBy: describeBucketBy(datafile.features[featureKey]?.bucketBy),
     missing:
       lens === "audience" ? missingOf(context, datafile.features[featureKey]?.bucketBy) : undefined,
@@ -603,7 +609,7 @@ export function globalVariableCell(
       lens: depends.length ? "audience" : placed ? "context" : "exact",
       reason: evaluation.reason,
       overrideKey: evaluation.variableOverrideKey,
-      ...(placed && typeof person.at === "number" ? { at: person.at } : {}),
+      ...(placed && typeof person[PLACE] === "number" ? { at: person[PLACE] } : {}),
       ...(depends.length ? { depends } : {}),
     },
   };

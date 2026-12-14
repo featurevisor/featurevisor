@@ -1,6 +1,6 @@
 import type { DatafileContent } from "@featurevisor/types";
 
-import { featureVariableCell, flagCell, globalVariableCell, variationCell } from "./engine";
+import { PLACE, featureVariableCell, flagCell, globalVariableCell, variationCell } from "./engine";
 
 const everyone = (percentage: number, allocation?: unknown[]) => [
   {
@@ -108,8 +108,10 @@ describe("the audience lens", () => {
       why: { lens: "audience", percentage: 50 },
     });
     // One context gets one answer, whichever side of the rollout it falls on
-    expect(featureVariableCell(datafile, "promo", "message", { at: 10 }).text).toBe("Next day");
-    expect(featureVariableCell(datafile, "promo", "message", { at: 90 }).text).toBe("");
+    expect(featureVariableCell(datafile, "promo", "message", { [PLACE]: 10 }).text).toBe(
+      "Next day",
+    );
+    expect(featureVariableCell(datafile, "promo", "message", { [PLACE]: 90 }).text).toBe("");
   });
 
   it("names the override every variation's value came from", () => {
@@ -162,11 +164,13 @@ describe("the audience lens", () => {
     });
     expect(featureVariableCell(datafile, "button", "max", {}).why.depends).toEqual(["chat"]);
     // One place in every rollout, or a person bucketed in it, is one exact answer
-    expect(globalVariableCell(datafile, "supportEmail", { at: 1.5 })).toMatchObject({
+    expect(globalVariableCell(datafile, "supportEmail", { [PLACE]: 1.5 })).toMatchObject({
       text: "vip@example.com",
       why: { lens: "context", at: 1.5 },
     });
-    expect(globalVariableCell(datafile, "supportEmail", { at: 50 }).text).toBe("help@example.com");
+    expect(globalVariableCell(datafile, "supportEmail", { [PLACE]: 50 }).text).toBe(
+      "help@example.com",
+    );
     expect(globalVariableCell(datafile, "supportEmail", { userId: "user-1" }).why.depends).toBe(
       undefined,
     );
@@ -204,9 +208,9 @@ describe("the audience lens", () => {
   });
 
   it("gives one person their own answer, at their own bucket", () => {
-    expect(flagCell(datafile, "beta", { at: 0.5 }).text).toBe("On");
-    expect(flagCell(datafile, "beta", { at: 50 }).text).toBe("Off");
-    expect(flagCell(datafile, "upload", { at: 20 }).text).toBe("On");
-    expect(flagCell(datafile, "upload", { at: 80 }).text).toBe("Off");
+    expect(flagCell(datafile, "beta", { [PLACE]: 0.5 }).text).toBe("On");
+    expect(flagCell(datafile, "beta", { [PLACE]: 50 }).text).toBe("Off");
+    expect(flagCell(datafile, "upload", { [PLACE]: 20 }).text).toBe("On");
+    expect(flagCell(datafile, "upload", { [PLACE]: 80 }).text).toBe("Off");
   });
 });

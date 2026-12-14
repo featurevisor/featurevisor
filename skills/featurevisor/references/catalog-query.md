@@ -90,7 +90,7 @@ SELECT key, owner, feature(key), feature(key).variation
 
 ## Clauses
 
-Keywords are capitals. `FROM` comes first, the rest in any order, one a line by habit. A line starting with `#` is a comment.
+Keywords are capitals. `FROM` comes first, the rest in any order, one a line by habit. A line starting with `#` is a comment. FQL's own words are capitals wherever they appear, so the environment, the context and the place in the rollout are `ENVIRONMENT`, `CONTEXT` and `AT` in `PIVOT BY ENVIRONMENT` or `ORDER BY ENVIRONMENT`, and a lowercase name is always a property or one of the project's attributes, even one called `environment`, `context` or `at`.
 
 | Clause                                                                | Does                                                                                                                                         |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -106,11 +106,11 @@ Keywords are capitals. `FROM` comes first, the rest in any order, one a line by 
 | `GROUP BY owner`                                                      | Gathers rows, and `SELECT owner, count()` counts each group                                                                                  |
 | `ORDER BY owner, key DESC`                                            | Orders rows, `ASC` or `DESC`, by any property, read, detail or heading                                                                       |
 | `LIMIT 10`                                                            | The first rows only, after ordering                                                                                                          |
-| `PIVOT BY environment`                                                | Each environment across the top, a column each under every read, a row per feature and context                                               |
-| `PIVOT BY context`                                                    | Each context CONTEXT, FOR EACH and AT make across the top, a row per feature and environment                                                 |
-| `PIVOT BY country`                                                    | Each value of an attribute FOR EACH varies across the top, a row for the rest of each context, or each place with `PIVOT BY at`              |
+| `PIVOT BY ENVIRONMENT`                                                | Each environment across the top, a column each under every read, a row per feature and context                                               |
+| `PIVOT BY CONTEXT`                                                    | Each context CONTEXT, FOR EACH and AT make across the top, a row per feature and environment                                                 |
+| `PIVOT BY country`                                                    | Each value of an attribute FOR EACH varies across the top, a row for the rest of each context, or each place with `PIVOT BY AT`              |
 
-`SORT BY`, `FOR` without `EACH`, and `at` inside CONTEXT or FOR EACH are errors that say what to write: `ORDER BY`, `CONTEXT` or `FOR EACH`, and `AT`.
+`SORT BY`, `FOR` without `EACH`, and `at` inside CONTEXT or FOR EACH in a project without an `at` attribute are errors that say what to write: `ORDER BY`, `CONTEXT` or `FOR EACH`, and `AT`. So are `environment`, `context` and `at` in lowercase where the project has no such attribute, such as `PIVOT BY environment`.
 
 ## Reads
 
@@ -160,10 +160,10 @@ FOR EACH [
   OTHER
 ]
 SELECT feature(key)
-PIVOT BY context
+PIVOT BY CONTEXT
 ```
 
-Each object is a context laid over CONTEXT, with a column for each key, and only these contexts are evaluated, which also keeps a report under the evaluation limit where a full cross would not be. `OTHER` is everyone the list does not name, with every key set to a value no condition mentions. A list still crosses with other FOR EACH clauses, such as `FOR EACH plan ['pro', 'free']`. `PIVOT BY context` puts each context across the top, here a row per feature with a column for each place, and needs FROM for its rows. Columns are headed by each context's values, as `nl · amsterdam`, and OTHER as `(any other)`.
+Each object is a context laid over CONTEXT, with a column for each key, and only these contexts are evaluated, which also keeps a report under the evaluation limit where a full cross would not be. `OTHER` is everyone the list does not name, with every key set to a value no condition mentions. A list still crosses with other FOR EACH clauses, such as `FOR EACH plan ['pro', 'free']`. `PIVOT BY CONTEXT` puts each context across the top, here a row per feature with a column for each place, and needs FROM for its rows. Columns are headed by each context's values, as `nl · amsterdam`, and OTHER as `(any other)`.
 
 **Naming contexts.** `AS` after a context names it, which keeps columns short:
 
@@ -175,7 +175,7 @@ FOR EACH [
   OTHER AS Elsewhere
 ]
 SELECT feature(key)
-PIVOT BY context
+PIVOT BY CONTEXT
 ```
 
 A name heads its column across the top, and in a table one `context` column holds the names in place of the list's attributes. A context without a name goes by its values. A name is one word bare or any text in single quotes, as text is quoted, each used once, and a name another context already goes by is an error too. A list without any name keeps a column per attribute. Without a list, a WHERE can keep only real pairs, as `WHERE (country = 'nl' and city in ['amsterdam', 'rotterdam']) or (country = 'gb' and city = 'london')`, though the full cross is still evaluated first.
@@ -184,7 +184,7 @@ Completions after CONTEXT offer the project's test scenarios. Choosing one write
 
 ## WHERE
 
-WHERE is a condition expression over the row's properties, the context's attributes, `environment`, reads and the headings SELECT gives. It compares with a single `=`, as SQL does, where conditions in YAML write `==`. Operators by type:
+WHERE is a condition expression over the row's properties, the context's attributes, reads and the headings SELECT gives. Environments are chosen with ENVIRONMENT, never in WHERE. It compares with a single `=`, as SQL does, where conditions in YAML write `==`. Operators by type:
 
 | Type          | Example                        | Operators                                                                               |
 | ------------- | ------------------------------ | --------------------------------------------------------------------------------------- |
@@ -198,15 +198,15 @@ WHERE is a condition expression over the row's properties, the context's attribu
 
 ## Columns and rows
 
-Without SELECT, a report shows `key`, `description`, `owner` and `tags`, with `kind` first for several kinds. When it evaluates, through CONTEXT, FOR EACH, AT or a read elsewhere, it shows `key` and the row's own read instead. Whatever SELECT says, a report leads with what each row is about: `key`, each varied attribute in FOR EACH's order, or `context` for a list whose contexts AS names, and `environment` when several environments make rows. A heading names a read, as `checkout enabled` or `pricing variation`, and `feature(key)` is headed `enabled`.
+Without SELECT, a report shows `key`, `description`, `owner` and `tags`, with `kind` first for several kinds. When it evaluates, through CONTEXT, FOR EACH, AT or a read elsewhere, it shows `key` and the row's own read instead. Whatever SELECT says, a report leads with what each row is about: `key`, each varied attribute in FOR EACH's order, or `context` for a list whose contexts AS names, and `environment` when several environments make rows, headed `ENVIRONMENT` beside an attribute called `environment`. With FROM, an attribute FOR EACH varies under a property's name, such as `owner`, keeps a column of its own with its values. Selecting the property too needs a heading, `owner AS Team`, and WHERE refuses the name, since it could mean either. A heading names a read, as `checkout enabled` or `pricing variation`, and `feature(key)` is headed `enabled`.
 
 Without FROM, each row is a context, one for each combination CONTEXT, AT and FOR EACH give, and SELECT is needed. Bare names are the context's attributes there, `key` is an error since a context has none, and reads name their keys, as `feature('checkout')`. With nothing varied, a `context` column names the one context by its attributes, or `everyone`.
 
 ## Grouping, ordering and pivots
 
-- **GROUP BY** gathers rows by one or more columns, and `count()` counts each group. SELECT names only what GROUP BY names, and `count()`. A list counts once per item, so totals can pass the rows. A read groups by its answer: On, Off and each share. With several environments, `environment` becomes a group of its own. Groups sort by count, most first, unless ORDER BY says otherwise, and `SELECT count()` alone counts every row WHERE keeps.
-- **ORDER BY** takes properties, reads, details, `count()` in a grouped report, or a heading `AS` gave, as one bare word. Each sorts as it reads best: a flag by its share, `deadlineStatus` by urgency, `status` by how far it reached, `kind` as feature, variable, segment, attribute, numbers and dates by size, text naturally so `item-2` comes before `item-10`, a list by its first item. Blanks come last either way. A column need not be selected, except in a grouped report.
-- **PIVOT BY** says what goes across the top. `PIVOT BY environment` puts each environment there, a column for each under every read. A read with an environment of its own, as `rollout(feature(key, 'production')) AS Live`, stays one column. `PIVOT BY context` puts each context there, a column for each under every read, headed by its name or its values, and places in the rollout as `at 10`. It needs FROM for its rows. `PIVOT BY country` puts each value of an attribute FOR EACH varies there, a row for the rest of each context and each environment, and `PIVOT BY at` each place AT names. A pivot needs a read and cannot group.
+- **GROUP BY** gathers rows by one or more columns, and `count()` counts each group. SELECT names only what GROUP BY names, and `count()`. A list counts once per item, so totals can pass the rows. A read groups by its answer: On, Off and each share. With several environments, the environment becomes a group of its own, and `GROUP BY ENVIRONMENT` names it. Groups sort by count, most first, unless ORDER BY says otherwise, and `SELECT count()` alone counts every row WHERE keeps.
+- **ORDER BY** takes properties, reads, details, `ENVIRONMENT`, `AT`, `count()` in a grouped report, or a heading `AS` gave, as one bare word. Each sorts as it reads best: a flag by its share, `deadlineStatus` by urgency, `status` by how far it reached, `kind` as feature, variable, segment, attribute, numbers and dates by size, text naturally so `item-2` comes before `item-10`, a list by its first item. Blanks come last either way. A column need not be selected, except in a grouped report.
+- **PIVOT BY** says what goes across the top. `PIVOT BY ENVIRONMENT` puts each environment there, a column for each under every read. A read with an environment of its own, as `rollout(feature(key, 'production')) AS Live`, stays one column. `PIVOT BY CONTEXT` puts each context there, a column for each under every read, headed by its name or its values, and places in the rollout as `at 10`. It needs FROM for its rows. `PIVOT BY country` puts each value of an attribute FOR EACH varies there, a row for the rest of each context and each environment, and `PIVOT BY AT` each place AT names. A pivot needs a read and cannot group. It takes one thing, so `PIVOT BY ENVIRONMENT, country` is an error. For environments and countries across the top together, give each read its own environment and pivot by country: `SELECT feature(key, 'staging') AS Staging, feature(key, 'production') AS Production` with `PIVOT BY country` gives `Staging (nl)`, `Staging (de)`, `Production (nl)` and `Production (de)`.
 - **LIMIT** comes after ordering, and the summary says how many there were, as "10 of 42 rows".
 
 ## Properties
@@ -246,7 +246,7 @@ Without FROM, each row is a context, one for each combination CONTEXT, AT and FO
 | `updatedBy`       | text          | all                           | Who last changed it                                           |
 | `metadata.<path>` | text          | all                           | Anything else in its metadata, such as `metadata.jira`        |
 
-In a report without FROM, a bare name is the context's attribute instead. `environment` names the environment when a report evaluates.
+In a report without FROM, a bare name is the context's attribute instead. `ENVIRONMENT` names the environment when a report evaluates.
 
 ## Values
 
@@ -282,7 +282,7 @@ FROM features
 WHERE differs
 ENVIRONMENT *
 SELECT feature(key)
-PIVOT BY environment
+PIVOT BY ENVIRONMENT
 ```
 
 **Who gets a feature, by every audience its rules name**
@@ -293,7 +293,7 @@ WHERE key = 'checkout'
 FOR EACH *
 ENVIRONMENT *
 SELECT feature(key)
-PIVOT BY environment
+PIVOT BY ENVIRONMENT
 ```
 
 **Cleanup candidates: fully on everywhere, with no variations**
@@ -375,7 +375,7 @@ A report without FROM has a row per context and columns read from anywhere, whic
 FROM features
 FOR EACH [{ userId: 'user-1' }, { userId: 'user-2' }, { userId: 'user-3', country: 'de' } AS 'user-3 in Germany']
 SELECT feature(key)
-PIVOT BY context
+PIVOT BY CONTEXT
 ```
 
 **Devices side by side**
@@ -385,7 +385,7 @@ FROM features
 WHERE bucketBy = 'deviceId'
 FOR EACH [{ deviceId: 'device-1' }, { deviceId: 'device-2' }]
 SELECT feature(key)
-PIVOT BY context
+PIVOT BY CONTEXT
 ```
 
 **Each place in a rollout**
@@ -393,7 +393,7 @@ PIVOT BY context
 ```fql
 CONTEXT { country: 'de' }
 AT 10, 25, 50, 90
-SELECT at, feature('checkout'), feature('pricing').variation
+SELECT AT, feature('checkout'), feature('pricing').variation
 ```
 
 **An experiment's split in every market**
@@ -403,7 +403,7 @@ FROM features
 WHERE variations notEmpty
 FOR EACH country
 SELECT feature(key).variation
-PIVOT BY environment
+PIVOT BY ENVIRONMENT
 ```
 
 **A variable's value per variation and audience, and the override behind it**
@@ -454,26 +454,28 @@ Clicking any evaluated cell opens a **Why** panel: the lens, the reason, the mat
 
 Each error points at its line and column, and most say what to write instead.
 
-| Written                                             | What to do                                                                                                                                      |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SELECT enabled`, `variation`, `value`              | Read it: `feature(key)`, `feature(key).variation`, `variable(key)`                                                                              |
-| `SORT BY`, `FOR` alone, `at` in CONTEXT or FOR EACH | Write `ORDER BY`, `CONTEXT` or `FOR EACH`, `AT`                                                                                                 |
-| `==` in WHERE                                       | Write `=`, as SQL does                                                                                                                          |
-| Text or a heading in double quotes                  | Write single quotes, `owner = 'growth'` or `AS 'Rollout share'`                                                                                 |
-| A heading in quotes in WHERE or ORDER BY            | Name it as one bare word, `ORDER BY share` after `AS share`, or compare and sort by what its column reads                                       |
-| `WHERE owner`                                       | A name alone means true, so compare text: `owner exists`                                                                                        |
-| `owner = growth`, "No property called growth"       | Quote text: `owner = 'growth'`                                                                                                                  |
-| `WHERE tag:web`                                     | A list's filter. Write the condition the error gives: `tags includes 'web'`                                                                     |
-| `feature(key)` without FROM features                | Name a key, as `feature('checkout')`, or add `FROM features`                                                                                    |
-| `rollout()` of a variation or variable              | `rollout()` takes a flag read, as `rollout(feature(key))`                                                                                       |
-| `rule()` of a global variable                       | Global variables have overrides: `override(variable(key))`                                                                                      |
-| A column beside `count()`                           | Add it to GROUP BY, or select `count()` alone                                                                                                   |
-| `PIVOT BY country` without `FOR EACH country`       | Vary it first, so its values are known                                                                                                          |
-| `PIVOT BY` with GROUP BY, or with no read           | A pivot shows reads across the top, and cannot group                                                                                            |
-| `PIVOT BY context` without FROM                     | Add FROM for its rows                                                                                                                           |
-| Two contexts called the same                        | Give each a name of its own with AS                                                                                                             |
-| No feature called `x`, or `x` has no variable `y`   | Check the key against the project. A feature's missing variable lists the ones it has, and a global variable read as a feature is named as such |
-| Too many evaluations                                | Narrow it with WHERE, fewer FOR EACH values, columns or environments                                                                            |
+| Written                                                                                         | What to do                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SELECT enabled`, `variation`, `value`                                                          | Read it: `feature(key)`, `feature(key).variation`, `variable(key)`                                                                              |
+| `SORT BY`, `FOR` alone, `at` in CONTEXT or FOR EACH                                             | Write `ORDER BY`, `CONTEXT` or `FOR EACH`, `AT`                                                                                                 |
+| `PIVOT BY environment`, `context` or `at`, or `environment` in WHERE, without such an attribute | Write FQL's own in capitals, `PIVOT BY ENVIRONMENT`, and choose environments with ENVIRONMENT                                                   |
+| An attribute named as a property in FOR EACH, with that name in WHERE or selected bare          | Give the property a heading, `owner AS Team`, or write the contexts out to compare the property                                                 |
+| `==` in WHERE                                                                                   | Write `=`, as SQL does                                                                                                                          |
+| Text or a heading in double quotes                                                              | Write single quotes, `owner = 'growth'` or `AS 'Rollout share'`                                                                                 |
+| A heading in quotes in WHERE or ORDER BY                                                        | Name it as one bare word, `ORDER BY share` after `AS share`, or compare and sort by what its column reads                                       |
+| `WHERE owner`                                                                                   | A name alone means true, so compare text: `owner exists`                                                                                        |
+| `owner = growth`, "No property called growth"                                                   | Quote text: `owner = 'growth'`                                                                                                                  |
+| `WHERE tag:web`                                                                                 | A list's filter. Write the condition the error gives: `tags includes 'web'`                                                                     |
+| `feature(key)` without FROM features                                                            | Name a key, as `feature('checkout')`, or add `FROM features`                                                                                    |
+| `rollout()` of a variation or variable                                                          | `rollout()` takes a flag read, as `rollout(feature(key))`                                                                                       |
+| `rule()` of a global variable                                                                   | Global variables have overrides: `override(variable(key))`                                                                                      |
+| A column beside `count()`                                                                       | Add it to GROUP BY, or select `count()` alone                                                                                                   |
+| `PIVOT BY country` without `FOR EACH country`                                                   | Vary it first, so its values are known                                                                                                          |
+| `PIVOT BY` with GROUP BY, or with no read                                                       | A pivot shows reads across the top, and cannot group                                                                                            |
+| `PIVOT BY CONTEXT` without FROM                                                                 | Add FROM for its rows                                                                                                                           |
+| Two contexts called the same                                                                    | Give each a name of its own with AS                                                                                                             |
+| No feature called `x`, or `x` has no variable `y`                                               | Check the key against the project. A feature's missing variable lists the ones it has, and a global variable read as a feature is named as such |
+| Too many evaluations                                                                            | Narrow it with WHERE, fewer FOR EACH values, columns or environments                                                                            |
 
 ## Limits and gotchas
 

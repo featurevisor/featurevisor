@@ -41,7 +41,7 @@ export interface QueryJson {
   /** Each column's heading, with a pivot's spread columns split as tables split them */
   headings: string[];
   rows: QueryJsonRow[];
-  /** What PIVOT BY names: `environment`, `context`, or the attribute whose values go across */
+  /** What PIVOT BY names: `ENVIRONMENT`, `CONTEXT`, `AT`, or the attribute whose values go across */
   pivot?: string;
   /** What goes across a pivot's top: environments, each context's name, or the values */
   across: Array<string | null>;
