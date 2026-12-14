@@ -484,26 +484,34 @@ export function completeFql(
     const end = allStarts.find((index) => index > start);
     return all.slice(start + 1, end).filter(significant);
   };
-  const headings = clauseOf("SELECT").flatMap((token, index, tokens) =>
-    tokens[index - 1]?.text === "AS" && (token.type === "word" || token.type === "name")
-      ? [token.text]
-      : [],
-  );
+  // A heading WHERE and ORDER BY can name: one word, bare or in single quotes after AS
+  const headingAfter = (token: FqlToken, before: FqlToken | undefined) =>
+    before?.text !== "AS"
+      ? undefined
+      : token.type === "word"
+        ? token.text
+        : token.type === "string" && /^'[A-Za-z_][\w-]*'$/.test(token.text)
+          ? token.text.slice(1, -1)
+          : undefined;
+  const headings = clauseOf("SELECT").flatMap((token, index, tokens) => {
+    const heading = headingAfter(token, tokens[index - 1]);
+    return heading ? [heading] : [];
+  });
   // What each heading holds, from the column it names, so WHERE compares it as its type
   const headingTypes = new Map<string, PropertyType | "flag">();
   clauseOf("SELECT").forEach((token, index, tokens) => {
-    if (tokens[index - 1]?.text !== "AS" || (token.type !== "word" && token.type !== "name"))
-      return;
+    const heading = headingAfter(token, tokens[index - 1]);
+    if (!heading) return;
     const column = tokens[index - 2];
     if (column?.text === ")") {
       const read = readEndingAt(tokens, index - 2);
       headingTypes.set(
-        token.text,
+        heading,
         read?.call === "rollout" ? "number" : read?.call === "feature" ? "flag" : "text",
       );
     } else if (column?.type === "word" && tokens[index - 3]?.text !== ".") {
-      headingTypes.set(token.text, PROPERTIES[column.text]?.type ?? "text");
-    } else headingTypes.set(token.text, "text");
+      headingTypes.set(heading, PROPERTIES[column.text]?.type ?? "text");
+    } else headingTypes.set(heading, "text");
   });
   const pivots = [
     ...allStarts
@@ -555,6 +563,8 @@ export function completeFql(
 
   // A string: keys and environments inside a read, values in WHERE comparisons
   if (inString) {
+    // A heading or a context's name in quotes is written freely
+    if (previous?.text === "AS") return null;
     const inside = rest.match(/^(?:[^'\\\n]|\\.)*/)![0].length;
     let to = caret + inside;
     const call =
@@ -863,8 +873,8 @@ export function completeFql(
   ) {
     return result([
       {
-        label: 'AS "…"',
-        insert: 'AS ""',
+        label: "AS '…'",
+        insert: "AS ''",
         cursor: 4,
         detail: "a name for its column",
         kind: "keyword",
@@ -939,7 +949,7 @@ export function completeFql(
     }
     const after: CompletionItem[] =
       clause === "SELECT" && !named
-        ? [{ label: 'AS "…"', insert: 'AS ""', cursor: 4, detail: "a heading", kind: "keyword" }]
+        ? [{ label: "AS '…'", insert: "AS ''", cursor: 4, detail: "a heading", kind: "keyword" }]
         : clause === "ORDER"
           ? [
               {
@@ -1104,11 +1114,7 @@ export function completeFql(
       return values.length ? result(values) : null;
     }
     // A heading names its column, compared as what that column holds
-    if (
-      previous &&
-      (previous.type === "word" || previous.type === "name") &&
-      headingTypes.has(previous.text)
-    ) {
+    if (previous && previous.type === "word" && headingTypes.has(previous.text)) {
       const type = headingTypes.get(previous.text)!;
       return result(type === "flag" || type === "boolean" ? continuations : operatorsOf(type));
     }

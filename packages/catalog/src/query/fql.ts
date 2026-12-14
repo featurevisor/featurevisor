@@ -35,7 +35,7 @@ import {
  *   AT 20
  *   FOR EACH country, device ['mobile', OTHER]
  *   ENVIRONMENT staging, production
- *   SELECT key, owner, rollout(feature(key)) AS share, feature(key).variation AS "Variation"
+ *   SELECT key, owner, rollout(feature(key)) AS share, feature(key).variation AS 'Variation'
  *   ORDER BY owner, key DESC
  *   LIMIT 20
  *   PIVOT BY environment
@@ -45,8 +45,10 @@ import {
  * `feature('foo')`, its `.variation` or a variable, or `variable('foo')`, with `key` standing for
  * the row's own key and an environment of its own as a second argument. `rollout()`, `rule()`,
  * `reason()` and `override()` read what an evaluation says beside its answer, and `count()`
- * counts the rows GROUP BY gathers. WHERE compares with a single `=`, as SQL does, and text
- * takes single quotes, while a heading with spaces takes double quotes.
+ * counts the rows GROUP BY gathers. WHERE compares with a single `=`, as SQL does. Text takes
+ * single quotes, and so does a heading or a context's name after AS, which is text to show, as
+ * NRQL labels its columns. WHERE and ORDER BY name a heading as one bare word. FQL has no double
+ * quotes.
  *
  * AT places everyone in every rollout at a position from 0 to 100, as test specs write `at`, and
  * several positions make a row each. Without FROM, each row is a context, one per combination
@@ -91,7 +93,6 @@ export type FqlTokenType =
   | "keyword"
   | "comment"
   | "string"
-  | "name"
   | "number"
   | "word"
   | "operator"
@@ -110,8 +111,8 @@ const RULES: Array<[FqlTokenType, RegExp]> = [
   ["space", /^[ \t]+/],
   ["newline", /^\r?\n/],
   ["string", /^'(?:[^'\\\n]|\\.)*'?/],
-  // A heading or a context's name, in double quotes as SQL quotes names
-  ["name", /^"(?:[^"\\\n]|\\.)*"?/],
+  // Double quotes are not FQL, so text in them is one token, which an error underlines whole
+  ["other", /^"(?:[^"\\\n]|\\.)*"?/],
   ["number", /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/],
   ["operator", /^(?:==|!=|>=|<=|=|>|<)/],
   ["word", /^[A-Za-z_][\w-]*(?:[./][A-Za-z_][\w-]*)*/],
@@ -149,9 +150,9 @@ const UNDERLINED = new Set<FqlTokenType>([
   "keyword",
   "word",
   "string",
-  "name",
   "number",
   "operator",
+  "other",
 ]);
 
 /**
@@ -529,24 +530,26 @@ class Literals {
   }
 
   /**
-   * A name `AS` gives, or ORDER BY refers to: one word bare, or any text in double quotes, as SQL
-   * quotes names. Single quotes are text, so a name in them says how to write it.
+   * Quoted text where it does not belong, in single or double quotes, as an error that says how to
+   * write it. The message is given the text between the quotes.
+   */
+  quoted(message: (text: string) => string): never {
+    const offset = this.here();
+    const match = /^(["'])((?:(?!\1)[^\\\n]|\\.)*)\1?/.exec(this.text.slice(this.at))!;
+    throw new Failure(message(match[2].replace(/\\(.)/g, "$1")), offset, offset + match[0].length);
+  }
+
+  /**
+   * A heading `AS` gives, or a context's name: one word bare, or any text in single quotes, as
+   * NRQL labels its columns. A name is text to show, so it is quoted as text is.
    */
   name(example: (text: string) => string): string {
     const offset = this.here();
-    if (this.peek() === "'") {
-      const text = String(this.value());
-      throw new Failure(
-        `Names take double quotes, such as ${example(text)}. Single quotes are text.`,
-        offset,
-      );
-    }
-    if (this.peek() !== '"') return this.word();
-    const match = /^"((?:[^"\\\n]|\\.)*)"/.exec(this.text.slice(this.at));
-    if (!match) this.fail('Close the name with `"`.');
-    const name = match[1].replace(/\\(.)/g, "$1");
-    if (!name.trim()) throw new Failure("A name in double quotes needs text.", offset);
-    this.at += match[0].length;
+    if (this.peek() === '"')
+      this.quoted((text) => `Names take single quotes, such as ${example(text)}.`);
+    if (this.peek() !== "'") return this.word();
+    const name = String(this.value());
+    if (!name.trim()) throw new Failure("A name in single quotes needs text.", offset);
     return name;
   }
 
@@ -555,7 +558,7 @@ class Literals {
     const item: SelectItem = this.expr();
     if (this.keyword("AS")) {
       item.aliasOffset = this.here();
-      item.alias = this.name((text) => `AS "${text}"`);
+      item.alias = this.name((text) => `AS '${text}'`);
     }
     return item;
   }
@@ -634,7 +637,7 @@ const TYPE_WORDS: Record<PropertyType, string> = {
 /**
  * WHERE as conditions, each read swapped for a name of the same length that the row's context
  * then holds the read's answer under, so errors point where they did in the text. A heading
- * SELECT gives is a name too, bare or in double quotes, and reads its column's value. `AND`,
+ * SELECT gives is a bare name too, and reads its column's value. `AND`,
  * `OR` and `NOT` may be capitals, as SQL writes them, and a name alone means true.
  */
 function parseWhere(
@@ -686,19 +689,14 @@ function parseWhere(
       replacement = placeholder(count++, end - token.start);
       reads[replacement] = item.expr;
       located.push(item);
-    } else if (token.type === "name") {
-      // A heading with spaces, in double quotes as SQL quotes names
-      if (token.text.length < 2 || !token.text.endsWith('"'))
-        throw new Failure('Close the name with `"`.', offset + token.start);
-      const name = token.text.slice(1, -1).replace(/\\(.)/g, "$1");
-      const expr = heading(name, offset + token.start);
-      if (!expr)
-        throw new Failure(
-          `No column headed ${name}. Text takes single quotes, such as '${name}'.`,
-          offset + token.start,
-        );
-      replacement = placeholder(count++, token.text.length);
-      reads[replacement] = expr;
+    } else if (token.type === "other" && token.text.startsWith('"')) {
+      // Double quotes are not FQL: text takes single quotes, and a heading is named bare
+      literals.seek(token.start);
+      literals.quoted((name) =>
+        headings.has(name)
+          ? `WHERE names a heading as one word, such as share. Give this column one, or compare what it reads.`
+          : `Text takes single quotes, such as '${name}'.`,
+      );
     } else if (token.type === "word" && ["AND", "OR", "NOT"].includes(token.text)) {
       replacement = token.text.toLowerCase();
     } else {
@@ -847,7 +845,7 @@ export function parseFql(
   const seen = new Set<string>();
   let selected: SelectItem[] | undefined;
   let grouped: Located[] = [];
-  let sorted: Array<{ item: Located & { alias?: string }; descending: boolean }> = [];
+  let sorted: Array<{ item: Located; descending: boolean }> = [];
   let whereClause: Clause | undefined;
   let person: Person | undefined;
   let place: number | undefined;
@@ -945,7 +943,7 @@ export function parseFql(
               let label: string | undefined;
               if (literals.keyword("AS")) {
                 labelOffsets[people.length] = literals.here();
-                label = literals.name((text) => `{ city: 'amsterdam' } AS "${text}"`);
+                label = literals.name((text) => `{ city: 'amsterdam' } AS '${text}'`);
               }
               people.push(entry as NonNullable<ReportVary["people"]>[number]);
               labels.push(label);
@@ -1028,15 +1026,14 @@ export function parseFql(
       } else if (clause.keyword === "ORDER") {
         literals.keyword("BY");
         sorted = literals.items(() => {
-          // A heading in double quotes names a SELECT column
-          const quoted = literals.peek() === '"' || literals.peek() === "'";
-          const item: Located & { alias?: string } = quoted
-            ? {
-                offset: literals.here(),
-                expr: { kind: "property", name: "" },
-                alias: literals.name((text) => `ORDER BY "${text}"`),
-              }
-            : literals.expr();
+          // A heading is named bare, as a property is, since quotes hold text
+          if (literals.peek() === "'" || literals.peek() === '"')
+            literals.quoted((text) =>
+              /^[A-Za-z_][\w-]*$/.test(text)
+                ? `ORDER BY names a heading bare, such as ORDER BY ${text}.`
+                : "ORDER BY names a heading as one word, such as ORDER BY share, or sorts by what its column reads.",
+            );
+          const item = literals.expr();
           const descending = literals.keyword("DESC");
           if (!descending) literals.keyword("ASC");
           return { item, descending };
@@ -1143,7 +1140,7 @@ export function parseFql(
         : Boolean(property?.subjects.some((subject) => report.subjects.includes(subject))));
     if (taken)
       fail(
-        `${alias} is already ${people || !property ? "an attribute" : "a property"}, so a heading of that name would hide it. Choose another, such as "${alias[0].toUpperCase()}${alias.slice(1)}".`,
+        `${alias} is already ${people || !property ? "an attribute" : "a property"}, so a heading of that name would hide it. Choose another, such as ${alias[0].toUpperCase()}${alias.slice(1)}.`,
         item.aliasOffset ?? item.offset,
       );
   }
@@ -1316,16 +1313,9 @@ export function parseFql(
     const byHeading = report.columns.find(
       (column) =>
         column.alias !== undefined &&
-        (column.alias === item.alias ||
-          (item.expr.kind === "property" && column.alias === item.expr.name)),
+        item.expr.kind === "property" &&
+        column.alias === item.expr.name,
     );
-    if (item.alias !== undefined && !byHeading) {
-      fail(
-        `No column headed ${item.alias}. ORDER BY names a heading AS gives, or an expression.`,
-        item.offset,
-      );
-      continue;
-    }
     if (byHeading) {
       report.sort.push({ column: byHeading, descending } satisfies ReportSort);
       continue;

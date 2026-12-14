@@ -22,7 +22,7 @@ describe("parseFql", () => {
         "CONTEXT { userId: 'user-1', country: 'nl' }",
         "FOR EACH device ['mobile', 'desktop', OTHER], country",
         "ENVIRONMENT *",
-        'SELECT key, feature(key), feature(key).variation AS "Variation"',
+        "SELECT key, feature(key), feature(key).variation AS 'Variation'",
         "ORDER BY owner DESC, key",
         "LIMIT 10",
         "PIVOT BY environment",
@@ -126,7 +126,7 @@ describe("parseFql", () => {
       [
         "FROM features",
         "FOR EACH [",
-        "  { country: 'nl', city: 'amsterdam' } AS \"Amsterdam\",",
+        "  { country: 'nl', city: 'amsterdam' } AS 'Amsterdam',",
         "  { country: 'gb', city: 'london' },",
         "  OTHER AS Elsewhere",
         "]",
@@ -143,12 +143,12 @@ describe("parseFql", () => {
       ],
       labels: ["Amsterdam", undefined, "Elsewhere"],
     });
-    expect(messages("FROM features\nFOR EACH [{ country: 'nl' } AS 'Home']")).toEqual([
-      "Names take double quotes, such as { city: 'amsterdam' } AS \"Home\". Single quotes are text.",
+    expect(messages("FROM features\nFOR EACH [{ country: 'nl' } AS \"Home\"]")).toEqual([
+      "Names take single quotes, such as { city: 'amsterdam' } AS 'Home'.",
     ]);
     expect(
       errorsOf(
-        "FROM features\nFOR EACH [{ country: 'nl' } AS \"Home\", { country: 'de' } AS \"Home\"]",
+        "FROM features\nFOR EACH [{ country: 'nl' } AS 'Home', { country: 'de' } AS 'Home']",
       ),
     ).toEqual([
       {
@@ -238,11 +238,23 @@ describe("parseFql", () => {
         end: 22,
       },
     ]);
-    expect(messages("FROM features\nSELECT owner AS 'Team'")).toEqual([
-      'Names take double quotes, such as AS "Team". Single quotes are text.',
+    expect(errorsOf('FROM features\nSELECT owner AS "Team name"')).toEqual([
+      {
+        message: "Names take single quotes, such as AS 'Team name'.",
+        line: 2,
+        column: 17,
+        start: 30,
+        end: 41,
+      },
     ]);
     expect(messages("FROM features\nSELECT owner AS Team\nORDER BY 'Team'")).toEqual([
-      'Names take double quotes, such as ORDER BY "Team". Single quotes are text.',
+      "ORDER BY names a heading bare, such as ORDER BY Team.",
+    ]);
+    expect(messages('FROM features\nSELECT owner AS Team\nORDER BY "Team"')).toEqual([
+      "ORDER BY names a heading bare, such as ORDER BY Team.",
+    ]);
+    expect(messages("FROM features\nSELECT owner AS 'Team name'\nORDER BY 'Team name'")).toEqual([
+      "ORDER BY names a heading as one word, such as ORDER BY share, or sorts by what its column reads.",
     ]);
   });
 
@@ -397,7 +409,7 @@ describe("parseFql without FROM", () => {
         "FOR EACH country",
         "SELECT",
         "  country AS Country,",
-        "  feature('foo') AS \"Foo on\",",
+        "  feature('foo') AS 'Foo on',",
         "  feature('foo').variation,",
         "  feature('foo').bar,",
         "  feature('foo').settings['limits.v2'][0],",
@@ -496,12 +508,12 @@ describe("SQL habits in FQL", () => {
     });
   });
 
-  it("compares a heading SELECT gives, bare or in double quotes", () => {
+  it("compares a heading SELECT gives by its bare name", () => {
     const { report, errors } = parseFql(
       [
         "FROM features",
-        "WHERE share > 0 and share < 100 and \"Team name\" = 'growth'",
-        'SELECT key, rollout(feature(key)) AS share, owner AS "Team name"',
+        "WHERE share > 0 and share < 100 and team = 'growth'",
+        "SELECT key, rollout(feature(key)) AS share, owner AS 'team', tags AS 'Its tags'",
         "ORDER BY share DESC",
       ].join("\n"),
       project,
@@ -527,6 +539,18 @@ describe("SQL habits in FQL", () => {
         descending: true,
       },
     ]);
+    expect(report!.columns.map((column) => column.alias)).toEqual([
+      undefined,
+      "share",
+      "team",
+      "Its tags",
+    ]);
+    // A heading in double quotes, as SQL would write it, says how to name it
+    expect(
+      messages("FROM features\nWHERE \"Its tags\" includes 'web'\nSELECT key, tags AS 'Its tags'"),
+    ).toEqual([
+      "WHERE names a heading as one word, such as share. Give this column one, or compare what it reads.",
+    ]);
     // A flag's heading alone means on, as the read alone does
     expect(messages("FROM features\nWHERE on\nSELECT key, feature(key) AS on")).toEqual([]);
     expect(messages("FROM features\nWHERE share\nSELECT rollout(feature(key)) AS share")).toEqual([
@@ -536,10 +560,10 @@ describe("SQL habits in FQL", () => {
 
   it("keeps headings apart from properties, and from each other", () => {
     expect(messages("FROM features\nSELECT rollout(feature(key)) AS owner")).toEqual([
-      'owner is already a property, so a heading of that name would hide it. Choose another, such as "Owner".',
+      "owner is already a property, so a heading of that name would hide it. Choose another, such as Owner.",
     ]);
     expect(messages("FOR EACH country\nSELECT feature('foo') AS country")).toEqual([
-      'country is already an attribute, so a heading of that name would hide it. Choose another, such as "Country".',
+      "country is already an attribute, so a heading of that name would hide it. Choose another, such as Country.",
     ]);
     expect(messages("FROM features\nSELECT key AS a, owner AS a")).toEqual([
       "Two columns are headed a. Give each a heading of its own.",
@@ -550,7 +574,7 @@ describe("SQL habits in FQL", () => {
 
   it("says text takes single quotes, and counts are not compared", () => {
     expect(messages('FROM features\nWHERE owner = "growth"')).toEqual([
-      "No column headed growth. Text takes single quotes, such as 'growth'.",
+      "Text takes single quotes, such as 'growth'.",
     ]);
     expect(
       messages("FROM features\nWHERE n > 1\nSELECT owner, count() AS n\nGROUP BY owner"),

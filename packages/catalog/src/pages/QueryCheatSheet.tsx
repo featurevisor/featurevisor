@@ -101,7 +101,7 @@ const CLAUSES: Array<[string, React.ReactNode]> = [
     "A row for each context written out, so only real combinations are read, where FOR EACH country, city crosses every value with every other.",
   ],
   [
-    'FOR EACH [{ city: \'amsterdam\' } AS "Amsterdam", OTHER AS "Elsewhere"]',
+    "FOR EACH [{ city: 'amsterdam' } AS 'Amsterdam', OTHER AS Elsewhere]",
     "AS names a context, shown in place of its attributes in its column and across the top.",
   ],
   [
@@ -109,8 +109,8 @@ const CLAUSES: Array<[string, React.ReactNode]> = [
     "Where to read, or * for all. Left out, the last environment configured.",
   ],
   [
-    'SELECT key, rollout(feature(key)) AS share, owner AS "Team"',
-    "The columns, each with a heading AS gives it, one word bare or any text in double quotes. WHERE and ORDER BY can name a heading.",
+    "SELECT key, rollout(feature(key)) AS share, owner AS 'Team name'",
+    "The columns, each with a heading AS gives it, one word bare or any text in single quotes. WHERE and ORDER BY name a heading of one word, as WHERE share > 0.",
   ],
   ["GROUP BY owner", "Gathers rows, and SELECT count() counts each group."],
   ["ORDER BY owner, key DESC", "Orders the rows, ASC or DESC."],
@@ -162,7 +162,10 @@ const VALUES: Array<[string, React.ReactNode]> = [
   ["true, false, null", "True, false and nothing."],
   ["['nl', 'de']", "A list."],
   ["{ country: 'nl', account: { seats: 60 } }", "An object, its keys bare or in quotes."],
-  ['AS "Team name"', "Double quotes name a heading or a context, as SQL quotes names, never text."],
+  [
+    "AS 'Team name'",
+    "A heading or a context's name is text to show, so it takes single quotes too.",
+  ],
   [
     "FOR EACH country ['nl', OTHER]",
     "OTHER, in a FOR EACH list, is everyone the conditions do not name.",
@@ -210,8 +213,9 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
     the combinations written.
   </>,
   <>
-    Text takes single quotes and headings double quotes, as in SQL:{" "}
-    <Code>owner = 'growth-team'</Code> and <Code>ORDER BY "Rollout"</Code>.
+    Quotes are always single, for text and for headings alike: <Code>owner = 'growth-team'</Code>{" "}
+    and <Code>AS 'Rollout share'</Code>. WHERE and ORDER BY name a heading as one bare word, such as{" "}
+    <Code>ORDER BY share</Code>.
   </>,
   <>
     Without SELECT, rows show <Code>key</Code>, <Code>description</Code>, <Code>owner</Code> and{" "}

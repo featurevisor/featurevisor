@@ -54,15 +54,13 @@ export function highlight(source: string): FqlSegment[] {
             ? TOKEN_CLASSES.comment
             : token.type === "string"
               ? TOKEN_CLASSES.string
-              : token.type === "name"
-                ? TOKEN_CLASSES.name
-                : token.type === "number" || ["true", "false", "null"].includes(token.text)
-                  ? TOKEN_CLASSES.constant
-                  : token.type === "operator"
-                    ? TOKEN_CLASSES.operator
-                    : token.type === "punctuation"
-                      ? TOKEN_CLASSES.punctuation
-                      : undefined;
+              : token.type === "number" || ["true", "false", "null"].includes(token.text)
+                ? TOKEN_CLASSES.constant
+                : token.type === "operator"
+                  ? TOKEN_CLASSES.operator
+                  : token.type === "punctuation"
+                    ? TOKEN_CLASSES.punctuation
+                    : undefined;
     segments.push({ text: token.text, className });
     // A WHERE clause is a condition expression, coloured as conditions are
     if (clause && token.text === "WHERE") expression = { start: token.start + token.text.length };

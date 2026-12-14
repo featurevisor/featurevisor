@@ -448,7 +448,7 @@ describe("runReport, what people get", () => {
 
   it("shows the names AS gives contexts, in a column of their own and across the top", () => {
     const list =
-      "FOR EACH [{ country: 'nl', plan: 'pro' } AS \"Dutch pros\", { country: 'de' }, OTHER AS Elsewhere]";
+      "FOR EACH [{ country: 'nl', plan: 'pro' } AS 'Dutch pros', { country: 'de' }, OTHER AS Elsewhere]";
     const table = run(
       [
         "FROM features",
