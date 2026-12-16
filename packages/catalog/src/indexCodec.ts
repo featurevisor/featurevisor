@@ -13,6 +13,7 @@ const fields: Record<keyof EntitySummary, Kind> = {
   promotable: "boolean",
   environmentStatus: "string",
   environmentStatusEnvironment: "string",
+  environmentStatusHeldBy: "strings",
   tags: "strings",
   targets: "strings",
   usedInFeatureCount: "number",

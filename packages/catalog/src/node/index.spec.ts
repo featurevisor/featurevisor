@@ -2330,6 +2330,66 @@ describe("catalog export", () => {
     expect(detail.environments).toBeUndefined();
   });
 
+  it("counts the features a feature depends on in its status, and names what holds it back", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-"));
+    const features: Record<string, unknown> = {
+      liveChat: {
+        key: "liveChat",
+        description: "Live chat",
+        bucketBy: "userId",
+        rules: {
+          staging: [{ key: "everyone", conditions: "*", percentage: 100 }],
+          production: [{ key: "everyone", conditions: "*", percentage: 0 }],
+        },
+      },
+      chatFileUpload: {
+        key: "chatFileUpload",
+        description: "Files in chat",
+        bucketBy: "userId",
+        conditions: [{ feature: "liveChat" }],
+        rules: {
+          staging: [{ key: "everyone", conditions: "*", percentage: 100 }],
+          production: [{ key: "everyone", conditions: "*", percentage: 50 }],
+        },
+      },
+      stagingOnly: {
+        key: "stagingOnly",
+        description: "Tried in staging",
+        bucketBy: "userId",
+        rules: { staging: [{ key: "everyone", conditions: "*", percentage: 50 }] },
+      },
+    };
+    const datasource = {
+      ...createDatasource(),
+      listFeatures: async () => Object.keys(features),
+      readFeature: async (key: string) => features[key],
+    };
+
+    await exportCatalog(createRuntime(), root, createProjectConfig(root), datasource, {
+      compactStorage: false,
+      copyAssets: false,
+    });
+
+    const index = JSON.parse(
+      fs.readFileSync(path.join(root, "catalog", "data", "root", "index.json"), "utf8"),
+    );
+    const summaryOf = (key: string) =>
+      index.entities.feature.find((entity: { key: string }) => entity.key === key);
+
+    expect(summaryOf("chatFileUpload")).toMatchObject({
+      environmentStatus: "other",
+      environmentStatusEnvironment: "production",
+      environmentStatusHeldBy: ["liveChat"],
+    });
+    expect(summaryOf("liveChat")).toMatchObject({ environmentStatus: "other" });
+    expect(summaryOf("liveChat").environmentStatusHeldBy).toBeUndefined();
+    // Production comes from the project's environments, so a feature without rules there has a dot
+    expect(summaryOf("stagingOnly")).toMatchObject({
+      environmentStatus: "other",
+      environmentStatusEnvironment: "production",
+    });
+  });
+
   it("exports usage locations, test summaries, previews and report results", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-"));
     const base = createDatasource();

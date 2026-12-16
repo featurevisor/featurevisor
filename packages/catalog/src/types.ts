@@ -34,6 +34,11 @@ export interface EntitySummary {
   /** "enabled" is used by projects without environments, where rules are a flat list. */
   environmentStatus?: "production" | "other" | "disabled" | "enabled";
   environmentStatusEnvironment?: string;
+  /**
+   * Features holding it back in the production environment, or anywhere without environments:
+   * its own rules reach users there, but the features it depends on let nobody through.
+   */
+  environmentStatusHeldBy?: string[];
   tags?: string[];
   targets?: string[];
   /** Features that depend on it, directly or through other segments, features and variables. */

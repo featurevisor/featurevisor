@@ -248,6 +248,8 @@ Without FROM, each row is a context, one for each combination CONTEXT, AT and FO
 | `updatedBy`       | text          | all                           | Who last changed it                                           |
 | `metadata.<path>` | text          | all                           | Anything else in its metadata, such as `metadata.jira`        |
 
+`status` counts the features a feature depends on, as the dot in lists does. A feature whose rules reach users in production while a feature it requires is off there is `other`, and one no environment lets users get is `disabled`.
+
 In a report without FROM, a bare name is the context's attribute instead. `ENVIRONMENT` names the environment when a report evaluates.
 
 ## Values

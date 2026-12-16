@@ -1,6 +1,5 @@
 import * as React from "react";
 import { prefetchEntityDetail } from "../api";
-import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { useCatalog } from "../context/CatalogContext";
@@ -44,6 +43,7 @@ import {
   type DeadlineClock,
 } from "../metadata";
 import { DeadlineRowBadge, qualifierToken } from "../components/metadata";
+import { EnvironmentDot } from "../components/EnvironmentDot";
 import { FilterMenus, type FilterChip } from "../components/filterMenus";
 
 const LIST_INITIAL_LIMIT = 1000;
@@ -703,10 +703,7 @@ const ListRow = React.memo(function ListRow(props: {
       >
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_auto] gap-x-3 gap-y-1">
           <div className="col-start-1 row-start-1 flex h-6 shrink-0 items-center justify-center">
-            <EnvironmentDot
-              status={entity.environmentStatus}
-              environment={entity.environmentStatusEnvironment}
-            />
+            <EnvironmentDot summary={entity} />
           </div>
           <div className={`col-span-2 col-start-2 ${ROW_HEAD_CLASS}`}>
             <div className={ROW_KEY_CLASS}>
@@ -868,88 +865,6 @@ function LastModified(props: { entity: EntitySummary }) {
         {formatted}
       </time>
       <AuthorAvatar name={lastModified.author} size="sm" />
-    </span>
-  );
-}
-
-function EnvironmentDot(props: {
-  status?: EntitySummary["environmentStatus"];
-  environment?: string;
-  className?: string;
-}) {
-  const ref = React.useRef<HTMLSpanElement | null>(null);
-  const [tooltipPosition, setTooltipPosition] = React.useState<{
-    left: number;
-    top: number;
-  } | null>(null);
-
-  if (!props.status) {
-    return null;
-  }
-
-  const live = props.status === "production" || props.status === "enabled";
-  const tooltip =
-    props.status === "enabled"
-      ? "Enabled"
-      : props.status === "production"
-        ? `Enabled in ${props.environment || "production"}`
-        : props.status === "other"
-          ? "Enabled in non-production environments"
-          : props.environment
-            ? "Disabled everywhere"
-            : "Disabled";
-  const dotClass = live
-    ? "bg-green-500"
-    : props.status === "other"
-      ? "bg-amber-500"
-      : "bg-slate-300";
-
-  function showTooltip() {
-    const rect = ref.current?.getBoundingClientRect();
-
-    if (!rect) {
-      return;
-    }
-
-    setTooltipPosition({
-      left: rect.left + rect.width / 2,
-      top: rect.top,
-    });
-  }
-
-  function hideTooltip() {
-    setTooltipPosition(null);
-  }
-
-  return (
-    <span
-      ref={ref}
-      className={`relative inline-flex ${props.className || ""}`}
-      aria-label={tooltip}
-      onMouseEnter={showTooltip}
-      onMouseLeave={hideTooltip}
-      onFocus={showTooltip}
-      onBlur={hideTooltip}
-    >
-      <span className="relative flex h-3 w-3">
-        {live && (
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75 motion-reduce:hidden" />
-        )}
-        <span className={`relative inline-flex h-3 w-3 rounded-full ${dotClass}`} />
-      </span>
-      {tooltipPosition &&
-        createPortal(
-          <span
-            className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded bg-header px-2 py-1 text-xs font-semibold text-header-text shadow-lg"
-            style={{
-              left: tooltipPosition.left,
-              top: tooltipPosition.top - 8,
-            }}
-          >
-            {tooltip}
-          </span>,
-          document.body,
-        )}
     </span>
   );
 }

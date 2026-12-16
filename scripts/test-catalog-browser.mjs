@@ -279,7 +279,8 @@ function fixture(
             { type: "scenario", key: scenarioKey },
           ],
         })),
-      listFeatures: async () => [featureKey, "mobileOnly"],
+      // mobileUploads requires mobileOnly, which production leaves off, so its dot names it
+      listFeatures: async () => [featureKey, "mobileOnly", "mobileUploads"],
       readFeature: async (key) => ({
         key,
         description: "Feature in " + (set || "root"),
@@ -287,6 +288,7 @@ function fixture(
         bucketBy: "userId",
         variablesSchema: { "button.label": { type: "string", defaultValue: "Continue" } },
         ...(key === featureKey ? { conditions: "audience/eligible" } : {}),
+        ...(key === "mobileUploads" ? { conditions: [{ feature: "mobileOnly" }] } : {}),
         ...(metadata
           ? {
               metadata:
@@ -330,7 +332,8 @@ function fixture(
           ? {
               staging:
                 key === featureKey ? rules : [{ key: "all", conditions: "*", percentage: 100 }],
-              production: [],
+              production:
+                key === "mobileUploads" ? [{ key: "half", conditions: "*", percentage: 50 }] : [],
             }
           : key === featureKey
             ? rules
@@ -635,6 +638,17 @@ async function runCase({ base, hash, sets, environments }, index) {
       scope + "/features",
       "Boolean(document.querySelector('input[placeholder=\"Search features...\"]'))",
     );
+    // The dot counts the features a feature depends on, and names what holds it back
+    const dotSays = (label) =>
+      "Boolean(document.querySelector('main [role=img][aria-label=" + json(label) + "]'))";
+    await waitFor(
+      dotSays(
+        environments
+          ? "Enabled outside production only. Held back in production by mobileOnly."
+          : "Disabled. Held back by mobileOnly.",
+      ),
+      "A held back feature's dot names what holds it back",
+    );
     await input('input[placeholder="Search features..."]', "tag:web");
     await waitFor(
       "document.querySelector('input[placeholder=\"Search features...\"]').value === 'tag:web' && !document.querySelector('main').innerText.includes('mobileOnly')",
@@ -774,6 +788,24 @@ async function runCase({ base, hash, sets, environments }, index) {
           json(url(scope + "/segments/" + encode("audience/premium"))) +
           ")",
         "The dependency map links the segment it uses",
+      );
+      // Feature boxes in the map carry the same dot as their list rows, inside on the left
+      const mapDot = (key, label) =>
+        "[...document.querySelectorAll('[data-dependency-map] a')].some(a => a.title.startsWith(" +
+        json(key + "\n") +
+        ") && a.firstElementChild?.querySelector('[role=img]')?.getAttribute('aria-label') === " +
+        json(label) +
+        ")";
+      await waitFor(
+        mapDot("mobileOnly", environments ? "Enabled outside production only" : "Enabled"),
+        "A feature box in the map shows its dot",
+      );
+      await waitFor(
+        mapDot(
+          featureKey,
+          environments ? "Disabled everywhere" : "Disabled. Held back by mobileOnly.",
+        ),
+        "A held back feature's box in the map says what holds it back",
       );
       const drag = await evaluate(`(async () => {
         const map = document.querySelector('[data-dependency-map]');
@@ -1685,15 +1717,16 @@ async function runQueryEditor() {
     await waitFor(completions("'pro'"), "A context offers the values conditions compare");
     await press("Escape");
 
-    // A long result shows its first 500 rows, and the rest a chunk per frame once asked for
-    const plans = Array.from({ length: 251 }, (_, index) => `'plan-${index}'`).join(", ");
+    // A long result shows its first 500 rows, and the rest a chunk per frame once asked for:
+    // three features for 167 plans is 501 rows
+    const plans = Array.from({ length: 167 }, (_, index) => `'plan-${index}'`).join(", ");
     await open(`FROM features SELECT key, feature(key) FOR EACH plan [${plans}]`, 0);
     const bodyRows = "document.querySelectorAll('table tbody tr').length";
     const showAll =
-      "[...document.querySelectorAll('button')].find(button => button.textContent === 'Show all 502 rows')";
+      "[...document.querySelectorAll('button')].find(button => button.textContent === 'Show all 501 rows')";
     await waitFor(bodyRows + " === 500 && !!" + showAll, "A long result shows its first 500 rows");
     await evaluate(showAll + ".click()");
-    await waitFor(bodyRows + " === 502 && !" + showAll, "Show all adds the rest");
+    await waitFor(bodyRows + " === 501 && !" + showAll, "Show all adds the rest");
 
     // A link to a saved query opens its text, and the Saved menu groups them by namespace
     await cdp.send("Page.navigate", { url: server.origin + "/query#key=lists/segments" });

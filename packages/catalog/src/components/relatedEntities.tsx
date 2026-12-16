@@ -4,17 +4,11 @@ import { Link } from "react-router-dom";
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import type { CatalogEntityType, EntitySummary } from "../types";
 import { Badge, EntityKey } from "./ui";
+import { EnvironmentDot } from "./EnvironmentDot";
 import { useCatalogIndex } from "../useCatalogIndex";
 
 /** Lists longer than this start collapsed and gain a filter. */
 const INITIAL_LIMIT = 12;
-
-const STATUS_DOTS: Record<NonNullable<EntitySummary["environmentStatus"]>, [string, string]> = {
-  production: ["bg-emerald-500", "Enabled in production"],
-  enabled: ["bg-emerald-500", "Enabled"],
-  other: ["bg-amber-500", "Enabled outside production only"],
-  disabled: ["bg-slate-300", "Disabled everywhere"],
-};
 
 function useEntitySummaries(type: CatalogEntityType, setKey?: string) {
   const { index } = useCatalogIndex(setKey);
@@ -45,12 +39,7 @@ function RelatedEntityRow(props: {
         to={getEntityRoute(props.type, props.entityKey, props.setKey)}
         className="group flex h-full min-w-0 items-start gap-2.5 rounded-lg px-3 py-2 transition-colors hover:bg-elevated"
       >
-        {status && (
-          <span
-            title={STATUS_DOTS[status][1]}
-            className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS[status][0]}`}
-          />
-        )}
+        {status && <EnvironmentDot summary={summary} size="sm" className="mt-1.5" />}
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
             <EntityKey
