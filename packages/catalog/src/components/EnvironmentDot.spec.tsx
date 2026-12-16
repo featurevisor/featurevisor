@@ -40,44 +40,35 @@ function withIndex(entities: Partial<Record<string, Array<Partial<EntitySummary>
   } as unknown as CatalogIndex;
 }
 
-const held = {
+const outsideProduction = {
   environmentStatus: "other" as const,
   environmentStatusEnvironment: "production",
-  environmentStatusHeldBy: ["liveChat"],
 };
 
 describe("what the dot says", () => {
-  it("says whether users can get a feature, and what holds it back", () => {
+  it("says only where users can get a feature", () => {
     expect(
       describeEnvironmentStatus({
         environmentStatus: "production",
         environmentStatusEnvironment: "production",
       }),
     ).toBe("Enabled in production");
-    expect(describeEnvironmentStatus(held)).toBe(
-      "Enabled outside production only. Held back in production by liveChat.",
-    );
+    expect(describeEnvironmentStatus(outsideProduction)).toBe("Enabled outside production only");
     expect(
       describeEnvironmentStatus({
         environmentStatus: "disabled",
         environmentStatusEnvironment: "production",
-        environmentStatusHeldBy: ["liveChat", "chatBeta"],
       }),
-    ).toBe("Disabled everywhere. Held back in production by liveChat and chatBeta.");
+    ).toBe("Disabled everywhere");
     expect(describeEnvironmentStatus({ environmentStatus: "enabled" })).toBe("Enabled");
-    expect(
-      describeEnvironmentStatus({
-        environmentStatus: "disabled",
-        environmentStatusHeldBy: ["liveChat", "chatBeta", "supportHours", "agents"],
-      }),
-    ).toBe("Disabled. Held back by liveChat, chatBeta and 2 more.");
+    expect(describeEnvironmentStatus({ environmentStatus: "disabled" })).toBe("Disabled");
     expect(describeEnvironmentStatus(undefined)).toBeUndefined();
   });
 
   it("names the production environment as the project names it", () => {
-    expect(describeEnvironmentStatus({ ...held, environmentStatusEnvironment: "prod-eu" })).toBe(
-      "Enabled outside prod-eu only. Held back in prod-eu by liveChat.",
-    );
+    expect(
+      describeEnvironmentStatus({ ...outsideProduction, environmentStatusEnvironment: "prod-eu" }),
+    ).toBe("Enabled outside prod-eu only");
   });
 });
 
@@ -96,7 +87,7 @@ describe("the dot", () => {
   });
 
   it("is amber or grey without a halo otherwise, and smaller when asked", () => {
-    const amber = renderToStaticMarkup(<EnvironmentDot summary={held} size="sm" />);
+    const amber = renderToStaticMarkup(<EnvironmentDot summary={outsideProduction} size="sm" />);
     expect(amber).toContain("bg-amber-500");
     expect(amber).toContain("h-2 w-2");
     expect(amber).not.toContain("animate-ping");
@@ -127,13 +118,13 @@ describe("the dot", () => {
   it("sits on a line set like its key, centred on the key's lowercase letters", () => {
     // `vertical-align: middle` puts the dot's centre at the baseline plus half the x-height of an
     // invisible line set like the key, so it lines up with lowercase keys in any font
-    const map = renderToStaticMarkup(<EnvironmentDot summary={held} size="sm" />);
+    const map = renderToStaticMarkup(<EnvironmentDot summary={outsideProduction} size="sm" />);
     expect(map).toContain(
       '<span class="block whitespace-nowrap text-sm leading-5">\u200b<span class="relative inline-block align-middle h-2 w-2">',
     );
 
     const list = renderToStaticMarkup(
-      <EnvironmentDot summary={held} line="text-sm leading-snug" />,
+      <EnvironmentDot summary={outsideProduction} line="text-sm leading-snug" />,
     );
     expect(list).toContain('<span class="block whitespace-nowrap text-sm leading-snug">');
   });
@@ -145,7 +136,7 @@ describe("the dot", () => {
 
 describe("the dot where features are listed", () => {
   const features = [
-    { key: "chatFileUpload", ...held },
+    { key: "chatFileUpload", ...outsideProduction },
     {
       key: "liveChat",
       environmentStatus: "production" as const,
@@ -153,7 +144,7 @@ describe("the dot where features are listed", () => {
     },
   ];
 
-  it("shows in list rows with the held back sentence", () => {
+  it("shows in list rows with its words", () => {
     withIndex({ feature: features });
     const html = renderToStaticMarkup(
       <MemoryRouter initialEntries={["/features"]}>
@@ -164,9 +155,7 @@ describe("the dot where features are listed", () => {
         </CatalogProvider>
       </MemoryRouter>,
     );
-    expect(html).toContain(
-      'aria-label="Enabled outside production only. Held back in production by liveChat."',
-    );
+    expect(html).toContain('aria-label="Enabled outside production only"');
     expect(html).toContain('aria-label="Enabled in production"');
   });
 
@@ -181,9 +170,7 @@ describe("the dot where features are listed", () => {
         />
       </MemoryRouter>,
     );
-    expect(html).toContain(
-      'aria-label="Enabled outside production only. Held back in production by liveChat."',
-    );
+    expect(html).toContain('aria-label="Enabled outside production only"');
     expect(html).toContain("bg-green-500");
     expect(html).not.toContain("emerald");
     expect(html).toContain("h-2 w-2");
@@ -212,11 +199,7 @@ describe("the dot in the dependency map", () => {
   function render() {
     withIndex({
       feature: [
-        {
-          key: "chatFileUploadsEnabled",
-          ...held,
-          environmentStatusHeldBy: ["liveChatForCustomersNow"],
-        },
+        { key: "chatFileUploadsEnabled", ...outsideProduction },
         {
           key: "liveChatForCustomersNow",
           environmentStatus: "disabled",
@@ -236,9 +219,7 @@ describe("the dot in the dependency map", () => {
   it("draws the dot inside feature boxes, the middle one included, with no tooltip of its own", () => {
     const html = render();
     expect(html).toContain('aria-label="Disabled everywhere"');
-    expect(html).toContain(
-      'aria-label="Enabled outside production only. Held back in production by liveChatForCustomersNow."',
-    );
+    expect(html).toContain('aria-label="Enabled outside production only"');
     expect(html).toContain('title="liveChatForCustomersNow\nDisabled everywhere"');
   });
 
@@ -255,7 +236,7 @@ describe("the dot in the dependency map", () => {
     expect(html).not.toContain("animate-ping");
     // The middle feature is amber here, so its dot keeps the colour of what users get
     expect(html).toMatch(
-      /aria-label="Enabled outside production only\. Held back[^"]*"[^>]*>.*?<span class="absolute inset-0 rounded-full bg-amber-500"/,
+      /aria-label="Enabled outside production only"[^>]*>.*?<span class="absolute inset-0 rounded-full bg-amber-500"/,
     );
   });
 

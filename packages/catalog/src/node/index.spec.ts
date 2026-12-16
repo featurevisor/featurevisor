@@ -2330,7 +2330,7 @@ describe("catalog export", () => {
     expect(detail.environments).toBeUndefined();
   });
 
-  it("counts the features a feature depends on in its status, and names what holds it back", async () => {
+  it("counts the features a feature depends on in its status", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-"));
     const features: Record<string, unknown> = {
       liveChat: {
@@ -2379,10 +2379,8 @@ describe("catalog export", () => {
     expect(summaryOf("chatFileUpload")).toMatchObject({
       environmentStatus: "other",
       environmentStatusEnvironment: "production",
-      environmentStatusHeldBy: ["liveChat"],
     });
     expect(summaryOf("liveChat")).toMatchObject({ environmentStatus: "other" });
-    expect(summaryOf("liveChat").environmentStatusHeldBy).toBeUndefined();
     // Production comes from the project's environments, so a feature without rules there has a dot
     expect(summaryOf("stagingOnly")).toMatchObject({
       environmentStatus: "other",

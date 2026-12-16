@@ -57,20 +57,17 @@ const liveChatOff = feature("liveChat", {
 });
 
 describe("feature reach", () => {
-  it("holds a feature back when its root conditions require a feature off in production", () => {
+  it("turns a feature off in production when its root conditions require a feature off there", () => {
     const reaches = reachesOf([
       liveChatOff,
       feature("chatFileUpload", everywhere("*", 50), { conditions: [{ feature: "liveChat" }] }),
     ]);
 
     expect(reaches.chatFileUpload.reach.production).toBe("none");
-    expect(reaches.chatFileUpload.own.production).toBe("some");
-    expect(reaches.chatFileUpload.heldBy.production).toEqual(["liveChat"]);
     expect(reaches.chatFileUpload.reach.staging).toBe("some");
     expect(getFeatureEnvironmentStatus(reaches.chatFileUpload, ENVIRONMENTS)).toEqual({
       environmentStatus: "other",
       environmentStatusEnvironment: "production",
-      environmentStatusHeldBy: ["liveChat"],
     });
   });
 
@@ -89,9 +86,7 @@ describe("feature reach", () => {
     );
 
     expect(reaches.direct.reach.production).toBe("none");
-    expect(reaches.direct.heldBy.production).toEqual(["liveChat"]);
     expect(reaches.nested.reach.production).toBe("none");
-    expect(reaches.nested.heldBy.production).toEqual(["liveChat"]);
   });
 
   it("stays available when another rule above 0% lets users through", () => {
@@ -110,7 +105,6 @@ describe("feature reach", () => {
     ]);
 
     expect(reaches.chatFileUpload.reach.production).toBe("some");
-    expect(reaches.chatFileUpload.heldBy.production).toBeUndefined();
   });
 
   it("stays available when an attribute may pass the requirement in an or", () => {
@@ -142,7 +136,6 @@ describe("feature reach", () => {
 
     expect(reaches.experimentA.reach.production).toBe("everyone");
     expect(reaches.afterA.reach.production).toBe("none");
-    expect(reaches.afterA.heldBy.production).toEqual(["experimentA"]);
     expect(reaches.afterB.reach.production).toBe("some");
   });
 
@@ -187,7 +180,7 @@ describe("feature reach", () => {
     expect(reaches.avoidsHidden.reach.staging).toBe("none");
   });
 
-  it("holds each feature of a chain back by its direct parent only", () => {
+  it("follows a chain of requirements", () => {
     const reaches = reachesOf([
       liveChatOff,
       feature("chatFileUpload", everywhere([{ feature: "liveChat" }], 100)),
@@ -196,12 +189,10 @@ describe("feature reach", () => {
 
     expect(reaches.chatFileUpload.reach.production).toBe("none");
     expect(reaches.chatImages.reach.production).toBe("none");
-    expect(reaches.chatFileUpload.heldBy.production).toEqual(["liveChat"]);
-    expect(reaches.chatImages.heldBy.production).toEqual(["chatFileUpload"]);
     expect(reaches.chatImages.reach.staging).toBe("everyone");
   });
 
-  it("names a parent on in staging only as the reason a feature is outside production", () => {
+  it("puts a feature whose parent is on in staging only outside production", () => {
     const reaches = reachesOf([
       liveChatOff,
       feature("chatFileUpload", everywhere([{ feature: "liveChat" }], 100)),
@@ -227,11 +218,9 @@ describe("feature reach", () => {
     ]);
 
     expect(reaches.paused.reach.production).toBe("none");
-    expect(reaches.paused.own.production).toBe("none");
-    expect(reaches.paused.heldBy.production).toBeUndefined();
   });
 
-  it("names the feature that stops the walk at 0% before a later rule", () => {
+  it("stops the walk at a 0% rule that a parent on for everyone lets everyone into", () => {
     const reaches = reachesOf([
       feature("beta", everywhere("*", 100)),
       feature("checkout", {
@@ -244,8 +233,6 @@ describe("feature reach", () => {
     ]);
 
     expect(reaches.checkout.reach.production).toBe("none");
-    expect(reaches.checkout.own.production).toBe("some");
-    expect(reaches.checkout.heldBy.production).toEqual(["beta"]);
   });
 
   it("reads rules a production environment inherits from staging", () => {
@@ -261,7 +248,6 @@ describe("feature reach", () => {
     );
 
     expect(reaches.chatFileUpload.reach.production).toBe("none");
-    expect(reaches.chatFileUpload.heldBy.production).toEqual(["liveChat"]);
   });
 
   it("gives a feature without rules in production a status of its own", () => {
@@ -295,7 +281,6 @@ describe("feature reach", () => {
     expect(reaches.chatFileUpload.reach[NO_ENVIRONMENT]).toBe("none");
     expect(getFeatureEnvironmentStatus(reaches.chatFileUpload, undefined)).toEqual({
       environmentStatus: "disabled",
-      environmentStatusHeldBy: ["liveChat"],
     });
     expect(getFeatureEnvironmentStatus(reaches.liveChat, undefined)).toEqual({
       environmentStatus: "disabled",
@@ -315,36 +300,34 @@ describe("feature reach", () => {
   it("reads empty groups as false, not included", () => {
     const lookup = {
       featureReach: () => undefined,
-      readSegment: () => ({ value: undefined, cause: [] }),
+      readSegment: () => undefined,
     };
 
     for (const conditions of [[], { and: [] }, { or: [] }, { not: [] }]) {
-      expect(readConditions(conditions, lookup).value).toBe(false);
+      expect(readConditions(conditions, lookup)).toBe(false);
     }
   });
 
   it("leaves variable and variation reads unknown", () => {
     const lookup = {
       featureReach: (): Reach => "none",
-      readSegment: () => ({ value: undefined, cause: [] }),
+      readSegment: () => undefined,
     };
 
     expect(
       readConditions(
         { feature: "liveChat", variable: "label", operator: "equals", value: "x" },
         lookup,
-      ).value,
+      ),
     ).toBeUndefined();
-    expect(
-      readConditions({ variable: "limits", operator: "exists" }, lookup).value,
-    ).toBeUndefined();
+    expect(readConditions({ variable: "limits", operator: "exists" }, lookup)).toBeUndefined();
     // Off for everyone fails a variation leaf too, since the flag part alone decides it
-    expect(readConditions({ feature: "liveChat", variation: "b" }, lookup).value).toBe(false);
+    expect(readConditions({ feature: "liveChat", variation: "b" }, lookup)).toBe(false);
     expect(
       readConditions(
         { feature: "liveChat", variation: "b" },
         { ...lookup, featureReach: () => "everyone" },
-      ).value,
+      ),
     ).toBeUndefined();
   });
 });
@@ -440,7 +423,7 @@ describe("feature reach against the SDK", () => {
       );
       const reading = readConditions(tree, {
         featureReach: (key) => reaches[key],
-        readSegment: () => ({ value: undefined, cause: [] }),
+        readSegment: () => undefined,
       });
 
       const unknownNames = [...ATTRIBUTES, ...FEATURES.filter((key) => reaches[key] === "some")];
@@ -456,7 +439,7 @@ describe("feature reach against the SDK", () => {
         ),
       );
 
-      if (reading.value === undefined) {
+      if (reading === undefined) {
         expect({ tree, reaches, answers: [...answers] }).toEqual({
           tree,
           reaches,
@@ -467,7 +450,7 @@ describe("feature reach against the SDK", () => {
         expect({ tree, reaches, answers: [...answers] }).toEqual({
           tree,
           reaches,
-          answers: [reading.value],
+          answers: [reading],
         });
       }
     }

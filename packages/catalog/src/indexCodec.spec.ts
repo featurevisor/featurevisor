@@ -19,7 +19,6 @@ const complete: Required<EntitySummary> = {
   promotable: false,
   environmentStatus: "production",
   environmentStatusEnvironment: "production",
-  environmentStatusHeldBy: ["chatBeta", "liveChat"],
   tags: ["shared", "shared", "__proto__"],
   targets: ["shared"],
   usedInFeatureCount: 0,

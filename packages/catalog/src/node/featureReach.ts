@@ -10,23 +10,12 @@ import { type InheritEnvironments, withInheritedEntries } from "../environmentIn
  */
 export type Reach = "none" | "some" | "everyone";
 
-/** A condition read with three values: true, false, or unknown when context would decide. */
-export interface Reading {
-  value: boolean | undefined;
-  /** The features whose state decided a known value, through segments too */
-  cause: string[];
-}
+/** A condition read with three values: true, false, or undefined when context would decide. */
+export type Reading = boolean | undefined;
 
 export interface FeatureReach {
   /** By environment, or under `NO_ENVIRONMENT` in a project without environments */
   reach: Record<string, Reach>;
-  /**
-   * The same walk with every feature leaf unknown, what the feature's own rules allow. Worked out
-   * only where `reach` is `none`, since it only tells whether dependencies hold the feature back.
-   */
-  own: Record<string, Reach>;
-  /** Features holding it back, by environment, only where its own rules reach and it does not */
-  heldBy: Record<string, string[]>;
 }
 
 /** The key reaches are stored under in a project without environments */
@@ -35,20 +24,6 @@ export const NO_ENVIRONMENT = "";
 interface SegmentLike {
   conditions?: unknown;
   archived?: boolean;
-}
-
-const UNKNOWN: Reading = { value: undefined, cause: [] };
-const TRUE: Reading = { value: true, cause: [] };
-const FALSE: Reading = { value: false, cause: [] };
-
-const NO_CAUSE: string[] = [];
-
-function union(readings: Reading[]): string[] {
-  // Most readings decided by attributes or `*` carry no cause, so skip the set for them
-  const causes = readings.filter((reading) => reading.cause.length);
-  if (!causes.length) return NO_CAUSE;
-  if (causes.length === 1) return causes[0].cause;
-  return Array.from(new Set(causes.flatMap((reading) => reading.cause))).sort();
 }
 
 /** Rules a feature has in an environment, or its flat list in a project without environments */
@@ -124,72 +99,64 @@ export function readConditions(
   const read = (input: unknown): Reading => {
     const value = asConditions(input);
 
-    if (value === "*") return TRUE;
+    if (value === "*") return true;
     if (typeof value === "string") return lookup.readSegment(value);
     if (Array.isArray(value)) return all(value);
-    if (!value || typeof value !== "object") return UNKNOWN;
+    if (!value || typeof value !== "object") return undefined;
 
     const record = value as Record<string, unknown>;
     if (Array.isArray(record.and)) return all(record.and);
     if (Array.isArray(record.or)) return any(record.or);
     if (Array.isArray(record.not)) {
       // An empty `not` is false too, as the runtime contract says, not the opposite of an empty `and`
-      if (!record.not.length) return FALSE;
+      if (!record.not.length) return false;
       const inner = all(record.not);
-      return inner.value === undefined ? UNKNOWN : { value: !inner.value, cause: inner.cause };
+      return inner === undefined ? undefined : !inner;
     }
     if (isFeatureLeaf(record)) return readFeatureLeaf(record);
 
-    return UNKNOWN;
+    return undefined;
   };
 
   const all = (entries: unknown[]): Reading => {
-    if (!entries.length) return FALSE;
+    if (!entries.length) return false;
     const readings = entries.map(read);
-    const failing = readings.filter((reading) => reading.value === false);
-    if (failing.length) return { value: false, cause: union(failing) };
-    if (readings.every((reading) => reading.value === true))
-      return { value: true, cause: union(readings) };
-    return UNKNOWN;
+    if (readings.includes(false)) return false;
+    return readings.every((reading) => reading === true) ? true : undefined;
   };
 
   const any = (entries: unknown[]): Reading => {
-    if (!entries.length) return FALSE;
+    if (!entries.length) return false;
     const readings = entries.map(read);
-    const passing = readings.filter((reading) => reading.value === true);
-    if (passing.length) return { value: true, cause: union(passing) };
-    if (readings.every((reading) => reading.value === false))
-      return { value: false, cause: union(readings) };
-    return UNKNOWN;
+    if (readings.includes(true)) return true;
+    return readings.every((reading) => reading === false) ? false : undefined;
   };
 
   const readFeatureLeaf = (leaf: Record<string, unknown>): Reading => {
-    const key = leaf.feature as string;
-    const reach = lookup.featureReach(key);
-    if (reach === undefined) return UNKNOWN;
+    const reach = lookup.featureReach(leaf.feature as string);
+    if (reach === undefined) return undefined;
 
     const variation = leaf.variation !== undefined;
-    const cause = [key];
 
     if (leaf.enabled === false) {
       // Asks for the flag off, as in the priority pattern of mutually exclusive experiments
-      if (reach === "none" && !variation) return { value: true, cause };
-      if (reach === "everyone") return { value: false, cause };
-      return UNKNOWN;
+      if (reach === "none" && !variation) return true;
+      if (reach === "everyone") return false;
+      return undefined;
     }
 
-    if (reach === "none") return { value: false, cause };
-    if (reach === "everyone" && !variation) return { value: true, cause };
-    return UNKNOWN;
+    if (reach === "none") return false;
+    if (reach === "everyone" && !variation) return true;
+    return undefined;
   };
 
   return read(conditions);
 }
 
 /**
- * Every feature's reach in every environment, with its own reach and what holds it back. Each
- * feature is walked once per environment and each segment read once per environment, through
- * a memo. A cycle, which lint rejects, reads as unknown, so the walk always ends.
+ * Every feature's reach in every environment. Each feature is walked once per environment and
+ * each segment read once per environment, through a memo. A cycle, which lint rejects, reads as
+ * unknown, so the walk always ends.
  */
 export function getFeatureReaches(input: {
   features: Record<string, ParsedFeature>;
@@ -208,27 +175,23 @@ export function getFeatureReaches(input: {
     return resolved.get(key);
   };
 
-  type Walk = { reach: Reach; heldBy: string[] };
   const IN_PROGRESS = Symbol("in progress");
-  // One memo per environment and mode: `full` reads feature leaves, `own` leaves them unknown
-  const walks = new Map<string, Walk | typeof IN_PROGRESS>();
+  // Both memos are keyed by environment, then by the feature's or the segment's key
+  const walks = new Map<string, Reach | typeof IN_PROGRESS>();
   const segmentReads = new Map<string, Reading | typeof IN_PROGRESS>();
 
-  const lookupFor = (environment: string, full: boolean) => {
+  const lookupFor = (environment: string) => {
     const lookup = {
-      featureReach: (key: string): Reach | undefined => {
-        if (!full) return undefined;
-        const walk = walkFeature(key, environment, true);
-        return walk === undefined ? undefined : walk.reach;
-      },
+      featureReach: (key: string) => walkFeature(key, environment),
       readSegment: (key: string): Reading => {
-        const memoKey = `${full ? "full" : "own"}\u0000${environment}\u0000${key}`;
-        const memo = segmentReads.get(memoKey);
-        if (memo === IN_PROGRESS) return UNKNOWN;
-        if (memo) return memo;
+        const memoKey = `${environment}\u0000${key}`;
+        if (segmentReads.has(memoKey)) {
+          const memo = segmentReads.get(memoKey);
+          return memo === IN_PROGRESS ? undefined : memo;
+        }
         const segment = input.segments[key];
         // A segment Catalog cannot find is left to the context, never guessed
-        if (!segment) return UNKNOWN;
+        if (!segment) return undefined;
         segmentReads.set(memoKey, IN_PROGRESS);
         const reading = readConditions(segment.conditions, lookup);
         segmentReads.set(memoKey, reading);
@@ -238,8 +201,8 @@ export function getFeatureReaches(input: {
     return lookup;
   };
 
-  function walkFeature(key: string, environment: string, full: boolean): Walk | undefined {
-    const memoKey = `${full ? "full" : "own"}\u0000${environment}\u0000${key}`;
+  function walkFeature(key: string, environment: string): Reach | undefined {
+    const memoKey = `${environment}\u0000${key}`;
     const memo = walks.get(memoKey);
     if (memo === IN_PROGRESS) return undefined;
     if (memo) return memo;
@@ -251,62 +214,52 @@ export function getFeatureReaches(input: {
       feature.archived === true ||
       !isFeatureExposedInEnvironment(feature, environment)
     ) {
-      const walk: Walk = { reach: "none", heldBy: [] };
-      walks.set(memoKey, walk);
-      return walk;
+      walks.set(memoKey, "none");
+      return "none";
     }
 
     walks.set(memoKey, IN_PROGRESS);
-    const lookup = lookupFor(environment, full);
-    const walk = walkRules(feature, environment, lookup);
-    walks.set(memoKey, walk);
-    return walk;
+    const reach = walkRules(feature, environment, lookupFor(environment));
+    walks.set(memoKey, reach);
+    return reach;
   }
 
   function walkRules(
     feature: ParsedFeature,
     environment: string,
     lookup: ReturnType<typeof lookupFor>,
-  ): Walk {
+  ): Reach {
     const root =
-      feature.conditions === undefined ? TRUE : readConditions(feature.conditions, lookup);
-    if (root.value === false) return { reach: "none", heldBy: root.cause };
+      feature.conditions === undefined ? true : readConditions(feature.conditions, lookup);
+    if (root === false) return "none";
 
     const rules = getFeatureRulesForEnvironment(feature, environment) as Array<{
       conditions?: unknown;
       percentage?: number;
     }>;
-    const passedOver: Reading[] = [];
     let reached = false;
-    let stoppedBy: { reading: Reading; percentage: number } | undefined;
+    let stopPercentage: number | undefined;
     let everyRuleBeforeFalse = true;
 
     for (const rule of rules) {
       const percentage = rule.percentage || 0;
       const reading =
-        rule.conditions === undefined ? UNKNOWN : readConditions(rule.conditions, lookup);
+        rule.conditions === undefined ? undefined : readConditions(rule.conditions, lookup);
 
-      if (reading.value === false) {
-        // A rule above 0% that its conditions shut is part of why a feature is held back
-        if (percentage > 0) passedOver.push(reading);
-        continue;
-      }
+      if (reading === false) continue;
 
       if (percentage > 0) reached = true;
 
-      if (reading.value === true) {
+      if (reading === true) {
         // Every context that reaches this rule stops here, so later rules are never reached
-        stoppedBy = { reading, percentage };
+        stopPercentage = percentage;
         break;
       }
 
       everyRuleBeforeFalse = false;
     }
 
-    if (!reached) {
-      const stopCause = stoppedBy && stoppedBy.percentage === 0 ? [stoppedBy.reading] : [];
-      return { reach: "none", heldBy: union([...stopCause, ...passedOver]) };
-    }
+    if (!reached) return "none";
 
     const forces = Array.isArray(feature.force)
       ? feature.force
@@ -314,29 +267,21 @@ export function getFeatureReaches(input: {
           environment
         ] || [];
     const everyone =
-      root.value === true &&
+      root === true &&
       everyRuleBeforeFalse &&
-      stoppedBy !== undefined &&
-      stoppedBy.percentage === 100 &&
+      stopPercentage === 100 &&
       !forces.some((force) => force && force.enabled === false);
 
-    return { reach: everyone ? "everyone" : "some", heldBy: [] };
+    return everyone ? "everyone" : "some";
   }
 
   const result: Record<string, FeatureReach> = {};
   for (const key of Object.keys(input.features)) {
-    const entry: FeatureReach = { reach: {}, own: {}, heldBy: {} };
+    const reach: Record<string, Reach> = {};
     for (const environment of environments) {
-      const full = walkFeature(key, environment, true) as Walk;
-      entry.reach[environment] = full.reach;
-      if (full.reach !== "none") continue;
-      const own = walkFeature(key, environment, false) as Walk;
-      entry.own[environment] = own.reach;
-      if (own.reach !== "none" && full.heldBy.length) {
-        entry.heldBy[environment] = full.heldBy;
-      }
+      reach[environment] = walkFeature(key, environment) as Reach;
     }
-    result[key] = entry;
+    result[key] = { reach };
   }
 
   return result;
@@ -354,23 +299,16 @@ export function getFeatureEnvironmentStatus(
 ): {
   environmentStatus?: "production" | "other" | "disabled" | "enabled";
   environmentStatusEnvironment?: string;
-  environmentStatusHeldBy?: string[];
 } {
   if (!reach) return {};
 
   if (!environments?.length) {
-    const available = reach.reach[NO_ENVIRONMENT] !== "none";
-    const heldBy = reach.heldBy[NO_ENVIRONMENT];
-    return {
-      environmentStatus: available ? "enabled" : "disabled",
-      ...(heldBy ? { environmentStatusHeldBy: heldBy } : {}),
-    };
+    return { environmentStatus: reach.reach[NO_ENVIRONMENT] !== "none" ? "enabled" : "disabled" };
   }
 
   const production = getProductionEnvironment(environments);
   if (!production) return {};
 
-  const heldBy = reach.heldBy[production];
   const status =
     reach.reach[production] !== "none"
       ? "production"
@@ -378,9 +316,5 @@ export function getFeatureEnvironmentStatus(
         ? "other"
         : "disabled";
 
-  return {
-    environmentStatus: status,
-    environmentStatusEnvironment: production,
-    ...(heldBy ? { environmentStatusHeldBy: heldBy } : {}),
-  };
+  return { environmentStatus: status, environmentStatusEnvironment: production };
 }

@@ -116,7 +116,7 @@ export function HoverTooltip(props: {
   role?: "img";
   /**
    * Centred over what it describes, or starting at its left edge, for a small mark near the
-   * start of a row whose sentence should read across the row rather than spill to its left
+   * start of a row whose label should read across the row rather than spill to its left
    */
   align?: "center" | "start";
 }) {
@@ -158,7 +158,7 @@ export function HoverTooltip(props: {
       {tooltipPosition &&
         createPortal(
           <span
-            className={`pointer-events-none fixed z-50 w-max max-w-xs -translate-y-full rounded bg-header px-2 py-1 text-xs font-semibold text-header-text shadow-lg dark:ring-1 dark:ring-white/10 ${props.align === "start" ? "" : "-translate-x-1/2"}`}
+            className={`pointer-events-none fixed z-50 -translate-y-full whitespace-nowrap rounded bg-header px-2 py-1 text-xs font-semibold text-header-text shadow-lg dark:ring-1 dark:ring-white/10 ${props.align === "start" ? "" : "-translate-x-1/2"}`}
             style={{
               left: tooltipPosition.left,
               top: tooltipPosition.top - 8,

@@ -1,22 +1,12 @@
 import type { EntitySummary } from "../types";
 import { HoverTooltip } from "./ui";
 
-type StatusSummary = Pick<
-  EntitySummary,
-  "environmentStatus" | "environmentStatusEnvironment" | "environmentStatusHeldBy"
->;
-
-/** "liveChat", "liveChat and chatBeta", or "liveChat, chatBeta and 2 more" */
-function nameFeatures(keys: string[]) {
-  if (keys.length <= 1) return keys.join("");
-  if (keys.length === 2) return `${keys[0]} and ${keys[1]}`;
-  return `${keys[0]}, ${keys[1]} and ${keys.length - 2} more`;
-}
+type StatusSummary = Pick<EntitySummary, "environmentStatus" | "environmentStatusEnvironment">;
 
 /**
  * What a feature's dot says, for its tooltip, its label and the dependency map's titles alike:
- * whether users can get the feature, counting the features it depends on, and which of those
- * hold it back when its own rules would let users through.
+ * where users can get the feature, counting the features it depends on. What holds it back is
+ * left to the feature's own page, where its Usage tab draws each dependency with its dot.
  */
 export function describeEnvironmentStatus(summary: StatusSummary | undefined): string | undefined {
   const status = summary?.environmentStatus;
@@ -24,22 +14,15 @@ export function describeEnvironmentStatus(summary: StatusSummary | undefined): s
 
   const environment = summary.environmentStatusEnvironment;
   const production = environment || "production";
-  const first =
-    status === "enabled"
-      ? "Enabled"
-      : status === "production"
-        ? `Enabled in ${production}`
-        : status === "other"
-          ? `Enabled outside ${production} only`
-          : environment
-            ? "Disabled everywhere"
-            : "Disabled";
-
-  const heldBy = summary.environmentStatusHeldBy;
-  if (!heldBy?.length || status === "production" || status === "enabled") return first;
-
-  const where = environment ? ` in ${environment}` : "";
-  return `${first}. Held back${where} by ${nameFeatures(heldBy)}.`;
+  return status === "enabled"
+    ? "Enabled"
+    : status === "production"
+      ? `Enabled in ${production}`
+      : status === "other"
+        ? `Enabled outside ${production} only`
+        : environment
+          ? "Disabled everywhere"
+          : "Disabled";
 }
 
 const SIZES = {

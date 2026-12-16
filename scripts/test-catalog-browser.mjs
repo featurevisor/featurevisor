@@ -279,7 +279,7 @@ function fixture(
             { type: "scenario", key: scenarioKey },
           ],
         })),
-      // mobileUploads requires mobileOnly, which production leaves off, so its dot names it
+      // mobileUploads requires mobileOnly, which production leaves off, so its dot is amber
       listFeatures: async () => [featureKey, "mobileOnly", "mobileUploads"],
       readFeature: async (key) => ({
         key,
@@ -638,16 +638,19 @@ async function runCase({ base, hash, sets, environments }, index) {
       scope + "/features",
       "Boolean(document.querySelector('input[placeholder=\"Search features...\"]'))",
     );
-    // The dot counts the features a feature depends on, and names what holds it back
-    const dotSays = (label) =>
-      "Boolean(document.querySelector('main [role=img][aria-label=" + json(label) + "]'))";
+    // The dot counts the features a feature depends on: mobileUploads' own rules reach users in
+    // production, and the feature's own rules reach users in a project without environments
+    const rowSays = (key, label) =>
+      "[...document.querySelectorAll('main a')].some(a => a.innerText.includes(" +
+      json(key) +
+      ") && a.querySelector('[role=img]')?.getAttribute('aria-label') === " +
+      json(label) +
+      ")";
     await waitFor(
-      dotSays(
-        environments
-          ? "Enabled outside production only. Held back in production by mobileOnly."
-          : "Disabled. Held back by mobileOnly.",
-      ),
-      "A held back feature's dot names what holds it back",
+      environments
+        ? rowSays("mobileUploads", "Enabled outside production only")
+        : rowSays(featureKey, "Disabled"),
+      "A feature's dot counts the features it depends on",
     );
     await input('input[placeholder="Search features..."]', "tag:web");
     await waitFor(
@@ -801,11 +804,8 @@ async function runCase({ base, hash, sets, environments }, index) {
         "A feature box in the map shows its dot",
       );
       await waitFor(
-        mapDot(
-          featureKey,
-          environments ? "Disabled everywhere" : "Disabled. Held back by mobileOnly.",
-        ),
-        "A held back feature's box in the map says what holds it back",
+        mapDot(featureKey, environments ? "Disabled everywhere" : "Disabled"),
+        "A feature box in the map counts the features it depends on",
       );
       const drag = await evaluate(`(async () => {
         const map = document.querySelector('[data-dependency-map]');
