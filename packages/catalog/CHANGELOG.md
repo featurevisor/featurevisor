@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.21.0](https://github.com/featurevisor/featurevisor/compare/v4.20.0...v4.21.0) (2026-12-16)
+
+### Features
+
+* catalog improvements for highlighting environments ([#456](https://github.com/featurevisor/featurevisor/issues/456)) ([d18d232](https://github.com/featurevisor/featurevisor/commit/d18d2323be66cb192367d653231cdb8f2aff2ca2))
+
+
 ## [4.20.0](https://github.com/featurevisor/featurevisor/compare/v4.19.0...v4.20.0) (2026-12-14)
 
 ### Features
