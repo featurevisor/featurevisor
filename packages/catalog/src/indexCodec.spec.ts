@@ -53,6 +53,7 @@ const complete: Required<EntitySummary> = {
   ],
   metadataTerms: ["jira=CHECKOUT-1", "links.design=https://example.com"],
   lastModified: { commit: "abc", author: "shared", timestamp: "2026-09-30T10:00:00Z" },
+  created: { commit: "abd", author: "shared", timestamp: "2026-01-02T08:00:00Z" },
 };
 
 describe("Catalog index codec", () => {

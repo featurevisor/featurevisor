@@ -796,6 +796,20 @@ function toLastModified(entry: CatalogHistoryEntry): LastModified {
   };
 }
 
+/**
+ * The oldest commit touching an entity's file, the one that added it. History is read with
+ * `--no-renames`, so a moved file counts as created where it now lives.
+ */
+function getCreated(
+  historyIndex: CatalogHistoryIndex,
+  type: CatalogHistoryEntityType,
+  key: string,
+  set?: string,
+): LastModified | undefined {
+  const entries = historyIndex.byEntity[getHistoryEntityKey(type, key, set)];
+  return entries?.length ? toLastModified(entries[entries.length - 1]) : undefined;
+}
+
 function getLastModified(
   historyIndex: CatalogHistoryIndex,
   type: CatalogHistoryEntityType,
@@ -850,6 +864,7 @@ function getEntitySummary(
     ...(type === "test" ? {} : getMetadataSummary(entity)),
     ...extra,
     lastModified: getLastModified(historyIndex, type, key, set),
+    created: getCreated(historyIndex, type, key, set),
     href: `entities/${type}/${encodeKeyUrlPath(key)}.json`,
   };
 }
@@ -2726,6 +2741,7 @@ async function buildSetCatalog(
             : undefined,
       }),
       lastModified,
+      created: getCreated(context.historyIndex, historyType, testSpec.key, set),
       href: `entities/test/${encodeKeyUrlPath(storageKey)}.json`,
     });
   }
