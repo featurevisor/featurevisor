@@ -14,6 +14,7 @@ import { getEntityRoute, parseEntityPathname } from "../entityTypes";
 import type { CatalogEntityType, EntityDetail, EntitySummary } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { typeName, useSummaryLookup } from "./dependencies";
+import { describeEnvironmentStatus, EnvironmentDot } from "./EnvironmentDot";
 import {
   ExpandIcon,
   FULL_VIEW_VALUE,
@@ -29,6 +30,8 @@ const MIN_NODE_WIDTH = 152;
 const MAX_NODE_WIDTH = 248;
 /** Roughly the width of one character of a key, at the size nodes show keys */
 const KEY_CHARACTER_WIDTH = 7.6;
+/** A feature's status dot and the gap after it, inside the box before its key */
+const DOT_WIDTH = 14;
 const NODE_HEIGHT = 44;
 const CENTER_HEIGHT = 52;
 const MORE_HEIGHT = 30;
@@ -57,6 +60,8 @@ interface PlacedNode extends DependencyMapNode {
   y: number;
   width: number;
   height: number;
+  /** Its column holds a feature, so it leaves room for a status dot and keys start level */
+  dotted?: boolean;
 }
 
 interface MapLayout {
@@ -142,7 +147,10 @@ function layoutMap(map: DependencyMap): MapLayout {
         pillsOf(column).length * (ROW_GAP + MORE_HEIGHT);
   const tallest = Math.max(...columns.map(columnHeight));
   const top = PADDING + LABEL_HEIGHT;
-  const widths = columns.map((column) =>
+  const dotted = columns.map((column) => column.nodes.some((node) => node.type === "feature"));
+  // A column holding a feature is the dot's room wider than it would be without one, at its
+  // narrowest and widest too, so every key keeps the room it had before the dot
+  const widths = columns.map((column, columnIndex) =>
     Math.round(
       Math.min(
         MAX_NODE_WIDTH,
@@ -150,7 +158,7 @@ function layoutMap(map: DependencyMap): MapLayout {
           MIN_NODE_WIDTH,
           Math.max(...column.nodes.map((node) => node.key.length)) * KEY_CHARACTER_WIDTH + 28,
         ),
-      ),
+      ) + (dotted[columnIndex] ? DOT_WIDTH : 0),
     ),
   );
 
@@ -164,11 +172,18 @@ function layoutMap(map: DependencyMap): MapLayout {
     column.nodes.forEach((node) => columnOf.set(node.id, columnIndex));
     let y = top + (tallest - columnHeight(column)) / 2;
     if (column.side === undefined) {
-      center = { ...map.center, x, y, width, height: CENTER_HEIGHT };
+      center = {
+        ...map.center,
+        x,
+        y,
+        width,
+        height: CENTER_HEIGHT,
+        dotted: dotted[columnIndex],
+      };
       return;
     }
     for (const node of column.nodes) {
-      nodes.push({ ...node, x, y, width, height: NODE_HEIGHT });
+      nodes.push({ ...node, x, y, width, height: NODE_HEIGHT, dotted: dotted[columnIndex] });
       y += NODE_HEIGHT + ROW_GAP;
     }
     for (const pill of pillsOf(column)) {
@@ -1020,19 +1035,30 @@ function MapCanvas(props: {
                 <div
                   ref={centerRef}
                   tabIndex={full ? -1 : undefined}
-                  className="absolute flex flex-col justify-center rounded-lg border border-header-active bg-header-active px-3 text-header-text shadow-md outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  className="absolute flex items-center rounded-lg border border-header-active bg-header-active px-3 text-header-text shadow-md outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                   style={{
                     left: layout.center.x,
                     top: layout.center.y,
                     width: layout.center.width,
                     height: layout.center.height,
                   }}
-                  title={layout.center.key}
+                  title={nodeTitle(layout.center, summaryOf(layout.center), false)}
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wider opacity-70">
-                    {typeName(layout.center)}
-                  </span>
-                  <span className="truncate text-sm font-semibold">{layout.center.key}</span>
+                  <NodeContent
+                    node={layout.center}
+                    summary={summaryOf(layout.center)}
+                    inverse
+                    label={
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider opacity-70">
+                        {typeName(layout.center)}
+                      </span>
+                    }
+                    name={
+                      <span className="block truncate text-sm font-semibold">
+                        {layout.center.key}
+                      </span>
+                    }
+                  />
                 </div>
               </div>
             </div>
@@ -1069,7 +1095,6 @@ function MapNode(props: {
 }) {
   const { node, summary } = props;
   const status = summary?.archived ? "archived" : summary?.deprecated ? "deprecated" : undefined;
-  const description = summary?.description ? `\n${summary.description}` : "";
   // Pointing at an entity starts loading it, so following it is quick
   const point = () => {
     props.onHover(node.id);
@@ -1080,27 +1105,86 @@ function MapNode(props: {
     <Link
       to={props.to}
       draggable={false}
-      title={`${node.key}${description}`}
+      title={nodeTitle(node, summary, true)}
       onMouseEnter={point}
       onMouseLeave={() => props.onHover(null)}
       onFocus={point}
       onBlur={() => props.onHover(null)}
       className={[
-        "absolute flex flex-col justify-center rounded-lg border bg-surface px-3 shadow-sm outline-none transition-[opacity,border-color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-primary",
+        "absolute flex items-center rounded-lg border bg-surface px-3 shadow-sm outline-none transition-[opacity,border-color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-primary",
         props.lit ? "border-slate-400 shadow-md" : "border-border hover:border-slate-400",
         props.dimmed ? "opacity-40" : "",
         summary?.archived ? "border-dashed" : "",
       ].join(" ")}
       style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
     >
-      <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-faint">
-        {typeName(node)}
-        {status && (
-          <span className={status === "deprecated" ? "text-amber-800" : ""}>· {status}</span>
+      <NodeContent
+        node={node}
+        summary={summary}
+        label={
+          <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-faint">
+            {typeName(node)}
+            {status && (
+              <span className={status === "deprecated" ? "text-amber-800" : ""}>· {status}</span>
+            )}
+          </span>
+        }
+        name={<span className="block truncate text-sm font-medium text-text">{node.key}</span>}
+      />
+    </Link>
+  );
+}
+
+/** Key, what its dot says for a feature, then its description */
+function nodeTitle(node: PlacedNode, summary: EntitySummary | undefined, described: boolean) {
+  const status = node.type === "feature" ? describeEnvironmentStatus(summary) : undefined;
+  return [
+    node.key,
+    ...(status ? [status] : []),
+    ...(described && summary?.description ? [summary.description] : []),
+  ].join("\n");
+}
+
+/**
+ * A node's two lines, its type over its key. In a column holding a feature, both lines sit past
+ * a gutter, so keys start level down the column, and a feature's status dot hangs in that gutter
+ * on its key's line, as list rows set the dot on the key's line. The dot dims with its node.
+ */
+function NodeContent(props: {
+  node: PlacedNode;
+  summary?: EntitySummary;
+  /** The type line, such as FEATURE · deprecated */
+  label: React.ReactNode;
+  /** The key, which truncates */
+  name: React.ReactNode;
+  /** On the middle box's dark fill */
+  inverse?: boolean;
+}) {
+  if (!props.node.dotted) {
+    return (
+      <span className="flex min-w-0 flex-1 flex-col justify-center">
+        {props.label}
+        {props.name}
+      </span>
+    );
+  }
+
+  return (
+    <span className="grid min-w-0 flex-1 grid-cols-[0.5rem_minmax(0,1fr)] items-center gap-x-1.5">
+      <span className="col-start-2">{props.label}</span>
+      <span className="row-start-2 flex justify-center">
+        {props.node.type === "feature" && (
+          <EnvironmentDot
+            summary={props.summary}
+            size="sm"
+            tooltip={false}
+            pulse={false}
+            inverse={props.inverse}
+          />
         )}
       </span>
-      <span className="truncate text-sm font-medium text-text">{node.key}</span>
-    </Link>
+      <span className="col-start-2 row-start-2 min-w-0">{props.name}</span>
+    </span>
   );
 }
 

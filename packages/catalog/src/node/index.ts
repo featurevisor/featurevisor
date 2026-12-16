@@ -61,6 +61,7 @@ import {
   toMetadataJson,
 } from "../metadata";
 import { getInheritedEnvironments, withInheritedEntries } from "../environmentInheritance";
+import { createReachReader, getFeatureEnvironmentStatus } from "./featureReach";
 import { rewriteCatalogHtml } from "./html";
 
 const CATALOG_SCHEMA_VERSION = "1";
@@ -795,6 +796,20 @@ function toLastModified(entry: CatalogHistoryEntry): LastModified {
   };
 }
 
+/**
+ * The oldest commit touching an entity's file, the one that added it. History is read with
+ * `--no-renames`, so a moved file counts as created where it now lives.
+ */
+function getCreated(
+  historyIndex: CatalogHistoryIndex,
+  type: CatalogHistoryEntityType,
+  key: string,
+  set?: string,
+): LastModified | undefined {
+  const entries = historyIndex.byEntity[getHistoryEntityKey(type, key, set)];
+  return entries?.length ? toLastModified(entries[entries.length - 1]) : undefined;
+}
+
 function getLastModified(
   historyIndex: CatalogHistoryIndex,
   type: CatalogHistoryEntityType,
@@ -849,6 +864,7 @@ function getEntitySummary(
     ...(type === "test" ? {} : getMetadataSummary(entity)),
     ...extra,
     lastModified: getLastModified(historyIndex, type, key, set),
+    created: getCreated(historyIndex, type, key, set),
     href: `entities/${type}/${encodeKeyUrlPath(key)}.json`,
   };
 }
@@ -1047,53 +1063,6 @@ function getFeatureEnvironmentKeys(feature: ParsedFeature, environments?: string
   return Array.from(found).sort();
 }
 
-function getFeatureRulesForEnvironment(feature: ParsedFeature, environment: string) {
-  if (Array.isArray(feature.rules)) {
-    return feature.rules;
-  }
-
-  return feature.rules?.[environment] || [];
-}
-
-function isFeatureExposedInEnvironment(feature: ParsedFeature, environment: string) {
-  const featureExpose = feature.expose as Record<string, unknown> | boolean | undefined;
-  const rules = feature.rules as Record<string, any> | any[] | undefined;
-  const environmentRules = !Array.isArray(rules) ? rules?.[environment] : undefined;
-
-  if (environmentRules?.expose === false) {
-    return false;
-  }
-
-  if (featureExpose === false) {
-    return false;
-  }
-
-  if (
-    featureExpose &&
-    typeof featureExpose === "object" &&
-    !Array.isArray(featureExpose) &&
-    featureExpose[environment] === false
-  ) {
-    return false;
-  }
-
-  return true;
-}
-
-function isFeatureEnabledInEnvironment(feature: ParsedFeature, environment: string) {
-  if (feature.archived === true) {
-    return false;
-  }
-
-  if (!isFeatureExposedInEnvironment(feature, environment)) {
-    return false;
-  }
-
-  return getFeatureRulesForEnvironment(feature, environment).some(
-    (rule: { percentage?: number }) => (rule.percentage || 0) > 0,
-  );
-}
-
 function stripDescriptions(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripDescriptions);
   if (!value || typeof value !== "object") return value;
@@ -1124,50 +1093,6 @@ function getFeatureEnvironmentsDiffer(feature: ParsedFeature, environments?: str
   );
 
   return signatures.size > 1;
-}
-
-function getFeatureEnvironmentStatus(
-  feature: ParsedFeature,
-): Pick<EntitySummary, "environmentStatus" | "environmentStatusEnvironment"> {
-  // Without environments, rules are a flat list and the feature is simply live or not.
-  if (Array.isArray(feature.rules)) {
-    const enabled =
-      feature.archived !== true &&
-      feature.expose !== false &&
-      feature.rules.some((rule: { percentage?: number }) => (rule.percentage || 0) > 0);
-
-    return { environmentStatus: enabled ? "enabled" : "disabled" };
-  }
-
-  const environments = Object.keys(feature.rules || {});
-  const productionEnvironment = environments.find((environment) =>
-    environment.toLowerCase().startsWith("prod"),
-  );
-
-  if (!productionEnvironment) {
-    return {};
-  }
-
-  if (isFeatureEnabledInEnvironment(feature, productionEnvironment)) {
-    return {
-      environmentStatus: "production",
-      environmentStatusEnvironment: productionEnvironment,
-    };
-  }
-
-  for (const environment of environments) {
-    if (isFeatureEnabledInEnvironment(feature, environment)) {
-      return {
-        environmentStatus: "other",
-        environmentStatusEnvironment: productionEnvironment,
-      };
-    }
-  }
-
-  return {
-    environmentStatus: "disabled",
-    environmentStatusEnvironment: productionEnvironment,
-  };
 }
 
 function toCatalogHistoryEntry(entry: HistoryEntry, set?: string): CatalogHistoryEntry {
@@ -2515,14 +2440,24 @@ async function buildSetCatalog(
     { type: "variable", keys: variableKeys, entities: maps.variable },
   ];
 
+  // Each feature's reach per environment, counting what the features it depends on get there,
+  // for the status dot. Read lazily, each environment walked once per set.
+  const reachOf = createReachReader({
+    features: maps.feature,
+    segments: maps.segment,
+    inheritEnvironments: projectConfig.inheritEnvironments,
+  });
+
   const detailsStartedAt = context.progress.step("Writing entity details");
   for (const plan of entityPlan) {
     for (const key of plan.keys) {
       const entity = plan.entities[key];
-      // Status and drift are about behaviour, so they read what each environment inherits too
+      // Drift is about behaviour, so it reads what each environment inherits too
       const resolved = withInheritedEntries(entity, projectConfig.inheritEnvironments);
       const featureEnvironmentStatus =
-        plan.type === "feature" ? getFeatureEnvironmentStatus(resolved) : {};
+        plan.type === "feature"
+          ? getFeatureEnvironmentStatus((environment) => reachOf(key, environment), environments)
+          : {};
       const sourceFileInfo = getSourceFileInfo(
         context.repositorySourceRootDirectoryPath,
         projectConfig,
@@ -2805,6 +2740,7 @@ async function buildSetCatalog(
             : undefined,
       }),
       lastModified,
+      created: getCreated(context.historyIndex, historyType, testSpec.key, set),
       href: `entities/test/${encodeKeyUrlPath(storageKey)}.json`,
     });
   }

@@ -2330,6 +2330,114 @@ describe("catalog export", () => {
     expect(detail.environments).toBeUndefined();
   });
 
+  it("counts the features a feature depends on in its status", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-"));
+    const features: Record<string, unknown> = {
+      liveChat: {
+        key: "liveChat",
+        description: "Live chat",
+        bucketBy: "userId",
+        rules: {
+          staging: [{ key: "everyone", conditions: "*", percentage: 100 }],
+          production: [{ key: "everyone", conditions: "*", percentage: 0 }],
+        },
+      },
+      chatFileUpload: {
+        key: "chatFileUpload",
+        description: "Files in chat",
+        bucketBy: "userId",
+        conditions: [{ feature: "liveChat" }],
+        rules: {
+          staging: [{ key: "everyone", conditions: "*", percentage: 100 }],
+          production: [{ key: "everyone", conditions: "*", percentage: 50 }],
+        },
+      },
+      stagingOnly: {
+        key: "stagingOnly",
+        description: "Tried in staging",
+        bucketBy: "userId",
+        rules: { staging: [{ key: "everyone", conditions: "*", percentage: 50 }] },
+      },
+    };
+    const datasource = {
+      ...createDatasource(),
+      listFeatures: async () => Object.keys(features),
+      readFeature: async (key: string) => features[key],
+    };
+
+    await exportCatalog(createRuntime(), root, createProjectConfig(root), datasource, {
+      compactStorage: false,
+      copyAssets: false,
+    });
+
+    const index = JSON.parse(
+      fs.readFileSync(path.join(root, "catalog", "data", "root", "index.json"), "utf8"),
+    );
+    const summaryOf = (key: string) =>
+      index.entities.feature.find((entity: { key: string }) => entity.key === key);
+
+    expect(summaryOf("chatFileUpload")).toMatchObject({
+      environmentStatus: "other",
+      environmentStatusEnvironment: "production",
+    });
+    expect(summaryOf("liveChat")).toMatchObject({ environmentStatus: "other" });
+    // Production comes from the project's environments, so a feature without rules there has a dot
+    expect(summaryOf("stagingOnly")).toMatchObject({
+      environmentStatus: "other",
+      environmentStatusEnvironment: "production",
+    });
+  });
+
+  it("records the commit that created each entity beside its last change", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-"));
+    const commit = (hash: string, author: string, timestamp: string, keys: string[]) => ({
+      commit: hash,
+      author,
+      timestamp,
+      entities: keys.map((key) => ({ type: "feature", key })),
+    });
+    const datasource = {
+      ...createDatasource(),
+      listFeatures: async () => ["checkout", "pricing"],
+      readFeature: async (key: string) => ({
+        key,
+        description: key,
+        bucketBy: "userId",
+        rules: { staging: [], production: [] },
+      }),
+      // Newest first, as Git logs it
+      listHistoryEntries: async () => [
+        commit("c3", "Carol", "2026-03-01T00:00:00.000Z", ["checkout"]),
+        commit("c2", "Bob", "2026-02-01T00:00:00.000Z", ["pricing", "checkout"]),
+        commit("c1", "Alice", "2026-01-01T00:00:00.000Z", ["checkout"]),
+      ],
+    };
+
+    await exportCatalog(createRuntime(), root, createProjectConfig(root), datasource, {
+      compactStorage: false,
+      copyAssets: false,
+    });
+
+    const index = JSON.parse(
+      fs.readFileSync(path.join(root, "catalog", "data", "root", "index.json"), "utf8"),
+    );
+    const summaryOf = (key: string) =>
+      index.entities.feature.find((entity: { key: string }) => entity.key === key);
+
+    expect(summaryOf("checkout").lastModified).toEqual({
+      commit: "c3",
+      author: "Carol",
+      timestamp: "2026-03-01T00:00:00.000Z",
+    });
+    expect(summaryOf("checkout").created).toEqual({
+      commit: "c1",
+      author: "Alice",
+      timestamp: "2026-01-01T00:00:00.000Z",
+    });
+    // One commit is both its last change and the one that created it
+    expect(summaryOf("pricing").created).toEqual(summaryOf("pricing").lastModified);
+  });
+
   it("exports usage locations, test summaries, previews and report results", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-"));
     const base = createDatasource();

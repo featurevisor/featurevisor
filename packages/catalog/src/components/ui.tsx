@@ -112,6 +112,13 @@ export function HoverTooltip(props: {
   label: string;
   children: React.ReactNode;
   className?: string;
+  /** For a label that names a picture, such as a status dot */
+  role?: "img";
+  /**
+   * Centred over what it describes, or starting at its left edge, for a small mark near the
+   * start of a row whose label should read across the row rather than spill to its left
+   */
+  align?: "center" | "start";
 }) {
   const ref = React.useRef<HTMLSpanElement | null>(null);
   const [tooltipPosition, setTooltipPosition] = React.useState<{
@@ -127,7 +134,7 @@ export function HoverTooltip(props: {
     }
 
     setTooltipPosition({
-      left: rect.left + rect.width / 2,
+      left: props.align === "start" ? rect.left - 8 : rect.left + rect.width / 2,
       top: rect.top,
     });
   }
@@ -140,6 +147,7 @@ export function HoverTooltip(props: {
     <span
       ref={ref}
       className={`relative inline-flex ${props.className || ""}`}
+      role={props.role}
       aria-label={props.label}
       onMouseEnter={showTooltip}
       onMouseLeave={hideTooltip}
@@ -150,7 +158,7 @@ export function HoverTooltip(props: {
       {tooltipPosition &&
         createPortal(
           <span
-            className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded bg-header px-2 py-1 text-xs font-semibold text-header-text shadow-lg"
+            className={`pointer-events-none fixed z-50 -translate-y-full whitespace-nowrap rounded bg-header px-2 py-1 text-xs font-semibold text-header-text shadow-lg dark:ring-1 dark:ring-white/10 ${props.align === "start" ? "" : "-translate-x-1/2"}`}
             style={{
               left: tooltipPosition.left,
               top: tooltipPosition.top - 8,

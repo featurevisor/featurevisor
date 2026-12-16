@@ -44,6 +44,7 @@ const fields: Record<keyof EntitySummary, Kind> = {
   deadlines: "strings",
   metadataTerms: "strings",
   lastModified: "modified",
+  created: "modified",
 };
 
 const format = "featurevisor.catalog.index";

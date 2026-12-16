@@ -1,6 +1,5 @@
 import * as React from "react";
 import { prefetchEntityDetail } from "../api";
-import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { useCatalog } from "../context/CatalogContext";
@@ -44,6 +43,7 @@ import {
   type DeadlineClock,
 } from "../metadata";
 import { DeadlineRowBadge, qualifierToken } from "../components/metadata";
+import { EnvironmentDot } from "../components/EnvironmentDot";
 import { FilterMenus, type FilterChip } from "../components/filterMenus";
 
 const LIST_INITIAL_LIMIT = 1000;
@@ -73,23 +73,33 @@ function isEntityPath(value: string | undefined): value is EntityPath {
   );
 }
 
-type SortOrder = "name" | "-name" | "modified";
+type SortOrder = "name" | "-name" | "modified" | "created";
 
 const SORT_LABELS: Record<SortOrder, string> = {
   name: "Name A-Z",
   "-name": "Name Z-A",
   modified: "Recently modified",
+  created: "Recently created",
 };
 
 function getSortOrder(sortValue: string | null): SortOrder {
   if (sortValue === "-name" || sortValue === "name:desc" || sortValue === "desc") return "-name";
   if (sortValue === "modified" || sortValue === "-modified") return "modified";
+  if (sortValue === "created" || sortValue === "-created") return "created";
 
   return "name";
 }
 
-function getModifiedTime(entity: EntitySummary) {
-  const time = entity.lastModified ? Date.parse(entity.lastModified.timestamp) : NaN;
+/** The commit a row shows and a date sort orders by: when it was created, or last modified */
+type RowDate = "lastModified" | "created";
+
+function getRowDate(sortOrder: SortOrder): RowDate {
+  return sortOrder === "created" ? "created" : "lastModified";
+}
+
+function getTime(entity: EntitySummary, date: RowDate) {
+  const commit = entity[date];
+  const time = commit ? Date.parse(commit.timestamp) : NaN;
 
   return Number.isNaN(time) ? 0 : time;
 }
@@ -577,8 +587,9 @@ export function getListEntities(
 ): EntitySummary[] {
   const matches = createQueryMatcher(query, context);
   const filtered = entities.filter(matches);
-  if (sortOrder === "modified") {
-    const times = new Map(filtered.map((entity) => [entity, getModifiedTime(entity)]));
+  if (sortOrder === "modified" || sortOrder === "created") {
+    const date = getRowDate(sortOrder);
+    const times = new Map(filtered.map((entity) => [entity, getTime(entity, date)]));
     return filtered.sort(
       (left, right) =>
         times.get(right)! - times.get(left)! || keyCollator.compare(left.key, right.key),
@@ -677,19 +688,21 @@ const ListRow = React.memo(function ListRow(props: {
   entity: EntitySummary;
   type: CatalogEntityType;
   setKey?: string;
+  /** The date on the row's right, the one the list is sorted by when it sorts by a date */
+  date: RowDate;
 }) {
   const { entity, type, setKey } = props;
   const hint = getRowHint(entity);
   const description = entity.description || "No description";
   const trailingMeta = <RowTrailingMeta entity={entity} type={type} />;
-  const lastModified = (
+  const when = (
     <span className="hidden text-right text-[11px] text-muted whitespace-nowrap sm:inline-flex">
-      <LastModified entity={entity} />
+      <RowCommit entity={entity} date={props.date} />
     </span>
   );
 
   if (type === "test") {
-    return <TestListRow entity={entity} setKey={setKey} lastModified={lastModified} />;
+    return <TestListRow entity={entity} setKey={setKey} when={when} />;
   }
 
   if (type === "feature") {
@@ -703,10 +716,7 @@ const ListRow = React.memo(function ListRow(props: {
       >
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_auto] gap-x-3 gap-y-1">
           <div className="col-start-1 row-start-1 flex h-6 shrink-0 items-center justify-center">
-            <EnvironmentDot
-              status={entity.environmentStatus}
-              environment={entity.environmentStatusEnvironment}
-            />
+            <EnvironmentDot summary={entity} line="text-sm leading-snug" />
           </div>
           <div className={`col-span-2 col-start-2 ${ROW_HEAD_CLASS}`}>
             <div className={ROW_KEY_CLASS}>
@@ -721,7 +731,7 @@ const ListRow = React.memo(function ListRow(props: {
             <span className="min-w-0 truncate text-sm text-muted">{description}</span>
           </div>
           <div className="col-start-3 row-start-2 flex min-h-5 w-full items-center justify-end">
-            {lastModified}
+            {when}
           </div>
         </div>
       </Link>
@@ -768,7 +778,7 @@ const ListRow = React.memo(function ListRow(props: {
           <span className="min-w-0 truncate text-sm text-muted">{description}</span>
         </div>
         <div className="col-start-2 row-start-2 flex min-h-5 w-full items-center justify-end">
-          {lastModified}
+          {when}
         </div>
       </div>
     </Link>
@@ -783,11 +793,7 @@ const TEST_KIND_LABELS: Record<string, string> = {
   query: "Query",
 };
 
-function TestListRow(props: {
-  entity: EntitySummary;
-  setKey?: string;
-  lastModified: React.ReactNode;
-}) {
+function TestListRow(props: { entity: EntitySummary; setKey?: string; when: React.ReactNode }) {
   const { entity } = props;
   const kind = entity.testKind;
   const count = entity.assertionCount ?? 0;
@@ -839,7 +845,7 @@ function TestListRow(props: {
           {summary && <span className="min-w-0 truncate text-sm text-muted">{summary}</span>}
         </div>
         <div className="col-start-2 row-start-2 flex min-h-5 items-center justify-end">
-          {props.lastModified}
+          {props.when}
         </div>
         {details && <p className="col-span-2 row-start-3 text-xs text-muted">{details}</p>}
       </div>
@@ -847,109 +853,34 @@ function TestListRow(props: {
   );
 }
 
-/** The date alone keeps rows light; the author is in the hover text. */
-/** Who last changed the entity (as an avatar, named on hover) and when, to the minute. */
-function LastModified(props: { entity: EntitySummary }) {
-  const lastModified = props.entity.lastModified;
+const ROW_DATE_LABELS: Record<RowDate, string> = {
+  lastModified: "Last modified",
+  created: "Created",
+};
 
-  if (!lastModified) return null;
+/**
+ * Who made the commit a row shows, as an avatar named on hover, and when, to the minute: the
+ * last change, or the one that created it when the list is sorted by that.
+ */
+function RowCommit(props: { entity: EntitySummary; date: RowDate }) {
+  const commit = props.entity[props.date];
 
-  const formatted = formatDateTime(lastModified.timestamp);
+  if (!commit) return null;
+
+  const formatted = formatDateTime(commit.timestamp);
 
   return (
     // The avatar sits last, on the row's right edge, so avatars line up in one column
     // however long each timestamp is.
     <span className="inline-flex items-center gap-2">
       <time
-        dateTime={lastModified.timestamp}
-        title={`Last modified ${formatFullTimestamp(lastModified.timestamp)} by ${lastModified.author}`}
+        dateTime={commit.timestamp}
+        title={`${ROW_DATE_LABELS[props.date]} ${formatFullTimestamp(commit.timestamp)} by ${commit.author}`}
         className="tabular-nums"
       >
         {formatted}
       </time>
-      <AuthorAvatar name={lastModified.author} size="sm" />
-    </span>
-  );
-}
-
-function EnvironmentDot(props: {
-  status?: EntitySummary["environmentStatus"];
-  environment?: string;
-  className?: string;
-}) {
-  const ref = React.useRef<HTMLSpanElement | null>(null);
-  const [tooltipPosition, setTooltipPosition] = React.useState<{
-    left: number;
-    top: number;
-  } | null>(null);
-
-  if (!props.status) {
-    return null;
-  }
-
-  const live = props.status === "production" || props.status === "enabled";
-  const tooltip =
-    props.status === "enabled"
-      ? "Enabled"
-      : props.status === "production"
-        ? `Enabled in ${props.environment || "production"}`
-        : props.status === "other"
-          ? "Enabled in non-production environments"
-          : props.environment
-            ? "Disabled everywhere"
-            : "Disabled";
-  const dotClass = live
-    ? "bg-green-500"
-    : props.status === "other"
-      ? "bg-amber-500"
-      : "bg-slate-300";
-
-  function showTooltip() {
-    const rect = ref.current?.getBoundingClientRect();
-
-    if (!rect) {
-      return;
-    }
-
-    setTooltipPosition({
-      left: rect.left + rect.width / 2,
-      top: rect.top,
-    });
-  }
-
-  function hideTooltip() {
-    setTooltipPosition(null);
-  }
-
-  return (
-    <span
-      ref={ref}
-      className={`relative inline-flex ${props.className || ""}`}
-      aria-label={tooltip}
-      onMouseEnter={showTooltip}
-      onMouseLeave={hideTooltip}
-      onFocus={showTooltip}
-      onBlur={hideTooltip}
-    >
-      <span className="relative flex h-3 w-3">
-        {live && (
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75 motion-reduce:hidden" />
-        )}
-        <span className={`relative inline-flex h-3 w-3 rounded-full ${dotClass}`} />
-      </span>
-      {tooltipPosition &&
-        createPortal(
-          <span
-            className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded bg-header px-2 py-1 text-xs font-semibold text-header-text shadow-lg"
-            style={{
-              left: tooltipPosition.left,
-              top: tooltipPosition.top - 8,
-            }}
-          >
-            {tooltip}
-          </span>,
-          document.body,
-        )}
+      <AuthorAvatar name={commit.author} size="sm" />
     </span>
   );
 }
@@ -1088,7 +1019,8 @@ export function ListPage() {
 
   const visible = filtered.slice(0, loadAll ? rendered : LIST_INITIAL_LIMIT);
   const hasHiddenEntities = filtered.length > LIST_INITIAL_LIMIT && !loadAll;
-  const hasTimestamps = visible.some((entity) => entity.lastModified);
+  const rowDate = getRowDate(sortOrder);
+  const hasTimestamps = visible.some((entity) => entity[rowDate]);
 
   return (
     <div className="space-y-4">
@@ -1170,11 +1102,11 @@ export function ListPage() {
             filter pills, whose wrapping would otherwise crowd it. Phones hide timestamps. */}
         {hasTimestamps && (
           <div className="hidden justify-end px-6 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint sm:flex">
-            Last modified
+            {ROW_DATE_LABELS[rowDate]}
           </div>
         )}
         {visible.map((entity) => (
-          <ListRow key={entity.key} entity={entity} type={type} setKey={setKey} />
+          <ListRow key={entity.key} entity={entity} type={type} setKey={setKey} date={rowDate} />
         ))}
       </div>
 

@@ -86,6 +86,8 @@ export interface EntitySummary {
   /** The rest of its metadata, as "path=value" strings for filters and search. */
   metadataTerms?: string[];
   lastModified?: LastModified;
+  /** The commit that first added its file at its current path, for sorting lists by it */
+  created?: LastModified;
   href: string;
 }
 
