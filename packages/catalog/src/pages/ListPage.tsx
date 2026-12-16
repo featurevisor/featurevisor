@@ -703,7 +703,7 @@ const ListRow = React.memo(function ListRow(props: {
       >
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_auto] gap-x-3 gap-y-1">
           <div className="col-start-1 row-start-1 flex h-6 shrink-0 items-center justify-center">
-            <EnvironmentDot summary={entity} />
+            <EnvironmentDot summary={entity} line="text-sm leading-snug" />
           </div>
           <div className={`col-span-2 col-start-2 ${ROW_HEAD_CLASS}`}>
             <div className={ROW_KEY_CLASS}>

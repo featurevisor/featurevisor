@@ -65,6 +65,8 @@ export function EnvironmentDot(props: {
   pulse?: boolean;
   /** On a dark fill, such as the map's middle box, where grey would vanish in the dark theme */
   inverse?: boolean;
+  /** The font size and line height of the key beside it, `text-sm leading-5` unless told */
+  line?: string;
   className?: string;
 }) {
   const status = props.summary?.environmentStatus;
@@ -81,12 +83,20 @@ export function EnvironmentDot(props: {
         : // Quietest of the three, yet still a status rather than an empty slot, in either theme
           "bg-slate-400";
   const size = SIZES[props.size || "md"];
+  // Keys are mostly lowercase, and the eye reads a lowercase word at the middle of its x-height,
+  // below the middle of its line. So the dot sits on an invisible line set like the key beside
+  // it, and `vertical-align: middle` puts its centre at that line's baseline plus half its
+  // x-height, in whatever font the system gives. Set side by side and centred on one axis, as
+  // every place draws it, the dot's line and the key's share a baseline.
   const dot = (
-    <span className={`relative flex ${size}`}>
-      {live && props.pulse !== false && (
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75 motion-reduce:hidden" />
-      )}
-      <span className={`relative inline-flex rounded-full ${size} ${color}`} />
+    <span className={`block whitespace-nowrap ${props.line || "text-sm leading-5"}`}>
+      {"\u200b"}
+      <span className={`relative inline-block align-middle ${size}`}>
+        {live && props.pulse !== false && (
+          <span className="absolute inset-0 animate-ping rounded-full bg-green-400 opacity-75 motion-reduce:hidden" />
+        )}
+        <span className={`absolute inset-0 rounded-full ${color}`} />
+      </span>
     </span>
   );
 

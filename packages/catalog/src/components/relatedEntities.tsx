@@ -35,31 +35,43 @@ function RelatedEntityRow(props: {
 
   return (
     <li>
+      {/* A grid, as list rows are, so the dot is centred on the key's whole first line, however
+          tall a badge makes it, and the description lines up with the key past the dot. The
+          8 px dot keeps 6 px from its key, as in the dependency map */}
       <Link
         to={getEntityRoute(props.type, props.entityKey, props.setKey)}
-        className="group flex h-full min-w-0 items-start gap-2.5 rounded-lg px-3 py-2 transition-colors hover:bg-elevated"
+        className={[
+          "group grid h-full min-w-0 content-start items-center gap-x-1.5 rounded-lg px-3 py-2 transition-colors hover:bg-elevated",
+          status ? "grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]",
+        ].join(" ")}
       >
-        {status && <EnvironmentDot summary={summary} size="sm" className="mt-1.5" />}
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-2">
-            <EntityKey
-              value={props.entityKey}
-              className="text-sm font-medium text-text group-hover:underline"
-            />
-            {props.type === "variable" && summary?.variableType && (
-              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] leading-none text-slate-600">
-                {summary.variableType}
-              </code>
-            )}
-            {props.badge && <Badge tone="info">{props.badge}</Badge>}
-            {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
-            {summary?.archived && <Badge tone="danger">archived</Badge>}
-          </span>
-          {summary?.description && (
-            <span className="mt-0.5 block truncate text-xs text-muted">{summary.description}</span>
+        {status && <EnvironmentDot summary={summary} size="sm" line="text-sm leading-snug" />}
+        <span className="flex min-w-0 items-center gap-2">
+          <EntityKey
+            value={props.entityKey}
+            className="text-sm font-medium text-text group-hover:underline"
+          />
+          {props.type === "variable" && summary?.variableType && (
+            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] leading-none text-slate-600">
+              {summary.variableType}
+            </code>
           )}
-          {props.note && <span className="mt-0.5 block text-xs text-faint">{props.note}</span>}
+          {props.badge && <Badge tone="info">{props.badge}</Badge>}
+          {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
+          {summary?.archived && <Badge tone="danger">archived</Badge>}
         </span>
+        {summary?.description && (
+          <span
+            className={`mt-0.5 block truncate text-xs text-muted ${status ? "col-start-2" : ""}`}
+          >
+            {summary.description}
+          </span>
+        )}
+        {props.note && (
+          <span className={`mt-0.5 block text-xs text-faint ${status ? "col-start-2" : ""}`}>
+            {props.note}
+          </span>
+        )}
       </Link>
     </li>
   );

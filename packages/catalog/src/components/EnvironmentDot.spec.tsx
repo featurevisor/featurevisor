@@ -124,6 +124,20 @@ describe("the dot", () => {
     ).not.toContain("animate-ping");
   });
 
+  it("sits on a line set like its key, centred on the key's lowercase letters", () => {
+    // `vertical-align: middle` puts the dot's centre at the baseline plus half the x-height of an
+    // invisible line set like the key, so it lines up with lowercase keys in any font
+    const map = renderToStaticMarkup(<EnvironmentDot summary={held} size="sm" />);
+    expect(map).toContain(
+      '<span class="block whitespace-nowrap text-sm leading-5">\u200b<span class="relative inline-block align-middle h-2 w-2">',
+    );
+
+    const list = renderToStaticMarkup(
+      <EnvironmentDot summary={held} line="text-sm leading-snug" />,
+    );
+    expect(list).toContain('<span class="block whitespace-nowrap text-sm leading-snug">');
+  });
+
   it("draws nothing without a status", () => {
     expect(renderToStaticMarkup(<EnvironmentDot summary={{}} />)).toBe("");
   });
@@ -241,7 +255,7 @@ describe("the dot in the dependency map", () => {
     expect(html).not.toContain("animate-ping");
     // The middle feature is amber here, so its dot keeps the colour of what users get
     expect(html).toMatch(
-      /aria-label="Enabled outside production only\. Held back[^"]*"[^>]*><span class="relative flex h-2 w-2"><span class="relative inline-flex rounded-full h-2 w-2 bg-amber-500"/,
+      /aria-label="Enabled outside production only\. Held back[^"]*"[^>]*>.*?<span class="absolute inset-0 rounded-full bg-amber-500"/,
     );
   });
 
