@@ -50,7 +50,6 @@ export function EnvironmentDot(props: {
   inverse?: boolean;
   /** The font size and line height of the key beside it, `text-sm leading-5` unless told */
   line?: string;
-  className?: string;
 }) {
   const status = props.summary?.environmentStatus;
   const label = describeEnvironmentStatus(props.summary);
@@ -85,23 +84,14 @@ export function EnvironmentDot(props: {
 
   if (props.tooltip === false) {
     return (
-      <span
-        role="img"
-        aria-label={label}
-        className={`relative inline-flex shrink-0 ${props.className || ""}`}
-      >
+      <span role="img" aria-label={label} className="relative inline-flex shrink-0">
         {dot}
       </span>
     );
   }
 
   return (
-    <HoverTooltip
-      label={label}
-      role="img"
-      align="start"
-      className={`shrink-0 ${props.className || ""}`}
-    >
+    <HoverTooltip label={label} role="img" align="start" className="shrink-0">
       {dot}
     </HoverTooltip>
   );

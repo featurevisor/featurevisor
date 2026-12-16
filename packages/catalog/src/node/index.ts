@@ -61,7 +61,7 @@ import {
   toMetadataJson,
 } from "../metadata";
 import { getInheritedEnvironments, withInheritedEntries } from "../environmentInheritance";
-import { getFeatureEnvironmentStatus, getFeatureReaches } from "./featureReach";
+import { createReachReader, getFeatureEnvironmentStatus } from "./featureReach";
 import { rewriteCatalogHtml } from "./html";
 
 const CATALOG_SCHEMA_VERSION = "1";
@@ -2441,11 +2441,10 @@ async function buildSetCatalog(
   ];
 
   // Each feature's reach per environment, counting what the features it depends on get there,
-  // for the status dot. Worked out once per set, before any summary reads it.
-  const featureReaches = getFeatureReaches({
+  // for the status dot. Read lazily, each environment walked once per set.
+  const reachOf = createReachReader({
     features: maps.feature,
     segments: maps.segment,
-    environments,
     inheritEnvironments: projectConfig.inheritEnvironments,
   });
 
@@ -2453,11 +2452,11 @@ async function buildSetCatalog(
   for (const plan of entityPlan) {
     for (const key of plan.keys) {
       const entity = plan.entities[key];
-      // Status and drift are about behaviour, so they read what each environment inherits too
+      // Drift is about behaviour, so it reads what each environment inherits too
       const resolved = withInheritedEntries(entity, projectConfig.inheritEnvironments);
       const featureEnvironmentStatus =
         plan.type === "feature"
-          ? getFeatureEnvironmentStatus(featureReaches[key], environments)
+          ? getFeatureEnvironmentStatus((environment) => reachOf(key, environment), environments)
           : {};
       const sourceFileInfo = getSourceFileInfo(
         context.repositorySourceRootDirectoryPath,

@@ -2,8 +2,8 @@ import { allConditionsAreMatched } from "@featurevisor/sdk";
 import type { ParsedFeature } from "@featurevisor/types";
 
 import {
+  createReachReader,
   getFeatureEnvironmentStatus,
-  getFeatureReaches,
   NO_ENVIRONMENT,
   readConditions,
   type Reach,
@@ -43,12 +43,25 @@ function reachesOf(
   segments: Record<string, { conditions: unknown }> = {},
   options: { environments?: string[]; inheritEnvironments?: Record<string, { from: string }> } = {},
 ) {
-  return getFeatureReaches({
+  const environments = "environments" in options ? options.environments : ENVIRONMENTS;
+  const reachOf = createReachReader({
     features: Object.fromEntries(features.map((entry) => [entry.key, entry])),
     segments,
-    environments: "environments" in options ? options.environments : ENVIRONMENTS,
     inheritEnvironments: options.inheritEnvironments,
   });
+  // Each feature's reach in every environment, and the status the export gives it
+  return Object.fromEntries(
+    features.map(({ key }) => {
+      const reachIn = (environment: string) => reachOf(key, environment);
+      const reach = Object.fromEntries(
+        (environments?.length ? environments : [NO_ENVIRONMENT]).map((environment) => [
+          environment,
+          reachIn(environment),
+        ]),
+      );
+      return [key, { reach, status: getFeatureEnvironmentStatus(reachIn, environments) }];
+    }),
+  );
 }
 
 const liveChatOff = feature("liveChat", {
@@ -65,7 +78,7 @@ describe("feature reach", () => {
 
     expect(reaches.chatFileUpload.reach.production).toBe("none");
     expect(reaches.chatFileUpload.reach.staging).toBe("some");
-    expect(getFeatureEnvironmentStatus(reaches.chatFileUpload, ENVIRONMENTS)).toEqual({
+    expect(reaches.chatFileUpload.status).toEqual({
       environmentStatus: "other",
       environmentStatusEnvironment: "production",
     });
@@ -198,9 +211,7 @@ describe("feature reach", () => {
       feature("chatFileUpload", everywhere([{ feature: "liveChat" }], 100)),
     ]);
 
-    expect(
-      getFeatureEnvironmentStatus(reaches.chatFileUpload, ENVIRONMENTS).environmentStatus,
-    ).toBe("other");
+    expect(reaches.chatFileUpload.status.environmentStatus).toBe("other");
   });
 
   it("never reaches a rule after one every context matches", () => {
@@ -256,12 +267,35 @@ describe("feature reach", () => {
       feature("noRules", {}),
     ]);
 
-    expect(getFeatureEnvironmentStatus(reaches.stagingOnly, ENVIRONMENTS).environmentStatus).toBe(
-      "other",
-    );
-    expect(getFeatureEnvironmentStatus(reaches.noRules, ENVIRONMENTS).environmentStatus).toBe(
-      "disabled",
-    );
+    expect(reaches.stagingOnly.status.environmentStatus).toBe("other");
+    expect(reaches.noRules.status.environmentStatus).toBe("disabled");
+  });
+
+  it("reads other environments only when production has no reach", () => {
+    const asked: string[] = [];
+    const reachIn = (reaches: Record<string, Reach>) => (environment: string) => {
+      asked.push(environment);
+      return reaches[environment];
+    };
+    const environments = ["dev", "staging", "production"];
+
+    expect(
+      getFeatureEnvironmentStatus(
+        reachIn({ dev: "none", staging: "none", production: "some" }),
+        environments,
+      ).environmentStatus,
+    ).toBe("production");
+    expect(asked).toEqual(["production"]);
+
+    asked.length = 0;
+    expect(
+      getFeatureEnvironmentStatus(
+        reachIn({ dev: "everyone", staging: "none", production: "none" }),
+        environments,
+      ).environmentStatus,
+    ).toBe("other");
+    // The first other environment that reaches anyone settles it
+    expect(asked).toEqual(["production", "dev"]);
   });
 
   it("works without environments", () => {
@@ -279,10 +313,10 @@ describe("feature reach", () => {
     );
 
     expect(reaches.chatFileUpload.reach[NO_ENVIRONMENT]).toBe("none");
-    expect(getFeatureEnvironmentStatus(reaches.chatFileUpload, undefined)).toEqual({
+    expect(reaches.chatFileUpload.status).toEqual({
       environmentStatus: "disabled",
     });
-    expect(getFeatureEnvironmentStatus(reaches.liveChat, undefined)).toEqual({
+    expect(reaches.liveChat.status).toEqual({
       environmentStatus: "disabled",
     });
   });
