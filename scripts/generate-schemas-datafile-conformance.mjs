@@ -351,14 +351,21 @@ const forms = [
   ["subscription", "topics=news&topics=offers"],
   ["subscription", "topics=news"],
   ["subscription", "topics[]=news&topics[]=offers"],
-  // Rows keep their place, whatever the names' order, and an empty box keeps its row.
+  // An item of a list of values is a value, so an empty one named by its index keeps its
+  // place, while a name given again adds no item for an empty text.
+  ["subscription", "topics.0=&topics.3=news&topics=&topics=offers"],
+  // Rows come in index order, whatever the names' order, numbered from 0, so a removed row
+  // leaves no gap, and a row whose inputs were all empty stays as an empty object.
   ["subscription", "readers.1.email=b&readers.0.email=a&readers.1.role=owner"],
   ["subscription", "readers[0].email=a&readers[0][role]=owner&readers[2].email=c&amount=1"],
-  // A far index fills no list, and neither do many small gaps together.
+  ["subscription", "readers.4.email=&readers.9.email=b"],
+  // A far index is one row, since rows are no more than the names posted.
   ["subscription", "readers.5000000.email=a&amount=1"],
   ["subscription", "readers.3.email=a"],
-  // An open object's keys, and names that reach for a prototype.
+  // An open object's keys, a key with a dot quoted in brackets, and names that reach for a
+  // prototype, which are left out.
   ["subscription", "labels.colour=red&labels.__proto__=x&__proto__.admin=true&constructor=1"],
+  ["subscription", 'labels["member.joined"]=yes&labels.prototype=x&labels.constructor=y'],
   // The fields a choice brings, and those of a variant.
   ["signUp", "accountType=business&taxId=DE123456789&email=a@b.co&newsletter=on"],
   ["payment", "method=bank&amount=500&iban=NL1&cardToken="],

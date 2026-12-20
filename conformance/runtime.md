@@ -1319,13 +1319,18 @@ these behaviours sit beside them:
     `1e3` in an integer field and an ID of twenty digits fail rather than
     change. `on` and `true` are true and `false` is false. Any other text stays
     as it is.
+  - A name with a `__proto__`, `prototype` or `constructor` step is left out,
+    so no form reaches an object's prototype. A key that holds a dot is quoted
+    in brackets, `labels["member.joined"]`, as `field` takes it.
   - An empty text leaves its field out, or makes it null where the field takes
-    null and is no list. The row it sits in is still there.
-  - Rows keep their index, and a row of objects that nothing was read for is an
-    empty one, while other lists close their gaps. A name with an index no
-    smaller than the number of names posted is left out, as is one that would
-    leave the lists more gaps, over the whole form, than that number, so a few
-    names never fill millions of rows.
+    null and is no list. An item of a list of values named by its index is a
+    value, so an empty one is an empty string and keeps its place. The row of
+    objects an empty text sits in is still there, as an empty object when all
+    its texts were empty.
+  - A list's rows come in index order and are numbered from 0, so a form that
+    removed a row reads the rest in order, and a far index is one row. Rows that
+    `[]` or a name given again add come after them, in the order posted. Every
+    row posted stays, so rows are never more than the names posted.
   - Last, a checkbox nobody ticked is false and a required list with nothing
     chosen is empty, at every depth, inside an object nothing was sent for too.
     An optional object is filled in only when that gives it every key it

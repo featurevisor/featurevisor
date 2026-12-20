@@ -3,8 +3,6 @@ import { isNode, isPlainObject, resolveNode, type Resolve } from "./engine.js";
 import { hasOwn, ownValue, parsePath, setOwn, type PathStep } from "./paths.js";
 import { locate } from "./store.js";
 
-type Container = Record<string, unknown> | unknown[];
-
 /** What a `number` field reads: a decimal with a point and an exponent, as number inputs post them. */
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 /** What an `integer` field reads: a sign and digits, so `55.000` or `1e3` stay text its type refuses. */
@@ -52,93 +50,112 @@ function readText(raw: FormDataEntryValue, type: string | undefined): unknown {
   return raw;
 }
 
-/** A step's key in the object or array it names. */
-function keyOf(step: PathStep): string | number {
-  return step.kind === "index" ? step.index : step.kind === "key" ? step.key : "*";
+/** Keys that lead to an object's prototype, which no name a form posts may reach. */
+const UNSAFE_KEYS = ["__proto__", "prototype", "constructor"];
+
+/**
+ * A list as it is read: its rows by index, then those `[]` or a repeated name
+ * add, in the order they were posted. Its rows are numbered from 0 in that
+ * order once everything is read, so a form that removed a row reads the rest.
+ */
+class Rows {
+  // Index keys of an object come in ascending order, and nothing else is ever a key here.
+  readonly byIndex: Record<number, unknown> = Object.create(null);
+  readonly added: unknown[] = [];
+}
+
+type Holder = Record<string, unknown> | Rows;
+
+function isHolder(value: unknown): value is Holder {
+  return value instanceof Rows || isPlainObject(value);
 }
 
 /**
- * Sets a value at a path, making the objects and arrays on the way. With `keep`,
- * an existing value stays. A path that would leave more gaps in the lists on
- * its way than `room` has left sets nothing, so a few names never fill
- * millions of rows.
+ * Sets a value at a path, making the objects and lists on the way. With `keep`,
+ * an existing value stays. A path whose steps do not fit what is there, such
+ * as an index into an object, sets nothing.
  */
 function setAt(
   root: Record<string, unknown>,
   steps: PathStep[],
   value: unknown,
-  room: { gaps: number },
   keep?: boolean,
 ): void {
-  // The gaps the path leaves in the lists it passes and those it makes, before anything is set.
-  let gaps = 0;
-  let at: unknown = root;
-  for (const step of steps) {
-    const length = Array.isArray(at) ? at.length : 0;
-    if (step.kind === "index" && step.index > length) gaps += step.index - length;
-    at =
-      step.kind !== "items" && at && typeof at === "object" ? ownValue(at, keyOf(step)) : undefined;
-  }
-  if (gaps > room.gaps) return;
-  room.gaps -= gaps;
-
-  let container: Container = root;
+  let holder: Holder = root;
   for (let index = 0; index < steps.length; index++) {
     const step = steps[index];
     const last = index === steps.length - 1;
     const next = steps[index + 1];
-    const makeChild = (): Container =>
-      next && (next.kind === "index" || next.kind === "items") ? [] : {};
+    const child = (existing: unknown): Holder =>
+      isHolder(existing)
+        ? existing
+        : next && (next.kind === "index" || next.kind === "items")
+          ? new Rows()
+          : {};
 
-    if (step.kind === "items") {
-      const list = container as unknown[];
-      if (last) list.push(value);
-      else {
-        const child = makeChild();
-        list.push(child);
-        container = child;
+    if (holder instanceof Rows) {
+      if (step.kind === "items") {
+        const made = last ? value : child(undefined);
+        holder.added.push(made);
+        if (last) return;
+        holder = made as Holder;
+        continue;
       }
+      if (step.kind !== "index") return;
+      const existing = holder.byIndex[step.index];
+      if (last) {
+        if (!keep || existing === undefined) holder.byIndex[step.index] = value;
+        return;
+      }
+      holder = holder.byIndex[step.index] = child(existing);
       continue;
     }
 
-    const key = keyOf(step);
-    const holder = container as Record<string | number, unknown>;
+    if (step.kind !== "key") return;
+    const existing = ownValue(holder, step.key);
     if (last) {
-      if (!keep || ownValue(holder, key) === undefined) setOwn(holder, key, value);
-    } else {
-      const existing = ownValue(holder, key);
-      const child = (
-        typeof existing === "object" && existing !== null ? existing : makeChild()
-      ) as Container;
-      setOwn(holder, key, child);
-      container = child;
+      if (!keep || existing === undefined) setOwn(holder, step.key, value);
+      return;
     }
+    const made = child(existing);
+    setOwn(holder, step.key, made);
+    holder = made;
   }
 }
 
-/** Keeps the row an empty input sits in, so the rows after it keep their indices. */
+/** A value as it was read, with each list's rows numbered from 0 in index order, then those added. */
+function finish(value: unknown): unknown {
+  if (value instanceof Rows) {
+    const rows: unknown[] = [];
+    for (const index of Object.keys(value.byIndex)) rows.push(finish(value.byIndex[Number(index)]));
+    for (const row of value.added) rows.push(finish(row));
+    return rows;
+  }
+  if (isPlainObject(value))
+    for (const key of Object.keys(value)) setOwn(value, key, finish(value[key]));
+  return value;
+}
+
+/** Keeps the row of objects an empty input sits in, so a row whose inputs were all empty is still posted. */
 function keepRow(
   root: Record<string, unknown>,
   steps: PathStep[],
   node: unknown,
   resolve: Resolve,
-  room: { gaps: number },
 ): void {
   for (let end = steps.length - 1; end >= 0; end--) {
     if (steps[end].kind !== "index") continue;
     const row = steps.slice(0, end + 1);
     const located = locate(resolve, node, row);
     if (located && isObjectNode(resolveNode(located.node, resolve))) {
-      setAt(root, row, {}, room, true);
+      setAt(root, row, {}, true);
       return;
     }
   }
 }
 
 /**
- * Settles a value read from a form by its schema. A row of objects no input
- * named reads as `{}`, so every row keeps its index, while other lists close
- * their gaps. An unchecked box reads as `false`, and a required list with
+ * Settles a value read from a form by its schema. An unchecked box reads as `false`, and a required list with
  * nothing chosen as `[]`, since neither sends anything. That holds at every
  * depth, so an object nothing was sent for holds them too, unless it is one
  * of the objects around it, as in a schema that references itself. An optional
@@ -158,13 +175,7 @@ function settle(
   const rules = resolved && nonNullBranch(resolved, resolve, value);
   if (Array.isArray(value)) {
     const items = rules && rules.type === "array" ? rules.items : undefined;
-    const rows = isObjectNode(resolveNode(items, resolve));
-    const list: unknown[] = [];
-    for (let index = 0; index < value.length; index++) {
-      if (value[index] !== undefined || rows)
-        list.push(settle(items, value[index] === undefined ? {} : value[index], resolve, above));
-    }
-    return list;
+    return value.map((row) => settle(items, row, resolve, above));
   }
   const self = rules && (rules.hash || rules);
   if (!isPlainObject(value) || !rules || (absent && above.indexOf(self) !== -1)) return value;
@@ -243,20 +254,29 @@ function entriesOf(data: FormInput): Array<[string, FormDataEntryValue]> {
  * `address.city` or `items[0].name` nest, a name given several times fills an
  * array field, an empty string is absent, or `null` for a nullable field,
  * numbers and booleans are read from their text, and names the schema does
- * not describe are left out. So is a name with an index no smaller than the
- * number of entries, and one that would leave the lists more gaps than that
- * number, since no form sends either.
+ * not describe are left out, as is any that would reach an object's
+ * prototype. A list's rows come in index order, numbered from 0, so a form
+ * that removed a row reads the rest in order, and every row posted stays: a
+ * row whose inputs were all empty is an empty object, and an empty text
+ * named by its index in a list of values is an empty string.
  */
 export function readFormData(node: unknown, data: FormInput, resolve: Resolve): unknown {
+  return readEntries(node, entriesOf(data), resolve);
+}
+
+/** The same, from the names and texts a form posted, in order. */
+export function readEntries(
+  node: unknown,
+  entries: ReadonlyArray<readonly [string, FormDataEntryValue]>,
+  resolve: Resolve,
+): unknown {
   const result: Record<string, unknown> = {};
-  const entries = entriesOf(data);
-  const room = { gaps: entries.length };
 
   for (const [name, raw] of entries) {
     let steps = parsePath(name);
     if (
       steps.length === 0 ||
-      steps.some((step) => step.kind === "index" && step.index >= entries.length)
+      steps.some((step) => step.kind === "key" && UNSAFE_KEYS.indexOf(step.key) !== -1)
     )
       continue;
 
@@ -264,10 +284,14 @@ export function readFormData(node: unknown, data: FormInput, resolve: Resolve): 
     if (!field) continue;
 
     if (raw === "") {
+      const last = steps[steps.length - 1];
       // Clearing a nullable field is how a form sets it to null.
       if (takesNull(field.node, resolve) && fieldType(field.node, resolve) !== "array")
-        setAt(result, steps, null, room);
-      else keepRow(result, steps, node, resolve, room);
+        setAt(result, steps, null);
+      // A list's item is a value, so an empty one keeps its place.
+      else if (last.kind === "index" && !isObjectNode(resolveNode(field.node, resolve)))
+        setAt(result, steps, "");
+      else keepRow(result, steps, node, resolve);
       continue;
     }
 
@@ -279,8 +303,8 @@ export function readFormData(node: unknown, data: FormInput, resolve: Resolve): 
       if (!field) continue;
     }
 
-    setAt(result, steps, readText(raw, fieldType(field.node, resolve)), room);
+    setAt(result, steps, readText(raw, fieldType(field.node, resolve)));
   }
 
-  return settle(node, result, resolve);
+  return settle(node, finish(result), resolve);
 }

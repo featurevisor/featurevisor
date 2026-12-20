@@ -1644,16 +1644,16 @@ describe("form data", () => {
     const value = s.get("signUp").fromFormData(data) as Record<string, unknown>;
 
     expect(value.items).toEqual([{}, { name: "Ink", quantity: 0 }]);
-    // A list of values closes its gaps, since an empty value cannot hold a place.
+    // Rows are numbered from 0 in index order, so a list of values starts at its first item.
     expect(value.tags).toEqual(["vip"]);
     expect(codes(s.validate("signUp", value).issues)).toEqual([
       ["required", "items.0.name"],
       ["minimum", "items.1.quantity"],
     ]);
 
-    // A row no input names at all is kept too, below the number of entries the form sent.
+    // A row no input names leaves no gap, since a form that removed it reads the rest in order.
     const gap = s.get("signUp").fromFormData(new URLSearchParams("email=a@b.c&items[1].name=Ink"));
-    expect((gap as Record<string, unknown>).items).toEqual([{}, { name: "Ink" }]);
+    expect((gap as Record<string, unknown>).items).toEqual([{ name: "Ink" }]);
   });
 
   test("a required list with nothing chosen reads as [], and an optional one stays absent", () => {
@@ -2843,8 +2843,37 @@ describe("hardening", () => {
     const value = s.get("labels").fromFormData(data) as Record<string, unknown>;
 
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
-    expect(Object.prototype.hasOwnProperty.call(value, "__proto__")).toBe(true);
-    expect(value.en).toEqual({ title: "Hello" });
+    expect(Object.prototype.hasOwnProperty.call(value, "__proto__")).toBe(false);
+    expect(value).toEqual({ en: { title: "Hello" } });
+  });
+
+  test("a JSON value's __proto__ key stays its own key, and reaches no prototype", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        labels: {
+          hash: "l1",
+          type: "object",
+          additionalProperties: {
+            type: "object",
+            additionalProperties: { type: "string", trim: true },
+          },
+        },
+      }),
+    );
+    const given = JSON.parse('{"__proto__":{"polluted":" yes "},"en":{"title":" Hello "}}');
+
+    const result = s.validate("labels", given);
+    const payload = s.get("labels").withInput(given).payload as Record<string, unknown>;
+
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    for (const value of [(result as { value: Record<string, unknown> }).value, payload]) {
+      expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
+      expect(Object.prototype.hasOwnProperty.call(value, "__proto__")).toBe(true);
+      expect(Object.getOwnPropertyDescriptor(value, "__proto__")!.value).toEqual({
+        polluted: "yes",
+      });
+    }
   });
 
   test("a Date or a File is not an object, and says what it is", () => {

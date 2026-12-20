@@ -145,32 +145,23 @@ describe("shapes of form data", () => {
   });
 });
 
-describe("indices in form data", () => {
-  test("an index no smaller than the number of entries is left out, so one name never fills millions of rows", () => {
-    expect(read("invites", "email=a&invites.5000000.email=x")).toEqual({ email: "a" });
-    expect(read("invites", "tags.100000000=x")).toEqual({});
-    expect(read("invites", "invites.2.email=x&email=a")).toEqual({ email: "a" });
-    // A row below it keeps its index, as rows do.
-    expect(read("invites", "email=a&invites.1.email=x")).toEqual({
+describe("rows in form data", () => {
+  test("a list's rows come in index order, numbered from 0, so a removed row leaves no gap", () => {
+    // A cart whose middle rows were removed keeps every row it posts, the mug included.
+    expect(read("invites", "email=a&invites.0.email=x&invites.4.email=y").invites).toEqual([
+      { email: "x", admin: false },
+      { email: "y", admin: false },
+    ]);
+    expect(read("invites", "email=a&invites.3.email=y").invites).toEqual([
+      { email: "y", admin: false },
+    ]);
+    // A far index is one row, wherever it is, since rows are no more than the names posted.
+    expect(read("invites", "email=a&invites.5000000.email=x")).toEqual({
       email: "a",
-      invites: [{ admin: false }, { email: "x", admin: false }],
+      invites: [{ email: "x", admin: false }],
     });
-    // An empty input's row too.
-    expect(read("invites", "email=a&invites.3.email=&invites.4.email=")).toEqual({ email: "a" });
-  });
-
-  test("the lists together leave no more gaps than there are entries", () => {
-    // Each index is below the 50 entries, but each row's cells would leave 49 gaps.
-    const entries = Array.from({ length: 50 }, (_, row) => `grid.${row}.cells.49.x=1`);
-    const value = read("invites", entries.join("&"));
-    expect(value.grid.length).toBe(1);
-    expect(value.grid[0].cells.length).toBe(50);
-    expect(value.grid[0].cells[49]).toEqual({ x: "1" });
-
-    // A form's rows, in any order, leave none.
-    expect(
-      read("invites", "grid.1.cells.0.x=c&grid.0.cells.1.x=b&grid.0.cells.0.x=a").grid,
-    ).toEqual([{ cells: [{ x: "a" }, { x: "b" }] }, { cells: [{ x: "c" }] }]);
+    expect(read("invites", "tags.100000000=x")).toEqual({ tags: ["x"] });
+    // In any order.
     expect(
       read("invites", "email=a&invites.2.email=c&invites.0.email=a&invites.1.email=b").invites,
     ).toEqual([
@@ -178,20 +169,77 @@ describe("indices in form data", () => {
       { email: "b", admin: false },
       { email: "c", admin: false },
     ]);
+    expect(
+      read("invites", "grid.1.cells.0.x=c&grid.0.cells.1.x=b&grid.0.cells.0.x=a").grid,
+    ).toEqual([{ cells: [{ x: "a" }, { x: "b" }] }, { cells: [{ x: "c" }] }]);
+    // Rows by index come first, then those added by a name given again or by [], in order.
+    expect(read("invites", "tags=x&tags.5=y&tags[]=z").tags).toEqual(["y", "x", "z"]);
   });
 
-  test("formAction validates a request with a far index as if the name were not sent", async () => {
-    const s = setup();
-    const saved: unknown[] = [];
-    const action = formAction(s.get("invites"), (value) => void saved.push(value));
+  test("every row posted stays: an empty row is an empty object, and an empty item an empty string", () => {
+    expect(read("invites", "email=a&invites.3.email=&invites.7.email=b").invites).toEqual([
+      { admin: false },
+      { email: "b", admin: false },
+    ]);
+    // An item of a list of values is a value, so an issue lands beside the input that holds it.
+    expect(read("invites", "tags.0=&tags.1=12&tags.2=ok").tags).toEqual(["", "12", "ok"]);
+    // A name given again adds no item for an empty text.
+    expect(read("invites", "tags=&tags=x").tags).toEqual(["x"]);
+  });
 
+  test("formAction answers with the rows as read, so a form drawn from them again stays in step", async () => {
+    const s = setup();
+    const action = formAction(s.get("invites"), () => ({}));
     const state = await action(
       initialFormState,
-      new URLSearchParams("email=a&invites.2000000.email=x&tags.100000000=x"),
+      new URLSearchParams("invites.0.email=&invites.5.email=b&tags.2=x"),
     );
+    // `email` is required, so the submit fails, and its issue names the row as read.
+    expect(state.ok).toBe(false);
+    expect(state.values).toEqual({
+      invites: [{ admin: false }, { email: "b", admin: false }],
+      tags: ["x"],
+    });
+    expect(state.errors.fieldErrors).toEqual({ email: ['Value at "email" is required.'] });
+  });
+});
 
-    expect(state.ok).toBe(true);
-    expect(saved).toEqual([{ email: "a" }]);
+describe("names in form data", () => {
+  test("a name that would reach an object's prototype is left out", () => {
+    const labels = {
+      l1: {
+        hash: "l1",
+        type: "object",
+        properties: { open: { type: "object", additionalProperties: { type: "string" } } },
+      },
+    } as unknown as Record<string, DatafileSchema>;
+    const handle = setup({ labels: labels.l1 }).get("labels");
+    const value = handle.fromFormData(
+      "open.__proto__=x&open.constructor=y&open.prototype=z&open.colour=red&__proto__.admin=true",
+    ) as Record<string, any>;
+    expect(value).toEqual({ open: { colour: "red" } });
+    expect(Object.keys(value.open)).toEqual(["colour"]);
+    expect(({} as Record<string, unknown>).admin).toBeUndefined();
+  });
+
+  test("a key with a dot is quoted in brackets, as field takes it", () => {
+    const prefs = {
+      hash: "n1",
+      type: "object",
+      properties: {
+        events: { type: "object", additionalProperties: { type: "boolean" } },
+      },
+    } as unknown as DatafileSchema;
+    const handle = setup({ prefs }).get("prefs");
+    expect(
+      handle.fromFormData("events[\"member.joined\"]=on&events['team.left']=false&events.a.b=on"),
+    ).toEqual({ events: { "member.joined": true, "team.left": false } });
+    expect(handle.field('events["member.joined"]').validate("yes").issues).toMatchObject([
+      { code: "type", path: [] },
+    ]);
+    expect(handle.validate({ events: { "member.joined": "yes" } }).issues).toMatchObject([
+      { code: "type", path: ["events", "member.joined"] },
+    ]);
   });
 });
 

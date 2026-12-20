@@ -3139,7 +3139,7 @@
         ]
       ],
       "value": {
-        "amount": 1.5,
+        "amount": "1.5",
         "newsletter": false,
         "notify": {
           "email": false,
@@ -3326,7 +3326,6 @@
             "email": "a",
             "role": "owner"
           },
-          {},
           {
             "email": "c"
           }
@@ -3353,6 +3352,11 @@
         ]
       ],
       "value": {
+        "readers": [
+          {
+            "email": "a"
+          }
+        ],
         "amount": 1,
         "newsletter": false,
         "notify": {
@@ -3371,6 +3375,11 @@
         ]
       ],
       "value": {
+        "readers": [
+          {
+            "email": "a"
+          }
+        ],
         "newsletter": false,
         "notify": {
           "email": false,
@@ -3401,8 +3410,7 @@
       ],
       "value": {
         "labels": {
-          "colour": "red",
-          "__proto__": "x"
+          "colour": "red"
         },
         "newsletter": false,
         "notify": {
