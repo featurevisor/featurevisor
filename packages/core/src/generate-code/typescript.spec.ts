@@ -723,6 +723,21 @@ const incomplete: Root = { enabled: true };
     },
   );
 
+  it("gives a project without attributes a module its index can export from", async () => {
+    const projectConfig = getProjectConfig(tempProjectPath);
+    const datasource = new Datasource(projectConfig, tempProjectPath);
+    jest.spyOn(datasource, "listAttributes").mockResolvedValue([]);
+
+    await generateTypeScriptCodeForProject(
+      { rootDirectoryPath: tempProjectPath, projectConfig, datasource, options: {} } as any,
+      outputPath,
+      {},
+    );
+
+    expect(fs.readFileSync(path.join(outputPath, "attributes.ts"), "utf8")).toBe("export {};\n");
+    expect(fs.readFileSync(path.join(outputPath, "index.ts"), "utf8")).toContain("./attributes");
+  });
+
   it("generates schema-aware context types for attributes", async () => {
     const projectConfig = getProjectConfig(tempProjectPath);
     const datasource = new Datasource(projectConfig, tempProjectPath);

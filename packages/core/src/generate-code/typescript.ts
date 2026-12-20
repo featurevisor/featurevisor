@@ -773,7 +773,11 @@ export async function generateTypeScriptCodeForProject(
     hasSchemasFile ? schemaTypeNames : {},
   );
   const attributesFilePath = path.join(outputPath, "attributes.ts");
-  fs.writeFileSync(attributesFilePath, attributesFileContent);
+  // A project without attributes still gets a module, which `index.ts` exports from.
+  fs.writeFileSync(
+    attributesFilePath,
+    attributes.length > 0 ? attributesFileContent : "export {};\n",
+  );
   console.log(
     `Attributes type file written at: ${getRelativePath(rootDirectoryPath, attributesFilePath)}`,
   );
