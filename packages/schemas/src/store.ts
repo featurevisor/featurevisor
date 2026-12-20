@@ -13,6 +13,7 @@ import {
   isNode,
   isPlainObject,
   MAX_REFERENCE_DEPTH,
+  textOf,
   type Failure,
   type Matcher,
   type Resolve,
@@ -32,8 +33,10 @@ import {
   followsContext,
   holdsEntries,
   holdsMutations,
+  outsideReadsOf,
   readsValues,
   type Adjust,
+  type OutsideReads,
 } from "./view.js";
 
 /** What every schemas instance on one SDK instance shares: its module API and compiled schemas. */
@@ -62,8 +65,12 @@ export interface Store {
   holdsMutations(key: string): boolean;
   /** What changes when the schema does, through the schemas it references too, since its hash covers them. */
   version(key: string): unknown;
-  /** The same, and with the context for a schema whose rules read it, for what renders with the schema. */
-  contextualVersion(key: string): unknown;
+  /**
+   * The same, and for a schema whose rules read the context, a digest of what
+   * they read answers, in a context merged over the instance's, so a change to
+   * an attribute nothing reads changes nothing, and no context is held in clear.
+   */
+  contextualVersion(key: string, context?: Context): unknown;
   /** Whether what a schema says or accepts follows the context, through what its rules read. */
   followsContext(key: string): boolean;
   /**
@@ -175,6 +182,19 @@ function scopeOf(scope: PackageEvaluationScope): Scope {
     match: (conditions, readers) => scope.matchConditions(conditions as never, { readers }),
     read: scope.read && ((source) => scope.read(source as never)),
   };
+}
+
+/** Readers for answering a schema's conditions without a value, whose `input` leaves read nothing. */
+const NO_INPUT = { input: () => undefined };
+
+/** A short digest of text, FNV-1a in base 36, so a version holds what was read without showing it. */
+function digest(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
 }
 
 /** The store for an SDK instance, created and registered on first use. */
@@ -313,6 +333,10 @@ export function getStore(f: Featurevisor): Store {
     return pattern;
   };
 
+  // What each schema reads from outside its value, and the version each last made of it.
+  const outside = new Map<string, { node: unknown; reads: OutsideReads }>();
+  const fingerprints = new Map<string, { version: string; stamp: string; made: string }>();
+
   const store: Store = {
     api,
     resolve,
@@ -330,10 +354,36 @@ export function getStore(f: Featurevisor): Store {
       const node = entry(key);
       return node ? (node.hash ?? node) : undefined;
     },
-    contextualVersion(key) {
+    contextualVersion(key, context) {
       const version = store.version(key);
-      if (typeof version !== "string") return version;
-      return store.followsContext(key) ? `${version} ${store.contextVersion()}` : version;
+      if (typeof version !== "string" || !store.followsContext(key)) return version;
+      // Worked out again only once the context, a sticky value or the datafile has changed.
+      const stamp = `${store.contextVersion()} ${api.getRevision()} ${textOf(context)}`;
+      const kept = fingerprints.get(key);
+      if (kept && kept.version === version && kept.stamp === stamp) return kept.made;
+      const fact = outside.get(key);
+      const reads =
+        fact && fact.node === entry(key)
+          ? fact.reads
+          : (outside.set(key, { node: entry(key), reads: outsideReadsOf(entry(key), resolve) }),
+            outside.get(key)!.reads);
+      const answers = store.read(key, context, (scope) => {
+        const answer = (work: () => unknown) => {
+          try {
+            return work();
+          } catch {
+            return "error";
+          }
+        };
+        return [
+          ...reads.conditions.map((conditions) => answer(() => scope.match(conditions, NO_INPUT))),
+          ...reads.sources.map((source) => answer(() => scope.read && scope.read(source))),
+        ];
+      });
+      const made = `${version} ${digest(textOf(answers))}`;
+      if (fingerprints.size >= MAX_REPORTED) fingerprints.clear();
+      fingerprints.set(key, { version, stamp, made });
+      return made;
     },
     followsContext: (key) => fact("context", key, followsContext),
     contextVersion() {

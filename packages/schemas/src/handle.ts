@@ -1343,10 +1343,9 @@ export class SchemaHandleImpl {
   /** Text that changes whenever the same value could validate otherwise. */
   get version(): string {
     const { store } = this.shared;
-    const version = store.contextualVersion(this.key);
-    if (typeof version !== "string") return `${store.api.getRevision()}`;
-    const context = this.view && this.view.context;
-    return context && store.followsContext(this.key) ? `${version} ${textOf(context)}` : version;
+    const context = this.view ? this.view.context : this.scope && this.scope();
+    const version = store.contextualVersion(this.key, context);
+    return typeof version === "string" ? version : `${store.api.getRevision()}`;
   }
 
   /**

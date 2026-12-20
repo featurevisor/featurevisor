@@ -120,6 +120,90 @@ export function holdsMutations(node: unknown, resolve: Resolve): boolean {
   );
 }
 
+/** What a schema reads from outside its value: conditions to answer, and sources to read. */
+export interface OutsideReads {
+  readonly conditions: unknown[];
+  readonly sources: Node[];
+}
+
+/** The parts of a source that read outside the value: an attribute or a variable, and a lookup's table and key. */
+function outsideSources(source: unknown, into: Node[]): void {
+  if (!isPlainObject(source) || typeof source.input === "string") return;
+  if (isPlainObject(source.lookup)) {
+    if (!isPlainObject(source.lookup.table)) outsideSources(source.lookup, into);
+    outsideSources(source.key, into);
+    return;
+  }
+  into.push(source);
+}
+
+/** The leaves of conditions that read outside the value, each alone, and the sources compared with it. */
+function outsideLeaves(conditions: unknown, reads: OutsideReads): void {
+  let tree = conditions;
+  if (typeof tree === "string" && /^\s*[{[]/.test(tree)) {
+    try {
+      tree = JSON.parse(tree);
+    } catch {
+      return;
+    }
+  }
+  if (Array.isArray(tree)) return tree.forEach((each) => outsideLeaves(each, reads));
+  if (typeof tree === "string") {
+    if (tree !== "*") reads.conditions.push(tree);
+    return;
+  }
+  if (!isPlainObject(tree)) return;
+  for (const group of ["and", "or", "not"]) if (group in tree) outsideLeaves(tree[group], reads);
+  if (["and", "or", "not"].some((group) => group in tree)) return;
+  const from = tree.valueFrom;
+  if (typeof tree.input === "string") {
+    // The value's own side is the input, so only the other side reads outside.
+    outsideSources(from, reads.sources);
+    return;
+  }
+  if (isPlainObject(from) && typeof from.input === "string") {
+    // Compared with a field, so what the leaf's own side reads is what can change.
+    const { attribute, variable, feature, path } = tree;
+    if (typeof attribute === "string") reads.sources.push({ attribute });
+    else if (typeof variable === "string")
+      reads.sources.push(feature === undefined ? { variable, path } : { feature, variable, path });
+    return;
+  }
+  reads.conditions.push(tree);
+}
+
+/**
+ * What a schema reads from outside its value, at any depth, through
+ * references and what its mutations write: the leaves of its mutations' and
+ * issue entries' conditions, each alone, and every attribute, variable or
+ * table its keywords, defaults and entries' params read. Answering them tells
+ * whether the same value could validate otherwise, without the context itself.
+ */
+export function outsideReadsOf(node: unknown, resolve: Resolve): OutsideReads {
+  const reads: OutsideReads = { conditions: [], sources: [] };
+  const seen: unknown[] = [];
+  const collect = (each: Node): boolean => {
+    if (seen.indexOf(each) !== -1) return false;
+    seen.push(each);
+    for (const keyword of readKeywords(each)) outsideSources(each[keyword], reads.sources);
+    if (isDefaultRead(each)) outsideSources(childOf(each.annotations, "default"), reads.sources);
+    for (const list of [each.mutations, each.issues])
+      if (Array.isArray(list))
+        for (const entry of list) {
+          if (!isPlainObject(entry)) continue;
+          outsideLeaves(entry.conditions, reads);
+          if (isPlainObject(entry.params))
+            for (const name of Object.keys(entry.params))
+              outsideSources(entry.params[name], reads.sources);
+        }
+    for (const { written } of writesOf(each, resolve))
+      if (isNode(written.part)) someNode(written.part, resolve, collect);
+    return false;
+  };
+  someNode(node, resolve, collect);
+  return reads;
+}
+
 /** Whether a schema has `issues` entries at any depth, or a mutation that writes them, through references too. */
 export function holdsEntries(node: unknown, resolve: Resolve): boolean {
   return someNode(

@@ -1325,8 +1325,15 @@ these behaviours sit beside them:
 - A `title` that is empty or all white space is no title, so it words nothing
   and is no part of params.
 - A handle's `version` is text that changes whenever the same value could
-  validate otherwise: with the schema's `hash`, and with the context or the
-  sticky values when its keywords or conditions read anything but the value.
+  validate otherwise: with the schema's `hash`, and, when its keywords,
+  defaults, entries' params or conditions read anything but the value, with a
+  digest of what that reads answers in the handle's context. Each leaf of a
+  condition that reads outside the value counts alone, and so does each
+  attribute, variable or table a keyword, a default or a param reads, and the
+  side a field is compared with. So a context change that changes none of
+  them, such as a locale nothing reads, keeps the version, and the version
+  holds no attribute's value in clear. Its text is opaque, so every SDK may
+  write its own.
 - `reads` has the field that tells variants apart, whose `dependents` are every
   variant's fields.
 - An issue names the last mutation that matched and set or changed its rule. One

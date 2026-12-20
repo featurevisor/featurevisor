@@ -4730,6 +4730,51 @@ describe("a view's own context", () => {
     expect(versionOf("order", 1)).toBe(versionOf("order", 1));
     expect(versionOf("plain", 1)).toBe(s.get("plain").version);
   });
+
+  test("changes with what the schema's rules read, never with another attribute, and holds no context", () => {
+    const signUp = {
+      hash: "s1",
+      type: "object",
+      properties: { displayName: { type: "string", maxLength: 10 } },
+      mutations: [
+        {
+          key: "paying",
+          conditions: "payingAccounts",
+          operations: [{ op: "set", path: ["properties", "displayName", "maxLength"], value: 80 }],
+        },
+      ],
+    };
+    const f = createFeaturevisor({
+      datafile: {
+        ...datafile({ signUp } as never),
+        segments: {
+          payingAccounts: {
+            hash: "g1",
+            conditions: [{ attribute: "plan", operator: "in", value: ["paid", "enterprise"] }],
+          },
+        },
+      } as DatafileContent,
+      logLevel: "fatal",
+      context: { plan: "free", email: "user-1@example.com" },
+    });
+    const handle = createSchemas(f).get("signUp");
+    const free = handle.version;
+
+    // The locale is read by nothing, so a language switch asks nothing again.
+    f.setContext({ locale: "nl" });
+    expect(handle.version).toBe(free);
+    // From free to paid changes what the segment answers.
+    f.setContext({ plan: "paid" });
+    const paid = handle.version;
+    expect(paid).not.toBe(free);
+    // From paid to enterprise answers the same.
+    f.setContext({ plan: "enterprise" });
+    expect(handle.version).toBe(paid);
+    // No attribute's value is ever in it, in a view's context either.
+    const view = handle.withInput({}, { context: { email: "user-2@example.com", plan: "free" } });
+    expect(view.version).toBe(free);
+    expect(view.version).not.toMatch(/example|free|paid/);
+  });
 });
 
 describe("the default wording of a titled field", () => {
