@@ -105,7 +105,11 @@ export function parsePath(path: string): PathStep[] {
 
 /** A path as a field name with dots, such as `items.0.name`, the names forms give their inputs. */
 export function formatPath(path: ReadonlyArray<PathKey>): string {
-  return path.map(String).join(".");
+  if (path.length === 1) return String(path[0]);
+  let text = "";
+  for (let index = 0; index < path.length; index++)
+    text += index === 0 ? String(path[index]) : `.${String(path[index])}`;
+  return text;
 }
 
 /** Whether `inner` is `outer` or a path inside it. */

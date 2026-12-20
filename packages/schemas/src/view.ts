@@ -2,6 +2,7 @@ import {
   childOf,
   inputsOf,
   readsOutside,
+  isNode,
   isPlainObject,
   matchingMutations,
   mutatedRules,
@@ -37,8 +38,7 @@ export type Adjust = (node: unknown, value: unknown) => unknown;
  */
 export function adjuster(match: Matcher, failClosed = false, remembered?: unknown[]): Adjust {
   return (node, value) => {
-    if (!isPlainObject(node) || !Array.isArray(node.mutations) || node.mutations.length === 0)
-      return node;
+    if (!isNode(node) || !Array.isArray(node.mutations) || node.mutations.length === 0) return node;
     let matched: string;
     try {
       matched = matchingMutations(node as never, value, match, remembered);
@@ -64,7 +64,7 @@ export type Adjusted = WeakMap<object, Map<unknown, unknown>>;
  */
 export function adjustOnce(adjust: Adjust, known: Adjusted): Adjust {
   return (node, value) => {
-    if (!isPlainObject(node) || !Array.isArray(node.mutations)) return node;
+    if (!isNode(node) || !Array.isArray(node.mutations)) return node;
     let byValue = known.get(node);
     if (!byValue) known.set(node, (byValue = new Map()));
     if (!byValue.has(value)) byValue.set(value, adjust(node, value));
@@ -86,24 +86,63 @@ export function alwaysChanges(node: unknown, resolve: Resolve): boolean {
   );
 }
 
+type EachChild = (child: unknown, key?: string, many?: string) => unknown;
+
 /**
- * A copy of a node with each child mapped: a property with its key, the items
+ * Calls `each` for every child of a node: a property with its key, the items
  * and an open object's values with `[]` and `*`, and a `oneOf` branch with none.
  */
-function mapChildren(node: Node, map: (child: unknown, key?: string, many?: string) => unknown) {
-  const copy = assignOwn({}, node) as Node;
+function forEachChild(node: Node, each: EachChild): void {
   const { properties, items, additionalProperties, oneOf } = node;
-  if (isPlainObject(properties)) {
-    const mapped: Node = {};
-    // An own key, so a field named `__proto__` stays a field.
-    for (const key of Object.keys(properties)) setOwn(mapped, key, map(properties[key], key));
-    copy.properties = mapped;
+  if (isNode(properties)) {
+    const keys = Object.keys(properties);
+    for (let index = 0; index < keys.length; index++) each(properties[keys[index]], keys[index]);
   }
-  if (isPlainObject(items)) copy.items = map(items, undefined, "[]");
-  if (isPlainObject(additionalProperties))
-    copy.additionalProperties = map(additionalProperties, undefined, "*");
-  if (Array.isArray(oneOf)) copy.oneOf = oneOf.map((branch) => map(branch));
-  return copy;
+  if (isNode(items)) each(items, undefined, "[]");
+  if (isNode(additionalProperties)) each(additionalProperties, undefined, "*");
+  if (Array.isArray(oneOf)) for (const branch of oneOf) each(branch);
+}
+
+/**
+ * A node with each child mapped, as `forEachChild` names them. Only what a map
+ * changes is copied: a node whose children all map to themselves is the node
+ * itself, so a view of a schema that nothing changes copies nothing.
+ */
+function mapChildren(node: Node, map: EachChild): Node {
+  let copy: Node | undefined;
+  const own = () => copy || (copy = assignOwn({}, node) as Node);
+  const { properties, items, additionalProperties, oneOf } = node;
+  if (isNode(properties)) {
+    const keys = Object.keys(properties);
+    let mapped: Node | undefined;
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index];
+      const child = properties[key];
+      const found = map(child, key);
+      if (mapped) setOwn(mapped, key, found);
+      else if (found !== child) {
+        // An own key, so a field named `__proto__` stays a field.
+        mapped = {};
+        for (let before = 0; before < index; before++)
+          setOwn(mapped, keys[before], properties[keys[before]]);
+        setOwn(mapped, key, found);
+      }
+    }
+    if (mapped) own().properties = mapped;
+  }
+  if (isNode(items)) {
+    const found = map(items, undefined, "[]");
+    if (found !== items) own().items = found;
+  }
+  if (isNode(additionalProperties)) {
+    const found = map(additionalProperties, undefined, "*");
+    if (found !== additionalProperties) own().additionalProperties = found;
+  }
+  if (Array.isArray(oneOf)) {
+    const found = oneOf.map((branch) => map(branch));
+    if (found.some((branch, index) => branch !== oneOf[index])) own().oneOf = found;
+  }
+  return copy || node;
 }
 
 /** The schemas a node of a view came through, whose references `resolveTree` put it in place of. */
@@ -114,7 +153,7 @@ const inlined = new WeakMap<object, ReadonlyArray<string>>();
  * nullable one's branch, in a view or outside one.
  */
 export function referencesOf(node: unknown, resolve: Resolve): ReadonlyArray<string> {
-  if (!isPlainObject(node)) return [];
+  if (!isNode(node)) return [];
   if (Array.isArray(node.oneOf)) {
     const branches = node.oneOf.filter((branch) => childOf(branch, "const") !== null);
     return branches.length === 1 ? referencesOf(branches[0], resolve) : [];
@@ -122,9 +161,7 @@ export function referencesOf(node: unknown, resolve: Resolve): ReadonlyArray<str
   const keys: string[] = [...(inlined.get(node) || [])];
   for (
     let current: unknown = node;
-    isPlainObject(current) &&
-    typeof current.schema === "string" &&
-    keys.indexOf(current.schema) === -1;
+    isNode(current) && typeof current.schema === "string" && keys.indexOf(current.schema) === -1;
     current = referenceOf(current, resolve)
   )
     keys.push(current.schema);
@@ -153,7 +190,7 @@ export function resolveTree(
   seen: string[] = [],
 ): unknown {
   const adjusted = adjust(node, value);
-  if (!isPlainObject(adjusted)) return adjusted;
+  if (!isNode(adjusted)) return adjusted;
   let current =
     read && (readKeywords(adjusted).length > 0 || isDefaultRead(adjusted))
       ? describeKeywords(adjusted, read, around)
@@ -163,7 +200,7 @@ export function resolveTree(
   if (variant) return resolveTree(variant, value, adjust, resolve, read, around, open, seen);
   if (typeof key !== "string") {
     // What the value's own keys bring is required of it as any key is.
-    if (isPlainObject(current.dependentRequired))
+    if (isNode(current.dependentRequired))
       current = assignOwn({}, current, {
         required: Array.from(requiredKeys(current, value).keys()),
       });
@@ -223,7 +260,7 @@ export function someNode(
   test: (node: Node) => boolean,
   seen: string[] = [],
 ): boolean {
-  if (!isPlainObject(node)) return false;
+  if (!isNode(node)) return false;
   if (test(node)) return true;
   const key = node.schema;
   if (typeof key === "string" && seen.indexOf(key) === -1) {
@@ -231,9 +268,8 @@ export function someNode(
     if (someNode(referenceOf(node, resolve), resolve, test, seen)) return true;
   }
   let found = false;
-  mapChildren(node, (child) => {
+  forEachChild(node, (child) => {
     found = found || someNode(child, resolve, test, seen);
-    return child;
   });
   return found;
 }
@@ -303,7 +339,7 @@ export function place(values: unknown, steps: ReadonlyArray<PathStep>, value: un
 export function readsOf(node: unknown, resolve: Resolve): string[] {
   const reads: string[] = [];
   const visit = (current: unknown, at: string, seen: string[], owner?: string): unknown => {
-    if (!isPlainObject(current)) return;
+    if (!isNode(current)) return;
     const join = (path: string) => joinRead(at, path);
     // A lookup's key is a field beside this one, which nothing names from the field itself.
     if (owner !== undefined)
@@ -326,14 +362,14 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
     const variants = variantsOf(current, resolve);
     if (variants && reads.indexOf(join(variants.key)) === -1) reads.push(join(variants.key));
     // A key that brings others is read, to know whether they are required.
-    if (isPlainObject(current.dependentRequired)) {
+    if (isNode(current.dependentRequired)) {
       for (const trigger of Object.keys(current.dependentRequired))
         if (reads.indexOf(join(trigger)) === -1) reads.push(join(trigger));
     }
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
       visit(referenceOf(current, resolve), at, [...seen, key], owner);
-    mapChildren(current, (child, name, many) =>
+    forEachChild(current, (child, name, many) =>
       visit(
         child,
         name ? join(name) : many === "[]" ? `${at}[]` : many ? join(many) : at,
@@ -384,9 +420,9 @@ function writtenBy(operation: Node, node: Node, resolve: Resolve): Written {
   while (index < path.length) {
     const next = path[index + 1];
     const passed: unknown[] = [];
-    for (let each = before; isPlainObject(each) && typeof each.schema === "string"; ) {
+    for (let each = before; isNode(each) && typeof each.schema === "string"; ) {
       each = referenceOf(each, resolve);
-      if (!isPlainObject(each) || passed.indexOf(each) !== -1) break;
+      if (!isNode(each) || passed.indexOf(each) !== -1) break;
       passed.push(each);
       past.push({ at, node: each });
     }
@@ -503,7 +539,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     else if (list.indexOf(target) === -1) list.push(target);
   };
   const visit = (current: unknown, at: string, seen: string[], owner?: string): void => {
-    if (!isPlainObject(current)) return;
+    if (!isNode(current)) return;
     const join = (path: string) => joinRead(at, path);
     if (owner !== undefined)
       for (const keyword of readKeywords(current))
@@ -552,7 +588,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
           if (name !== variants.key) hides.push({ by, field: join(name) });
         }
     }
-    if (isPlainObject(current.dependentRequired)) {
+    if (isNode(current.dependentRequired)) {
       for (const trigger of Object.keys(current.dependentRequired)) {
         const names: string[] = [];
         namesIn(current.dependentRequired[trigger], names);
@@ -562,7 +598,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
       visit(referenceOf(current, resolve), at, [...seen, key], owner);
-    mapChildren(current, (child, name, many) =>
+    forEachChild(current, (child, name, many) =>
       visit(
         child,
         name ? join(name) : many === "[]" ? `${at}[]` : many ? join(many) : at,
@@ -651,7 +687,7 @@ export function progressOf(
   const visit = (current: unknown, at: string, value: unknown, seen: string[]): void => {
     let resolved = adjust(current, value);
     const followed: string[] = [...seen];
-    while (isPlainObject(resolved) && typeof resolved.schema === "string") {
+    while (isNode(resolved) && typeof resolved.schema === "string") {
       const key = resolved.schema;
       if (followed.indexOf(key) !== -1) return;
       followed.push(key);
@@ -659,13 +695,13 @@ export function progressOf(
     }
     // The variant the value says it is, or the branch that takes it, such as a nullable object's.
     const inner = (each: unknown) =>
-      isPlainObject(each)
+      isNode(each)
         ? variantFor(each, value, resolve) ||
           (Array.isArray(each.oneOf) && soleBranch(each, value, resolve))
         : undefined;
     const branch = inner(resolved);
     if (branch) return visit(branch, at, value, followed);
-    if (!isPlainObject(resolved)) return;
+    if (!isNode(resolved)) return;
     if (Array.isArray(value)) {
       if (resolved.items === undefined) return;
       value.forEach((item, index) =>
@@ -674,7 +710,7 @@ export function progressOf(
       return;
     }
     if (!isPlainObject(value)) return;
-    const properties = isPlainObject(resolved.properties) ? resolved.properties : undefined;
+    const properties = isNode(resolved.properties) ? resolved.properties : undefined;
     requiredKeys(resolved, value).forEach((_trigger, name) => {
       if (childOf(childOf(properties, name), "excluded") === true) return;
       const path = joinRead(at, name);

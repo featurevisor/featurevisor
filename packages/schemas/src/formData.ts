@@ -1,5 +1,5 @@
 import { isObjectNode, nonNullBranch, takesNull } from "./derived.js";
-import { isPlainObject, resolveNode, type Resolve } from "./engine.js";
+import { isNode, isPlainObject, resolveNode, type Resolve } from "./engine.js";
 import { hasOwn, ownValue, parsePath, setOwn, type PathStep } from "./paths.js";
 import { locate } from "./store.js";
 
@@ -166,7 +166,7 @@ function settle(
   const self = rules && (rules.hash || rules);
   if (!isPlainObject(value) || !rules || (absent && above.indexOf(self) !== -1)) return value;
   const inside = above.concat([self]);
-  const properties = isPlainObject(rules.properties) ? rules.properties : {};
+  const properties = isNode(rules.properties) ? rules.properties : {};
   const required = Array.isArray(rules.required) ? (rules.required as string[]) : [];
   for (const key of Object.keys(value)) {
     const child = hasOwn(properties, key) ? properties[key] : rules.additionalProperties;

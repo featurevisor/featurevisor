@@ -430,8 +430,8 @@ function validationAnswer(
  */
 export class SchemaHandleImpl {
   readonly key: string;
-  readonly path: string;
-  readonly "~standard": StandardSchemaV1.Props;
+  private shownPath?: string;
+  private standard?: StandardSchemaV1.Props;
 
   private readonly steps: PathStep[];
   private readonly handles = new Map<string, SchemaHandleImpl>();
@@ -458,8 +458,21 @@ export class SchemaHandleImpl {
   ) {
     this.key = key;
     this.steps = steps;
-    this.path = formatPath(steps.map(stepText)).replace(/\.\[\]/g, "[]");
-    this["~standard"] = standardProps(this);
+  }
+
+  /** The handle as a Standard Schema, made when a library first asks, since a view's field handles are many. */
+  get "~standard"(): StandardSchemaV1.Props {
+    return this.standard || (this.standard = standardProps(this));
+  }
+
+  /** The field's path as written, such as `invites[].email`, made when first read. */
+  get path(): string {
+    if (this.shownPath === undefined)
+      this.shownPath =
+        this.steps.length === 0
+          ? ""
+          : formatPath(this.steps.map(stepText)).replace(/\.\[\]/g, "[]");
+    return this.shownPath;
   }
 
   /**

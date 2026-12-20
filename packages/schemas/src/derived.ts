@@ -2,7 +2,7 @@ import {
   annotationsOf,
   childOf,
   isConstList,
-  isPlainObject,
+  isNode,
   numbersOf,
   optionEntry,
   resolveNode,
@@ -42,9 +42,7 @@ function rulesOf(node: unknown, resolve: Resolve): Node | undefined {
 }
 
 export function isObjectNode(node: Node | undefined): boolean {
-  return Boolean(
-    node && (node.type === "object" || (!node.type && isPlainObject(node.properties))),
-  );
+  return Boolean(node && (node.type === "object" || (!node.type && isNode(node.properties))));
 }
 
 /**
@@ -163,7 +161,7 @@ function byPath<T>(
   const visit = (current: Node, prefix: string): void => {
     if (seen.has(current)) return;
     seen.add(current);
-    const properties = isPlainObject(current.properties) ? current.properties : {};
+    const properties = isNode(current.properties) ? current.properties : {};
     const required = Array.isArray(current.required) ? current.required : [];
     for (const key of Object.keys(properties)) {
       const path = prefix + key;
@@ -245,7 +243,7 @@ function optionsOf(node: unknown, resolve: Resolve): ReadonlyArray<SchemaOption>
 /** An object's field names, frozen: those its `order` lists, then the rest in name order. */
 export function fieldKeys(node: unknown, resolve: Resolve): ReadonlyArray<string> {
   const resolved = rulesOf(node, resolve);
-  if (!resolved || !isPlainObject(resolved.properties)) return Object.freeze([]);
+  if (!resolved || !isNode(resolved.properties)) return Object.freeze([]);
   const { properties } = resolved;
   const order = annotationsOf(node, resolve)?.order ?? childOf(resolved.annotations, "order");
   const first = new Set<string>(
@@ -259,7 +257,7 @@ export function fieldKeys(node: unknown, resolve: Resolve): ReadonlyArray<string
 export function allowsOtherKeys(node: unknown, resolve: Resolve): boolean {
   const resolved = rulesOf(node, resolve);
   if (!resolved) return false;
-  return Boolean(resolved.additionalProperties) || !isPlainObject(resolved.properties);
+  return Boolean(resolved.additionalProperties) || !isNode(resolved.properties);
 }
 
 /** A node's annotations, over those of a schema it references, frozen. */

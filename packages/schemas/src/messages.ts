@@ -261,6 +261,13 @@ function defaultMessage(
   }
 }
 
+/** Any wording fits an issue whose choices are listed. */
+const fitsAny = () => true;
+
+/** An option source's `enum` names no list, so a wording that fills one in does not fit. */
+const fitsListless = (message: unknown) =>
+  typeof message !== "string" || !/\{(options|titles)\}/.test(message);
+
 /**
  * The message an issue carries, the first of: the form's message for the
  * field, the schema's from the outside in, the application's for the code, and
@@ -283,8 +290,7 @@ export function chooseMessage(
     code === "enum" &&
     ownValue(params, "options") === undefined &&
     ownValue(params, "titles") === undefined;
-  const fits = (message: unknown) =>
-    !listless || typeof message !== "string" || !/\{(options|titles)\}/.test(message);
+  const fits = listless ? fitsListless : fitsAny;
 
   const formMessages = navigate(sources.form, mpath);
   const form = formMessages && ownValue(formMessages, code);
