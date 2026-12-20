@@ -5668,3 +5668,55 @@ describe("what a form starts with from an empty optional object", () => {
     });
   });
 });
+
+describe("readOnly on an object", () => {
+  test("makes its fields read only, as excluded reaches them", () => {
+    const account = {
+      hash: "ac1",
+      type: "object",
+      properties: { iban: { type: "string" }, holder: { type: "string" } },
+    };
+    const hire = {
+      hash: "h1",
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        bank: { schema: "account" },
+        locked: {
+          type: "object",
+          properties: { since: { type: "string" }, deep: { schema: "account" } },
+          annotations: { readOnly: true },
+        },
+      },
+      mutations: [
+        {
+          key: "managerReview",
+          conditions: [{ attribute: "role", operator: "equals", value: "manager" }],
+          operations: [
+            { op: "set", path: ["properties", "bank", "annotations"], value: { readOnly: true } },
+          ],
+        },
+      ],
+    };
+    const { s } = setup(undefined, datafile({ hire, account } as never));
+    const handle = s.get("hire");
+
+    expect(handle.field("locked.since").annotations.readOnly).toBe(true);
+    expect(handle.field("locked.deep.iban").annotations.readOnly).toBe(true);
+    expect(handle.field("locked").fields.map((field) => field.annotations.readOnly)).toEqual([
+      true,
+      true,
+    ]);
+    expect(handle.field("bank.iban").annotations.readOnly).toBeUndefined();
+    expect(handle.field("name").annotations.readOnly).toBeUndefined();
+
+    const manager = handle.withInput({}, { context: { role: "manager" } });
+    expect(manager.field("bank").annotations.readOnly).toBe(true);
+    expect(manager.field("bank.iban").annotations.readOnly).toBe(true);
+    expect(manager.field("bank").fields.map((field) => field.annotations.readOnly)).toEqual([
+      true,
+      true,
+    ]);
+    expect(handle.withInput({}).field("bank.iban").annotations.readOnly).toBeUndefined();
+  });
+});

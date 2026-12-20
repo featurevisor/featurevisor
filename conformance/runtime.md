@@ -1361,6 +1361,10 @@ these behaviours sit beside them:
   handle's `field` take a number, a whole number from 0 to 999999999 is a
   row's index, the same handle as its digits give, and any other number is
   refused with an error, never read as the handle itself.
+- An object whose annotations say `readOnly: true`, its own, beside a
+  reference or from a mutation, makes every field inside it read only, as
+  `excluded` reaches the fields inside an object: their handles' annotations
+  say `readOnly: true`, whatever their own say.
 - A `title` that is empty or all white space is no title, so it words nothing
   and is no part of params.
 - A handle's `version` is text that changes whenever the same value could

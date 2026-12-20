@@ -6,6 +6,7 @@ import type {
 import type { Context, DatafileSchema, SchemaMessages } from "@featurevisor/types";
 
 import {
+  annotationsOf,
   childOf,
   referenceOf,
   compileNode,
@@ -495,6 +496,8 @@ export interface FieldLocation {
   readonly around?: unknown;
   /** Whether the field, or one it sits in, is excluded. */
   readonly excluded: boolean;
+  /** Whether an object the field sits in is read only, which makes the field read only too. */
+  readonly readOnly?: boolean;
   /** Whether the path names no one value, outside a view or past `[]` or `*`, so any variant can be there. */
   readonly open: boolean;
 }
@@ -546,6 +549,7 @@ export function locate(
   let dependentOn: string | undefined;
   let around: unknown;
   let excluded = false;
+  let readOnly = false;
   let open = !walk || Boolean(walk.open);
   const mpath = [...start.mpath];
   const scopes = [...start.scopes];
@@ -561,6 +565,11 @@ export function locate(
     // A nullable branch can lead back to the node it is in, which no path goes through.
     const passed: unknown[] = [];
     let resolved = adjust ? adjust(node, value) : node;
+    // An object that is read only makes every field inside it read only, as `excluded` reaches them.
+    readOnly =
+      readOnly ||
+      childOf(annotationsOf(node, resolve), "readOnly") === true ||
+      childOf(childOf(resolved, "annotations"), "readOnly") === true;
     for (;;) {
       // Variants of variants are new objects each time, so the count stops them too.
       if (
@@ -647,5 +656,5 @@ export function locate(
       value = step.kind === "index" && Array.isArray(value) ? value[step.index] : undefined;
   }
 
-  return { node, mpath, scopes, value, required, dependentOn, around, excluded, open };
+  return { node, mpath, scopes, value, required, dependentOn, around, excluded, readOnly, open };
 }

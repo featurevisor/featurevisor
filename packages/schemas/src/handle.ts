@@ -183,6 +183,8 @@ interface Described {
   readonly node: unknown;
   readonly required?: boolean;
   readonly excluded?: boolean;
+  /** Whether an object it sits in is read only. */
+  readonly readOnly?: boolean;
   /** The field's value in a view, as the rules read it. */
   readonly value?: unknown;
 }
@@ -679,7 +681,7 @@ export class SchemaHandleImpl {
         const walk = this.plainWalk(scope && scope.match);
         const field = locate(store.resolve, root.node, this.steps, undefined, walk);
         if (!field || !(reads || walk)) return field;
-        const { node, required, excluded } = field;
+        const { node, required, excluded, readOnly } = field;
         return {
           node: resolveTree(
             node,
@@ -692,6 +694,7 @@ export class SchemaHandleImpl {
           ),
           required,
           excluded,
+          readOnly,
         };
       };
       // What its keywords read, and the mutations that read the context alone, follow the
@@ -721,6 +724,7 @@ export class SchemaHandleImpl {
             ),
             required: field.required,
             excluded: field.excluded,
+            readOnly: field.readOnly,
             value: field.value,
           }
         : undefined;
@@ -1640,9 +1644,19 @@ export class SchemaHandleImpl {
     return empty(readingOf(unchanged, store.resolve).read(node, saved));
   }
 
-  /** Its annotations, over those of a schema its field references. */
+  /**
+   * Its annotations, over those of a schema its field references, with
+   * `readOnly` where an object it sits in is read only.
+   */
   get annotations(): Readonly<Record<string, unknown>> {
-    return this.derive("annotations", getAnnotations) || EMPTY;
+    return (
+      this.derive("annotations", (node, resolve, _required, described) => {
+        const own = getAnnotations(node, resolve);
+        return described && described.readOnly && own.readOnly !== true
+          ? Object.freeze(assignOwn({}, own, { readOnly: true }))
+          : own;
+      }) || EMPTY
+    );
   }
 
   /** The keys of an object's fields, in its `order`. */
