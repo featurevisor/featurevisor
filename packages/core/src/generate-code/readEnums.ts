@@ -8,6 +8,7 @@ import {
   isSchemaNode,
   mapSchemaChildren,
   resolveSchemaNode,
+  wholeChild,
   type SchemaNode,
 } from "../schemaNodes";
 
@@ -100,15 +101,56 @@ function valuesOf(source: SchemaNode, project: Project): Values {
     );
     return declaredList(declared, project);
   }
-  return [variable.defaultValue, ...own].map((value) => at(value, path));
+  // Where its conditions do not match, it has its disabled value, or no value, which fails closed.
+  const { disabledValue } = variable;
+  const disabled = disabledValue === undefined || disabledValue === null ? [] : [disabledValue];
+  return [variable.defaultValue, ...disabled, ...own].map((value) => at(value, path));
 }
 
-/** Every list an `enum` read can give, or undefined when one is unknown or none is needed. */
-function listsOf(read: SchemaNode, project: Project): Values {
-  const { ifMissing } = read;
+/** Whether a value can be `null`, which counts as no value. */
+function canBeNull(node: unknown, project: Project, seen: unknown[] = []): boolean {
+  const rules = resolveSchemaNode(node, project.schemas);
+  // One the project lacks, or that comes back to itself, says nothing, so any value is possible.
+  if (!rules || seen.includes(rules)) return true;
+  if (rules.const === null || (Array.isArray(rules.enum) && rules.enum.includes(null))) return true;
+  return (
+    Array.isArray(rules.oneOf) &&
+    rules.oneOf.some((branch) => canBeNull(branch, project, [...seen, rules]))
+  );
+}
+
+/**
+ * Whether an object that passes always has a value at a path. A lookup waits
+ * for the field its key names, and allows any value until it has one.
+ */
+function alwaysHas(object: SchemaNode | undefined, path: string, project: Project): boolean {
+  let node: unknown = object;
+  for (const part of segmentsOf(path)) {
+    const rules = resolveSchemaNode(node, project.schemas);
+    if (!rules || !Array.isArray(rules.required) || !rules.required.includes(part)) return false;
+    node = isSchemaNode(rules.properties) ? rules.properties[part] : undefined;
+    if (canBeNull(node, project)) return false;
+  }
+  return true;
+}
+
+/**
+ * Every list an `enum` read can give, or undefined when one is unknown or none
+ * is needed. `around` is the object the field with the `enum` sits in.
+ */
+function listsOf(read: SchemaNode, around: SchemaNode | undefined, project: Project): Values {
+  const { ifMissing, key } = read;
   // A keyword that is skipped allows any value of the field's type.
   if (ifMissing === "skip") return undefined;
   const instead = isSchemaNode(ifMissing) ? [ifMissing.value] : [];
+  // So does one that waits for the field its lookup is keyed by, unless it says what to use instead.
+  if (
+    isSchemaNode(key) &&
+    typeof key.input === "string" &&
+    instead.length === 0 &&
+    !alwaysHas(around, key.input, project)
+  )
+    return undefined;
   if (!isSchemaNode(read.lookup)) {
     const values = valuesOf(read, project);
     return values && [...values, ...instead];
@@ -148,11 +190,18 @@ export async function withReadEnums(
     }
   }
 
-  const literal = (node: unknown): unknown => {
+  // `whole` is the node with the fields a variant shares, and `around` the object it sits in.
+  const literal = (node: unknown, whole: SchemaNode, around?: SchemaNode): unknown => {
     if (!isSchemaNode(node)) return node;
-    const copy = mapSchemaChildren(node, literal);
+    const copy = mapSchemaChildren(node, (child, part) =>
+      literal(
+        child,
+        wholeChild(whole, child, part, schemasByKey),
+        part[0] === "properties" || part[0] === "additionalProperties" ? whole : around,
+      ),
+    );
     if (!isRead(copy.enum)) return copy;
-    const lists = listsOf(copy.enum, project);
+    const lists = listsOf(copy.enum, around, project);
     delete copy.enum;
     if (!lists || !lists.every(Array.isArray)) return copy;
     const seen = new Set<string>();
@@ -164,6 +213,9 @@ export async function withReadEnums(
     return copy;
   };
   return Object.fromEntries(
-    Object.entries(schemasByKey).map(([key, schema]) => [key, literal(schema) as Schema]),
+    Object.entries(schemasByKey).map(([key, schema]) => [
+      key,
+      literal(schema, schema as SchemaNode) as Schema,
+    ]),
   );
 }

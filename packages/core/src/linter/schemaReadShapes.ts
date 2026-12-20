@@ -111,7 +111,7 @@ export function readable<T extends z.ZodTypeAny>(literal: T): z.ZodTypeAny {
  */
 export function withoutReads<T>(node: T): T {
   if (!isSchemaNode(node)) return node;
-  let copy = mapSchemaChildren(node, withoutReads) as SchemaNode;
+  let copy = mapSchemaChildren(node, (child) => withoutReads(child)) as SchemaNode;
   for (const keyword of READ_KEYWORDS) {
     if (!isRead(copy[keyword])) continue;
     copy = { ...copy };

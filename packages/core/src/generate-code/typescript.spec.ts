@@ -1958,6 +1958,126 @@ required: [labels]
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 
+  it("types a list that is read by every value it can let through", async () => {
+    const addVariable = (key: string, more: string) =>
+      fs.writeFileSync(
+        path.join(root, "variables", `${key}.yml`),
+        `description: Choices\ntags: [web]\n${more}`,
+      );
+    fs.mkdirSync(path.join(root, "variables"), { recursive: true });
+    const list = "type: array\nitems: { type: string }\ndefaultValue: [a]\nconditions: '*'\n";
+    addVariable("gated", `${list}disabledValue: [b]\n`);
+    addVariable("gatedDefault", `${list}useDefaultWhenDisabled: true\n`);
+    addVariable("gatedNothing", `${list}disabledValue: null\n`);
+    addVariable(
+      "gatedTable",
+      "type: object\nadditionalProperties: { type: array, items: { type: string } }\ndefaultValue: { nl: [passport] }\ndisabledValue: { nl: [idCard], de: [visa] }\n",
+    );
+    const table = "lookup: { table: { nl: [passport], de: [idCard] } }, key:";
+    const papers = (key: string, more = "") =>
+      `{ type: string, enum: { ${table} { input: ${key} }${more} } }`;
+    addSchema(
+      "gate",
+      `type: object
+properties:
+  list: { type: string, enum: { variable: gated } }
+  default: { type: string, enum: { variable: gatedDefault } }
+  nothing: { type: string, enum: { variable: gatedNothing } }
+  table: { type: string, enum: { lookup: { variable: gatedTable }, key: { attribute: country } } }
+`,
+    );
+    addSchema(
+      "papers",
+      `type: object
+properties:
+  country: { type: string }
+  given: { type: string }
+  nullable: { oneOf: [{ type: string }, { const: null }] }
+  address:
+    type: object
+    properties:
+      country: { type: string }
+      town: { type: string }
+    required: [country]
+  waits: ${papers("country")}
+  closed: ${papers("given")}
+  byNull: ${papers("nullable")}
+  deep: ${papers("address.country")}
+  deepWaits: ${papers("address.town")}
+  instead: ${papers("country", ", ifMissing: { value: [other] }")}
+  skips: ${papers("given", ", ifMissing: skip")}
+  many: { type: array, items: ${papers("given")} }
+  manyWait: { type: array, items: ${papers("country")} }
+required: [given, nullable, address]
+`,
+    );
+    // A mutation that can make the key optional leaves the list to wait for it.
+    addSchema(
+      "loosened",
+      `type: object
+properties:
+  given: { type: string }
+  closed: ${papers("given")}
+required: [given]
+mutations:
+  - key: guests
+    conditions: "*"
+    mutate:
+      required:removeValue: given
+`,
+    );
+    addSchema(
+      "variant",
+      `type: object
+properties:
+  given: { type: string }
+required: [given]
+oneOf:
+  - type: object
+    properties: { kind: { const: a }, closed: ${papers("given")} }
+    required: [kind]
+  - type: object
+    properties: { kind: { const: b }, town: { type: string }, waits: ${papers("town")} }
+    required: [kind]
+`,
+    );
+
+    const outputPath = await generate();
+    const written = fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8");
+    const typeOf = (name: string) =>
+      new RegExp(`export type ${name}Schema = (.*);`).exec(written)?.[1];
+    expect(typeOf("Gate")).toBe(
+      '{ list?: "a" | "b"; default?: "a"; nothing?: "a"; table?: "passport" | "idCard" | "visa" }',
+    );
+    const closed = '"passport" | "idCard"';
+    expect(typeOf("Papers")).toBe(
+      `{ country?: string; given: string; nullable: string | null; address: { country: string; town?: string }; waits?: string; closed?: ${closed}; byNull?: string; deep?: ${closed}; deepWaits?: string; instead?: ${closed} | "other"; skips?: string; many?: (${closed})[]; manyWait?: string[] }`,
+    );
+    expect(typeOf("Loosened")).toBe("{ given?: string; closed?: string }");
+    expect(typeOf("Variant")).toContain(`closed?: ${closed}`);
+    expect(typeOf("Variant")).toContain("waits?: string");
+    fs.writeFileSync(
+      path.join(outputPath, "values.ts"),
+      [
+        'import type { GateSchema, PapersSchema } from "./schemas.js";',
+        "",
+        "// Each of these passes: the variable is disabled, and no country is given yet.",
+        'export const gate: GateSchema = { list: "b" };',
+        "export const papers: PapersSchema = {",
+        '  given: "nl",',
+        "  nullable: null,",
+        '  address: { country: "nl" },',
+        '  waits: "other",',
+        "};",
+        "// @ts-expect-error a list keyed by a required field has its own choices alone",
+        'export const closed: PapersSchema = { ...papers, closed: "other" };',
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
   it("fails when two keys would share a type, rather than typing one as the other", async () => {
     addSchema("sign_up", "type: string\n");
     await expect(generate()).rejects.toThrow(

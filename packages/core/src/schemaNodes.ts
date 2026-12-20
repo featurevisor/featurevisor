@@ -300,18 +300,22 @@ export function forEachSchemaChild(
  * A copy of a node with each schema directly inside it, as `forEachSchemaChild`
  * visits them, replaced by what `map` returns. Every key keeps its place.
  */
-export function mapSchemaChildren(node: SchemaNode, map: (child: unknown) => unknown): SchemaNode {
+export function mapSchemaChildren(
+  node: SchemaNode,
+  map: (child: unknown, path: (string | number)[]) => unknown,
+): SchemaNode {
   const copy: SchemaNode = { ...node };
   if (isSchemaNode(node.properties)) {
     copy.properties = Object.fromEntries(
-      Object.entries(node.properties).map(([key, child]) => [key, map(child)]),
+      Object.entries(node.properties).map(([key, child]) => [key, map(child, ["properties", key])]),
     );
   }
-  if (isSchemaNode(node.items)) copy.items = map(node.items);
+  if (isSchemaNode(node.items)) copy.items = map(node.items, ["items"]);
   if (isSchemaNode(node.additionalProperties)) {
-    copy.additionalProperties = map(node.additionalProperties);
+    copy.additionalProperties = map(node.additionalProperties, ["additionalProperties"]);
   }
-  if (Array.isArray(node.oneOf)) copy.oneOf = node.oneOf.map((branch) => map(branch));
+  if (Array.isArray(node.oneOf))
+    copy.oneOf = node.oneOf.map((branch, index) => map(branch, ["oneOf", index]));
   return copy;
 }
 

@@ -32,7 +32,7 @@ const noSchemas: Record<string, Schema> = {};
 function forEngine(node: unknown): unknown {
   if (!isSchemaNode(node)) return node;
   const copy: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(mapSchemaChildren(node, forEngine))) {
+  for (const [key, value] of Object.entries(mapSchemaChildren(node, (child) => forEngine(child)))) {
     if (AUTHORING_ONLY_FIELDS.includes(key)) continue;
     // Whether a field applies is a form's, so a file's value gives every field its schema requires.
     if (key === "excluded") continue;

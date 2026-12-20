@@ -549,7 +549,8 @@ defaultValue:
     });
     expect(schemas).toContain('status?: "open" | "closed"');
     expect(schemas).toContain('ship?: "nl" | "de" | "us"');
-    expect(schemas).toContain('kind?: "passport" | "idCard" | "license"');
+    // Its list waits for a country, which is optional, so a value could be any text.
+    expect(schemas).toContain("kind?: string");
     expect(schemas).toContain("total?: number");
   });
 });
