@@ -4,7 +4,7 @@ import { isPlainObject } from "./engine.js";
 import { flattenIssues, type FlattenedIssues } from "./flatten.js";
 import { expand } from "./handle.js";
 import { assignOwn, parsePath } from "./paths.js";
-import type { FieldPath, PathKey, SchemaHandle, SchemaSuccess } from "./types.js";
+import type { FieldPath, PathKey, SchemaHandle, SchemaIssue, SchemaSuccess } from "./types.js";
 
 /** What a form action answers, and what `useActionState` holds between submits. */
 export type FormActionState<TResult extends object = object> = {
@@ -27,11 +27,18 @@ export const initialFormState: FormActionState = Object.freeze({
 
 type ResultOf<TResult> = TResult extends object ? Omit<TResult, "issues"> : object;
 
-/** Issues an action answers with, such as for an email that is taken, which fail the submit as validation does. */
+/**
+ * Issues an action answers with, such as for an email that is taken, which fail
+ * the submit as validation does. Each is worded last through the instance's
+ * `translate`, as validation's issues are, so its message can be a key that
+ * its params fill.
+ */
 export interface FormActionIssues {
   readonly issues: ReadonlyArray<{
     readonly path: ReadonlyArray<PathKey>;
     readonly message: string;
+    readonly code?: string;
+    readonly params?: Readonly<Record<string, unknown>>;
   }>;
 }
 
@@ -75,6 +82,8 @@ function omitField(values: Record<string, unknown>, path: string): void {
 /** What the action gets besides the value, which has passed validation. */
 export interface FormActionInfo<TState> {
   readonly formData: FormData | URLSearchParams;
+  /** The context the request was validated with, from the `context` option, or undefined without one. */
+  readonly context: Context | undefined;
   /** The state the last submit left, or `initialFormState` when a form's `action` gives none. */
   readonly previousState: TState;
 }
@@ -139,10 +148,18 @@ export function formAction<T, TResult extends object | void = void>(
     if (result.issues) return failed(result.issues, read);
     // Without a field that does not apply, since nothing checked one a request sent.
     const { value } = result as SchemaSuccess<T>;
-    const answer = await action(value, { formData, previousState });
+    const answer = await action(value, { formData, previousState, context });
     const own = answer && typeof answer === "object" ? (answer as object) : undefined;
     const issues = own && (own as Partial<FormActionIssues>).issues;
-    if (Array.isArray(issues) && issues.length > 0) return failed(issues, read, own);
+    if (Array.isArray(issues) && issues.length > 0) {
+      // Worded as validation's are, where the handle can say how.
+      const wording = handle as unknown as {
+        wordIssues?: (issues: FormActionIssues["issues"], context?: Context) => SchemaIssue[];
+      };
+      const worded =
+        typeof wording.wordIssues === "function" ? wording.wordIssues(issues, context) : issues;
+      return failed(worded, read, own);
+    }
     const rest: Record<string, unknown> = own ? assignOwn({}, own) : {};
     if (own && Array.isArray(issues)) delete rest.issues;
     return { ...rest, ok: true, errors: { formErrors: [], fieldErrors: {} } };

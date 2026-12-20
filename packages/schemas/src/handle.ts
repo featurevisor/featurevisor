@@ -1100,6 +1100,35 @@ export class SchemaHandleImpl {
     return pending.length === 0 ? finish() : abortable(Promise.all(pending).then(finish), signal);
   }
 
+  /**
+   * Issues of an application's own, such as those a form action's function
+   * answers with, as validation words its issues last: through the instance's
+   * `translate`, with the context, so a key with params becomes text.
+   */
+  wordIssues(
+    given: ReadonlyArray<{
+      readonly path: ReadonlyArray<PathKey>;
+      readonly message: string;
+      readonly code?: string;
+      readonly params?: Readonly<Record<string, unknown>>;
+    }>,
+    context?: Context,
+  ): SchemaIssue[] {
+    return this.evaluated(context, (run) =>
+      given.map((own) => {
+        const issue = {
+          message: own.message,
+          path: own.path.slice(),
+          code: (own.code ?? "custom") as SchemaIssue["code"],
+          params: assignOwn({}, own.params),
+          schema: this.key,
+        } as SchemaIssue;
+        const said = run.translate ? run.translate(issue, run.sources.info) : undefined;
+        return typeof said === "string" ? { ...issue, message: said } : issue;
+      }),
+    );
+  }
+
   /** The schema's own rules on a whole input, untranslated, for knowing which fields have issues. */
   private rootRuleIssues(input: unknown, context: Context | undefined): SchemaIssue[] {
     const root = this.shared.store.resolve(this.key);

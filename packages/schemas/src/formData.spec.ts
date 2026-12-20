@@ -617,6 +617,59 @@ describe("formAction calls", () => {
     void inComponent;
   });
 
+  test("an action's own issues are translated as validation's are, and the action gets the context", async () => {
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: {},
+        variables: {},
+        schemas: { prefs },
+      } as unknown as DatafileContent,
+      logLevel: "fatal",
+    });
+    const words: Record<string, Record<string, string>> = {
+      nl: { "prefs.name.taken": "{name} is al bezet" },
+    };
+    const s = createSchemas(f, {
+      translate: (issue, { context }) => {
+        const template = words[context.locale as string]?.[issue.message];
+        return template && template.replace("{name}", String(issue.params.name));
+      },
+    });
+    const seen: unknown[] = [];
+    const action = formAction(
+      s.get("prefs"),
+      (value, { context }) => {
+        seen.push(context);
+        return {
+          issues: [
+            {
+              path: ["name"],
+              code: "taken",
+              message: "prefs.name.taken",
+              params: { name: (value as { name: string }).name },
+            },
+          ],
+        };
+      },
+      { context: (formData) => ({ locale: formData.get("locale") as string }) },
+    );
+
+    const state = await action(new URLSearchParams("name=Ada&locale=nl"));
+
+    expect(seen).toEqual([{ locale: "nl" }]);
+    expect(state).toMatchObject({
+      ok: false,
+      errors: { formErrors: [], fieldErrors: { name: ["Ada is al bezet"] } },
+    });
+    // Without a translation the key stays as it is.
+    expect(await action(new URLSearchParams("name=Ada&locale=de"))).toMatchObject({
+      errors: { fieldErrors: { name: ["prefs.name.taken"] } },
+    });
+  });
+
   test("an action fails the submit with issues of its own, and its initial state is typed by its answer", async () => {
     const s = setup();
     const action = formAction(
