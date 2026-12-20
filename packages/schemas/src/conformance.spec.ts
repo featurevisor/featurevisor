@@ -28,6 +28,8 @@ interface ValidationCase {
   schema: string;
   value: unknown;
   issues: PortableIssue[];
+  /** What a form with the value would send, when the case gives it. */
+  payload?: unknown;
   /** The codes of the error diagnostics validating the case reports, each once, when the case gives them. */
   diagnostics?: string[];
 }
@@ -81,6 +83,8 @@ describe("schemas validation conformance", () => {
         const result = s.validate(testCase.schema, testCase.value);
         expect(sorted(result.issues || [])).toEqual(sorted(testCase.issues));
       }
+      if ("payload" in testCase)
+        expect(s.get(testCase.schema).withInput(testCase.value).payload).toEqual(testCase.payload);
       if (testCase.diagnostics)
         expect(diagnostics.sort()).toEqual([...testCase.diagnostics].sort());
     },

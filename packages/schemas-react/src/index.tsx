@@ -343,6 +343,14 @@ class HookHandle {
     return this.inner.hash;
   }
 
+  get excluded() {
+    return this.inner.excluded;
+  }
+
+  get payload() {
+    return this.inner.payload;
+  }
+
   /** A view with the enclosing scopes' context, under one given here, so its own handles add no scope again. */
   withInput(input: unknown, options: { context?: Context } = {}): HookHandle {
     const view = this.inner.withInput(input, { context: withScope(this.scope(), options.context) });

@@ -475,6 +475,11 @@ carries them. An operation of a mutation can be `tighten`, which the SDK does
 not apply: the schemas package keeps each limit a keyword was given and the
 strictest counts.
 
+Version 3 also adds how a value is read, `excluded`, `blank` and `trim`. A case
+can give `payload`: compare it with the payload of a view of the case's value,
+with numbers compared by value. JSON has no `NaN`, so cover it in a test of
+your own: a number field with `blank: absent` that holds one is absent.
+
 A case can give `diagnostics`, the codes of the error diagnostics validating it
 reports, each once however often it is validated. Compare them unordered when a
 case gives them. They name a schema that fails values closed: a pattern that

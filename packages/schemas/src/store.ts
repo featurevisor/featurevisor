@@ -21,6 +21,7 @@ import type { MessageLookup, MessageScope } from "./messages.js";
 import type { SchemaEvaluation, SchemaEvaluationDetails, SchemaEvaluationReason } from "./types.js";
 import { hasOwn, type PathStep } from "./paths.js";
 import type { Reader } from "./keywords.js";
+import { readsInput } from "./reading.js";
 import { followsContext, readsValues, type Adjust } from "./view.js";
 
 /** What every schemas instance on one SDK instance shares: its module API and compiled schemas. */
@@ -36,6 +37,8 @@ export interface Store {
   keys(): string[];
   /** Whether a schema's keywords read values, at any node and through references, so its description follows the context. */
   readsValues(key: string): boolean;
+  /** Whether a schema can read a value otherwise than as given: an excluded field, a blank one or trimmed text. */
+  readsInput(key: string): boolean;
   /** What changes when the schema does, through the schemas it references too, since its hash covers them. */
   version(key: string): unknown;
   /** The same, and with the context for a schema whose rules read it, for what renders with the schema. */
@@ -163,16 +166,26 @@ export function getStore(f: Featurevisor): Store {
   // What was reported, and patterns compiled, for the datafile of `revision`, dropped for a new one.
   const reported = new Set<string>();
   const patterns = new Map<string, RegExp | null>();
-  const readers = new Map<string, boolean>();
-  const followers = new Map<string, boolean>();
+  // What a schema's rules say of it, worked out once per datafile.
+  const facts = new Map<string, boolean>();
+  const fact = (
+    name: string,
+    key: string,
+    work: (node: unknown, resolve: Resolve) => boolean,
+  ): boolean => {
+    fresh();
+    const id = `${name} ${key}`;
+    let found = facts.get(id);
+    if (found === undefined) facts.set(id, (found = work(entry(key), resolve)));
+    return found;
+  };
   let revision: string | undefined;
   const fresh = () => {
     if (api.getRevision() === revision) return;
     revision = api.getRevision();
     reported.clear();
     patterns.clear();
-    readers.clear();
-    followers.clear();
+    facts.clear();
   };
   type Diagnostic = Parameters<FeaturevisorModuleApi["reportDiagnostic"]>[0];
   const once = (id: string, diagnostic: Diagnostic) => {
@@ -270,12 +283,8 @@ export function getStore(f: Featurevisor): Store {
     compile,
     entry,
     keys: () => api.getEntryKeys(SECTION),
-    readsValues(key) {
-      fresh();
-      let found = readers.get(key);
-      if (found === undefined) readers.set(key, (found = readsValues(entry(key), resolve)));
-      return found;
-    },
+    readsValues: (key) => fact("values", key, readsValues),
+    readsInput: (key) => fact("input", key, readsInput),
     version(key) {
       const node = entry(key);
       return node ? (node.hash ?? node) : undefined;
@@ -283,10 +292,9 @@ export function getStore(f: Featurevisor): Store {
     contextualVersion(key) {
       const version = store.version(key);
       if (typeof version !== "string") return version;
-      let follows = followers.get(key);
-      if (follows === undefined)
-        followers.set(key, (follows = followsContext(entry(key), resolve)));
-      return follows ? `${version} ${store.contextVersion()}` : version;
+      return fact("context", key, followsContext)
+        ? `${version} ${store.contextVersion()}`
+        : version;
     },
     contextVersion() {
       // Listening from the first view on, so an instance without one never makes the SDK work out what changed.
@@ -360,6 +368,8 @@ export interface FieldLocation {
   readonly dependentOn?: string;
   /** The object the field sits in, in a view's values. */
   readonly around?: unknown;
+  /** Whether the field, or one it sits in, is excluded. */
+  readonly excluded: boolean;
 }
 
 /** How a view walks: its values, from which step they apply, and what applies a node's matching mutations. */
@@ -391,6 +401,7 @@ export function locate(
   let required = false;
   let dependentOn: string | undefined;
   let around: unknown;
+  let excluded = false;
   const mpath = [...start.mpath];
   const scopes = [...start.scopes];
 
@@ -427,6 +438,7 @@ export function locate(
       }
       if (isPlainObject(properties) && hasOwn(properties, step.key)) {
         node = properties[step.key];
+        excluded = excluded || childOf(node, "excluded") === true;
         mpath.push(step.key);
       } else if (isPlainObject(resolved.additionalProperties)) {
         node = resolved.additionalProperties;
@@ -459,5 +471,5 @@ export function locate(
       value = step.kind === "index" && Array.isArray(value) ? value[step.index] : undefined;
   }
 
-  return { node, mpath, scopes, value, required, dependentOn, around };
+  return { node, mpath, scopes, value, required, dependentOn, around, excluded };
 }

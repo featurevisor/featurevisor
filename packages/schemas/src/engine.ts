@@ -50,9 +50,19 @@ export interface Run {
   readonly match: Matcher;
   /** Reads what a keyword or an entry's param names, in the same evaluation, where the SDK can. */
   readonly read?: Reader;
+  /** How the value is read, for a schema that does not read every value as given. */
+  reading?: Reading;
 }
 
 export type Validate = (value: unknown, run: Run, at: Position) => void;
+
+/** How a schema whose fields can be excluded, blank or trimmed reads a value, before its rules see it. */
+export interface Reading {
+  /** The value as a node's rules see it, sharing what it leaves unchanged. */
+  read(node: unknown, value: unknown): unknown;
+  /** Whether the field at a path from a node, or one it sits in, is excluded, for a value already read. */
+  excludes(node: unknown, path: ReadonlyArray<string>, value: unknown): boolean;
+}
 
 /**
  * Answers conditions with the SDK's engine, in the schema's package
@@ -340,6 +350,23 @@ function compileConstList(node: Node, resolve: Resolve): Validate {
   };
 }
 
+/**
+ * The one branch of a `oneOf` that takes a value's kind, or undefined when
+ * several do, none does, or a branch cannot say what it takes.
+ */
+export function soleBranch(node: Record<string, unknown>, value: unknown, resolve: Resolve) {
+  const kind = kindOf(value);
+  let sole: unknown;
+  for (const branch of node.oneOf as unknown[]) {
+    const kinds = branchKinds(branch, resolve);
+    if (!kinds) return undefined;
+    if (!kinds.has(kind)) continue;
+    if (sole !== undefined) return undefined;
+    sole = branch;
+  }
+  return sole;
+}
+
 function compileOneOf(node: Node, resolve: Resolve): Validate {
   if (isConstList(node, resolve)) return compileConstList(node, resolve);
   const branchNodes = node.oneOf as unknown[];
@@ -375,9 +402,11 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
     }
 
     let matches = 0;
-    for (const branch of branches) {
+    const { reading } = run;
+    for (let index = 0; index < branches.length; index++) {
       const trial: Run = { ...run, issues: [], trial: true, failed: false, shapes: [] };
-      branch(value, trial, at);
+      // Each branch can exclude, trim or leave blank other fields than the next.
+      branches[index](reading ? reading.read(branchNodes[index], value) : value, trial, at);
       if (!trial.failed) matches++;
     }
     if (matches !== 1) report(run, at, "oneOf", { matches });
@@ -574,6 +603,8 @@ function compileObject(node: Node, resolve: Resolve): Validate {
     for (const [key, dependentOn] of required || requiredKeys(node, object)) {
       if (hasOwn(object, key) && object[key] !== undefined) continue;
       const field = childOf(properties, key);
+      // What does not apply is never asked for.
+      if (childOf(field, "excluded") === true) continue;
       report(
         run,
         missingField([...at.path, key], [...at.mpath, key], at.scopes, field, resolve),
@@ -794,6 +825,19 @@ function ruleOf(
   return [at, true];
 }
 
+/**
+ * Whether an operation that reaches what an object requires has to do with the
+ * key an issue is about: one that adds a key to the list, or takes one out, is
+ * about that key alone, while one that sets the list is about all of it.
+ */
+function asksFor(
+  { op, path, value }: SchemaOperation,
+  rule: ReadonlyArray<PathKey>,
+  { code, params }: Pick<SchemaIssue, "code" | "params">,
+): boolean {
+  return code !== "required" || op === "set" || path.length < rule.length || value === params.key;
+}
+
 /** Whether an operation's path reaches a rule, as a prefix of it or, when the rule was reached, beyond it. */
 function reaches(operation: ReadonlyArray<unknown>, rule: ReadonlyArray<PathKey>, whole: boolean) {
   for (let index = 0; index < Math.min(operation.length, rule.length); index++) {
@@ -965,7 +1009,10 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
         // A `tighten` that won named itself already, and one that lost set nothing.
         if (
           mutation.operations.some(
-            (operation) => (operation.op as string) !== "tighten" && sets(operation.path),
+            (operation) =>
+              (operation.op as string) !== "tighten" &&
+              sets(operation.path) &&
+              asksFor(operation as unknown as SchemaOperation, rule, issue),
           )
         ) {
           issue.mutation = mutation.key;
@@ -1054,6 +1101,7 @@ function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate 
       if (!run.match(entry.conditions, readers)) continue;
       // The entry's own path, read once with the fields it waits for.
       const parts = waits[index][0];
+      if (run.reading && run.reading.excludes(node, parts, value)) continue;
       const scopes = [...at.scopes];
       let field: unknown = node;
       parts.forEach((part, depth) => {
@@ -1107,6 +1155,9 @@ const KNOWN_KEYS: ReadonlyArray<string> = [
   "required",
   "dependentRequired",
   "additionalProperties",
+  "excluded",
+  "blank",
+  "trim",
   "messages",
   "annotations",
   "mutations",
@@ -1117,10 +1168,23 @@ const KNOWN_KEYS: ReadonlyArray<string> = [
 /** The keywords that hold a list, so anything else in one is from a newer release, such as a read. */
 const LIST_KEYWORDS: ReadonlyArray<string> = ["required", "oneOf", "mutations", "issues"];
 
-/** Whether a keyword that holds a list, or `dependentRequired`, whose fields each do, holds anything else. */
-function unlistedKeyword(node: Record<string, unknown>): string | undefined {
+/** The values each keyword that says how a field is read can hold. */
+const READING_KEYWORDS: Readonly<Record<string, ReadonlyArray<unknown>>> = {
+  excluded: [true, false],
+  trim: [true, false],
+  blank: ["absent", "value"],
+};
+
+/**
+ * A keyword that holds a list, `dependentRequired`, whose fields each do, or one
+ * that says how a field is read, when it holds anything else.
+ */
+function unknownShape(node: Record<string, unknown>): string | undefined {
   for (const keyword of LIST_KEYWORDS)
     if (node[keyword] !== undefined && !Array.isArray(node[keyword])) return keyword;
+  for (const keyword of Object.keys(READING_KEYWORDS))
+    if (node[keyword] !== undefined && READING_KEYWORDS[keyword].indexOf(node[keyword]) === -1)
+      return keyword;
   const dependent = node.dependentRequired;
   if (dependent === undefined) return undefined;
   if (!isPlainObject(dependent)) return "dependentRequired";
@@ -1141,7 +1205,7 @@ function unsupportedKeyword(
       return { code: "schema_keyword_unsupported", schema: "", keyword: key };
     }
   }
-  const read = unlistedKeyword(node) || unsupportedRead(node);
+  const read = unknownShape(node) || unsupportedRead(node);
   if (read !== undefined) return { code: "schema_keyword_unsupported", schema: "", keyword: read };
   if (hasOwn(node, "format") && FORMAT_NAMES.indexOf(node.format) === -1) {
     return {

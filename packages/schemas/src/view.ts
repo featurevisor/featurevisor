@@ -146,7 +146,7 @@ function operationReads({ op, path, value }: Node): boolean {
 }
 
 /** Whether a test holds for a node or any under it, at any depth and through references. */
-function someNode(
+export function someNode(
   node: unknown,
   resolve: Resolve,
   test: (node: Node) => boolean,
@@ -329,7 +329,7 @@ function writtenBy(operation: Node, node: Node): Written {
 }
 
 /** Every operation of a node's mutations, with its mutation and what it writes. */
-function writesOf(node: Node): { mutation: Node; operation: Node; written: Written }[] {
+export function writesOf(node: Node): { mutation: Node; operation: Node; written: Written }[] {
   const writes: { mutation: Node; operation: Node; written: Written }[] = [];
   if (!Array.isArray(node.mutations)) return writes;
   for (const mutation of node.mutations) {
@@ -389,11 +389,14 @@ function changedFields(
  * field that entry reports at, whether its conditions match now or not, as
  * `readsOf` writes paths. An entry's `params` read too, since its message
  * words what they read. An entry also waits while a field it reads is
- * malformed, so what can change that field's rules changes the entry's answer.
+ * malformed, so what can change that field's rules changes the entry's answer,
+ * and any rule reads an excluded field as absent.
  */
 export function dependentsOf(node: unknown, resolve: Resolve): Map<string, string[]> {
   const index = new Map<string, string[]>();
   const entries: { reads: string[]; target: string }[] = [];
+  // The fields whose exclusion a field decides, by that field.
+  const hides: { by: string; field: string }[] = [];
   const add = (read: string, target: string) => {
     if (!target || target === read) return;
     const list = index.get(read);
@@ -413,8 +416,13 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
         .map(({ operation }) => operation.value);
     for (const { mutation, operation, written } of writes) {
       const fields = changedFields(operation, written, listed);
+      // A field written whole is excluded, or not, as what is written says.
+      const excludes = !written.rest.length || childOf(written.part, "excluded") !== undefined;
       inputsOf(mutation.conditions, (path) =>
-        fields.forEach((field) => add(join(path), placed(at, field))),
+        fields.forEach((field) => {
+          add(join(path), placed(at, field));
+          if (excludes) hides.push({ by: join(path), field: placed(at, field) });
+        }),
       );
       // What it writes reads once the mutation matches, as what the node holds does.
       visit(written.part, placed(at, written.at), seen, ownerOf(at, written, owner));
@@ -461,6 +469,16 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     for (const read of reads) add(read, target);
     for (const [changed, fields] of shaped)
       if (fields.some((field) => reads.indexOf(field) !== -1)) add(changed, target);
+  }
+  // Rules read an excluded field as absent, so what decides that decides what they answer too,
+  // through as many fields as exclude one another in turn.
+  const size = () => Array.from(index.values()).reduce((sum, { length }) => sum + length, 0);
+  for (let before = -1; hides.length > 0 && before !== size(); ) {
+    before = size();
+    for (const { by, field } of hides)
+      for (const [read, fields] of Array.from(index.entries()))
+        if (read === field || read.startsWith(`${field}.`) || read.startsWith(`${field}[]`))
+          fields.slice().forEach((target) => add(by, target));
   }
   return index;
 }
@@ -541,6 +559,7 @@ export function progressOf(
     if (!isPlainObject(value)) return;
     const properties = isPlainObject(resolved.properties) ? resolved.properties : undefined;
     requiredKeys(resolved, value).forEach((_trigger, name) => {
+      if (childOf(childOf(properties, name), "excluded") === true) return;
       const path = joinRead(at, name);
       required.push(path);
       if (childOf(value, name) === undefined) missing.push(path);

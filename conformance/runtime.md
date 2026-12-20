@@ -1109,6 +1109,34 @@ these behaviours sit beside them:
 - A field's handle given no value, `undefined` in JavaScript, reads the field
   as absent. It passes unless the object around the field requires it, and
   then reports `required` with the params validating the whole value gives.
+- A value is read before any rule sees it, and every rule, condition, lookup,
+  entry and check in code sees what was read. Validating still answers with the
+  value given, never changed. Reading does three things, at any depth:
+  - A field whose node says `excluded: true`, beside a reference too, is not
+    there. It is also never required, whatever lists it, and no entry reports
+    on it or on a field inside it. `excluded` is set on a field in
+    `properties` only.
+  - A field whose node, or the schema it references, says `blank: absent` is
+    not there when it holds null, a number that is not one (`NaN`), or text
+    that is empty or all white space. The value itself and a list's items are
+    never absent, so they are read as given.
+  - Text whose node says `trim: true` has no white space around it, a list's
+    items included. Text left empty is a value unless `blank` says otherwise.
+- White space is U+0009 to U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A,
+  U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF, the set `\s` matches.
+- Under a `oneOf`, a value is read as the one branch that takes its kind says. A
+  value whose kind several branches take is left as given, and each branch
+  then judges it as that branch reads it.
+- A node's mutations match the value as it is read, and can change how it is
+  read. Reading starts with the mutations that match the value given, and
+  reads that value again, from the start, with those that match what was read,
+  until the same ones match, at most once per mutation and once more. Lint
+  refuses a field whose exclusion depends on itself, so it always settles.
+- A view's `payload` is its input as read, for a form to send, and a field's is
+  its part of that, or nothing for one that is not there. Reading it again
+  gives the same. A handle's `excluded` is whether the field, or one it sits
+  in, does not apply. Its constraints and options describe it as if it did,
+  and `progress` leaves it out.
 - `exclusiveMinimum` and `exclusiveMaximum` refuse their own value.
   `multipleOf` holds an integer above 0 and judges the remainder of dividing
   two doubles, which is exact for integers up to 2^53.
@@ -1157,8 +1185,9 @@ these behaviours sit beside them:
   carries a rule from a newer one, so it fails every value closed with a
   `refineError` issue. So does a source, or an `ifMissing`, it does not know, a
   lookup's table and key included, whatever its `ifMissing` says, a map in a
-  keyword that reads nothing, and anything but a list in `required`, `oneOf`,
-  `mutations`, `issues` or an entry of `dependentRequired`. Keys under `annotations` and
+  keyword that reads nothing, anything but a list in `required`, `oneOf`,
+  `mutations`, `issues` or an entry of `dependentRequired`, and a value of
+  `excluded`, `blank` or `trim` not named here. Keys under `annotations` and
   `messages` are never rules.
 - A schema that fails values closed says why with an `error` diagnostic, once
   per datafile revision: a pattern that does not compile
@@ -1192,7 +1221,10 @@ these behaviours sit beside them:
   `required` or `dependentRequired` can hold when a mutation sets or removes it,
   the fields that look their value up by it or that it brings, where an entry
   that reads it reports, and where an entry that reads any of those reports,
-  since an entry waits while what it reads is malformed.
+  since an entry waits while what it reads is malformed. Where it decides
+  whether another field is excluded, that field's dependents are its own too.
+- An issue names the last mutation that matched and set or changed its rule. One
+  that adds a key to `required`, or takes one out, is named for that key alone.
 - Validation promises no order of issues. `orderIssues` puts them in the order
   of the form: those about the whole value first, then by each object's
   fields in their order, depth first, rows by index, keys the schema does not

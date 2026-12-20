@@ -1138,6 +1138,66 @@ describe("types", () => {
   });
 });
 
+describe("fields that do not apply, and inputs left empty", () => {
+  test("a form renders what applies, and sends it without what is hidden or empty", () => {
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: {},
+        schemas: {
+          signUp: {
+            hash: "s1",
+            type: "object",
+            properties: {
+              kind: { type: "string", enum: ["personal", "business"] },
+              company: { type: "string", excluded: true, trim: true, blank: "absent" },
+              seats: { type: "integer", minimum: 1, blank: "absent" },
+            },
+            required: ["kind", "company"],
+            mutations: [
+              {
+                key: "business",
+                conditions: [{ input: "kind", operator: "equals", value: "business" }],
+                operations: [
+                  { op: "set", path: ["properties", "company", "excluded"], value: false },
+                ],
+              },
+            ],
+          },
+        },
+      } as never,
+    });
+    let form: any;
+    const SignUp = ({ values }: { values: object }) => {
+      const signUp = useSchema("signUp") as any;
+      const view = signUp.withInput(values);
+      form = { view, result: signUp.validate(values), plain: signUp };
+      return view.fields
+        .filter((field: any) => !field.excluded)
+        .map((field: any) => <i key={field.name}>{field.name}</i>);
+    };
+    const at = (values: object) => (
+      <FeaturevisorProvider instance={f}>
+        <SignUp values={values} />
+      </FeaturevisorProvider>
+    );
+
+    // What React Hook Form holds for a number left empty, and a company typed before switching back.
+    const { container, rerender } = render(at({ kind: "personal", company: "Acme", seats: NaN }));
+    expect(container.textContent).toBe("kindseats");
+    expect(form.result.issues).toBeUndefined();
+    expect(form.view.payload).toEqual({ kind: "personal" });
+    expect(form.view.field("company").excluded).toBe(true);
+    expect(form.plain.payload).toBeUndefined();
+
+    rerender(at({ kind: "business", company: " Acme ", seats: 2 }));
+    expect(container.textContent).toBe("companykindseats");
+    expect(form.view.payload).toEqual({ kind: "business", company: "Acme", seats: 2 });
+  });
+});
+
 describe("keywords that read the context", () => {
   test("a form shows a limit that arrives in the context, and renders for no other schema", () => {
     const f = createFeaturevisor({

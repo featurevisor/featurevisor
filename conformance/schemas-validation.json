@@ -13900,6 +13900,1817 @@
           "params": {}
         }
       ]
+    },
+    {
+      "name": "a blank field that is required is missing",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": ""
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "name"
+          ],
+          "params": {
+            "key": "name"
+          }
+        }
+      ],
+      "payload": {}
+    },
+    {
+      "name": "a field of white space is blank",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": " \t\n      　﻿"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "name"
+          ],
+          "params": {
+            "key": "name"
+          }
+        }
+      ],
+      "payload": {}
+    },
+    {
+      "name": "a zero width space is not white space",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "​"
+      },
+      "issues": [],
+      "payload": {
+        "name": "​"
+      }
+    },
+    {
+      "name": "a blank field that is optional passes rules it would fail",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string",
+              "blank": "absent",
+              "format": "email"
+            },
+            "name": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2
+            },
+            "code": {
+              "type": "string",
+              "blank": "absent",
+              "pattern": "^[A-Z]+$"
+            },
+            "kind": {
+              "type": "string",
+              "blank": "absent",
+              "enum": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "email": "",
+        "name": " ",
+        "code": "",
+        "kind": ""
+      },
+      "issues": [],
+      "payload": {}
+    },
+    {
+      "name": "a number left empty is blank as text or null",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "age": {
+              "type": "integer",
+              "minimum": 18,
+              "blank": "absent"
+            },
+            "height": {
+              "type": "number",
+              "blank": "absent"
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "age": "",
+        "height": null
+      },
+      "issues": [],
+      "payload": {}
+    },
+    {
+      "name": "zero and false are values, never blank",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "age": {
+              "type": "integer",
+              "minimum": 18,
+              "blank": "absent"
+            },
+            "agreed": {
+              "type": "boolean",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "age",
+            "agreed"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "age": 0,
+        "agreed": false
+      },
+      "issues": [
+        {
+          "code": "minimum",
+          "path": [
+            "age"
+          ],
+          "params": {
+            "minimum": 18,
+            "value": 0
+          }
+        }
+      ],
+      "payload": {
+        "age": 0,
+        "agreed": false
+      }
+    },
+    {
+      "name": "without blank an empty value is a value",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 2
+            },
+            "age": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "",
+        "age": null
+      },
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [
+            "name"
+          ],
+          "params": {
+            "minLength": 2,
+            "length": 0
+          }
+        },
+        {
+          "code": "type",
+          "path": [
+            "age"
+          ],
+          "params": {
+            "type": "integer",
+            "received": "null"
+          }
+        }
+      ],
+      "payload": {
+        "name": "",
+        "age": null
+      }
+    },
+    {
+      "name": "blank: value reads an empty value as one",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 2,
+              "blank": "value"
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": ""
+      },
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [
+            "name"
+          ],
+          "params": {
+            "minLength": 2,
+            "length": 0
+          }
+        }
+      ],
+      "payload": {
+        "name": ""
+      }
+    },
+    {
+      "name": "a schema's own value is never blank",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "blank": "absent",
+          "minLength": 2
+        }
+      },
+      "schema": "subject",
+      "value": "",
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [],
+          "params": {
+            "minLength": 2,
+            "length": 0
+          }
+        }
+      ],
+      "payload": ""
+    },
+    {
+      "name": "a list's items are never blank",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "blank": "absent",
+                "minLength": 2
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "tags": [
+          "ab",
+          ""
+        ]
+      },
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [
+            "tags",
+            1
+          ],
+          "params": {
+            "minLength": 2,
+            "length": 0
+          }
+        }
+      ],
+      "payload": {
+        "tags": [
+          "ab",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a field reads blank as the schema it references says",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "email": {
+              "schema": "email"
+            }
+          },
+          "required": [
+            "email"
+          ]
+        },
+        "email": {
+          "hash": "email-1",
+          "type": "string",
+          "format": "email",
+          "blank": "absent"
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "email": ""
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "email"
+          ],
+          "params": {
+            "key": "email"
+          }
+        }
+      ],
+      "payload": {}
+    },
+    {
+      "name": "a value of an open object can be blank",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "blank": "absent",
+            "minLength": 2
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "a": "",
+        "b": "x"
+      },
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [
+            "b"
+          ],
+          "params": {
+            "minLength": 2,
+            "length": 1
+          }
+        }
+      ],
+      "payload": {
+        "b": "x"
+      }
+    },
+    {
+      "name": "a blank field brings nothing through dependentRequired",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "city": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "dependentRequired": {
+            "street": [
+              "city"
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "street": " "
+      },
+      "issues": [],
+      "payload": {}
+    },
+    {
+      "name": "a blank field dependentRequired brings is missing",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "city": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "dependentRequired": {
+            "street": [
+              "city"
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "street": "Markt",
+        "city": ""
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "city"
+          ],
+          "params": {
+            "key": "city",
+            "dependentOn": "street"
+          }
+        }
+      ],
+      "payload": {
+        "street": "Markt"
+      }
+    },
+    {
+      "name": "conditions read a blank field as absent",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "phone": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "issues": [
+            {
+              "key": "contact",
+              "conditions": [
+                {
+                  "input": "email",
+                  "operator": "notExists"
+                },
+                {
+                  "input": "phone",
+                  "operator": "notExists"
+                }
+              ],
+              "path": "email",
+              "message": "Give one"
+            },
+            {
+              "key": "contact",
+              "conditions": [
+                {
+                  "input": "email",
+                  "operator": "notExists"
+                },
+                {
+                  "input": "phone",
+                  "operator": "notExists"
+                }
+              ],
+              "path": "phone",
+              "message": "Give one"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "email": "",
+        "phone": " "
+      },
+      "issues": [
+        {
+          "code": "refine",
+          "path": [
+            "email"
+          ],
+          "params": {
+            "refine": "contact"
+          }
+        },
+        {
+          "code": "refine",
+          "path": [
+            "phone"
+          ],
+          "params": {
+            "refine": "contact"
+          }
+        }
+      ],
+      "payload": {}
+    },
+    {
+      "name": "a mutation reads a blank field as absent",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "promo": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "name": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "mutations": [
+            {
+              "key": "named",
+              "conditions": [
+                {
+                  "input": "promo",
+                  "operator": "exists"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "name"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "promo": ""
+      },
+      "issues": [],
+      "payload": {}
+    },
+    {
+      "name": "a blank field in a nullable object is missing",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "address": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "type": "string",
+                      "blank": "absent"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ]
+                },
+                {
+                  "const": null
+                }
+              ]
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "address": {
+          "city": ""
+        }
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "address",
+            "city"
+          ],
+          "params": {
+            "key": "city"
+          }
+        }
+      ],
+      "payload": {
+        "address": {}
+      }
+    },
+    {
+      "name": "trimmed text is judged without the white space around it",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 2,
+              "trim": true
+            },
+            "country": {
+              "type": "string",
+              "enum": [
+                "nl"
+              ],
+              "trim": true
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": " a ",
+        "country": " nl "
+      },
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [
+            "name"
+          ],
+          "params": {
+            "minLength": 2,
+            "length": 1
+          }
+        }
+      ],
+      "payload": {
+        "name": "a",
+        "country": "nl"
+      }
+    },
+    {
+      "name": "text without trim is judged as given",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string",
+              "enum": [
+                "nl"
+              ]
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": " nl "
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "country"
+          ],
+          "params": {
+            "options": [
+              "nl"
+            ]
+          }
+        }
+      ],
+      "payload": {
+        "country": " nl "
+      }
+    },
+    {
+      "name": "trim alone keeps empty text a value",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "trim": true
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "  "
+      },
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [
+            "name"
+          ],
+          "params": {
+            "minLength": 1,
+            "length": 0
+          }
+        }
+      ],
+      "payload": {
+        "name": ""
+      }
+    },
+    {
+      "name": "a list's items are trimmed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "tags": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "trim": true
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "tags": [
+          "a",
+          " a"
+        ]
+      },
+      "issues": [
+        {
+          "code": "uniqueItems",
+          "path": [
+            "tags"
+          ],
+          "params": {
+            "index": 1
+          }
+        }
+      ],
+      "payload": {
+        "tags": [
+          "a",
+          "a"
+        ]
+      }
+    },
+    {
+      "name": "conditions and lookups read trimmed text",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string",
+              "trim": true
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "table": {
+                    "nl": [
+                      "idCard"
+                    ]
+                  }
+                },
+                "key": {
+                  "input": "country"
+                }
+              }
+            }
+          },
+          "issues": [
+            {
+              "key": "dutch",
+              "conditions": [
+                {
+                  "input": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "path": "country",
+              "message": "No"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": " nl",
+        "kind": "idCard"
+      },
+      "issues": [
+        {
+          "code": "refine",
+          "path": [
+            "country"
+          ],
+          "params": {
+            "refine": "dutch"
+          }
+        }
+      ],
+      "payload": {
+        "country": "nl",
+        "kind": "idCard"
+      }
+    },
+    {
+      "name": "an excluded field is neither judged nor required",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "accountType": {
+              "type": "string",
+              "blank": "absent",
+              "enum": [
+                "personal",
+                "business"
+              ]
+            },
+            "companyName": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2,
+              "excluded": true
+            },
+            "taxId": {
+              "type": "string",
+              "blank": "absent",
+              "pattern": "^[A-Z]{2}[0-9]+$",
+              "excluded": true
+            },
+            "note": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "accountType",
+            "companyName",
+            "taxId"
+          ],
+          "mutations": [
+            {
+              "key": "business",
+              "conditions": [
+                {
+                  "input": "accountType",
+                  "operator": "equals",
+                  "value": "business"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "companyName",
+                    "excluded"
+                  ],
+                  "value": false
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "taxId",
+                    "excluded"
+                  ],
+                  "value": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "accountType": "personal",
+        "companyName": "A"
+      },
+      "issues": [],
+      "payload": {
+        "accountType": "personal"
+      }
+    },
+    {
+      "name": "a field a mutation includes is judged and required",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "accountType": {
+              "type": "string",
+              "blank": "absent",
+              "enum": [
+                "personal",
+                "business"
+              ]
+            },
+            "companyName": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2,
+              "excluded": true
+            },
+            "taxId": {
+              "type": "string",
+              "blank": "absent",
+              "pattern": "^[A-Z]{2}[0-9]+$",
+              "excluded": true
+            },
+            "note": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "accountType",
+            "companyName",
+            "taxId"
+          ],
+          "mutations": [
+            {
+              "key": "business",
+              "conditions": [
+                {
+                  "input": "accountType",
+                  "operator": "equals",
+                  "value": "business"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "companyName",
+                    "excluded"
+                  ],
+                  "value": false
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "taxId",
+                    "excluded"
+                  ],
+                  "value": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "accountType": "business",
+        "companyName": "A"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "taxId"
+          ],
+          "params": {
+            "key": "taxId"
+          }
+        },
+        {
+          "code": "minLength",
+          "path": [
+            "companyName"
+          ],
+          "params": {
+            "minLength": 2,
+            "length": 1
+          }
+        }
+      ],
+      "payload": {
+        "accountType": "business",
+        "companyName": "A"
+      }
+    },
+    {
+      "name": "an excluded object's fields are not judged",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "company": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "excluded": true
+            },
+            "note": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "company"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "company": {
+          "name": 5,
+          "other": 1
+        }
+      },
+      "issues": [],
+      "payload": {}
+    },
+    {
+      "name": "excluded goes beside a reference",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "company": {
+              "schema": "company",
+              "excluded": true
+            }
+          },
+          "required": [
+            "company"
+          ]
+        },
+        "company": {
+          "hash": "company-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "company": {
+          "name": 5
+        }
+      },
+      "issues": [],
+      "payload": {}
+    },
+    {
+      "name": "excluded: false is a field like any other",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent",
+              "excluded": false
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {},
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "name"
+          ],
+          "params": {
+            "key": "name"
+          }
+        }
+      ],
+      "payload": {}
+    },
+    {
+      "name": "dependentRequired asks for no excluded field",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "city": {
+              "type": "string",
+              "blank": "absent",
+              "excluded": true
+            }
+          },
+          "dependentRequired": {
+            "street": [
+              "city"
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "street": "Markt"
+      },
+      "issues": [],
+      "payload": {
+        "street": "Markt"
+      }
+    },
+    {
+      "name": "an excluded field brings nothing through dependentRequired",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string",
+              "blank": "absent",
+              "excluded": true
+            },
+            "city": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "dependentRequired": {
+            "street": [
+              "city"
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "street": "Markt"
+      },
+      "issues": [],
+      "payload": {}
+    },
+    {
+      "name": "an issue does not report on an excluded field, or below one",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "company": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "excluded": true
+            }
+          },
+          "issues": [
+            {
+              "key": "named",
+              "conditions": [
+                {
+                  "input": "company.name",
+                  "operator": "notExists"
+                }
+              ],
+              "path": "company.name",
+              "message": "No"
+            },
+            {
+              "key": "any",
+              "conditions": [
+                {
+                  "input": "company.name",
+                  "operator": "notExists"
+                }
+              ],
+              "path": "company",
+              "message": "No"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "kind": "a"
+      },
+      "issues": [],
+      "payload": {
+        "kind": "a"
+      }
+    },
+    {
+      "name": "an issue reads an excluded field as absent",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "companyName": {
+              "type": "string",
+              "blank": "absent",
+              "excluded": true
+            },
+            "note": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "issues": [
+            {
+              "key": "named",
+              "conditions": [
+                {
+                  "input": "companyName",
+                  "operator": "exists"
+                }
+              ],
+              "path": "note",
+              "message": "No"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "companyName": "Acme"
+      },
+      "issues": [],
+      "payload": {}
+    },
+    {
+      "name": "a lookup reads an excluded field as absent",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string",
+              "blank": "absent",
+              "excluded": true
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "table": {
+                    "nl": [
+                      "idCard"
+                    ]
+                  }
+                },
+                "key": {
+                  "input": "country"
+                },
+                "ifMissing": "skip"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "nl",
+        "kind": "passport"
+      },
+      "issues": [],
+      "payload": {
+        "kind": "passport"
+      }
+    },
+    {
+      "name": "exclusions that depend on one another settle",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "b": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "c": {
+              "type": "string",
+              "blank": "absent",
+              "excluded": true
+            },
+            "d": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "d"
+          ],
+          "mutations": [
+            {
+              "key": "noB",
+              "conditions": [
+                {
+                  "input": "a",
+                  "operator": "equals",
+                  "value": "x"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "b",
+                    "excluded"
+                  ],
+                  "value": true
+                }
+              ]
+            },
+            {
+              "key": "c",
+              "conditions": [
+                {
+                  "input": "b",
+                  "operator": "exists"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "c",
+                    "excluded"
+                  ],
+                  "value": false
+                }
+              ]
+            },
+            {
+              "key": "noD",
+              "conditions": [
+                {
+                  "input": "c",
+                  "operator": "exists"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "d",
+                    "excluded"
+                  ],
+                  "value": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "a": "x",
+        "b": "stale",
+        "c": "stale"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "d"
+          ],
+          "params": {
+            "key": "d"
+          }
+        }
+      ],
+      "payload": {
+        "a": "x"
+      }
+    },
+    {
+      "name": "each row decides for itself what applies",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "blank": "absent"
+                  },
+                  "size": {
+                    "type": "string",
+                    "blank": "absent",
+                    "minLength": 2,
+                    "excluded": true
+                  }
+                },
+                "required": [
+                  "size"
+                ],
+                "mutations": [
+                  {
+                    "key": "sized",
+                    "conditions": [
+                      {
+                        "input": "kind",
+                        "operator": "equals",
+                        "value": "shirt"
+                      }
+                    ],
+                    "operations": [
+                      {
+                        "op": "set",
+                        "path": [
+                          "properties",
+                          "size",
+                          "excluded"
+                        ],
+                        "value": false
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "lines": [
+          {
+            "kind": "shirt"
+          },
+          {
+            "kind": "card",
+            "size": "m"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "lines",
+            0,
+            "size"
+          ],
+          "params": {
+            "key": "size"
+          }
+        }
+      ],
+      "payload": {
+        "lines": [
+          {
+            "kind": "shirt"
+          },
+          {
+            "kind": "card"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a mutation that writes a field whole can exclude it",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "size": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2
+            }
+          },
+          "required": [
+            "size"
+          ],
+          "mutations": [
+            {
+              "key": "unsized",
+              "conditions": [
+                {
+                  "input": "kind",
+                  "operator": "equals",
+                  "value": "card"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "size"
+                  ],
+                  "value": {
+                    "type": "string",
+                    "blank": "absent",
+                    "minLength": 2,
+                    "excluded": true
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "kind": "card",
+        "size": "m"
+      },
+      "issues": [],
+      "payload": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "a way to read blank from a newer release fails closed",
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "zero"
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "a"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "name"
+          ],
+          "params": {}
+        }
+      ],
+      "payload": {
+        "name": "a"
+      }
+    },
+    {
+      "name": "excluded that is read, from a newer release, fails closed",
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "excluded": {
+                "variable": "hidden"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "a"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "name"
+          ],
+          "params": {}
+        }
+      ],
+      "payload": {
+        "name": "a"
+      }
+    },
+    {
+      "name": "a mutation that adds one key to required is named for that key alone",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "email": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "taxId": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "email"
+          ],
+          "mutations": [
+            {
+              "key": "business",
+              "conditions": [
+                {
+                  "input": "kind",
+                  "operator": "equals",
+                  "value": "b"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "taxId"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "kind": "b"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "email"
+          ],
+          "params": {
+            "key": "email"
+          }
+        },
+        {
+          "code": "required",
+          "path": [
+            "taxId"
+          ],
+          "params": {
+            "key": "taxId"
+          },
+          "mutation": "business"
+        }
+      ],
+      "payload": {
+        "kind": "b"
+      }
     }
   ]
 }

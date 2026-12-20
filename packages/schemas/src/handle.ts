@@ -11,6 +11,7 @@ import {
   toOption,
 } from "./derived.js";
 import {
+  childOf,
   isPlainObject,
   missingField,
   missingParams,
@@ -19,6 +20,7 @@ import {
   titleOf,
   translate,
   type Position,
+  type Reading,
   type Resolve,
   type Run,
   type Validate,
@@ -36,6 +38,7 @@ import {
   readsAsKey,
   type PathStep,
 } from "./paths.js";
+import { readingOf } from "./reading.js";
 import { locate, type Scope, type Store } from "./store.js";
 import type { StandardSchemaV1 } from "./standard.js";
 import type {
@@ -63,6 +66,7 @@ import {
   progressOf,
   readsOf,
   resolveTree,
+  type Adjust,
   type Progress,
 } from "./view.js";
 
@@ -92,6 +96,32 @@ interface View {
   readonly values: unknown;
   readonly context?: Context;
   readonly from: number;
+  /** The values as the rules read them, kept for every handle of the view until the datafile or the context changes. */
+  read?: { readonly entry: unknown; readonly version: string; readonly values: unknown };
+}
+
+/** Where a field sits, and how its value is read there. */
+interface Located extends MessageLookup {
+  readonly validate: Validate;
+  readonly node: unknown;
+  readonly required?: boolean;
+  readonly dependentOn?: string;
+  readonly around?: unknown;
+  /** Whether the field, or one it sits in, is excluded, so nothing about it is judged. */
+  readonly excluded: boolean;
+  /** The value as the rules read it. */
+  readonly value: unknown;
+  /** The whole input as the rules read it, in a view from the schema's root, or the value. */
+  readonly input: unknown;
+}
+
+/** What a handle describes: its node, in a view resolved, and where its field stands. */
+interface Described {
+  readonly node: unknown;
+  readonly required?: boolean;
+  readonly excluded?: boolean;
+  /** The field's value in a view, as the rules read it. */
+  readonly value?: unknown;
 }
 
 /** What a handle needs from the instance that made it. */
@@ -126,6 +156,18 @@ export function isPromise(value: unknown): value is Promise<unknown> {
 
 function toResult<T>(value: unknown, issues: SchemaIssue[]): SchemaResult<T> {
   return issues.length > 0 ? { issues } : { value: value as T };
+}
+
+/** A value read outside a view: as a field, which can be absent, or as a schema's own value or a list's item. */
+function readAlone(
+  node: unknown,
+  value: unknown,
+  steps: ReadonlyArray<PathStep>,
+  reading: Reading,
+): unknown {
+  const last = steps[steps.length - 1];
+  if (!last || last.kind === "index" || last.kind === "items") return reading.read(node, value);
+  return childOf(reading.read({ properties: { field: node } }, { field: value }), "field");
 }
 
 /** The concrete paths a check's steps reach in a value, with the value at each. */
@@ -354,7 +396,7 @@ export class SchemaHandleImpl {
     revision: string;
     context?: number;
     scope?: Context;
-    described?: { node: unknown; required?: boolean };
+    described?: Described;
     made: Map<string, unknown>;
   };
 
@@ -383,31 +425,25 @@ export class SchemaHandleImpl {
     value: unknown,
     run: Run,
     root: ReturnType<Store["resolve"]>,
-  ):
-    | ({
-        validate: Validate;
-        node: unknown;
-        required?: boolean;
-        dependentOn?: string;
-        around?: unknown;
-      } & MessageLookup)
-    | undefined {
+  ): Located | undefined {
     const { store } = this.shared;
     if (!root) return undefined;
-    const view = this.view;
+    const { view, steps } = this;
+    const { reading } = run;
+    const inside = view ? steps.slice(view.from) : [];
+    const values = view && this.readView(root.node, place(view.values, inside, value), reading);
     const field = locate(
       store.resolve,
       root.node,
-      this.steps,
+      steps,
       undefined,
-      view && {
-        value: place(view.values, this.steps.slice(view.from), value),
-        from: view.from,
-        adjust: adjuster(run.match, true),
-      },
+      view && { value: values, from: view.from, adjust: adjuster(run.match, true) },
     );
     if (!field) return undefined;
     const { node } = field;
+    // A path that names one place in a view has been read there. Any other is read alone.
+    const placed = view && inside.every(({ kind }) => kind === "key" || kind === "index");
+    const read = !reading ? value : placed ? field.value : readAlone(node, value, steps, reading);
     return {
       validate: store.compile(node),
       node,
@@ -416,14 +452,28 @@ export class SchemaHandleImpl {
       required: field.required,
       dependentOn: field.dependentOn,
       around: field.around,
+      excluded: field.excluded,
+      value: read,
+      input: this.inRootView() ? values : read,
     };
+  }
+
+  /** A view's values as the rules read them, from the handle `withInput` was called on. */
+  private readView(root: unknown, values: unknown, reading: Reading | undefined): unknown {
+    if (!reading) return values;
+    const { from } = this.view!;
+    const start =
+      from === 0
+        ? { node: root }
+        : locate(this.shared.store.resolve, root, this.steps.slice(0, from));
+    return start ? reading.read(start.node, values) : values;
   }
 
   /**
    * The node this handle describes, in a view with the matching mutations
    * applied at every depth, and whether the object it sits in requires it.
    */
-  private describe(view?: View, reads = false): { node: unknown; required?: boolean } | undefined {
+  private describe(view?: View, reads = false): Described | undefined {
     const { store } = this.shared;
     const root = store.resolve(this.key);
     if (!root) return undefined;
@@ -440,13 +490,14 @@ export class SchemaHandleImpl {
           scope.read || NOTHING_READ,
         ),
         required: field.required,
+        excluded: field.excluded,
       }));
     }
     // A view's mutations match in the schema's evaluation, with the view's context.
     return store.read(this.key, view.context, (scope) => {
       const adjust = adjuster(scope.match);
       const field = locate(store.resolve, root.node, this.steps, undefined, {
-        value: view.values,
+        value: this.valuesOf(view, root.node, adjust),
         from: view.from,
         adjust,
       });
@@ -461,9 +512,24 @@ export class SchemaHandleImpl {
               field.around,
             ),
             required: field.required,
+            excluded: field.excluded,
+            value: field.value,
           }
         : undefined;
     });
+  }
+
+  /** A view's values as its rules read them, read once for all its handles. */
+  private valuesOf(view: View, root: unknown, adjust: Adjust): unknown {
+    const { store } = this.shared;
+    if (!store.readsInput(this.key)) return view.values;
+    const entry = store.entry(this.key);
+    const version = `${store.contextVersion()} ${store.api.getRevision()}`;
+    const { read } = view;
+    if (read && read.entry === entry && read.version === version) return read.values;
+    const values = this.readView(root, view.values, readingOf(adjust, store.resolve));
+    view.read = { entry, version, values };
+    return values;
   }
 
   /**
@@ -474,7 +540,7 @@ export class SchemaHandleImpl {
    */
   private derive<T>(
     kind: string,
-    make: (node: unknown, resolve: Resolve, required?: boolean) => T,
+    make: (node: unknown, resolve: Resolve, required?: boolean, described?: Described) => T,
   ): T | undefined {
     const { store } = this.shared;
     const entry = store.entry(this.key);
@@ -503,7 +569,12 @@ export class SchemaHandleImpl {
     if (!made.has(kind))
       made.set(
         kind,
-        make(described && described.node, store.resolve, described && described.required),
+        make(
+          described && described.node,
+          store.resolve,
+          described && described.required,
+          described,
+        ),
       );
     return made.get(kind) as T;
   }
@@ -578,13 +649,10 @@ export class SchemaHandleImpl {
    * evaluation that failed, or `invalid` with no issue to show, fails the value
    * closed, since no value can be shown to meet rules that could not be read.
    */
-  private answered(
-    given: Context | undefined,
-    value: unknown,
-  ): { run: Run; located?: { validate: Validate; node: unknown } & MessageLookup } {
+  private answered(given: Context | undefined, value: unknown): { run: Run; located?: Located } {
     const { store } = this.shared;
     let run: Run | undefined;
-    let located: ({ validate: Validate; node: unknown } & MessageLookup) | undefined;
+    let located: Located | undefined;
     const evaluation = store.evaluate(this.key, this.contextFor(given), (scope) => {
       const root = store.resolve(this.key);
       run = this.run(scope);
@@ -610,13 +678,16 @@ export class SchemaHandleImpl {
   }
 
   private run(scope: Scope): Run {
-    const instance = this.shared.options;
+    const { store, options: instance } = this.shared;
     return {
       schema: this.key,
       issues: [],
       failed: false,
       match: scope.match,
       read: scope.read,
+      reading: store.readsInput(this.key)
+        ? readingOf(adjuster(scope.match, true), store.resolve)
+        : undefined,
       sources: {
         form: this.getOptions()?.messages,
         app: instance.messages,
@@ -635,7 +706,7 @@ export class SchemaHandleImpl {
     value: unknown,
     run: Run,
     root: ReturnType<Store["resolve"]>,
-  ): ({ validate: Validate; node: unknown } & MessageLookup) | undefined {
+  ): Located | undefined {
     const { store } = this.shared;
     const located = this.locateField(value, run, root);
     if (!located) {
@@ -648,7 +719,9 @@ export class SchemaHandleImpl {
         "schemaNotFound",
         this.steps.length === 0 ? { schema: this.key } : { schema: this.key, field: this.path },
       );
-    } else if (value === undefined && this.steps.length > 0) {
+    } else if (located.excluded) {
+      // Whatever it holds, what does not apply is not judged.
+    } else if (located.value === undefined && this.steps.length > 0) {
       // A field validated alone, as form libraries' field validators do, is absent, and fails only if required.
       if (located.required)
         report(
@@ -658,7 +731,7 @@ export class SchemaHandleImpl {
           missingParams(this.name as string, located.dependentOn),
         );
     } else
-      located.validate(value, run, {
+      located.validate(located.value, run, {
         path: [],
         mpath: located.mpath,
         scopes: located.scopes,
@@ -691,7 +764,7 @@ export class SchemaHandleImpl {
     value: unknown,
     options: ValidateOptions,
     run: Run,
-    located: { node: unknown } & MessageLookup,
+    located: Located,
     checks: Check[],
   ): SchemaResult<unknown> | Promise<SchemaResult<unknown>> {
     const context = run.sources.info.context;
@@ -701,7 +774,7 @@ export class SchemaHandleImpl {
     // In a view from the root, a field's checks see the whole input with the value in its place,
     // as they would validating the schema, and the issues of the fields they read hold them back.
     const whole = this.inRootView();
-    const input = whole ? place(this.view!.values, this.steps, value) : value;
+    const { input } = located;
     const readIssues = whole ? this.rootRuleIssues(input, options.context) : ruleIssues;
     // Each check's issues keep their place, whatever order answers arrive in.
     const slots: SchemaIssue[][] = [];
@@ -718,7 +791,8 @@ export class SchemaHandleImpl {
       // An issue in a field the check reads holds back every target, so it is looked for once.
       if (reads.some((read) => readIssues.some((issue) => matchesSteps(issue.path, read))))
         continue;
-      for (const target of expand(value, steps)) {
+      // A check sees what the rules do, so none runs for a field that is excluded or blank.
+      for (const target of located.excluded ? [] : expand(located.value, steps)) {
         if (ruleIssues.some((issue) => isAtOrInside(issue.path, target.path))) continue;
 
         const slot: SchemaIssue[] = [];
@@ -934,7 +1008,9 @@ export class SchemaHandleImpl {
         const view = this.view;
         return store.read(this.key, view && view.context, (scope) => {
           const adjust = adjuster(scope.match);
-          const walk = view ? { value: view.values, from: view.from, adjust } : undefined;
+          const walk = view
+            ? { value: this.valuesOf(view, root.node, adjust), from: view.from, adjust }
+            : undefined;
           const field = locate(store.resolve, root.node, this.steps, undefined, walk);
           if (!field) return NO_PROGRESS;
           const result = progressOf(field.node, view ? field.value : {}, adjust, store.resolve);
@@ -944,6 +1020,23 @@ export class SchemaHandleImpl {
           });
         });
       }) || NO_PROGRESS
+    );
+  }
+
+  /** Whether the field does not apply now, itself or with one it sits in: not judged, and not sent. */
+  get excluded(): boolean {
+    return (
+      this.derive("excluded", (_node, _resolve, _required, described) =>
+        Boolean(described && described.excluded),
+      ) || false
+    );
+  }
+
+  /** In a view, the value to send: its input without what is excluded or blank, with text trimmed where rules say. */
+  get payload(): unknown {
+    return this.derive(
+      "payload",
+      (_node, _resolve, _required, described) => described && described.value,
     );
   }
 
@@ -984,15 +1077,22 @@ export class SchemaHandleImpl {
 
   /** What a source's functions get: the view's input, the context and the signal. */
   private sourceInfo(options: SearchOptions) {
-    return {
-      input: this.view ? this.view.values : undefined,
-      context: this.shared.store.read(
-        this.key,
-        this.contextFor(options.context),
-        (scope) => scope.context,
-      ),
+    const { view } = this;
+    const { store } = this.shared;
+    const root = store.resolve(this.key);
+    return store.read(this.key, this.contextFor(options.context), (scope) => ({
+      input:
+        view && root
+          ? // A context of this call's own reads the input for this call alone.
+            this.valuesOf(
+              options.context ? { ...view, read: undefined } : view,
+              root.node,
+              adjuster(scope.match),
+            )
+          : undefined,
+      context: scope.context,
       signal: options.signal || neverAborted(),
-    };
+    }));
   }
 
   /** The function `search` gives, one per source, so it keeps its identity while the source does. */

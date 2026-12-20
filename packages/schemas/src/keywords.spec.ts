@@ -432,6 +432,79 @@ describe("keywords that read their value, on a handle", () => {
     expect([...s.get("form").dependents("country")].sort()).toEqual(["kind", "note"]);
   });
 
+  test("checks and option sources see what the rules do", async () => {
+    const { f } = setup({
+      form: {
+        hash: "c1",
+        type: "object",
+        properties: {
+          country: { type: "string", trim: true, blank: "absent" },
+          city: { type: "string", trim: true, blank: "absent" },
+          company: { type: "string", excluded: true },
+          seats: { type: "integer", blank: "absent" },
+        },
+      },
+    });
+    const seen: unknown[] = [];
+    const tell = (value: unknown, { input }: { input: unknown }) => {
+      seen.push([value, input]);
+      return true;
+    };
+    const handle = createSchemas(f).get("form", {
+      refine: ["country", "city", "company", "seats"].map((path) => ({
+        key: path,
+        path,
+        check: tell,
+      })),
+      optionSources: [
+        {
+          key: "cities",
+          path: "city",
+          search: (query: string, { input }: { input: unknown }) => {
+            seen.push([query, input]);
+            return Promise.resolve([]);
+          },
+        },
+      ],
+    } as never) as any;
+    // A number input left empty holds NaN in React Hook Form.
+    const values = { country: " nl ", city: " ", company: "Acme", seats: NaN };
+
+    expect(handle.isValid(values)).toBe(true);
+    expect(seen.splice(0)).toEqual([["nl", { country: "nl" }]]);
+    expect(handle.withInput(values).field("company").validate("Acme").issues).toBeUndefined();
+    expect(seen).toEqual([]);
+    await handle.withInput(values).field("city").search("De");
+    expect(seen).toEqual([["De", { country: "nl" }]]);
+  });
+
+  test("a search with a context of its own leaves the view as it was", async () => {
+    const { f } = setup({
+      form: {
+        hash: "c2",
+        type: "object",
+        properties: { city: { type: "string" }, company: { type: "string" } },
+        mutations: [
+          {
+            key: "personal",
+            conditions: [{ attribute: "plan", operator: "equals", value: "personal" }],
+            operations: [{ op: "set", path: ["properties", "company", "excluded"], value: true }],
+          },
+        ],
+      },
+    });
+    const search = jest.fn(() => Promise.resolve([]));
+    const handle = createSchemas(f).get("form", {
+      optionSources: [{ key: "cities", path: "city", search }],
+    } as never) as any;
+    const view = handle.withInput({ company: "Acme" });
+
+    await view.field("city").search("De", { context: { plan: "personal" } });
+    await view.field("city").search("De");
+    expect(search.mock.calls.map(([, { input }]: any) => input)).toEqual([{}, { company: "Acme" }]);
+    expect(view.payload).toEqual({ company: "Acme" });
+  });
+
   test("a variable that reads itself fails the whole value closed, as it does in a condition", () => {
     const { s, diagnostics } = setup({
       checkout: {

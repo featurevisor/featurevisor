@@ -253,6 +253,23 @@ export interface Schema {
   /** A schema for every key not in `properties`, or `true` for any key with any value. */
   additionalProperties?: Schema | true;
 
+  // How a value is read before the rules see it, which never changes the value itself
+  /**
+   * On a field in `properties`: it does not apply, so nothing about it is
+   * judged, other rules read it as absent, and a form leaves it out of what it
+   * sends. Usually set by a mutation.
+   */
+  excluded?: boolean;
+  /**
+   * On a field that holds one value: whether `null`, `NaN`, and text that is
+   * empty or all white space are `absent`, as if the field were not there, or a
+   * `value` like any other. The project's `schemaInput` sets it where a field
+   * does not.
+   */
+  blank?: "absent" | "value";
+  /** On text: the rules read it, and a form sends it, without the white space around it. */
+  trim?: boolean;
+
   // when referencing another Schema by name
   schema?: SchemaKey;
 

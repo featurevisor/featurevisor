@@ -137,7 +137,9 @@ export interface CheckInfo<TInput> {
    * and the field's value for a field's handle, such as `field("city")`,
    * which runs only the checks that read no other field. A field of a view
    * from the schema's root, such as `withInput(values).field("city")`, gets
-   * the whole input.
+   * the whole input. It is read as the rules read it: without fields that are
+   * excluded or blank, and with text trimmed where the schema says, as the
+   * value checked is.
    */
   readonly input: TInput;
   /** The context validation uses: the instance's, with any given to `validate` merged over it. */
@@ -148,7 +150,7 @@ export interface CheckInfo<TInput> {
 
 /** What an option source's `search` gets besides the query. */
 export interface SearchInfo<TInput> {
-  /** The values typed so far, from the handle's `withInput`, or undefined without them. */
+  /** The values typed so far, from the handle's `withInput`, read as a check's are, or undefined without them. */
   readonly input: TInput | undefined;
   /** The instance's context, with any given to `search` merged over it. */
   readonly context: Context;
@@ -607,7 +609,7 @@ export interface SchemaHandleBase<
   readonly annotations: AnnotationsOf<V> & { readonly default?: T };
   /** An object's fields' handles, the ones its `order` lists first, then the rest in name order by Unicode code point. None for any other value. */
   readonly fields: ReadonlyArray<SchemaHandle<unknown, TAsync, FieldsVocabulary<V>>>;
-  /** The value itself on success, or the issues found. Never coerces. */
+  /** The value as given on success, or the issues found. Never coerces, trims or drops anything, which is `payload`'s. */
   validate(value: unknown, options?: ValidateOptions): Awaitable<TAsync, SchemaResult<T>>;
   /**
    * The handle for one field, such as `field("displayName")`, `field("items.0")` or
@@ -683,6 +685,19 @@ export interface SchemaHandleBase<
    * validates nothing.
    */
   readonly progress: SchemaProgress;
+  /**
+   * Whether the field does not apply now, as its schema's `excluded` says, or
+   * the field it sits in does not. It stays in `fields`, for a form to hide or
+   * disable, and is neither validated nor part of `payload`.
+   */
+  readonly excluded: boolean;
+  /**
+   * In a view, the value to send: the input without fields that are excluded or
+   * blank, and with text trimmed where the schema says. Nothing else changes,
+   * and the input itself never does. Typed as the value, which it is once the
+   * input validates. Undefined outside a view.
+   */
+  readonly payload: T;
   /** The hash the build wrote for the schema, or undefined when the datafile has no such schema. */
   readonly hash: string | undefined;
 }
