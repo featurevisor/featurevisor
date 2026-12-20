@@ -711,12 +711,13 @@ export async function generateTypeScriptCodeForProject(
   const importSchemasPath = options.importSchemasPath || DEFAULT_SCHEMAS_IMPORT_PATH;
   const importSchemasReactPath =
     options.importSchemasReactPath || DEFAULT_SCHEMAS_REACT_IMPORT_PATH;
-  // Schemas the selected targets deliver, or those with a selected tag, or every schema.
+  // Schemas the selected targets deliver, or those with a selected tag, or every schema. Read as
+  // written, since one widened to a union of variants has no tags of its own.
   const deliveredSchemaKeys =
     selectedTargets.length > 0
-      ? getTargetsSchemaKeys(selectedTargets, schemaKeys, schemasByKey)
+      ? getTargetsSchemaKeys(selectedTargets, schemaKeys, written)
       : selectedTags.length > 0
-        ? getTargetSchemaKeys({ tags: { or: selectedTags } }, schemaKeys, schemasByKey)
+        ? getTargetSchemaKeys({ tags: { or: selectedTags } }, schemaKeys, written)
         : schemaKeys;
   if (hasSchemasFile) {
     const schemasContent = generateSchemasFileContent(schemaKeys, schemasByKey, {

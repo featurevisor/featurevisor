@@ -1424,6 +1424,8 @@ export { every, some };
       "invoice",
     ]);
     expect(type.match(/reference\?: string/g)).toHaveLength(3);
+    // It still has its tag, so it is one of the schemas `createSchemas` knows.
+    expect(content).toContain("  payment: PaymentSchema;");
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 
