@@ -83,13 +83,16 @@ const MOST_REFERENCES = 128;
  * the schema it leads to, so what a mutation does to one use of a schema can be
  * checked, or typed, as if the schema were written there. `keep` names what of
  * the schema's own file stays: its mutations for types, and nothing for lint,
- * which checks each schema in its own file.
+ * which checks each schema in its own file. Where `written` is given, it gains
+ * each place a reference was written out, relative to the node, and the schema
+ * it came from.
  */
 export function inlineReferences<T>(
   node: T,
   path: ReadonlyArray<unknown>,
   schemasByKey: Record<string, unknown>,
   keep: readonly string[] = [],
+  written?: { at: ReadonlyArray<unknown>; schema: string }[],
 ): T {
   let copy: unknown = node;
   for (let count = 0; count < MOST_REFERENCES; count++) {
@@ -98,6 +101,7 @@ export function inlineReferences<T>(
     const use = reference.reduce<any>((current, part) => current[part as string], copy);
     const schema = schemasByKey[use.schema];
     if (!isSchemaNode(schema)) break;
+    if (written) written.push({ at: reference, schema: use.schema });
     const inUse = schemaInUse(schema, use, keep);
     copy =
       reference.length === 0

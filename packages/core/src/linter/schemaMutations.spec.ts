@@ -2561,8 +2561,112 @@ ${mutate
       "properties.billing.properties.city.annotations.help: Where\nproperties.billing.properties.city.annotations.title: 5",
     );
     expect(messages).toEqual([
-      expect.stringContaining("`help` is not a built in annotation"),
+      expect.stringContaining("Unknown annotation `help`"),
       expect.stringContaining("`title` must be text"),
     ]);
+  });
+});
+
+describe("whose words a mutation may write inside a schema it goes into", () => {
+  const words = (names: string[], required: string[] = []) =>
+    `description: Words\n\ntype: object\n\nproperties:\n${names
+      .map((name) => `  ${name}:\n    type: string\n`)
+      .join("")}${required.length > 0 ? `\nrequired: [${required.join(", ")}]\n` : ""}`;
+  const address = (vocabulary: string) => `description: An address
+${vocabulary}
+type: object
+
+properties:
+  city:
+    type: string
+    annotations:
+      autocomplete: city
+`;
+  const order = (mutate: string) => `description: An order
+
+tags:
+  - web
+
+annotationsSchema:
+  schema: outerWords
+
+type: object
+
+properties:
+  billing:
+    schema: address
+    annotations:
+      tone: plain
+
+mutations:
+  production:
+    - key: change
+      conditions: "*"
+      mutate:
+        ${mutate}
+`;
+  const blamed = async (address: string, mutate: string, vocabularies = {}) => {
+    const { root, projectConfig, datasource } = createProject({
+      "schemas/outerWords.yml": words(["tone"]),
+      "schemas/innerWords.yml": words(["autocomplete", "hint"]),
+      "schemas/needsWords.yml": words(["autocomplete"], ["autocomplete"]),
+      "schemas/address.yml": address,
+      "schemas/order.yml": order(mutate),
+      ...vocabularies,
+    });
+    try {
+      const deps = { rootDirectoryPath: root, projectConfig, datasource, options: {} };
+      const result = await lintProject(deps as any, { json: true });
+      return [...(result.errors || []), ...(result.warnings || [])]
+        .filter(({ key }) => key === "order")
+        .map(({ message }) => message);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const own = address("\nannotationsSchema:\n  schema: innerWords\n");
+
+  test("a word the referenced schema declares passes, and one only the outer file declares does not", async () => {
+    expect(await blamed(own, "properties.billing.properties.city.annotations.hint: Where")).toEqual(
+      [],
+    );
+    expect(await blamed(own, "properties.billing.properties.city.annotations.tone: loud")).toEqual([
+      expect.stringContaining("Unknown annotation `tone`. `annotationsSchema` declares"),
+    ]);
+  });
+
+  test("the reference itself keeps the outer file's words", async () => {
+    expect(await blamed(own, "properties.billing.annotations.tone: loud")).toEqual([]);
+  });
+
+  test("what the referenced schema's vocabulary requires is asked of what a mutation writes", async () => {
+    const needs = `description: An address
+
+annotationsSchema:
+  schema: needsWords
+
+type: object
+
+annotations:
+  autocomplete: address
+
+properties:
+  city:
+    type: string
+    annotations:
+      autocomplete: city
+`;
+    expect(
+      await blamed(needs, "properties.billing.properties.city.annotations.tone: loud"),
+    ).toEqual([expect.stringContaining("Unknown annotation `tone`")]);
+    expect(await blamed(needs, "properties.billing.properties.zip: { type: string }")).toEqual([
+      expect.stringContaining("`annotationsSchema` requires `autocomplete`"),
+    ]);
+  });
+
+  test("a schema without a vocabulary is named", async () => {
+    expect(
+      await blamed(address(""), "properties.billing.properties.city.annotations.tone: loud"),
+    ).toEqual([expect.stringContaining("schema `address` has no `annotationsSchema`")]);
   });
 });

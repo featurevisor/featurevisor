@@ -90,16 +90,29 @@ export function showChoice(value: unknown): string {
 }
 
 /**
+ * A place in a schema where a reference was written out, so what sits strictly
+ * inside it came from the schema `schema` and is judged by its vocabulary, the
+ * innermost one when references nest.
+ */
+export interface WrittenReference {
+  path: ReadonlyArray<unknown>;
+  schema: string;
+}
+
+/**
  * Checks a schema file's annotations against its vocabularies and the built in
  * annotations: `annotationsSchema` for fields and objects, `optionSchema` for
  * choices, `default` and `examples` against the field's own rules, `order` against its
  * fields, and the keys of `options` against its `enum`. It warns when some of
  * a field's choices have a `title` and others do not. Referenced schemas are
- * checked in their own files, with their own vocabularies.
+ * checked in their own files, with their own vocabularies. Where a mutation
+ * writes a reference out, `written` says where and which schema, so what sits
+ * inside it is judged as that schema's own file would.
  */
 export function getSchemaAnnotationFindings(
   root: unknown,
   schemas: Record<string, Schema>,
+  written: ReadonlyArray<WrittenReference> = [],
 ): AnnotationFindings {
   const errors: AnnotationFinding[] = [];
   const warnings: AnnotationFinding[] = [];
@@ -144,6 +157,35 @@ export function getSchemaAnnotationFindings(
   };
   const fieldVocabulary = vocabulary(root, [], "annotationsSchema", FIELD_BUILT_INS);
 
+  /** The vocabulary and requirements that judge a node: the file's, or those of the schema a written out reference came from. */
+  interface Scope {
+    owner?: string;
+    vocabulary: Node | undefined;
+    required: string[];
+  }
+  const scopes: Record<string, Scope> = {};
+  const scopeAt = (path: Path): Scope => {
+    let nearest: WrittenReference | undefined;
+    for (const place of written) {
+      if (path.length <= place.path.length || !place.path.every((part, at) => part === path[at]))
+        continue;
+      if (!nearest || place.path.length > nearest.path.length) nearest = place;
+    }
+    if (!nearest) return rootScope;
+    const key = nearest.schema;
+    if (!hasOwn(scopes, key)) {
+      // Its own file reports a vocabulary that is not an object schema.
+      const owner = schemas[key] as unknown;
+      const resolved =
+        isSchemaNode(owner) && owner.annotationsSchema !== undefined
+          ? resolveSchemaNode(owner.annotationsSchema, schemas)
+          : undefined;
+      const vocabulary = resolved && resolved.type === "object" ? resolved : undefined;
+      scopes[key] = { owner: key, vocabulary, required: requiredOf(vocabulary) };
+    }
+    return scopes[key];
+  };
+
   /** One name a vocabulary declares, checked against its rules. */
   const checkNamed = (
     vocab: Node | undefined,
@@ -151,12 +193,19 @@ export function getSchemaAnnotationFindings(
     name: string,
     value: unknown,
     path: Path,
+    owner?: string,
   ) => {
     const what = field === "annotationsSchema" ? "annotation" : "choice field";
     if (!vocab) {
+      const whose =
+        field === "optionSchema"
+          ? "its list"
+          : owner === undefined
+            ? "this schema"
+            : `schema \`${owner}\``;
       errors.push({
         path,
-        message: `\`${name}\` is not a built in ${what}, and ${field === "optionSchema" ? "its list" : "this schema"} has no \`${field}\` to declare it.`,
+        message: `\`${name}\` is not a built in ${what}, and ${whose} has no \`${field}\` to declare it.`,
       });
       return;
     }
@@ -349,6 +398,7 @@ export function getSchemaAnnotationFindings(
     annotations: Node,
     path: Path,
     optionVocabulary: Node | undefined,
+    scope: Scope,
   ) => {
     for (const [name, value] of Object.entries(annotations)) {
       const at = [...path, name];
@@ -358,12 +408,12 @@ export function getSchemaAnnotationFindings(
       else if (FIELD_FLAGS.includes(name)) {
         if (typeof value !== "boolean") {
           errors.push({ path: at, message: `\`${name}\` must be true or false.` });
-        } else if (declares(fieldVocabulary, name)) {
-          checkNamed(fieldVocabulary, "annotationsSchema", name, value, at);
+        } else if (declares(scope.vocabulary, name)) {
+          checkNamed(scope.vocabulary, "annotationsSchema", name, value, at, scope.owner);
         }
       } else if (name === "order") checkOrder(node, value, at);
       else if (name === "options") checkOptions(node, value, at, optionVocabulary);
-      else checkNamed(fieldVocabulary, "annotationsSchema", name, value, at);
+      else checkNamed(scope.vocabulary, "annotationsSchema", name, value, at, scope.owner);
     }
   };
 
@@ -372,7 +422,7 @@ export function getSchemaAnnotationFindings(
     vocab && Array.isArray(vocab.required)
       ? vocab.required.filter((name): name is string => typeof name === "string")
       : [];
-  const requiredAnnotations = requiredOf(fieldVocabulary);
+  const rootScope: Scope = { vocabulary: fieldVocabulary, required: requiredOf(fieldVocabulary) };
 
   /** The annotation names a node carries, its own and, beside a reference, the referenced schema's. */
   const carried = (node: Node, seen = new Set<string>()): Set<string> => {
@@ -420,9 +470,10 @@ export function getSchemaAnnotationFindings(
       }
     }
     const requiredOptionFields = requiredOf(optionVocabulary);
-    if (reachable && requiredAnnotations.length > 0) {
+    const scope = scopeAt(path);
+    if (reachable && scope.required.length > 0) {
       const names = carried(node);
-      const missing = requiredAnnotations.filter((name) => !names.has(name));
+      const missing = scope.required.filter((name) => !names.has(name));
       if (missing.length > 0) {
         errors.push({
           path: node.annotations === undefined ? path : [...path, "annotations"],
@@ -460,7 +511,7 @@ export function getSchemaAnnotationFindings(
       if (!isSchemaNode(node.annotations)) {
         errors.push({ path: at, message: "`annotations` must be a map of names to values." });
       } else if (choice) checkChoice(node.annotations, at, list);
-      else checkField(node, node.annotations, at, optionVocabulary);
+      else checkField(node, node.annotations, at, optionVocabulary, scope);
     }
 
     forEachSchemaChild(node, (child, part) => {

@@ -29,7 +29,11 @@ import { getMessagePlaceholders } from "./messagePlaceholders";
 import { getMessageWarnings, hasTitle, UNTITLED_MESSAGE } from "./messageWarnings";
 import { valueMatchesSchema } from "./featureSchema";
 import { findReservedSchemaNames } from "./reservedNames";
-import { getSchemaAnnotationFindings, showChoice } from "./schemaAnnotations";
+import {
+  getSchemaAnnotationFindings,
+  showChoice,
+  type WrittenReference,
+} from "./schemaAnnotations";
 import { containsEmbed } from "./schemaEmbed";
 import { changesReading } from "./schemaReading";
 import { getSchemaRuleFindings, NO_CHOICE } from "./schemaRules";
@@ -350,7 +354,15 @@ function checkKey(
   keys.add(entry.key as string);
 }
 
-const NOTHING: ReadonlySet<string> = new Set<string>();
+/** What a schema says before a mutation, and where the mutation writes references out. */
+interface Written {
+  /** The findings of the schema as written, by key, which no mutation causes. */
+  own: ReadonlySet<string>;
+  /** Where each written out reference sits in the file, and the schema it came from. */
+  written: WrittenReference[];
+}
+
+const NO_WRITTEN: Written = { own: new Set<string>(), written: [] };
 
 /** Marks a failing default's key in what a schema already says, beside findings keyed by path and message. */
 const DEFAULT = "default:";
@@ -588,16 +600,20 @@ export function getSchemaMutationFindings(
    * per node and set of references.
    */
   const asWritten = (() => {
-    const cache: Record<string, ReadonlySet<string>> = {};
-    return (node: unknown, path: Path, steps: Step[]): ReadonlySet<string> => {
+    const cache: Record<string, Written> = {};
+    return (node: unknown, path: Path, steps: Step[]): Written => {
       const key = JSON.stringify([path, steps.map((each) => each.operation.path)]);
       if (cache[key]) return cache[key];
+      const places: { at: ReadonlyArray<unknown>; schema: string }[] = [];
       const inlined = steps.reduce(
-        (value, each) => inlineReferences(value, each.operation.path, schemasByKey),
+        (value, each) =>
+          inlineReferences(value, each.operation.path, schemasByKey, undefined, places),
         node,
       );
       // No reference is written out, so what the schema says is what its own file's checks read.
-      if (inlined === node) return (cache[key] = NOTHING);
+      if (inlined === node) return (cache[key] = NO_WRITTEN);
+      // Where each sits in the file, so what is inside one is judged by the schema it came from.
+      const written = places.map(({ at, schema }) => ({ path: [...path, ...at], schema }));
       const schema = withNode(root, path, inlined);
       const own = new Set<string>();
       if (schemaZodSchema.safeParse(schema).success) {
@@ -610,11 +626,11 @@ export function getSchemaMutationFindings(
           own.add(findingKey(finding));
         for (const finding of getMessageWarnings(schema, schemasByKey))
           own.add(findingKey(finding));
-        const annotations = getSchemaAnnotationFindings(schema, schemasByKey);
+        const annotations = getSchemaAnnotationFindings(schema, schemasByKey, written);
         for (const finding of [...annotations.errors, ...annotations.warnings])
           own.add(findingKey(finding));
       }
-      return (cache[key] = own);
+      return (cache[key] = { own, written });
     };
   })();
 
@@ -624,7 +640,7 @@ export function getSchemaMutationFindings(
     path: Path,
     what: string,
     together = false,
-    already: ReadonlySet<string> = NOTHING,
+    { own: already, written }: Written = NO_WRITTEN,
   ): boolean => {
     for (const reserved of findReservedSchemaNames(schema)) {
       if (reportedNames.has(findingKey(reserved)) || already.has(findingKey(reserved))) continue;
@@ -683,7 +699,7 @@ export function getSchemaMutationFindings(
         });
       }
       // A mutation can write annotations, or change what they are checked against.
-      const { errors, warnings } = getSchemaAnnotationFindings(schema, schemasByKey);
+      const { errors, warnings } = getSchemaAnnotationFindings(schema, schemasByKey, written);
       for (const [finding, warning] of [
         ...errors
           .filter((finding) => !finding.failingDefault && !narrowedAway(finding))
