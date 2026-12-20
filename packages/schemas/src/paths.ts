@@ -10,8 +10,15 @@ export function ownValue(map: object, key: PropertyKey): unknown {
   return hasOwn(map, key) ? (map as Record<PropertyKey, unknown>)[key] : undefined;
 }
 
-/** Sets an own property, so a key such as `__proto__` stays a key and never reaches a prototype. */
+/**
+ * Sets an own property, so a key such as `__proto__` stays a key and never reaches a prototype.
+ * Only a key the object inherits needs defining, and setting any other is many times faster.
+ */
 export function setOwn(object: object, key: PropertyKey, value: unknown): void {
+  if (!(key in object) || hasOwn(object, key)) {
+    (object as Record<PropertyKey, unknown>)[key] = value;
+    return;
+  }
   Object.defineProperty(object, key, {
     value,
     enumerable: true,

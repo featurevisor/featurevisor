@@ -3580,6 +3580,9 @@ describe("what a handle tells a form", () => {
     expect(handle.dependents("accountType")).toEqual(["taxId"]);
     expect(handle.dependents("price")).toEqual(["deposit"]);
     expect(handle.dependents("deposit")).toEqual([]);
+    // A list of the caller's own, as form libraries take one.
+    handle.dependents("accountType").push("mine");
+    expect(handle.dependents("accountType")).toEqual(["taxId"]);
     expect(handle.dependents("email")).toEqual(["phone"]);
     expect(handle.dependents("phone")).toEqual(["email"]);
     expect(handle.dependents("nothing")).toEqual([]);

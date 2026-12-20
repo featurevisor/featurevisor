@@ -59,6 +59,7 @@ import type {
   ViewOptions,
 } from "./types.js";
 import {
+  adjustOnce,
   adjuster,
   always,
   canonicalRead,
@@ -69,6 +70,7 @@ import {
   readsOf,
   resolveTree,
   type Adjust,
+  type Adjusted,
   type Progress,
 } from "./view.js";
 
@@ -101,8 +103,16 @@ interface View {
   readonly values: unknown;
   readonly context?: Context;
   readonly from: number;
-  /** The values as the rules read them, kept for every handle of the view until the datafile or the context changes. */
-  read?: { readonly entry: unknown; readonly version: string; readonly values: unknown };
+  /** What every handle of the view shares, until the datafile or the context changes. */
+  shared?: ViewShared;
+}
+
+interface ViewShared {
+  readonly entry: unknown;
+  readonly version: string;
+  readonly adjusted: Adjusted;
+  /** The values as the rules read them, once a handle has asked. */
+  read?: { readonly values: unknown };
 }
 
 /** Where a field sits, and how its value is read there. */
@@ -527,7 +537,7 @@ export class SchemaHandleImpl {
     }
     // A view's mutations match in the schema's evaluation, with the view's context.
     return store.read(this.key, view.context, (scope) => {
-      const adjust = adjuster(scope.match);
+      const adjust = adjustOnce(adjuster(scope.match), this.sharedOf(view).adjusted);
       const field = locate(store.resolve, root.node, this.steps, undefined, {
         value: this.valuesOf(view, root.node, adjust),
         from: view.from,
@@ -552,17 +562,24 @@ export class SchemaHandleImpl {
     });
   }
 
+  /** What a view's handles share, made again once the datafile or the context has changed. */
+  private sharedOf(view: View): ViewShared {
+    const { store } = this.shared;
+    const entry = store.entry(this.key);
+    const version = `${store.contextVersion()} ${store.api.getRevision()}`;
+    if (!view.shared || view.shared.entry !== entry || view.shared.version !== version)
+      view.shared = { entry, version, adjusted: new WeakMap() };
+    return view.shared;
+  }
+
   /** A view's values as its rules read them, read once for all its handles. */
   private valuesOf(view: View, root: unknown, adjust: Adjust): unknown {
     const { store } = this.shared;
     if (!store.readsInput(this.key)) return view.values;
-    const entry = store.entry(this.key);
-    const version = `${store.contextVersion()} ${store.api.getRevision()}`;
-    const { read } = view;
-    if (read && read.entry === entry && read.version === version) return read.values;
-    const values = this.readView(root, view.values, readingOf(adjust, store.resolve));
-    view.read = { entry, version, values };
-    return values;
+    const shared = this.sharedOf(view);
+    if (!shared.read)
+      shared.read = { values: this.readView(root, view.values, readingOf(adjust, store.resolve)) };
+    return shared.read.values;
   }
 
   /**
@@ -1028,14 +1045,13 @@ export class SchemaHandleImpl {
    * field that entry reports at, matching now or not. A row's path, such as
    * `items.2.room`, gives that row's fields, `items.2.price`.
    */
-  dependents(path: string): ReadonlyArray<string> {
+  dependents(path: string): string[] {
     const index = this.derive("dependents", (_node, resolve) => {
       return dependentsOf(this.written(), resolve);
     });
     const { path: read, indexes } = canonicalRead(parsePath(path));
     const found = index && index.get(read);
-    if (!found) return EMPTY_LIST;
-    return Object.freeze(found.map((dependent) => placeIndexes(dependent, read, indexes)));
+    return found ? found.map((dependent) => placeIndexes(dependent, read, indexes)) : [];
   }
 
   /**
@@ -1053,7 +1069,8 @@ export class SchemaHandleImpl {
         if (!root) return NO_PROGRESS;
         const view = this.view;
         return store.read(this.key, view && view.context, (scope) => {
-          const adjust = adjuster(scope.match);
+          const matching = adjuster(scope.match);
+          const adjust = view ? adjustOnce(matching, this.sharedOf(view).adjusted) : matching;
           const walk = view
             ? { value: this.valuesOf(view, root.node, adjust), from: view.from, adjust }
             : undefined;
@@ -1131,7 +1148,7 @@ export class SchemaHandleImpl {
         view && root
           ? // A context of this call's own reads the input for this call alone.
             this.valuesOf(
-              options.context ? { ...view, read: undefined } : view,
+              options.context ? { ...view, shared: undefined } : view,
               root.node,
               adjuster(scope.match),
             )

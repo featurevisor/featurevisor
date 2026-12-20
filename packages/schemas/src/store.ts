@@ -50,6 +50,8 @@ export interface Store {
   version(key: string): unknown;
   /** The same, and with the context for a schema whose rules read it, for what renders with the schema. */
   contextualVersion(key: string): unknown;
+  /** Whether what a schema says or accepts follows the context, through what its rules read. */
+  followsContext(key: string): boolean;
   /**
    * A number that changes when the SDK instance's context or sticky values do,
    * which a view's conditions read. It counts from its first call.
@@ -303,10 +305,9 @@ export function getStore(f: Featurevisor): Store {
     contextualVersion(key) {
       const version = store.version(key);
       if (typeof version !== "string") return version;
-      return fact("context", key, followsContext)
-        ? `${version} ${store.contextVersion()}`
-        : version;
+      return store.followsContext(key) ? `${version} ${store.contextVersion()}` : version;
     },
+    followsContext: (key) => fact("context", key, followsContext),
     contextVersion() {
       // Listening from the first view on, so an instance without one never makes the SDK work out what changed.
       if (!watching) {

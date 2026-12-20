@@ -698,9 +698,10 @@ export interface SchemaHandleBase<
    * The fields, relative to this handle, whose rules read the field at `path`,
    * matching now or not, so a form validates them again when it changes, such
    * as `taxId` for `accountType`. A row's path gives that row's fields:
-   * `items.2.price` for `items.2.room`.
+   * `items.2.price` for `items.2.room`. A new list each time, as form libraries
+   * such as React Hook Form take one.
    */
-  dependents(path: string): ReadonlyArray<string>;
+  dependents(path: string): string[];
   /**
    * Every field required now, under the mutations that match the input and
    * context, inside the objects and rows the input holds, and those of them

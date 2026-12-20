@@ -54,6 +54,24 @@ export function adjuster(match: Matcher, failClosed = false): Adjust {
   };
 }
 
+/** What an adjuster gave for a node and the value at it, kept where neither the values nor the context change. */
+export type Adjusted = WeakMap<object, Map<unknown, unknown>>;
+
+/**
+ * An adjuster that asks once for each node and value. Every field of a form
+ * walks from the schema's root, so without it each would match all of the
+ * root's mutations again.
+ */
+export function adjustOnce(adjust: Adjust, known: Adjusted): Adjust {
+  return (node, value) => {
+    if (!isPlainObject(node) || !Array.isArray(node.mutations)) return node;
+    let byValue = known.get(node);
+    if (!byValue) known.set(node, (byValue = new Map()));
+    if (!byValue.has(value)) byValue.set(value, adjust(node, value));
+    return byValue.get(value);
+  };
+}
+
 /** Applies the mutations that always apply, for what describes a schema without an input. */
 export const always = adjuster((conditions) => conditions === "*");
 

@@ -25,6 +25,8 @@ export interface SchemasInternals {
    * with the context for a schema whose keywords or conditions read it.
    */
   version(key: string): unknown;
+  /** Whether what a schema says or accepts follows the context. */
+  followsContext(key: string): boolean;
   /**
    * Reads every value as it is written, for lint, whose values are a file's
    * own and not what someone enters: nothing is blank, trimmed or left over.
@@ -82,6 +84,7 @@ export function createSchemas<
       new SchemaHandleImpl(shared, key, getOptions, [], wrapCheck, undefined, scope),
     subscribe: listenTo(["datafile_set", ...CONTEXT_EVENTS]),
     version: (key) => store.contextualVersion(key),
+    followsContext: (key) => store.followsContext(key),
     readAsWritten: () => store.readAsWritten(),
   };
 

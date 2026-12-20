@@ -8,7 +8,7 @@ import {
   resolveNode,
   type Resolve,
 } from "./engine.js";
-import { assignOwn, setOwn } from "./paths.js";
+import { assignOwn, hasOwn, setOwn } from "./paths.js";
 import type { FieldConstraints, RenderAs, SchemaOption } from "./types.js";
 
 type Node = Record<string, unknown>;
@@ -263,14 +263,13 @@ function compareNames(a: string, b: string): number {
 export function fieldKeys(node: unknown, resolve: Resolve): ReadonlyArray<string> {
   const resolved = rulesOf(node, resolve);
   if (!resolved || !isPlainObject(resolved.properties)) return Object.freeze([]);
-  const keys = Object.keys(resolved.properties);
+  const { properties } = resolved;
   const order = annotationsOf(node, resolve)?.order ?? childOf(resolved.annotations, "order");
-  const first = Array.isArray(order)
-    ? order.filter((key, index) => keys.indexOf(key) !== -1 && order.indexOf(key) === index)
-    : [];
-  return Object.freeze(
-    first.concat(keys.filter((key) => first.indexOf(key) === -1).sort(compareNames)),
+  const first = new Set<string>(
+    Array.isArray(order) ? order.filter((key) => hasOwn(properties, key)) : [],
   );
+  const rest = Object.keys(properties).filter((key) => !first.has(key));
+  return Object.freeze(Array.from(first).concat(rest.sort(compareNames)));
 }
 
 /** A node's annotations, over those of a schema it references, frozen. */
