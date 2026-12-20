@@ -401,6 +401,48 @@ describe("keywords that read their value, on a handle", () => {
     expect(handle.dependents("kind")).toEqual(["city"]);
   });
 
+  test("dependents include what reads around a field, the nearest first", () => {
+    const group = (extra: object = {}) => ({
+      type: "object",
+      properties: { street: { type: "string" }, city: { type: "string" } },
+      ...extra,
+    });
+    const { s } = setup({
+      form: {
+        hash: "a1",
+        type: "object",
+        properties: {
+          total: { type: "string" },
+          gift: { type: "string" },
+          lines: {
+            type: "array",
+            items: { type: "object", properties: { qty: { type: "number" } } },
+          },
+          other: group(),
+        },
+        issues: [
+          {
+            key: "total",
+            conditions: [{ input: "lines", operator: "exists" }],
+            path: "total",
+            message: "No",
+          },
+          {
+            key: "gift",
+            conditions: [{ input: "other", operator: "exists" }],
+            path: "gift",
+            message: "No",
+          },
+        ],
+      } as never,
+    });
+    const handle = s.get("form");
+    expect(handle.dependents("lines.0.qty")).toEqual(["total"]);
+    expect(handle.dependents("other.city")).toEqual(["other.street", "gift"]);
+    // What reads the whole value, or the field itself, is not around it.
+    expect(handle.dependents("total")).toEqual([]);
+  });
+
   test("an entry depends on what can make a field it reads malformed, since it waits for that field", () => {
     const { s } = setup({
       form: {

@@ -1332,15 +1332,19 @@ these behaviours sit beside them:
   dependents. A check reads every row its `reads` name, so that field keeps
   its `[]`, and a check whose `reads` name its own field across rows, such
   as a unique email, makes `invites[].email` a dependent of each row's email.
-  A change at a path changes everything inside it, so after what reads the path
-  itself, in the order above, `dependents` lists what reads a field inside the
-  path, in the order of the index, and then what checks in code read inside it,
-  leaving out every dependent that is at or inside the path, since validating
-  that field covers it. Dependents compare as paths: for `invites.0` the
+  A change at a path changes everything inside it and what it sits in, so after
+  what reads the path itself, in the order above, `dependents` lists what reads
+  around it: for each prefix of the path, the nearest first and never the empty
+  one, what the index lists for that prefix and then what checks in code read
+  there. So a check that reads `lines` is a dependent of `lines.0.qty`, and a
+  mutation that asks whether `other` exists is one of `other.city`. Then comes
+  what reads a field inside the path, in the order of the index, and then what
+  checks in code read inside it, leaving out every dependent that is at or
+  inside the path, around ones too, since validating that field covers it. Dependents compare as paths: for `invites.0` the
   dependent `invites[].email` of a check that reads its own field across rows
   stays, since it names the other rows, and `invites.0.name` goes. Indexes of the
-  path are placed in the dependents of a read inside it, as for a read of the
-  path itself. A path the schema lacks has none.
+  path are placed in the dependents of a read around or inside it, as for a read
+  of the path itself. A path the schema lacks has none.
 - A reference that comes back to a schema already being followed, at the same
   place in the value, fails closed at once, with `refineError` and the
   `schema_reference_depth` diagnostic, so branches that each lead back cannot

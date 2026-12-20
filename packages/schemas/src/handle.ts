@@ -1539,6 +1539,19 @@ export class SchemaHandleImpl {
       (inner[read.length] === "." || inner[read.length] === "[") &&
       startsWith(parsePath(inner), canonical);
     const outside = (dependent: string) => !startsWith(parsePath(dependent), own);
+    // A change inside what a rule reads changes what it reads, so what reads around this field
+    // is a dependent too, the nearest first and never the whole value. Only the prefixes are
+    // looked up, not the whole index.
+    const around: string[] = [];
+    for (let length = own.length - 1; length > 0; length--) {
+      const key = canonicalRead(own.slice(0, length)).path;
+      if (index)
+        ((index.get(key) as string[] | undefined) || []).forEach((dependent) =>
+          around.push(placeIndexes(dependent, key, indexes)),
+        );
+      for (const { read: at, target } of checks)
+        if (at === key && (target !== key || target.indexOf("[]") !== -1)) around.push(target);
+    }
     const inner: string[] = [];
     if (index)
       index.forEach((dependents, key) => {
@@ -1547,7 +1560,7 @@ export class SchemaHandleImpl {
       });
     for (const { read: key, target } of checks)
       if (within(key) && (target !== key || target.indexOf("[]") !== -1)) inner.push(target);
-    const list = [...found, ...checked, ...inner.filter(outside)].filter(
+    const list = [...found, ...checked, ...around.filter(outside), ...inner.filter(outside)].filter(
       (dependent, at, all) => all.indexOf(dependent) === at,
     );
     const { lists } = this.shared;
