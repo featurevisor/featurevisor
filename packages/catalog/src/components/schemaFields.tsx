@@ -364,10 +364,7 @@ const READ_RULES: Record<(typeof READ_KEYWORDS)[number], (read: string) => strin
 const FORMAT_RULES: Record<string, string> = {
   date: "a date",
   "date-time": "a timestamp",
-  email: "an email address",
   semver: "a version",
-  uri: "a web address",
-  uuid: "a UUID",
 };
 
 /** A node's rules as a person reads them, rather than as keywords. */

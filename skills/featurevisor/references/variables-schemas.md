@@ -58,7 +58,7 @@ variablesSchema:
 
 Constraints follow JSON Schema: `enum`, `const`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` on an integer, `dependentRequired`, `minLength`, `maxLength`, `pattern`, `items`, `minItems`, `maxItems`, `uniqueItems`, `properties`, `required`, `additionalProperties` and `oneOf`. An object without `properties` has no required keys. `double`, `date` and `semver` are no longer types ([attributes.md](attributes.md#removed-types)).
 
-`format: date-time` validates stored timestamps during lint. The other formats are `date`, `semver`, `email`, `uri` and `uuid`. Variables with `date-time` or `date` compare only with `before`, `after` and the presence operators in conditions. Plain strings can also use `before` and `after`.
+`format: date-time` validates stored timestamps during lint. The other formats are `date` and `semver`. There is none for email addresses, links or IDs: write a `pattern`, in a reusable schema when several places need it. Variables with `date-time` or `date` compare only with `before`, `after` and the presence operators in conditions. Plain strings can also use `before` and `after`.
 
 Applications read `number` variables with `getVariableNumber` in JavaScript, Python, Ruby, PHP and Elixir, and with `getVariableDouble` in Java, Kotlin, Swift, Go and Rust.
 

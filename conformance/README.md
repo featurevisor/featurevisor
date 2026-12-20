@@ -468,12 +468,11 @@ Preserve the raw `2.0` and `1.0` spellings, which check that numbers compare
 by value, and the emoji, whose lengths count code points.
 
 Version 3 adds `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
-`dependentRequired` and the formats `date`, `email`, `uri` and `uuid`, as
-`runtime.md` describes them, an entry's `params`, and keywords that read their
-value. A case can give the global `variables` its schemas read, as a datafile
-carries them. An operation of a mutation can be `tighten`, which the SDK does
-not apply: the schemas package keeps each limit a keyword was given and the
-strictest counts.
+`dependentRequired` and the format `date`, as `runtime.md` describes them, an
+entry's `params`, and keywords that read their value. A case can give the global
+`variables` its schemas read, as a datafile carries them. An operation of a
+mutation can be `tighten`, which the SDK does not apply: the schemas package
+keeps each limit a keyword was given and the strictest counts.
 
 Version 3 also adds how a value is read, `excluded`, `blank` and `trim`. A case
 can give `payload`: compare it with the payload of a view of the case's value,

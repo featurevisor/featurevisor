@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.21.0",
-    "revision": "7blvADyPvC",
+    "revision": "znrA91Zzx5",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -66,7 +66,7 @@
         ]
       },
       "booking": {
-        "hash": "P9MJaES20p",
+        "hash": "LRcXtuaVAk",
         "type": "object",
         "properties": {
           "checkIn": {
@@ -98,12 +98,12 @@
           },
           "email": {
             "type": "string",
-            "format": "email",
+            "pattern": "^[^@\\s]+@[^@\\s]+$",
             "blank": "absent"
           },
           "reference": {
             "type": "string",
-            "format": "uuid",
+            "pattern": "^[A-Z]{2}-[0-9]{4}$",
             "blank": "absent",
             "annotations": {
               "readOnly": true
@@ -375,7 +375,7 @@
         ]
       },
       "membership": {
-        "hash": "r6J0mEfL8T",
+        "hash": "iGzr9zF0dm",
         "type": "object",
         "properties": {
           "accountType": {
@@ -417,7 +417,7 @@
               "properties": {
                 "email": {
                   "type": "string",
-                  "format": "email",
+                  "pattern": "^[^@\\s]+@[^@\\s]+$",
                   "blank": "absent"
                 }
               },
@@ -1289,7 +1289,7 @@
         "rooms": 0,
         "deposit": 700,
         "rating": 5,
-        "email": "ada@example",
+        "email": "ada",
         "reference": "1",
         "street": "Markt",
         "guests": [
@@ -1373,24 +1373,24 @@
           "schema": "booking"
         },
         {
-          "message": "Value at \"email\" must be an email address.",
+          "message": "Value at \"email\" does not match the expected pattern.",
           "path": [
             "email"
           ],
-          "code": "format",
+          "code": "pattern",
           "params": {
-            "format": "email"
+            "pattern": "^[^@\\s]+@[^@\\s]+$"
           },
           "schema": "booking"
         },
         {
-          "message": "Value at \"reference\" must be a UUID such as 123e4567-e89b-42d3-a456-426614174000.",
+          "message": "Value at \"reference\" does not match the expected pattern.",
           "path": [
             "reference"
           ],
-          "code": "format",
+          "code": "pattern",
           "params": {
-            "format": "uuid"
+            "pattern": "^[A-Z]{2}-[0-9]{4}$"
           },
           "schema": "booking"
         },
@@ -1418,7 +1418,7 @@
         "deposit": 1000,
         "rating": 4.5,
         "email": "ada@example.com",
-        "reference": "123e4567-e89b-42d3-a456-426614174000",
+        "reference": "BK-2026",
         "street": "Markt",
         "city": "Delft",
         "postcode": "2611",
@@ -2917,7 +2917,7 @@
         "accountType"
       ],
       "annotations": {},
-      "hash": "r6J0mEfL8T",
+      "hash": "iGzr9zF0dm",
       "dependents": {
         "accountType": [
           "companyName",
@@ -2953,7 +2953,7 @@
       "renderAs": "text",
       "reads": [],
       "annotations": {},
-      "hash": "r6J0mEfL8T",
+      "hash": "iGzr9zF0dm",
       "dependents": {},
       "progress": {
         "required": [],
@@ -3024,7 +3024,7 @@
         "accountType"
       ],
       "annotations": {},
-      "hash": "r6J0mEfL8T",
+      "hash": "iGzr9zF0dm",
       "dependents": {
         "accountType": [
           "companyName",
@@ -3067,7 +3067,7 @@
       "renderAs": "text",
       "reads": [],
       "annotations": {},
-      "hash": "r6J0mEfL8T",
+      "hash": "iGzr9zF0dm",
       "dependents": {},
       "progress": {
         "required": [],
@@ -3090,7 +3090,7 @@
       "renderAs": "object",
       "reads": [],
       "annotations": {},
-      "hash": "r6J0mEfL8T",
+      "hash": "iGzr9zF0dm",
       "dependents": {},
       "progress": {
         "required": [
@@ -3152,7 +3152,7 @@
         "guests[].idType"
       ],
       "annotations": {},
-      "hash": "P9MJaES20p",
+      "hash": "LRcXtuaVAk",
       "dependents": {
         "street": [
           "city",
@@ -3188,7 +3188,7 @@
       "annotations": {
         "title": "Check in"
       },
-      "hash": "P9MJaES20p",
+      "hash": "LRcXtuaVAk",
       "dependents": {},
       "progress": {
         "required": [],
@@ -3250,7 +3250,7 @@
         "guests[].idType"
       ],
       "annotations": {},
-      "hash": "P9MJaES20p",
+      "hash": "LRcXtuaVAk",
       "dependents": {
         "street": [
           "city",
@@ -3298,7 +3298,7 @@
       "renderAs": "text",
       "reads": [],
       "annotations": {},
-      "hash": "P9MJaES20p",
+      "hash": "LRcXtuaVAk",
       "dependents": {},
       "progress": {
         "required": [],
@@ -3326,7 +3326,7 @@
         "idType"
       ],
       "annotations": {},
-      "hash": "P9MJaES20p",
+      "hash": "LRcXtuaVAk",
       "dependents": {
         "idNumber": [
           "idType"

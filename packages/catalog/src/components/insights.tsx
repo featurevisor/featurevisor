@@ -170,10 +170,7 @@ function collectSchemaRefs(schema: unknown, refs: Set<string>) {
 const FORMAT_EXAMPLES: Record<string, string> = {
   date: "2026-01-01",
   "date-time": "2026-01-01T00:00:00Z",
-  email: "ada@example.com",
   semver: "1.0.0",
-  uri: "https://example.com",
-  uuid: "123e4567-e89b-42d3-a456-426614174000",
 };
 
 /** A number near a node's lower bound, or its upper one, that keeps its other rules where it can. */

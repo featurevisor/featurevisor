@@ -30,11 +30,11 @@ properties:
 
   email:
     type: string
-    format: email
+    pattern: ^[^@\s]+@[^@\s]+$
 
   reference:
     type: string
-    format: uuid
+    pattern: ^[A-Z]{2}-[0-9]{4}$
     annotations:
       readOnly: true
 

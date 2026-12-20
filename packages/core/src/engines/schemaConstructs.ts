@@ -24,19 +24,12 @@ const KEYWORDS: Record<string, EngineConstructId> = {
   trim: "schema.trim",
 };
 
-/** The values of `format` that came after schemas did. */
-const FORMATS: Record<string, EngineConstructId> = {
-  date: "schema.format.date",
-  email: "schema.format.email",
-  uri: "schema.format.uri",
-  uuid: "schema.format.uuid",
-};
-
 /** The construct a node's keyword is with its value, when it is one. */
 function keywordConstruct(keyword: string, value: unknown): EngineConstructId | undefined {
   // Text is read as given without it, as before.
   if (keyword === "trim" && value !== true) return undefined;
-  if (keyword === "format") return typeof value === "string" ? FORMATS[value] : undefined;
+  // The other formats were there from the start.
+  if (keyword === "format") return value === "date" ? "schema.format.date" : undefined;
   return Object.prototype.hasOwnProperty.call(KEYWORDS, keyword) ? KEYWORDS[keyword] : undefined;
 }
 

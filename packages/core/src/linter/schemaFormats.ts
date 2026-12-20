@@ -25,15 +25,12 @@ export function codePointLength(value: string): number {
 /** Types shared by attributes, reusable schemas and variables, in authoring order. */
 export const SCHEMA_TYPES = ["boolean", "string", "integer", "number", "object", "array"] as const;
 
-/** Semantic string formats. Each one drives operator rules, so unknown formats are errors. */
-export const SCHEMA_FORMATS: readonly SchemaFormat[] = [
-  "date",
-  "date-time",
-  "email",
-  "semver",
-  "uri",
-  "uuid",
-];
+/**
+ * Semantic string formats. Each one drives operator rules, so unknown formats are
+ * errors. What an email address or a link may look like is a project's own choice,
+ * which it writes as a `pattern`.
+ */
+export const SCHEMA_FORMATS: readonly SchemaFormat[] = ["date", "date-time", "semver"];
 
 /** Earlier types, accepted only to report how to migrate them. */
 export const REMOVED_SCHEMA_TYPES: Record<string, string> = {
@@ -61,7 +58,7 @@ export function schemaTypeZodSchema<T extends string = (typeof SCHEMA_TYPES)[num
 
 export const schemaFormatZodSchema = z.enum(SCHEMA_FORMATS as [SchemaFormat, ...SchemaFormat[]], {
   error: (issue) =>
-    `Unsupported format "${String(issue.input)}". Featurevisor supports format: ${SCHEMA_FORMATS.slice(0, -1).join(", ")} and ${SCHEMA_FORMATS[SCHEMA_FORMATS.length - 1]}.`,
+    `Unsupported format "${String(issue.input)}". Featurevisor supports format: ${SCHEMA_FORMATS.slice(0, -1).join(", ")} and ${SCHEMA_FORMATS[SCHEMA_FORMATS.length - 1]}. Write any other shape of text as a \`pattern\`.`,
 });
 
 /** Report a removed type at this node only. Nested schemas run their own refinement. */
@@ -92,11 +89,7 @@ const FORMAT_VALUE_MESSAGES: Record<SchemaFormat, string> = {
   date: "Value is not a calendar date for format: date. Use YYYY-MM-DD, such as 2026-11-27, for a day that exists.",
   "date-time":
     "Value is not a valid portable timestamp for format: date-time. Use YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm.",
-  email:
-    "Value is not an address for format: email, such as ada@example.com, in ASCII letters, with no quotes and a domain of two parts or more.",
   semver: "Value is not a version the version operators can compare, such as 5.5.0, 5.5 or v5.5.0.",
-  uri: "Value is not an http or https address for format: uri, such as https://example.com/help, with no user name before the host and anything unusual percent encoded.",
-  uuid: "Value is not a UUID for format: uuid, such as 123e4567-e89b-42d3-a456-426614174000.",
 };
 
 export function formatValueMessage(format: unknown): string {

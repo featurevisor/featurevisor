@@ -94,10 +94,7 @@ const TYPE_NAMES: Record<string, string> = {
 const FORMATS: Record<string, string> = {
   date: "a date such as 2026-01-31",
   "date-time": "a timestamp such as 2026-01-31T09:00:00Z",
-  email: "an email address",
   semver: "a version such as 1.2.3",
-  uri: "a web address such as https://example.com",
-  uuid: "a UUID such as 123e4567-e89b-42d3-a456-426614174000",
 };
 
 function subject(path: ReadonlyArray<PathKey>): string {

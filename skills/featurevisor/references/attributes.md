@@ -103,11 +103,10 @@ oneOf:
 
 ## Formats
 
-`date-time`, `date`, `semver`, `email`, `uri` and `uuid` exist. Any other format is a lint error.
+`date-time`, `date` and `semver` exist, the text operators compare. Any other format is a lint error. Write any other shape of text, such as an email address, as a `pattern`.
 
 - **`date-time`**: conditions may use only `before`, `after`, `exists`, `notExists`, `isNull` and `notNull`. `enum` and `const` values must be valid timestamps. Generated TypeScript allows `Date | string`. To compare a timestamp as text too, for example with `equals`, declare a plain `string` without a format. Do not combine both in `oneOf`: a valid timestamp matches both branches, and `oneOf` needs exactly one.
 - **`date`**: a day such as `2026-12-17`, with the operators `date-time` takes. Beside a timestamp it reads as midnight UTC, so compare a day with a day.
-- **`email`**, **`uri`**, **`uuid`**: text of that shape, with every string operator. Lint checks the values conditions compare with.
 - **`semver`**: lint checks `enum`, `const` and every `semver*` condition value, and rejects versions the operators could never compare. Quote versions in YAML so `5.5` stays a string.
 
 ## Constraints

@@ -16,12 +16,12 @@ export type Value =
 
 export type SchemaType = "boolean" | "string" | "integer" | "number" | "object" | "array";
 
-/** Semantic string formats. `semver` is Featurevisor's portable version grammar. */
 /**
- * What text a string holds: a day such as `2026-01-31`, a timestamp, a version,
- * an identifier, an address for mail, or one for the web.
+ * Semantic string formats, each one text that operators compare: a day such as
+ * `2026-01-31`, a timestamp, or a version in Featurevisor's portable grammar.
+ * Any other shape of text is a `pattern`.
  */
-export type SchemaFormat = "date" | "date-time" | "email" | "semver" | "uri" | "uuid";
+export type SchemaFormat = "date" | "date-time" | "semver";
 
 /**
  * Messages for a schema node's issues. A text value is a message template for

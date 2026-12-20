@@ -35,7 +35,7 @@ properties:
       properties:
         email:
           type: string
-          format: email
+          pattern: ^[^@\s]+@[^@\s]+$
       required:
         - email
 

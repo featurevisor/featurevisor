@@ -34,9 +34,6 @@ export const ENGINE_CONSTRUCTS = {
   "schema.excluded": { since: "next", label: "`excluded` in a schema" },
   "schema.trim": { since: "next", label: "`trim` in a schema" },
   "schema.format.date": { since: "next", label: "`format: date` in a schema" },
-  "schema.format.email": { since: "next", label: "`format: email` in a schema" },
-  "schema.format.uri": { since: "next", label: "`format: uri` in a schema" },
-  "schema.format.uuid": { since: "next", label: "`format: uuid` in a schema" },
 } as const;
 
 export type EngineConstructId = keyof typeof ENGINE_CONSTRUCTS;

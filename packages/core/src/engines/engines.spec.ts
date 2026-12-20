@@ -109,8 +109,9 @@ describe("constructs of schemas and dates", () => {
       found({
         type: "object",
         properties: {
-          email: { type: "string", format: "email" },
+          email: { type: "string" },
           at: { type: "string", format: "date-time" },
+          on: { type: "string", format: "date" },
           rooms: { type: "array", items: { type: "integer", multipleOf: 5 } },
         },
         dependentRequired: { email: ["rooms"] },
@@ -120,7 +121,7 @@ describe("constructs of schemas and dates", () => {
               key: "strict",
               conditions: "*",
               mutate: {
-                "properties.email.format": "uuid",
+                "properties.at.format": "date",
                 "properties.rooms.items.exclusiveMinimum": 0,
                 "properties.day": { type: "string", format: "date" },
                 "properties.rooms.items.minimum": 1,
@@ -145,9 +146,9 @@ describe("constructs of schemas and dates", () => {
       }),
     ).toEqual([
       ["schema.dependentRequired", "dependentRequired"],
-      ["schema.format.email", "properties.email.format"],
+      ["schema.format.date", "properties.on.format"],
       ["schema.multipleOf", "properties.rooms.items.multipleOf"],
-      ["schema.format.uuid", "mutations.production.0.mutate.properties.email.format"],
+      ["schema.format.date", "mutations.production.0.mutate.properties.at.format"],
       [
         "schema.exclusiveBounds",
         "mutations.production.0.mutate.properties.rooms.items.exclusiveMinimum",
@@ -170,7 +171,7 @@ describe("constructs of schemas and dates", () => {
         {
           key: "strict",
           conditions: '[{"attribute":"day","operator":"after","value":"2026-12-24"}]',
-          operations: [{ op: "set", path: ["properties", "day", "format"], value: "email" }],
+          operations: [{ op: "set", path: ["properties", "rooms", "multipleOf"], value: 5 }],
         },
       ],
       issues: [{ key: "one", conditions: "*", params: { class: "a" }, message: "One" }],
@@ -178,8 +179,8 @@ describe("constructs of schemas and dates", () => {
     expect([...findBuiltConstructs(built, "schema")].sort()).toEqual([
       "condition.date",
       "schema.format.date",
-      "schema.format.email",
       "schema.issueParams",
+      "schema.multipleOf",
     ]);
     // A feature's variable named like a keyword is no construct.
     expect([...findBuiltConstructs({ variables: { multipleOf: 5 } }, "feature")]).toEqual([]);

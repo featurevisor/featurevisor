@@ -102,7 +102,7 @@ describe("a schema's structure on its Overview", () => {
       properties: {
         total: { type: "integer", minimum: { variable: "minimumOrderTotal" }, multipleOf: 5 },
         rate: { type: "number", exclusiveMinimum: 0, exclusiveMaximum: { attribute: "topRate" } },
-        email: { type: "string", format: "email", maxLength: { attribute: "limits.email" } },
+        name: { type: "string", format: "semver", maxLength: { attribute: "limits.name" } },
         kind: {
           type: "string",
           enum: { lookup: { variable: "documentKinds" }, key: { input: "country" } },
@@ -118,7 +118,7 @@ describe("a schema's structure on its Overview", () => {
 
     expect(fields).toContain("at least variable minimumOrderTotal a multiple of 5");
     expect(fields).toContain("below attribute topRate above 0");
-    expect(fields).toContain("up to attribute limits.email characters an email address");
+    expect(fields).toContain("up to attribute limits.name characters a version");
     expect(fields).toContain("one of variable documentKinds by field country");
     expect(fields).toContain("city required with street");
   });

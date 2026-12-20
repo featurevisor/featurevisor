@@ -257,13 +257,17 @@ describe("schema.ts :: valueZodSchema and propertyTypeEnum", () => {
       }
     });
 
-    it.each([
-      ["phone", "Featurevisor supports format: date, date-time, email, semver, uri and uuid."],
-    ])("rejects unsupported format %s", (format, message) => {
-      const result = getSchemaZodSchema().safeParse({ type: "string", format });
-      expect(result.success).toBe(false);
-      if (!result.success) expect(result.error.issues[0].message).toContain(message);
-    });
+    it.each(["phone", "email", "uri", "uuid"])(
+      "sends unsupported format %s to a pattern",
+      (format) => {
+        const result = getSchemaZodSchema().safeParse({ type: "string", format });
+        expect(result.success).toBe(false);
+        if (!result.success)
+          expect(result.error.issues[0].message).toBe(
+            `Unsupported format "${format}". Featurevisor supports format: date, date-time and semver. Write any other shape of text as a \`pattern\`.`,
+          );
+      },
+    );
 
     it("checks semver literals against the version grammar", () => {
       const ok = getSchemaZodSchema().safeParse({
@@ -999,15 +1003,10 @@ describe("numbers and keys that belong together", () => {
     ]);
   });
 
-  it.each([
-    ["date", "2026-02-28", "2026-02-30"],
-    ["email", "ada@example.com", "ada@example"],
-    ["uri", "https://example.com/help", "example.com/help"],
-    ["uuid", "123e4567-e89b-42d3-a456-426614174000", "123e4567"],
-  ])("checks literals of format: %s", (format, good, bad) => {
-    expect(problems({ type: "string", format, const: good })).toEqual([]);
-    expect(problems({ type: "string", format, enum: [good, bad] })).toEqual([
-      ["enum.1", expect.stringContaining(`format: ${format}`)],
-    ]);
+  it("checks literals of format: date", () => {
+    expect(problems({ type: "string", format: "date", const: "2026-02-28" })).toEqual([]);
+    expect(
+      problems({ type: "string", format: "date", enum: ["2026-02-28", "2026-02-30"] }),
+    ).toEqual([["enum.1", expect.stringContaining("format: date")]]);
   });
 });

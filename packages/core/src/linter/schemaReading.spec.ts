@@ -202,7 +202,7 @@ describe("reading what people enter", () => {
           properties: {
             kind: { type: "string", enum: ["personal", "business"] },
             company: { type: "string", minLength: 2, excluded: true },
-            email: { type: "string", format: "email" },
+            email: { type: "string", pattern: "^[^@]+@[^@]+$" },
           },
           required: ["kind", "company"],
           mutations: [
@@ -229,7 +229,7 @@ describe("reading what people enter", () => {
       expect(codes({ kind: "personal", company: "A", email: "" })).toEqual([]);
       expect(codes({ kind: "business", company: " ", email: "a" }).sort()).toEqual([
         "company required",
-        "email format",
+        "email pattern",
       ]);
       const view = handle.withInput({ kind: "personal", company: "Acme", email: " a@b.co " });
       expect(view.payload).toEqual({ kind: "personal", email: "a@b.co" });

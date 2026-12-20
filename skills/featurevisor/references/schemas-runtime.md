@@ -354,7 +354,7 @@ A mutation's path can go on past a `schema` reference, such as `properties.guest
 
 ## Native SDKs
 
-Only `@featurevisor/schemas` reads the sections above for now, with `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `dependentRequired` and the formats `date`, `email`, `uri` and `uuid`. A native SDK ignores most of them, so keep them out of the targets its applications load with `engines: { featurevisor: ">=4.21" }`, which lint then enforces.
+Only `@featurevisor/schemas` reads the sections above for now, with `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `dependentRequired` and the format `date`. A native SDK ignores most of them, so keep them out of the targets its applications load with `engines: { featurevisor: ">=4.21" }`, which lint then enforces.
 
 ## Forms, servers and React
 

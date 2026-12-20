@@ -1173,20 +1173,10 @@ these behaviours sit beside them:
   whose value is null is there. Each missing key is one `required` issue, with
   the first key that brings it as `params.dependentOn`, and without it when
   `required` lists the key itself.
-- Each `format` accepts exactly this text, so every SDK accepts the same:
-  - `date`: `YYYY-MM-DD` for a day that exists, in years 0001 to 9999.
-  - `date-time` and `semver`: what date comparisons and version operators read.
-  - `uuid`: 32 hexadecimal digits in either case, hyphenated 8, 4, 4, 4 and 12.
-  - `email`: at most 254 characters, with one `@`. Before it, 1 to 64 ASCII
-    letters, digits and ``!#$%&'*+/=?^_`{|}~.-``, with no dot first, last or
-    beside another. After it, at most 253 characters of two labels or more,
-    each 1 to 63 ASCII letters, digits and hyphens, with no hyphen first or
-    last, and a last label of letters only, or starting with `xn--`.
-  - `uri`: `http://` or `https://` in lower case, then a host as after the `@`
-    above or `localhost`, an optional port of 1 to 5 digits, and an optional
-    path, query and fragment of ASCII letters, digits and
-    `-._~!$&'()*+,;=:@/`, with `?` in the last two, and anything else as `%` and
-    two hexadecimal digits. No user name comes before the host.
+- A `format` names text that operators compare, and there are three. `date` is
+  `YYYY-MM-DD` for a day that exists, in years 0001 to 9999. `date-time` and
+  `semver` are what date comparisons and version operators read. Any other shape
+  of text, such as an email address, is a project's own `pattern`.
 - A bound, a length, a count or an `enum` can hold a map in place of its value,
   which is read when validating, in the schema's evaluation, as `valueFrom`
   reads: `{ attribute }`, `{ variable, path }` or `{ feature, variable, path }`.
