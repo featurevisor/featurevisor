@@ -22,6 +22,7 @@ import {
   isSchemaNode,
   resolveSchemaNode,
   schemaPathEnd,
+  withEveryField,
   writtenSchemaNodes,
   type SchemaNode,
 } from "../schemaNodes";
@@ -266,14 +267,14 @@ function fieldAt(
   fieldPath: string,
   schemasByKey: Record<string, Schema>,
 ): Node | undefined {
-  let current: Node | undefined = resolveSchemaNode(node, schemasByKey);
+  let current: Node | undefined = withEveryField(node, schemasByKey);
   let field: Node | undefined;
   for (const part of fieldPath.split(".")) {
     const properties = current && isSchemaNode(current.properties) ? current.properties : undefined;
     if (!properties || !hasOwn(properties, part) || !isSchemaNode(properties[part]))
       return undefined;
     field = properties[part] as Node;
-    current = resolveSchemaNode(field, schemasByKey);
+    current = withEveryField(field, schemasByKey);
   }
   return field;
 }
@@ -283,7 +284,7 @@ function namesField(node: Node, fieldPath: string, schemasByKey: Record<string, 
 }
 
 function fieldNames(node: Node, schemasByKey: Record<string, Schema>): string {
-  const own = resolveSchemaNode(node, schemasByKey);
+  const own = withEveryField(node, schemasByKey);
   return (
     (own && isSchemaNode(own.properties) ? Object.keys(own.properties) : []).join(", ") || "none"
   );
@@ -761,7 +762,7 @@ export function getSchemaMutationFindings(
   /** Issues an object reports when their conditions match, after its own rules, nested at any depth. */
   /** Whether a node can take issues, which compare an object's fields, reporting it once when not. */
   const takesIssues = (node: Node, path: Path) => {
-    const own = resolveSchemaNode(node, schemasByKey);
+    const own = withEveryField(node, schemasByKey);
     if (own && (own.type === "object" || isSchemaNode(own.properties))) return true;
     findings.push({
       path: [...path, "issues"],

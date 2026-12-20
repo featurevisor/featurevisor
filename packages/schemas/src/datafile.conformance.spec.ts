@@ -80,6 +80,7 @@ describe("schemas on a datafile the CLI built", () => {
       { country: "nl", payment: "giftCard" },
       { context: { country: "nl", depositLimit: 500 } },
     );
+    const bank = s.get("payment").withInput({ method: "bank", amount: 5000, cardToken: "a" });
     const moving = s.get("household").withInput({ moving: true });
     const membership = s.get("membership").withInput({
       accountType: "personal",
@@ -118,6 +119,10 @@ describe("schemas on a datafile the CLI built", () => {
       deliveryExpress: describeHandle(
         s.get("delivery").withInput({ country: "nl", express: true }),
       ),
+      payment: describeHandle(s.get("payment")),
+      paymentIban: describeHandle(s.get("payment").field("iban")),
+      paymentBank: describeHandle(bank),
+      paymentBankMethod: describeHandle(bank.field("method")),
       household: describeHandle(s.get("household")),
       householdHoliday: describeHandle(s.get("household").field("holiday")),
       householdMoving: describeHandle(moving),

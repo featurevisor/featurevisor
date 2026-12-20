@@ -245,12 +245,32 @@ function randomObject(random: Random, depth: number, names: string[], shared?: N
   return node;
 }
 
+/** An object with two variants, told apart by `kind`, each with fields of its own. */
+function withVariants(random: Random, node: Node): Node {
+  const branch = (kind: string) => {
+    const own = randomObject(
+      random,
+      0,
+      [1, 2, 3].map((index) => `${kind}${index}`),
+    );
+    return {
+      ...own,
+      properties: { kind: { const: kind, blank: "absent" }, ...own.properties },
+      required: ["kind", ...own.required],
+    };
+  };
+  return { ...node, oneOf: ["one", "two"].map(branch) };
+}
+
 function randomValue(random: Random, node: Node, shared: Node): Value {
   const { below, chance, pick } = random;
+  // A form holds fields of the variant chosen before too.
   const value: Value = {};
+  for (const branch of node.oneOf || []) Object.assign(value, randomValue(random, branch, shared));
+  if (node.oneOf) value.kind = pick(["one", "two", "two", "three", "", undefined]);
   for (const [key, written] of Object.entries<Node>(node.properties)) {
     const field = settled(written, shared);
-    if (chance(0.35)) continue;
+    if (chance(0.35) || field.const) continue;
     if (field.type === "object") value[key] = randomValue(random, field, shared);
     else if (field.type === "array") {
       const row = settled(field.items, shared);
@@ -312,7 +332,15 @@ function fieldsIn(
 ): { path: string; type: string }[] {
   const inside = (node: Node, held: Value, path: string) =>
     fieldsIn({ form: settled(node, shared), shared }, held, path);
-  return Object.entries<Node>(form.properties).flatMap(([key, written]) => {
+  const variant = (form.oneOf || []).find(
+    ({ properties }: Node) => properties.kind.const === value.kind,
+  );
+  const fields = {
+    ...form.properties,
+    ...(variant && variant.properties),
+    ...(form.oneOf && { kind: { type: "string" } }),
+  };
+  return Object.entries<Node>(fields).flatMap(([key, written]) => {
     const field = settled(written, shared);
     const path = at + key;
     if (holdsOne(field)) return [{ path, type: field.type }];
@@ -377,8 +405,9 @@ function agree(rule: string, schema: Schemas, value: Value, first: unknown, seco
 describe("what a form shows agrees with what validating says", () => {
   const random = createRandom(SEED);
   const cases = Array.from({ length: SCHEMAS }, (_, index) => {
-    const shared = randomObject(random, 1, ["m", "n", "o"]);
-    const form = randomObject(random, 2, ["a", "b", "c", "d", "e", "f"], shared);
+    const sometimes = (node: Node) => (random.chance(0.4) ? withVariants(random, node) : node);
+    const shared = sometimes(randomObject(random, 1, ["m", "n", "o"]));
+    const form = sometimes(randomObject(random, 2, ["a", "b", "c", "d", "e", "f"], shared));
     const schema = { form, shared };
     const values = Array.from({ length: VALUES }, () => randomValue(random, form, shared));
     // Drawn here, so leaving one test out changes no other.

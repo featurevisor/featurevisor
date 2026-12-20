@@ -25,6 +25,7 @@ import {
 } from "./messages.js";
 import { assignOwn, hasOwn, isAtOrInside, ownValue } from "./paths.js";
 import type { IssueCode, PathKey, SchemaIssue, SchemasOptions } from "./types.js";
+import { variantFor, variantsOf } from "./variants.js";
 
 /** Where validation is in a value: its path, its message path and the schema messages around it. */
 export interface Position extends MessageLookup {
@@ -354,8 +355,25 @@ function ownScopes(
   return scopes;
 }
 
-/** The node a reference resolves to, through any chain of references. */
-export function resolveNode(node: unknown, resolve: Resolve, seen?: Set<string>): Node | undefined {
+/**
+ * What a node says of a value: the node a reference leads to, and for one with
+ * variants, its shared fields with those of the variant the value says it is.
+ * Without a value, the shared fields alone.
+ */
+export function resolveNode(node: unknown, resolve: Resolve, value?: unknown): Node | undefined {
+  let resolved = followNode(node, resolve);
+  // A variant can have variants of its own.
+  for (
+    let variant = resolved;
+    variant;
+    variant = resolved && (variantFor(resolved, value, resolve) as Node | undefined)
+  )
+    resolved = variant;
+  return resolved;
+}
+
+/** The node a reference leads to, through any chain of references. */
+export function followNode(node: unknown, resolve: Resolve, seen?: Set<string>): Node | undefined {
   if (!isPlainObject(node)) return undefined;
   const key = node.schema;
   if (typeof key !== "string") return node as Node;
@@ -363,7 +381,7 @@ export function resolveNode(node: unknown, resolve: Resolve, seen?: Set<string>)
   if (!seen) seen = new Set();
   else if (seen.has(key)) return undefined;
   seen.add(key);
-  return resolveNode(referenceOf(node, resolve), resolve, seen);
+  return followNode(referenceOf(node, resolve), resolve, seen);
 }
 
 /** The kinds of value a branch takes, or undefined when the branch alone cannot say. */
@@ -452,6 +470,13 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
   };
 
   return (value, run, at) => {
+    // Objects told apart by a field: the one the value names judges it, with the shared fields.
+    const variant = variantFor(node, value, resolve);
+    if (variant) {
+      resolve.compile(variant)(value, run, at);
+      return;
+    }
+
     const { select } = kindsNow();
 
     if (select) {
@@ -849,6 +874,17 @@ function compileTyped(node: Node, resolve: Resolve): ValidateTyped {
   };
 }
 
+/** Stands for a branch of a `oneOf` in a rule's path, since a value says which one it is, and a path does not. */
+const ANY_BRANCH = -1;
+
+/** The first branch of a node's `oneOf` written in place that passes a test. */
+function branchWith(
+  node: Record<string, unknown>,
+  test: (branch: unknown) => boolean,
+): Record<string, unknown> | undefined {
+  return Array.isArray(node.oneOf) ? node.oneOf.filter(test)[0] : undefined;
+}
+
 /**
  * Where the rule an issue reports sits in a node's rules, such as
  * `properties.taxId.pattern`, and whether the walk reached it, which it does
@@ -858,6 +894,7 @@ function ruleOf(
   rules: unknown,
   path: ReadonlyArray<PathKey>,
   { code, params }: Pick<SchemaIssue, "code" | "params">,
+  resolve: Resolve,
 ): [PathKey[], boolean] {
   // A missing or an extra key is a rule of the object around it.
   const parent = code === "required" || code === "additionalProperties";
@@ -876,12 +913,32 @@ function ruleOf(
     } else if (isPlainObject(node.additionalProperties)) {
       at.push("additionalProperties");
       current = node.additionalProperties;
-    } else return [at, false];
+    } else {
+      const branch = branchWith(
+        node,
+        (each) => childOf(childOf(each, "properties"), String(step)) !== undefined,
+      );
+      if (!branch) return [at, false];
+      at.push("oneOf", ANY_BRANCH, "properties", step);
+      current = (branch.properties as Node)[step];
+    }
   }
-  if (code === "required" && params.dependentOn !== undefined)
-    at.push("dependentRequired", params.dependentOn as string);
-  else if (code === "required") at.push("required");
-  else if (code === "additionalProperties") at.push("properties", path[path.length - 1]);
+  // A reference's rules are the schema's it leads to, where a change to this use names itself.
+  if (isPlainObject(current) && typeof current.schema === "string") return [at, false];
+  if (code === "required") {
+    const key = params.key as string;
+    const trigger = params.dependentOn as string | undefined;
+    const list = trigger === undefined ? ["required"] : ["dependentRequired", trigger];
+    const asks = (node: unknown) => {
+      const keys = list.reduce(childOf, node);
+      return Array.isArray(keys) && keys.indexOf(key) !== -1;
+    };
+    const node = isPlainObject(current) ? current : {};
+    // Which variant it is, is always asked for, and a variant can ask for its own fields.
+    if (variantsOf(node, resolve)?.key === key) at.push("oneOf");
+    else if (!asks(node) && branchWith(node, asks)) at.push("oneOf", ANY_BRANCH, ...list);
+    else at.push(...list);
+  } else if (code === "additionalProperties") at.push("properties", path[path.length - 1]);
   else at.push(code);
   return [at, true];
 }
@@ -892,11 +949,13 @@ function ruleOf(
  * about that key alone, while one that sets the list is about all of it.
  */
 function asksFor(
-  { op, path, value }: SchemaOperation,
+  { op, path, value, own }: SchemaOperation,
   rule: ReadonlyArray<PathKey>,
   { code, params }: Pick<SchemaIssue, "code" | "params">,
 ): boolean {
-  return code !== "required" || op === "set" || path.length < rule.length || value === params.key;
+  if (code !== "required") return true;
+  if (own) return own.indexOf(params.dependentOn ?? params.key) !== -1;
+  return path.length < rule.length || op === "set" || value === params.key;
 }
 
 /** Whether an operation's path reaches a rule, as a prefix of it or, when the rule was reached, beyond it. */
@@ -904,7 +963,8 @@ function reaches(operation: ReadonlyArray<unknown>, rule: ReadonlyArray<PathKey>
   for (let index = 0; index < Math.min(operation.length, rule.length); index++) {
     const part = operation[index];
     // A selector picks an item by its fields, as any item can.
-    if (typeof part !== "object" && part !== rule[index]) return false;
+    if (typeof part !== "object" && rule[index] !== ANY_BRANCH && part !== rule[index])
+      return false;
   }
   return operation.length <= rule.length || whole;
 }
@@ -940,6 +1000,8 @@ interface SchemaOperation {
   value?: unknown;
   /** For a `tighten` an override carries on past a reference: the message its mutation wrote for it. */
   word?: Pick<Candidate, "message" | "depth">;
+  /** For a variant's `required` or `dependentRequired` set beside the shared one: the keys the mutation itself lists. */
+  own?: ReadonlyArray<unknown>;
 }
 
 /** The value a path of keys and indexes leads to in a node's rules, or undefined. */
@@ -1082,7 +1144,7 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
       const issue = run.issues[position] as { mutation?: string } & SchemaIssue;
       // A mutation inside the node applies last, so its claim stands.
       if (issue.mutation !== undefined) continue;
-      const [rule, whole] = ruleOf(rules, issue.path.slice(at.path.length), issue);
+      const [rule, whole] = ruleOf(rules, issue.path.slice(at.path.length), issue, resolve);
       // An issue entry's issue sits at its own path, so the mutation is one that changed `issues`.
       const sets =
         issue.code === "refine"
@@ -1188,8 +1250,10 @@ function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate 
       if (run.reading && run.reading.excludes(node, parts, value)) continue;
       const scopes = [...at.scopes];
       let field: unknown = node;
+      let held: unknown = value;
       parts.forEach((part, depth) => {
-        field = childOf(resolveNode(field, resolve)?.properties, part);
+        field = childOf(resolveNode(field, resolve, held)?.properties, part);
+        held = childOf(held, part);
         ownScopes(field, at.mpath.length + depth + 1, resolve, scopes);
       });
       const target: Position = {

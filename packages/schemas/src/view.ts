@@ -7,7 +7,8 @@ import {
   mutatedRules,
   referenceOf,
   requiredKeys,
-  resolveNode,
+  soleBranch,
+  followNode,
   sameJson,
   type Matcher,
   type Resolve,
@@ -21,6 +22,7 @@ import {
   type Reader,
 } from "./keywords.js";
 import { assignOwn, setOwn, type PathStep } from "./paths.js";
+import { variantFor, variantsOf } from "./variants.js";
 
 type Node = Record<string, unknown>;
 
@@ -112,6 +114,8 @@ export function resolveTree(
       ? describeKeywords(adjusted, read, around, sameJson)
       : adjusted;
   const key = current.schema;
+  const variant = typeof key === "string" ? undefined : variantFor(current, value, resolve);
+  if (variant) return resolveTree(variant, value, adjust, resolve, read, around, seen);
   if (typeof key !== "string") {
     // What the value's own keys bring is required of it as any key is.
     if (isPlainObject(current.dependentRequired))
@@ -267,6 +271,9 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
     // What a mutation writes reads once it matches, as what the node holds does.
     for (const { written } of writesOf(current, resolve))
       visit(written.part, placed(at, written.at), seen, ownerOf(at, written, owner));
+    // What tells variants apart is read, to know which fields there are.
+    const variants = variantsOf(current, resolve);
+    if (variants && reads.indexOf(join(variants.key)) === -1) reads.push(join(variants.key));
     // A key that brings others is read, to know whether they are required.
     if (isPlainObject(current.dependentRequired)) {
       for (const trigger of Object.keys(current.dependentRequired))
@@ -322,7 +329,7 @@ function writtenBy(operation: Node, node: Node, resolve: Resolve): Written {
   let index = 0;
   while (index < path.length) {
     const next = path[index + 1];
-    before = resolveNode(before, resolve);
+    before = followNode(before, resolve);
     if (path[index] === "properties" && typeof next === "string") {
       owner = at;
       at = placed(at, next);
@@ -332,6 +339,11 @@ function writtenBy(operation: Node, node: Node, resolve: Resolve): Written {
       at = `${at}[]`;
       before = childOf(before, "items");
       index += 1;
+    } else if (path[index] === "oneOf" && typeof next === "number") {
+      // A branch's fields sit where the node's do.
+      const branches = childOf(before, "oneOf");
+      before = Array.isArray(branches) ? branches[next] : undefined;
+      index += 2;
     } else break;
   }
   const rest = path.slice(index);
@@ -463,6 +475,16 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
         entries.push({ reads, target });
       }
     }
+    // Choosing another variant takes away the fields of the one before.
+    const variants = variantsOf(current, resolve);
+    if (variants) {
+      const by = join(variants.key);
+      for (const branch of variants.branches)
+        for (const name of Object.keys(branch.node.properties as Node)) {
+          add(by, join(name));
+          if (name !== variants.key) hides.push({ by, field: join(name) });
+        }
+    }
     if (isPlainObject(current.dependentRequired)) {
       for (const trigger of Object.keys(current.dependentRequired)) {
         const names: string[] = [];
@@ -568,6 +590,14 @@ export function progressOf(
       followed.push(key);
       resolved = adjust(referenceOf(resolved, resolve), value);
     }
+    // The variant the value says it is, or the branch that takes it, such as a nullable object's.
+    const inner = (each: unknown) =>
+      isPlainObject(each)
+        ? variantFor(each, value, resolve) ||
+          (Array.isArray(each.oneOf) && soleBranch(each, value, resolve))
+        : undefined;
+    const branch = inner(resolved);
+    if (branch) return visit(branch, at, value, followed);
     if (!isPlainObject(resolved)) return;
     if (Array.isArray(value)) {
       if (resolved.items === undefined) return;

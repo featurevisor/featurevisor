@@ -144,8 +144,8 @@ function settle(
   above: unknown[] = [],
   absent?: boolean,
 ): unknown {
-  const resolved = resolveNode(node, resolve);
-  const rules = resolved && nonNullBranch(resolved, resolve);
+  const resolved = resolveNode(node, resolve, value);
+  const rules = resolved && nonNullBranch(resolved, resolve, value);
   if (Array.isArray(value)) {
     const items = rules && rules.type === "array" ? rules.items : undefined;
     const rows = isObjectNode(resolveNode(items, resolve));

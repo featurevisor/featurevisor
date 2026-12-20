@@ -12,7 +12,7 @@ import type {
 import { Dependencies } from "../dependencies";
 import { FeaturevisorCLIError } from "../error";
 import { resolveSchemaEnvironment, variesByEnvironment } from "../builder/schemas";
-import { isSchemaNode } from "../schemaNodes";
+import { branchesOf, isSchemaNode, type SchemaNode } from "../schemaNodes";
 import { withReadEnums } from "./readEnums";
 import { widenSchemaMutations } from "./widenMutations";
 import {
@@ -204,7 +204,7 @@ function schemaToTypeScriptType(
   }
   const resolved = resolveSchema(schema, schemasByKey);
   if (resolved.oneOf && Array.isArray(resolved.oneOf) && resolved.oneOf.length > 0) {
-    const parts = resolved.oneOf.map((branch) =>
+    const parts = branchesOf(resolved as SchemaNode, schemasByKey).map((branch) =>
       schemaToTypeScriptType(branch as Schema, schemasByKey, schemaTypeNames, position),
     );
     return parts.join(" | ");

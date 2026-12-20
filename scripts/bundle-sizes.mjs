@@ -88,8 +88,9 @@ const packages = [
     // again for keywords that read their value, lookups, `:tighten`, the formats,
     // exclusive bounds, `multipleOf` and `dependentRequired`, measured at 18,678. Raised
     // again for reading what people enter, `excluded`, `blank`, `trim` and `payload`, and for
-    // `reads` and `dependents` following what mutations write, measured at 20,729.
-    budget: 21_750,
+    // `reads` and `dependents` following what mutations write, measured at 20,729, and
+    // once more for changes to one use of a schema and for variants, measured at 22,851.
+    budget: 24_000,
     external: ["@featurevisor/sdk"],
   },
   {

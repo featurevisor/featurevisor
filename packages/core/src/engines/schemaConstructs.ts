@@ -52,6 +52,9 @@ export function findSchemaConstructs(root: unknown, found: Found): void {
       const construct = keywordConstruct(keyword, value);
       if (construct) found(construct, [...path, keyword]);
     }
+    // An SDK from before reads a `oneOf` alone, and takes the fields beside it for ones no branch has.
+    if (Array.isArray(node.oneOf) && node.properties !== undefined)
+      found("schema.variants", [...path, "properties"]);
     forEachSchemaChild(node, (child, part) => visitNode(child, [...path, ...part]));
     for (const { list, path: at } of schemaEntryLists(node.mutations))
       visitMutations(list, [...path, "mutations", ...at], node);

@@ -16942,6 +16942,1892 @@
           "birthDate": "2000-01-01"
         }
       }
+    },
+    {
+      "name": "a variant is judged with the fields it shares, and no other variant",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "bank",
+        "amount": 0,
+        "iban": "12"
+      },
+      "issues": [
+        {
+          "code": "minimum",
+          "path": [
+            "amount"
+          ],
+          "params": {
+            "minimum": 1,
+            "value": 0
+          }
+        },
+        {
+          "code": "pattern",
+          "path": [
+            "iban"
+          ],
+          "params": {
+            "pattern": "^[A-Z]{2}"
+          }
+        }
+      ],
+      "payload": {
+        "method": "bank",
+        "amount": 0,
+        "iban": "12"
+      }
+    },
+    {
+      "name": "a missing choice of variant is required",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "amount": 5
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "method"
+          ],
+          "params": {
+            "key": "method"
+          }
+        }
+      ],
+      "payload": {
+        "amount": 5
+      }
+    },
+    {
+      "name": "a blank choice of variant is missing",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "amount": 5,
+        "method": ""
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "method"
+          ],
+          "params": {
+            "key": "method"
+          }
+        }
+      ],
+      "payload": {
+        "amount": 5
+      }
+    },
+    {
+      "name": "a choice no variant has is one enum issue, with the variants' titles",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "amount": 5,
+        "method": "cash",
+        "huh": 1
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "method"
+          ],
+          "params": {
+            "options": [
+              "card",
+              "bank"
+            ],
+            "titles": [
+              "Card",
+              "Bank transfer"
+            ]
+          }
+        }
+      ],
+      "payload": {
+        "amount": 5,
+        "method": "cash",
+        "huh": 1
+      }
+    },
+    {
+      "name": "a field left over from another variant is not there",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "card",
+        "amount": 5,
+        "cardToken": "abcd",
+        "iban": "12"
+      },
+      "issues": [],
+      "payload": {
+        "method": "card",
+        "amount": 5,
+        "cardToken": "abcd"
+      }
+    },
+    {
+      "name": "a field of no variant is an extra key",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "card",
+        "amount": 5,
+        "cardToken": "abcd",
+        "huh": 1
+      },
+      "issues": [
+        {
+          "code": "additionalProperties",
+          "path": [
+            "huh"
+          ],
+          "params": {
+            "key": "huh"
+          }
+        }
+      ],
+      "payload": {
+        "method": "card",
+        "amount": 5,
+        "cardToken": "abcd",
+        "huh": 1
+      }
+    },
+    {
+      "name": "a variant's own mutations read its fields",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "bank",
+        "amount": 5,
+        "iban": "NL",
+        "country": "us"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "bic"
+          ],
+          "params": {
+            "key": "bic"
+          },
+          "mutation": "abroad"
+        }
+      ],
+      "payload": {
+        "method": "bank",
+        "amount": 5,
+        "iban": "NL",
+        "country": "us"
+      }
+    },
+    {
+      "name": "a mutation around the variants can change one of them",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "mutations": [
+            {
+              "key": "big",
+              "conditions": [
+                {
+                  "input": "amount",
+                  "operator": "greaterThan",
+                  "value": 100
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "oneOf",
+                    1,
+                    "properties",
+                    "iban",
+                    "minLength"
+                  ],
+                  "value": 10
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "bank",
+        "amount": 500,
+        "iban": "NL12"
+      },
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [
+            "iban"
+          ],
+          "params": {
+            "minLength": 10,
+            "length": 4
+          },
+          "mutation": "big"
+        }
+      ],
+      "payload": {
+        "method": "bank",
+        "amount": 500,
+        "iban": "NL12"
+      }
+    },
+    {
+      "name": "an issue does not report on a field of another variant",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "issues": [
+            {
+              "key": "given",
+              "conditions": [
+                {
+                  "input": "iban",
+                  "operator": "notExists"
+                }
+              ],
+              "path": "iban",
+              "message": "No"
+            },
+            {
+              "key": "any",
+              "conditions": [
+                {
+                  "input": "iban",
+                  "operator": "notExists"
+                }
+              ],
+              "path": "amount",
+              "message": "No"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "card",
+        "amount": 5,
+        "cardToken": "abcd"
+      },
+      "issues": [
+        {
+          "code": "refine",
+          "path": [
+            "amount"
+          ],
+          "params": {
+            "refine": "any"
+          }
+        }
+      ],
+      "payload": {
+        "method": "card",
+        "amount": 5,
+        "cardToken": "abcd"
+      }
+    },
+    {
+      "name": "variants are told apart through references",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "oneOf": [
+            {
+              "schema": "card"
+            },
+            {
+              "schema": "bank"
+            }
+          ]
+        },
+        "card": {
+          "hash": "card-1",
+          "type": "object",
+          "properties": {
+            "method": {
+              "const": "card",
+              "blank": "absent"
+            },
+            "cardToken": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 4
+            }
+          },
+          "required": [
+            "method",
+            "cardToken"
+          ],
+          "annotations": {
+            "title": "Card"
+          }
+        },
+        "bank": {
+          "hash": "bank-1",
+          "type": "object",
+          "properties": {
+            "method": {
+              "const": "bank",
+              "blank": "absent"
+            },
+            "iban": {
+              "type": "string",
+              "blank": "absent",
+              "pattern": "^[A-Z]{2}"
+            },
+            "country": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "bic": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "method",
+            "iban"
+          ],
+          "annotations": {
+            "title": "Bank transfer"
+          },
+          "mutations": [
+            {
+              "key": "abroad",
+              "conditions": [
+                {
+                  "input": "country",
+                  "operator": "equals",
+                  "value": "us"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "bic"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "bank",
+        "iban": "12"
+      },
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [
+            "iban"
+          ],
+          "params": {
+            "pattern": "^[A-Z]{2}"
+          }
+        }
+      ],
+      "payload": {
+        "method": "bank",
+        "iban": "12"
+      }
+    },
+    {
+      "name": "the node can say what the choice itself is",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            },
+            "method": {
+              "type": "string",
+              "blank": "absent",
+              "annotations": {
+                "title": "How do you pay?"
+              }
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "amount": 5,
+        "method": "cash"
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "method"
+          ],
+          "params": {
+            "options": [
+              "card",
+              "bank"
+            ],
+            "titles": [
+              "Card",
+              "Bank transfer"
+            ],
+            "title": "How do you pay?"
+          }
+        }
+      ],
+      "payload": {
+        "amount": 5,
+        "method": "cash"
+      }
+    },
+    {
+      "name": "variants can be numbers and booleans",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "guest": {
+                  "const": true
+                },
+                "email": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "guest",
+                "email"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "guest": {
+                  "const": false
+                },
+                "userId": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "guest",
+                "userId"
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "guest": false
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "userId"
+          ],
+          "params": {
+            "key": "userId"
+          }
+        }
+      ],
+      "payload": {
+        "guest": false
+      }
+    },
+    {
+      "name": "a variant can have variants of its own",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method"
+              ],
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "network": {
+                      "const": "visa"
+                    },
+                    "cvc": {
+                      "type": "string",
+                      "blank": "absent"
+                    }
+                  },
+                  "required": [
+                    "cvc"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "network": {
+                      "const": "amex"
+                    },
+                    "cid": {
+                      "type": "string",
+                      "blank": "absent"
+                    }
+                  },
+                  "required": [
+                    "cid"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "card",
+        "amount": 5,
+        "network": "amex",
+        "cvc": "1",
+        "iban": "12"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "cid"
+          ],
+          "params": {
+            "key": "cid"
+          }
+        }
+      ],
+      "payload": {
+        "method": "card",
+        "amount": 5,
+        "network": "amex"
+      }
+    },
+    {
+      "name": "each row is the variant it says",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "payments": {
+              "type": "array",
+              "items": {
+                "schema": "payment"
+              }
+            }
+          }
+        },
+        "payment": {
+          "hash": "payment-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "payments": [
+          {
+            "method": "card",
+            "amount": 5
+          },
+          {
+            "method": "bank",
+            "amount": 5,
+            "iban": "NL",
+            "cardToken": "x"
+          },
+          {}
+        ]
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "payments",
+            0,
+            "cardToken"
+          ],
+          "params": {
+            "key": "cardToken"
+          }
+        },
+        {
+          "code": "required",
+          "path": [
+            "payments",
+            2,
+            "method"
+          ],
+          "params": {
+            "key": "method"
+          }
+        },
+        {
+          "code": "required",
+          "path": [
+            "payments",
+            2,
+            "amount"
+          ],
+          "params": {
+            "key": "amount"
+          }
+        }
+      ],
+      "payload": {
+        "payments": [
+          {
+            "method": "card",
+            "amount": 5
+          },
+          {
+            "method": "bank",
+            "amount": 5,
+            "iban": "NL"
+          },
+          {}
+        ]
+      }
+    },
+    {
+      "name": "a nullable object with variants takes null, and is judged when it is one",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "payment": {
+              "oneOf": [
+                {
+                  "schema": "payment"
+                },
+                {
+                  "const": null
+                }
+              ]
+            },
+            "last": {
+              "oneOf": [
+                {
+                  "schema": "payment"
+                },
+                {
+                  "const": null
+                }
+              ]
+            }
+          }
+        },
+        "payment": {
+          "hash": "payment-1",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount"
+          ],
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent",
+                  "minLength": 4
+                }
+              },
+              "required": [
+                "method",
+                "cardToken"
+              ],
+              "annotations": {
+                "title": "Card"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent",
+                  "pattern": "^[A-Z]{2}"
+                },
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "bic": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method",
+                "iban"
+              ],
+              "annotations": {
+                "title": "Bank transfer"
+              },
+              "mutations": [
+                {
+                  "key": "abroad",
+                  "conditions": [
+                    {
+                      "input": "country",
+                      "operator": "equals",
+                      "value": "us"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "bic"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "payment": {
+          "method": "card",
+          "amount": 5
+        },
+        "last": null
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "payment",
+            "cardToken"
+          ],
+          "params": {
+            "key": "cardToken"
+          }
+        }
+      ],
+      "payload": {
+        "payment": {
+          "method": "card",
+          "amount": 5
+        },
+        "last": null
+      }
+    },
+    {
+      "name": "objects that nothing tells apart are matched by their rules",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "a": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "a"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "b": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "b"
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "a": "x",
+        "b": "y"
+      },
+      "issues": [
+        {
+          "code": "oneOf",
+          "path": [],
+          "params": {
+            "matches": 0
+          }
+        }
+      ],
+      "payload": {
+        "a": "x",
+        "b": "y"
+      }
     }
   ]
 }

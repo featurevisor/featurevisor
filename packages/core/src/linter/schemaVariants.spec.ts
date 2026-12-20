@@ -1,0 +1,180 @@
+import type { Schema } from "@featurevisor/types";
+
+import { describeSchemaWidening } from "../diff/schemaWidening";
+import { findSchemaConstructs } from "../engines";
+import { withEveryField } from "../schemaNodes";
+import { getConditionsZodSchema } from "./conditionSchema";
+import { valueMatchesSchema } from "./featureSchema";
+import { getSchemaZodSchema } from "./schema";
+import { getSchemaMutationFindings } from "./schemaMutations";
+
+const text = { type: "string" };
+const branch = (method: unknown, properties: object = {}, more: object = {}) => ({
+  type: "object",
+  properties: { method: { const: method }, ...properties },
+  required: ["method"],
+  ...more,
+});
+const payment = (more: object = {}) => ({
+  type: "object",
+  properties: { amount: { type: "integer", minimum: 1 } },
+  required: ["amount"],
+  oneOf: [branch("card", { cardToken: text }), branch("bank", { iban: text })],
+  ...more,
+});
+
+describe("variants of a schema", () => {
+  const schemasByKey = { payment: payment(), card: branch("card"), bank: branch("bank") } as never;
+  const projectConfig = { tags: ["web"] } as never;
+  const schemaZodSchema = getSchemaZodSchema(
+    ["payment", "card", "bank"],
+    schemasByKey,
+    projectConfig,
+  );
+
+  const lint = (schema: object) => {
+    const parsed = schemaZodSchema.safeParse(schema);
+    if (!parsed.success)
+      return parsed.error.issues.map(({ path, message }) => `${path.join(".")}: ${message}`);
+    return getSchemaMutationFindings(schema, {
+      projectConfig,
+      schemasByKey,
+      schemaZodSchema,
+      conditionsZodSchema: getConditionsZodSchema(projectConfig, {}, schemasByKey, {}, {}, [], {
+        input: true,
+      }) as never,
+    }).map(({ path, message }) => `${path.join(".")}: ${message}`);
+  };
+
+  test.each([
+    ["fields that every variant shares", payment()],
+    [
+      "variants in schemas of their own",
+      payment({ oneOf: [{ schema: "card" }, { schema: "bank" }] }),
+    ],
+    [
+      "words for the choice itself",
+      payment({
+        properties: {
+          amount: { type: "integer" },
+          method: { type: "string", annotations: { title: "Pay by" } },
+        },
+      }),
+    ],
+    [
+      "rules, messages and an order that name any variant's fields",
+      payment({
+        messages: { iban: { minLength: "Too short" } },
+        annotations: { order: ["method", "iban", "amount", "cardToken"] },
+        mutations: [
+          {
+            key: "big",
+            conditions: [{ input: "iban", operator: "exists" }],
+            mutate: { "oneOf[1].properties.iban.minLength": 10 },
+          },
+        ],
+        issues: [
+          {
+            key: "small",
+            conditions: [{ input: "cardToken", operator: "exists" }],
+            path: "cardToken",
+            message: "No",
+          },
+        ],
+      }),
+    ],
+  ])("takes %s", (_name, schema) => {
+    expect(lint(schema)).toEqual([]);
+  });
+
+  test.each([
+    [
+      "fields beside branches that nothing tells apart",
+      payment({ oneOf: [branch("card"), branch("card")] }),
+      /^properties: `properties` beside a `oneOf` goes with every branch only when/,
+    ],
+    [
+      "fields beside values",
+      { ...payment(), oneOf: [text, { const: null }] },
+      /^properties: `properties` beside a `oneOf`/,
+    ],
+    [
+      "a shared field in a variant",
+      payment({ oneOf: [branch("card", { amount: text }), branch("bank")] }),
+      /^oneOf\.0\.properties\.amount: `amount` is beside the `oneOf` already/,
+    ],
+    [
+      "two fields that tell them apart",
+      payment({
+        oneOf: [branch("card", { kind: { const: 1 } }), branch("bank", { kind: { const: 2 } })],
+      }),
+      /^oneOf: `kind` and `method` both tell these branches apart/,
+    ],
+    [
+      "a choice that lists other values",
+      payment({ properties: { amount: text, method: { type: "string", enum: ["card", "cash"] } } }),
+      /^properties\.method\.enum: `method` lists other values than the branches have: "bank", "cash"/,
+    ],
+    [
+      "a condition on a field no variant has",
+      payment({
+        mutations: [
+          {
+            key: "m",
+            conditions: [{ input: "bic", operator: "exists" }],
+            mutate: { "properties.amount.minimum": 2 },
+          },
+        ],
+      }),
+      /names no field of this node, whose fields are amount, method, cardToken, iban/,
+    ],
+  ])("refuses %s", (_name, schema, message) => {
+    const findings = lint(schema);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatch(message);
+  });
+
+  test("a variable's value is one variant with the shared fields, as it is written", () => {
+    const takes = (value: object) =>
+      valueMatchesSchema(payment({ required: [] }) as never, value, schemasByKey);
+
+    expect(takes({ method: "card", amount: 1, cardToken: "a" })).toBe(true);
+    expect(takes({ method: "card", amount: 0 })).toBe(false);
+    expect(takes({ amount: 1 })).toBe(false);
+    // A form leaves out what another choice left behind. A file writes what it means.
+    expect(takes({ method: "card", iban: "NL" })).toBe(false);
+  });
+
+  test("every field a node can have, for checks of a name", () => {
+    const names = (node: object) =>
+      Object.keys(withEveryField(node, schemasByKey)?.properties || {});
+
+    expect(names({ schema: "payment" })).toEqual(["amount", "method", "cardToken", "iban"]);
+    expect(names({ oneOf: [{ schema: "payment" }, { const: null }] })).toEqual(names(payment()));
+    expect(names({ oneOf: [branch("a"), text] })).toEqual([]);
+  });
+
+  test("a target whose SDKs are older is told of shared fields, and not of variants alone", () => {
+    const found = (schema: object) => {
+      const constructs: string[] = [];
+      findSchemaConstructs(schema, (construct) => constructs.push(construct));
+      return constructs;
+    };
+    expect(found(payment())).toEqual(["schema.variants"]);
+    expect(found({ oneOf: [branch("card"), branch("bank")] })).toEqual([]);
+  });
+
+  test("diff weighs each variant with the shared fields, whatever order they are in", () => {
+    const widening = (after: object) =>
+      describeSchemaWidening(payment() as unknown as Schema, after as unknown as Schema);
+
+    expect(widening(payment({ oneOf: [...payment().oneOf].reverse() }))).toEqual([]);
+    expect(
+      widening(payment({ oneOf: [...payment().oneOf, branch("cash")], required: [] })),
+    ).toEqual([
+      "oneOf[card].amount is no longer required",
+      "oneOf[bank].amount is no longer required",
+      "oneOf gains the variant cash",
+    ]);
+  });
+});

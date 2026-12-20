@@ -1,4 +1,4 @@
-import { hasOwn, isSchemaNode, type SchemaNode } from "../schemaNodes";
+import { branchesOf, hasOwn, isSchemaNode, variantsOf, type SchemaNode } from "../schemaNodes";
 
 type Node = SchemaNode;
 
@@ -222,6 +222,14 @@ function describeEntryChanges(before: Node, after: Node, path: string[]): string
   return reasons;
 }
 
+/** A node's variants by the constant each gives the field that tells them apart, as one object each. */
+function variantsByValue(node: Node): Map<string, unknown> | undefined {
+  const variants = variantsOf(node, {});
+  if (!variants) return undefined;
+  const objects = branchesOf(node, {});
+  return new Map(variants.branches.map(({ value }, index) => [String(value), objects[index]]));
+}
+
 /**
  * How a schema change lets values through that the schema rejected before,
  * such as a higher `maxLength`, a new `enum` value or a key that is no longer
@@ -254,6 +262,18 @@ export function describeSchemaWidening(
       reasons.push(`${label(path)} has its own rules instead of referencing "${before.schema}"`);
       return reasons;
     }
+  }
+
+  // Variants are weighed one by one, each with the fields they share, by what tells them apart.
+  const wasVariants = variantsByValue(before);
+  const nowVariants = variantsByValue(after);
+  if (wasVariants && nowVariants) {
+    for (const [value, variant] of nowVariants) {
+      const was = wasVariants.get(value);
+      if (was) reasons.push(...describeSchemaWidening(was, variant, [...path, `oneOf[${value}]`]));
+      else reasons.push(`${label(path, "oneOf")} gains the variant ${value}`);
+    }
+    return reasons;
   }
 
   const beforeBranches = Array.isArray(before.oneOf) ? before.oneOf : undefined;

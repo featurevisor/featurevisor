@@ -1,0 +1,58 @@
+description: How an order is paid, by card or by bank transfer
+
+tags:
+  - web
+
+type: object
+
+properties:
+  amount:
+    type: integer
+    minimum: 1
+
+required:
+  - amount
+
+annotations:
+  order:
+    - method
+    - amount
+
+oneOf:
+  - type: object
+    annotations:
+      title: Card
+    properties:
+      method:
+        const: card
+      cardToken:
+        type: string
+      saveCard:
+        type: boolean
+    required:
+      - method
+      - cardToken
+
+  - type: object
+    annotations:
+      title: Bank transfer
+    properties:
+      method:
+        const: bank
+      iban:
+        type: string
+        pattern: ^[A-Z]{2}
+      reference:
+        type: string
+    required:
+      - method
+      - iban
+
+mutations:
+  - key: large
+    conditions:
+      - input: amount
+        operator: greaterThan
+        value: 1000
+    mutate:
+      oneOf[1].required:appendUnique: reference

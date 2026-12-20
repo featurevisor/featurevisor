@@ -33,6 +33,25 @@ function expectExactType<T extends true>(value: T): void {
   expect(value).toBe(true);
 }
 
+/** As generated code types variants: a union of objects that share a field with a value of its own in each. */
+type Payment =
+  | { amount: number; method: "card"; cardToken: string }
+  | { amount: number; method: "bank"; iban: string; holder?: { name: string } | null };
+
+test("a field's path reaches every variant's fields, and into an object that can be null", () => {
+  expectExactType<
+    IsExact<
+      FieldPath<Payment>,
+      "amount" | "method" | "cardToken" | "iban" | "holder" | "holder.name"
+    >
+  >(true);
+  expectExactType<IsExact<FieldValue<Payment, "method">, "card" | "bank">>(true);
+  expectExactType<IsExact<FieldValue<Payment, "iban">, string>>(true);
+  expectExactType<IsExact<FieldValue<Payment, "holder.name">, string>>(true);
+  // Objects that nothing tells apart are one value, where `field` stops.
+  expectExactType<IsExact<FieldPath<{ a: { b: string } | { c: string } }>, "a">>(true);
+});
+
 /** As generated code types a schema, with an optional key, a nullable one, arrays and an open object. */
 type SignUp = {
   email: string;

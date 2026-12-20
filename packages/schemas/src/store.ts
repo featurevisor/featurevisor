@@ -22,7 +22,9 @@ import type { MessageLookup, MessageScope } from "./messages.js";
 import type { SchemaEvaluation, SchemaEvaluationDetails, SchemaEvaluationReason } from "./types.js";
 import { hasOwn, type PathStep } from "./paths.js";
 import type { Reader } from "./keywords.js";
+import { nullableOf } from "./derived.js";
 import { readsInput } from "./reading.js";
+import { variantFor, variantWith } from "./variants.js";
 import { alwaysChanges, followsContext, readsValues, type Adjust } from "./view.js";
 
 /** What every schemas instance on one SDK instance shares: its module API and compiled schemas. */
@@ -40,6 +42,8 @@ export interface Store {
   readsValues(key: string): boolean;
   /** Whether a schema can read a value otherwise than as given: an excluded field, a blank one or trimmed text. */
   readsInput(key: string): boolean;
+  /** Reads every value as it is written from now on, for lint. */
+  readAsWritten(): void;
   /** Whether a schema has mutations that always apply, which a handle outside a view describes it with. */
   alwaysChanges(key: string): boolean;
   /** What changes when the schema does, through the schemas it references too, since its hash covers them. */
@@ -198,6 +202,7 @@ export function getStore(f: Featurevisor): Store {
     api.reportDiagnostic(diagnostic);
   };
   let contextChanges = 0;
+  let asWritten = false;
   let watching = false;
 
   const entry = (key: string): DatafileSchema | undefined => {
@@ -288,7 +293,8 @@ export function getStore(f: Featurevisor): Store {
     entry,
     keys: () => api.getEntryKeys(SECTION),
     readsValues: (key) => fact("values", key, readsValues),
-    readsInput: (key) => fact("input", key, readsInput),
+    readsInput: (key) => !asWritten && fact("input", key, readsInput),
+    readAsWritten: () => (asWritten = true),
     alwaysChanges: (key) => fact("always", key, alwaysChanges),
     version(key) {
       const node = entry(key);
@@ -387,6 +393,10 @@ export interface Walk {
 /** The items of an array without `items`, which are strings, as one object, so its validator is kept. */
 const STRING_ITEMS = Object.freeze({ type: "string" });
 
+/** Whether an object lists a field. */
+const hasField = (node: Record<string, unknown>, key: string): boolean =>
+  isPlainObject(node.properties) && hasOwn(node.properties, key);
+
 /**
  * Follows a path from a node, through references, `properties`, array items and
  * the values an open object allows. It stops at `oneOf`, and gives undefined for
@@ -424,13 +434,28 @@ export function locate(
       if (isPlainObject(resolved.messages))
         scopes.push({ messages: resolved.messages as SchemaMessages, base: mpath.length });
       const key = resolved.schema;
+      let variant = typeof key === "string" ? undefined : variantFor(resolved, value, resolve);
+      if (variant && step.kind === "key" && !hasField(variant, step.key)) {
+        const other = variantWith(resolved, step.key, resolve);
+        // In a view, a field of a variant the value does not say it is does not apply.
+        if (other && hasField(other, step.key)) {
+          variant = other;
+          excluded = excluded || Boolean(inView);
+        }
+      }
+      // An object that can be null has the fields of its other branch.
+      const inner = variant || (typeof key !== "string" && nullableOf(resolved, resolve));
+      if (inner) {
+        resolved = adjust ? adjust(inner, value) : inner;
+        continue;
+      }
+      if (Array.isArray(resolved.oneOf)) return undefined;
       if (typeof key !== "string") break;
       if (seen.indexOf(key) !== -1) return undefined;
       seen.push(key);
       const target = referenceOf(resolved, resolve);
       resolved = adjust ? adjust(target, value) : target;
     }
-    if (Array.isArray(resolved.oneOf)) return undefined;
 
     if (step.kind === "key") {
       const properties = resolved.properties;

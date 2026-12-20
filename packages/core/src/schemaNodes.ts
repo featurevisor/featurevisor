@@ -4,7 +4,12 @@
  */
 
 import { applyVariableOperations } from "@featurevisor/sdk";
-import { pastReference } from "@featurevisor/schemas/internal";
+import {
+  pastReference,
+  variantObjects,
+  variantsOf as findVariants,
+  type Variants,
+} from "@featurevisor/schemas/internal";
 
 export type SchemaNode = Record<string, unknown>;
 
@@ -98,6 +103,57 @@ export function inlineReferences<T>(
           ]);
   }
   return copy as T;
+}
+
+/** What the schemas package reads references with, over a project's schemas. */
+const readers = new WeakMap<object, never>();
+function readerOf(schemasByKey: Record<string, unknown>): never {
+  let reader = readers.get(schemasByKey);
+  if (!reader) {
+    reader = { node: (key: string) => schemasByKey[key] } as never;
+    readers.set(schemasByKey, reader);
+  }
+  return reader;
+}
+
+/**
+ * The variants of a node: a `oneOf` whose branches are objects that each give
+ * one field another constant, and that field's name. Undefined for any other.
+ */
+export function variantsOf(
+  node: unknown,
+  schemasByKey: Record<string, unknown>,
+): Variants | undefined {
+  return isSchemaNode(node) ? findVariants(node, readerOf(schemasByKey)) : undefined;
+}
+
+/**
+ * The branches of a `oneOf`, each variant as one object with the fields the
+ * node shares with it, so a value is checked, and typed, by one branch alone.
+ */
+export function branchesOf(node: SchemaNode, schemasByKey: Record<string, unknown>): unknown[] {
+  return variantObjects(node, readerOf(schemasByKey)) ?? (node.oneOf as unknown[]);
+}
+
+/**
+ * The node a reference leads to, with every field it can have: for one with
+ * variants, those of each, and for an object that can be null, those of its
+ * other branch. For checks of a field's name, whatever the value will be.
+ */
+export function withEveryField(
+  node: unknown,
+  schemasByKey: Record<string, unknown>,
+): SchemaNode | undefined {
+  const resolved = resolveSchemaNode(node, schemasByKey);
+  if (!resolved || !Array.isArray(resolved.oneOf)) return resolved;
+  const branches = branchesOf(resolved, schemasByKey)
+    .filter((branch) => !(isSchemaNode(branch) && branch.const === null))
+    .map((branch) => withEveryField(branch, schemasByKey));
+  const objects = branches.filter((branch) => isSchemaNode(branch?.properties));
+  if (objects.length === 0 || objects.length < branches.length) return resolved;
+  if (branches.length > 1 && !variantsOf(resolved, schemasByKey)) return resolved;
+  const properties = Object.assign({}, ...objects.map((branch) => branch!.properties));
+  return { ...objects[0], ...resolved, type: "object", properties };
 }
 
 /** Whether a node is a `oneOf` whose every branch is a `const`, a list of choices like an `enum`. */

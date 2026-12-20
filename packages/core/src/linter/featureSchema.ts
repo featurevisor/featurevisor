@@ -50,7 +50,7 @@ import {
   refineRemovedConditionFields,
   refineRequiredConditions,
 } from "./removedConditionFields";
-import { hasEmbed } from "../schemaNodes";
+import { branchesOf, hasEmbed, type SchemaNode } from "../schemaNodes";
 
 // Weights have up to three decimals, so compare without floating point noise.
 function weightsSumTo100(weights: number[]): boolean {
@@ -698,8 +698,9 @@ export function superRefineVariableValue(
 
   const effectiveOneOf = (effectiveSchema as { oneOf?: unknown[] }).oneOf;
   if (effectiveOneOf !== undefined && Array.isArray(effectiveOneOf) && effectiveOneOf.length > 0) {
-    const matchCount = effectiveOneOf.filter((branch) =>
-      valueMatchesSchema(branch as { [k: string]: unknown }, variableValue, schemasByKey),
+    const matchCount = branchesOf(effectiveSchema as SchemaNode, schemasByKey || {}).filter(
+      (branch) =>
+        valueMatchesSchema(branch as { [k: string]: unknown }, variableValue, schemasByKey),
     ).length;
     if (matchCount === 0) {
       ctx.addIssue({

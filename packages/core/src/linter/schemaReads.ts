@@ -8,6 +8,7 @@ import {
   resolveSchemaNode,
   schemaEntryLists,
   type SchemaNode,
+  withEveryField,
 } from "../schemaNodes";
 import { valueMatchesSchema } from "./featureSchema";
 import { getKinds } from "./readTypes";
@@ -92,9 +93,9 @@ export function getSchemaReadFindings(
     }
     let current: SchemaNode | undefined = owner;
     for (const part of input.split(".")) {
-      const properties: unknown = resolveSchemaNode(current, schemasByKey)?.properties;
+      const properties: unknown = withEveryField(current, schemasByKey)?.properties;
       if (!isSchemaNode(properties) || !hasOwn(properties, part)) {
-        const fields = resolveSchemaNode(owner, schemasByKey)?.properties;
+        const fields = withEveryField(owner, schemasByKey)?.properties;
         add(
           path,
           `\`${input}\` names no field beside this one, whose fields are ${isSchemaNode(fields) ? Object.keys(fields).join(", ") : "none"}. A lookup's \`input\` is relative to the object the field sits in.`,

@@ -1,6 +1,8 @@
 import type { Schema, SchemaKey, SchemaMessages, Value } from "@featurevisor/types";
 import { isRead } from "@featurevisor/schemas/internal";
+import { branchesOf, type SchemaNode } from "../schemaNodes";
 import { refineReadingKeywords } from "./schemaReading";
+import { refineVariants } from "./schemaVariants";
 import { z } from "zod";
 
 import type { ProjectConfig } from "../config";
@@ -792,8 +794,11 @@ function messageFieldNodes(
 ): { found: boolean; nodes: SchemaLike[] } {
   const resolved = resolveMessageNode(node, schemasByKey);
   if (!resolved) return { found: false, nodes: [] };
+  // A node with variants shares the fields beside its `oneOf` with every one of them.
   const branches = Array.isArray(resolved.oneOf)
-    ? resolved.oneOf.map((branch) => resolveMessageNode(branch, schemasByKey))
+    ? branchesOf(resolved as SchemaNode, schemasByKey).map((branch) =>
+        resolveMessageNode(branch, schemasByKey),
+      )
     : [resolved];
   let found = false;
   const nodes: SchemaLike[] = [];
@@ -1210,7 +1215,9 @@ export function getSchemaZodSchema(
       .superRefine((data, ctx) => refineNumberKeywords(written(data), [], ctx))
       .superRefine((data, ctx) => refineDependentRequired(data, [], ctx))
       .superRefine((data, ctx) => {
-        if (projectConfig) refineReadingKeywords(data, ctx, root, schemasByKey);
+        if (!projectConfig) return;
+        refineReadingKeywords(data, ctx, root, schemasByKey);
+        refineVariants(data, ctx, schemasByKey);
       })
       // Schema files are new, so their patterns compile with `u` from the start.
       .superRefine((data, ctx) =>

@@ -221,7 +221,11 @@ export function generateSchemaExample(
     return referenced ? generateSchemaExample(referenced, resolve, depth + 1) : null;
   }
   if (Array.isArray(node.oneOf) && node.oneOf.length > 0) {
-    return generateSchemaExample(node.oneOf[0], resolve, depth + 1);
+    const branch = generateSchemaExample(node.oneOf[0], resolve, depth + 1);
+    if (!node.properties || !branch || typeof branch !== "object") return branch;
+    // The fields every variant shares, then those of the first one.
+    const shared = generateSchemaExample({ ...node, oneOf: undefined }, resolve, depth + 1);
+    return { ...(shared as object), ...branch };
   }
 
   switch (node.type) {

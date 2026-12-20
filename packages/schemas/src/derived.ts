@@ -1,5 +1,6 @@
 import {
   annotationsOf,
+  childOf,
   isConstList,
   isPlainObject,
   numbersOf,
@@ -20,13 +21,24 @@ export const EMPTY_LIST: ReadonlyArray<never> = Object.freeze([] as never[]);
  * The branch a nullable field's rules come from: a `oneOf` whose other branches
  * only allow `null`, such as `oneOf: [{ type: string, maxLength: 40 }, { const: null }]`.
  */
-export function nonNullBranch(node: Node, resolve: Resolve): Node | undefined {
+export function nonNullBranch(node: Node, resolve: Resolve, value?: unknown): Node | undefined {
   if (!Array.isArray(node.oneOf)) return node;
   const branches = node.oneOf
-    .map((branch) => resolveNode(branch, resolve))
+    .map((branch) => resolveNode(branch, resolve, value))
     .filter((branch): branch is NonNullable<typeof branch> => Boolean(branch))
     .filter((branch) => !("const" in branch && branch.const === null));
   return branches.length === 1 ? (branches[0] as Node) : undefined;
+}
+
+/** The branch that holds the rules of a nullable node, or undefined for a node that is not one. */
+export function nullableOf(node: Node, resolve: Resolve, value?: unknown): Node | undefined {
+  return Array.isArray(node.oneOf) ? nonNullBranch(node, resolve, value) : undefined;
+}
+
+/** The node a field's rules are read from: what it references, and a nullable one's other branch. */
+function rulesOf(node: unknown, resolve: Resolve): Node | undefined {
+  const resolved = resolveNode(node, resolve);
+  return resolved && nonNullBranch(resolved, resolve);
 }
 
 export function isObjectNode(node: Node | undefined): boolean {
@@ -158,7 +170,7 @@ function byPath<T>(
       const found = read(properties[key], required.indexOf(key) !== -1);
       // An own key, so a field named `__proto__` stays a field.
       if (found !== undefined) setOwn(result, path, found);
-      const child = resolveNode(properties[key], resolve);
+      const child = rulesOf(properties[key], resolve);
       if (child && isObjectNode(child)) visit(child, `${path}.`);
     }
     seen.delete(current);
@@ -174,7 +186,7 @@ export function getConstraints(
   /** Whether the object a field sits in requires it, so a field's own match its entry in that object's. */
   required = false,
 ): Record<string, FieldConstraints> | FieldConstraints {
-  const resolved = resolveNode(node, resolve);
+  const resolved = rulesOf(node, resolve);
   if (resolved && isObjectNode(resolved))
     return byPath(resolved, resolve, (property, isRequired) =>
       attributesOf(property, isRequired, resolve),
@@ -249,10 +261,10 @@ function compareNames(a: string, b: string): number {
 
 /** An object's field names, frozen: those its `order` lists, then the rest in name order. */
 export function fieldKeys(node: unknown, resolve: Resolve): ReadonlyArray<string> {
-  const resolved = resolveNode(node, resolve);
+  const resolved = rulesOf(node, resolve);
   if (!resolved || !isPlainObject(resolved.properties)) return Object.freeze([]);
   const keys = Object.keys(resolved.properties);
-  const order = annotationsOf(node, resolve)?.order;
+  const order = annotationsOf(node, resolve)?.order ?? childOf(resolved.annotations, "order");
   const first = Array.isArray(order)
     ? order.filter((key, index) => keys.indexOf(key) !== -1 && order.indexOf(key) === index)
     : [];
@@ -271,7 +283,7 @@ export function getOptions(
   node: unknown,
   resolve: Resolve,
 ): Readonly<Record<string, ReadonlyArray<SchemaOption>>> | ReadonlyArray<SchemaOption> {
-  const resolved = resolveNode(node, resolve);
+  const resolved = rulesOf(node, resolve);
   if (resolved && isObjectNode(resolved))
     return byPath(resolved, resolve, (property) => optionsOf(property, resolve));
   return optionsOf(node, resolve) || EMPTY_LIST;

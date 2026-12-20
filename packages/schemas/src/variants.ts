@@ -1,0 +1,218 @@
+import {
+  annotationsOf,
+  childOf,
+  followNode,
+  isPlainObject,
+  sameJson,
+  type Resolve,
+} from "./engine.js";
+import { assignOwn, hasOwn, setOwn } from "./paths.js";
+
+type Node = Record<string, unknown>;
+
+/** A `oneOf` whose branches are objects told apart by one field, which holds another constant in each. */
+export interface Variants {
+  /** The field that tells the branches apart, such as `method`. */
+  readonly key: string;
+  readonly branches: ReadonlyArray<{ readonly node: Node; readonly value: unknown }>;
+}
+
+interface Known {
+  /** The nodes the branches led to, since a reference can lead to another schema in a later datafile. */
+  readonly nodes: ReadonlyArray<unknown>;
+  readonly found?: Variants;
+  readonly settled: Map<number, Node>;
+}
+
+const known = new WeakMap<object, Known>();
+
+const fieldsOf = (node: Node): Node => (isPlainObject(node.properties) ? node.properties : {});
+
+/** The constant a branch's field holds, or undefined for a field that holds no one text, number or boolean. */
+function constantAt(branch: Node, key: string, resolve: Resolve): unknown {
+  const fields = fieldsOf(branch);
+  const value = hasOwn(fields, key) ? followNode(fields[key], resolve)?.const : undefined;
+  return value === null || typeof value === "object" ? undefined : value;
+}
+
+function find(nodes: ReadonlyArray<unknown>, resolve: Resolve): Variants | undefined {
+  const branches = nodes.filter(
+    (node): node is Node =>
+      isPlainObject(node) &&
+      isPlainObject(node.properties) &&
+      (node.type === undefined || node.type === "object"),
+  );
+  if (branches.length < 2 || branches.length !== nodes.length) return undefined;
+  // In name order, so every SDK finds the same one. Lint refuses a second.
+  for (const key of Object.keys(fieldsOf(branches[0])).sort()) {
+    const values = branches.map((branch) => constantAt(branch, key, resolve));
+    const distinct = values.every(
+      (value, index) => value !== undefined && values.indexOf(value) === index,
+    );
+    if (distinct)
+      return { key, branches: branches.map((node, index) => ({ node, value: values[index] })) };
+  }
+  return undefined;
+}
+
+function knownOf(node: Node, resolve: Resolve): Known | undefined {
+  if (!Array.isArray(node.oneOf)) return undefined;
+  const nodes = node.oneOf.map((branch) => followNode(branch, resolve));
+  let entry = known.get(node);
+  if (!entry || entry.nodes.some((each, index) => each !== nodes[index])) {
+    entry = { nodes, found: find(nodes, resolve), settled: new Map() };
+    known.set(node, entry);
+  }
+  return entry;
+}
+
+/** The variants a node has, or undefined for one that has none. */
+export function variantsOf(node: Node, resolve: Resolve): Variants | undefined {
+  return knownOf(node, resolve)?.found;
+}
+
+/** The branch a value says it is, or -1 while its field is missing or holds no branch's constant. */
+function chosen({ key, branches }: Variants, value: unknown): number {
+  const given = childOf(value, key);
+  return branches.findIndex((branch) => sameJson(branch.value, given));
+}
+
+/**
+ * The field that tells the variants apart, as a form offers it: a choice of
+ * every variant, with what each branch's annotations say about it, under what
+ * the node itself says of the field beside its `oneOf`.
+ */
+function choiceOf(node: Node, { key, branches }: Variants, resolve: Resolve): unknown {
+  const shared = childOf(node.properties, key);
+  if (isPlainObject(shared) && (shared.schema !== undefined || shared.enum !== undefined))
+    return shared;
+  const options: Node = {};
+  branches.forEach(({ value }, index) => {
+    const said: Node = assignOwn({}, annotationsOf((node.oneOf as unknown[])[index], resolve));
+    delete said.order;
+    if (Object.keys(said).length > 0)
+      setOwn(options, typeof value === "string" ? value : JSON.stringify(value), said);
+  });
+  const own = isPlainObject(shared) ? shared : {};
+  const choice: Node = assignOwn({}, childOf(fieldsOf(branches[0].node), key), own, {
+    enum: branches.map(({ value }) => value),
+    annotations: assignOwn({ options }, own.annotations),
+  });
+  delete choice.const;
+  return choice;
+}
+
+/** A node with one of its branches, or none, as one object: the shared fields, then the branch's own. */
+function settle(node: Node, variants: Variants, index: number, resolve: Resolve): Node {
+  const branch: Node = index === -1 ? {} : variants.branches[index].node;
+  const listed = (first: unknown, second: unknown): unknown[] =>
+    (Array.isArray(first) ? first : []).concat(Array.isArray(second) ? second : []);
+  const maps = (keyword: string) => assignOwn({}, node[keyword], branch[keyword]);
+  const order = listed(childOf(node.annotations, "order"), childOf(branch.annotations, "order"));
+  const required = listed([variants.key], listed(node.required, branch.required));
+  const settled: Node = {
+    type: "object",
+    properties: assignOwn({}, maps("properties"), {
+      [variants.key]: choiceOf(node, variants, resolve),
+    }),
+    required: required.filter((key, at) => required.indexOf(key) === at),
+    annotations: assignOwn({}, node.annotations, order.length > 0 ? { order } : undefined),
+    // Nobody can say which keys are extra before a variant is chosen.
+    additionalProperties:
+      index === -1 ? true : (branch.additionalProperties ?? node.additionalProperties),
+  };
+  if (node.dependentRequired || branch.dependentRequired)
+    settled.dependentRequired = maps("dependentRequired");
+  // The node's own messages, mutations and issues apply around its variants, and a branch's inside it.
+  for (const keyword of ["oneOf", "messages", "issues"])
+    if (branch[keyword] !== undefined) settled[keyword] = branch[keyword];
+  if (Array.isArray(branch.mutations)) {
+    const shared = { ...settled, required: listed([variants.key], node.required) };
+    settled.mutations = branch.mutations.map((mutation: Node) => ({
+      ...mutation,
+      operations: (mutation.operations as Node[]).map((each) => beside(each, node, shared)),
+    }));
+  }
+  return settled;
+}
+
+/**
+ * A branch's operation on the variant it is part of. One that sets or removes
+ * a whole list or map of the branch's, such as its `required`, leaves what the
+ * node shares in place, and says which keys are its own.
+ */
+function beside(operation: Node, node: Node, { required }: Node): Node {
+  const { op, path, value } = operation;
+  if (!Array.isArray(path) || path.length !== 1 || (op !== "set" && op !== "remove"))
+    return operation;
+  const [keyword] = path;
+  if (keyword === "required")
+    return {
+      op: "set",
+      path,
+      value: (required as unknown[]).concat(Array.isArray(value) ? value : []),
+      own: Array.isArray(value) ? value : [],
+    };
+  if (keyword === "properties" || keyword === "dependentRequired")
+    return {
+      op: "set",
+      path,
+      value: assignOwn({}, node[keyword], value),
+      own: Object.keys(value || {}),
+    };
+  return operation;
+}
+
+/**
+ * A node with variants as one object for a value: its shared fields with those
+ * of the variant the value says it is, and with none of any variant before it
+ * says. Undefined for a node without variants. The same object each time, so
+ * what is compiled from it is kept.
+ */
+export function variantFor(node: Node, value: unknown, resolve: Resolve): Node | undefined {
+  const entry = knownOf(node, resolve);
+  if (!entry || !entry.found) return undefined;
+  return settledAt(node, entry, chosen(entry.found, value), resolve);
+}
+
+/** The first variant that has a field, for a path in a schema that no value has chosen a variant of. */
+export function variantWith(node: Node, key: string, resolve: Resolve): Node | undefined {
+  const entry = knownOf(node, resolve);
+  if (!entry || !entry.found) return undefined;
+  const { branches, key: own } = entry.found;
+  const shared = key === own || hasOwn(fieldsOf(node), key);
+  const index = shared ? -1 : branches.findIndex((branch) => hasOwn(fieldsOf(branch.node), key));
+  return settledAt(node, entry, index, resolve);
+}
+
+function settledAt(node: Node, entry: Known, index: number, resolve: Resolve): Node {
+  let settled = entry.settled.get(index);
+  if (!settled) entry.settled.set(index, (settled = settle(node, entry.found!, index, resolve)));
+  return settled;
+}
+
+/** Each variant as one object, with its own constant, for what describes every one, such as types. */
+export function variantObjects(node: Node, resolve: Resolve): Node[] | undefined {
+  const entry = knownOf(node, resolve);
+  if (!entry || !entry.found) return undefined;
+  const { key, branches } = entry.found;
+  return branches.map((branch, index) => {
+    const settled = settledAt(node, entry, index, resolve);
+    const properties = { [key]: fieldsOf(branch.node)[key] };
+    return assignOwn({}, settled, { properties: assignOwn({}, settled.properties, properties) });
+  });
+}
+
+/** Whether a field belongs to one of a node's variants, rather than to them all. */
+export function ofVariant(node: Node, key: string, resolve: Resolve): boolean {
+  const variants = variantsOf(node, resolve);
+  return !!variants && variants.branches.some((branch) => hasOwn(fieldsOf(branch.node), key));
+}
+
+/** The fields a value holds that belong only to variants it is not, such as a card's on a bank transfer. */
+export function strayFields(node: Node, value: unknown, resolve: Resolve): string[] {
+  const variants = variantsOf(node, resolve);
+  if (!variants || !isPlainObject(value) || chosen(variants, value) === -1) return [];
+  const own = fieldsOf(variantFor(node, value, resolve)!);
+  return Object.keys(value).filter((key) => !hasOwn(own, key) && ofVariant(node, key, resolve));
+}

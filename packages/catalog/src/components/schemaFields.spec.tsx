@@ -123,6 +123,50 @@ describe("a schema's structure on its Overview", () => {
     expect(fields).toContain("city required with street");
   });
 
+  test("variants show the choice with the fields they share, then each one's own", () => {
+    const branch = (value: string, title: string, properties: object, required: string[]) => ({
+      type: "object",
+      annotations: { title },
+      properties: { method: { const: value }, ...properties },
+      required: ["method", ...required],
+    });
+    const payment = {
+      type: "object",
+      properties: { amount: { type: "integer", minimum: 1 } },
+      required: ["amount"],
+      messages: { iban: { pattern: "Check the account number" } },
+      oneOf: [
+        branch("card", "Card", { cardToken: { type: "string" } }, ["cardToken"]),
+        branch("bank", "Bank transfer", { iban: { type: "string", pattern: "^NL" } }, []),
+      ],
+      mutations: [
+        {
+          key: "big",
+          conditions: "*",
+          mutate: { "oneOf[1].properties.iban.minLength": 10 },
+        },
+      ],
+    };
+    const fields = text(render(<SchemaFields schema={payment} />));
+
+    expect(fields).toMatch(/method required .*card Card .*bank Bank transfer/);
+    expect(fields).toMatch(/amount required integer at least 1/);
+    expect(fields).toMatch(/When method is card cardToken required string/);
+    expect(fields).toMatch(
+      /When method is bank iban string matches \^NL When it fails pattern Check the account number Changes under big/,
+    );
+
+    const nested = text(
+      render(<SchemaFields schema={{ type: "object", properties: { payment } }} />),
+    );
+    expect(nested).toMatch(/payment .*amount.*When method is card.*When method is bank/);
+    expect(generateSchemaExample(payment, () => undefined)).toEqual({
+      amount: 1,
+      method: "card",
+      cardToken: "example",
+    });
+  });
+
   test("a change to one use of a schema shows at that use", () => {
     const fields = text(
       render(

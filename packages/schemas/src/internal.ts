@@ -17,6 +17,8 @@ export {
 export type { CheckWrapper, SchemaHandleImpl } from "./handle.js";
 export { matchesFormat } from "./formats.js";
 export { pastReference } from "./engine.js";
+export { variantObjects, variantsOf } from "./variants.js";
+export type { Variants } from "./variants.js";
 export { isDefaultRead, isRead, READ_KEYWORDS } from "./keywords.js";
 export { getInternals } from "./instance.js";
 export type { SchemasInternals } from "./instance.js";

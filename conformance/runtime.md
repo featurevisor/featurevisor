@@ -1124,7 +1124,27 @@ these behaviours sit beside them:
     items included. Text left empty is a value unless `blank` says otherwise.
 - White space is U+0009 to U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A,
   U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF, the set `\s` matches.
-- Under a `oneOf`, a value is read as the one branch that takes its kind says. A
+- A `oneOf` has **variants** when every branch is an object, through a reference
+  too, and one field has a `const` in each that no other has, a text, a number or
+  a boolean. Of several such fields, which lint refuses, take the first by name.
+  The node is then one object for a value: the fields, `required` and
+  `dependentRequired` beside the `oneOf`, with those of the branch whose `const`
+  the value holds, under the branch's messages, mutations and issues. A branch's
+  mutation changes what is the branch's own, so one that sets `required` leaves
+  the shared keys required.
+  - The field that tells variants apart is always required, and takes any
+    variant's `const`: a missing one is a `required` issue, and one no branch has an
+    `enum` issue with every `const` as its options, titled by each branch's
+    `title`. What the node says of the field beside its `oneOf`, such as a title of
+    its own, goes with it. Until it is chosen, only the shared fields are judged,
+    and no key is an extra one.
+  - A field that only variants the value is not have is not there, as an
+    excluded one is not: it is left over from another choice. A view gives its
+    handle `excluded: true`, and no entry reports on it.
+  - A variant can have variants of its own.
+- An object that can be null, a `oneOf` of the object and `const: null`, has the
+  object's fields, whether the value is null now or not.
+- Under any other `oneOf`, a value is read as the one branch that takes its kind says. A
   value whose kind several branches take is left as given, and each branch
   then judges it as that branch reads it.
 - A node's mutations match the value as it is read, and can change how it is
@@ -1236,8 +1256,11 @@ these behaviours sit beside them:
   that reads it reports, and where an entry that reads any of those reports,
   since an entry waits while what it reads is malformed. Where it decides
   whether another field is excluded, that field's dependents are its own too.
+- `reads` has the field that tells variants apart, whose `dependents` are every
+  variant's fields.
 - An issue names the last mutation that matched and set or changed its rule. One
-  that adds a key to `required`, or takes one out, is named for that key alone.
+  that adds a key to `required`, or takes one out, is named for that key alone,
+  and the choice of a variant never names one.
 - Validation promises no order of issues. `orderIssues` puts them in the order
   of the form: those about the whole value first, then by each object's
   fields in their order, depth first, rows by index, keys the schema does not

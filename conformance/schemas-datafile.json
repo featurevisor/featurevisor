@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.21.0",
-    "revision": "LRN53h7IaL",
+    "revision": "7blvADyPvC",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -572,6 +572,94 @@
                   "maximum"
                 ],
                 "value": "Discounts in this market are at most {maximum} percent"
+              }
+            ]
+          }
+        ]
+      },
+      "payment": {
+        "hash": "8qIUTp8ASj",
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "method": {
+                "const": "card",
+                "blank": "absent"
+              },
+              "cardToken": {
+                "type": "string",
+                "blank": "absent"
+              },
+              "saveCard": {
+                "type": "boolean",
+                "blank": "absent"
+              }
+            },
+            "required": [
+              "method",
+              "cardToken"
+            ],
+            "annotations": {
+              "title": "Card"
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "method": {
+                "const": "bank",
+                "blank": "absent"
+              },
+              "iban": {
+                "type": "string",
+                "pattern": "^[A-Z]{2}",
+                "blank": "absent"
+              },
+              "reference": {
+                "type": "string",
+                "blank": "absent"
+              }
+            },
+            "required": [
+              "method",
+              "iban"
+            ],
+            "annotations": {
+              "title": "Bank transfer"
+            }
+          }
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "blank": "absent"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "annotations": {
+          "order": [
+            "method",
+            "amount"
+          ]
+        },
+        "mutations": [
+          {
+            "key": "large",
+            "conditions": "[{\"input\":\"amount\",\"operator\":\"greaterThan\",\"value\":1000}]",
+            "operations": [
+              {
+                "op": "appendUnique",
+                "path": [
+                  "oneOf",
+                  1,
+                  "required"
+                ],
+                "value": "reference"
               }
             ]
           }
@@ -1340,6 +1428,122 @@
       },
       "context": {},
       "issues": []
+    },
+    {
+      "schema": "payment",
+      "value": {
+        "amount": 5
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"method\" is required.",
+          "path": [
+            "method"
+          ],
+          "code": "required",
+          "params": {
+            "key": "method"
+          },
+          "schema": "payment"
+        }
+      ]
+    },
+    {
+      "schema": "payment",
+      "value": {
+        "method": "cash",
+        "amount": 0
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"method\" must be one of Card, Bank transfer.",
+          "path": [
+            "method"
+          ],
+          "code": "enum",
+          "params": {
+            "options": [
+              "card",
+              "bank"
+            ],
+            "titles": [
+              "Card",
+              "Bank transfer"
+            ]
+          },
+          "schema": "payment"
+        },
+        {
+          "message": "Value at \"amount\" must be at least 1 (got 0).",
+          "path": [
+            "amount"
+          ],
+          "code": "minimum",
+          "params": {
+            "minimum": 1,
+            "value": 0
+          },
+          "schema": "payment"
+        }
+      ]
+    },
+    {
+      "schema": "payment",
+      "value": {
+        "method": "card",
+        "amount": 5,
+        "iban": "12"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"cardToken\" is required.",
+          "path": [
+            "cardToken"
+          ],
+          "code": "required",
+          "params": {
+            "key": "cardToken"
+          },
+          "schema": "payment"
+        }
+      ]
+    },
+    {
+      "schema": "payment",
+      "value": {
+        "method": "bank",
+        "amount": 5000,
+        "iban": "12"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"reference\" is required.",
+          "path": [
+            "reference"
+          ],
+          "code": "required",
+          "params": {
+            "key": "reference"
+          },
+          "schema": "payment",
+          "mutation": "large"
+        },
+        {
+          "message": "Value at \"iban\" does not match the expected pattern.",
+          "path": [
+            "iban"
+          ],
+          "code": "pattern",
+          "params": {
+            "pattern": "^[A-Z]{2}"
+          },
+          "schema": "payment"
+        }
+      ]
     },
     {
       "schema": "household",
@@ -2277,6 +2481,203 @@
         "country": "nl",
         "express": true
       }
+    },
+    "payment": {
+      "path": "",
+      "fieldKeys": [
+        "method",
+        "amount"
+      ],
+      "constraints": {
+        "amount": {
+          "required": true,
+          "min": 1,
+          "step": 1
+        },
+        "method": {
+          "required": true
+        }
+      },
+      "options": {
+        "method": [
+          {
+            "value": "card",
+            "title": "Card"
+          },
+          {
+            "value": "bank",
+            "title": "Bank transfer"
+          }
+        ]
+      },
+      "renderAs": "object",
+      "reads": [
+        "amount",
+        "method"
+      ],
+      "annotations": {
+        "order": [
+          "method",
+          "amount"
+        ]
+      },
+      "hash": "8qIUTp8ASj",
+      "dependents": {
+        "amount": [
+          "reference"
+        ],
+        "method": [
+          "cardToken",
+          "saveCard",
+          "iban",
+          "reference"
+        ]
+      },
+      "progress": {
+        "required": [
+          "method",
+          "amount"
+        ],
+        "missing": [
+          "method",
+          "amount"
+        ]
+      },
+      "excluded": false,
+      "payload": null
+    },
+    "paymentIban": {
+      "path": "iban",
+      "fieldKeys": [],
+      "constraints": {
+        "required": true
+      },
+      "options": [],
+      "renderAs": "text",
+      "reads": [],
+      "annotations": {},
+      "hash": "8qIUTp8ASj",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
+      },
+      "excluded": false,
+      "payload": null
+    },
+    "paymentBank": {
+      "path": "",
+      "fieldKeys": [
+        "method",
+        "amount",
+        "iban",
+        "reference"
+      ],
+      "constraints": {
+        "amount": {
+          "required": true,
+          "min": 1,
+          "step": 1
+        },
+        "method": {
+          "required": true
+        },
+        "iban": {
+          "required": true
+        },
+        "reference": {
+          "required": true
+        }
+      },
+      "options": {
+        "method": [
+          {
+            "value": "card",
+            "title": "Card"
+          },
+          {
+            "value": "bank",
+            "title": "Bank transfer"
+          }
+        ]
+      },
+      "renderAs": "object",
+      "reads": [
+        "amount",
+        "method"
+      ],
+      "annotations": {
+        "order": [
+          "method",
+          "amount"
+        ]
+      },
+      "hash": "8qIUTp8ASj",
+      "dependents": {
+        "amount": [
+          "reference"
+        ],
+        "method": [
+          "cardToken",
+          "saveCard",
+          "iban",
+          "reference"
+        ]
+      },
+      "progress": {
+        "required": [
+          "method",
+          "amount",
+          "iban",
+          "reference"
+        ],
+        "missing": [
+          "iban",
+          "reference"
+        ]
+      },
+      "excluded": false,
+      "payload": {
+        "method": "bank",
+        "amount": 5000
+      }
+    },
+    "paymentBankMethod": {
+      "path": "method",
+      "fieldKeys": [],
+      "constraints": {
+        "required": true
+      },
+      "options": [
+        {
+          "value": "card",
+          "title": "Card"
+        },
+        {
+          "value": "bank",
+          "title": "Bank transfer"
+        }
+      ],
+      "renderAs": "select",
+      "reads": [],
+      "annotations": {
+        "options": {
+          "card": {
+            "title": "Card"
+          },
+          "bank": {
+            "title": "Bank transfer"
+          }
+        }
+      },
+      "hash": "8qIUTp8ASj",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
+      },
+      "excluded": false,
+      "payload": "bank"
     },
     "household": {
       "path": "",

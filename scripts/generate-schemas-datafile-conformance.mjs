@@ -118,6 +118,11 @@ const cases = [
     },
     {},
   ],
+  // Objects told apart by one field, with the fields they share.
+  ["payment", { amount: 5 }, {}],
+  ["payment", { method: "cash", amount: 0 }, {}],
+  ["payment", { method: "card", amount: 5, iban: "12" }, {}],
+  ["payment", { method: "bank", amount: 5000, iban: "12" }, {}],
   // Two uses of one schema, one with changes of its own.
   ["household", { home: { country: "FR" }, holiday: { country: "FR" } }, {}],
   ["household", { moving: true, home: { city: "Ee" }, holiday: { city: "Ee" } }, {}],
@@ -189,6 +194,7 @@ const describe = (handle) => ({
 });
 const signUp = s.get("signUp");
 const business = signUp.withInput({ accountType: "business" });
+const bank = s.get("payment").withInput({ method: "bank", amount: 5000, cardToken: "a" });
 const moving = s.get("household").withInput({ moving: true });
 const membership = s.get("membership").withInput({
   accountType: "personal",
@@ -230,6 +236,10 @@ const members = {
   profile: describe(s.get("profile")),
   delivery: describe(s.get("delivery")),
   deliveryExpress: describe(s.get("delivery").withInput({ country: "nl", express: true })),
+  payment: describe(s.get("payment")),
+  paymentIban: describe(s.get("payment").field("iban")),
+  paymentBank: describe(bank),
+  paymentBankMethod: describe(bank.field("method")),
   household: describe(s.get("household")),
   householdHoliday: describe(s.get("household").field("holiday")),
   householdMoving: describe(moving),

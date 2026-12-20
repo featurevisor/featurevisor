@@ -9,6 +9,7 @@ import {
   type Resolve,
 } from "./engine.js";
 import { assignOwn, hasOwn, setOwn } from "./paths.js";
+import { ofVariant, strayFields, variantFor, variantsOf } from "./variants.js";
 import { someNode, writesOf, type Adjust } from "./view.js";
 
 type Node = Record<string, unknown>;
@@ -45,7 +46,9 @@ export function readsInput(node: unknown, resolve: Resolve): boolean {
     node,
     resolve,
     (each) =>
-      readsDifferently(each) || writesOf(each, resolve).some(({ written }) => holds(written.part)),
+      readsDifferently(each) ||
+      variantsOf(each, resolve) !== undefined ||
+      writesOf(each, resolve).some(({ written }) => holds(written.part)),
   );
 }
 
@@ -55,7 +58,8 @@ export function readsInput(node: unknown, resolve: Resolve): boolean {
  * - a field that is `excluded` is not there,
  * - a field whose node says `blank: absent` is not there when it holds `null`,
  *   `NaN`, or text that is empty or all white space,
- * - text whose node says `trim: true` has no white space around it.
+ * - text whose node says `trim: true` has no white space around it,
+ * - a field of a variant that the value does not say it is is not there.
  *
  * Only a field can be absent, so the value itself and a list's items never
  * are. What nothing changes is shared with the value given, which is never
@@ -109,6 +113,17 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
   const under = (node: unknown, value: unknown, depth: number): unknown => {
     if (!isPlainObject(node)) return value;
     if (typeof node.schema === "string") return follow(node, value, depth);
+    const variant = variantFor(node, value, resolve);
+    if (variant) {
+      // Fields of a variant the value is not are left over from another choice, as an excluded one is.
+      const stray = strayFields(node, value, resolve);
+      let own = value;
+      if (stray.length > 0) {
+        own = assignOwn({}, value);
+        stray.forEach((key) => delete (own as Node)[key]);
+      }
+      return read(variant, own, depth);
+    }
     if (Array.isArray(node.oneOf)) {
       const branch = soleBranch(node, value, resolve);
       return branch === undefined ? value : read(branch, value, depth);
@@ -149,9 +164,12 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
           depth++
         )
           rules = adjust(referenceOf(rules, resolve), at);
-        const properties = childOf(rules, "properties");
+        const properties = childOf(resolveNode(rules, resolve, at), "properties");
         current = childOf(properties, part);
+        // Neither an excluded field applies, nor one of a variant the value does not say it is.
         if (isExcluded(current)) return true;
+        if (current === undefined && isPlainObject(rules) && ofVariant(rules, part, resolve))
+          return true;
         at = childOf(at, part);
       }
       return false;

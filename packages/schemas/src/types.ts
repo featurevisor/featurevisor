@@ -165,11 +165,27 @@ type Shallower = [never, 0, 1, 2, 3, 4, 5, 6];
 
 type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never;
 
-/** The object or array `field` steps into, or never for a leaf, or for a nullable value or a `oneOf`, where `field` stops. */
+/** Whether a union of objects is of variants: they share a field whose values differ, such as `method`. */
+type AreVariants<T, K extends keyof T = keyof T> = true extends (
+  K extends unknown ? IsUnion<T[K]> : never
+)
+  ? true
+  : false;
+
+/**
+ * The object or array `field` steps into, a nullable one's own, and each
+ * variant of a union in turn. Never for a leaf, or for any other `oneOf`, where
+ * `field` stops.
+ */
 type Steppable<T> = [T] extends [Primitive]
   ? never
-  : true extends IsUnion<T>
-    ? never
+  : true extends IsUnion<Exclude<T, null>>
+    ? AreVariants<Exclude<T, null>> extends true
+      ? // Inferred, so a component generic over its values never works out every variant it could have.
+        Exclude<T, null> extends infer Variant extends object
+        ? Variant
+        : never
+      : never
     : T extends object
       ? T
       : never;

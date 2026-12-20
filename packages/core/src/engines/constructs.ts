@@ -30,6 +30,7 @@ export const ENGINE_CONSTRUCTS = {
     since: "next",
     label: "a mutation past a `schema` reference",
   },
+  "schema.variants": { since: "next", label: "fields beside a `oneOf` in a schema" },
   "schema.excluded": { since: "next", label: "`excluded` in a schema" },
   "schema.trim": { since: "next", label: "`trim` in a schema" },
   "schema.format.date": { since: "next", label: "`format: date` in a schema" },

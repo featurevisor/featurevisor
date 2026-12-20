@@ -8,6 +8,7 @@ import {
   isSchemaNode,
   resolveSchemaNode,
   type SchemaNode,
+  withEveryField,
 } from "../schemaNodes";
 import { valueMatchesSchema } from "./featureSchema";
 
@@ -240,7 +241,7 @@ export function getSchemaAnnotationFindings(
   };
 
   const checkOrder = (node: Node, value: unknown, at: Path) => {
-    const object = resolveSchemaNode(node, schemas);
+    const object = withEveryField(node, schemas);
     const properties = object && isSchemaNode(object.properties) ? object.properties : undefined;
     if (!properties) {
       errors.push({
