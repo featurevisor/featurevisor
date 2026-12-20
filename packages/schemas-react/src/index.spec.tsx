@@ -1307,6 +1307,59 @@ describe("keywords that read the context", () => {
     expect(renders).toEqual({ attribute: 2, segment: 2, nested: 2, issue: 2, input: 1 });
   });
 
+  test("`version` changes when the same values could validate otherwise, so a form can validate again", () => {
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: {},
+        schemas: {
+          transfer: {
+            hash: "t1",
+            type: "object",
+            properties: {
+              amount: { type: "integer", maximum: { attribute: "limit", ifMissing: "skip" } },
+            },
+          },
+          coupon: { hash: "c1", type: "string" },
+        },
+      } as never,
+    });
+    const shown: (string | undefined)[] = [];
+    const values = { amount: 900 };
+    const Transfer = () => {
+      const transfer = useSchema("transfer") as any;
+      const coupon = useSchema("coupon") as any;
+      const [message, setMessage] = React.useState<string>();
+      // As a form that has been submitted once would.
+      React.useEffect(() => {
+        setMessage(transfer.validate(values).issues?.[0].code);
+      }, [transfer.version]);
+      shown.push(message);
+      return <i>{coupon.version}</i>;
+    };
+    const at = (limit?: number) => (
+      <FeaturevisorProvider instance={f}>
+        <FeaturevisorScope context={limit === undefined ? {} : { limit }}>
+          <Transfer />
+        </FeaturevisorScope>
+      </FeaturevisorProvider>
+    );
+    const { container, rerender } = render(at());
+    const coupon = container.textContent;
+    expect(shown.pop()).toBeUndefined();
+
+    act(() => f.setContext({ limit: 500 }));
+    expect(shown.pop()).toBe("maximum");
+    rerender(at(1000));
+    expect(shown.pop()).toBeUndefined();
+    act(() => f.setContext({ limit: 5 }));
+    expect(shown.pop()).toBeUndefined();
+    // Its rules read nothing, so only the scope it sits in is part of it.
+    expect(container.textContent!.split(" ")[0]).toBe(coupon!.split(" ")[0]);
+  });
+
   test("a limit shown reads the scope's context, as validating does, in a view and outside one", () => {
     const f = createFeaturevisor({
       datafile: {

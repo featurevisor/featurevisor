@@ -1256,6 +1256,9 @@ these behaviours sit beside them:
   that reads it reports, and where an entry that reads any of those reports,
   since an entry waits while what it reads is malformed. Where it decides
   whether another field is excluded, that field's dependents are its own too.
+- A handle's `version` is text that changes whenever the same value could
+  validate otherwise: with the schema's `hash`, and with the context or the
+  sticky values when its keywords or conditions read anything but the value.
 - `reads` has the field that tells variants apart, whose `dependents` are every
   variant's fields.
 - An issue names the last mutation that matched and set or changed its rule. One

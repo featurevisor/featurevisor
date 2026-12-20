@@ -343,6 +343,12 @@ class HookHandle {
     return this.inner.hash;
   }
 
+  /** The enclosing scopes' context is part of it, since rules read it as they read the instance's. */
+  get version() {
+    const scope = this.scope();
+    return scope ? `${this.inner.version} ${valueKey(scope)}` : this.inner.version;
+  }
+
   get excluded() {
     return this.inner.excluded;
   }

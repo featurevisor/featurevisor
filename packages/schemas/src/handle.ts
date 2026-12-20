@@ -996,6 +996,13 @@ export class SchemaHandleImpl {
     return entry ? entry.hash : undefined;
   }
 
+  /** Text that changes whenever the same value could validate otherwise. */
+  get version(): string {
+    const { store } = this.shared;
+    const version = store.contextualVersion(this.key);
+    return typeof version === "string" ? version : `${store.api.getRevision()}`;
+  }
+
   /**
    * The fields, relative to this handle, whose rules read the field at `path`,
    * so a form validates them again when it changes: where a mutation's or an

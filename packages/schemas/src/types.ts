@@ -714,6 +714,13 @@ export interface SchemaHandleBase<
    * input validates. Undefined outside a view.
    */
   readonly payload: T;
+  /**
+   * Text that changes whenever the same value could validate otherwise: with a
+   * datafile that changes the schema, and with the context or the sticky values
+   * its rules read. A form that validates again when it does refuses an amount
+   * typed before its limit arrived.
+   */
+  readonly version: string;
   /** The hash the build wrote for the schema, or undefined when the datafile has no such schema. */
   readonly hash: string | undefined;
 }
