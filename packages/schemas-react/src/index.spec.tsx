@@ -1,5 +1,5 @@
 import * as React from "react";
-import { act, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { createFeaturevisor } from "@featurevisor/sdk";
 import { FeaturevisorProvider, FeaturevisorScope } from "@featurevisor/react";
 import type { DatafileContent, DatafileSchema } from "@featurevisor/types";
@@ -529,6 +529,219 @@ describe("what a kept answer is kept by", () => {
     act(() => f.setContext({ locale: "de" }));
     await handle().validate({ slug: "acme" });
     expect(asked).toEqual(["acme"]);
+  });
+
+  describe("a check that reads the input or the context after it has waited", () => {
+    const late = (asked: string[], read: (info: any) => string, refuse: string) => ({
+      key: "late",
+      path: "slug",
+      check: async (_slug: string, info: any) => {
+        await Promise.resolve();
+        asked.push(read(info));
+        return read(info) !== refuse;
+      },
+    });
+    const role = (info: any) => info.context.role;
+    const note = (info: any) => info.input.note;
+
+    test.each([
+      [["guest", "admin"], []],
+      [["admin", "guest"], ["slug"]],
+    ])("validations at once, as %s, settle by the newest one's context", async (roles, found) => {
+      const asked: string[] = [];
+      const { handle } = mount({ refine: [late(asked, role, "guest")] });
+      const ask = (as: string) => handle().validate({ slug: "acme" }, { context: { role: as } });
+
+      const results = await Promise.all(roles.map(ask));
+      expect(results.map(paths)).toEqual([found, found]);
+      expect(asked).toEqual(roles);
+      // Each answer is kept for the context it read.
+      for (const as of roles) expect(paths(await ask(as))).toEqual(as === "guest" ? ["slug"] : []);
+      expect(asked).toEqual(roles);
+    });
+
+    test.each([
+      [["bad", "good"], []],
+      [["good", "bad"], ["slug"]],
+    ])(
+      "validations at once, with a note of %s, settle by the newest input",
+      async (notes, found) => {
+        const asked: string[] = [];
+        const { handle } = mount({ refine: [late(asked, note, "bad")] });
+        const ask = (text: string) => handle().validate({ slug: "acme", note: text });
+
+        expect((await Promise.all(notes.map(ask))).map(paths)).toEqual([found, found]);
+        expect(asked).toEqual(notes);
+      },
+    );
+
+    test("callers with the same input and context share one call, and so does a check that reads neither", async () => {
+      const asked: string[] = [];
+      const same = mount({ refine: [late(asked, role, "guest")] });
+      const ask = () => same.handle().validate({ slug: "acme" }, { context: { role: "admin" } });
+      expect((await Promise.all([ask(), ask(), ask()])).map(paths)).toEqual([[], [], []]);
+      expect(asked).toEqual(["admin"]);
+
+      const plain = mount({ refine: [late(asked, () => "asked", "never")] });
+      await Promise.all([
+        plain.handle().validate({ slug: "acme" }, { context: { role: "guest" } }),
+        plain.handle().validate({ slug: "acme", note: "Hello" }, { context: { role: "admin" } }),
+      ]);
+      expect(asked).toEqual(["admin", "asked"]);
+    });
+
+    test("a failure for one context is not another's", async () => {
+      const { handle } = mount({
+        refine: [
+          {
+            key: "late",
+            path: "slug",
+            check: async (_slug: string, info: any) => {
+              await Promise.resolve();
+              if (role(info) === "guest") throw new Error("Guests may not ask");
+              return true;
+            },
+          },
+        ],
+      });
+      const ask = (as: string) => handle().validate({ slug: "acme" }, { context: { role: as } });
+
+      expect((await Promise.all([ask("guest"), ask("admin")])).map(paths)).toEqual([[], []]);
+    });
+
+    test("a lookup answers each caller by its own context", async () => {
+      const asked: string[] = [];
+      const { handle } = mount({
+        optionSources: [
+          {
+            key: "slugs",
+            path: "slug",
+            lookup: async (value: string, info: any) => {
+              await Promise.resolve();
+              asked.push(role(info));
+              return { value, title: `${value} for ${role(info)}` };
+            },
+          },
+        ],
+      });
+      const look = (as: string) =>
+        handle()
+          .field("slug")
+          .lookup("a", { context: { role: as } });
+
+      const found = await Promise.all(["guest", "admin", "guest"].map(look));
+      expect(found.map(({ title }: any) => title)).toEqual([
+        "a for guest",
+        "a for admin",
+        "a for guest",
+      ]);
+      expect(asked).toEqual(["guest", "admin"]);
+    });
+
+    test("useValidation shows the answer for the scope it is in, however late the last one lands", async () => {
+      const f = createFeaturevisor({ datafile: datafile({ team }), logLevel: "fatal" });
+      const waiting: Array<() => void> = [];
+      const refine = [
+        {
+          key: "late",
+          check: async (_slug: string, info: any) => {
+            await new Promise<void>((done) => waiting.push(done));
+            return role(info) === "admin";
+          },
+        },
+      ];
+      let latest: any;
+      function Field() {
+        const own = useSchema("team", { refine: [{ ...refine[0], path: "slug" }] });
+        latest = useValidation(own.field("slug"), "acme");
+        return null;
+      }
+      const tree = (as: string) => (
+        <FeaturevisorProvider instance={f}>
+          <FeaturevisorScope context={{ role: as }}>
+            <Field />
+          </FeaturevisorScope>
+        </FeaturevisorProvider>
+      );
+      const settle = async () => {
+        for (let round = 0; round < 4; round++)
+          await act(async () => {
+            waiting.splice(0).forEach((go) => go());
+            await wait(2);
+          });
+      };
+      const view = render(tree("guest"));
+      view.rerender(tree("admin"));
+      await settle();
+      expect([latest.issues, latest.validating]).toEqual([undefined, false]);
+      view.rerender(tree("guest"));
+      await settle();
+      expect(latest.issues).toHaveLength(1);
+    });
+  });
+
+  describe("a lookup that a caller can cancel, beside one that cannot", () => {
+    function mountLookup() {
+      const aborted: string[] = [];
+      const answers: Array<() => void> = [];
+      const { handle } = mount({
+        optionSources: [
+          {
+            key: "slugs",
+            path: "slug",
+            lookup: (value: string, { signal }: { signal: AbortSignal }) =>
+              new Promise((resolve, reject) => {
+                signal.addEventListener("abort", () => {
+                  aborted.push(value);
+                  reject(new Error("aborted upstream"));
+                });
+                answers.push(() => resolve({ value, title: "Acme" }));
+              }),
+          },
+        ],
+      });
+      const look = (signal?: AbortSignal) =>
+        handle()
+          .field("slug")
+          .lookup("acme", signal ? { signal } : {});
+      return { look, aborted, answer: () => answers.forEach((go) => go()) };
+    }
+    const outcome = (results: PromiseSettledResult<any>[]) =>
+      results.map((each) => (each.status === "fulfilled" ? each.value.title : "cancelled"));
+
+    test.each([
+      ["first", (look: any, signal: AbortSignal) => [look(), look(signal)], ["Acme", "cancelled"]],
+      ["last", (look: any, signal: AbortSignal) => [look(signal), look()], ["cancelled", "Acme"]],
+    ])("the one that cannot, asked %s, keeps the call going", async (_name, ask, expected) => {
+      const { look, aborted, answer } = mountLookup();
+      const controller = new AbortController();
+      const calls = ask(look, controller.signal);
+      controller.abort();
+      answer();
+      expect(outcome(await Promise.allSettled(calls))).toEqual(expected);
+      expect(aborted).toEqual([]);
+    });
+
+    test("a call every caller cancels is aborted", async () => {
+      const { look, aborted, answer } = mountLookup();
+      const [one, two] = [new AbortController(), new AbortController()];
+      const calls = [look(one.signal), look(two.signal)];
+      one.abort();
+      expect(aborted).toEqual([]);
+      two.abort();
+      expect(aborted).toEqual(["acme"]);
+      answer();
+      expect(outcome(await Promise.allSettled(calls))).toEqual(["cancelled", "cancelled"]);
+    });
+
+    test("the application's own still answers once the component is gone", async () => {
+      const { look, aborted, answer } = mountLookup();
+      const call = look();
+      cleanup();
+      answer();
+      expect((await call).title).toBe("Acme");
+      expect(aborted).toEqual([]);
+    });
   });
 
   test("forgetAnswers forgets a check's kept answers, or every one", async () => {
@@ -2242,13 +2455,69 @@ describe("option sources in React", () => {
     await act(() => wait(50));
     expect(state()).toBe('[["Amsterdam","Amersfoort"],false]');
 
-    // A field the source reads searches again, and a query too short gives no choices.
+    // A field the source reads searches again, with none of the other country's cities meanwhile,
+    // and a query too short gives no choices.
     view.rerender(page("am", "de"));
+    expect(state()).toBe("[[],true]");
     await act(() => wait(50));
     expect(calls).toEqual(["nl:am", "nl:ams", "nl:am", "de:am"]);
     expect(state()).toBe("[[],false]");
     view.rerender(page("a", "de"));
     expect(state()).toBe("[[],false]");
+  });
+
+  test("useSearch never shows one account's choices to the next, and keeps them through a new datafile", async () => {
+    const f = profileSdk();
+    const answers: Array<() => void> = [];
+    const answer = () => act(async () => answers.splice(0).forEach((go) => go()));
+    const accounts = {
+      key: "accounts",
+      path: "city",
+      search: (query: string, { context }: any) =>
+        new Promise<string[]>((done) => {
+          answers.push(() => done([`${context.account ?? "none"} ${query}`]));
+        }),
+    };
+    let shown: unknown;
+    function City(props: { query: string }) {
+      const field = useSchema("profile", { optionSources: [accounts] }).field("city");
+      const { options, searching } = useSearch(field, props.query);
+      shown = [options.map((option) => option.value), searching];
+      return null;
+    }
+    const page = (account: string, query = "am") => (
+      <FeaturevisorProvider instance={f}>
+        <FeaturevisorScope context={{ account }}>
+          <City query={query} />
+        </FeaturevisorScope>
+      </FeaturevisorProvider>
+    );
+    const view = render(page("one"));
+    await act(() => wait(2));
+    await answer();
+    expect(shown).toEqual([["one am"], false]);
+
+    // Another account, by the scope and by the instance's context.
+    view.rerender(page("two"));
+    expect(shown).toEqual([[], true]);
+    await act(() => wait(2));
+    await answer();
+    expect(shown).toEqual([["two am"], false]);
+    act(() => f.setContext({ userId: "user-2" }));
+    expect(shown).toEqual([[], true]);
+    await act(() => wait(2));
+    await answer();
+
+    // The next query, and a new datafile, keep what is there until they answer.
+    view.rerender(page("two", "ams"));
+    expect(shown).toEqual([["two am"], true]);
+    await act(() => wait(2));
+    await answer();
+    act(() => f.setDatafile(datafile({ profile: { ...profile, hash: "p2" } })));
+    expect(shown).toEqual([["two ams"], true]);
+    await act(() => wait(2));
+    await answer();
+    expect(shown).toEqual([["two ams"], false]);
   });
 
   test("useSearch ends a failed search with its error and no choices, and a field without a source never searches", async () => {

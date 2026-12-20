@@ -316,10 +316,13 @@ function withScope(scope: Context | undefined, context: Context | undefined): Co
 interface Call {
   /** The check's or source's key, for forgetting its answers. */
   key: string;
+  /** What its answer is kept by. */
+  id: string;
   answered: boolean;
   answer?: unknown;
   promise?: Promise<unknown>;
   controller?: AbortController;
+  /** How many callers wait for it, those that can never abort included. */
   waiting: number;
 }
 
@@ -361,17 +364,9 @@ function createAnswerKeeper(onForget: () => void): AnswerKeeper {
   const seen = new WeakMap<object, Seen>();
   const inputKey = keyOnce();
   const contextKey = keyOnce();
-  const keeper = {
-    waited: 0,
-    readsContext: false,
-    forget(key?: string) {
-      calls.forEach((call, id) => {
-        if (key === undefined || call.key === key) calls.delete(id);
-      });
-      // The hooks validate again, and ask again where an answer was forgotten.
-      onForget();
-    },
-    wrap: ((owner, check) => (value, info) => {
+
+  const wrap: CheckWrapper = (owner, check) =>
+    function ask(value, info): unknown {
       let reads = seen.get(owner);
       if (!reads) seen.set(owner, (reads = { input: false, context: false }));
       const what = reads;
@@ -388,12 +383,25 @@ function createAnswerKeeper(onForget: () => void): AnswerKeeper {
           what.input && !named ? inputKey(info.input) : "",
           what.context ? contextKey(info.context) : "",
         ].join("\u0000");
-      let id = idOf();
+      const id = idOf();
       const kept = calls.get(id);
       if (kept && kept.answered) return kept.answer;
 
       let call = kept;
-      if (!call) {
+      let answer: Promise<unknown>;
+      if (call) {
+        const shared = call;
+        // A check can read the input or the context after it has waited for something. The answer
+        // is then for whoever asked first alone, and a caller with others asks with its own.
+        const isOurs = () => shared.id === idOf() || info.signal.aborted;
+        answer = shared.promise!.then(
+          (given) => (isOurs() ? given : ask(value, info)),
+          (error) => {
+            if (isOurs()) throw error;
+            return ask(value, info);
+          },
+        );
+      } else {
         const controller = new AbortController();
         const given = { ...info, signal: controller.signal };
         // Reading the input or the context makes them part of what keeps this check's answers.
@@ -410,49 +418,67 @@ function createAnswerKeeper(onForget: () => void): AnswerKeeper {
         });
         const outcome = check(value, given);
         // What it read while answering keys its answer.
-        id = idOf();
+        const asked: Call = { key: owner.key, id: idOf(), answered: false, waiting: 0 };
         if (!isPromise(outcome)) {
-          calls.set(id, { key: owner.key, answered: true, answer: outcome, waiting: 0 });
+          calls.set(asked.id, { ...asked, answered: true, answer: outcome });
           return outcome;
         }
-        call = { key: owner.key, answered: false, controller, waiting: 0 };
-        const current = call;
-        const asked = id;
-        call.promise = outcome.then(
-          (answer) => {
-            current.answered = true;
-            current.answer = answer;
-            current.promise = undefined;
-            return answer;
+        // It is kept by what it read by the end, unless it was forgotten, and a newer call took
+        // its place.
+        const settle = (answered: boolean) => {
+          const held = calls.get(asked.id) === asked;
+          if (held) calls.delete(asked.id);
+          asked.id = idOf();
+          if (held && answered && !calls.has(asked.id)) calls.set(asked.id, asked);
+          asked.promise = undefined;
+        };
+        answer = asked.promise = outcome.then(
+          (given) => {
+            settle(true);
+            asked.answered = true;
+            return (asked.answer = given);
           },
           (error) => {
-            // Unless it was forgotten, and a newer call took its place.
-            if (calls.get(asked) === current) calls.delete(asked);
+            settle(false);
             throw error;
           },
         );
-        calls.set(id, call);
+        asked.controller = controller;
+        calls.set(asked.id, asked);
+        call = asked;
       }
 
       const shared = call;
-      const sharedId = id;
       keeper.waited++;
-      // A caller that can never abort, such as `lookup` without a signal, waits for good.
-      if (isNeverAborted(info.signal)) return shared.promise;
       shared.waiting++;
+      // A caller that can never abort, such as `lookup` without a signal, waits for good, so
+      // the others leaving never aborts the call.
+      if (isNeverAborted(info.signal)) return answer;
       info.signal.addEventListener(
         "abort",
         () => {
           shared.waiting--;
           if (shared.waiting === 0 && shared.promise) {
-            if (calls.get(sharedId) === shared) calls.delete(sharedId);
+            if (calls.get(shared.id) === shared) calls.delete(shared.id);
             shared.controller?.abort(info.signal.reason);
           }
         },
         { once: true },
       );
-      return shared.promise;
-    }) as CheckWrapper,
+      return answer;
+    };
+
+  const keeper = {
+    waited: 0,
+    readsContext: false,
+    forget(key?: string) {
+      calls.forEach((call, id) => {
+        if (key === undefined || call.key === key) calls.delete(id);
+      });
+      // The hooks validate again, and ask again where an answer was forgotten.
+      onForget();
+    },
+    wrap,
   };
   return keeper;
 }
@@ -1591,7 +1617,10 @@ export interface SearchHookOptions {
 
 /** What `useSearch` gives: the latest options, and whether a newer search is on its way. */
 export interface SearchState<TOption> {
-  /** The latest search's options, kept while a newer one waits or runs, so a list never flickers empty. */
+  /**
+   * The latest search's options, kept while the next query waits or runs, so a list never
+   * flickers empty. None once the source, what it reads or the context changed, until it answers.
+   */
   readonly options: ReadonlyArray<TOption>;
   /** Whether a search is waiting for the pause or running. */
   readonly searching: boolean;
@@ -1631,20 +1660,17 @@ export function useSearch<T>(
   const active = dependencies !== undefined && text.length >= (options.minLength || 0);
   // A source can read the context, so a search follows the instance's and the scope's, and a view's own.
   const context = useInstanceContext(useSdk() as Featurevisor | undefined, active);
-  const forKey = valueKey([
-    dependencies,
-    text,
-    scope,
-    context,
-    hook ? hook.givenKey : "",
-    String(version),
-  ]);
+  // What a list answers for beside the query. The options of one query stay while the next runs,
+  // and never past a change to anything else, such as another account's.
+  const around = valueKey([dependencies, scope, context, hook ? hook.givenKey : ""]);
+  const forKey = valueKey([around, text, String(version)]);
 
   const [state, setState] = React.useState<{
     for: string;
+    around: string;
     options: ReadonlyArray<SchemaOption>;
     error: unknown;
-  }>({ for: "", options: EMPTY_LIST, error: undefined });
+  }>({ for: "", around: "", options: EMPTY_LIST, error: undefined });
 
   React.useEffect(() => {
     if (!active) return;
@@ -1655,10 +1681,11 @@ export function useSearch<T>(
     const timer = setTimeout(() => {
       if (!search) return;
       search(text, { signal: controller.signal, ...given }).then(
-        (options) => setState({ for: forKey, options, error: undefined }),
+        (options) => setState({ for: forKey, around, options, error: undefined }),
         (error) => {
           // A newer query aborted it, and settles on its own.
-          if (!controller.signal.aborted) setState({ for: forKey, options: EMPTY_LIST, error });
+          if (!controller.signal.aborted)
+            setState({ for: forKey, around, options: EMPTY_LIST, error });
         },
       );
     }, options.debounce || 0);
@@ -1671,7 +1698,9 @@ export function useSearch<T>(
   if (!active) return { options: EMPTY_LIST, searching: false, error: undefined };
   const settled = state.for === forKey;
   return {
-    options: state.options as ReadonlyArray<SchemaOption<ChoiceOf<T>, unknown>>,
+    options: (state.around === around ? state.options : EMPTY_LIST) as ReadonlyArray<
+      SchemaOption<ChoiceOf<T>, unknown>
+    >,
     searching: !settled,
     error: settled ? state.error : undefined,
   };
