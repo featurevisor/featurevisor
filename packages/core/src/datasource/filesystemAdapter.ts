@@ -24,6 +24,7 @@ import {
   TestKeyCollisionError,
 } from "./testKeys";
 import { EntityParseError } from "./parseError";
+import { measureSchemas } from "./schemaSizes";
 import {
   AttributeNamespaceError,
   assertFlatAttributeKeys,
@@ -511,10 +512,15 @@ export class FilesystemAdapter extends Adapter {
       .map((filePath) => {
         const content = fs.readFileSync(filePath);
 
+        const size = content.length;
+        const gzipSize = gzipSync(content).length;
+        const schemas = measureSchemas(content.toString("utf8"), { size, gzipSize });
+
         return {
           path: path.relative(directoryPath, filePath).split(path.sep).join("/"),
-          size: content.length,
-          gzipSize: gzipSync(content).length,
+          size,
+          gzipSize,
+          ...(schemas ? { schemas } : {}),
         };
       })
       .sort((a, b) => a.path.localeCompare(b.path));

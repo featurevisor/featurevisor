@@ -5,12 +5,16 @@ import { getProjectSetExecutions, printSetHeader } from "../sets";
 import { CLI_COLOR_CYAN, CLI_FORMAT_BOLD, colorize } from "../tester/cliFormat";
 import { buildRuntimeDatafiles } from "../builder/buildRuntimeDatafiles";
 import { getInheritedEnvironment } from "../builder/environments";
+import { measureSchemas } from "../datasource/schemaSizes";
+import { getLargestSchemas } from "../list/datafileSchemas";
 
 const INFO_LABEL_WIDTH = "Total Variables (in features):".length;
 
 function printInfoLine(label: string, value: string | number | boolean) {
   console.log(`  ${colorize(`${label}:`.padEnd(INFO_LABEL_WIDTH), CLI_COLOR_CYAN)} ${value}`);
 }
+
+const kilobytes = (bytes: number) => `${(bytes / 1024).toFixed(2)} kB`;
 
 function countFeatureVariables(features: Record<string, { variablesSchema?: unknown }>): number {
   return Object.values(features).reduce((count, feature) => {
@@ -45,10 +49,22 @@ async function showTargetInfo(deps: Dependencies, target: string | string[]) {
       printInfoLine("Segments", Object.keys(entry.datafile.segments).length);
       printInfoLine("Total Variables", Object.keys(entry.datafile.variables || {}).length);
       printInfoLine("Total Variables (in features)", featureVariables);
-      printInfoLine(
-        "Datafile size",
-        `${(JSON.stringify(entry.datafile).length / 1024).toFixed(2)} kB`,
-      );
+      const content = JSON.stringify(entry.datafile);
+      const schemas = measureSchemas(content);
+      printInfoLine("Schemas", schemas ? schemas.count : 0);
+      printInfoLine("Datafile size", kilobytes(content.length));
+      if (schemas) {
+        printInfoLine(
+          "Schemas size",
+          `${kilobytes(schemas.size)} (${kilobytes(schemas.gzipSize)} gzipped)`,
+        );
+        printInfoLine(
+          "Largest schemas",
+          getLargestSchemas([schemas])
+            .map(({ key, gzipSize }) => `${key} ${kilobytes(gzipSize)}`)
+            .join(", ") + ", gzipped",
+        );
+      }
     }
   }
 }

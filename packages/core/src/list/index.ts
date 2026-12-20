@@ -72,6 +72,8 @@ import {
 } from "../metadata";
 import type { DeadlineClock } from "../metadata";
 import { suggestKey } from "../linter/diagnostics";
+import { printSchemaMessages } from "./schemaMessages";
+import { getLargestSchemas } from "./datafileSchemas";
 
 function listValues(value: unknown): string[] {
   if (value === undefined) return [];
@@ -1049,13 +1051,29 @@ function printDatafiles({ result, options }: { result: DatafileFile[]; options: 
   const sizeWidth = Math.max("Size".length, sizeValueWidth + 3);
   const gzipSizeWidth = Math.max("Gzip".length, gzipSizeValueWidth + 3);
 
+  // What schemas add to each file, compressed, shown once any file delivers one.
+  const schemasLabel = "Schemas (gzip)";
+  const withSchemas = sortedResult.filter((datafile) => datafile.schemas);
+  const schemasValueWidth = Math.max(
+    0,
+    ...withSchemas.map(({ schemas }) => getDatafileSizeParts(schemas!.gzipSize).value.length),
+  );
+  const schemasWidth = Math.max(schemasLabel.length, schemasValueWidth + 3);
+  const hasSchemas = withSchemas.length > 0;
+
   console.log(
     `  ${colorize("Datafile".padEnd(pathWidth), CLI_COLOR_CYAN)}  ${colorize(
       "Size".padStart(sizeWidth),
       CLI_COLOR_CYAN,
-    )}  ${colorize("Gzip".padStart(gzipSizeWidth), CLI_COLOR_CYAN)}`,
+    )}  ${colorize("Gzip".padStart(gzipSizeWidth), CLI_COLOR_CYAN)}${
+      hasSchemas ? `  ${colorize(schemasLabel.padStart(schemasWidth), CLI_COLOR_CYAN)}` : ""
+    }`,
   );
-  console.log(`  ${"-".repeat(pathWidth)}  ${"-".repeat(sizeWidth)}  ${"-".repeat(gzipSizeWidth)}`);
+  console.log(
+    `  ${"-".repeat(pathWidth)}  ${"-".repeat(sizeWidth)}  ${"-".repeat(gzipSizeWidth)}${
+      hasSchemas ? `  ${"-".repeat(schemasWidth)}` : ""
+    }`,
+  );
 
   let previousDirectory: string | undefined;
   for (const datafile of sortedResult) {
@@ -1066,8 +1084,26 @@ function printDatafiles({ result, options }: { result: DatafileFile[]; options: 
 
     const formattedSize = formatDatafileSizeColumn(datafile.size, sizeValueWidth);
     const formattedGzipSize = formatDatafileSizeColumn(datafile.gzipSize, gzipSizeValueWidth);
-    console.log(`  ${datafile.path.padEnd(pathWidth)}  ${formattedSize}  ${formattedGzipSize}`);
+    const formattedSchemas = datafile.schemas
+      ? `  ${" ".repeat(schemasWidth - schemasValueWidth - 3)}${formatDatafileSizeColumn(
+          datafile.schemas.gzipSize,
+          schemasValueWidth,
+        )}`
+      : "";
+    console.log(
+      `  ${datafile.path.padEnd(pathWidth)}  ${formattedSize}  ${formattedGzipSize}${formattedSchemas}`,
+    );
     previousDirectory = directory;
+  }
+
+  const largest = getLargestSchemas(withSchemas.map((datafile) => datafile.schemas!));
+  if (largest.length > 0) {
+    const keyWidth = Math.max(...largest.map(({ key }) => key.length));
+    console.log("");
+    console.log(`  ${colorize("Largest schemas (gzip)", CLI_COLOR_CYAN)}`);
+    for (const { key, gzipSize } of largest) {
+      console.log(`  ${key.padEnd(keyWidth)}  ${formatDatafileSize(gzipSize)}`);
+    }
   }
 
   console.log("");
@@ -1203,6 +1239,13 @@ function assertListOptions(options: Record<string, any>, projectConfig?: Project
         { code: "incompatible_cli_options", details: { selector, option } },
       );
     }
+  }
+
+  if (selector !== "schemas" && typeof options.messages !== "undefined") {
+    throw new FeaturevisorCLIError("Option --messages can only be used with --schemas.", {
+      code: "incompatible_cli_options",
+      details: { selector, option: "messages" },
+    });
   }
 
   const definedOptions = ["definedIn", "notDefinedIn"];
@@ -1403,7 +1446,9 @@ export async function listProject(deps: Dependencies) {
 
   // schemas
   if (options.schemas) {
-    const result = await listEntities<Schema>(deps, "schema");
+    const result = await listEntities<Schema & { key: string }>(deps, "schema");
+
+    if (options.messages) return printSchemaMessages(result, options);
 
     return printResult({ result, entityType: "schema", options });
   }
@@ -1481,6 +1526,10 @@ export const listPlugin: Plugin = {
     {
       command: "list --tests",
       description: "List tests",
+    },
+    {
+      command: "list --schemas --messages",
+      description: "List every message in schemas, such as for translating them",
     },
     {
       command: "list --queries",

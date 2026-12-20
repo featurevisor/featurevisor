@@ -8,6 +8,8 @@ import type {
   EntityType,
 } from "@featurevisor/types";
 
+import type { SchemasSize } from "./schemaSizes";
+
 export interface DatafileOptions {
   environment: EnvironmentKey | false;
   target?: string;
@@ -18,6 +20,8 @@ export interface DatafileFile {
   path: string;
   size: number;
   gzipSize: number;
+  /** What schemas add to the file, where it delivers any. */
+  schemas?: SchemasSize;
 }
 
 export abstract class Adapter {

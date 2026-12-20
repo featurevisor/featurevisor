@@ -112,6 +112,11 @@ export interface ProjectConfig {
    * with `--simplify`, and promote writes the conditions it changes that way. Defaults to false.
    */
   simplifyConditions?: boolean;
+  /**
+   * A regular expression every message in a schema must match, such as one for translation
+   * keys, so lint reports a sentence written where a key belongs. Any text passes without it.
+   */
+  schemaMessagePattern?: string;
 
   enforceCatchAllRule?: boolean;
   maxVariableStringLength?: number;
@@ -148,6 +153,7 @@ export function getProjectConfig(rootDirectoryPath: string): ProjectConfig {
     allowedConditions: undefined,
     conditionExpressions: false,
     simplifyConditions: false,
+    schemaMessagePattern: undefined,
 
     adapter: FilesystemAdapter,
 
@@ -296,6 +302,18 @@ export function getProjectConfig(rootDirectoryPath: string): ProjectConfig {
     throw new Error(
       `Invalid simplifyConditions: ${finalConfig.simplifyConditions}. It must be a boolean.`,
     );
+  }
+
+  if (finalConfig.schemaMessagePattern !== undefined) {
+    const { schemaMessagePattern } = finalConfig;
+    try {
+      if (typeof schemaMessagePattern !== "string" || schemaMessagePattern === "") throw undefined;
+      new RegExp(schemaMessagePattern, "u");
+    } catch (error) {
+      throw new Error(
+        `Invalid schemaMessagePattern: ${schemaMessagePattern}. It must be a regular expression as text, such as "^[a-z][A-Za-z0-9]*(\\.[A-Za-z0-9]+)+$" for translation keys.${error instanceof Error ? ` ${error.message}` : ""}`,
+      );
+    }
   }
 
   if (!Array.isArray(finalConfig.reservedKeys)) {

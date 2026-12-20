@@ -36,6 +36,7 @@ import {
   type SchemaLintView,
 } from "./schemaEmbed";
 import { getEmbeddedSchemaKey } from "../builder/schemas";
+import { getSchemaMessages } from "../schemaMessages";
 import { hasEmbed } from "../schemaNodes";
 import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
@@ -1431,6 +1432,9 @@ export async function lintProject(
       );
     return vocabularyZodSchemas.get(id)!;
   };
+  const schemaMessagePattern = projectConfig.schemaMessagePattern
+    ? new RegExp(projectConfig.schemaMessagePattern, "u")
+    : undefined;
   // Conditions as features take them, with `input` leaves over the value a schema validates.
   const schemaConditionsZodSchema = getConditionsZodSchema(
     projectConfig,
@@ -1576,6 +1580,20 @@ export async function lintProject(
               checked.map((view) => view.loops),
             ),
           ];
+          // Written as text once for a whole project, such as its translation keys.
+          if (schemaMessagePattern) {
+            const reported = new Set<string>();
+            for (const { message, path: at } of getSchemaMessages(parsed)) {
+              const place = JSON.stringify(at);
+              if (schemaMessagePattern.test(message) || reported.has(place)) continue;
+              reported.add(place);
+              errors.push({
+                path: at,
+                message: `Message ${JSON.stringify(message)} does not match the project's schemaMessagePattern, ${schemaMessagePattern.source}`,
+                code: "schema_message_pattern",
+              });
+            }
+          }
           if (errors.length > 0) {
             await reportZodValidationError(
               "schema",

@@ -317,10 +317,17 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     case: { type: "string", description: "select an exact expanded test case", hidden: true },
     ...outputOptions,
     ...setOption,
-    datafiles: { type: "boolean", description: "list built datafiles and their sizes" },
+    datafiles: {
+      type: "boolean",
+      description: "list built datafiles with their sizes, and what schemas add to them",
+    },
     features: { type: "boolean", description: "list features" },
     segments: { type: "boolean", description: "list segments" },
     schemas: { type: "boolean", description: "list reusable schemas" },
+    messages: {
+      type: "boolean",
+      description: "with --schemas, list every message they hold, and the params each may use",
+    },
     attributes: { type: "boolean", description: "list context attributes" },
     targets: { type: "boolean", description: "list build targets" },
     queries: { type: "boolean", description: "list queries kept in the project" },
