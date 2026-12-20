@@ -2,7 +2,7 @@
 
 Validate data in your application against schemas defined in your Featurevisor project and delivered in its datafiles. Rules such as how long a display name may be, or which countries a sign up form accepts, then change in a pull request, without a deploy. Each schema comes as a [Standard Schema](https://standardschema.dev), so tRPC, Hono, React Hook Form, TanStack Form and every other library that takes one takes it.
 
-This package is experimental: its API may change in a minor release.
+This package is experimental: its API may change in a minor release. [What stays the same](https://featurevisor.com/docs/schemas/#what-stays-the-same) lists what changes only in a major one, such as what a schema holds and an issue's codes.
 
 ## Installation
 

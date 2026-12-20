@@ -4,7 +4,7 @@ Full docs: <https://featurevisor.com/docs/schemas/>, with the Schemas sections o
 
 `@featurevisor/schemas` validates data in an application against schemas the project delivers in its datafiles, so rules such as how long a display name may be, or which countries checkout accepts, change on the product's schedule without a deploy. Each schema is a [Standard Schema](https://standardschema.dev), so it plugs into tRPC, Hono, React Hook Form, TanStack Form and other libraries that accept one. Handles also give forms titles, fields in order, choices with labels and HTML attributes.
 
-The package is experimental: its API may change in a minor release. Say so when proposing it.
+The package is experimental: its API may change in a minor release. Say so when proposing it. The YAML of a schema, an issue's shape, codes and params, diagnostic codes and the Standard Schema behaviour change only in a major one, apart from `excluded`, `blank`, `trim`, limits that are read, objects told apart by one field and changes to one use of a schema.
 
 ## When to use it
 
