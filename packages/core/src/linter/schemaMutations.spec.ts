@@ -2479,3 +2479,90 @@ mutations:
     ]);
   });
 });
+
+describe("what a referenced schema already says", () => {
+  const vocabulary =
+    "description: Words\n\ntype: object\n\nproperties:\n  autocomplete:\n    type: string\n";
+  const address = `description: An address
+
+annotationsSchema:
+  schema: words
+
+type: object
+
+properties:
+  city:
+    type: string
+    annotations:
+      autocomplete: city
+      default: 12
+  floor:
+    type: number
+    messages:
+      maxLength: Too long
+  size:
+    type: number
+    minLength: 2
+  limit:
+    type: number
+    maximum:
+      attribute: plan
+
+required:
+  - city
+`;
+  const order = (mutate: string) => `description: An order
+
+tags:
+  - web
+
+type: object
+
+properties:
+  billing:
+    schema: address
+
+mutations:
+  production:
+    - key: change
+      conditions: "*"
+      mutate:
+${mutate
+  .split("\n")
+  .map((line) => `        ${line}`)
+  .join("\n")}
+`;
+  const withAddress = (mutate: string) => ({
+    "schemas/words.yml": vocabulary,
+    "schemas/address.yml": address,
+    "schemas/order.yml": order(mutate),
+  });
+  /** What lint says of the order, errors and warnings, and of every file with its key. */
+  const blamed = async (mutate: string) => {
+    const { root, projectConfig, datasource } = createProject(withAddress(mutate));
+    try {
+      const deps = { rootDirectoryPath: root, projectConfig, datasource, options: {} };
+      const result = await lintProject(deps as any, { json: true });
+      return [...result.errors, ...result.warnings]
+        .filter(({ key }) => key === "order")
+        .map(({ message }) => message);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  test("a mutation is not blamed for the content of a schema it goes into", async () => {
+    // The address has faults of its own, which its own file reports: a default, a read, a rule and a message.
+    expect(await blamed("properties.billing.required: []")).toEqual([]);
+  });
+
+  test("a mutation that writes a fault into a schema it goes into is still blamed", async () => {
+    const messages = await blamed(
+      "properties.billing.properties.city.annotations.help: Where\nproperties.billing.properties.city.annotations.title: 5",
+    );
+    expect(messages).toEqual([
+      expect.stringContaining("`help` is not a built in annotation"),
+      expect.stringContaining("`title` must be text"),
+    ]);
+  });
+});

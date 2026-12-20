@@ -350,6 +350,11 @@ function checkKey(
   keys.add(entry.key as string);
 }
 
+const NOTHING: ReadonlySet<string> = new Set<string>();
+
+/** Marks a failing default's key in what a schema already says, beside findings keyed by path and message. */
+const DEFAULT = "default:";
+
 /** What a finding of a schema says and where, to report each once. */
 function findingKey({ path, message }: { path: Path; message: string }): string {
   return JSON.stringify([path, message]);
@@ -576,10 +581,51 @@ export function getSchemaMutationFindings(
     );
   };
 
+  /**
+   * What a schema already says before any mutation, with the references a set of steps
+   * goes through written out: the findings of a referenced schema's own content, which
+   * its own file checks with its own vocabulary and no mutation causes. Worked out once
+   * per node and set of references.
+   */
+  const asWritten = (() => {
+    const cache: Record<string, ReadonlySet<string>> = {};
+    return (node: unknown, path: Path, steps: Step[]): ReadonlySet<string> => {
+      const key = JSON.stringify([path, steps.map((each) => each.operation.path)]);
+      if (cache[key]) return cache[key];
+      const inlined = steps.reduce(
+        (value, each) => inlineReferences(value, each.operation.path, schemasByKey),
+        node,
+      );
+      const schema = withNode(root, path, inlined);
+      const own = new Set<string>();
+      if (schemaZodSchema.safeParse(schema).success) {
+        for (const finding of findReservedSchemaNames(schema)) own.add(findingKey(finding));
+        for (const finding of getSchemaRuleFindings(schema, schemasByKey))
+          own.add(findingKey(finding));
+        for (const at of failingDefaults(schema, [], schemasByKey))
+          own.add(DEFAULT + JSON.stringify(at));
+        for (const finding of getSchemaReadFindings(schema, schemasByKey, options.readOther))
+          own.add(findingKey(finding));
+        for (const finding of getMessageWarnings(schema, schemasByKey))
+          own.add(findingKey(finding));
+        const annotations = getSchemaAnnotationFindings(schema, schemasByKey);
+        for (const finding of [...annotations.errors, ...annotations.warnings])
+          own.add(findingKey(finding));
+      }
+      return (cache[key] = own);
+    };
+  })();
+
   /** Reports a resolved or mutated schema's issues under the entry that made it, and whether it passed. */
-  const validate = (schema: unknown, path: Path, what: string, together = false): boolean => {
+  const validate = (
+    schema: unknown,
+    path: Path,
+    what: string,
+    together = false,
+    already: ReadonlySet<string> = NOTHING,
+  ): boolean => {
     for (const reserved of findReservedSchemaNames(schema)) {
-      if (reportedNames.has(findingKey(reserved))) continue;
+      if (reportedNames.has(findingKey(reserved)) || already.has(findingKey(reserved))) continue;
       reportedNames.add(findingKey(reserved));
       findings.push({
         path,
@@ -591,7 +637,7 @@ export function getSchemaMutationFindings(
     if (result.success) {
       // A mutation can write a rule that does nothing, or leave one nothing passes.
       for (const finding of getSchemaRuleFindings(schema, schemasByKey)) {
-        if (reportedRules.has(findingKey(finding))) continue;
+        if (reportedRules.has(findingKey(finding)) || already.has(findingKey(finding))) continue;
         reportedRules.add(findingKey(finding));
         // Mutations that each take choices away need not match together, so that list alone can be empty.
         if (together && finding.message === NO_CHOICE) continue;
@@ -605,7 +651,8 @@ export function getSchemaMutationFindings(
       // A mutation can set a default, or change the rules a default must pass.
       for (const at of failingDefaults(schema, [], schemasByKey)) {
         // By the parts of the path, since a field's name can hold a dot.
-        if (reportedDefaults.has(JSON.stringify(at))) continue;
+        if (reportedDefaults.has(JSON.stringify(at)) || already.has(DEFAULT + JSON.stringify(at)))
+          continue;
         reportedDefaults.add(JSON.stringify(at));
         findings.push({
           path,
@@ -614,7 +661,7 @@ export function getSchemaMutationFindings(
       }
       // A mutation can read a limit, or change what a read is checked against.
       for (const finding of getSchemaReadFindings(schema, schemasByKey, options.readOther)) {
-        if (reportedReads.has(findingKey(finding))) continue;
+        if (reportedReads.has(findingKey(finding)) || already.has(findingKey(finding))) continue;
         reportedReads.add(findingKey(finding));
         findings.push({
           path,
@@ -624,7 +671,7 @@ export function getSchemaMutationFindings(
       }
       // A mutation can word an issue that an enclosing object's messages already word.
       for (const finding of getMessageWarnings(schema, schemasByKey)) {
-        if (reportedMessages.has(findingKey(finding))) continue;
+        if (reportedMessages.has(findingKey(finding)) || already.has(findingKey(finding))) continue;
         reportedMessages.add(findingKey(finding));
         findings.push({
           path,
@@ -641,7 +688,8 @@ export function getSchemaMutationFindings(
           .map((f) => [f, false] as const),
         ...warnings.map((f) => [f, true] as const),
       ]) {
-        if (reportedAnnotations.has(findingKey(finding))) continue;
+        if (reportedAnnotations.has(findingKey(finding)) || already.has(findingKey(finding)))
+          continue;
         reportedAnnotations.add(findingKey(finding));
         const where = readable(finding.path, finding.path.length) || "the root";
         findings.push(
@@ -886,7 +934,11 @@ export function getSchemaMutationFindings(
      * `chain` holds the node as the mutations it is nested in leave it, or
      * undefined when one of them failed.
      */
-    const visitList = (entries: unknown, at: Path, chain: { value: unknown } | undefined) => {
+    const visitList = (
+      entries: unknown,
+      at: Path,
+      chain: { value: unknown; steps: Step[] } | undefined,
+    ) => {
       forEachEntry(entries, at, (mutation, here) => {
         checkKey(keys, mutation, here, "Mutation", findings);
         checkConditions(mutation.conditions, node, [...here, "conditions"]);
@@ -917,14 +969,21 @@ export function getSchemaMutationFindings(
             next = undefined;
           } else {
             all.push({ key: String(mutation.key), steps });
-            next = { value: applied.value };
-            validate(withNode(root, path, applied.value), here, `With mutation "${mutation.key}"`);
+            const through = [...chain.steps, ...steps];
+            next = { value: applied.value, steps: through };
+            validate(
+              withNode(root, path, applied.value),
+              here,
+              `With mutation "${mutation.key}"`,
+              false,
+              asWritten(node, path, through),
+            );
           }
         }
         visitList(nested, [...here, "mutations"], next);
       });
     };
-    visitList(list, at, { value: node });
+    visitList(list, at, { value: node, steps: [] });
     // Every mutation can match together, so the rules must hold with all of them applied.
     if (complete && all.length > 1) {
       const applied = applySteps(
@@ -939,7 +998,17 @@ export function getSchemaMutationFindings(
           message: `With every mutation applied, \`${applied.failed.notation}\` of mutation "${owner.key}" cannot apply, since ${applied.reason}.`,
         });
       } else {
-        validate(withNode(root, path, applied.value), at, "With every mutation applied", true);
+        validate(
+          withNode(root, path, applied.value),
+          at,
+          "With every mutation applied",
+          true,
+          asWritten(
+            node,
+            path,
+            all.flatMap(({ steps }) => steps),
+          ),
+        );
       }
     }
   };
