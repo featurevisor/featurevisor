@@ -121,8 +121,9 @@ export interface ProjectConfig {
    */
   simplifyConditions?: boolean;
   /**
-   * A regular expression every message in a schema must match, such as one for translation
-   * keys, so lint reports a sentence written where a key belongs. Any text passes without it.
+   * A regular expression every message and title in a schema must match, such as one for
+   * translation keys, so lint reports a sentence written where a key belongs. Any text passes
+   * without it.
    */
   schemaMessagePattern?: string;
   /**

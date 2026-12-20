@@ -38,7 +38,7 @@ import {
 import { getSchemaExclusionFindings } from "./schemaReading";
 import { getSchemaRuleFindings } from "./schemaRules";
 import { getEmbeddedSchemaKey } from "../builder/schemas";
-import { getSchemaMessages } from "../schemaMessages";
+import { getSchemaMessages, getSchemaTitles } from "../schemaMessages";
 import { hasEmbed } from "../schemaNodes";
 import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
@@ -1594,19 +1594,22 @@ export async function lintProject(
               checked.map((view) => view.loops),
             ),
           ];
-          // Written as text once for a whole project, such as its translation keys.
+          // Written as text once for a whole project, such as its translation keys, and titles with them.
           if (schemaMessagePattern) {
             const reported = new Set<string>();
-            for (const { message, path: at } of getSchemaMessages(parsed)) {
+            const check = (kind: string, text: string, at: (string | number)[]) => {
               const place = JSON.stringify(at);
-              if (schemaMessagePattern.test(message) || reported.has(place)) continue;
+              if (schemaMessagePattern.test(text) || reported.has(place)) return;
               reported.add(place);
               errors.push({
                 path: at,
-                message: `Message ${JSON.stringify(message)} does not match the project's schemaMessagePattern, ${schemaMessagePattern.source}`,
+                message: `${kind} ${JSON.stringify(text)} does not match the project's schemaMessagePattern, ${schemaMessagePattern.source}`,
                 code: "schema_message_pattern",
               });
-            }
+            };
+            for (const { message, path: at } of getSchemaMessages(parsed))
+              check("Message", message, at);
+            for (const { title, path: at } of getSchemaTitles(parsed)) check("Title", title, at);
           }
           if (errors.length > 0) {
             await reportZodValidationError(

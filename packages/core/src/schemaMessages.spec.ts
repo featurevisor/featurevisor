@@ -6,7 +6,7 @@ import { getProjectConfig } from "./config/projectConfig";
 import { Datasource } from "./datasource";
 import { lintProject } from "./linter/lintProject";
 import { listSchemaMessages } from "./list/schemaMessages";
-import { getSchemaMessages } from "./schemaMessages";
+import { getSchemaMessages, getSchemaTitles } from "./schemaMessages";
 
 const entry = (key: string, rest: object) => ({
   key,
@@ -192,7 +192,147 @@ describe("getSchemaMessages", () => {
   });
 });
 
+const titled = {
+  type: "object",
+  annotations: { title: "form.title" },
+  properties: {
+    plan: {
+      type: "string",
+      enum: ["free", "team"],
+      annotations: {
+        title: "plan.title",
+        options: { free: { title: "plan.free" }, team: { title: "plan.team" } },
+      },
+    },
+    seats: {
+      oneOf: [
+        { const: 3, annotations: { title: "seats.few" } },
+        { const: null, annotations: { title: "seats.none" } },
+      ],
+    },
+    extras: {
+      type: "array",
+      items: {
+        type: "string",
+        enum: ["sso"],
+        annotations: { options: { sso: { title: "extras.sso" } } },
+      },
+    },
+    payment: {
+      type: "object",
+      oneOf: [
+        {
+          type: "object",
+          properties: { method: { type: "string", const: "card" } },
+          annotations: { title: "payment.card" },
+        },
+        {
+          type: "object",
+          properties: { method: { type: "string", const: "bank" } },
+          annotations: { title: "payment.bank" },
+        },
+      ],
+    },
+  },
+  mutations: [
+    {
+      key: "business",
+      conditions: [{ input: "plan", operator: "equals", value: "team" }],
+      mutate: [
+        { "properties.plan.annotations.title": "plan.business" },
+        { "properties.plan.annotations.options.team": { title: "plan.businessTeam" } },
+        { "properties.vat": { type: "string", annotations: { title: "vat.title" } } },
+      ],
+    },
+  ],
+};
+
+describe("getSchemaTitles", () => {
+  it("finds every title of a field or a choice, with its place in the file", () => {
+    expect(
+      getSchemaTitles(titled).map(({ field, choice, title, path: at, mutation }) => [
+        field,
+        choice,
+        title,
+        at.join("."),
+        mutation,
+      ]),
+    ).toEqual([
+      ["", undefined, "form.title", "annotations.title", undefined],
+      ["plan", undefined, "plan.title", "properties.plan.annotations.title", undefined],
+      ["plan", "free", "plan.free", "properties.plan.annotations.options.free.title", undefined],
+      ["plan", "team", "plan.team", "properties.plan.annotations.options.team.title", undefined],
+      ["seats", "3", "seats.few", "properties.seats.oneOf.0.annotations.title", undefined],
+      ["seats", "null", "seats.none", "properties.seats.oneOf.1.annotations.title", undefined],
+      [
+        "extras[]",
+        "sso",
+        "extras.sso",
+        "properties.extras.items.annotations.options.sso.title",
+        undefined,
+      ],
+      [
+        "payment",
+        "card",
+        "payment.card",
+        "properties.payment.oneOf.0.annotations.title",
+        undefined,
+      ],
+      [
+        "payment",
+        "bank",
+        "payment.bank",
+        "properties.payment.oneOf.1.annotations.title",
+        undefined,
+      ],
+      [
+        "plan",
+        undefined,
+        "plan.business",
+        "mutations.0.mutate.0.properties.plan.annotations.title",
+        "business",
+      ],
+      [
+        "plan",
+        "team",
+        "plan.businessTeam",
+        "mutations.0.mutate.1.properties.plan.annotations.options.team.title",
+        "business",
+      ],
+      [
+        "vat",
+        undefined,
+        "vat.title",
+        "mutations.0.mutate.2.properties.vat.annotations.title",
+        "business",
+      ],
+    ]);
+  });
+});
+
 describe("listSchemaMessages", () => {
+  it("lists titles beside messages, with the choice a title names", () => {
+    const listed = listSchemaMessages([{ key: "workspace", ...titled } as never]);
+
+    expect(listed.find(({ message }) => message === "plan.team")).toEqual({
+      schema: "workspace",
+      field: "plan",
+      code: "title",
+      choice: "team",
+      message: "plan.team",
+      params: [],
+    });
+    expect(listed.find(({ message }) => message === "vat.title")).toEqual({
+      schema: "workspace",
+      field: "vat",
+      code: "title",
+      mutation: "business",
+      message: "vat.title",
+      params: [],
+    });
+    expect(listed).toHaveLength(12);
+  });
+
   it("gives the params each message may use", () => {
     const listed = listSchemaMessages([{ key: "signUp", ...signUp } as never]);
 
@@ -246,6 +386,8 @@ properties:
     type: string
   phone:
     type: string
+    annotations:
+      title: Phone number
 required: [email]
 messages:
   email:
@@ -286,6 +428,12 @@ issues:
         message:
           'Message "Give an email or a phone number" does not match the project\'s schemaMessagePattern, ^[a-z][A-Za-z0-9]*(\\.[A-Za-z0-9]+)+$',
         at: "issues.0.message",
+      },
+      {
+        code: "schema_message_pattern",
+        message:
+          'Title "Phone number" does not match the project\'s schemaMessagePattern, ^[a-z][A-Za-z0-9]*(\\.[A-Za-z0-9]+)+$',
+        at: "properties.phone.annotations.title",
       },
     ]);
   });
