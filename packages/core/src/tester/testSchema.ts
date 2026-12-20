@@ -68,7 +68,7 @@ function getUndeliveredSchemaMessage(
 interface ConstraintsWalker {
   readonly constraints: unknown;
   readonly renderAs: unknown;
-  field(index: number): ConstraintsWalker;
+  field(path: string): ConstraintsWalker;
   child(key: string): ConstraintsWalker;
 }
 
@@ -96,7 +96,7 @@ function constraintsAt(
   const parent = path
     .slice(0, -1)
     .reduce<ConstraintsWalker>(
-      (at, step) => (typeof step === "number" ? at.field(step) : at.child(String(step))),
+      (at, step) => (typeof step === "number" ? at.field(String(step)) : at.child(String(step))),
       view,
     );
   const byKey = parent.constraints as Record<string, unknown> | undefined;
