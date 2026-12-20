@@ -1,9 +1,8 @@
-import type { Schema } from "@featurevisor/types";
+import type { Schema, VariableMutationOperation } from "@featurevisor/types";
 import { getComparisonReads } from "@featurevisor/expressions";
 import { z } from "zod";
 
 import { walkConditionLeaves } from "../datasource/conditions";
-import type { SchemaMutationOperation } from "../builder/schemaMutation";
 import {
   canBeBlank,
   forEachSchemaChild,
@@ -57,7 +56,7 @@ export function refineReadingKeywords(
 }
 
 /** Whether an operation changes how a field's value is read, by its path or in a field it writes whole. */
-export function changesReading(operation: SchemaMutationOperation, target: unknown): boolean {
+export function changesReading(operation: VariableMutationOperation, target: unknown): boolean {
   const { path } = operation;
   const last = path[path.length - 1];
   if ((last === "blank" || last === "trim") && schemaPathEnd(path.slice(0, -1)) === "node")

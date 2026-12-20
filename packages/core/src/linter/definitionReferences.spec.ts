@@ -62,7 +62,7 @@ describe("archived references", () => {
           {
             key: "a",
             conditions: "blocked",
-            mutate: { "properties.total.maximum:tighten": { variable: "oldLimit" } },
+            mutate: { "properties.total.maximum": { variable: "oldLimit" } },
           },
         ],
         issues: [
@@ -83,7 +83,7 @@ describe("archived references", () => {
       ["properties", "kind", "enum", "lookup", "variable"],
       ["properties", "kind", "enum", "key", "attribute"],
       ["properties", "tier", "annotations", "default", "attribute"],
-      ["mutations", 0, "mutate", "properties.total.maximum:tighten", "variable"],
+      ["mutations", 0, "mutate", "properties.total.maximum", "variable"],
       ["issues", 0, "params", "limit", "variable"],
     ]);
   });

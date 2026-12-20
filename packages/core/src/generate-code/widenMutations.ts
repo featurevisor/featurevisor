@@ -116,10 +116,7 @@ function widen(authored: unknown, schemasByKey: Record<string, unknown>): unknow
     const applied = flat.length - mutations.length;
     const compiled = flat.map(({ mutation }) => {
       try {
-        // Tightening a limit takes values away, and a type holds every value any variant allows.
-        return compileMutate(mutation.mutate as VariableMutations).filter(
-          ({ op }) => op !== "tighten",
-        );
+        return compileMutate(mutation.mutate as VariableMutations);
       } catch {
         // Lint reports a mutation that does not compile.
         return undefined;

@@ -13,9 +13,7 @@ import {
   readSource,
   resolveKeywords,
   unsupportedRead,
-  type Candidate,
   type Reader,
-  type Tightened,
 } from "./keywords.js";
 import {
   chooseMessage,
@@ -800,10 +798,10 @@ function compileRules(node: Node, resolve: Resolve): Validate {
   if (names.length > 0) {
     return (value, run, at) => {
       // An SDK whose evaluations read nothing for a package cannot say what a source holds,
-      // while values written in place, as a table's or a tightened limit's, need none of it.
+      // while a table written in place, with a key from a field beside it, needs none of it.
       let unread = false;
       const read = run.read || (() => void (unread = true));
-      const found = resolveKeywords(node, names, read, at.around, sameJson);
+      const found = resolveKeywords(node, names, read, at.around);
       if (unread || found.problem) {
         resolve.fail(
           found.problem && !unread
@@ -815,18 +813,9 @@ function compileRules(node: Node, resolve: Resolve): Validate {
       }
       for (const skipped of found.skipped || [])
         resolve.fail({ ...skipped, code: "schema_read_skipped", schema: run.schema });
-      const { rules, winners } = found;
-      const start = run.issues.length;
-      const here = winners ? withWinners(at, winners) : at;
-      if (Array.isArray(rules.enum)) listed(rules.enum, value, run, here);
-      else ofType(value, run, here, rules as Node);
-      if (!winners) return;
-      // The limit that binds is the winner's, so its mutation set the rule, whichever came last.
-      for (let index = start; index < run.issues.length; index++) {
-        const issue = run.issues[index] as { mutation?: string } & SchemaIssue;
-        const winner = issue.path.length === at.path.length ? winners[issue.code] : undefined;
-        if (winner) issue.mutation = winner.mutation;
-      }
+      const { rules } = found;
+      if (Array.isArray(rules.enum)) listed(rules.enum, value, run, at);
+      else ofType(value, run, at, rules as Node);
     };
   }
 
@@ -836,26 +825,6 @@ function compileRules(node: Node, resolve: Resolve): Validate {
   }
 
   return own;
-}
-
-/**
- * Where a field with tightened keywords is worded: each winner's own message
- * for its keyword, read where its mutation writes it, so a message further out
- * still wins over it, and it wins over those further in.
- */
-function withWinners(at: Position, winners: Record<string, Candidate>): Position {
-  let { scopes } = at;
-  for (const keyword of Object.keys(winners)) {
-    const { message, depth = 0 } = winners[keyword];
-    if (message === undefined) continue;
-    const base = at.mpath.length - depth;
-    let messages: SchemaMessages = { [keyword]: message };
-    for (let step = at.mpath.length - 1; step >= base; step--)
-      messages = { [at.mpath[step]]: messages };
-    const before = scopes.filter((scope) => scope.base < base);
-    scopes = [...before, { messages, base }, ...scopes.filter((scope) => scope.base >= base)];
-  }
-  return { ...at, scopes };
 }
 
 /** A node's rules by its type: the type itself, then the keywords that type takes. */
@@ -1003,13 +972,11 @@ export function matchingMutations(node: Node, value: unknown, match: Matcher): s
   return id;
 }
 
-/** An operation as a datafile holds it, the SDK's own or one only schemas have. */
+/** An operation as a datafile holds it. */
 interface SchemaOperation {
   op: string;
   path: ReadonlyArray<string | number | object>;
   value?: unknown;
-  /** For a `tighten` an override carries on past a reference: the message its mutation wrote for it. */
-  word?: Pick<Candidate, "message" | "depth">;
   /** For a variant's `required` or `dependentRequired` set beside the shared one: the keys the mutation itself lists. */
   own?: ReadonlyArray<unknown>;
 }
@@ -1026,49 +993,20 @@ function valueAt(rules: unknown, path: SchemaOperation["path"]): unknown {
 }
 
 /**
- * The path a mutation writes a field's message for a keyword at, from the
- * path of the keyword's own rule: `messages.total.maximum` for
- * `properties.total.maximum`.
- */
-function messagePath(path: SchemaOperation["path"]): (string | number | object)[] {
-  const fields: (string | number | object)[] = [];
-  for (let index = 0; index < path.length - 1; index++) {
-    if (path[index] === "properties") fields.push(path[++index]);
-    else if (path[index] === "items") fields.push("[]");
-    else if (path[index] === "additionalProperties") fields.push("*");
-  }
-  return ["messages", ...fields, path[path.length - 1]];
-}
-
-/**
- * Applies one mutation's operations. The SDK applies all it knows. `tighten`
- * is the package's own: which value is stricter may be known only when a
- * value is validated, so the keyword keeps each one it was given, with the
- * message the same mutation writes for it, which then shows only if it wins.
- * So is a change past a reference, which stays with the reference, since the
- * schema it leads to belongs to every other use too, and can change on its own.
+ * Applies one mutation's operations, as the SDK does. A change past a reference
+ * stays with the reference instead, since the schema it leads to belongs to
+ * every other use too, and can change on its own.
  */
 function applyMutation(rules: Node, mutation: DatafileSchemaMutation): Node {
   const operations = mutation.operations as unknown as SchemaOperation[];
-  const tightens = operations.filter(({ op }) => op === "tighten");
-  if (tightens.length === 0 && !operations.some(({ path }) => pastReference(rules, path)))
+  if (!operations.some(({ path }) => pastReference(rules, path)))
     return applyVariableOperations(rules as never, operations as never) as Node;
-  const sameText = (first: unknown, second: unknown) =>
-    JSON.stringify(first) === JSON.stringify(second);
-  const messageOf = (tighten: SchemaOperation) =>
-    operations.find(({ op, path }) => op === "set" && sameText(path, messagePath(tighten.path)));
-  const messages = tightens.map(messageOf);
   for (const operation of operations) {
-    if (messages.indexOf(operation) !== -1) continue;
     let applied = operation;
-    const message = messages[tightens.indexOf(operation)];
-    const word = message
-      ? { message: message.value as string, depth: message.path.length - 2 }
-      : operation.word;
     const owner = pastReference(rules, operation.path) as SchemaOperation["path"] | undefined;
     if (owner) {
       const reference = valueAt(rules, owner) as Node;
-      const change = { ...operation, path: operation.path.slice(owner.length), word };
+      const change = { ...operation, path: operation.path.slice(owner.length) };
       const before = reference[OVERRIDES];
       const value = assignOwn({}, reference, {
         [OVERRIDES]: [
@@ -1081,21 +1019,6 @@ function applyMutation(rules: Node, mutation: DatafileSchemaMutation): Node {
         continue;
       }
       applied = { op: "set", path: owner, value };
-    } else if (operation.op === "tighten") {
-      const { path, value } = operation;
-      const given = valueAt(rules, path);
-      const tighten: Candidate[] =
-        isPlainObject(given) && Array.isArray(given.tighten)
-          ? [...(given as unknown as Tightened).tighten]
-          : given === undefined
-            ? []
-            : [{ value: given }];
-      tighten.push({
-        value,
-        mutation: mutation.key,
-        ...word,
-      });
-      applied = { op: "set", path, value: { tighten } };
     }
     rules = applyVariableOperations(rules as never, [applied as never]) as Node;
   }
@@ -1162,13 +1085,10 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
           : (path: ReadonlyArray<unknown>) => reaches(path, rule, whole);
       for (let index = matched.length - 1; index >= 0; index--) {
         const mutation = mutations[matched[index]];
-        // A `tighten` that won named itself already, and one that lost set nothing.
         if (
           mutation.operations.some(
             (operation) =>
-              (operation.op as string) !== "tighten" &&
-              sets(operation.path) &&
-              asksFor(operation as unknown as SchemaOperation, rule, issue),
+              sets(operation.path) && asksFor(operation as unknown as SchemaOperation, rule, issue),
           )
         ) {
           issue.mutation = mutation.key;

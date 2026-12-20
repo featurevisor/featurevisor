@@ -341,7 +341,7 @@ properties:
 
 - `variable` takes an optional `path`, and `feature` for a feature's variable. `lookup` names a `variable` or a literal `table`, and `key` an `input` or an `attribute`.
 - `ifMissing` is `fail` by default, refusing every value with `refineError`, `skip` to wait, or `{ value: ... }`. Use `skip` or a value for a limit the application fetches late.
-- In a mutation, `properties.discount.maximum:tighten: 10` keeps the stricter of the limit there and the one given, in any order. Write caps that can overlap this way. The issue names the mutation whose limit won.
+- Mutations apply in order and the last match sets the limit, so write caps that can overlap from the loosest to the strictest, each with its message in `properties.discount.messages`. Take choices away with `properties.shipping.enum:removeValue: express`, which overlaps in any order. Order says nothing about limits that are read, since a variable can change which is stricter, so give each of those an `issues` entry that compares the field with its `valueFrom`.
 - `params` on an `issues` entry gives its message values, literal or read from an `attribute`, `variable` or `input`. An entry's `path` can be a list of fields, reporting at each.
 
 ## Objects told apart by one field

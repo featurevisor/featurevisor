@@ -157,8 +157,9 @@ mutations:
         operator: equals
         value: open
     mutate:
-      properties.fee.maximum:tighten: 5
-      messages.fee.maximum: At most {maximum}
+      properties.fee.maximum: 5
+      properties.fee.messages:
+        maximum: At most {maximum}
 
 issues:
   - key: low
@@ -299,39 +300,6 @@ mutations:
       ["schema", expect.stringContaining("varies by environment or under conditions")],
     ]);
   });
-
-  it("takes :tighten on a limit only, and warns of two lists that share nothing", async () => {
-    const mutate = (entry: string) =>
-      lint(
-        form(
-          `total:\n  type: integer\n  maximum: 5\n  multipleOf: 5\nsize:\n  type: string\n  enum: [s, m]`,
-          `
-mutations:
-  - key: market
-    conditions:
-      - attribute: country
-        operator: equals
-        value: nl
-    mutate:
-      ${entry}
-`,
-        ),
-      );
-    const only = expect.stringContaining("`:tighten` keeps the stricter of two limits");
-    expect((await mutate("properties.total.multipleOf:tighten: 10")).errors).toEqual([
-      ["mutations.0.mutate.properties.total.multipleOf:tighten", only],
-    ]);
-    expect((await mutate("properties.total.maximum:tighten: ten")).errors[0][1]).toContain(
-      "expected number",
-    );
-    expect((await mutate("properties.size.enum:tighten: [l]")).warnings).toEqual([
-      ["mutations.0.mutate.properties.size.enum:tighten", expect.stringContaining("share none")],
-    ]);
-    // A message beside a plain change still needs somewhere to go.
-    expect((await mutate("messages.total.maximum: Less")).errors[0][1]).toContain(
-      "reaches nothing",
-    );
-  });
 });
 
 describe("what reads bring along", () => {
@@ -348,7 +316,7 @@ describe("what reads bring along", () => {
       "minimumOrderTotal",
     ]);
     expect(datafile.schemas.form.mutations[0].operations[0]).toEqual({
-      op: "tighten",
+      op: "set",
       path: ["properties", "fee", "maximum"],
       value: 5,
     });
@@ -373,10 +341,8 @@ describe("what reads bring along", () => {
         total: { type: "integer", minimum: { variable: "a" }, maximum: { attribute: "b" } },
         kind: { type: "string", enum: { lookup: { table: {} }, key: { input: "total" } } },
       },
-      mutations: [{ key: "m", mutate: { "properties.total.maximum:tighten": 5 } }],
     });
     expect(found.map(({ construct, path: at }) => [construct, at.join(".")])).toEqual([
-      ["schema.tighten", "mutations.0.mutate.properties.total.maximum:tighten"],
       ["schema.readVariable", "properties.total.minimum"],
       ["schema.readAttribute", "properties.total.maximum"],
       ["schema.lookup", "properties.kind.enum"],

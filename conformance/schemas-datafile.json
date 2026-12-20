@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.21.0",
-    "revision": "znrA91Zzx5",
+    "revision": "62QfKfnDTh",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -460,7 +460,7 @@
         ]
       },
       "order": {
-        "hash": "AH7JIvA3jn",
+        "hash": "aDyudMjQEN",
         "type": "object",
         "properties": {
           "total": {
@@ -528,35 +528,11 @@
         },
         "mutations": [
           {
-            "key": "giftCardCap",
-            "conditions": "{\"input\":\"payment\",\"operator\":\"equals\",\"value\":\"giftCard\"}",
-            "operations": [
-              {
-                "op": "tighten",
-                "path": [
-                  "properties",
-                  "discount",
-                  "maximum"
-                ],
-                "value": 10
-              },
-              {
-                "op": "set",
-                "path": [
-                  "messages",
-                  "discount",
-                  "maximum"
-                ],
-                "value": "Gift card orders take at most {maximum} percent off"
-              }
-            ]
-          },
-          {
             "key": "marketCap",
             "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}",
             "operations": [
               {
-                "op": "tighten",
+                "op": "set",
                 "path": [
                   "properties",
                   "discount",
@@ -572,6 +548,30 @@
                   "maximum"
                 ],
                 "value": "Discounts in this market are at most {maximum} percent"
+              }
+            ]
+          },
+          {
+            "key": "giftCardCap",
+            "conditions": "{\"input\":\"payment\",\"operator\":\"equals\",\"value\":\"giftCard\"}",
+            "operations": [
+              {
+                "op": "set",
+                "path": [
+                  "properties",
+                  "discount",
+                  "maximum"
+                ],
+                "value": 10
+              },
+              {
+                "op": "set",
+                "path": [
+                  "messages",
+                  "discount",
+                  "maximum"
+                ],
+                "value": "Gift card orders take at most {maximum} percent off"
               }
             ]
           }
@@ -3381,7 +3381,7 @@
         "country"
       ],
       "annotations": {},
-      "hash": "AH7JIvA3jn",
+      "hash": "aDyudMjQEN",
       "dependents": {
         "payment": [
           "discount"
@@ -3442,7 +3442,7 @@
         "country"
       ],
       "annotations": {},
-      "hash": "AH7JIvA3jn",
+      "hash": "aDyudMjQEN",
       "dependents": {
         "payment": [
           "discount"
@@ -3490,7 +3490,7 @@
           }
         }
       },
-      "hash": "AH7JIvA3jn",
+      "hash": "aDyudMjQEN",
       "dependents": {},
       "progress": {
         "required": [],

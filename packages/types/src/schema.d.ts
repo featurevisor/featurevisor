@@ -1,7 +1,7 @@
 import type { Metadata } from "./metadata";
 import type { Tag, VariableMutations } from "./feature";
 import type { Conditions, ValueFrom } from "./condition";
-import type { VariableMutationOperation, VariableMutationPathPart } from "./variable";
+import type { VariableMutationOperation } from "./variable";
 export type SchemaKey = string;
 
 export type ObjectValue = { [key: string]: Value };
@@ -76,19 +76,11 @@ export interface SchemaMutation {
   mutations?: SchemaMutation[];
 }
 
-/**
- * An operation of a schema's mutation: those of variable overrides, and
- * `tighten`, which keeps the stricter of a limit and the value given.
- */
-export type SchemaMutationOperation =
-  | VariableMutationOperation
-  | { op: "tighten"; path: VariableMutationPathPart[]; value: Value };
-
 /** A mutation as a datafile carries it, with `mutate` compiled into operations. */
 export interface DatafileSchemaMutation {
   key: string;
   conditions: Conditions;
-  operations: SchemaMutationOperation[];
+  operations: VariableMutationOperation[];
 }
 
 /** A value outside the schema: an attribute, a global variable, or a feature's variable. */

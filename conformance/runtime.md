@@ -1190,14 +1190,6 @@ these behaviours sit beside them:
   keyword cannot use fails the field with `schema_read_invalid`, whatever
   `ifMissing` says: a bound is a finite number, a length or a count a whole one
   of 0 or more, and an `enum` a list. An issue's params hold the value read.
-- `tighten` in a mutation keeps every value its keyword was given, the one the
-  node had first. Validating uses the strictest: the largest of `minimum`,
-  `exclusiveMinimum`, `minLength` and `minItems`, the smallest of the others,
-  and the values every list of an `enum` holds, in the first one's order. The
-  issue names the mutation whose value it was, the earlier one when two are
-  equal, and no mutation when the node's own was. A message the same mutation
-  sets for that field and keyword shows only then. A later `set` replaces them
-  all.
 - A mutation's path can go on past a `schema` reference, as
   `properties.guests.items.properties.contact.enum` does where the items are a
   reference. It changes that use of the schema alone: keep the rest of the path
@@ -1209,8 +1201,7 @@ these behaviours sit beside them:
   the datafile that holds it, since it can change on its own.
 - A handle outside a view describes a schema with the mutations whose conditions
   are `*`, and no other. The build applies those it can to the rules, and
-  leaves one that tightens a limit, or goes on past a reference, with every one
-  after it.
+  leaves one that goes on past a reference, with every one after it.
 - An annotation's `default` can be read the same way on a field that is no
   object, and an entry's `params` too. Without a value, each is left out.
 - A delivered node whose keys, or whose `format`, this release does not read

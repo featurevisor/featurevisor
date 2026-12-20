@@ -85,12 +85,12 @@ const packages = [
     // conditions evaluated with modules, and validations as observed evaluations.
     // Raised from 14,350 for failing closed on unknown keywords, entry params,
     // `dependents`, `progress`, `hash` and `orderIssues`, measured at 15,289. Raised
-    // again for keywords that read their value, lookups, `:tighten`, the formats,
+    // again for keywords that read their value, lookups, the formats,
     // exclusive bounds, `multipleOf` and `dependentRequired`, measured at 18,678. Raised
     // again for reading what people enter, `excluded`, `blank`, `trim` and `payload`, and for
     // `reads` and `dependents` following what mutations write, measured at 20,729, and
-    // once more for changes to one use of a schema and for variants, measured at 22,851.
-    budget: 24_000,
+    // once more for changes to one use of a schema and for variants, measured at 22,123.
+    budget: 23_250,
     external: ["@featurevisor/sdk"],
   },
   {

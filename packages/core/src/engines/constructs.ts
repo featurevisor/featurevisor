@@ -19,7 +19,6 @@ export const ENGINE_CONSTRUCTS = {
   "schema.readAttribute": { since: "next", label: "a keyword reading an attribute in a schema" },
   "schema.readVariable": { since: "next", label: "a keyword reading a variable in a schema" },
   "schema.lookup": { since: "next", label: "`lookup` in a schema" },
-  "schema.tighten": { since: "next", label: "`:tighten` in a schema's mutation" },
   "schema.exclusiveBounds": {
     since: "next",
     label: "`exclusiveMinimum` or `exclusiveMaximum` in a schema",

@@ -199,7 +199,7 @@ describe("keywords that read their value, on a handle", () => {
         {
           key: "small",
           conditions: "*",
-          operations: [{ op: "tighten", path: ["properties", "tip", "maximum"], value: 5 }],
+          operations: [{ op: "set", path: ["properties", "tip", "maximum"], value: 5 }],
         },
       ],
     };
@@ -375,7 +375,7 @@ describe("keywords that read their value, on a handle", () => {
             conditions: when,
             operations: [
               {
-                op: "tighten",
+                op: "set",
                 path: ["properties", "rows", "items", "properties", "b", "maxLength"],
                 value: { lookup: { table: { x: 1 } }, key: { input: "a" } },
               },
@@ -523,62 +523,52 @@ describe("keywords that read their value, on a handle", () => {
   });
 });
 
-describe("tighten", () => {
-  const cap = (key: string, value: unknown, message?: string) => ({
+describe("several limits on one field", () => {
+  const cap = (key: string, input: string, maximum: unknown, left: string, message: string) => ({
     key,
-    conditions: "*" as const,
+    conditions: [{ input, operator: "equals", value: true }],
     operations: [
-      { op: "tighten", path: ["properties", "discount", "maximum"], value },
-      ...(message === undefined
-        ? []
-        : [{ op: "set", path: ["messages", "discount", "maximum"], value: message }]),
+      { op: "set", path: ["properties", "discount", "maximum"], value: maximum },
+      { op: "set", path: ["properties", "discount", "messages"], value: { maximum: message } },
+      { op: "removeValue", path: ["properties", "shipping", "enum"], value: left },
     ],
   });
-  const form = (mutations: unknown[]) =>
-    ({
-      hash: "t1",
-      type: "object",
-      properties: { discount: { type: "integer", maximum: 30 } },
-      messages: { discount: { maximum: "At most {maximum} percent" } },
-      mutations,
-    }) as unknown as DatafileSchema;
-  const words = (mutations: unknown[], discount: number) => {
-    const { s } = setup({ form: form(mutations) });
-    return s
-      .validate("form", { discount })
-      .issues?.map(({ message, mutation }) => [message, mutation]);
-  };
+  const form = {
+    hash: "l1",
+    type: "object",
+    properties: {
+      member: { type: "boolean" },
+      gift: { type: "boolean" },
+      discount: {
+        type: "integer",
+        maximum: 30,
+        messages: { maximum: "At most {maximum} percent" },
+      },
+      shipping: { type: "string", enum: ["standard", "express", "sameDay"] },
+    },
+    mutations: [
+      cap("member", "member", { attribute: "memberCap" }, "express", "Members take {maximum}"),
+      cap("gift", "gift", 10, "sameDay", "Gift cards take {maximum}"),
+    ],
+  } as unknown as DatafileSchema;
+  test.each([
+    [{}, 30, undefined, "At most 30 percent", ["standard", "express", "sameDay"]],
+    [{ member: true }, 20, "member", "Members take 20", ["standard", "sameDay"]],
+    [{ gift: true }, 10, "gift", "Gift cards take 10", ["standard", "express"]],
+    [{ member: true, gift: true }, 10, "gift", "Gift cards take 10", ["standard"]],
+  ])(
+    "written from the loosest, the last that applies counts, in its own words: %j",
+    (value, max, mutation, message, shipping) => {
+      const { s } = setup({ form }, { memberCap: 20 });
+      const view = s.get("form").withInput(value);
 
-  test("the message of the mutation that wins is shown, and of one that loses never", () => {
-    const gift = cap("gift", 10, "Gift cards take at most {maximum} percent off");
-    const loose = cap("loose", 40, "Never shown");
-
-    expect(words([gift, loose], 11)).toEqual([["Gift cards take at most 10 percent off", "gift"]]);
-    expect(words([loose], 31)).toEqual([["At most 30 percent", undefined]]);
-    expect(words([loose, gift], 11)).toEqual([["Gift cards take at most 10 percent off", "gift"]]);
-    expect(words([cap("plain", 10)], 11)).toEqual([["At most 10 percent", "plain"]]);
-  });
-
-  test("a view's constraints show the cap that binds", () => {
-    const { s } = setup({ form: form([cap("gift", 10), cap("loose", 40)]) });
-
-    expect(s.get("form").withInput({}).constraints).toEqual({ discount: { max: 10, step: 1 } });
-    // The caps always apply here, so a form that has no values yet shows the one that binds too.
-    expect(s.get("form").constraints).toEqual({ discount: { max: 10, step: 1 } });
-  });
-
-  test("a message further out still wins over the winner's", () => {
-    const outer: DatafileSchema = {
-      hash: "o1",
-      type: "object",
-      properties: { order: form([cap("gift", 10, "Inner")]) as never },
-      messages: { order: { discount: { maximum: "Outer {maximum}" } } },
-    };
-    const { s } = setup({ outer });
-
-    expect(s.validate("outer", { order: { discount: 11 } }).issues![0]).toMatchObject({
-      message: "Outer 10",
-      mutation: "gift",
-    });
-  });
+      const { issues } = s.validate("form", { ...value, discount: 31 });
+      expect(issues!.map((issue) => [issue.code, issue.message, issue.mutation])).toEqual([
+        ["maximum", message, mutation],
+      ]);
+      expect(s.validate("form", { ...value, discount: max }).issues).toBeUndefined();
+      expect(view.constraints.discount).toEqual({ max, step: 1 });
+      expect(view.field("shipping").options!.map((option) => option.value)).toEqual(shipping);
+    },
+  );
 });

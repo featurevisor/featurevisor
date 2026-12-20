@@ -51,14 +51,14 @@ messages:
     maximum: At most {maximum} percent off
 
 mutations:
-  - key: giftCardCap
-    conditions: input('payment') == 'giftCard'
-    mutate:
-      properties.discount.maximum:tighten: 10
-      messages.discount.maximum: Gift card orders take at most {maximum} percent off
-
   - key: marketCap
     conditions: country == 'nl'
     mutate:
-      properties.discount.maximum:tighten: 20
+      properties.discount.maximum: 20
       messages.discount.maximum: Discounts in this market are at most {maximum} percent
+
+  - key: giftCardCap
+    conditions: input('payment') == 'giftCard'
+    mutate:
+      properties.discount.maximum: 10
+      messages.discount.maximum: Gift card orders take at most {maximum} percent off

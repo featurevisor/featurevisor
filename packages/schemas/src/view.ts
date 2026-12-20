@@ -9,7 +9,6 @@ import {
   requiredKeys,
   soleBranch,
   followNode,
-  sameJson,
   type Matcher,
   type Resolve,
 } from "./engine.js";
@@ -114,7 +113,7 @@ export function resolveTree(
   if (!isPlainObject(adjusted)) return adjusted;
   let current =
     read && (readKeywords(adjusted).length > 0 || isDefaultRead(adjusted))
-      ? describeKeywords(adjusted, read, around, sameJson)
+      ? describeKeywords(adjusted, read, around)
       : adjusted;
   const key = current.schema;
   const variant = open || typeof key === "string" ? undefined : variantFor(current, value, resolve);
@@ -162,11 +161,10 @@ function writesReads(value: unknown): boolean {
   );
 }
 
-/** Whether a mutation's operation can leave a keyword that reads: one it tightens, writes, or writes a node with. */
-function operationReads({ op, path, value }: Node): boolean {
+/** Whether a mutation's operation can leave a keyword that reads: one it writes, or one in a node it writes. */
+function operationReads({ path, value }: Node): boolean {
   const last = Array.isArray(path) ? path[path.length - 1] : undefined;
   return (
-    op === "tighten" ||
     writesReads(value) ||
     (isPlainObject(value) && (READ_KEYWORDS.indexOf(last) !== -1 || last === "default"))
   );

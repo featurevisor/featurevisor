@@ -105,18 +105,7 @@ function randomOperation(random: Random, key: string, node: Node, fields: string
     others.length > 0 ? lookupBy(pick(others), { a: ["a"], b: ["b", "c"] }, "skip") : undefined;
   const text = field.type === "string";
   switch (
-    pick([
-      "require",
-      "drop",
-      "unlist",
-      "bring",
-      "replace",
-      "limit",
-      "tighten",
-      "choices",
-      "lookup",
-      "whole",
-    ])
+    pick(["require", "drop", "unlist", "bring", "replace", "limit", "choices", "lookup", "whole"])
   ) {
     case "require":
       return [{ op: "appendUnique", path: ["required"], value: key }];
@@ -131,11 +120,7 @@ function randomOperation(random: Random, key: string, node: Node, fields: string
     case "replace":
       return [{ op: "set", path: ["dependentRequired"], value: { [pick(fields)]: [key] } }];
     case "limit":
-      return text ? [] : [{ op: "set", path: at("maximum"), value: below(8) }];
-    case "tighten":
-      return text
-        ? []
-        : [{ op: "tighten", path: at(pick(["maximum", "minimum"])), value: below(8) }];
+      return text ? [] : [{ op: "set", path: at(pick(["maximum", "minimum"])), value: below(8) }];
     case "choices":
       return text ? [{ op: "set", path: at("enum"), value: WORDS.slice(below(3)) }] : [];
     case "lookup":

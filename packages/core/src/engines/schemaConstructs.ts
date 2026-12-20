@@ -77,7 +77,6 @@ export function findSchemaConstructs(root: unknown, found: Found): void {
   /** A change to a node's keyword, or one that writes nodes of its own. */
   const visitOperation = (operation: unknown, path: Path): void => {
     if (!isSchemaNode(operation) || !Array.isArray(operation.path)) return;
-    if (operation.op === "tighten") found("schema.tighten", path);
     const { path: target, value } = operation;
     const end = schemaPathEnd(target);
     for (const written of writtenSchemaNodes(end, value))

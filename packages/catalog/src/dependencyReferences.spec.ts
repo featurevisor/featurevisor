@@ -17,7 +17,7 @@ describe("what a schema reads in place of written values", () => {
         {
           key: "gift",
           conditions: "*",
-          mutate: { "properties.total.maximum:tighten": { attribute: "cap" } },
+          mutate: { "properties.total.maximum": { attribute: "cap" } },
         },
       ],
       issues: [

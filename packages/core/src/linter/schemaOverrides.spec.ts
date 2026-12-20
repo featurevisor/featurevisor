@@ -71,7 +71,6 @@ describe("changing one use of a schema", () => {
     ["a list of choices that have titles", { [`${GUEST}.properties.contact.enum`]: ["email"] }],
     ["what it requires", { [`${GUEST}.required:removeValue`]: "birthDate" }],
     ["a limit", { "properties.holder.properties.name.maxLength": 40 }],
-    ["a limit tightened", { "properties.holder.properties.name.minLength:tighten": 3 }],
     ["through a chain of references", { "properties.owner.properties.name.maxLength": 40 }],
     ["a field left out", { [`${GUEST}.properties.birthDate.excluded`]: true }],
     ["what is written beside the reference", { "properties.holder.messages.name.minLength": "No" }],

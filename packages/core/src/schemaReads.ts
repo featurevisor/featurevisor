@@ -1,8 +1,8 @@
-import type { SchemaRead, VariableMutations } from "@featurevisor/types";
+import type { SchemaRead, VariableMutationOperation, VariableMutations } from "@featurevisor/types";
 import { READ_KEYWORDS, isDefaultRead, isRead } from "@featurevisor/schemas/internal";
 
 import { mutationEntries, mutationEntryPath } from "./builder/mutationEntries";
-import { compileSchemaMutation, type SchemaMutationOperation } from "./builder/schemaMutation";
+import { compileVariableMutation } from "./builder/variableOverrideProgram";
 import {
   forEachSchemaChild,
   isSchemaNode,
@@ -35,17 +35,17 @@ export function sourcesOf(read: unknown): SchemaNode[] {
 export function schemaOperations(
   mutation: SchemaNode,
   path: Path,
-): { operation: SchemaMutationOperation; path: Path }[] {
+): { operation: VariableMutationOperation; path: Path }[] {
   if (Array.isArray(mutation.operations))
     return mutation.operations.map((operation, index) => ({
-      operation: operation as SchemaMutationOperation,
+      operation: operation as VariableMutationOperation,
       path: [...path, "operations", index],
     }));
   const { mutate } = mutation;
   if (!isSchemaNode(mutate) && !Array.isArray(mutate)) return [];
   try {
     return mutationEntries(mutate as VariableMutations).map(([notation, value], index) => ({
-      operation: compileSchemaMutation(notation, value),
+      operation: compileVariableMutation(notation, value),
       path: [...path, "mutate", ...mutationEntryPath(mutate as VariableMutations, index, notation)],
     }));
   } catch {

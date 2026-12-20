@@ -32,7 +32,7 @@ import type { SchemaInputConfig } from "../config";
 import { resolveForEnvironment, type InheritConfig } from "./environments";
 import { generateHashFromString } from "./hashes";
 import { mutationEntries } from "./mutationEntries";
-import { compileSchemaMutation, type SchemaMutationOperation } from "./schemaMutation";
+import { compileVariableMutation } from "./variableOverrideProgram";
 
 /**
  * Fields never delivered at any depth: for maintainers, and the choices
@@ -111,8 +111,8 @@ export interface DatafileSchemaOptions {
 }
 
 /** A `mutate` map or list compiled into the operations the SDK applies, in order. */
-export function compileMutate(mutate: VariableMutations): SchemaMutationOperation[] {
-  return mutationEntries(mutate).map(([key, value]) => compileSchemaMutation(key, value));
+export function compileMutate(mutate: VariableMutations): VariableMutationOperation[] {
+  return mutationEntries(mutate).map(([key, value]) => compileVariableMutation(key, value));
 }
 
 /**
@@ -343,9 +343,8 @@ export function flattenSchemaEntries<T>(node: T): T {
  * before any whose conditions can fail, applied to its rules, so a datafile
  * holds the changed rules and handles read them as the base. The rest stay
  * mutations, applied in order when a value is validated, and so does every one
- * from the first that tightens a limit, since which limit is stricter can
- * depend on the context, or that goes on past a reference, since the schema it
- * changes for this use is another entry of the datafile.
+ * from the first that goes on past a reference, since the schema it changes for
+ * this use is another entry of the datafile.
  */
 export function applyAlwaysMutations<T>(node: T): T {
   const record = node as Record<string, unknown> | undefined;
@@ -357,19 +356,14 @@ export function applyAlwaysMutations<T>(node: T): T {
   let count = 0;
   const applies = (mutation: SchemaMutation | undefined) =>
     mutation?.conditions === "*" &&
-    !compileMutate(mutation.mutate ?? {}).some(
-      ({ op, path }) => op === "tighten" || pastReference(record, path),
-    );
+    !compileMutate(mutation.mutate ?? {}).some(({ path }) => pastReference(record, path));
   while (count < mutations.length && applies(mutations[count])) count++;
   if (count === 0) return node;
   const base: Record<string, unknown> = { ...record };
   delete base.mutations;
   let rules: unknown = base;
   for (const mutation of mutations.slice(0, count))
-    rules = applyVariableOperations(
-      rules as never,
-      compileMutate(mutation.mutate) as VariableMutationOperation[],
-    );
+    rules = applyVariableOperations(rules as never, compileMutate(mutation.mutate));
   const rest = mutations.slice(count);
   return (rest.length > 0 ? { ...(rules as object), mutations: rest } : rules) as T;
 }
@@ -583,7 +577,7 @@ function withReading(node: unknown, options: DatafileSchemaOptions, field: boole
   if (Array.isArray(node.oneOf))
     copy.oneOf = node.oneOf.map((branch) => withReading(branch, options, false));
   if (Array.isArray(node.mutations))
-    copy.mutations = (node.mutations as { operations: SchemaMutationOperation[] }[]).map(
+    copy.mutations = (node.mutations as { operations: VariableMutationOperation[] }[]).map(
       (mutation) => ({
         ...mutation,
         operations: mutation.operations.map((operation) => {
