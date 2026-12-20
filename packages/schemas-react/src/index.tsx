@@ -1141,7 +1141,7 @@ export type ValidationResult<T> = SchemaResult<T> & { readonly validating: boole
 /** What the hook needs from a handle to validate. */
 type RulesHandle = Pick<
   SchemaHandleImpl,
-  "key" | "checkDependencies" | "validateRules" | "hasChecks" | "validate"
+  "key" | "checkDependencies" | "validateRules" | "hasChecks" | "validate" | "wordIssues"
 >;
 
 /**
@@ -1168,8 +1168,9 @@ interface Checked {
   /** All of it but the value, for knowing which issues still hold for another value. */
   readonly around: string;
   readonly value: unknown;
+  /** Unworded where the provider's instance validated, for wording while rendering. */
   readonly issues: Issues;
-  /** The provider's words when they were checked, which worded their issues. */
+  /** The provider's words when they were checked, which chose their messages. */
   readonly words: Words | undefined;
 }
 
@@ -1256,14 +1257,27 @@ export function useValidation<T = unknown>(
   );
   // What this render validates with, which its effects use too, never a later render's.
   const at: At | undefined = hook ? { scope, inner: hook.inner } : undefined;
+  const given = at ? { [AT]: at } : { context: scopeFor(handle, scope) };
+  // The provider's own instance can leave its checks' issues unworded, for wording while
+  // rendering, so a new translate words them in the render it comes with.
+  const unworded =
+    !!words && (typeof keyOrHandle === "string" || (!!hook && hook.lasting.schemas === schemas));
   const validate = (rules: boolean) =>
-    speak(words, words, () => {
-      const given = at ? { [AT]: at } : { context: scopeFor(handle, scope) };
-      return rules ? handle.validateRules(value, given) : handle.validate(value, given);
-    });
+    rules
+      ? speak(words, words, () => handle.validateRules(value, given))
+      : speak(words, unworded ? { messages: words!.messages } : words, () =>
+          handle.validate(value, given),
+        );
 
   // Rules are worked out on every render, so the result holds the value as they read it now.
   const rules = validate(true) as SchemaResult<unknown>;
+  /** Checks' issues worded as this render words: by its translate, with its scope. */
+  const word = (raw: Issues): Issues =>
+    unworded && raw.length > 0
+      ? speak(words, words, () =>
+          hook ? hook.wordIssues(raw, at!) : handle.wordIssues(raw, scopeFor(handle, scope)),
+        )
+      : raw;
   const needsChecks = handle.hasChecks();
 
   const [checked, setChecked] = React.useState<Checked | undefined>();
@@ -1328,11 +1342,15 @@ export function useValidation<T = unknown>(
   }, [forKey, needsChecks, options.debounce]);
 
   const settled = needsChecks && checked !== undefined && checked.for === forKey;
-  // A settled result is checked again at once for what can change it. Issues from checks worded
-  // by other messages, or another translate, are worded again. Kept answers are not asked again.
+  // A settled result is checked again at once for what can change it: other messages choose
+  // another message for its issues. Kept answers are not asked again.
   const stale =
     settled &&
-    (checked.refresh !== refresh || (checked.issues.length > 0 && checked.words !== words));
+    (checked.refresh !== refresh ||
+      (checked.issues.length > 0 &&
+        (unworded
+          ? !sameMessages(checked.words && checked.words.messages, words!.messages)
+          : checked.words !== words)));
   const again = `${forKey}\u0001${refresh}`;
   React.useEffect(() => {
     if (!stale) return;
@@ -1346,12 +1364,13 @@ export function useValidation<T = unknown>(
     };
   }, [stale, words, again]);
 
-  const checks =
+  const checks = word(
     !needsChecks || !checked
       ? NO_ISSUES
       : settled
         ? checked.issues
-        : stillHeld(checked, around, value, rules);
+        : stillHeld(checked, around, value, rules),
+  );
   // The rules' issues come first, then the checks', as `validate` gives them.
   const issues = checks.length > 0 ? [...(rules.issues || []), ...checks] : rules.issues;
   // Checking where the rules pass, or once a check is asked: for a new value, or again.

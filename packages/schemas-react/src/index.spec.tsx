@@ -1653,6 +1653,59 @@ describe("a language switch", () => {
     expect(message()).toBe("This promo code is not valid");
     expect(asked).toEqual(["WRONG123"]);
   });
+
+  test("a new translate words a check's issue in the same render, at no extra render", async () => {
+    const f = sdk();
+    const asked: string[] = [];
+    const promo = {
+      key: "promo",
+      check: async (code: string) => {
+        asked.push(code);
+        return code === "GOOD1234";
+      },
+      message: "bad",
+    };
+    let renders = 0;
+    const seen: { message?: string } = {};
+    const Promo = React.memo(function Promo({ value }: { value: string }) {
+      renders++;
+      const coupon = useSchema("coupon", { refine: [promo] });
+      seen.message = useValidation(coupon, value).issues?.[0]?.message;
+      return null;
+    });
+    let setLocale: (locale: string) => void = () => {};
+    let tick: () => void = () => {};
+    function App() {
+      const [locale, setter] = React.useState("en");
+      setLocale = setter;
+      tick = React.useReducer((count: number) => count + 1, 0)[1];
+      return (
+        // A translate written inline is another function on every render of the app.
+        <SchemasProvider translate={(issue) => words[locale][issue.message]}>
+          <Promo value="WRONG123" />
+        </SchemasProvider>
+      );
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <App />
+      </FeaturevisorProvider>,
+    );
+    await act(() => wait(10));
+    expect(seen.message).toBe("This promo code is not valid");
+
+    renders = 0;
+    act(() => tick());
+    await act(() => wait(10));
+    expect(renders).toBe(1);
+
+    renders = 0;
+    act(() => setLocale("nl"));
+    expect(seen.message).toBe("Deze kortingscode is niet geldig");
+    await act(() => wait(10));
+    expect(renders).toBe(1);
+    expect(asked).toEqual(["WRONG123"]);
+  });
 });
 
 describe("option sources in React", () => {
