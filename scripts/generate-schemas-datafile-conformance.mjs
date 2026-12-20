@@ -723,6 +723,7 @@ const byValue = (() => {
         annotations: { default: "spouse" },
       },
       consent: { type: "boolean" },
+      note: { type: "string", excluded: true },
     },
     required: ["name", "relationship"],
   };
@@ -1006,6 +1007,8 @@ const byValue = (() => {
     { name: "A", co: {}, ref: {}, maybe: {}, rows: [{ extra: {} }] },
     { name: "A", co: { name: "" }, ref: { name: " " }, maybe: { name: "" } },
     { co: { name: "B" } },
+    // An excluded field starts with its value, for when it applies, so it is a value here.
+    { co: { note: "kept" }, ref: { name: "", note: "x" } },
   ].map((saved) => ({
     schema: "person",
     saved,

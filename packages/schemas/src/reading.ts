@@ -102,7 +102,15 @@ export function readsInput(node: unknown, resolve: Resolve): boolean {
  * match. Lint refuses a field whose exclusion depends on itself, which is all
  * that could keep them from settling, and one round per mutation is then enough.
  */
-export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
+export function readingOf(
+  adjust: Adjust,
+  resolve: Resolve,
+  /**
+   * Whether excluded fields, and those of variants the value is not, stay, so
+   * what is left out is only what holds no value, as a saved record is judged.
+   */
+  keepExcluded = false,
+): Reading {
   // A value that nests through references is read once for each schema it meets,
   // however many rounds the nodes around it take.
   let known: Map<unknown, Map<unknown, unknown>> | undefined;
@@ -136,7 +144,7 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
       const field = own ? properties![key] : additionalProperties;
       if (given === undefined || !isNode(field)) continue;
       let absent =
-        isExcluded(field) ||
+        (!keepExcluded && isExcluded(field)) ||
         (isBlank(given) && childOf(resolveNode(field, resolve), "blank") === "absent");
       const found = absent ? undefined : read(field, given, depth);
       // An optional object left with no values, as a form's untouched group is, is not there.
@@ -158,7 +166,7 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
     const variant = variantFor(node, value, resolve);
     if (variant) {
       // Fields of a variant the value is not are left over from another choice, as an excluded one is.
-      const stray = strayFields(node, value, resolve);
+      const stray = keepExcluded ? [] : strayFields(node, value, resolve);
       let own = value;
       if (stray.length > 0) {
         own = assignOwn({}, value);

@@ -628,7 +628,8 @@ idiom.
   there are, never one inside a branch, with `mutation` left out of an issue
   no mutation named. Its `starts` compare
   `startingValues` from `saved`, where an optional object saved with no value
-  once read starts as one nothing was saved for.
+  at all starts as one nothing was saved for, and one that holds only an
+  excluded field's value starts from it.
 - `keptRevision` sets each step's `datafile` in turn, all with revision `1`,
   on one instance created with the first and `context`, and keeps one handle
   of `schema` from the start. After each step, compare `versionChanged`,

@@ -1498,10 +1498,12 @@ these behaviours sit beside them:
   which is then empty. An object the object around it does not require, and
   nothing was saved for, is left out even where defaults inside it would fill
   it, so an optional group starts only from a saved record. One saved with no
-  value once read, such as `{}` or only blank text where its fields say
+  value at all, such as `{}` or only blank text where its fields say
   `blank: absent`, as a form keeps a group nobody opened, is one nothing was
   saved for, as validating reads it as absent, so a restored draft validates
-  as it did. Anything saved that is not an object or a list where the
+  as it did. Exclusion plays no part here: the value of an excluded field, or
+  of a variant's field the value has not chosen, is a value, so an object that
+  holds only such values starts from them. Anything saved that is not an object or a list where the
   schema says so is kept as it is. An excluded field starts with its value like
   any other, for when it applies, and one that only other variants have is left
   out. A schema that comes back to itself where nothing is saved starts no

@@ -5646,6 +5646,7 @@ describe("what a form starts with from an empty optional object", () => {
           annotations: { default: "spouse" },
         },
         consent: { type: "boolean" },
+        note: { type: "string", excluded: true },
       },
       required: ["name", "relationship"],
     };
@@ -5672,6 +5673,12 @@ describe("what a form starts with from an empty optional object", () => {
     // One that holds a value starts from it, with the defaults it lacks.
     expect(handle.startingValues({ co: { name: "B" } })).toEqual({
       co: { name: "B", relationship: "spouse" },
+    });
+    // An excluded field starts with its value, for when it applies, so one that holds only
+    // excluded values keeps them.
+    expect(handle.startingValues({ co: { note: "kept" }, ref: { name: "", note: "x" } })).toEqual({
+      co: { note: "kept", relationship: "spouse" },
+      ref: { name: "", note: "x", relationship: "spouse" },
     });
   });
 });

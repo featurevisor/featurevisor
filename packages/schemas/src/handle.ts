@@ -1632,7 +1632,11 @@ export class SchemaHandleImpl {
     return given || (!optional && Object.keys(values).length > 0) ? values : undefined;
   }
 
-  /** Whether a saved value is an object that holds no value once read, as an untouched group does. */
+  /**
+   * Whether a saved value is an object that holds no value, as an untouched
+   * group does: empty, or with every value blank as reading reads it. An
+   * excluded field's value is a value, since it starts with it for when it applies.
+   */
   private readsAsNothing(saved: unknown): boolean {
     if (!isPlainObject(saved)) return false;
     const empty = (value: unknown) =>
@@ -1641,7 +1645,7 @@ export class SchemaHandleImpl {
     const { store } = this.shared;
     if (!store.readsInput(this.key)) return false;
     const node = this.derive("node", (described) => described);
-    return empty(readingOf(unchanged, store.resolve).read(node, saved));
+    return empty(readingOf(unchanged, store.resolve, true).read(node, saved));
   }
 
   /**
