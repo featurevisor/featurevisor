@@ -755,7 +755,7 @@ function compileArray(node: Node, resolve: Resolve): ValidateTyped {
       if (items) items(list[index], run, item!);
       else if (typeof list[index] !== "string") {
         // An array without `items` holds strings only.
-        report(run, item, "type", { type: "string", received: kindOf(list[index]) });
+        report(run, item!, "type", { type: "string", received: kindOf(list[index]) });
       }
     }
   };
