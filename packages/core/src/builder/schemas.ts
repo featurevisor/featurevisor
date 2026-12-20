@@ -564,7 +564,7 @@ function compileSchemaIssues(entries: SchemaIssueEntry[], options: DatafileSchem
 /**
  * A node as a datafile carries it, without the keys `removedKeys` names, and
  * with annotations off, with only the annotations `keptAnnotations` keeps, at
- * any depth.
+ * any depth. A node that had annotations keeps the object, empty or not.
  */
 function stripNode(node: unknown, options: DatafileSchemaOptions, root = false): unknown {
   if (Array.isArray(node)) return node.map((item) => stripNode(item, options));
@@ -578,8 +578,9 @@ function stripNode(node: unknown, options: DatafileSchemaOptions, root = false):
     const value = record[key];
     if (removed.includes(key)) continue;
     if (key === "annotations" && options.annotations === false) {
-      const kept = keptAnnotations(value);
-      if (Object.keys(kept).length > 0) result[key] = kept;
+      // Kept even when empty, since an operation that writes a lock there must reach it: one
+      // whose path reaches nothing fails every value closed.
+      result[key] = keptAnnotations(value);
     } else if (key === "mutations" && Array.isArray(value)) {
       const mutations = compileSchemaMutations(value as SchemaMutation[], options, root);
       // Mutations that wrote only annotations leave nothing to apply.
