@@ -274,6 +274,12 @@ const members = {
   membershipBusiness: describe(memberBusiness),
   membershipBusinessCompany: describe(memberBusiness.field("companyName")),
   membershipGuest: describe(memberBusiness.field("guests.0")),
+  // withInput on a field of a view keeps the view's input, so a business's billing applies,
+  // and on a field with no view around it, nothing around it excludes the field.
+  membershipBusinessBilling: describe(
+    memberBusiness.field("billing").withInput({ country: "nl", city: 5 }),
+  ),
+  membershipBilling: describe(s.get("membership").field("billing").withInput({ city: 5 })),
   booking: describe(booking),
   bookingCheckIn: describe(booking.field("checkIn")),
   bookingStreet: describe(bookingStreet),
