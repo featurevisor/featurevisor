@@ -4516,6 +4516,226 @@
           }
         }
       ]
+    },
+    {
+      "name": "a keyword from a newer release fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "integer",
+          "exclusiveMaximum": 10
+        }
+      },
+      "schema": "subject",
+      "value": 5,
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ]
+    },
+    {
+      "name": "a format from a newer release fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "a@b.example",
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ]
+    },
+    {
+      "name": "a keyword from a newer release on a field fails that field when it has a value",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string",
+              "unknownRule": true
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada",
+        "code": "x"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "code"
+          ],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ]
+    },
+    {
+      "name": "a keyword from a newer release on an absent optional field reports nothing",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string",
+              "unknownRule": true
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": []
+    },
+    {
+      "name": "a newer annotation is not a keyword and passes",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "annotations": {
+            "unknownHint": true
+          }
+        }
+      },
+      "schema": "subject",
+      "value": "a",
+      "issues": []
+    },
+    {
+      "name": "a keyword from a newer release set by a matching mutation fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "strict",
+              "conditions": [
+                {
+                  "input": "kind",
+                  "operator": "equals",
+                  "value": "strict"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "code",
+                    "unknownRule"
+                  ],
+                  "value": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "kind": "strict",
+        "code": "x"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "code"
+          ],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ]
+    },
+    {
+      "name": "a keyword from a newer release set by a mutation that does not match changes nothing",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "strict",
+              "conditions": [
+                {
+                  "input": "kind",
+                  "operator": "equals",
+                  "value": "strict"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "code",
+                    "unknownRule"
+                  ],
+                  "value": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "kind": "relaxed",
+        "code": "x"
+      },
+      "issues": []
     }
   ]
 }

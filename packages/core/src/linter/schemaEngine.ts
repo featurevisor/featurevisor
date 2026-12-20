@@ -2,6 +2,7 @@ import type { Featurevisor, FeaturevisorModule, FeaturevisorModuleApi } from "@f
 import type { Schema } from "@featurevisor/types";
 import { createSchemas, type Schemas } from "@featurevisor/schemas";
 
+import { AUTHORING_ONLY_FIELDS } from "../builder/schemas";
 import { hasOwn, isSchemaNode, mapSchemaChildren } from "../schemaNodes";
 import { toUnicodePattern } from "./schemaPatterns";
 
@@ -21,12 +22,15 @@ const noSchemas: Record<string, Schema> = {};
  * holding JSON, which schema files cannot. A pattern that compiles only
  * without the u flag reads as its rewrite, which lint warns about, and one
  * that does not compile is left out, since it has an error of its own and
- * values are not blamed for it.
+ * values are not blamed for it. Keys no datafile delivers, such as
+ * `description`, are left out, as the build leaves them out, since the
+ * package fails closed on any key it does not read.
  */
 function forEngine(node: unknown): unknown {
   if (!isSchemaNode(node)) return node;
   const copy: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(mapSchemaChildren(node, forEngine))) {
+    if (AUTHORING_ONLY_FIELDS.includes(key)) continue;
     if (key === "type" && value === "json") copy[key] = "string";
     else if (key === "pattern" && typeof value === "string") {
       const unicode = toUnicodePattern(value);

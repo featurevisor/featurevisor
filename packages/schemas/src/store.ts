@@ -192,10 +192,11 @@ export function getStore(f: Featurevisor): Store {
   resolve.node = entry;
   // A schema that fails values closed says why once per datafile, as an error.
   resolve.fail = (failure: Failure) => {
-    const { code, schema, pattern, check, path, error } = failure as Failure & Record<string, any>;
+    const { code, schema, pattern, check, path, error, keyword, format } = failure as Failure &
+      Record<string, any>;
     const name = JSON.stringify(schema);
     // A pattern fails alike in every schema, so it is reported once whichever carries it.
-    once(JSON.stringify([code, schema, pattern, check]), {
+    once(JSON.stringify([code, schema, pattern, check, keyword, format]), {
       level: "error",
       code,
       message:
@@ -205,13 +206,17 @@ export function getStore(f: Featurevisor): Store {
             ? `A mutation of schema ${name} cannot be applied, so the rules it changes fail every value.`
             : code === "schema_check_error"
               ? `Check ${JSON.stringify(check)} of schema ${name} threw or rejected, so the value it checks fails closed.`
-              : `Schema ${name} fails the value closed, since the value is nested more than ${MAX_REFERENCE_DEPTH} references deep.`,
+              : code === "schema_keyword_unsupported"
+                ? `Schema ${name} uses ${format !== undefined ? `format ${JSON.stringify(format)}` : `keyword ${JSON.stringify(keyword)}`}, which this release of @featurevisor/schemas does not read, so the values it applies to fail closed. Upgrade the package, or keep the keyword out of what this application's target delivers.`
+                : `Schema ${name} fails the value closed, since the value is nested more than ${MAX_REFERENCE_DEPTH} references deep.`,
       details:
         pattern !== undefined
           ? { pattern }
           : check !== undefined
             ? { schemaKey: schema, check, path }
-            : { schemaKey: schema },
+            : keyword !== undefined
+              ? { schemaKey: schema, keyword, ...(format !== undefined ? { format } : {}) }
+              : { schemaKey: schema },
       // The SDK leaves out an `originalError` that is undefined.
       originalError: error,
     });

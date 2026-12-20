@@ -43,6 +43,12 @@ const MAINTAINER_FIELDS = ["description", "promotable", "optionSchema"];
  */
 const ROOT_ONLY_FIELDS = ["metadata", "tags", "annotationsSchema", "embed"];
 
+/** Every key a schema file may hold that no datafile delivers, at the root or below it. */
+export const AUTHORING_ONLY_FIELDS: ReadonlyArray<string> = [
+  ...MAINTAINER_FIELDS,
+  ...ROOT_ONLY_FIELDS,
+];
+
 /**
  * The order a datafile writes a schema's keys in, whatever order its file has,
  * with any others after them in sorted order. Formatting a schema file then

@@ -56,7 +56,9 @@ export type Failure =
   | { code: "schema_mutation_error"; schema: string; error: unknown }
   | { code: "schema_reference_depth"; schema: string }
   /** A check in code or an option source's lookup that throws or rejects, by its key and its path. */
-  | { code: "schema_check_error"; schema: string; check: string; path: string; error: unknown };
+  | { code: "schema_check_error"; schema: string; check: string; path: string; error: unknown }
+  /** A key or a `format` this release does not read, from a newer release, by its name. */
+  | { code: "schema_keyword_unsupported"; schema: string; keyword: string; format?: string };
 
 /**
  * A compiled schema by key in the current datafile, for references, or
@@ -819,9 +821,76 @@ function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate 
   };
 }
 
+/**
+ * The keys a delivered node may hold in this release: the keywords this
+ * package reads, and what sits beside them. Datafiles carry no authoring
+ * keys, so any other key is a keyword from a newer release.
+ */
+const KNOWN_KEYS: ReadonlyArray<string> = [
+  "type",
+  "schema",
+  "oneOf",
+  "format",
+  "enum",
+  "const",
+  "minimum",
+  "maximum",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "items",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+  "properties",
+  "required",
+  "additionalProperties",
+  "messages",
+  "annotations",
+  "mutations",
+  "issues",
+  "hash",
+];
+
+/** The `format` values this release checks. */
+const KNOWN_FORMATS: ReadonlyArray<unknown> = ["date-time", "semver"];
+
+/**
+ * What a node holds that this release cannot read, a key or a `format`, or
+ * undefined. Keys under `annotations` and `messages` are not keywords, so
+ * a newer annotation never fails a schema.
+ */
+function unsupportedKeyword(
+  node: Record<string, unknown>,
+): Extract<Failure, { code: "schema_keyword_unsupported" }> | undefined {
+  for (const key of Object.keys(node)) {
+    if (KNOWN_KEYS.indexOf(key) === -1) {
+      return { code: "schema_keyword_unsupported", schema: "", keyword: key };
+    }
+  }
+  if (hasOwn(node, "format") && KNOWN_FORMATS.indexOf(node.format) === -1) {
+    return {
+      code: "schema_keyword_unsupported",
+      schema: "",
+      keyword: "format",
+      format: String(node.format),
+    };
+  }
+  return undefined;
+}
+
 /** Compiles a schema node into a function that validates a value, with its messages and title in scope. */
 export function compileNode(node: unknown, resolve: Resolve): Validate {
   if (!isPlainObject(node)) return () => {};
+  // A keyword from a newer release fails the node closed, rather than letting
+  // through what its rule would refuse.
+  const unsupported = unsupportedKeyword(node);
+  if (unsupported) {
+    return (_value, run, at) => {
+      resolve.fail({ ...unsupported, schema: run.schema });
+      report(run, at, "refineError", {});
+    };
+  }
   if (Array.isArray(node.mutations) && node.mutations.length > 0) {
     return compileMutations(node as Node, resolve);
   }
