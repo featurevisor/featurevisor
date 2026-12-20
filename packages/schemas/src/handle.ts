@@ -19,7 +19,6 @@ import {
   missingParams,
   report,
   sameJson,
-  textOf,
   titleOf,
   translate,
   type Matcher,
@@ -45,7 +44,6 @@ import {
   type PathStep,
 } from "./paths.js";
 import { readingOf } from "./reading.js";
-import type { Reader } from "./keywords.js";
 import { locate, type Scope, type Store, type Walk } from "./store.js";
 import type { StandardSchemaV1 } from "./standard.js";
 import type {

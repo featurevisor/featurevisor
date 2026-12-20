@@ -374,16 +374,20 @@ export type Refinement<
   ? UntypedRefinement<TInput, TResult>
   : RootRefinement<TInput, TResult> | FieldRefinement<TInput, FieldPath<TInput>, TResult>;
 
+/** Nothing more a form's messages take. */
+type NoMessages = { readonly [K in never]?: never };
+
 /** The messages of a list's items, under `"[]"`. */
-type ItemMessages<T> = T extends ReadonlyArray<infer I> ? { readonly "[]"?: FormMessages<I> } : {};
+type ItemMessages<T> =
+  T extends ReadonlyArray<infer I> ? { readonly "[]"?: FormMessages<I> } : NoMessages;
 
 /** The messages of an object's fields, nested by key. */
 type NestedMessages<T> =
   T extends ReadonlyArray<unknown>
-    ? {}
+    ? NoMessages
     : T extends object
       ? { readonly [K in keyof T & string]?: FormMessages<T[K]> }
-      : {};
+      : NoMessages;
 
 /**
  * A form's messages, typed by its schema: a message per issue code, and a map

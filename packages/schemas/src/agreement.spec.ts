@@ -126,7 +126,6 @@ const untitled = (issues: any[]) =>
     path,
     params: { ...params, title: undefined, titles: undefined },
   }));
-const sorted = (list: string[]) => [...list].sort();
 
 const show = (value: unknown) =>
   JSON.stringify(value, (_, each) => (Number.isNaN(each) ? "NaN" : each));
