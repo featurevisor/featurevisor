@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
   "description": "Featurevisor SDK compatibility contracts, including evaluated variable requirements",
   "requiredFeatureGroupInputs": [
     { "a": false, "b": false },
@@ -2206,9 +2206,51 @@
       "expected": false
     },
     {
-      "name": "date rejects date only",
+      "name": "date alone is midnight UTC",
       "condition": { "attribute": "date", "operator": "before", "value": "2024-03-01T00:00:00Z" },
       "context": { "date": "2024-02-29" },
+      "expected": true
+    },
+    {
+      "name": "date alone as the expected operand",
+      "condition": { "attribute": "date", "operator": "before", "value": "2024-03-01" },
+      "context": { "date": "2024-02-29T23:59:59.999Z" },
+      "expected": true
+    },
+    {
+      "name": "date alone equals itself",
+      "condition": { "attribute": "date", "operator": "before", "value": "2024-03-01" },
+      "context": { "date": "2024-03-01" },
+      "expected": false
+    },
+    {
+      "name": "date alone equals midnight UTC",
+      "condition": { "attribute": "date", "operator": "after", "value": "2024-03-01T00:00:00Z" },
+      "context": { "date": "2024-03-01" },
+      "expected": false
+    },
+    {
+      "name": "date alone after an instant with an offset",
+      "condition": { "attribute": "date", "operator": "after", "value": "2024-03-01T00:30:00+01:00" },
+      "context": { "date": "2024-03-01" },
+      "expected": true
+    },
+    {
+      "name": "date alone rejects February 30",
+      "condition": { "attribute": "date", "operator": "before", "value": "2024-03-01" },
+      "context": { "date": "2024-02-30" },
+      "expected": false
+    },
+    {
+      "name": "date alone as the expected operand rejects February 30",
+      "condition": { "attribute": "date", "operator": "after", "value": "2024-02-30" },
+      "context": { "date": "2024-03-01" },
+      "expected": false
+    },
+    {
+      "name": "date alone rejects a month of one digit",
+      "condition": { "attribute": "date", "operator": "before", "value": "2024-04-01" },
+      "context": { "date": "2024-3-001" },
       "expected": false
     },
     {

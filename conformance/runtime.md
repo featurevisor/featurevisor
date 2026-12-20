@@ -602,14 +602,20 @@ three digits, without rounding, for millisecond precision. Invalid
 operands make both `before` and `after` false; they must not roll into another
 month. CLI validation uses the same format for authored operands and test checks.
 
+`before` and `after` also read a date alone, exactly `YYYY-MM-DD` for a day that
+exists, on either side, as midnight UTC of that day. Two dates then compare as
+calendar days, and a date with a timestamp as that midnight against the instant.
+Nothing else reads one: a value with `format: date-time` is a timestamp, and one
+with `format: date` a date alone.
+
 Native date values are accepted only when they represent an instant, with a time
 and an offset or UTC. They use the same calendar range and millisecond precision
 as strings, including fractions before the Unix epoch. Where a native type
 retains a local year or explicit offset, the written year must also be within
 0001 to 9999 and the offset magnitude must not exceed 14 hours. Native offset
 precision is retained when converting to UTC, before truncating milliseconds.
-Date only or timezone
-free values are not timestamps. Plain Ruby `Date`, Python `date` and naive
+Native values without a time or a timezone
+are not timestamps, and a date alone is read from text only. Plain Ruby `Date`, Python `date` and naive
 `datetime`, Java `LocalDate` and `LocalDateTime`, .NET `DateOnly` and unspecified
 `DateTime`, and Elixir `Date` and `NaiveDateTime` do not match date comparisons.
 
@@ -630,7 +636,7 @@ free values are not timestamps. Plain Ruby `Date`, Python `date` and naive
 Go's zero `time.Time` is the valid instant at the start of year 0001, not a
 missing date. Omit the context entry or use a nil pointer for an unknown date.
 
-Authoring lint restricts date only attribute schemas to `before`, `after`,
+Authoring lint restricts date and timestamp attribute schemas to `before`, `after`,
 `exists`, `notExists`, `isNull` and `notNull`. It validates date enum and const
 literals as timestamps. Variable schemas may constrain strings with
 `format: date-time`; this remains an authoring constraint, not a datafile field.

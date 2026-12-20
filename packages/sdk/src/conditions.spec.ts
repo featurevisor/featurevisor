@@ -21,7 +21,7 @@ const today = JSON.parse(
 
 describe("sdk: Conditions", function () {
   it("keeps today's answer for every comparison with a literal value", () => {
-    expect(today.version).toBe(1);
+    expect(today.version).toBe(2);
     expect(today.cases.length).toBeGreaterThan(150);
     for (const testCase of today.cases) {
       expect([
@@ -111,8 +111,8 @@ describe("sdk: Conditions", function () {
   });
 
   it("executes every shared condition conformance case", () => {
-    expect(conformance.version).toBe(16);
-    expect(conformance.conditionCases).toHaveLength(189);
+    expect(conformance.version).toBe(17);
+    expect(conformance.conditionCases).toHaveLength(196);
     expect(
       conformance.conditionCases.filter((testCase: { condition: Condition }) =>
         /includesAny|notIncludesAny/.test(JSON.stringify(testCase.condition)),

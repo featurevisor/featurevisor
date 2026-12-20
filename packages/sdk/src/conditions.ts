@@ -16,9 +16,11 @@ export type GetRegex = (regexString: string, regexFlags: string) => RegExp;
 
 /**
  * Parse the shared calendar, timezone and millisecond date comparison format.
+ * With `dates`, as `before` and `after` read both sides, a date alone, such as
+ * 2026-12-24, is midnight UTC of that day.
  * @internal Shared with the CLI, not a supported application API.
  */
-export function getPortableTimestamp(value: unknown): number | null {
+export function getPortableTimestamp(value: unknown, dates?: boolean): number | null {
   if (value instanceof Date) {
     const timestamp = value.getTime();
     return timestamp >= -62135596800000 && timestamp <= 253402300799999 ? timestamp : null;
@@ -26,7 +28,7 @@ export function getPortableTimestamp(value: unknown): number | null {
   if (typeof value !== "string") return null;
   const parts =
     /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/.exec(
-      value,
+      dates && value.length === 10 ? `${value}T00:00:00Z` : value,
     );
   if (!parts) return null;
   const year = +parts[1],
@@ -186,8 +188,8 @@ export function valueIsMatched(
     return contextValueFromPath !== value;
   } else if (operator === "before" || operator === "after") {
     // date comparisons
-    const dateInContext = getPortableTimestamp(contextValueFromPath);
-    const dateInCondition = getPortableTimestamp(value);
+    const dateInContext = getPortableTimestamp(contextValueFromPath, true);
+    const dateInCondition = getPortableTimestamp(value, true);
 
     if (dateInContext === null || dateInCondition === null) {
       return false;

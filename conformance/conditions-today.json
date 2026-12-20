@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "description": "How every operator answers a comparison with a literal value today, with the attribute present, missing, null and of another type. Comparisons with a literal value keep these answers in every SDK. Run each case with the SDK's condition matcher, as sdk-v3.json conditionCases run.",
   "cases": [
     {
@@ -1368,7 +1368,7 @@
       "context": {
         "subject": "2025-12-31"
       },
-      "expected": false
+      "expected": true
     },
     {
       "name": "after: matching (\"2026-01-02T00:00:00Z\")",
@@ -1438,7 +1438,7 @@
       "context": {
         "subject": "2026-01-02"
       },
-      "expected": false
+      "expected": true
     },
     {
       "name": "includes: matching ([\"x\",\"y\"])",

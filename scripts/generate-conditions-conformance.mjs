@@ -5,8 +5,9 @@ import { allConditionsAreMatched, createFeaturevisor } from "../packages/sdk/nod
 
 // conditions-today.json pins how every operator answers a literal comparison
 // today, with the attribute present, missing, null and of another type. Its
-// answers must never change: comparisons with a literal `value` keep this
-// behaviour in every SDK, whatever is added beside them.
+// answers do not change by accident: comparisons with a literal `value` keep
+// this behaviour in every SDK, whatever is added beside them. Version 2 changed
+// one on purpose, when `before` and `after` learned to read a date alone.
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -113,10 +114,11 @@ for (const operator of ["notIn", "notIncludes", "notContains", "notIncludesAny",
     false,
     `${operator} does not match a missing attribute`,
   );
-assert.equal(answer("before: also"), false, "a plain date compares with nothing today");
+for (const operator of ["before", "after"])
+  assert.equal(answer(`${operator}: also`), true, "a date alone is midnight UTC");
 
 const fixture = {
-  version: 1,
+  version: 2,
   description:
     "How every operator answers a comparison with a literal value today, with the attribute present, missing, null and of another type. Comparisons with a literal value keep these answers in every SDK. Run each case with the SDK's condition matcher, as sdk-v3.json conditionCases run.",
   cases,
@@ -1162,11 +1164,15 @@ if (process.argv.includes("--check") || process.argv.includes("--write")) {
       console.log(`Checked ${name}`);
     } else {
       if (value === fixture) {
-        // Today's answers never change, so a regenerated case must keep the answer it pinned.
-        const pinned = JSON.parse(readFileSync(url, "utf8")).cases;
-        for (const entry of pinned) {
+        // Today's answers stay, so a regenerated case must keep the answer it pinned, unless
+        // the fixture's version says one changes on purpose. Then each is named, for a review.
+        const pinned = JSON.parse(readFileSync(url, "utf8"));
+        for (const entry of pinned.cases) {
           const now = cases.find((candidate) => candidate.name === entry.name);
-          if (now) assert.equal(now.expected, entry.expected, `${entry.name} changed its answer`);
+          if (!now || now.expected === entry.expected) continue;
+          const changed = `${entry.name} changed its answer`;
+          assert.notEqual(pinned.version, fixture.version, changed);
+          console.log(changed);
         }
       }
       writeFileSync(url, source);

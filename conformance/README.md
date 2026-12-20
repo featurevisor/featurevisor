@@ -43,6 +43,10 @@ accents, CJK and an emoji. Run them on every platform the SDK compiles for:
 Dart's web build multiplied 32-bit values as doubles and bucketed every
 rollout differently, which only rollouts below 100 percent show.
 
+Version 17 lets `before` and `after` read a date alone, `YYYY-MM-DD`, as
+midnight UTC on either side. It changes the answer of one case, which expected
+no match, and adds seven, bringing `conditionCases` to 196.
+
 ## Unified conditions and the native release gate
 
 The v4 CLI emits `schemaVersion: "4"`. The v4 SDK also reads v3 datafiles.
@@ -391,13 +395,14 @@ diagnostic codes with `diagnostics`, none when it is absent.
 
 ## Conditions today
 
-`conditions-today.json` version 1 pins how every operator answers a comparison
+`conditions-today.json` version 2 pins how every operator answers a comparison
 with a literal `value`, with the attribute present and matching, present and
 not matching, of another type, missing and null, plus a few values an operator
 reads specially, such as empty lists and plain dates. Run each case with the
 SDK's condition matcher, as `sdk-v3.json` runs `conditionCases`, and compare
 the answer with `expected`. These answers never change: a comparison with a
-literal keeps them whatever is added beside it. A literal `notEquals` matches a
+literal keeps them whatever is added beside it, and version 2 changed only a
+date alone, which `before` and `after` now read. A literal `notEquals` matches a
 missing attribute, while `notIn`, `notIncludes`, `notContains`,
 `notIncludesAny` and `notMatches` do not. Pass this fixture before changing
 anything else in a condition engine. `scripts/generate-conditions-conformance.mjs`
