@@ -262,6 +262,62 @@ type StepEntries<C, P extends string, D extends number> = [C] extends [never]
  */
 export type FieldPath<T> = unknown extends T ? string : FieldEntries<T, "", 6>["path"];
 
+/** A key's text up to the next dot or bracket, and what is left after it. */
+type KeyRun<P extends string, Key extends string = ""> = P extends `${infer C}${infer Rest}`
+  ? C extends "." | "["
+    ? [Key, P]
+    : KeyRun<Rest, `${Key}${C}`>
+  : [Key, ""];
+
+/** A literal path's steps, as `field` reads them: keys, indexes, `[]`, `*` and quoted keys. */
+type PathSteps<P extends string, Steps extends string[] = []> = P extends ""
+  ? Steps
+  : P extends `.${infer Rest}`
+    ? PathSteps<Rest, Steps>
+    : P extends `["${infer Key}"]${infer Rest}`
+      ? PathSteps<Rest, [...Steps, Key]>
+      : P extends `['${infer Key}']${infer Rest}`
+        ? PathSteps<Rest, [...Steps, Key]>
+        : P extends `[${infer Inside}]${infer Rest}`
+          ? PathSteps<Rest, [...Steps, Inside extends "" ? "[]" : Inside]>
+          : KeyRun<P> extends [infer Key extends string, infer Rest extends string]
+            ? PathSteps<Rest, [...Steps, Key]>
+            : Steps;
+
+/** What one step leads to in a value, or never for a step into text, a number or another leaf. */
+type StepInto<T, Step extends string> = T extends readonly (infer Item)[]
+  ? Step extends "[]" | `${number}`
+    ? Item
+    : never
+  : T extends Primitive
+    ? never
+    : T extends object
+      ? Step extends KnownKeys<T>
+        ? T[Step & keyof T]
+        : string extends keyof T
+          ? T[string & keyof T]
+          : never
+      : never;
+
+/** What a literal path leads to in a value, step by step, or never where a step goes into a leaf. */
+type ValueThrough<T, Steps extends string[]> = Steps extends [
+  infer Step extends string,
+  ...infer Rest extends string[],
+]
+  ? ValueThrough<StepInto<Exclude<T, null | undefined>, Step>, Rest>
+  : T;
+
+/**
+ * A path `field` takes, checked step by step where its type is known, so a
+ * key that holds a dot, written unquoted, such as `labels.member.joined` where
+ * `member.joined` is a key, is refused, since its second step goes into a leaf.
+ */
+export type CheckedPath<T, P extends string> = unknown extends T
+  ? P
+  : [ValueThrough<T, PathSteps<P>>] extends [never]
+    ? never
+    : P;
+
 /** The type of the value at a field path of `T`. */
 export type FieldValue<T, P extends string> = unknown extends T
   ? unknown
@@ -727,7 +783,7 @@ export interface SchemaHandleBase<
    * `field("items[].name")`, typed by the field with a typed schema.
    */
   field<P extends FieldPath<T>>(
-    path: P,
+    path: CheckedPath<T, P>,
   ): SchemaHandle<FieldValue<T, P>, TAsync, VocabularyAt<V, P>, TContext>;
   /**
    * A list's row by its index, a whole number from 0, the same handle as

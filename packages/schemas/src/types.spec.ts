@@ -245,6 +245,32 @@ describe("typed field paths", () => {
     const wrong: FieldPath<Club> = "labels.member.joined";
     void [quoted, dotted, wrong];
     expectExactType<IsExact<FieldValue<Club, 'labels["member.joined"]'>, boolean>>(true);
+
+    // field checks a literal path step by step, so an open object's dotted key is refused too.
+    type Open = {
+      labels: { "member.joined": boolean; [key: string]: boolean };
+      rows: { tags: Record<string, string> }[];
+      note?: string | null;
+    };
+    const typedField = (handle: SchemaHandle<Open>) => {
+      expectExactType<
+        IsExact<ReturnType<typeof handle.field<'labels["member.joined"]'>>, SchemaHandle<boolean>>
+      >(true);
+      handle.field("labels.colour");
+      handle.field('labels["a.b"]');
+      handle.field("labels.*");
+      handle.field("rows.0.tags.x");
+      handle.field("rows[].tags");
+      handle.field('rows[0].tags["x.y"]');
+      handle.field("note");
+      // @ts-expect-error a key that holds a dot reads as two steps, the second into a leaf
+      handle.field("labels.member.joined");
+      // @ts-expect-error a step into an open object's value, which is a leaf
+      handle.field("rows.0.tags.x.y");
+      // @ts-expect-error a step into text
+      handle.field("note.length");
+    };
+    void typedField;
   });
 
   test("an untyped handle takes any path", () => {
