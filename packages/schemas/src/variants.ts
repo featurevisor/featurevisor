@@ -2,6 +2,7 @@ import {
   annotationsOf,
   childOf,
   followNode,
+  isNode,
   isPlainObject,
   sameJson,
   type Resolve,
@@ -28,7 +29,7 @@ interface Known {
 
 const known = new WeakMap<object, Known>();
 
-const fieldsOf = (node: Node): Node => (isPlainObject(node.properties) ? node.properties : {});
+const fieldsOf = (node: Node): Node => (isNode(node.properties) ? node.properties : {});
 
 /** The constant a branch's field holds, or undefined for a field that holds no one text, number or boolean. */
 function constantAt(branch: Node, key: string, resolve: Resolve): unknown {
@@ -40,8 +41,8 @@ function constantAt(branch: Node, key: string, resolve: Resolve): unknown {
 function find(nodes: ReadonlyArray<unknown>, resolve: Resolve): Variants | undefined {
   const branches = nodes.filter(
     (node): node is Node =>
-      isPlainObject(node) &&
-      isPlainObject(node.properties) &&
+      isNode(node) &&
+      isNode(node.properties) &&
       (node.type === undefined || node.type === "object"),
   );
   if (branches.length < 2 || branches.length !== nodes.length) return undefined;

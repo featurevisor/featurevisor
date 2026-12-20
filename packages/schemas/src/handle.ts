@@ -474,7 +474,7 @@ export class SchemaHandleImpl {
       steps,
       undefined,
       view
-        ? { value: values, from: view.from, adjust: adjuster(run.match, true) }
+        ? { value: values, from: view.from, adjust: adjuster(run.match, true, run.matched) }
         : this.plainWalk(),
     );
     if (!field) return undefined;
@@ -763,14 +763,16 @@ export class SchemaHandleImpl {
 
   private run(scope: Scope): Run {
     const { store, options: instance } = this.shared;
+    const matched: unknown[] = [];
     return {
       schema: this.key,
       issues: [],
       failed: false,
       match: scope.match,
       read: scope.read,
+      matched,
       reading: store.readsInput(this.key)
-        ? readingOf(adjuster(scope.match, true), store.resolve)
+        ? readingOf(adjuster(scope.match, true, matched), store.resolve)
         : undefined,
       sources: {
         form: this.getOptions()?.messages,

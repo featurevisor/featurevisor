@@ -35,13 +35,13 @@ export type Adjust = (node: unknown, value: unknown) => unknown;
  * is thrown on instead, so the walk stops: the value fails closed, and nothing
  * words issues the caller never gets.
  */
-export function adjuster(match: Matcher, failClosed = false): Adjust {
+export function adjuster(match: Matcher, failClosed = false, remembered?: unknown[]): Adjust {
   return (node, value) => {
     if (!isPlainObject(node) || !Array.isArray(node.mutations) || node.mutations.length === 0)
       return node;
     let matched: string;
     try {
-      matched = matchingMutations(node as never, value, match);
+      matched = matchingMutations(node as never, value, match, remembered);
     } catch (error) {
       if (failClosed) throw error;
       return node;

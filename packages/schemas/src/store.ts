@@ -10,6 +10,7 @@ import {
   referenceOf,
   compileNode,
   compilePattern,
+  isNode,
   isPlainObject,
   MAX_REFERENCE_DEPTH,
   type Failure,
@@ -405,7 +406,7 @@ const STRING_ITEMS = Object.freeze({ type: "string" });
 
 /** Whether an object lists a field. */
 const hasField = (node: Record<string, unknown>, key: string): boolean =>
-  isPlainObject(node.properties) && hasOwn(node.properties, key);
+  isNode(node.properties) && hasOwn(node.properties, key);
 
 /**
  * Follows a path from a node, through references, `properties`, array items and
@@ -445,13 +446,13 @@ export function locate(
     for (;;) {
       // Variants of variants are new objects each time, so the count stops them too.
       if (
-        !isPlainObject(resolved) ||
+        !isNode(resolved) ||
         passed.indexOf(resolved) !== -1 ||
         passed.length > MAX_REFERENCE_DEPTH
       )
         return undefined;
       passed.push(resolved);
-      if (isPlainObject(resolved.messages))
+      if (isNode(resolved.messages))
         scopes.push({ messages: resolved.messages as SchemaMessages, base: mpath.length });
       const key = resolved.schema;
       let variant = typeof key === "string" ? undefined : variantFor(resolved, value, resolve);
@@ -481,16 +482,16 @@ export function locate(
       const properties = resolved.properties;
       // A key the object requires is required whatever `properties` holds.
       required = Array.isArray(resolved.required) && resolved.required.indexOf(step.key) !== -1;
-      if (!required && isPlainObject(resolved.dependentRequired)) {
+      if (!required && isNode(resolved.dependentRequired)) {
         const keys = requiredKeys(resolved, value);
         required = keys.has(step.key);
         dependentOn = keys.get(step.key);
       }
-      if (isPlainObject(properties) && hasOwn(properties, step.key)) {
+      if (isNode(properties) && hasOwn(properties, step.key)) {
         node = properties[step.key];
         excluded = excluded || childOf(node, "excluded") === true;
         mpath.push(step.key);
-      } else if (isPlainObject(resolved.additionalProperties)) {
+      } else if (isNode(resolved.additionalProperties)) {
         node = resolved.additionalProperties;
         mpath.push("*");
       } else return undefined;
@@ -502,7 +503,7 @@ export function locate(
     }
 
     if (step.kind === "values") {
-      if (!isPlainObject(resolved.additionalProperties)) return undefined;
+      if (!isNode(resolved.additionalProperties)) return undefined;
       node = resolved.additionalProperties;
       mpath.push("*");
       // `*` names no one value.

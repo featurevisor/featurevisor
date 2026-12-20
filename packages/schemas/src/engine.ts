@@ -38,6 +38,12 @@ export interface Position extends MessageLookup {
  * its fields. `mkey` is what the message path adds: the key, `"[]"` for an
  * item, `"*"` for an open object's value, or nothing for a key the object
  * words itself.
+ *
+ * An object or a list walks its fields or items with one place, moved from
+ * one to the next, and a node with messages or a title sets them on the place
+ * while its rules run. That is safe because nothing keeps a place once the
+ * walk below it returns: an issue takes its path and its words as it is
+ * reported.
  */
 class Place implements Position {
   private madePath?: PathKey[];
@@ -47,14 +53,27 @@ class Place implements Position {
 
   constructor(
     private readonly parent: Position,
-    private readonly key: PathKey,
-    private readonly mkey: string | undefined,
-    readonly scopes: ReadonlyArray<MessageScope>,
+    private key: PathKey,
+    private mkey: string | undefined,
+    public scopes: ReadonlyArray<MessageScope>,
     readonly around?: unknown,
-    readonly title?: string,
+    public title?: string,
   ) {
     this.depth = depthOf(parent) + 1;
     this.mdepth = mdepthOf(parent) + (mkey === undefined ? 0 : 1);
+  }
+
+  /** The sibling at `key`, whose message path adds `mkey`, which is never absent here. */
+  move(key: PathKey, mkey: string): this {
+    if (key !== this.key) {
+      this.key = key;
+      this.madePath = undefined;
+    }
+    if (mkey !== this.mkey) {
+      this.mkey = mkey;
+      this.madeMpath = undefined;
+    }
+    return this;
   }
 
   get path(): ReadonlyArray<PathKey> {
@@ -66,14 +85,6 @@ class Place implements Position {
       this.madeMpath =
         this.mkey === undefined ? this.parent.mpath : [...this.parent.mpath, this.mkey];
     return this.madeMpath;
-  }
-
-  /** The same place, under other messages and a title. */
-  within(scopes: ReadonlyArray<MessageScope>, title: string | undefined): Place {
-    const place = new Place(this.parent, this.key, this.mkey, scopes, this.around, title);
-    place.madePath = this.madePath;
-    place.madeMpath = this.madeMpath;
-    return place;
   }
 }
 
@@ -112,6 +123,12 @@ export interface Run {
   readonly read?: Reader;
   /** How the value is read, for a schema that does not read every value as given. */
   reading?: Reading;
+  /**
+   * The mutations that matched each node and value this validation has asked
+   * about, as node, value and id in turn, so reading a value and judging it ask
+   * the SDK once.
+   */
+  matched?: unknown[];
 }
 
 export type Validate = (value: unknown, run: Run, at: Position) => void;
@@ -189,6 +206,15 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
     prototype === null ||
     Object.getPrototypeOf(prototype) === null
   );
+}
+
+/**
+ * Whether a schema node, or a part of one such as `properties`, is an object.
+ * Nodes come from a datafile, which is JSON, so they need no prototype check:
+ * only values given to validate do.
+ */
+export function isNode(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** A plain object's own value for a key, or undefined for anything else. */
@@ -371,11 +397,7 @@ export function pastReference(
   let index = 0;
   while (index < path.length) {
     const part = path[index];
-    if (
-      isPlainObject(node) &&
-      typeof node.schema === "string" &&
-      BESIDE_REFERENCE.indexOf(part) === -1
-    )
+    if (isNode(node) && typeof node.schema === "string" && BESIDE_REFERENCE.indexOf(part) === -1)
       return path.slice(0, index);
     if (part === "properties") node = childOf(childOf(node, part), path[index + 1] as string);
     else if (part === "items" || part === "additionalProperties") node = childOf(node, part);
@@ -394,8 +416,8 @@ export function annotationsOf(
   resolve: Resolve,
   seen = new Set<string>(),
 ): Record<string, unknown> | undefined {
-  if (!isPlainObject(node)) return undefined;
-  const own = isPlainObject(node.annotations) ? node.annotations : undefined;
+  if (!isNode(node)) return undefined;
+  const own = isNode(node.annotations) ? node.annotations : undefined;
   if (typeof node.schema !== "string" || seen.has(node.schema)) return own;
   seen.add(node.schema);
   const referenced = annotationsOf(referenceOf(node, resolve), resolve, seen);
@@ -415,7 +437,7 @@ function ownTitle(annotations: unknown): string | undefined {
 
 /** What an `enum`'s `options` annotation says about one value, keyed by the value, or a value's JSON text. */
 export function optionEntry(node: Node, value: unknown): Record<string, unknown> | undefined {
-  const options = isPlainObject(node.annotations) ? node.annotations.options : undefined;
+  const options = isNode(node.annotations) ? node.annotations.options : undefined;
   const key = typeof value === "string" ? value : JSON.stringify(value);
   const entry = childOf(options, key);
   return isPlainObject(entry) ? entry : undefined;
@@ -437,9 +459,8 @@ function ownScopes(
   scopes: MessageScope[] = [],
   seen = new Set<string>(),
 ): MessageScope[] {
-  if (!isPlainObject(node)) return scopes;
-  if (isPlainObject(node.messages))
-    scopes.push({ messages: node.messages as SchemaMessages, base });
+  if (!isNode(node)) return scopes;
+  if (isNode(node.messages)) scopes.push({ messages: node.messages as SchemaMessages, base });
   if (typeof node.schema === "string" && !seen.has(node.schema)) {
     seen.add(node.schema);
     ownScopes(referenceOf(node, resolve), base, resolve, scopes, seen);
@@ -466,7 +487,7 @@ export function resolveNode(node: unknown, resolve: Resolve, value?: unknown): N
 
 /** The node a reference leads to, through any chain of references. */
 export function followNode(node: unknown, resolve: Resolve, seen?: Set<string>): Node | undefined {
-  if (!isPlainObject(node)) return undefined;
+  if (!isNode(node)) return undefined;
   const key = node.schema;
   if (typeof key !== "string") return node as Node;
   // The set of references followed, made only for a node that is one.
@@ -629,7 +650,15 @@ function ofRules<T>(node: Node, take: (rules: Node) => T): (rules: Node) => T {
   return (rules) => (rules === node ? own : take(rules));
 }
 
-function compileString(node: Node, resolve: Resolve): ValidateTyped {
+function compileString(node: Node, resolve: Resolve): ValidateTyped | undefined {
+  // Without a keyword of its own, read or written, text takes no rule beyond its type.
+  if (
+    node.minLength === undefined &&
+    node.maxLength === undefined &&
+    node.format === undefined &&
+    node.pattern === undefined
+  )
+    return undefined;
   const lengths = ofRules(node, (rules) => ({
     minLength: numberIn(rules, "minLength"),
     maxLength: numberIn(rules, "maxLength"),
@@ -642,7 +671,12 @@ function compileString(node: Node, resolve: Resolve): ValidateTyped {
     const text = value as string;
     const { minLength, maxLength } = lengths(rules);
     if (format !== undefined && !matchesFormat(format, text)) report(run, at, "format", { format });
-    if (minLength !== undefined || maxLength !== undefined) {
+    // Text holds between half its UTF-16 length, rounded up, and all of it in code points,
+    // so it is counted only when those bounds do not settle both limits.
+    if (
+      (minLength !== undefined && (text.length + 1) >> 1 < minLength) ||
+      (maxLength !== undefined && text.length > maxLength)
+    ) {
       const length = codePointLength(text);
       if (minLength !== undefined && length < minLength) {
         report(run, at, "minLength", { minLength, length });
@@ -669,7 +703,16 @@ export function numbersOf(node: Record<string, unknown>) {
   };
 }
 
-function compileNumber(node: Node): ValidateTyped {
+function compileNumber(node: Node): ValidateTyped | undefined {
+  // Without a keyword of its own, read or written, a number takes no rule beyond its type.
+  if (
+    node.minimum === undefined &&
+    node.maximum === undefined &&
+    node.exclusiveMinimum === undefined &&
+    node.exclusiveMaximum === undefined &&
+    node.multipleOf === undefined
+  )
+    return undefined;
   const numbers = ofRules(node, numbersOf);
   return (value, run, at, rules) => {
     const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = numbers(rules);
@@ -705,9 +748,10 @@ function compileArray(node: Node, resolve: Resolve): ValidateTyped {
     }
     const repeated = unique ? repeatedAt(list) : -1;
     if (repeated !== -1) report(run, at, "uniqueItems", { index: repeated });
+    const item = list.length > 0 ? new Place(at, 0, "[]", at.scopes, at.around) : undefined;
     for (let index = 0; index < list.length; index++) {
-      const item = new Place(at, index, "[]", at.scopes, at.around);
-      if (items) items(list[index], run, item);
+      item!.move(index, "[]");
+      if (items) items(list[index], run, item!);
       else if (typeof list[index] !== "string") {
         // An array without `items` holds strings only.
         report(run, item, "type", { type: "string", received: kindOf(list[index]) });
@@ -766,43 +810,68 @@ function compileObject(node: Node, resolve: Resolve): Validate {
     for (const key of Object.keys(properties))
       compiledProperties.set(key, compileNode(properties[key], resolve));
   }
-  // Without `dependentRequired`, what an object requires is the same for every value.
+  // Without `dependentRequired`, what an object requires is the same for every value, and
+  // what does not apply is never asked for.
   const required = isPlainObject(node.dependentRequired)
     ? undefined
-    : Array.from(requiredKeys(node, {}));
+    : Array.from(requiredKeys(node, {}).keys()).filter(
+        (key) => childOf(childOf(properties, key), "excluded") !== true,
+      );
+  // A plain object inherits only `Object.prototype`'s names, so any other key it lacks reads undefined.
+  const inherited = required && required.map((key) => key in Object.prototype);
   const additional = node.additionalProperties;
   const compiledAdditional = isPlainObject(additional)
     ? compileNode(additional, resolve)
     : undefined;
 
+  const missing = (key: string, dependentOn: string | undefined, run: Run, at: Position) =>
+    report(
+      run,
+      missingField(
+        [...at.path, key],
+        [...at.mpath, key],
+        at.scopes,
+        childOf(properties, key),
+        resolve,
+      ),
+      "required",
+      missingParams(key, dependentOn),
+    );
+
   return (value, run, at) => {
     const object = value as Record<string, unknown>;
 
     // Each key the object requires must be there, whatever `properties` holds.
-    for (const [key, dependentOn] of required || requiredKeys(node, object)) {
-      if (hasOwn(object, key) && object[key] !== undefined) continue;
-      const field = childOf(properties, key);
-      // What does not apply is never asked for.
-      if (childOf(field, "excluded") === true) continue;
-      report(
-        run,
-        missingField([...at.path, key], [...at.mpath, key], at.scopes, field, resolve),
-        "required",
-        missingParams(key, dependentOn),
-      );
+    if (required) {
+      for (let index = 0; index < required.length; index++) {
+        const key = required[index];
+        if (object[key] === undefined || (inherited![index] && !hasOwn(object, key)))
+          missing(key, undefined, run, at);
+      }
+    } else {
+      for (const [key, dependentOn] of requiredKeys(node, object)) {
+        if (hasOwn(object, key) && object[key] !== undefined) continue;
+        if (childOf(childOf(properties, key), "excluded") === true) continue;
+        missing(key, dependentOn, run, at);
+      }
     }
 
-    for (const key of Object.keys(object)) {
+    let field: Place | undefined;
+    const keys = Object.keys(object);
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index];
       const child = object[key];
       // A key whose value is `undefined` counts as absent, as form state often holds.
       if (child === undefined) continue;
       const property = compiledProperties.get(key);
       if (property) {
-        property(child, run, new Place(at, key, key, at.scopes, object));
+        field = field ? field.move(key, key) : new Place(at, key, key, at.scopes, object);
+        property(child, run, field);
       } else if (additional === true) {
         continue;
       } else if (compiledAdditional) {
-        compiledAdditional(child, run, new Place(at, key, "*", at.scopes, object));
+        field = field ? field.move(key, "*") : new Place(at, key, "*", at.scopes, object);
+        compiledAdditional(child, run, field);
       } else if (properties || additional !== undefined) {
         // Anything but `true` or a schema, `false` included, takes no key beyond `properties`.
         // An extra key has no field of its own, so the object that rejects it words its issue, without a title.
@@ -904,6 +973,14 @@ function compileRules(node: Node, resolve: Resolve): Validate {
 
   if (Array.isArray(node.enum)) {
     const options = node.enum as unknown[];
+    // Plain values compare as they are, `-0` with `0` too, as `sameJson` has them.
+    if (options.every((option) => option === null || typeof option !== "object")) {
+      const known = new Set(options);
+      return (value, run, at) => {
+        if (known.has(value)) typed?.(value, run, at);
+        else listed(options, value, run, at);
+      };
+    }
     return (value, run, at) => listed(options, value, run, at);
   }
 
@@ -923,6 +1000,37 @@ function compileTyped(node: Node, resolve: Resolve): ValidateTyped {
   const number = !type || type === "integer" || type === "number" ? compileNumber(node) : undefined;
   const array = !type || type === "array" ? compileArray(node, resolve) : undefined;
   const object = !type || type === "object" ? compileObject(node, resolve) : undefined;
+  const wrong = (value: unknown, run: Run, at: Position) =>
+    report(run, at, "type", { type, received: kindOf(value) });
+
+  // A known type checks its kind once, then runs its own keywords alone.
+  switch (type) {
+    case "string":
+      return string
+        ? (value, run, at, rules) =>
+            typeof value === "string" ? string(value, run, at, rules) : wrong(value, run, at)
+        : (value, run, at) => {
+            if (typeof value !== "string") wrong(value, run, at);
+          };
+    case "integer":
+    case "number":
+      return number
+        ? (value, run, at, rules) =>
+            check!(value) ? number(value, run, at, rules) : wrong(value, run, at)
+        : (value, run, at) => {
+            if (!check!(value)) wrong(value, run, at);
+          };
+    case "boolean":
+      return (value, run, at) => {
+        if (typeof value !== "boolean") wrong(value, run, at);
+      };
+    case "array":
+      return (value, run, at, rules) =>
+        Array.isArray(value) ? array!(value, run, at, rules) : wrong(value, run, at);
+    case "object":
+      return (value, run, at) =>
+        isPlainObject(value) ? object!(value, run, at) : wrong(value, run, at);
+  }
 
   return (value, run, at, rules) => {
     if (check && !check(value)) {
@@ -966,13 +1074,13 @@ function ruleOf(
   for (const step of steps) {
     const node = current as Record<string, unknown>;
     const properties = node.properties;
-    if (typeof step === "string" && isPlainObject(properties) && hasOwn(properties, step)) {
+    if (typeof step === "string" && isNode(properties) && hasOwn(properties, step)) {
       at.push("properties", step);
       current = properties[step];
-    } else if (typeof step === "number" && isPlainObject(node.items)) {
+    } else if (typeof step === "number" && isNode(node.items)) {
       at.push("items");
       current = node.items;
-    } else if (isPlainObject(node.additionalProperties)) {
+    } else if (isNode(node.additionalProperties)) {
       at.push("additionalProperties");
       current = node.additionalProperties;
     } else {
@@ -986,7 +1094,7 @@ function ruleOf(
     }
   }
   // A reference's rules are the schema's it leads to, where a change to this use names itself.
-  if (isPlainObject(current) && typeof current.schema === "string") return [at, false];
+  if (isNode(current) && typeof current.schema === "string") return [at, false];
   if (code === "required") {
     const key = params.key as string;
     const trigger = params.dependentOn as string | undefined;
@@ -995,7 +1103,7 @@ function ruleOf(
       const keys = list.reduce(childOf, node);
       return Array.isArray(keys) && keys.indexOf(key) !== -1;
     };
-    const node = isPlainObject(current) ? current : {};
+    const node = isNode(current) ? current : {};
     // Which variant it is, is always asked for, and a variant can ask for its own fields.
     if (variantsOf(node, resolve)?.key === key) at.push("oneOf");
     else if (!asks(node) && branchWith(node, asks)) at.push("oneOf", ANY_BRANCH, ...list);
@@ -1043,8 +1151,24 @@ function inputReaders(value: unknown): ConditionReaders {
   return { input: (path) => readInput(value, path) };
 }
 
-/** Which of a node's mutations match the value at it, as an id such as `0,2,`. */
-export function matchingMutations(node: Node, value: unknown, match: Matcher): string {
+/** How many nodes and values a validation remembers the matching mutations of. */
+const MAX_MATCHED = 32;
+
+/**
+ * Which of a node's mutations match the value at it, as an id such as `0,2,`.
+ * With `matched`, a node and value asked about before in the same evaluation
+ * answer as they did, since its context and session are the same.
+ */
+export function matchingMutations(
+  node: Node,
+  value: unknown,
+  match: Matcher,
+  matched?: unknown[],
+): string {
+  if (matched)
+    for (let index = 0; index < matched.length; index += 3)
+      if (matched[index] === node && matched[index + 1] === value)
+        return matched[index + 2] as string;
   const mutations = node.mutations as unknown as DatafileSchemaMutation[];
   // `input` reads the value at this node, so a mutation in `address` reads the address's own fields.
   const readers = inputReaders(value);
@@ -1052,6 +1176,7 @@ export function matchingMutations(node: Node, value: unknown, match: Matcher): s
   for (let index = 0; index < mutations.length; index++) {
     if (match(mutations[index].conditions, readers)) id += `${index},`;
   }
+  if (matched && matched.length < MAX_MATCHED * 3) matched.push(node, value, id);
   return id;
 }
 
@@ -1133,7 +1258,7 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
   const mutations = node.mutations as unknown as DatafileSchemaMutation[];
   const variants = new Map<string, [Validate, Node, number[]] | { error: unknown }>();
   return (value, run, at) => {
-    const id = matchingMutations(node, value, run.match);
+    const id = matchingMutations(node, value, run.match, run.matched);
     let variant = variants.get(id);
     if (!variant) {
       try {
@@ -1404,14 +1529,36 @@ export function compileNode(node: unknown, resolve: Resolve): Validate {
   const messages = isPlainObject(node.messages) ? (node.messages as SchemaMessages) : undefined;
   const title = ownTitle(node.annotations);
   if (!messages && title === undefined) return rules;
+  // The scopes below the same scopes at the same depth, kept from the call before.
+  let above: ReadonlyArray<MessageScope> | undefined;
+  let aboveDepth = -1;
+  let within: ReadonlyArray<MessageScope> = [];
   return (value, run, at) => {
-    const scopes = messages ? [...at.scopes, { messages, base: mdepthOf(at) }] : at.scopes;
+    let scopes = at.scopes;
+    if (messages) {
+      const base = mdepthOf(at);
+      if (scopes !== above || base !== aboveDepth) {
+        above = scopes;
+        aboveDepth = base;
+        within = [...scopes, { messages, base }];
+      }
+      scopes = within;
+    }
     // A reference's own title wins over the title of the schema it references.
     const titled = at.title ?? title;
-    rules(
-      value,
-      run,
-      at instanceof Place ? at.within(scopes, titled) : { ...at, scopes, title: titled },
-    );
+    if (!(at instanceof Place)) {
+      rules(value, run, { ...at, scopes, title: titled });
+      return;
+    }
+    const ownScopes = at.scopes;
+    const ownTitle = at.title;
+    at.scopes = scopes;
+    at.title = titled;
+    try {
+      rules(value, run, at);
+    } finally {
+      at.scopes = ownScopes;
+      at.title = ownTitle;
+    }
   };
 }

@@ -1,5 +1,6 @@
 import {
   childOf,
+  isNode,
   isPlainObject,
   MAX_REFERENCE_DEPTH,
   referenceOf,
@@ -24,7 +25,7 @@ function isBlank(value: unknown): boolean {
 
 /** Whether a node is left out of its object, whatever its value is. */
 function isExcluded(node: unknown): boolean {
-  return isPlainObject(node) && node.excluded === true;
+  return isNode(node) && node.excluded === true;
 }
 
 /** Whether a node's own keywords change how a value is read. */
@@ -76,9 +77,9 @@ export function readsInput(node: unknown, resolve: Resolve): boolean {
 export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
   // A value that nests through references is read once for each schema it meets,
   // however many rounds the nodes around it take.
-  let known = new Map<unknown, Map<unknown, unknown>>();
+  let known: Map<unknown, Map<unknown, unknown>> | undefined;
   // By the `oneOf` and the value, the branch that took it and how that branch read it.
-  const taken = new Map<unknown, Map<unknown, { branch: unknown; read: unknown }>>();
+  let taken: Map<unknown, Map<unknown, { branch: unknown; read: unknown }>> | undefined;
   let differs = false;
   let settling = false;
 
@@ -87,6 +88,7 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
     // Validating fails closed at the same depth, so nothing past it needs reading.
     if (!target || depth >= MAX_REFERENCE_DEPTH) return value;
     if (typeof value !== "object" || value === null) return read(target, value, depth + 1);
+    if (!known) known = new Map();
     let byNode = known.get(value);
     if (!byNode) known.set(value, (byNode = new Map()));
     if (!byNode.has(target)) byNode.set(target, read(target, value, depth + 1));
@@ -94,15 +96,15 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
   };
 
   const fieldsOf = (node: Node, value: Node, depth: number): Node => {
-    const { properties, additionalProperties } = node;
+    const { additionalProperties } = node;
+    const properties = isNode(node.properties) ? node.properties : undefined;
     let copy: Node | undefined;
-    for (const key of Object.keys(value)) {
+    const keys = Object.keys(value);
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index];
       const given = value[key];
-      const field =
-        isPlainObject(properties) && hasOwn(properties, key)
-          ? properties[key]
-          : additionalProperties;
-      if (given === undefined || !isPlainObject(field)) continue;
+      const field = properties && hasOwn(properties, key) ? properties[key] : additionalProperties;
+      if (given === undefined || !isNode(field)) continue;
       const absent =
         isExcluded(field) ||
         (isBlank(given) && childOf(resolveNode(field, resolve), "blank") === "absent");
@@ -116,7 +118,7 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
   };
 
   const under = (node: unknown, value: unknown, depth: number): unknown => {
-    if (!isPlainObject(node)) return value;
+    if (!isNode(node)) return value;
     if (typeof node.schema === "string") return follow(node, value, depth);
     const variant = variantFor(node, value, resolve);
     if (variant) {
@@ -132,12 +134,12 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
     if (Array.isArray(node.oneOf)) {
       const branch = soleBranch(node, value, resolve);
       if (branch !== undefined) return read(branch, value, depth);
-      const took = settling ? taken.get(node)?.get(value) : undefined;
+      const took = settling ? taken?.get(node)?.get(value) : undefined;
       return took ? read(took.branch, took.read, depth) : value;
     }
     if (typeof value === "string") return node.trim === true ? value.trim() : value;
     if (Array.isArray(value)) {
-      if (!isPlainObject(node.items)) return value;
+      if (!isNode(node.items)) return value;
       const items = value.map((item) => read(node.items, item, depth));
       return items.every((item, index) => Object.is(item, value[index])) ? value : items;
     }
@@ -146,9 +148,19 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
 
   const read = (node: unknown, value: unknown, depth = 0): unknown => {
     if (value === undefined || value === null) return value;
+    // Text, a number or a boolean under a node that neither leads elsewhere nor changes
+    // reads as given, or trimmed: the common case of a form's field.
+    if (
+      typeof value !== "object" &&
+      isNode(node) &&
+      node.schema === undefined &&
+      node.oneOf === undefined &&
+      !(Array.isArray(node.mutations) && node.mutations.length > 0)
+    )
+      return typeof value === "string" && node.trim === true ? value.trim() : value;
     // It was read before it was judged, so the mutations that match it now are those that did.
     if (settling) return under(adjust(node, value), value, depth);
-    const rounds = isPlainObject(node) && Array.isArray(node.mutations) ? node.mutations.length : 0;
+    const rounds = isNode(node) && Array.isArray(node.mutations) ? node.mutations.length : 0;
     let rules = adjust(node, value);
     for (let round = 0; round < rounds; round++) {
       const found = under(rules, value, depth);
@@ -169,7 +181,7 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
         let rules = adjust(current, at);
         for (
           let depth = 0;
-          isPlainObject(rules) && typeof rules.schema === "string" && depth < MAX_REFERENCE_DEPTH;
+          isNode(rules) && typeof rules.schema === "string" && depth < MAX_REFERENCE_DEPTH;
           depth++
         )
           rules = adjust(referenceOf(rules, resolve), at);
@@ -177,13 +189,13 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
         current = childOf(properties, part);
         // Neither an excluded field applies, nor one of a variant the value does not say it is.
         if (isExcluded(current)) return true;
-        if (current === undefined && isPlainObject(rules) && ofVariant(rules, part, resolve))
-          return true;
+        if (current === undefined && isNode(rules) && ofVariant(rules, part, resolve)) return true;
         at = childOf(at, part);
       }
       return false;
     },
     took(node, value, branch, read) {
+      if (!taken) taken = new Map();
       let byValue = taken.get(node);
       if (!byValue) taken.set(node, (byValue = new Map()));
       byValue.set(value, { branch, read });
@@ -191,11 +203,11 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
     },
     settled(node, value) {
       if (!differs) return value;
-      known = new Map();
+      known = undefined;
       settling = true;
       const found = read(node, value);
       settling = false;
-      known = new Map();
+      known = undefined;
       return found;
     },
   };
