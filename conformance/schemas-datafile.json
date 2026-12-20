@@ -5235,7 +5235,8 @@
         "address": {},
         "address.street": {},
         "readers": {
-          "multiple": true
+          "multiple": true,
+          "maxItems": 2
         },
         "referrer": {
           "minLength": 2

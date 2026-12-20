@@ -141,6 +141,9 @@ function attributesOf(node: unknown, required: boolean, resolve: Resolve): Field
     Object.assign(constraints, rangeOf(rules));
   } else if (rules.type === "array") {
     constraints.multiple = true;
+    // So an add button can stop at the limit and a counter say "3 of 20".
+    if (typeof rules.minItems === "number") constraints.minItems = rules.minItems;
+    if (typeof rules.maxItems === "number") constraints.maxItems = rules.maxItems;
   }
   return Object.freeze(constraints);
 }

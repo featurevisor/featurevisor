@@ -524,7 +524,7 @@ describe("handles", () => {
       "address.city": { required: true, minLength: 1 },
       "address.zip": {},
       tags: { multiple: true },
-      items: { multiple: true },
+      items: { multiple: true, maxItems: 3 },
     });
     expect(s.get("signUp").field("items.0").constraints).toEqual({
       name: { required: true },
@@ -572,7 +572,7 @@ describe("handles", () => {
       acceptTerms: { required: true },
       either: {},
       topics: { multiple: true },
-      picks: { required: true, multiple: true },
+      picks: { required: true, multiple: true, minItems: 1 },
       nickname: {},
     });
     // A field's own constraints are its entry in its object's, so spreading `field.constraints` marks it required.

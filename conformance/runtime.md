@@ -1191,6 +1191,9 @@ these behaviours sit beside them:
   `required` lists them, then those `dependentRequired` brings, and then what
   the fields hold, by field name in order of code points, rows by index. No SDK
   needs the order a datafile's maps were written in.
+- A list's constraints are `multiple: true`, with its `minItems` and
+  `maxItems` as numbers where it has them, read ones included, so a form can
+  stop adding rows at the limit and count them.
 - `exclusiveMinimum` and `exclusiveMaximum` refuse their own value.
   `multipleOf` holds an integer above 0 and judges the remainder of dividing
   two doubles, which is exact for integers up to 2^53.

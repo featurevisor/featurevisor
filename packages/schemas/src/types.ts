@@ -426,6 +426,10 @@ export interface FieldConstraints {
   max?: number;
   step?: number;
   multiple?: boolean;
+  /** The fewest items a list takes, for a counter such as "1 of 3 at least". */
+  minItems?: number;
+  /** The most items a list takes, so an add button can stop there. */
+  maxItems?: number;
 }
 
 /** A part of a schema's value at every depth, which a form starts with: not yet what its rules ask for. */
