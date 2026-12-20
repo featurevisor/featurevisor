@@ -1166,14 +1166,17 @@ these behaviours sit beside them:
   field's is its part of that, or nothing for one that is not there. Reading it
   again gives the same. A handle's `excluded` is whether the field, or one it sits
   in, does not apply. Its constraints and options describe it as if it did,
-  and `progress` leaves it out.
+  and `progress` leaves it out. `progress` lists an object's keys in the order
+  `required` lists them, then those `dependentRequired` brings, and then what
+  the fields hold, by field name in order of code points, rows by index. No SDK
+  needs the order a datafile's maps were written in.
 - `exclusiveMinimum` and `exclusiveMaximum` refuse their own value.
   `multipleOf` holds an integer above 0 and judges the remainder of dividing
   two doubles, which is exact for integers up to 2^53.
 - `dependentRequired` requires each key listed for a key the object has. A key
   whose value is null is there. Each missing key is one `required` issue, with
-  the first key that brings it as `params.dependentOn`, and without it when
-  `required` lists the key itself.
+  the first key by name, in order of code points, that brings it as
+  `params.dependentOn`, and without it when `required` lists the key itself.
 - A `format` names text that operators compare, and there are three. `date` is
   `YYYY-MM-DD` for a day that exists, in years 0001 to 9999. `date-time` and
   `semver` are what date comparisons and version operators read. Any other shape
@@ -1247,6 +1250,13 @@ these behaviours sit beside them:
   that reads it reports, and where an entry that reads any of those reports,
   since an entry waits while what it reads is malformed. Where it decides
   whether another field is excluded, that field's dependents are its own too.
+- No schema or value a datafile can hold runs a walk without end or out of
+  stack. A field's path that leads through a nullable branch back to where it
+  started names no field, a `oneOf` that is a branch of itself has no variants,
+  and two values more than 1,024 levels deep are the same to `uniqueItems`.
+  Lint refuses each of these schemas, and a hostile value fails another rule.
+- A `title` that is empty or all white space is no title, so it words nothing
+  and is no part of params.
 - A handle's `version` is text that changes whenever the same value could
   validate otherwise: with the schema's `hash`, and with the context or the
   sticky values when its keywords or conditions read anything but the value.

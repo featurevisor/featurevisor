@@ -16762,6 +16762,233 @@
       "payload": {
         "note": "n"
       }
+    },
+    {
+      "name": "a key two others bring is said to be brought by the first of them by name",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "c": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "b": [
+              "c"
+            ],
+            "a": [
+              "c"
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "a": "x",
+        "b": "y"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "c"
+          ],
+          "params": {
+            "key": "c",
+            "dependentOn": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a format that is null is one this release cannot read, which fails closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "format": null
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "x"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "name"
+          ],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ]
+    },
+    {
+      "name": "trim takes the white space a pattern's \\s matches, and leaves U+0085",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "trim": true,
+              "maxLength": 4
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "﻿   Ada　 "
+      },
+      "issues": [],
+      "payload": {
+        "name": "Ada"
+      },
+      "validated": {
+        "name": "Ada"
+      }
+    },
+    {
+      "name": "conditions written as JSON text may start with white space",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "longer",
+              "conditions": " \n{\"input\":\"a\",\"operator\":\"exists\"}",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "a",
+                    "minLength"
+                  ],
+                  "value": 5
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "a": "x"
+      },
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [
+            "a"
+          ],
+          "params": {
+            "minLength": 5,
+            "length": 1
+          },
+          "mutation": "longer"
+        }
+      ]
+    },
+    {
+      "name": "a variant of itself, which lint refuses, is no variant and fails closed rather than without end",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "x"
+            }
+          },
+          "oneOf": [
+            {
+              "schema": "subject"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "y"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "kind": "x"
+      },
+      "issues": [
+        {
+          "code": "oneOf",
+          "path": [],
+          "params": {
+            "matches": 0
+          }
+        }
+      ],
+      "diagnostics": [
+        "schema_reference_depth"
+      ]
+    },
+    {
+      "name": "a title that is only white space is no title",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "n": {
+              "type": "integer",
+              "annotations": {
+                "title": "  "
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "n": "x"
+      },
+      "issues": [
+        {
+          "code": "type",
+          "path": [
+            "n"
+          ],
+          "params": {
+            "type": "integer",
+            "received": "string"
+          }
+        }
+      ]
     }
   ]
 }

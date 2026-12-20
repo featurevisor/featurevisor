@@ -3829,6 +3829,48 @@ describe("what a form starts with", () => {
   });
 });
 
+describe("schemas and values a datafile lint never checked can hold", () => {
+  const schemas = (more: object) => setup({}, { ...datafile(), schemas: more as never }).s;
+
+  test("a path back through a nullable branch names no field, rather than never ending", () => {
+    const s = schemas({
+      loop: { hash: "l", oneOf: [{ schema: "loop" }, { const: null }] },
+      form: { hash: "f", type: "object", properties: { x: { schema: "loop" } } },
+    });
+    const field = s.get("form").field("x.y");
+    expect(field.validate(1).issues).toMatchObject([{ code: "schemaNotFound" }]);
+    expect(field.constraints).toEqual({});
+  });
+
+  test("lists of values too deep for any schema are compared without running out of stack", () => {
+    const s = schemas({ list: { hash: "l", type: "array", uniqueItems: true, items: {} } });
+    let deep: unknown = [];
+    for (let index = 0; index < 20000; index++) deep = [deep];
+    expect(s.validate("list", [deep, deep]).issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: "uniqueItems" })]),
+    );
+  });
+
+  test("conditions written as text that starts with white space are read for what they read", () => {
+    const s = schemas({
+      form: {
+        hash: "f",
+        type: "object",
+        properties: { a: { type: "string" }, b: { type: "string" } },
+        mutations: [
+          {
+            key: "m",
+            conditions: ' {"input":"a","operator":"exists"}',
+            operations: [{ op: "set", path: ["properties", "b", "minLength"], value: 5 }],
+          },
+        ],
+      },
+    });
+    expect(s.get("form").reads).toEqual(["a"]);
+    expect(s.get("form").dependents("a")).toEqual(["b"]);
+  });
+});
+
 describe("a view's own context", () => {
   const schemas = {
     order: {

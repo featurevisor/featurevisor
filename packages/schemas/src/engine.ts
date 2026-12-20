@@ -21,7 +21,7 @@ import {
   type MessageScope,
   type MessageSources,
 } from "./messages.js";
-import { assignOwn, hasOwn, isAtOrInside, ownValue } from "./paths.js";
+import { assignOwn, compareNames, hasOwn, isAtOrInside, ownValue } from "./paths.js";
 import type { IssueCode, PathKey, SchemaIssue, SchemasOptions } from "./types.js";
 import { variantFor, variantsOf } from "./variants.js";
 
@@ -175,13 +175,18 @@ export function sameJson(first: unknown, second: unknown): boolean {
  * A value as text that two values share when `sameJson` calls them the same,
  * so a repeat in a long list is found in one pass over it.
  */
-export function textOf(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(textOf).join()}]`;
+export function textOf(value: unknown, depth = 0): string {
+  // Deeper than any schema reads, two values are the same, so a hostile one cannot run the stack out.
+  if (depth > MAX_TEXT_DEPTH) return "…";
+  if (Array.isArray(value)) return `[${value.map((item) => textOf(item, depth + 1)).join()}]`;
   if (typeof value !== "object" || value === null)
     return typeof value === "string" ? JSON.stringify(value) : String(value);
   const entries = Object.keys(value).sort();
-  return `{${entries.map((key) => `${JSON.stringify(key)}:${textOf((value as Record<string, unknown>)[key])}`).join()}}`;
+  return `{${entries.map((key) => `${JSON.stringify(key)}:${textOf((value as Record<string, unknown>)[key], depth + 1)}`).join()}}`;
 }
+
+/** How deep `textOf` reads a value. */
+const MAX_TEXT_DEPTH = 1024;
 
 /** The index of the first item that repeats an earlier one, or -1. */
 function repeatedAt(list: ReadonlyArray<unknown>): number {
@@ -338,8 +343,13 @@ export function annotationsOf(
 
 /** A node's `title` annotation, through the schema it references. */
 export function titleOf(node: unknown, resolve: Resolve): string | undefined {
-  const title = annotationsOf(node, resolve)?.title;
-  return typeof title === "string" ? title : undefined;
+  return ownTitle(annotationsOf(node, resolve));
+}
+
+/** A title, which text that is empty or all white space is not. */
+function ownTitle(annotations: unknown): string | undefined {
+  const title = childOf(annotations, "title");
+  return typeof title === "string" && title.trim() !== "" ? title : undefined;
 }
 
 /** What an `enum`'s `options` annotation says about one value, keyed by the value, or a value's JSON text. */
@@ -383,11 +393,11 @@ function ownScopes(
  */
 export function resolveNode(node: unknown, resolve: Resolve, value?: unknown): Node | undefined {
   let resolved = followNode(node, resolve);
-  // A variant can have variants of its own.
+  // A variant can have variants of its own, though never more than a value can nest.
   for (
-    let variant = resolved;
-    variant;
-    variant = resolved && (variantFor(resolved, value, resolve) as Node | undefined)
+    let variant = resolved, depth = 0;
+    variant && depth < MAX_REFERENCE_DEPTH;
+    variant = resolved && (variantFor(resolved, value, resolve) as Node | undefined), depth++
   )
     resolved = variant;
   return resolved;
@@ -671,7 +681,8 @@ export function requiredKeys(
   if (Array.isArray(node.required)) for (const key of node.required) keys.set(key, undefined);
   const dependent = node.dependentRequired;
   if (isPlainObject(dependent)) {
-    for (const trigger of Object.keys(dependent)) {
+    // In name order, so a key two others bring names the same one in every SDK.
+    for (const trigger of Object.keys(dependent).sort(compareNames)) {
       const brings = dependent[trigger];
       if (!Array.isArray(brings) || childOf(value, trigger) === undefined) continue;
       for (const key of brings) if (!keys.has(key)) keys.set(key, trigger);
@@ -1112,7 +1123,8 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
 
 /** Conditions as a tree, since datafiles can carry them as JSON text, as features' are. */
 function conditionTree(conditions: unknown): unknown {
-  if (typeof conditions !== "string" || !/^[{["]/.test(conditions)) return conditions;
+  // As the SDK reads it, white space may come first.
+  if (typeof conditions !== "string" || !/^\s*[{["]/.test(conditions)) return conditions;
   try {
     return JSON.parse(conditions);
   } catch {
@@ -1329,10 +1341,7 @@ export function compileNode(node: unknown, resolve: Resolve): Validate {
       ? compileIssues(node as Node, own, resolve)
       : own;
   const messages = isPlainObject(node.messages) ? (node.messages as SchemaMessages) : undefined;
-  const title =
-    isPlainObject(node.annotations) && typeof node.annotations.title === "string"
-      ? node.annotations.title
-      : undefined;
+  const title = ownTitle(node.annotations);
   if (!messages && title === undefined) return rules;
   return (value, run, at) =>
     rules(value, run, {

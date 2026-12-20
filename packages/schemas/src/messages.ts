@@ -206,9 +206,7 @@ function defaultMessage(
   // A schema's own title names the whole form, not a field in it.
   const { title } = params;
   const titled =
-    mpath.length > 0 && typeof title === "string" && title.trim() !== ""
-      ? titledMessage(title, code, params)
-      : undefined;
+    mpath.length > 0 && typeof title === "string" ? titledMessage(title, code, params) : undefined;
   if (titled !== undefined) return titled;
   const at = subject(path);
   switch (code) {

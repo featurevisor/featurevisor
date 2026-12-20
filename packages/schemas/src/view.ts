@@ -20,7 +20,7 @@ import {
   readKeywords,
   type Reader,
 } from "./keywords.js";
-import { assignOwn, setOwn, type PathStep } from "./paths.js";
+import { assignOwn, compareNames, setOwn, type PathStep } from "./paths.js";
 import { variantFor, variantsOf } from "./variants.js";
 
 type Node = Record<string, unknown>;
@@ -682,7 +682,8 @@ export function progressOf(
       if (childOf(value, name) === undefined) missing.push(path);
     });
     if (properties) {
-      for (const name of Object.keys(properties)) {
+      // In name order, which every SDK can follow whatever its maps keep.
+      for (const name of Object.keys(properties).sort(compareNames)) {
         const child = childOf(value, name);
         if (child !== undefined) visit(properties[name], joinRead(at, name), child, followed);
       }

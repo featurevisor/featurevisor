@@ -8,7 +8,7 @@ import {
   resolveNode,
   type Resolve,
 } from "./engine.js";
-import { assignOwn, hasOwn, setOwn } from "./paths.js";
+import { assignOwn, compareNames, hasOwn, setOwn } from "./paths.js";
 import type { FieldConstraints, RenderAs, SchemaOption } from "./types.js";
 
 type Node = Record<string, unknown>;
@@ -240,23 +240,6 @@ function valuesOf(node: unknown, resolve: Resolve): unknown[] | undefined {
 function optionsOf(node: unknown, resolve: Resolve): ReadonlyArray<SchemaOption> | undefined {
   const choices = choicesOf(node, resolve);
   return choices && Object.freeze(choices);
-}
-
-/**
- * Orders names by their Unicode code points, which every SDK can do whatever
- * its strings' encoding, where JavaScript's own sort compares UTF-16 units.
- */
-function compareNames(a: string, b: string): number {
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    const x = a.codePointAt(i)!;
-    const y = b.codePointAt(j)!;
-    if (x !== y) return x - y;
-    i += x > 0xffff ? 2 : 1;
-    j += y > 0xffff ? 2 : 1;
-  }
-  return (i < a.length ? 1 : 0) - (j < b.length ? 1 : 0);
 }
 
 /** An object's field names, frozen: those its `order` lists, then the rest in name order. */

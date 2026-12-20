@@ -606,9 +606,16 @@ export class SchemaHandleImpl {
    * context or sticky values change too, since its mutations' conditions read
    * them, and so is that of a schema whose keywords do.
    */
+  /**
+   * What a handle says of its schema, kept until the datafile, the context or
+   * the scope changes. `make` gets the node as the view describes it, which is
+   * worked out once and only for what reads it, so `reads`, `dependents` and
+   * `progress`, which read the schema as written, never pay for it.
+   */
   private derive<T>(
     kind: string,
     make: (node: unknown, resolve: Resolve, required?: boolean, described?: Described) => T,
+    describes = true,
   ): T | undefined {
     const { store } = this.shared;
     const entry = store.entry(this.key);
@@ -630,21 +637,20 @@ export class SchemaHandleImpl {
         revision,
         context,
         scope,
-        described: this.describe(this.view, reads),
         made: new Map(),
       };
-    const { made, described } = memo;
-    if (!made.has(kind))
-      made.set(
-        kind,
-        make(
-          described && described.node,
-          store.resolve,
-          described && described.required,
-          described,
-        ),
-      );
-    return made.get(kind) as T;
+    const { made } = memo;
+    if (made.has(kind)) return made.get(kind) as T;
+    if (describes && !("described" in memo)) memo.described = this.describe(this.view, reads);
+    const { described } = memo;
+    const found = make(
+      described && described.node,
+      store.resolve,
+      described && described.required,
+      described,
+    );
+    made.set(kind, found);
+    return found;
   }
 
   /**
@@ -1037,9 +1043,11 @@ export class SchemaHandleImpl {
   /** The fields, relative to this handle, that its mutations' and issues' conditions read. */
   get reads(): ReadonlyArray<string> {
     return (
-      this.derive("reads", (_node, resolve) => {
-        return Object.freeze(readsOf(this.written(), resolve));
-      }) || EMPTY_LIST
+      this.derive(
+        "reads",
+        (_node, resolve) => Object.freeze(readsOf(this.written(), resolve)),
+        false,
+      ) || EMPTY_LIST
     );
   }
 
@@ -1070,9 +1078,11 @@ export class SchemaHandleImpl {
    * `items.2.room`, gives that row's fields, `items.2.price`.
    */
   dependents(path: string): string[] {
-    const index = this.derive("dependents", (_node, resolve) => {
-      return dependentsOf(this.written(), resolve);
-    });
+    const index = this.derive(
+      "dependents",
+      (_node, resolve) => dependentsOf(this.written(), resolve),
+      false,
+    );
     const { path: read, indexes } = canonicalRead(parsePath(path));
     const found = index && index.get(read);
     return found ? found.map((dependent) => placeIndexes(dependent, read, indexes)) : [];
@@ -1087,26 +1097,30 @@ export class SchemaHandleImpl {
    */
   get progress(): Progress {
     return (
-      this.derive("progress", () => {
-        const { store } = this.shared;
-        const root = store.resolve(this.key);
-        if (!root) return NO_PROGRESS;
-        const view = this.view;
-        return store.read(this.key, view && view.context, (scope) => {
-          const matching = adjuster(scope.match);
-          const adjust = view ? adjustOnce(matching, this.sharedOf(view).adjusted) : matching;
-          const walk = view
-            ? { value: this.valuesOf(view, root.node, adjust), from: view.from, adjust }
-            : undefined;
-          const field = locate(store.resolve, root.node, this.steps, undefined, walk);
-          if (!field) return NO_PROGRESS;
-          const result = progressOf(field.node, view ? field.value : {}, adjust, store.resolve);
-          return Object.freeze({
-            required: Object.freeze(result.required),
-            missing: Object.freeze(result.missing),
+      this.derive(
+        "progress",
+        () => {
+          const { store } = this.shared;
+          const root = store.resolve(this.key);
+          if (!root) return NO_PROGRESS;
+          const view = this.view;
+          return store.read(this.key, view && view.context, (scope) => {
+            const matching = adjuster(scope.match);
+            const adjust = view ? adjustOnce(matching, this.sharedOf(view).adjusted) : matching;
+            const walk = view
+              ? { value: this.valuesOf(view, root.node, adjust), from: view.from, adjust }
+              : undefined;
+            const field = locate(store.resolve, root.node, this.steps, undefined, walk);
+            if (!field) return NO_PROGRESS;
+            const result = progressOf(field.node, view ? field.value : {}, adjust, store.resolve);
+            return Object.freeze({
+              required: Object.freeze(result.required),
+              missing: Object.freeze(result.missing),
+            });
           });
-        });
-      }) || NO_PROGRESS
+        },
+        false,
+      ) || NO_PROGRESS
     );
   }
 

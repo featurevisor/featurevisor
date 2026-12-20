@@ -175,17 +175,19 @@ export function getStore(f: Featurevisor): Store {
   // What was reported, and patterns compiled, for the datafile of `revision`, dropped for a new one.
   const reported = new Set<string>();
   const patterns = new Map<string, RegExp | null>();
-  // What a schema's rules say of it, worked out once per datafile.
-  const facts = new Map<string, boolean>();
+  // What a schema's rules say of it, worked out once per datafile, by what it is and the
+  // schema's key. Asked on every validation, so it makes no text to look one up.
+  const facts = new Map<string, Map<string, boolean>>();
   const fact = (
     name: string,
     key: string,
     work: (node: unknown, resolve: Resolve) => boolean,
   ): boolean => {
     fresh();
-    const id = `${name} ${key}`;
-    let found = facts.get(id);
-    if (found === undefined) facts.set(id, (found = work(entry(key), resolve)));
+    let byKey = facts.get(name);
+    if (!byKey) facts.set(name, (byKey = new Map()));
+    let found = byKey.get(key);
+    if (found === undefined) byKey.set(key, (found = work(entry(key), resolve)));
     return found;
   };
   let revision: string | undefined;
@@ -434,9 +436,12 @@ export function locate(
     dependentOn = undefined;
     // The node's messages, then those of each schema it references, at the same depth.
     const seen: string[] = [];
+    // A nullable branch can lead back to the node it is in, which no path goes through.
+    const passed: unknown[] = [];
     let resolved = adjust ? adjust(node, value) : node;
     for (;;) {
-      if (!isPlainObject(resolved)) return undefined;
+      if (!isPlainObject(resolved) || passed.indexOf(resolved) !== -1) return undefined;
+      passed.push(resolved);
       if (isPlainObject(resolved.messages))
         scopes.push({ messages: resolved.messages as SchemaMessages, base: mpath.length });
       const key = resolved.schema;

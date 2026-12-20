@@ -6,7 +6,7 @@ import {
   sameJson,
   type Resolve,
 } from "./engine.js";
-import { assignOwn, hasOwn, setOwn } from "./paths.js";
+import { assignOwn, compareNames, hasOwn, setOwn } from "./paths.js";
 
 type Node = Record<string, unknown>;
 
@@ -44,7 +44,7 @@ function find(nodes: ReadonlyArray<unknown>, resolve: Resolve): Variants | undef
   );
   if (branches.length < 2 || branches.length !== nodes.length) return undefined;
   // In name order, so every SDK finds the same one. Lint refuses a second.
-  for (const key of Object.keys(fieldsOf(branches[0])).sort()) {
+  for (const key of Object.keys(fieldsOf(branches[0])).sort(compareNames)) {
     const values = branches.map((branch) => constantAt(branch, key, resolve));
     const distinct = values.every(
       (value, index) => value !== undefined && values.indexOf(value) === index,
@@ -58,6 +58,8 @@ function find(nodes: ReadonlyArray<unknown>, resolve: Resolve): Variants | undef
 function knownOf(node: Node, resolve: Resolve): Known | undefined {
   if (!Array.isArray(node.oneOf)) return undefined;
   const nodes = node.oneOf.map((branch) => followNode(branch, resolve));
+  // A branch that is the node itself would be a variant of itself without end, which lint refuses.
+  if (nodes.indexOf(node) !== -1) return undefined;
   let entry = known.get(node);
   if (!entry || entry.nodes.some((each, index) => each !== nodes[index])) {
     entry = { nodes, found: find(nodes, resolve), settled: new Map() };
