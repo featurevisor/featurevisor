@@ -134,11 +134,16 @@ function layOut(
   };
 
   /**
-   * One condition's lines, starting at `pad` after `lead`. Its list stays on the line with no
-   * comments and at most `listItemsOnOneLine` items, while the line fits `listLineWidth`.
-   * Otherwise the list takes one item a line.
+   * One condition's lines, starting at `pad` after `lead` and ending with `tail`. Its list stays
+   * on the line with no comments and at most `listItemsOnOneLine` items, while the line fits
+   * `listLineWidth`. Otherwise the list takes one item a line.
    */
-  const condition = (node: ExpressionNode, pad: string, lead: string): string[] | undefined => {
+  const condition = (
+    node: ExpressionNode,
+    pad: string,
+    lead: string,
+    tail: string,
+  ): string[] | undefined => {
     const span = outer(node);
     const list = listOf(node);
     // a comment inside a condition has a place of its own only in its list
@@ -152,7 +157,7 @@ function layOut(
     if (result.errors.length || result.conditions === undefined) return undefined;
     const text = print(result.conditions, { ...options, width: Infinity });
     if (text === undefined) return undefined;
-    const line = `${pad}${lead}${text}`;
+    const line = `${pad}${lead}${text}${tail}`;
     if (!list) return [line];
 
     // the condition reads a list, so its leaf holds the list's values
@@ -167,7 +172,9 @@ function layOut(
     const listText = `[${items.join(", ")}]`;
     if (!text.endsWith(listText)) return undefined;
     const opening = `${pad}${lead}${text.slice(0, -listText.length)}`;
-    return listLines(source, list, items, inList, opening, pad, pad + unit);
+    const written = listLines(source, list, items, inList, opening, pad, pad + unit);
+    if (written) written[written.length - 1] += tail;
+    return written;
   };
 
   /** A group's operands, each starting a line at `depth` */
@@ -182,19 +189,28 @@ function layOut(
     return true;
   };
 
-  /** One operand on a line at `depth` after `lead`, with a group over the lines below it */
-  const operand = (node: ExpressionNode, depth: number, lead: string): boolean => {
+  /**
+   * One operand on a line at `depth` after `lead`, with a group over the lines below it, and
+   * `tail` closing what the lead opened
+   */
+  const operand = (node: ExpressionNode, depth: number, lead: string, tail = ""): boolean => {
     const pad = unit.repeat(depth);
-    if (node.kind === "not") return operand(node.child, depth, `${lead}not `);
+    if (node.kind === "not") {
+      const { child } = node;
+      // parentheses written after `not` stay, so it never reads as applying to a part of one
+      if (child.parenthesized && !isGroup(child))
+        return operand(child, depth, `${lead}not (`, `)${tail}`);
+      return operand(child, depth, `${lead}not `, tail);
+    }
     if (isGroup(node)) {
       lines.push(`${pad}${lead}(`);
       if (!chain(node, depth + 1, node.outerStart ?? node.start)) return false;
       // a comment after a group's last operand has nothing below it to belong to
       if (next < comments.length && comments[next].start < outer(node).end) return false;
-      lines.push(`${pad})`);
+      lines.push(`${pad})${tail}`);
       return true;
     }
-    const written = condition(node, pad, lead);
+    const written = condition(node, pad, lead, tail);
     if (written === undefined) return false;
     lines.push(...written);
     return true;

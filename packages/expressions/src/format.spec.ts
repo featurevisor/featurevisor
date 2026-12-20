@@ -35,8 +35,29 @@ describe("formatExpression", () => {
 
   it("keeps a single condition on one line", () => {
     expect(formatExpression("roles   notEmpty")).toBe("roles notEmpty");
-    expect(formatExpression("not (plan in ['free'])")).toBe("not plan in ['free']");
+    expect(formatExpression("not  plan in ['free']")).toBe("not plan in ['free']");
     expect(formatExpression("(netherlands)")).toBe("netherlands");
+  });
+
+  it("keeps parentheses written after not, which read the same tree", () => {
+    const kept = (source: string, formatted: string, options = {}) => {
+      expect(formatExpression(source, options)).toBe(formatted);
+      expect(compile(formatted, options).conditions).toEqual(compile(source, options).conditions);
+    };
+    kept("not (plan in ['free'])", "not (plan in ['free'])");
+    kept("not ( ( netherlands ) )", "not (netherlands)");
+    kept("not (not (country=='nl'))", "not (not (country == 'nl'))");
+    kept("not (country == 'nl') and plan == 'paid'", "not (country == 'nl')\nand plan == 'paid'");
+    kept("not (input('expiresAt') after today)", "not (input('expiresAt') after today)", {
+      input: true,
+    });
+    kept("not (input('end') after input('start'))", "not (input('end') after input('start'))", {
+      input: true,
+    });
+    // without them, not still applies to the whole condition after it
+    expect(compile("not input('end') after input('start')", { input: true }).conditions).toEqual(
+      compile("not (input('end') after input('start'))", { input: true }).conditions,
+    );
   });
 
   it("keeps a list of up to three items on its condition's line while the line fits", () => {
@@ -55,8 +76,11 @@ describe("formatExpression", () => {
         "\n",
       ),
     );
-    expect(formatExpression("not (age in [1, 2, 3, 4, 5])")).toBe(
+    expect(formatExpression("not age in [1, 2, 3, 4, 5]")).toBe(
       ["not age in [", "  1,", "  2,", "  3,", "  4,", "  5", "]"].join("\n"),
+    );
+    expect(formatExpression("not (age in [1, 2, 3, 4, 5])")).toBe(
+      ["not (age in [", "  1,", "  2,", "  3,", "  4,", "  5", "])"].join("\n"),
     );
   });
 
