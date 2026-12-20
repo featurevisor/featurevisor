@@ -3,6 +3,7 @@ import type { ParsedFeature, Segment, TestSpecRefusal } from "@featurevisor/type
 import type { Dependencies } from "../dependencies";
 import { diagnosticParseOptions } from "../linter/diagnostics";
 import { getScenariosZodSchema, getTestsZodSchema } from "../linter/testSchema";
+import { findMergeKeys, isMergeKeyIssue, MERGE_KEY_MESSAGE } from "../linter/mergeKeys";
 
 /** What lint refuses in one spec, at a path in the file. */
 export type SpecRefusal = TestSpecRefusal;
@@ -65,11 +66,14 @@ export function createSpecRefusals(deps: Dependencies) {
       ? await datasource.readScenario(storageKey)
       : await datasource.readTest(storageKey);
     const result = (scenario ? scenarios : tests).safeParse(written, diagnosticParseOptions);
-    if (result.success) return [];
-    return result.error.issues.map(({ path, message }) => ({
-      path: path as (string | number)[],
-      message,
-    }));
+    // A merge key is lint's own refusal, worded as lint words it, even where Zod takes any key.
+    const merged = findMergeKeys(written).map((path) => ({ path, message: MERGE_KEY_MESSAGE }));
+    return [
+      ...(result.success ? [] : result.error.issues)
+        .filter((issue) => !isMergeKeyIssue(issue))
+        .map(({ path, message }) => ({ path: path as (string | number)[], message })),
+      ...merged,
+    ];
   };
 }
 

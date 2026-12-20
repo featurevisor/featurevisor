@@ -22,6 +22,7 @@ import { getFeatureZodSchema } from "./featureSchema";
 import { assertNoLegacyDatasourceGroups } from "../config/removedGroups";
 import { getSchemaZodSchema } from "./schema";
 import { getMessageWarnings } from "./messageWarnings";
+import { findMergeKeys, isMergeKeyIssue, MERGE_KEY_MESSAGE } from "./mergeKeys";
 import { getSchemaAnnotationFindings, getVocabularyBuiltIns } from "./schemaAnnotations";
 import { getSchemaMutationFindings } from "./schemaMutations";
 import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
@@ -797,7 +798,10 @@ export async function lintProject(
     error: ZodError,
     { ignoreUnknownReferences = false }: { ignoreUnknownReferences?: boolean } = {},
   ) {
-    const issues = getLintIssuesFromZodError(error).filter(
+    // `<<` is reported by `reportMergeKeys`, in its own words.
+    const issues = getLintIssuesFromZodError(
+      new ZodError(error.issues.filter((issue) => !isMergeKeyIssue(issue))),
+    ).filter(
       (issue) =>
         !(ignoreUnknownReferences && issue.unknownReference) &&
         // An expression that did not compile is reported once, as itself.
@@ -948,6 +952,7 @@ export async function lintProject(
         if (!result.success && "error" in result) {
           await reportZodValidationError("attribute", key, fullPath, result.error);
         }
+        await reportMergeKeys("attribute", key, fullPath, parsed);
         await reportDeadlines("attribute", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("attribute", key, fullPath, error);
@@ -1031,6 +1036,25 @@ export async function lintProject(
         message: issue.message,
         pathParts: issue.path,
         code: "archived_reference",
+      });
+    }
+  }
+
+  /** A YAML merge key, which YAML 1.2 reads as a key named `<<`, so a value silently lacks what it meant to merge. */
+  async function reportMergeKeys(
+    entityType: LintEntityType,
+    key: string,
+    fullPath: string,
+    definition: unknown,
+  ) {
+    for (const at of findMergeKeys(definition)) {
+      await reportSimpleError({
+        entityType,
+        key,
+        fullPath,
+        message: MERGE_KEY_MESSAGE,
+        pathParts: at,
+        code: "yaml_merge_key",
       });
     }
   }
@@ -1165,6 +1189,7 @@ export async function lintProject(
         await reportArchivedReferences("segment", key, fullPath, parsed);
         await reportConditionKinds("segment", key, fullPath, parsed);
         await reportDeprecatedReferences("segment", key, fullPath, parsed);
+        await reportMergeKeys("segment", key, fullPath, parsed);
         await reportDeadlines("segment", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("segment", key, fullPath, error);
@@ -1274,6 +1299,7 @@ export async function lintProject(
         await reportArchivedReferences("feature", key, fullPath, parsed);
         await reportConditionKinds("feature", key, fullPath, parsed);
         await reportDeprecatedReferences("feature", key, fullPath, parsed);
+        await reportMergeKeys("feature", key, fullPath, parsed);
         await reportDeadlines("feature", key, fullPath, parsed);
         if (options.v3MutationOrder) {
           for (const change of getMutationOrderChanges(parsed)) {
@@ -1385,6 +1411,7 @@ export async function lintProject(
         await reportArchivedReferences("variable", key, fullPath, parsed);
         await reportConditionKinds("variable", key, fullPath, parsed);
         await reportDeprecatedReferences("variable", key, fullPath, parsed);
+        await reportMergeKeys("variable", key, fullPath, parsed);
         await reportDeadlines("variable", key, fullPath, parsed);
 
         if (!result.success && "error" in result) {
@@ -1672,6 +1699,7 @@ export async function lintProject(
         }
         await reportArchivedReferences("schema", key, fullPath, parsed);
         await reportDeprecatedReferences("schema", key, fullPath, parsed);
+        await reportMergeKeys("schema", key, fullPath, parsed);
         await reportDeadlines("schema", key, fullPath, parsed);
         await reportConditionKinds("schema", key, fullPath, parsed);
       } catch (error) {
@@ -1722,6 +1750,7 @@ export async function lintProject(
         } else {
           parsedTargets.set(key, parsed);
         }
+        await reportMergeKeys("target", key, fullPath, parsed);
         await reportDeadlines("target", key, fullPath, parsed);
         await reportArchivedReferences("target", key, fullPath, parsed);
       } catch (error) {
@@ -2064,6 +2093,7 @@ export async function lintProject(
             await printExpressionError(item, fullPath);
           }
         }
+        await reportMergeKeys("query", key, fullPath, parsed);
         await reportDeadlines("query", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("query", key, fullPath, error);
@@ -2129,6 +2159,7 @@ export async function lintProject(
         if (!result.success && "error" in result) {
           await reportZodValidationError("test", key, fullPath, result.error);
         }
+        await reportMergeKeys("test", key, fullPath, parsed);
         await reportArchivedReferences("test", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("test", key, fullPath, error);
@@ -2194,6 +2225,7 @@ export async function lintProject(
         if (!result.success && "error" in result) {
           await reportZodValidationError("scenario", key, fullPath, result.error);
         }
+        await reportMergeKeys("scenario", key, fullPath, parsed);
         await reportArchivedReferences("scenario", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("scenario", key, fullPath, error);

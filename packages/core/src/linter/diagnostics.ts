@@ -63,7 +63,9 @@ export const diagnosticParseOptions = {
     const field = issue.path?.[issue.path.length - 1];
     if (issue.code === "unrecognized_keys") {
       const shape = (issue.inst as z.ZodObject).shape;
-      return issue.keys
+      // A merge key has its own error, so it is named here only when it is the only key.
+      const keys = issue.keys.filter((key) => key !== "<<");
+      return (keys.length > 0 ? keys : issue.keys)
         .map((key) => `Unknown key "${key}".${suggestKey(key, Object.keys(shape || {}))}`)
         .join(" ");
     }
