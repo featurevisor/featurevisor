@@ -542,7 +542,7 @@ export function useValidation<T = unknown>(
   const scope = useScopeContext();
   const valueText = valueKey(value);
 
-  // Rules are worked out on every render, so the result holds the value as it is now.
+  // Rules are worked out on every render, so the result holds the value as they read it now.
   const rules = handle.validateRules(value, { context: scopeFor(handle, scope) });
   const needsChecks = !rules.issues && handle.hasChecks();
 
@@ -584,7 +584,7 @@ export function useValidation<T = unknown>(
   if (!needsChecks) return { ...rules, validating: false } as ValidationResult<T>;
   if (checked && checked.for === forKey)
     return { ...checked.result, validating: false } as ValidationResult<T>;
-  return { value, validating: true } as ValidationResult<T>;
+  return { ...rules, validating: true } as ValidationResult<T>;
 }
 
 export interface SearchHookOptions {

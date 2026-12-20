@@ -64,7 +64,8 @@ export function readsInput(node: unknown, resolve: Resolve): boolean {
  * Only a field can be absent, so the value itself and a list's items never
  * are. What nothing changes is shared with the value given, which is never
  * changed. Under a `oneOf`, a value is read as the one branch that takes its
- * kind says, and is left as given where several take it.
+ * kind says, and is left as given where several take it, until judging it says
+ * which one did, for `settled`.
  *
  * A node's mutations match the value as it is read, and can change how it is
  * read, so the two are settled together: each round reads the value given
@@ -75,7 +76,11 @@ export function readsInput(node: unknown, resolve: Resolve): boolean {
 export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
   // A value that nests through references is read once for each schema it meets,
   // however many rounds the nodes around it take.
-  const known = new Map<unknown, Map<unknown, unknown>>();
+  let known = new Map<unknown, Map<unknown, unknown>>();
+  // By the `oneOf` and the value, the branch that took it and how that branch read it.
+  const taken = new Map<unknown, Map<unknown, { branch: unknown; read: unknown }>>();
+  let differs = false;
+  let settling = false;
 
   const follow = (reference: Node, value: unknown, depth: number): unknown => {
     const target = referenceOf(reference, resolve);
@@ -126,7 +131,9 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
     }
     if (Array.isArray(node.oneOf)) {
       const branch = soleBranch(node, value, resolve);
-      return branch === undefined ? value : read(branch, value, depth);
+      if (branch !== undefined) return read(branch, value, depth);
+      const took = settling ? taken.get(node)?.get(value) : undefined;
+      return took ? read(took.branch, took.read, depth) : value;
     }
     if (typeof value === "string") return node.trim === true ? value.trim() : value;
     if (Array.isArray(value)) {
@@ -139,6 +146,8 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
 
   const read = (node: unknown, value: unknown, depth = 0): unknown => {
     if (value === undefined || value === null) return value;
+    // It was read before it was judged, so the mutations that match it now are those that did.
+    if (settling) return under(adjust(node, value), value, depth);
     const rounds = isPlainObject(node) && Array.isArray(node.mutations) ? node.mutations.length : 0;
     let rules = adjust(node, value);
     for (let round = 0; round < rounds; round++) {
@@ -173,6 +182,21 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
         at = childOf(at, part);
       }
       return false;
+    },
+    took(node, value, branch, read) {
+      let byValue = taken.get(node);
+      if (!byValue) taken.set(node, (byValue = new Map()));
+      byValue.set(value, { branch, read });
+      differs = differs || !Object.is(read, value);
+    },
+    settled(node, value) {
+      if (!differs) return value;
+      known = new Map();
+      settling = true;
+      const found = read(node, value);
+      settling = false;
+      known = new Map();
+      return found;
     },
   };
 }

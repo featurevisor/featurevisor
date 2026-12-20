@@ -1173,7 +1173,8 @@ describe("fields that do not apply, and inputs left empty", () => {
     const SignUp = ({ values }: { values: object }) => {
       const signUp = useSchema("signUp") as any;
       const view = signUp.withInput(values);
-      form = { view, result: signUp.validate(values), plain: signUp };
+      const live = useValidation(signUp, values);
+      form = { view, live, result: signUp["~standard"].validate(values), plain: signUp };
       return view.fields
         .filter((field: any) => !field.excluded)
         .map((field: any) => <i key={field.name}>{field.name}</i>);
@@ -1187,7 +1188,9 @@ describe("fields that do not apply, and inputs left empty", () => {
     // What React Hook Form holds for a number left empty, and a company typed before switching back.
     const { container, rerender } = render(at({ kind: "personal", company: "Acme", seats: NaN }));
     expect(container.textContent).toBe("kindseats");
-    expect(form.result.issues).toBeUndefined();
+    // What a resolver hands to the form's submit, without a line of its own.
+    expect(form.result).toEqual({ value: { kind: "personal" } });
+    expect(form.live).toEqual({ value: { kind: "personal" }, validating: false });
     expect(form.view.payload).toEqual({ kind: "personal" });
     expect(form.view.field("company").excluded).toBe(true);
     expect(form.plain.payload).toBeUndefined();

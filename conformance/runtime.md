@@ -1110,8 +1110,9 @@ these behaviours sit beside them:
   as absent. It passes unless the object around the field requires it, and
   then reports `required` with the params validating the whole value gives.
 - A value is read before any rule sees it, and every rule, condition, lookup,
-  entry and check in code sees what was read. Validating still answers with the
-  value given, never changed. Reading does three things, at any depth:
+  entry and check in code sees what was read. Reading never changes the value
+  given, and shares with it whatever it leaves as it is, the value itself where
+  that is all of it. Reading does three things, at any depth:
   - A field whose node says `excluded: true`, beside a reference too, is not
     there. It is also never required, whatever lists it, and no entry reports
     on it or on a field inside it. `excluded` is set on a field in
@@ -1146,15 +1147,23 @@ these behaviours sit beside them:
   object's fields, whether the value is null now or not.
 - Under any other `oneOf`, a value is read as the one branch that takes its kind says. A
   value whose kind several branches take is left as given, and each branch
-  then judges it as that branch reads it.
+  then judges it as that branch reads it. Validating answers with it as the one
+  branch that took it read it.
 - A node's mutations match the value as it is read, and can change how it is
   read. Reading starts with the mutations that match the value given, and
   reads that value again, from the start, with those that match what was read,
   until the same ones match, at most once per mutation and once more. Lint
   refuses a field whose exclusion depends on itself, so it always settles.
-- A view's `payload` is its input as read, for a form to send, and a field's is
-  its part of that, or nothing for one that is not there. Reading it again
-  gives the same. A handle's `excluded` is whether the field, or one it sits
+- A value without issues answers with what was read, so nothing in it went
+  unchecked: `validate`'s value, what `parse` returns and a Standard Schema's
+  output are one and the same. Read it once, when validating, rather than again
+  for the answer, since a datafile or a context can change while a check waits.
+  A field's handle answers with its part, which is nothing for one that is not
+  there. Reading a branch's part for the answer matches no mutation again: what
+  matched when judging the value still does.
+- A view's `payload` is its input as read, before anything judges it, and a
+  field's is its part of that, or nothing for one that is not there. Reading it
+  again gives the same. A handle's `excluded` is whether the field, or one it sits
   in, does not apply. Its constraints and options describe it as if it did,
   and `progress` leaves it out.
 - `exclusiveMinimum` and `exclusiveMaximum` refuse their own value.

@@ -4,7 +4,7 @@ import { isPlainObject } from "./engine.js";
 import { flattenIssues, type FlattenedIssues } from "./flatten.js";
 import { expand } from "./handle.js";
 import { parsePath } from "./paths.js";
-import type { FieldPath, PathKey, SchemaHandle } from "./types.js";
+import type { FieldPath, PathKey, SchemaHandle, SchemaSuccess } from "./types.js";
 
 /** What a form action answers, and what `useActionState` holds between submits. */
 export type FormActionState<TResult extends object = object> = {
@@ -72,7 +72,7 @@ function withoutFiles(value: unknown): unknown {
 /**
  * A server action, or a router action, from a handle: it reads the form data
  * by the schema's types, validates it, and answers with the issues by field,
- * or runs `action` with the `payload` and answers with what it returns merged in.
+ * or runs `action` with the value as checked and answers with what it returns merged in.
  * `useActionState` calls it with the previous state and the form data, and a
  * form's `action` with the form data alone.
  *
@@ -115,8 +115,8 @@ export function formAction<T, TResult extends object | void = void>(
         ...(values ? { values } : {}),
       } as unknown as FormActionState<ResultOf<TResult>>;
     }
-    // Nothing checked a field that does not apply, so the action never gets one a request sent.
-    const value = handle.withInput(read, { context }).payload;
+    // Without a field that does not apply, since nothing checked one a request sent.
+    const { value } = result as SchemaSuccess<T>;
     const answer = await action(value, { formData, previousState });
     return {
       ...(answer && typeof answer === "object" ? answer : {}),

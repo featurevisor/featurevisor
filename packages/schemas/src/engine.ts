@@ -63,6 +63,10 @@ export interface Reading {
   read(node: unknown, value: unknown): unknown;
   /** Whether the field at a path from a node, or one it sits in, is excluded, for a value already read. */
   excludes(node: unknown, path: ReadonlyArray<string>, value: unknown): boolean;
+  /** Notes the branch that took a value under a `oneOf` its kind could not choose from, and the value as that branch read it. */
+  took(node: unknown, value: unknown, branch: unknown, read: unknown): void;
+  /** What validating answers with: a value already read and judged, with each branch noted reading its part. */
+  settled(node: unknown, value: unknown): unknown;
 }
 
 /**
@@ -488,14 +492,20 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
     }
 
     let matches = 0;
+    let taken: { branch: unknown; read: unknown } | undefined;
     const { reading } = run;
     for (let index = 0; index < branches.length; index++) {
       const trial: Run = { ...run, issues: [], trial: true, failed: false, shapes: [] };
       // Each branch can exclude, trim or leave blank other fields than the next.
-      branches[index](reading ? reading.read(branchNodes[index], value) : value, trial, at);
-      if (!trial.failed) matches++;
+      const branch = branchNodes[index];
+      const read = reading ? reading.read(branch, value) : value;
+      branches[index](read, trial, at);
+      if (trial.failed) continue;
+      matches++;
+      taken = { branch, read };
     }
     if (matches !== 1) report(run, at, "oneOf", { matches });
+    else if (reading) reading.took(node, value, taken!.branch, taken!.read);
   };
 }
 

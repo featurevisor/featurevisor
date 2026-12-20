@@ -3358,6 +3358,64 @@ describe("conveniences", () => {
     expect(Object.isFrozen(initialFormState.errors.formErrors)).toBe(true);
   });
 
+  test("a valid value answers with what was checked, however it is asked for", async () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        account: {
+          hash: "a2",
+          type: "object",
+          properties: {
+            name: { type: "string", minLength: 2, trim: true },
+            nickname: { type: "string", minLength: 2, blank: "absent" },
+            accountType: { type: "string", enum: ["personal", "business"] },
+            taxId: { type: "string", pattern: "^NL", excluded: true },
+          },
+          required: ["name"],
+          mutations: [
+            {
+              key: "business",
+              conditions: [{ input: "accountType", operator: "equals", value: "business" }],
+              operations: [{ op: "set", path: ["properties", "taxId", "excluded"], value: false }],
+            },
+          ],
+        } as unknown as DatafileSchema,
+      }),
+    );
+    const account = s.get("account");
+    const sent = { name: " Ada ", nickname: "", accountType: "personal", taxId: { any: "thing" } };
+    const given = JSON.stringify(sent);
+    const checked = { name: "Ada", accountType: "personal" };
+
+    expect(s.validate("account", sent)).toEqual({ value: checked });
+    expect(s.parse("account", sent)).toEqual(checked);
+    expect(account.parse(sent)).toEqual(checked);
+    expect(account["~standard"].validate(sent)).toEqual({ value: checked });
+    expect(account.withInput(sent).parse(sent)).toEqual(checked);
+    expect(account.withInput(sent).payload).toEqual(checked);
+    // The value sent is never changed, and one read as it is comes back itself.
+    expect(JSON.stringify(sent)).toBe(given);
+    expect(account.parse(checked)).toBe(checked);
+
+    // With a check in code that waits, too.
+    const free = s.get("account", {
+      refine: [{ key: "free", path: "name", check: async (name: unknown) => name === "Ada" }],
+    } as never) as any;
+    expect(await free.validate(sent)).toEqual({ value: checked });
+    expect(await free.parse(sent)).toEqual(checked);
+
+    // A field answers as the object around it would hold it: trimmed, or nothing where it is not there.
+    const { name, nickname, taxId } = Object.fromEntries(
+      account.withInput(sent).fields.map((field) => [field.name, field]),
+    );
+    expect(name.parse(" Ada ")).toBe("Ada");
+    expect(nickname.parse("  ")).toBeUndefined();
+    expect(taxId.parse("<script>")).toBeUndefined();
+    const business = account.withInput({ ...sent, accountType: "business" });
+    expect(business.field("taxId" as never).parse("NL1")).toBe("NL1");
+    expect(() => account.parse({ ...sent, accountType: "business" })).toThrow(SchemaError);
+  });
+
   test("formAction hands the action what was checked, never a field the schema left out", async () => {
     const { s } = setup(
       undefined,

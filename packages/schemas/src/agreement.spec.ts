@@ -364,6 +364,26 @@ function without(schema: any, keywords: string[]): any {
   );
 }
 
+/** A schema with only what says how a value is read, and its types, which most values pass. */
+function onlyReading(schema: any): any {
+  const changes = (node: any): any => {
+    if (Array.isArray(node)) return node.map(changes);
+    if (!node || typeof node !== "object") return node;
+    const copied = Object.fromEntries(Object.entries(node).map(([key, at]) => [key, changes(at)]));
+    if (Array.isArray(copied.mutations))
+      copied.mutations = copied.mutations.filter(({ key }: Node) => key.startsWith("applies"));
+    return copied;
+  };
+  return without(changes(schema), [
+    "required",
+    "dependentRequired",
+    "enum",
+    "minimum",
+    "maximum",
+    "issues",
+  ]);
+}
+
 /** The fields excluded in a view, by path, without the ones inside them. */
 const excludedIn = (view: any): string[] =>
   view.fields.flatMap((field: any) => (field.excluded ? [field.path] : excludedIn(field)));
@@ -605,13 +625,61 @@ describe("what a form shows agrees with what validating says", () => {
     );
 
     each(
-      "validating changes no value, and answers with the one given",
-      ({ handle, value, same }) => {
+      "validating changes no value, and answers with the payload",
+      ({ handle, value, view, same }) => {
         const given = copy(value);
         const result = handle.validate(value);
         same(value, given);
-        if (!result.issues) same(Object.is(result.value, value), true);
+        if (result.issues) return;
+        same(result.value, view.payload);
+        // What the rules read as it is comes back itself.
+        if (show(result.value) === show(value)) same(Object.is(result.value, value), true);
       },
     );
+
+    test("objects nothing tells apart answer as the one that took the value does", () => {
+      let met = 0;
+      for (const { schema, values, random } of cases) {
+        // Few random values meet random rules, and what is read is what this compares.
+        const { form, shared } = onlyReading(schema);
+        // One that takes none of these values, or any that takes some of them.
+        const other = random.chance(0.7)
+          ? { type: "object", properties: {}, required: ["z"] }
+          : {
+              ...randomObject(random, 1, ["a", "b", "c", "d"], schema.shared),
+              required: ["a", "b"],
+            };
+        const union = {
+          type: "object",
+          properties: { who: { oneOf: random.chance(0.5) ? [form, other] : [other, form] } },
+        };
+        const rows = {
+          type: "array",
+          items: { oneOf: [{ type: "object", required: ["z"] }, union] },
+        };
+        const branches = [form, other].map((branch) => handleOf({ form: branch, shared }));
+        const one = handleOf({ form: union, shared });
+        const list = handleOf({ form: rows, shared });
+
+        for (const value of values) {
+          const same = (first: unknown, second: unknown) =>
+            agree("objects nothing tells apart", { form: union, shared }, value, first, second);
+          const took = branches
+            .map((branch) => branch.validate(value))
+            .filter((answer) => !answer.issues);
+          const result = one.validate({ who: value });
+          same(!result.issues, took.length === 1);
+          if (result.issues) continue;
+          if (show(took[0].value) !== show(value)) met++;
+          same(result.value, { who: took[0].value });
+          same(list.validate([{ who: value }, { who: copy(value) }]).value, [
+            { who: took[0].value },
+            { who: took[0].value },
+          ]);
+        }
+      }
+      // Enough of them leave something out for the rule to mean anything.
+      expect(met).toBeGreaterThan(20);
+    });
   });
 });

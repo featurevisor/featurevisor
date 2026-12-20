@@ -477,7 +477,10 @@ strictest counts.
 
 Version 3 also adds how a value is read, `excluded`, `blank` and `trim`. A case
 can give `payload`: compare it with the payload of a view of the case's value,
-with numbers compared by value. JSON has no `NaN`, so cover it in a test of
+with numbers compared by value. A case without issues answers with that
+payload too, or with `validated` where the case gives one, for a `oneOf` whose
+branch only judging the value tells, or with the value itself where it gives
+neither. Compare both `validate`'s value and what `parse` returns. JSON has no `NaN`, so cover it in a test of
 your own: a number field with `blank: absent` that holds one is absent.
 
 A case can give `diagnostics`, the codes of the error diagnostics validating it

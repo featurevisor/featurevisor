@@ -18828,6 +18828,432 @@
         "a": "x",
         "b": "y"
       }
+    },
+    {
+      "name": "a value objects nothing tells apart could take answers as the one that took it reads it",
+      "schemas": {
+        "account": {
+          "hash": "account-1",
+          "type": "object",
+          "properties": {
+            "owner": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "companyId": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "companyId"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "trim": true
+                    },
+                    "role": {
+                      "type": "string",
+                      "excluded": true
+                    },
+                    "note": {
+                      "type": "string",
+                      "blank": "absent"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "owner"
+          ]
+        }
+      },
+      "schema": "account",
+      "value": {
+        "owner": {
+          "name": " Ada ",
+          "role": {
+            "admin": true
+          },
+          "note": ""
+        }
+      },
+      "issues": [],
+      "payload": {
+        "owner": {
+          "name": " Ada ",
+          "role": {
+            "admin": true
+          },
+          "note": ""
+        }
+      },
+      "validated": {
+        "owner": {
+          "name": "Ada"
+        }
+      }
+    },
+    {
+      "name": "one such choice inside another answers as each was taken",
+      "schemas": {
+        "account": {
+          "hash": "account-2",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "companyId": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "companyId"
+                ]
+              }
+            },
+            {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "companyId": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "companyId"
+                    ]
+                  },
+                  {
+                    "schema": "person"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "person": {
+          "hash": "person-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "role": {
+              "type": "string",
+              "excluded": true
+            },
+            "payment": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "const": "card"
+                    },
+                    "cardToken": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "cardToken"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "const": "bank"
+                    },
+                    "iban": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "iban"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "account",
+      "value": [
+        {
+          "name": "Ada",
+          "role": 1
+        },
+        {
+          "companyId": 7
+        },
+        {
+          "name": "Alan",
+          "payment": {
+            "method": "bank",
+            "iban": "NL1",
+            "cardToken": {
+              "left": "over"
+            }
+          }
+        }
+      ],
+      "issues": [],
+      "payload": [
+        {
+          "name": "Ada",
+          "role": 1
+        },
+        {
+          "companyId": 7
+        },
+        {
+          "name": "Alan",
+          "payment": {
+            "method": "bank",
+            "iban": "NL1",
+            "cardToken": {
+              "left": "over"
+            }
+          }
+        }
+      ],
+      "validated": [
+        {
+          "name": "Ada"
+        },
+        {
+          "companyId": 7
+        },
+        {
+          "name": "Alan",
+          "payment": {
+            "method": "bank",
+            "iban": "NL1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "what a choice leaves out changes no condition outside it",
+      "schemas": {
+        "account": {
+          "hash": "account-3",
+          "type": "object",
+          "properties": {
+            "owner": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "companyId": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "companyId"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "trim": true
+                    },
+                    "role": {
+                      "type": "string",
+                      "excluded": true
+                    },
+                    "note": {
+                      "type": "string",
+                      "blank": "absent"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              ]
+            },
+            "code": {
+              "type": "string",
+              "trim": true,
+              "excluded": true
+            }
+          },
+          "required": [
+            "owner"
+          ],
+          "mutations": [
+            {
+              "key": "hasRole",
+              "conditions": [
+                {
+                  "input": "owner.role",
+                  "operator": "exists"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "code",
+                    "excluded"
+                  ],
+                  "value": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "account",
+      "value": {
+        "owner": {
+          "name": "Ada",
+          "role": "admin"
+        },
+        "code": " A1 "
+      },
+      "issues": [],
+      "payload": {
+        "owner": {
+          "name": "Ada",
+          "role": "admin"
+        },
+        "code": "A1"
+      },
+      "validated": {
+        "owner": {
+          "name": "Ada"
+        },
+        "code": "A1"
+      }
+    },
+    {
+      "name": "a referenced schema answers as the choice inside it was taken",
+      "schemas": {
+        "account": {
+          "hash": "account-4",
+          "type": "object",
+          "properties": {
+            "holder": {
+              "schema": "party"
+            },
+            "payer": {
+              "schema": "party"
+            }
+          },
+          "required": [
+            "holder"
+          ]
+        },
+        "party": {
+          "hash": "party-1",
+          "type": "object",
+          "properties": {
+            "owner": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "companyId": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "companyId"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "trim": true
+                    },
+                    "role": {
+                      "type": "string",
+                      "excluded": true
+                    },
+                    "note": {
+                      "type": "string",
+                      "blank": "absent"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "owner"
+          ]
+        }
+      },
+      "schema": "account",
+      "value": {
+        "holder": {
+          "owner": {
+            "name": "Ada",
+            "role": 1
+          }
+        },
+        "payer": {
+          "owner": {
+            "companyId": 7
+          }
+        }
+      },
+      "issues": [],
+      "payload": {
+        "holder": {
+          "owner": {
+            "name": "Ada",
+            "role": 1
+          }
+        },
+        "payer": {
+          "owner": {
+            "companyId": 7
+          }
+        }
+      },
+      "validated": {
+        "holder": {
+          "owner": {
+            "name": "Ada"
+          }
+        },
+        "payer": {
+          "owner": {
+            "companyId": 7
+          }
+        }
+      }
     }
   ]
 }

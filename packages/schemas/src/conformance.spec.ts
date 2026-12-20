@@ -28,8 +28,10 @@ interface ValidationCase {
   schema: string;
   value: unknown;
   issues: PortableIssue[];
-  /** What a form with the value would send, when the case gives it. */
+  /** The value as the rules read it before judging it, when the case gives it. */
   payload?: unknown;
+  /** What validating answers with, where judging the value tells more than reading it does. */
+  validated?: unknown;
   /** The codes of the error diagnostics validating the case reports, each once, when the case gives them. */
   diagnostics?: string[];
 }
@@ -48,6 +50,12 @@ function sorted(issues: ReadonlyArray<PortableIssue>): PortableIssue[] {
       ...(mutation !== undefined ? { mutation } : {}),
     }))
     .sort((first, second) => JSON.stringify(first).localeCompare(JSON.stringify(second)));
+}
+
+/** What a case that passes answers with: the value itself, unless the case says how it is read. */
+function validatedOf(testCase: ValidationCase): unknown {
+  if ("validated" in testCase) return testCase.validated;
+  return "payload" in testCase ? testCase.payload : testCase.value;
 }
 
 describe("schemas validation conformance", () => {
@@ -82,6 +90,8 @@ describe("schemas validation conformance", () => {
       for (let run = 0; run < 2; run++) {
         const result = s.validate(testCase.schema, testCase.value);
         expect(sorted(result.issues || [])).toEqual(sorted(testCase.issues));
+        if (!result.issues)
+          expect((result as { value: unknown }).value).toEqual(validatedOf(testCase));
       }
       if ("payload" in testCase)
         expect(s.get(testCase.schema).withInput(testCase.value).payload).toEqual(testCase.payload);

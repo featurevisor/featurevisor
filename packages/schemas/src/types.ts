@@ -94,7 +94,7 @@ export interface SchemaFailure {
   readonly issues: ReadonlyArray<SchemaIssue>;
 }
 
-/** A Standard Schema result: the value itself, unchanged, or the issues found. */
+/** A Standard Schema result: the value as the rules read it, which is the one given where they read all of it as it is, or the issues found. */
 export type SchemaResult<T> = SchemaSuccess<T> | SchemaFailure;
 
 /** What a message function gets besides the issue's params. */
@@ -626,7 +626,13 @@ export interface SchemaHandleBase<
   readonly annotations: AnnotationsOf<V> & { readonly default?: T };
   /** An object's fields' handles, the ones its `order` lists first, then the rest in name order by Unicode code point. None for any other value. */
   readonly fields: ReadonlyArray<SchemaHandle<unknown, TAsync, FieldsVocabulary<V>>>;
-  /** The value as given on success, or the issues found. Never coerces, trims or drops anything, which is `payload`'s. */
+  /**
+   * The value to send or store on success, or the issues found. It is the value as
+   * the rules read it: without fields that are excluded or blank, and with text
+   * trimmed where the schema says, so nothing in it went unchecked. A value they
+   * read as it is comes back itself, and the one given never changes. Never
+   * coerces, fills in defaults or drops a key the schema allows.
+   */
   validate(value: unknown, options?: ValidateOptions): Awaitable<TAsync, SchemaResult<T>>;
   /**
    * The handle for one field, such as `field("displayName")`, `field("items.0")` or
@@ -668,11 +674,7 @@ export interface SchemaHandleBase<
   readonly renderAs: RenderAs | undefined;
   /** A value read from `FormData` or `URLSearchParams` by the schema's types, for `validate` to check. */
   fromFormData(data: FormData | URLSearchParams): unknown;
-  /**
-   * The value, unchanged and typed, or a thrown `SchemaError` with the issues.
-   * Never coerces. Nothing checks a field the schema excludes, so where a schema
-   * has any, store a view's `payload` rather than the value a request sent.
-   */
+  /** The value `validate` answers with, typed, or a thrown `SchemaError` with the issues. */
   parse(value: unknown, options?: ValidateOptions): Awaitable<TAsync, T>;
   /**
    * Calls back when a new datafile changes the schema, through a schema it
@@ -713,10 +715,10 @@ export interface SchemaHandleBase<
    */
   readonly excluded: boolean;
   /**
-   * In a view, the value to send: the input without fields that are excluded or
-   * blank, and with text trimmed where the schema says. Nothing else changes,
-   * and the input itself never does. Typed as the value, which it is once the
-   * input validates. Undefined outside a view.
+   * In a view, the input as the rules read it, before validating: without fields
+   * that are excluded or blank, and with text trimmed where the schema says, such
+   * as for a draft. Nothing else changes, and the input itself never does. What
+   * `validate` answers with is this, judged too. Undefined outside a view.
    */
   readonly payload: T;
   /**
@@ -793,7 +795,7 @@ export interface Schemas<
     value: unknown,
     context?: Context,
   ): value is TSchemas[K];
-  /** The value, unchanged and typed, or a thrown `SchemaError` with the issues. */
+  /** The value `validate` answers with, typed, or a thrown `SchemaError` with the issues. */
   parse<K extends keyof TSchemas & string>(key: K, value: unknown, context?: Context): TSchemas[K];
   /** The keys of the schemas the current datafile has. */
   keys(): string[];

@@ -671,15 +671,22 @@ export class SchemaHandleImpl {
    * it, and answers from what comes back: `valid` drops the rules' issues, and an
    * evaluation that failed, or `invalid` with no issue to show, fails the value
    * closed, since no value can be shown to meet rules that could not be read.
+   * `read` is the value as the rules judged it, which is what a valid one answers with:
+   * a field that does not apply is never judged, so it is never handed on either.
    */
-  private answered(given: Context | undefined, value: unknown): { run: Run; located?: Located } {
+  private answered(
+    given: Context | undefined,
+    value: unknown,
+  ): { run: Run; located?: Located; read: unknown } {
     const { store } = this.shared;
     let run: Run | undefined;
     let located: Located | undefined;
+    let read = value;
     const evaluation = store.evaluate(this.key, this.contextFor(given), (scope) => {
       const root = store.resolve(this.key);
       run = this.run(scope);
       located = this.applyRules(value, run, root);
+      if (located && run.reading) read = run.reading.settled(located.node, located.value);
       return validationAnswer(run, root && (root.node as DatafileSchema));
     });
     if (!run) run = this.run({ context: this.contextFor(given) || {}, match: () => false });
@@ -691,7 +698,7 @@ export class SchemaHandleImpl {
       report(run, { path: [], mpath: [], scopes: [] }, "refineError", {});
       translate(run);
     }
-    return { run, located };
+    return { run, located, read };
   }
 
   /** The context a call evaluates with: a view's, with one given to the call merged over it. */
@@ -722,7 +729,8 @@ export class SchemaHandleImpl {
 
   /** The schema's own rules, without checks in code. */
   validateRules(value: unknown, options: ValidateOptions = {}): SchemaResult<unknown> {
-    return toResult(value, this.answered(options.context, value).run.issues);
+    const { run, read } = this.answered(options.context, value);
+    return toResult(read, run.issues);
   }
 
   private applyRules(
@@ -775,16 +783,16 @@ export class SchemaHandleImpl {
     options: ValidateOptions = {},
   ): SchemaResult<unknown> | Promise<SchemaResult<unknown>> {
     // The rules run in the schema's evaluation, and checks in code after it.
-    const { run, located } = this.answered(options.context, value);
+    const { run, located, read } = this.answered(options.context, value);
     const checks = located ? this.checks() : [];
     return checks.length === 0
-      ? toResult(value, run.issues)
-      : this.runChecks(value, options, run, located!, checks);
+      ? toResult(read, run.issues)
+      : this.runChecks(read, options, run, located!, checks);
   }
 
   /** Checks in code after the rules, each where the rules found nothing, with each check's issues in its place. */
   private runChecks(
-    value: unknown,
+    read: unknown,
     options: ValidateOptions,
     run: Run,
     located: Located,
@@ -857,7 +865,7 @@ export class SchemaHandleImpl {
     // In a loop, since spreading every slot into one call fails past about 100,000 of them.
     const finish = () => {
       for (const slot of slots) for (const issue of slot) ruleIssues.push(issue);
-      return toResult<unknown>(value, ruleIssues);
+      return toResult<unknown>(read, ruleIssues);
     };
     // Checks that answered at once have nothing left to abort. Wording an issue can throw
     // too, such as in a translator, which rejects the validation.
@@ -1060,7 +1068,7 @@ export class SchemaHandleImpl {
     );
   }
 
-  /** In a view, the value to send: its input without what is excluded or blank, with text trimmed where rules say. */
+  /** In a view, its input as the rules read it: without what is excluded or blank, with text trimmed where rules say. */
   get payload(): unknown {
     return this.derive(
       "payload",
@@ -1211,7 +1219,7 @@ export class SchemaHandleImpl {
   }
 }
 
-/** A validation's value, or a thrown `SchemaError`, waiting for a promise when there is one. */
+/** A validation's value, as the rules read it, or a thrown `SchemaError`, waiting for a promise when there is one. */
 export function parseResult(
   schema: string,
   result: SchemaResult<unknown> | Promise<SchemaResult<unknown>>,
