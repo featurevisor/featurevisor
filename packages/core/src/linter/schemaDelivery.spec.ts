@@ -224,6 +224,108 @@ ${messages}`;
     ]);
   });
 
+  test("an open object words a key only a mutation requires under the key, in the messages above it too", async () => {
+    const localizedText = `description: Text in several languages
+
+type: object
+
+properties:
+  en:
+    type: string
+
+additionalProperties:
+  type: string
+
+required:
+  - en
+
+messages:
+  en:
+    required: Write it in English
+  nl:
+    required: Write it in Dutch too
+  de:
+    required: German comes with Dutch
+
+mutations:
+  - key: dutchMarketplace
+    conditions:
+      - attribute: userId
+        operator: equals
+        value: nl
+    mutate:
+      required:appendUnique: nl
+
+  - key: dach
+    conditions:
+      - attribute: userId
+        operator: equals
+        value: de
+    mutate:
+      dependentRequired:
+        nl:
+          - de
+`;
+    // A schema around it, whose own mutation requires a key of a field's open object.
+    const listing = (messages: string) => `description: A listing
+
+type: object
+
+properties:
+  title:
+    schema: localizedText
+
+  labels:
+    type: object
+    additionalProperties:
+      type: boolean
+
+mutations:
+  - key: anniversary
+    conditions:
+      - attribute: userId
+        operator: equals
+        value: "1"
+    mutate:
+      properties.labels.required:
+        - member.joined
+
+messages:
+${messages}`;
+    const lintListing = async (messages: string) =>
+      (
+        await lint({
+          "schemas/localizedText.yml": localizedText,
+          "schemas/listing.yml": listing(messages),
+        })
+      ).map(({ message, at }) => [at.join("."), message]);
+
+    expect(
+      await lintListing(`  title:
+    nl:
+      required: Write the title in Dutch too
+  labels:
+    member.joined:
+      required: Say when they joined
+`),
+    ).toEqual([]);
+    // It still words only the key missing, and a key no mutation requires has no messages.
+    expect(
+      await lintListing(`  labels:
+    member.joined:
+      type: Tick it or leave it
+    member.left:
+      required: Say when they left
+`),
+    ).toEqual([
+      [
+        "messages.labels.member.joined.type",
+        '"member.joined" is a key the object requires, so its own messages word only `required`. Word its value under "*".',
+      ],
+      ["messages.labels.member.left", expect.stringContaining('Unknown field "member.left"')],
+    ]);
+  });
+
   test("an empty message is an error", async () => {
     const errors = await lint({
       "schemas/coupon.yml": 'description: A coupon\n\ntype: string\n\nmessages:\n  pattern: " "\n',

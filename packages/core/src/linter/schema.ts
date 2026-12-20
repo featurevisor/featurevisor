@@ -1,6 +1,8 @@
 import type { Schema, SchemaKey, SchemaMessages, Value } from "@featurevisor/types";
 import { isRead } from "@featurevisor/schemas/internal";
-import { branchesOf, type SchemaNode } from "../schemaNodes";
+import { branchesOf, schemaPathEnd, type SchemaNode } from "../schemaNodes";
+import { mutationEntries } from "../builder/mutationEntries";
+import { compileVariableMutation } from "../builder/variableOverrideProgram";
 import { refineReadingKeywords } from "./schemaReading";
 import { refineVariants } from "./schemaVariants";
 import { z } from "zod";
@@ -676,15 +678,107 @@ function resolveMessageNode(
   return schema;
 }
 
-/** Whether an open object asks for a key its `properties` do not list, through `required` or `dependentRequired`. */
-function requiresOpenKey(node: SchemaLike, key: string): boolean {
+/** The keys mutations require of objects, by the object, which they add to its `required` or `dependentRequired`. */
+type MutationRequired = Map<object, Set<string>>;
+
+/** Every text a value holds at any depth, as a list or a map's values: the keys it names. */
+function collectKeys(value: unknown, into: Set<string>): void {
+  if (typeof value === "string") into.add(value);
+  else if (Array.isArray(value)) value.forEach((each) => collectKeys(each, into));
+  else if (value && typeof value === "object")
+    Object.values(value).forEach((each) => collectKeys(each, into));
+}
+
+/**
+ * The keys a node's mutations require of the objects at or below it, at any
+ * depth of nesting and in any environment, through `required` or
+ * `dependentRequired`, so its messages can word them missing as they word a
+ * key the object requires itself. A mutation that does not compile is lint's
+ * to report elsewhere.
+ */
+function getMutationRequired(
+  node: SchemaLike & { mutations?: unknown },
+  schemasByKey: Record<string, Schema>,
+): MutationRequired {
+  const found: MutationRequired = new Map();
+  const { mutations } = node;
+  const lists = Array.isArray(mutations)
+    ? [mutations]
+    : mutations && typeof mutations === "object"
+      ? Object.values(mutations).filter(Array.isArray)
+      : [];
+  const visit = (list: unknown[]) => {
+    for (const mutation of list) {
+      if (!mutation || typeof mutation !== "object") continue;
+      const { mutate, mutations: nested } = mutation as { mutate?: unknown; mutations?: unknown };
+      if (Array.isArray(nested)) visit(nested);
+      if (!mutate || typeof mutate !== "object") continue;
+      let entries: [string, unknown][];
+      try {
+        entries = mutationEntries(mutate as never);
+      } catch {
+        continue;
+      }
+      for (const [notation, value] of entries) {
+        let operation: ReturnType<typeof compileVariableMutation>;
+        try {
+          operation = compileVariableMutation(notation, value);
+        } catch {
+          continue;
+        }
+        if (!["set", "append", "prepend", "appendUnique", "before", "after"].includes(operation.op))
+          continue;
+        const { path } = operation;
+        const at = path.findIndex(
+          (part, index) =>
+            (part === "required" || part === "dependentRequired") &&
+            schemaPathEnd(path.slice(0, index)) === "node",
+        );
+        if (at === -1) continue;
+        // The object it requires keys of, through the references on the way.
+        let target: unknown = node;
+        for (const part of path.slice(0, at)) {
+          const resolved = resolveMessageNode(target, schemasByKey);
+          target =
+            resolved && (typeof part === "string" || typeof part === "number")
+              ? (resolved as Record<string | number, unknown>)[part]
+              : undefined;
+        }
+        const object = resolveMessageNode(target, schemasByKey);
+        if (!object || !("value" in operation)) continue;
+        const keys = found.get(object) || new Set<string>();
+        collectKeys(operation.value, keys);
+        found.set(object, keys);
+      }
+    }
+  };
+  lists.forEach(visit);
+  return found;
+}
+
+/**
+ * Whether an open object asks for a key its `properties` do not list, through
+ * `required` or `dependentRequired`, its own or what a mutation adds to them:
+ * one of the node whose messages are checked, or the object's own.
+ */
+function requiresOpenKey(
+  node: SchemaLike,
+  key: string,
+  schemasByKey: Record<string, Schema>,
+  mutationRequired?: MutationRequired,
+): boolean {
   if (!node.additionalProperties) return false;
   if (node.properties && Object.prototype.hasOwnProperty.call(node.properties, key)) return false;
   const brought = Object.values(node.dependentRequired || {}).flatMap((keys) =>
     Array.isArray(keys) ? keys : [],
   );
   const { required } = node as { required?: unknown };
-  return (Array.isArray(required) && required.includes(key)) || brought.includes(key);
+  return (
+    (Array.isArray(required) && required.includes(key)) ||
+    brought.includes(key) ||
+    !!mutationRequired?.get(node)?.has(key) ||
+    !!getMutationRequired(node, schemasByKey).get(node)?.has(key)
+  );
 }
 
 /**
@@ -696,6 +790,7 @@ function messageFieldNodes(
   node: SchemaLike | undefined,
   field: string,
   schemasByKey: Record<string, Schema>,
+  mutationRequired?: MutationRequired,
 ): { found: boolean; nodes: SchemaLike[]; openKey?: boolean } {
   const resolved = resolveMessageNode(node, schemasByKey);
   if (!resolved) return { found: false, nodes: [] };
@@ -710,7 +805,15 @@ function messageFieldNodes(
   const nodes: SchemaLike[] = [];
   for (const branch of branches) {
     if (!branch) continue;
-    if (field !== "[]" && field !== "*" && requiresOpenKey(branch, field)) {
+    if (
+      field !== "[]" &&
+      field !== "*" &&
+      (requiresOpenKey(branch, field, schemasByKey, mutationRequired) ||
+        // A mutation that requires a key of a variant writes into the node with them.
+        (branch !== resolved &&
+          !!branch.additionalProperties &&
+          !!mutationRequired?.get(resolved)?.has(field)))
+    ) {
       found = openKey = true;
     } else if (field === "[]") {
       if (branch.type !== "array") continue;
@@ -747,6 +850,8 @@ export function refineSchemaMessages(
 ): void {
   const messages = node.messages;
   if (!messages || typeof messages !== "object" || Array.isArray(messages)) return;
+  // What the node's mutations require, which its messages word as what it requires itself.
+  const mutationRequired = getMutationRequired(node, schemasByKey);
 
   /**
    * `within` says what the map words besides fields: the values an open object
@@ -806,7 +911,7 @@ export function refineSchemaMessages(
       let found = false;
       let openKey = false;
       for (const owner of owners) {
-        const field = messageFieldNodes(owner, key, schemasByKey);
+        const field = messageFieldNodes(owner, key, schemasByKey, mutationRequired);
         if (field.found) found = true;
         if (field.openKey) openKey = true;
         children.push(...field.nodes);
