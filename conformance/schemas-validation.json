@@ -19569,6 +19569,33 @@
           }
         }
       ]
+    },
+    {
+      "name": "numbers compare as doubles, so two integers a double cannot tell apart repeat",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "uniqueItems": true
+        }
+      },
+      "schema": "subject",
+      "value": [
+        9007199254740992,
+        9007199254740993
+      ],
+      "issues": [
+        {
+          "code": "uniqueItems",
+          "path": [],
+          "params": {
+            "index": 1
+          }
+        }
+      ]
     }
   ]
 }

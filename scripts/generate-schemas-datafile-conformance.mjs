@@ -157,6 +157,10 @@ const cases = [
   ["order", { total: 1200, deposit: 501 }, { country: "nl", depositLimit: 500 }],
   ["order", { insured: 5000 }, {}],
   ["order", { insured: 5001 }, {}],
+  // A number in a message is written as JavaScript writes it: the shortest digits, then zeros.
+  ["order", { insured: 73786976294838206464 }, {}],
+  ["order", { insured: 123456789012345683968 }, {}],
+  ["order", { insured: 1e21 }, {}],
   ["order", { country: "us", documentKind: "idCard" }, {}],
   ["order", { country: "fr", documentKind: "anything" }, {}],
   ["order", { payment: "giftCard", discount: 11 }, { country: "nl" }],
@@ -330,6 +334,8 @@ const forms = [
   ["subscription", "amount= 12 &newsletter=false&notify.email=false&greeting= Hi "],
   ["subscription", "amount=12px&newsletter=maybe&country="],
   ["subscription", "amount=1e3&amount=2"],
+  // A fraction for an integer is a number, which the field's type then refuses.
+  ["subscription", "amount=1.5"],
   // A number no number can hold stays its text, rather than another number.
   ["subscription", "amount=12345678901234567890"],
   ["subscription", "amount=1e999"],
@@ -361,6 +367,24 @@ const forms = [
   return { schema, data: [...data.entries()], value: plain(handle.fromFormData(data)) };
 });
 
+// Field paths as forms write them, with what a handle names each.
+const paths = [
+  "readers[0].email",
+  'readers.1["role"]',
+  "readers[]",
+  "notify[email]",
+  "labels[\"'b'\"]",
+  "labels[''b'']",
+  'labels["""b"""]',
+  "labels[x.y]",
+  "labels.a.b",
+].map((field) => {
+  const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }))
+    .get("subscription")
+    .field(field);
+  return { schema: "subscription", field, path: handle.path, name: handle.name };
+});
+
 const fixture = {
   kind: "featurevisor.schemas-datafile",
   schemaVersion: 1,
@@ -368,6 +392,7 @@ const fixture = {
   cases: results,
   starts,
   forms,
+  paths,
   members,
 };
 const text = `${JSON.stringify(fixture, null, 2)}\n`;

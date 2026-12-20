@@ -87,6 +87,9 @@ const NOTHING_READ = () => undefined;
 /** A node as it is, where no mutation applies. */
 const unchanged: Adjust = (node) => node;
 
+/** How many field handles a handle keeps for the paths asked of it. */
+const MAX_FIELD_HANDLES = 1024;
+
 /** How often defaults are read again under what they gave. Two that depend on each other never settle. */
 const MAX_STARTING_ROUNDS = 10;
 
@@ -1005,6 +1008,8 @@ export class SchemaHandleImpl {
         this.view,
         this.scope,
       );
+      // A long lived handle can be asked for any row a request names, so what it keeps is bounded.
+      if (this.handles.size >= MAX_FIELD_HANDLES) this.handles.clear();
       this.handles.set(id, field);
     }
     return field;

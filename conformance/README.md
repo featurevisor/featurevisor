@@ -552,7 +552,9 @@ in order, `constraints`, `options`, `renderAs`, `reads`, `annotations`, `hash`,
 `startingValues`, with null for what there is none of. `starts` gives what a form
 starts with from a `saved` value, or none, in a `context`: compare
 `startingValues`, and check the saved value is as it was. `forms` gives what
-`fromFormData` reads from `data`, the names and texts a browser posts in order. After building the
+`fromFormData` reads from `data`, the names and texts a browser posts in order.
+`paths` gives the `path` and `name` of the handle `field` gives for a path as a
+form writes it. After building the
 packages, regenerate it with:
 
 ```sh

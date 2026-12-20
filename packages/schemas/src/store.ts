@@ -173,6 +173,7 @@ export function getStore(f: Featurevisor): Store {
   // objects while their references resolve to different schemas.
   const compiled = new WeakMap<object, Validate>();
   // What was reported, and patterns compiled, for the datafile of `revision`, dropped for a new one.
+  const MAX_REPORTED = 1024;
   const reported = new Set<string>();
   const patterns = new Map<string, RegExp | null>();
   // What a schema's rules say of it, worked out once per datafile, by what it is and the
@@ -202,6 +203,8 @@ export function getStore(f: Featurevisor): Store {
   const once = (id: string, diagnostic: Diagnostic) => {
     fresh();
     if (reported.has(id)) return;
+    // Keys a request names can be anything, so what is remembered is bounded, and told again past it.
+    if (reported.size >= MAX_REPORTED) reported.clear();
     reported.add(id);
     api.reportDiagnostic(diagnostic);
   };

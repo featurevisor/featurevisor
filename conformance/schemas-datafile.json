@@ -2024,6 +2024,69 @@
     {
       "schema": "order",
       "value": {
+        "insured": 73786976294838210000
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"insured\" must be at most 5000 (got 73786976294838210000).",
+          "path": [
+            "insured"
+          ],
+          "code": "maximum",
+          "params": {
+            "maximum": 5000,
+            "value": 73786976294838210000
+          },
+          "schema": "order"
+        }
+      ]
+    },
+    {
+      "schema": "order",
+      "value": {
+        "insured": 123456789012345680000
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"insured\" must be at most 5000 (got 123456789012345680000).",
+          "path": [
+            "insured"
+          ],
+          "code": "maximum",
+          "params": {
+            "maximum": 5000,
+            "value": 123456789012345680000
+          },
+          "schema": "order"
+        }
+      ]
+    },
+    {
+      "schema": "order",
+      "value": {
+        "insured": 1e+21
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"insured\" must be at most 5000 (got 1e+21).",
+          "path": [
+            "insured"
+          ],
+          "code": "maximum",
+          "params": {
+            "maximum": 5000,
+            "value": 1e+21
+          },
+          "schema": "order"
+        }
+      ]
+    },
+    {
+      "schema": "order",
+      "value": {
         "country": "us",
         "documentKind": "idCard"
       },
@@ -2671,6 +2734,23 @@
       "data": [
         [
           "amount",
+          "1.5"
+        ]
+      ],
+      "value": {
+        "amount": 1.5,
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "amount",
           "12345678901234567890"
         ]
       ],
@@ -3092,6 +3172,62 @@
         "total": 1500,
         "payment": "giftCard"
       }
+    }
+  ],
+  "paths": [
+    {
+      "schema": "subscription",
+      "field": "readers[0].email",
+      "path": "readers.0.email",
+      "name": "email"
+    },
+    {
+      "schema": "subscription",
+      "field": "readers.1[\"role\"]",
+      "path": "readers.1.role",
+      "name": "role"
+    },
+    {
+      "schema": "subscription",
+      "field": "readers[]",
+      "path": "readers[]",
+      "name": "[]"
+    },
+    {
+      "schema": "subscription",
+      "field": "notify[email]",
+      "path": "notify.email",
+      "name": "email"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"'b'\"]",
+      "path": "labels.'b'",
+      "name": "'b'"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[''b'']",
+      "path": "labels.'b'",
+      "name": "'b'"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"\"\"b\"\"\"]",
+      "path": "labels.\"\"b\"\"",
+      "name": "\"\"b\"\""
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[x.y]",
+      "path": "labels.x.y",
+      "name": "x.y"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels.a.b",
+      "path": "labels.a.b",
+      "name": "b"
     }
   ],
   "members": {
