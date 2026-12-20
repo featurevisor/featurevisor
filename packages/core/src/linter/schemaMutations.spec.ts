@@ -2400,6 +2400,8 @@ type: object
 properties:
   city:
     type: string
+  postcode:
+    type: string
 
 required: [city]
 `;
@@ -2424,7 +2426,8 @@ required: [city]
         undefined,
       );
       expect(
-        (s.validate("profile", { country: "de", address: {} }).issues || []).map(
+        // An optional object with nothing in it is not there, so the address holds a postcode.
+        (s.validate("profile", { country: "de", address: { postcode: "10115" } }).issues || []).map(
           (issue) => issue.code,
         ),
       ).toEqual(["required"]);
