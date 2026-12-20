@@ -623,7 +623,10 @@ idiom.
   a `value`, the `issues` validating it finds. They pin a box against a
   question, a field of an object that allows any value, `readOnly` reaching
   the fields inside an object, a choice a lookup took away counting as
-  missing, and quoted keys in every path. Its `starts` compare
+  missing, quoted keys in every path, and a missing field that tells
+  variants apart naming a mutation only where it changes which branches
+  there are, never one inside a branch, with `mutation` left out of an issue
+  no mutation named. Its `starts` compare
   `startingValues` from `saved`, where an optional object saved with no value
   once read starts as one nothing was saved for.
 - `keptRevision` sets each step's `datafile` in turn, all with revision `1`,

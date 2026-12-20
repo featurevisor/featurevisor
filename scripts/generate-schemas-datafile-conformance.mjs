@@ -726,12 +726,33 @@ const byValue = (() => {
     },
     required: ["name", "relationship"],
   };
+  // Which variant it is, `kind`, is required while there are variants, so a missing one names
+  // only a mutation that changes which branches there are.
+  const kind = (value, extra = {}) => ({
+    type: "object",
+    properties: { kind: { type: "string", const: value }, ...extra },
+    required: ["kind"],
+  });
+  const attribution = (hash, operation) => ({
+    hash,
+    type: "object",
+    properties: { kind: { type: "string" } },
+    oneOf: [kind("a", { months: { type: "integer", maximum: 6 } }), kind("b"), kind("e")],
+    required: ["kind"],
+    mutations: [{ key: "changed", conditions: "*", operations: [operation] }],
+  });
   const datafile = {
     schemaVersion: "4",
     revision: "1",
     segments: {},
     features: {},
     schemas: {
+      insideBranch: attribution("ib1", {
+        op: "set",
+        path: ["oneOf", 0, "properties", "months", "maximum"],
+        value: 2,
+      }),
+      addsBranch: attribution("ab1", { op: "append", path: ["oneOf"], value: kind("c") }),
       cart: {
         hash: "c1",
         type: "object",
@@ -957,6 +978,9 @@ const byValue = (() => {
     ["club", "", { labels: {}, odd: { note: "x" } }],
     ["club", "odd"],
     ["club", 'labels["member.joined"]', undefined, {}, true],
+    ["insideBranch", "", undefined, {}, {}],
+    ["insideBranch", "", undefined, {}, { kind: "a", months: 3 }],
+    ["addsBranch", "", undefined, {}, {}],
   ].map(([schema, field, input, context = {}, value]) => {
     const root = instance(context).get(schema);
     const view = input === undefined ? root : root.withInput(input);
