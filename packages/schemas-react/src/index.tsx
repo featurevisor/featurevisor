@@ -236,6 +236,40 @@ function useStore<T>(
   return value;
 }
 
+/** Listens to an SDK instance's context, one function per instance. */
+const contextListeners = new WeakMap<Featurevisor, (listener: () => void) => () => void>();
+
+function listenToContext(sdk: Featurevisor): (listener: () => void) => () => void {
+  let listen = contextListeners.get(sdk);
+  if (!listen) {
+    listen = (listener) => sdk.on("context_set", () => listener());
+    contextListeners.set(sdk, listen);
+  }
+  return listen;
+}
+
+/** A context as text, worked out once for each context object, which the SDK replaces when it changes. */
+const contextKeys = new WeakMap<object, string>();
+
+function contextKeyOf(context: Context): string {
+  let key = contextKeys.get(context);
+  if (key === undefined) contextKeys.set(context, (key = valueKey(context)));
+  return key;
+}
+
+/**
+ * The SDK instance's context as text while `follow` says a hook acts on it,
+ * so the hook renders again when it changes: checks and sources read it, and
+ * messages can. Without a FeaturevisorProvider there is none to follow.
+ */
+function useInstanceContext(sdk: Featurevisor | undefined, follow: boolean): string {
+  return useStore(
+    sdk ? listenToContext(sdk) : noChanges,
+    () => (follow && sdk ? contextKeyOf(sdk.getContext()) : ""),
+    sdk,
+  );
+}
+
 /** What the datafile holds for a key, read again when a datafile is set, or a context the schema reads. */
 function useSchemaVersion(schemas: Schemas<any, any>, key: string): unknown {
   const internals = getInternals(schemas);
@@ -276,6 +310,8 @@ interface AnswerKeeper {
   forget(key?: string): void;
   /** Counts the calls validations have waited on, so a hook can tell whether one waits for a check. */
   readonly waited: number;
+  /** Whether a check or source has been seen to read the context, so a hook asks again when it changes. */
+  readonly readsContext: boolean;
 }
 
 /** What a check has been seen to read from what it is given beside its value. */
@@ -307,6 +343,7 @@ function createAnswerKeeper(onForget: () => void): AnswerKeeper {
   const contextKey = keyOnce();
   const keeper = {
     waited: 0,
+    readsContext: false,
     forget(key?: string) {
       calls.forEach((call, id) => {
         if (key === undefined || call.key === key) calls.delete(id);
@@ -348,7 +385,7 @@ function createAnswerKeeper(onForget: () => void): AnswerKeeper {
           },
           context: {
             enumerable: true,
-            get: () => ((what.context = true), info.context),
+            get: () => ((what.context = keeper.readsContext = true), info.context),
           },
         });
         const outcome = check(value, given);
@@ -685,6 +722,11 @@ class HookHandle {
     return this.lasting.keeper;
   }
 
+  /** A view's own context as text, which its checks and sources read with the scope's. */
+  get givenKey(): string {
+    return this.view ? valueKey(this.view.given) : "";
+  }
+
   /**
    * The context handed to application code: the scope's, under a view's own,
    * under one given to the call. A key a view's inner handle holds from a
@@ -968,12 +1010,9 @@ class HookHandle {
     return field;
   }
 
-  /** Issues an application words itself, worded as validation words its own, with the scope this render has. */
-  wordIssues(issues: ReadonlyArray<SchemaIssue>, at: At): SchemaIssue[] {
-    return ((at && at.inner) || this.inner).wordIssues(
-      issues,
-      this.contextFor(at.scope, undefined),
-    );
+  /** The context a hook's render hands to application code, a message included. */
+  handedContext(at: At): Context | undefined {
+    return this.contextFor(at.scope, undefined);
   }
 
   validate(value: unknown, options: ValidateOptions & AtOptions = {}) {
@@ -1141,7 +1180,7 @@ export type ValidationResult<T> = SchemaResult<T> & { readonly validating: boole
 /** What the hook needs from a handle to validate. */
 type RulesHandle = Pick<
   SchemaHandleImpl,
-  "key" | "checkDependencies" | "validateRules" | "hasChecks" | "validate" | "wordIssues"
+  "key" | "checkDependencies" | "validateRules" | "hasChecks" | "validate"
 >;
 
 /**
@@ -1233,7 +1272,10 @@ function stillHeld(checked: Checked, around: string, value: unknown, rules: Sche
  * `signUp.field("username")`. It validates with the context of any
  * FeaturevisorScope around it, and a view with the context it was given. Rules
  * answer at once. Checks in code wait for `debounce`, and run where the rules
- * found nothing, as `validate` does, and the result says when they run.
+ * found nothing, as `validate` does, and the result says when they run. Checks
+ * and sources that read the context, the instance's or a scope's, are asked
+ * again when it changes, and issues are worded again at once for other words
+ * or another context, asking nothing.
  */
 export function useValidation<T = unknown>(
   keyOrHandle: string | SchemaHandle<T, boolean, any>,
@@ -1247,6 +1289,7 @@ export function useValidation<T = unknown>(
   ) as unknown as RulesHandle;
   const version = useSchemaVersion(schemas, handle.key);
   const scope = useScopeContext();
+  const sdk = useSdk() as Featurevisor | undefined;
   const words = React.useContext(WordsContext);
   const hook = handle instanceof HookHandle ? handle : undefined;
   // A hook's handle renders again once options it reads are committed, or answers are forgotten.
@@ -1271,33 +1314,51 @@ export function useValidation<T = unknown>(
 
   // Rules are worked out on every render, so the result holds the value as they read it now.
   const rules = validate(true) as SchemaResult<unknown>;
-  /** Checks' issues worded as this render words: by its translate, with its scope. */
-  const word = (raw: Issues): Issues =>
-    unworded && raw.length > 0
-      ? speak(words, words, () =>
-          hook ? hook.wordIssues(raw, at!) : handle.wordIssues(raw, scopeFor(handle, scope)),
-        )
-      : raw;
+  /**
+   * Checks' issues worded as this render words: by its translate, with the
+   * context validation hands a message, the instance's under this render's
+   * scope, as validation words the rules' issues last.
+   */
+  const word = (raw: Issues): Issues => {
+    const translate = unworded && raw.length > 0 && words!.translate;
+    if (!translate) return raw;
+    const own = hook ? hook.handedContext(at!) : scopeFor(handle, scope);
+    const info = { context: sdk ? sdk.getContext(own) : own || {} };
+    return raw.map((issue) => {
+      const said = translate(issue, info);
+      return typeof said === "string" ? { ...issue, message: said } : issue;
+    });
+  };
   const needsChecks = handle.hasChecks();
 
   const [checked, setChecked] = React.useState<Checked | undefined>();
   // The validation whose checks are running, where the rules fail elsewhere.
   const [running, setRunning] = React.useState<string | undefined>();
-  // Checks run again when the value, the datafile, the scope's context, the field, or a value
-  // its checks' `reads` name in the view changes, and never for another field typed in. A
-  // handle from `withInput` is a new object on every render, so the handle itself never keys them.
-  // A field without checks keys nothing, so a large form's values are not written out per render.
+  // Checks run again when the value, the datafile, the field, or a value its checks' `reads` name
+  // in the view changes, and never for another field typed in. A handle from `withInput` is a new
+  // object on every render, so the handle itself never keys them. A field without checks keys
+  // nothing, so a large form's values are not written out per render.
   const around = needsChecks
-    ? `${String(version)}\u0000${valueKey(scope)}\u0000${valueKey(handle.checkDependencies())}`
+    ? `${String(version)}\u0000${valueKey(handle.checkDependencies())}`
     : "";
   const forKey = needsChecks ? `${valueKey(value)}\u0000${around}` : "";
-  // What can change an answer, or its wording, without changing what is checked: answers forgotten
-  // and options committed. A settled result stays on screen while it is checked again for them.
-  const refresh = needsChecks ? String(changes) : "";
+  // A context its checks or sources read, as the component's kept answers have seen, asks them
+  // again when it changes. A plain handle keeps no answers to tell, and one an instance of the
+  // application's own words can only word again by validating, so either follows any context.
+  const keeper = hook ? hook.keeper : undefined;
+  const readsContext = needsChecks && (!keeper || keeper.readsContext || !unworded);
+  // Issues follow the instance's context too, which their words can read.
+  const hasIssues = !!rules.issues || (!!checked && checked.issues.length > 0);
+  const context = useInstanceContext(sdk, readsContext || hasIssues);
+  // What can change an answer, or its wording, without changing what is checked: answers forgotten,
+  // options committed and a context checks read. A settled result stays on screen while it is
+  // checked again for them.
+  const refresh = needsChecks
+    ? valueKey([changes, readsContext ? [context, scope, hook ? hook.givenKey : ""] : 0])
+    : "";
 
   /** Validates this render's value, and keeps what its checks say, unless `isActive` says it is stale. */
   const check = (isActive: () => boolean, onRunning?: () => void) => {
-    const keeper = hook ? hook.keeper : undefined;
     const waited = keeper ? keeper.waited : 0;
     // An error wording an issue, such as in a check's message or a translate, reaches the
     // nearest error boundary, as one in a rule's does while rendering.
@@ -1411,7 +1472,8 @@ type SearchHandle = Pick<SchemaHandleImpl, "key" | "search" | "searchDependencie
  * Suggestions for a query from a field's option source, such as cities as
  * someone types. It waits for `debounce`, aborts a search the next query makes
  * stale, and searches again when the query, the values the source's `reads`
- * name in the handle's input, or the enclosing scopes' context change.
+ * name in the handle's input, or the context, the instance's or the enclosing
+ * scopes', change.
  */
 export function useSearch<T>(
   field: SchemaHandle<T, boolean, any>,
@@ -1433,7 +1495,16 @@ export function useSearch<T>(
   );
   const dependencies = handle.searchDependencies();
   const active = dependencies !== undefined && text.length >= (options.minLength || 0);
-  const forKey = valueKey([dependencies, text, scope, String(version)]);
+  // A source can read the context, so a search follows the instance's and the scope's, and a view's own.
+  const context = useInstanceContext(useSdk() as Featurevisor | undefined, active);
+  const forKey = valueKey([
+    dependencies,
+    text,
+    scope,
+    context,
+    hook ? hook.givenKey : "",
+    String(version),
+  ]);
 
   const [state, setState] = React.useState<{
     for: string;

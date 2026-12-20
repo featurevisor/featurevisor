@@ -1706,6 +1706,178 @@ describe("a language switch", () => {
   });
 });
 
+describe("a context only checks, sources or words read", () => {
+  // A name that is too short, by a rule, and taken, by a check, which reads no context.
+  const profile: DatafileSchema = {
+    hash: "p1",
+    type: "object",
+    properties: {
+      displayName: { type: "string", minLength: 3 },
+      nickname: { type: "string" },
+      slot: { type: "string" },
+    },
+  };
+  const said: Record<string, Record<string, string>> = {
+    en: { short: "Too short", taken: "That name is taken" },
+    nl: { short: "Te kort", taken: "Die naam is bezet" },
+  };
+  const translate = (issue: { code: string }, { context }: { context: any }) =>
+    said[context.locale][issue.code === "minLength" ? "short" : "taken"];
+
+  function profileSdk(context: Record<string, unknown> = {}) {
+    return createFeaturevisor({
+      datafile: datafile({ profile }),
+      logLevel: "fatal",
+      context: { userId: "user-1", ...context },
+    });
+  }
+
+  test("a language switch in a scope words a check's issue again at once, asking nothing", async () => {
+    const f = profileSdk();
+    const asked: string[] = [];
+    const refine = [
+      {
+        key: "free",
+        path: "nickname",
+        check: async (name: string) => {
+          asked.push(name);
+          return name !== "ada";
+        },
+      },
+    ];
+    const shown: string[] = [];
+    function Fields() {
+      const profile = useSchema("profile", { refine });
+      const values = { displayName: "Ad", nickname: "ada" };
+      const short = useValidation(profile.withInput(values).field("displayName"), "Ad");
+      const taken = useValidation(profile.withInput(values).field("nickname"), "ada");
+      const text = [short, taken]
+        .map((result) => (result.validating ? "checking" : result.issues?.[0].message))
+        .join(", ");
+      shown.push(text);
+      return null;
+    }
+    const tree = (locale: string) => (
+      <FeaturevisorProvider instance={f}>
+        <SchemasProvider translate={translate}>
+          <FeaturevisorScope context={{ locale }}>
+            <Fields />
+          </FeaturevisorScope>
+        </SchemasProvider>
+      </FeaturevisorProvider>
+    );
+    const view = render(tree("en"));
+    await act(() => wait(10));
+    expect(shown[shown.length - 1]).toBe("Too short, That name is taken");
+
+    shown.length = 0;
+    view.rerender(tree("nl"));
+    expect(shown[0]).toBe("Te kort, Die naam is bezet");
+    await act(() => wait(10));
+    expect(shown.every((text) => text === "Te kort, Die naam is bezet")).toBe(true);
+    expect(asked).toEqual(["ada"]);
+  });
+
+  test("a language switch in the instance's context words every issue again, though nothing else renders", async () => {
+    const f = profileSdk({ locale: "en" });
+    const s = createSchemas(f, { translate });
+    const asked: string[] = [];
+    const refine = [
+      {
+        key: "free",
+        path: "nickname",
+        check: async (name: string) => {
+          asked.push(name);
+          return name !== "ada";
+        },
+      },
+    ];
+    const shown: Record<string, string | undefined> = {};
+    const Field = React.memo(function Field(props: { name: string; field: any; value: string }) {
+      shown[props.name] = useValidation(props.field, props.value).issues?.[0].message;
+      return null;
+    });
+    function Fields() {
+      const profile = useSchema("profile", { refine });
+      return (
+        <>
+          <Field name="provider" field={profile.field("displayName")} value="Ad" />
+          <Field name="check" field={profile.field("nickname")} value="ada" />
+        </>
+      );
+    }
+    function Plain() {
+      const own = s.get("profile", { refine });
+      return <Field name="own" field={own.field("nickname")} value="ada" />;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <SchemasProvider translate={translate}>
+          <Fields />
+        </SchemasProvider>
+        <SchemasProvider schemas={s}>
+          <Plain />
+        </SchemasProvider>
+      </FeaturevisorProvider>,
+    );
+    await act(() => wait(10));
+    expect(shown).toEqual({
+      provider: "Too short",
+      check: "That name is taken",
+      own: "That name is taken",
+    });
+
+    act(() => f.setContext({ locale: "nl" }));
+    await act(() => wait(10));
+    expect(shown).toEqual({
+      provider: "Te kort",
+      check: "Die naam is bezet",
+      own: "Die naam is bezet",
+    });
+    // The hook's handle kept its answer, and a plain handle keeps none.
+    expect(asked).toEqual(["ada", "ada", "ada"]);
+  });
+
+  test("a source and a check that read the instance's context ask again when it changes", async () => {
+    const f = profileSdk({ clinicId: "gp-1" });
+    const calls: string[] = [];
+    const slots: Record<string, string[]> = { "gp-1": ["gp-0930"], "derm-1": ["derm-1000"] };
+    const source = {
+      key: "slots",
+      path: "slot",
+      search: async (query: string, { context }: { context: any }) => {
+        calls.push(`search ${context.clinicId}`);
+        return slots[context.clinicId].filter((slot) => slot.startsWith(query));
+      },
+      lookup: async (slot: string, { context }: { context: any }) => {
+        calls.push(`lookup ${context.clinicId}`);
+        return slots[context.clinicId].indexOf(slot) !== -1;
+      },
+    };
+    const options = { optionSources: [source] };
+    let state: any = {};
+    function Slots() {
+      const field = useSchema("profile", options).field("slot");
+      const found = useSearch(field, "derm");
+      const live = useValidation(field, "derm-1000");
+      state = { found: found.options.map((option) => option.value), code: live.issues?.[0].code };
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <Slots />
+      </FeaturevisorProvider>,
+    );
+    await act(() => wait(10));
+    expect(state).toEqual({ found: [], code: "enum" });
+
+    act(() => f.setContext({ clinicId: "derm-1" }));
+    await act(() => wait(10));
+    expect(state).toEqual({ found: ["derm-1000"], code: undefined });
+    expect(calls.sort()).toEqual(["lookup derm-1", "lookup gp-1", "search derm-1", "search gp-1"]);
+  });
+});
+
 describe("option sources in React", () => {
   const profile: DatafileSchema = {
     hash: "p1",
