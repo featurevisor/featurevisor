@@ -101,6 +101,9 @@ const unchanged: Adjust = (node) => node;
 /** How many field handles a handle keeps for the paths asked of it. */
 const MAX_FIELD_HANDLES = 1024;
 
+/** How many lists of dependents an instance keeps, since each row a path names can have its own. */
+const MAX_LISTS = 10_000;
+
 /** The largest index a path holds, nine digits, so every SDK holds it in a 32 bit integer. */
 const MAX_INDEX = 999999999;
 
@@ -200,6 +203,8 @@ export interface HandleShared {
    * function is called.
    */
   readonly listen: (callback: () => void) => () => void;
+  /** The frozen lists `dependents` has given, by what they say, so every handle gives the same one for the same. */
+  readonly lists: Map<string, ReadonlyArray<string>>;
 }
 
 /** How a framework adapts a handle's checks in code and lookups, such as React's kept answers. */
@@ -1477,9 +1482,11 @@ export class SchemaHandleImpl {
    * so a form validates them again when it changes: where a mutation's or an
    * issue entry's conditions read it, the fields that mutation changes and the
    * field that entry reports at, matching now or not. A row's path, such as
-   * `items.2.room`, gives that row's fields, `items.2.price`.
+   * `items.2.room`, gives that row's fields, `items.2.price`. The same frozen
+   * list while it says the same, from a view too, so it can be a memoized
+   * field's prop.
    */
-  dependents(path: string): string[] {
+  dependents(path: string): ReadonlyArray<string> {
     const index = this.derive(
       "dependents",
       (_node, resolve) => dependentsOf(this.written(), resolve),
@@ -1497,7 +1504,17 @@ export class SchemaHandleImpl {
         ({ read: own, target }) => own === read && (target !== read || target.indexOf("[]") !== -1),
       )
       .map(({ target }) => target);
-    return [...found, ...checked].filter((dependent, at, all) => all.indexOf(dependent) === at);
+    const list = [...found, ...checked].filter(
+      (dependent, at, all) => all.indexOf(dependent) === at,
+    );
+    const { lists } = this.shared;
+    const key = JSON.stringify(list);
+    const kept = lists.get(key);
+    if (kept) return kept;
+    // The oldest goes first, so a path a request names never grows it without bound.
+    if (lists.size >= MAX_LISTS) lists.delete(lists.keys().next().value!);
+    lists.set(key, Object.freeze(list));
+    return list;
   }
 
   /**

@@ -877,8 +877,9 @@ export interface SchemaHandleBase<
    * as `taxId` for `accountType`. A row's path gives that row's fields:
    * `items.2.price` for `items.2.room`. A check reads every row its `reads`
    * name, so the field it checks stays every row's, `invites[].email` for a
-   * unique email. A new list each time, as form libraries such as React Hook
-   * Form take one.
+   * unique email. The same list while it says the same, from a view too, so
+   * it works as a memoized field's prop. It is frozen, since every caller
+   * shares it, and typed as form libraries such as React Hook Form take one.
    */
   dependents(path: string): string[];
   /**

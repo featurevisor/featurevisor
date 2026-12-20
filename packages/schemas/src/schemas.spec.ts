@@ -4346,8 +4346,12 @@ describe("what a handle tells a form", () => {
     expect(handle.dependents("price")).toEqual(["deposit"]);
     expect(handle.dependents("deposit")).toEqual([]);
     // A list of the caller's own, as form libraries take one.
-    handle.dependents("accountType").push("mine");
-    expect(handle.dependents("accountType")).toEqual(["taxId"]);
+    // One frozen list while it says the same, so it can be a memoized field's prop.
+    const taxId = handle.dependents("accountType");
+    expect(() => (taxId as string[]).push("mine")).toThrow(TypeError);
+    expect(handle.dependents("accountType")).toBe(taxId);
+    expect(handle.withInput({ accountType: "business" }).dependents("accountType")).toBe(taxId);
+    expect(handle.dependents("nothing")).toBe(handle.dependents("email2"));
     expect(handle.dependents("email")).toEqual(["phone"]);
     expect(handle.dependents("phone")).toEqual(["email"]);
     expect(handle.dependents("nothing")).toEqual([]);
@@ -5084,7 +5088,7 @@ describe("dependents of a change to one use of a schema", () => {
 
     expect(codes({ holder: { sms: true } })).toEqual(["holder.name", "holder.phone"]);
     expect(codes({ guest: true, holder: { sms: true } })).toEqual([]);
-    expect(account.dependents("guest").sort()).toEqual(["holder.name", "holder.phone"]);
+    expect([...account.dependents("guest")].sort()).toEqual(["holder.name", "holder.phone"]);
   });
 });
 
