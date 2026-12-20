@@ -397,7 +397,7 @@ describe("messages", () => {
 
   test("message translates every issue last, with the context", () => {
     const { s } = setup({
-      message: (issue, { context }) =>
+      translate: (issue, { context }) =>
         issue.code === "required" ? `[${context.locale}] ${issue.message}` : undefined,
     });
 
@@ -1224,7 +1224,7 @@ describe("mutations under conditions", () => {
     const seen: unknown[] = [];
     const { s } = setup(
       {
-        message: (issue) => {
+        translate: (issue) => {
           seen.push([issue.path.join("."), issue.mutation]);
           return issue.mutation ? `Required for ${issue.mutation} accounts` : undefined;
         },
@@ -2033,7 +2033,7 @@ describe("checks in code", () => {
 
   test("a translator that throws rejects an asynchronous validation, never leaving it pending", async () => {
     const { s } = setup({
-      message: () => {
+      translate: () => {
         throw new Error("translator broke");
       },
     });
@@ -2214,7 +2214,7 @@ describe("checks in code", () => {
   test("a translator that throws leaves no abort listener behind", async () => {
     let signal: AbortSignal | undefined;
     const { s } = setup({
-      message: () => {
+      translate: () => {
         throw new Error("translator broke");
       },
     });
@@ -3360,7 +3360,7 @@ describe("conveniences", () => {
 
   test("a handle that answers with a promise rejects it for an error before its checks", async () => {
     const { s } = setup({
-      message: () => {
+      translate: () => {
         throw new Error("no words");
       },
     });

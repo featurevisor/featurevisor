@@ -809,7 +809,7 @@ export class SchemaHandleImpl {
         app: instance.messages,
         info: { context: scope.context },
       },
-      translate: instance.message,
+      translate: instance.translate,
     };
   }
 

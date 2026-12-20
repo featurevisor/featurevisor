@@ -125,9 +125,11 @@ export interface SchemasOptions {
   /**
    * The last step for every issue, with the chosen message and the context,
    * for translating. The issue names the mutation that set or changed its
-   * rule, when one did. Returning `undefined` keeps the chosen message.
+   * rule, when one did. Returning `undefined` keeps the chosen message. A
+   * message a schema holds is text or a key, as a project writes them, and this
+   * is where a key becomes text.
    */
-  message?: (issue: SchemaIssue, info: MessageInfo) => string | undefined;
+  translate?: (issue: SchemaIssue, info: MessageInfo) => string | undefined;
 }
 
 /** What a check in code gets besides the value at its path. */

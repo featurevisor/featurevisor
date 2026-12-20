@@ -955,6 +955,11 @@ issues:
     params:
       title: Mine
     message: Reserved
+  - key: named
+    conditions: input('email') == null
+    params:
+      $price: 5
+    message: Named
 `,
     });
     const byFile = (file: string) =>
@@ -985,6 +990,11 @@ issues:
         [
           "issues.1.params.title",
           "`title` is a param every issue carries already, so an entry cannot set it. Give the value another name.",
+        ],
+        // A placeholder is an identifier, as message definitions will write them too.
+        [
+          "issues.2.params.$price",
+          'Param "$price" must be a name a message can write as a placeholder, such as `price`, with letters, digits and underscores.',
         ],
       ]),
     );

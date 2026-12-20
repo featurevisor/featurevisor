@@ -62,7 +62,7 @@ export type SchemasProviderProps =
       /** Messages per issue code, for the instance this provider creates. The latest are used. */
       messages?: CodeMessages;
       /** The translating function, for the instance this provider creates. The latest is used. */
-      message?: SchemasOptions["message"];
+      translate?: SchemasOptions["translate"];
       schemas?: undefined;
       children: React.ReactNode;
     }
@@ -70,7 +70,7 @@ export type SchemasProviderProps =
       /** An instance created elsewhere, which needs no FeaturevisorProvider above. */
       schemas: Schemas<any, any>;
       messages?: undefined;
-      message?: undefined;
+      translate?: undefined;
       children: React.ReactNode;
     };
 
@@ -91,8 +91,8 @@ export function SchemasProvider(props: SchemasProviderProps): React.ReactElement
       get messages() {
         return latest.current.messages;
       },
-      get message() {
-        return latest.current.message;
+      get translate() {
+        return latest.current.translate;
       },
     });
   }, [props.schemas, sdk]);

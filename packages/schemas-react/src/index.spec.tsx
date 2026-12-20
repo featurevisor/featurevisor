@@ -582,7 +582,7 @@ describe("the hook's handle", () => {
     render(
       <FeaturevisorProvider instance={f}>
         <SchemasProvider
-          message={(issue) => {
+          translate={(issue) => {
             if (issue.code === "minLength") throw new Error("translator broke");
             return undefined;
           }}
@@ -617,7 +617,7 @@ describe("the hook's handle", () => {
     render(
       <FeaturevisorProvider instance={f}>
         <SchemasProvider
-          message={() => {
+          translate={() => {
             throw new Error("translator broke");
           }}
         >

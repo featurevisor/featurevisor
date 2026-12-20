@@ -103,7 +103,7 @@ export interface Run {
   readonly schema: string;
   readonly issues: SchemaIssue[];
   readonly sources: MessageSources;
-  readonly translate?: NonNullable<SchemasOptions["message"]>;
+  readonly translate?: NonNullable<SchemasOptions["translate"]>;
   /** Counting `oneOf` branches only notes whether a branch failed, without wording anything. */
   readonly trial?: boolean;
   failed: boolean;

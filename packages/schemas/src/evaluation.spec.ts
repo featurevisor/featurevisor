@@ -152,7 +152,7 @@ describe("a schema's evaluation", () => {
 
   test("words the issue of a value failed closed through the application's translator, as every other", () => {
     const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
-    const s = createSchemas(f, { message: (issue) => `translated ${issue.code}` });
+    const s = createSchemas(f, { translate: (issue) => `translated ${issue.code}` });
 
     expect(s.get("signUp").validate({ email: "ada@example.com" })).toMatchObject({
       issues: [{ path: [], code: "refineError", message: "translated refineError" }],
@@ -163,7 +163,7 @@ describe("a schema's evaluation", () => {
     const worded: string[] = [];
     const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
     const s = createSchemas(f, {
-      message: (issue) => {
+      translate: (issue) => {
         worded.push(issue.code);
         if (issue.code !== "refineError") throw new Error("translator broke");
         return undefined;
@@ -189,7 +189,7 @@ describe("a schema's evaluation", () => {
       observeEvaluation: (evaluation) => void seen.push(evaluation.reason),
     });
     const s = createSchemas(f, {
-      message: () => {
+      translate: () => {
         throw new Error("translator broke");
       },
     });

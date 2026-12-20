@@ -1003,7 +1003,7 @@ const issueParamsZodSchema = z
           path: [name],
           message: `\`${name}\` is a param every issue carries already, so an entry cannot set it. Give the value another name.`,
         });
-      } else if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)) {
+      } else if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
           path: [name],
