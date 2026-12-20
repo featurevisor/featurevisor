@@ -978,17 +978,22 @@ evaluates a flag. The request's context is merged over the instance's, then
 every module's `beforeEvaluation` runs in registration order with the
 package's `type`, such as `schema`, its entry's `key` and that context, so a
 module that adds or changes context does so for every condition the package
-answers, as it does for flags. The callback gets the resulting context and a
-`matchConditions` bound to it and to one dependency session, whose requester is
-the entry. `bucketKey` and `bucketValue` do not run. `evaluate` answers for
-the entry, as "The evaluation contract" describes. `read` reads without
-answering, such as describing a form field: the callback's result is returned
-as it is, `afterEvaluation` and `observeEvaluation` do not run, and a condition
-that fails only fails itself. A feature or variable leaf is evaluated as itself, with
-its own modules, never with the package's key or readers. `matchConditions`
-called outside an evaluation runs no module phases. `sdk-package-conditions.json`
-pins these answers for every SDK with a package, each case answered in a
-package evaluation, some with a module that adds context.
+answers, as it does for flags. The callback gets the resulting context, and a
+`matchConditions` and a `read` bound to it and to one dependency session, whose
+requester is the entry. The scope's `read(source)` gives what a condition's
+`valueFrom` reads, an attribute or a global or feature's variable with its path,
+and nothing for one with no value, which differs from null. A read that fails,
+such as a dependency cycle, fails as a condition does: the whole of `evaluate`,
+and in `read` only itself, as no value with an `evaluation_error`. `bucketKey`
+and `bucketValue` do not run. `evaluate` answers for the entry, as "The
+evaluation contract" describes. `read` reads without answering, such as
+describing a form field: the callback's result is returned as it is,
+`afterEvaluation` and `observeEvaluation` do not run, and a condition that fails
+only fails itself. A feature or variable leaf is evaluated as itself, with its
+own modules, never with the package's key or readers. `matchConditions` called
+outside an evaluation runs no module phases. `sdk-package-conditions.json` pins
+these answers for every SDK with a package, each case answered in a package
+evaluation, some with a module that adds context.
 
 ## The evaluation contract
 

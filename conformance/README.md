@@ -302,7 +302,7 @@ unordered. The native copy guard requires this file in every native SDK.
 ## Package conditions
 
 `sdk-package-conditions.json` uses `kind: "featurevisor.sdk-package-conditions"`
-and `schemaVersion: 2`, for SDKs with the module API's `read`, the method
+and `schemaVersion: 3`, for SDKs with the module API's `read`, the method
 named `evaluate` until the evaluation contract. For each case,
 create an instance from the fixture's `datafile` and `context`. When the case
 gives `module`, first add a module whose `beforeEvaluation` merges its
@@ -330,6 +330,13 @@ each reading `input`. Without `readers`, pass `input` when the case gives
 answer with the call's `expected`, and what the call alone reports with its
 `reports`. `runtime.md` describes what the cases pin, under "Package
 conditions".
+
+Version 3 adds `reads`, for the scope's `read`, and the global variables they
+name. For each, create an instance as for a case, with its `module` and the
+read's `context`, and read `source` once. Compare the value with `expected`, or
+check it has none, `undefined` in JavaScript, when the read is `missing`, which
+differs from an `expected` of null. Every diagnostic at `warn` or above must be
+in its `diagnostics`, none when it is absent. Read it again and compare the two.
 
 ## Observations
 

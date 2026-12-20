@@ -1464,6 +1464,26 @@ export class Featurevisor {
           session.readers = previous;
         }
       },
+      read: (source) => {
+        if (failure) throw failure.error;
+        try {
+          return this.read(source as never, session);
+        } catch (error) {
+          // As a condition that fails: it fails the whole of evaluate, and only itself in read.
+          if (strict) {
+            failure = { error };
+            throw error;
+          }
+          this.reportDiagnostic({
+            level: "error",
+            code: "evaluation_error",
+            message: "read failed",
+            originalError: error,
+            details: { type, key },
+          });
+          return undefined;
+        }
+      },
     };
     if (!strict) {
       try {

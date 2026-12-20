@@ -1,4 +1,4 @@
-import type { BucketBy, Conditions, Context, FeatureKey } from "@featurevisor/types";
+import type { BucketBy, Conditions, Context, FeatureKey, ValueFrom } from "@featurevisor/types";
 
 import type { ConditionReaders, Evaluation, EvaluationOptions } from "./evaluate.js";
 import type { BucketKey, BucketValue } from "./bucketer.js";
@@ -152,7 +152,17 @@ export interface PackageEvaluationScope {
     conditions: Conditions | string,
     options?: { readers?: ConditionReaders },
   ) => boolean;
+  /**
+   * Reads a value as a condition's `valueFrom` does, in the same session: an
+   * attribute of that context, or a global or feature's variable with sticky
+   * values and modules, as `dependencyOf: { type, key }`. Undefined when it has
+   * no value.
+   */
+  read: (source: PackageRead) => unknown;
 }
+
+/** What a package's evaluation can read: `valueFrom`'s sources, apart from a package's own. */
+export type PackageRead = Exclude<ValueFrom, { input: string }>;
 
 export interface FeaturevisorModuleApi {
   getRevision: () => string;
