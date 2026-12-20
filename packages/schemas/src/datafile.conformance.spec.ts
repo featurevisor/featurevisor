@@ -23,6 +23,7 @@ const fixture = JSON.parse(
   datafile: DatafileContent;
   cases: DatafileCase[];
   members: Record<string, unknown>;
+  starts: { schema: string; saved?: unknown; context: Context; startingValues: unknown }[];
 };
 
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
@@ -40,6 +41,7 @@ function describeHandle(handle: SchemaHandle<unknown>) {
     annotations: plain(handle.annotations),
     hash: handle.hash === undefined ? null : handle.hash,
     excluded: handle.excluded,
+    startingValues: plain(handle.startingValues() ?? null),
     payload: handle.payload === undefined ? null : plain(handle.payload),
     dependents: Object.fromEntries(
       handle.reads.map((read) => [read, plain(handle.dependents(read))]),
@@ -67,6 +69,18 @@ describe("schemas on a datafile the CLI built", () => {
       });
       const result = createSchemas(f).validate(testCase.schema, testCase.value);
       expect(plain(result.issues || [])).toEqual(testCase.issues);
+    },
+  );
+
+  test.each(fixture.starts.map((start, index) => [index, start] as const))(
+    "what a form starts with, %i",
+    (_index, { schema, saved, context, startingValues }) => {
+      const f = createFeaturevisor({ datafile: fixture.datafile, logLevel: "fatal" });
+      const given = saved === undefined ? undefined : plain(saved);
+      const handle = createSchemas(f).get(schema) as any;
+      expect(plain(handle.startingValues(given, { context }))).toEqual(startingValues);
+      // What it is given stays as it was.
+      expect(given).toEqual(saved);
     },
   );
 
@@ -136,6 +150,9 @@ describe("schemas on a datafile the CLI built", () => {
       bookingStreet: describeHandle(bookingStreet),
       bookingStreetCity: describeHandle(bookingStreet.field("city")),
       bookingStreetGuest: describeHandle(bookingStreet.field("guests.0")),
+      subscription: describeHandle(s.get("subscription")),
+      subscriptionReader: describeHandle(s.get("subscription").field("readers[]")),
+      subscriptionNotify: describeHandle(s.get("subscription").field("notify")),
       order: describeHandle(order),
       dutchOrder: describeHandle(dutchOrder),
       dutchOrderKind: describeHandle(dutchOrder.field("documentKind")),

@@ -953,7 +953,7 @@ describe("annotations", () => {
       ["maxLength", { maxLength: 3, length: 4, title: "Nickname" }],
       ["additionalProperties", { key: "extra" }],
     ]);
-    expect(issues[1].message).toBe('Value at "plan" must be one of Free, Pro, Team.');
+    expect(issues[1].message).toBe("Plan must be one of Free, Pro, Team.");
 
     const worded = annotated({ messages: { required: "{title} is required" } }).s;
     expect(worded.validate("form", { plan: "free", country: "GB" }).issues![0].message).toBe(
@@ -2301,7 +2301,7 @@ describe("option sources", () => {
     });
     expect(now(handle.validate({ country: "nl", city: "Atlantis" })).issues).toEqual([
       {
-        message: 'Value at "city" is not one of its choices.',
+        message: "City is not one of its choices.",
         path: ["city"],
         code: "enum",
         params: { optionSource: "cities", title: "City" },
@@ -2344,7 +2344,7 @@ describe("option sources", () => {
     const handle = s.get("profile", { optionSources: [citySource()] });
 
     expect(now(handle.validate({ country: "nl", city: "Atlantis" })).issues![0].message).toBe(
-      'Value at "city" is not one of its choices.',
+      "City is not one of its choices.",
     );
     // A list of the schema's own still fills it in.
     expect(now(handle.validate({ country: "xx" })).issues![0].message).toBe("Choose one of nl, de");
@@ -2405,7 +2405,7 @@ describe("option sources", () => {
     expect(result).toBeInstanceOf(Promise);
     expect((await result).issues).toEqual([
       {
-        message: 'Value at "city" is not one of its choices.',
+        message: "City is not one of its choices.",
         path: ["city"],
         code: "enum",
         params: { optionSource: "cities", title: "City" },
@@ -3691,6 +3691,157 @@ describe("numbers and keys that belong together", () => {
     ]);
     expect(handle.reads).toEqual(["street"]);
     expect(handle.dependents("street")).toEqual(["city"]);
+  });
+});
+
+describe("what a form starts with", () => {
+  const schemas = {
+    profile: {
+      hash: "p1",
+      type: "object",
+      properties: {
+        country: { type: "string", annotations: { default: "nl" } },
+        topics: {
+          type: "array",
+          items: { type: "string" },
+          annotations: { default: ["news"] },
+        },
+        seats: { type: "integer", annotations: { default: { attribute: "seats" } } },
+        rows: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { role: { type: "string", annotations: { default: "reader" } } },
+          },
+        },
+      },
+    },
+    // Two defaults that answer each other never settle, and still answer.
+    loop: {
+      hash: "l1",
+      type: "object",
+      properties: { side: { type: "string", annotations: { default: "left" } } },
+      mutations: [
+        {
+          key: "other",
+          conditions: [{ input: "side", operator: "equals", value: "left" }],
+          operations: [
+            { op: "set", path: ["properties", "side", "annotations", "default"], value: "right" },
+          ],
+        },
+      ],
+    },
+    // Keys an object allows are kept, each read by its own rules.
+    open: {
+      hash: "o1",
+      type: "object",
+      properties: { name: { type: "string" } },
+      additionalProperties: true,
+    },
+  } as never;
+  const start = () => setup({}, { ...datafile(), schemas }).s;
+
+  test("is a copy, so a form that changes it changes nothing every handle shares", () => {
+    const profile = start().get("profile");
+    const first = profile.startingValues() as { topics: string[] };
+    first.topics.push("mine");
+    expect(profile.startingValues()).toEqual({ country: "nl", topics: ["news"] });
+    expect(profile.annotations).toEqual({});
+  });
+
+  test("reads defaults in the context given, a view's, or the instance's", () => {
+    const profile = start().get("profile");
+    expect(profile.startingValues(undefined, { context: { seats: 4 } })).toMatchObject({
+      seats: 4,
+    });
+    const view = profile.withInput({}, { context: { seats: 5 } });
+    expect(view.startingValues()).toMatchObject({ seats: 5 });
+    expect(view.field("seats").startingValues()).toBe(5);
+    // What a new row starts with.
+    expect(profile.field("rows[]").startingValues()).toEqual({ role: "reader" });
+  });
+
+  test("keeps what an open object allows, and gives nothing of a record before the schema is there", () => {
+    const s = start();
+    const record = JSON.parse('{"name":"Ada","__proto__":{"admin":true},"note":null,"age":3}');
+    const values = s.get("open").startingValues(record) as object;
+    expect(JSON.stringify(values)).toBe('{"name":"Ada","__proto__":{"admin":true},"age":3}');
+    expect((values as { admin?: boolean }).admin).toBeUndefined();
+    expect(s.get("nowhere").startingValues(record)).toEqual({});
+  });
+
+  test("answers though two defaults depend on each other", () => {
+    expect(["left", "right"]).toContain(
+      (start().get("loop").startingValues() as { side: string }).side,
+    );
+  });
+});
+
+describe("the default wording of a titled field", () => {
+  const issue = (node: object, value: unknown, options = {}) => {
+    const schema = {
+      hash: "t1",
+      type: "object",
+      properties: { field: node },
+      annotations: { title: "The form" },
+    };
+    const { s } = setup(options, { ...datafile(), schemas: { form: schema } as never });
+    const [whole] = s.validate("form", { field: value }).issues || [];
+    const [own] = s.get("form").field("field").validate(value).issues || [];
+    return [whole?.message, own?.message];
+  };
+  const titled = (node: object) => ({ ...node, annotations: { title: "Amount" } });
+
+  test.each([
+    [{ type: "integer" }, "5", "Amount must be a whole number."],
+    [{ type: "number" }, "5", "Amount must be a number."],
+    [{ type: "string" }, 5, "Amount must be text."],
+    [{ type: "boolean" }, "on", "Amount must be yes or no."],
+    [{ type: "object" }, 5, "Amount is not valid."],
+    [{ type: "boolean", const: true }, false, "Amount is required."],
+    [{ type: "string", const: "yes" }, "no", "Amount must be yes."],
+    [{ type: "string", enum: ["a", "b"] }, "c", "Amount must be one of a, b."],
+    [{ type: "integer", minimum: 5 }, 1, "Amount must be at least 5."],
+    [{ type: "integer", maximum: 5 }, 9, "Amount must be at most 5."],
+    [{ type: "integer", exclusiveMinimum: 5 }, 5, "Amount must be more than 5."],
+    [{ type: "integer", exclusiveMaximum: 5 }, 5, "Amount must be less than 5."],
+    [{ type: "integer", multipleOf: 5 }, 6, "Amount must be a multiple of 5."],
+    [{ type: "string", minLength: 1 }, "", "Amount must be at least 1 character long."],
+    [{ type: "string", maxLength: 2 }, "abc", "Amount must be at most 2 characters long."],
+    [{ type: "string", pattern: "^a$" }, "b", "Amount is not in the expected format."],
+    [{ type: "string", format: "date" }, "b", "Amount must be a date such as 2026-01-31."],
+    [{ type: "array", minItems: 1 }, [], "Amount must have at least 1 item."],
+    [{ type: "array", maxItems: 1 }, ["a", "b"], "Amount must have at most 1 item."],
+    [{ type: "array", uniqueItems: true }, ["a", "a"], "Amount must not have the same item twice."],
+    [{ oneOf: [{ type: "string" }, { type: "boolean" }] }, 5, "Amount is not valid."],
+  ])("%j", (node, value, message) => {
+    expect(issue(titled(node), value)).toEqual([message, message]);
+  });
+
+  test("names the path, and what was found, where a field has no title", () => {
+    expect(issue({ type: "integer", minimum: 5 }, 1)).toEqual([
+      'Value at "field" must be at least 5 (got 1).',
+      "Value must be at least 5 (got 1).",
+    ]);
+    // A form's own title names no field.
+    const { s } = setup(
+      {},
+      {
+        ...datafile(),
+        schemas: {
+          form: { hash: "1", type: "object", annotations: { title: "The form" } },
+        } as never,
+      },
+    );
+    expect(s.validate("form", 5).issues![0].message).toBe("Value must be an object (got number).");
+  });
+
+  test("every other wording still wins over it", () => {
+    const node = { ...titled({ type: "integer", minimum: 5 }), messages: { minimum: "{title}!" } };
+    expect(issue(node, 1)[0]).toBe("Amount!");
+    expect(issue(titled({ type: "integer" }), "5", { messages: { type: "No {title}" } })[0]).toBe(
+      "No Amount",
+    );
   });
 });
 

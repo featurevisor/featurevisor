@@ -1254,6 +1254,27 @@ these behaviours sit beside them:
 - An issue names the last mutation that matched and set or changed its rule. One
   that adds a key to `required`, or takes one out, is named for that key alone,
   and the choice of a variant never names one.
+- An issue no message words has a default one, the same text in every SDK. Where
+  the field has a `title`, and the issue is not at the schema's own root, it is
+  in the form's words:
+  `Amount must be at most 5.`
+  It names no path and not what was found, which the params hold. A type is
+  "text", "a whole number", "a number" or "yes or no", and an object, a list or
+  a `oneOf` that does not fit "is not valid". A `const` of `true` is a box to
+  tick, which "is required". Without a title it is for whoever wrote the code:
+  `Value at "amount" must be at most 5 (got 9).`
+  With no path it starts with "Value" alone. `schemas-datafile.json` has both.
+- A handle's `startingValues(saved)` is what a form starts with. A field takes
+  its saved value, or its `default` where the saved object lacks the key. Saved
+  as null it is left out, and never takes its default. An object is read field
+  by field and a list row by row, each row under its own index. A key the object
+  does not allow is left out, at every depth, and an object nothing was found
+  for and nothing was saved for is left out too, except the handle's own value,
+  which is then empty. Anything saved that is not an object or a list where the
+  schema says so is kept as it is. A default is read with the mutations that
+  match, so it is read again under the values it gave until it gives the same,
+  ten times in all at most. What comes back shares nothing with the datafile. A
+  schema the datafile lacks gives an empty object.
 - Validation promises no order of issues. `orderIssues` puts them in the order
   of the form: those about the whole value first, then by each object's
   fields in their order, depth first, rows by index, keys the schema does not

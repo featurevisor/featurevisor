@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.21.0",
-    "revision": "2WFkJ7iaxK",
+    "revision": "IuyVtrhQR5",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -870,6 +870,177 @@
             ]
           }
         ]
+      },
+      "subscription": {
+        "hash": "YAJ6olOtXL",
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": "string",
+            "enum": [
+              "nl",
+              "us"
+            ],
+            "blank": "absent",
+            "annotations": {
+              "title": "Country",
+              "default": "nl"
+            }
+          },
+          "language": {
+            "type": "string",
+            "blank": "absent",
+            "annotations": {
+              "title": "Language"
+            }
+          },
+          "greeting": {
+            "type": "string",
+            "blank": "absent",
+            "annotations": {
+              "title": "Greeting"
+            }
+          },
+          "amount": {
+            "type": "integer",
+            "blank": "absent",
+            "annotations": {
+              "title": "Amount",
+              "default": {
+                "variable": "minimumOrderTotal"
+              }
+            }
+          },
+          "newsletter": {
+            "type": "boolean",
+            "blank": "absent",
+            "annotations": {
+              "title": "Newsletter",
+              "default": true
+            }
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "news",
+                "offers"
+              ]
+            },
+            "annotations": {
+              "title": "Topics",
+              "default": [
+                "news"
+              ]
+            }
+          },
+          "notify": {
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "boolean",
+                "blank": "absent",
+                "annotations": {
+                  "default": true
+                }
+              },
+              "sms": {
+                "type": "boolean",
+                "blank": "absent"
+              }
+            },
+            "annotations": {
+              "title": "Notify me"
+            }
+          },
+          "address": {
+            "type": "object",
+            "properties": {
+              "street": {
+                "type": "string",
+                "blank": "absent"
+              }
+            },
+            "annotations": {
+              "title": "Address"
+            }
+          },
+          "readers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "role": {
+                  "type": "string",
+                  "blank": "absent",
+                  "annotations": {
+                    "default": "reader"
+                  }
+                }
+              },
+              "required": [
+                "email"
+              ]
+            },
+            "maxItems": 2,
+            "annotations": {
+              "title": "Readers"
+            }
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "annotations": {
+              "title": "Labels"
+            }
+          }
+        },
+        "required": [
+          "country",
+          "amount"
+        ],
+        "mutations": [
+          {
+            "key": "dutch",
+            "conditions": "{\"input\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}",
+            "operations": [
+              {
+                "op": "set",
+                "path": [
+                  "properties",
+                  "language",
+                  "annotations",
+                  "default"
+                ],
+                "value": "dutch"
+              }
+            ]
+          },
+          {
+            "key": "dutchGreeting",
+            "conditions": "{\"input\":\"language\",\"operator\":\"equals\",\"value\":\"dutch\"}",
+            "operations": [
+              {
+                "op": "set",
+                "path": [
+                  "properties",
+                  "greeting",
+                  "annotations",
+                  "default"
+                ],
+                "value": "Hallo"
+              }
+            ]
+          }
+        ]
       }
     }
   },
@@ -880,7 +1051,7 @@
       "context": {},
       "issues": [
         {
-          "message": "Value at \"accountType\" is required.",
+          "message": "Account type is required.",
           "path": [
             "accountType"
           ],
@@ -892,7 +1063,7 @@
           "schema": "signUp"
         },
         {
-          "message": "Value at \"displayName\" is required.",
+          "message": "Display name is required.",
           "path": [
             "displayName"
           ],
@@ -914,7 +1085,7 @@
       "context": {},
       "issues": [
         {
-          "message": "Value at \"taxId\" is required.",
+          "message": "VAT number is required.",
           "path": [
             "taxId"
           ],
@@ -1006,7 +1177,7 @@
       "context": {},
       "issues": [
         {
-          "message": "Value at \"accountType\" must be one of Personal, Business.",
+          "message": "Account type must be one of Personal, Business.",
           "path": [
             "accountType"
           ],
@@ -1025,7 +1196,7 @@
           "schema": "signUp"
         },
         {
-          "message": "Value at \"displayName\" must be a string (got number).",
+          "message": "Display name must be text.",
           "path": [
             "displayName"
           ],
@@ -1105,7 +1276,7 @@
       "context": {},
       "issues": [
         {
-          "message": "Value at \"document\" must be one of passport, idCard.",
+          "message": "Document must be one of passport, idCard.",
           "path": [
             "document"
           ],
@@ -1144,7 +1315,7 @@
       "context": {},
       "issues": [
         {
-          "message": "Value at \"document\" is required.",
+          "message": "Document is required.",
           "path": [
             "document"
           ],
@@ -1345,7 +1516,7 @@
           "schema": "booking"
         },
         {
-          "message": "Value at \"checkIn\" must be a date such as 2026-01-31.",
+          "message": "Check in must be a date such as 2026-01-31.",
           "path": [
             "checkIn"
           ],
@@ -1944,6 +2115,170 @@
       ]
     },
     {
+      "schema": "subscription",
+      "value": {
+        "country": "be",
+        "amount": 1.5,
+        "newsletter": "yes",
+        "topics": [
+          "news",
+          "weather"
+        ],
+        "notify": {
+          "email": 1
+        },
+        "readers": [
+          {},
+          {
+            "email": 5
+          },
+          {
+            "email": "a"
+          }
+        ],
+        "labels": {
+          "a": 1
+        },
+        "other": true
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Country must be one of nl, us.",
+          "path": [
+            "country"
+          ],
+          "code": "enum",
+          "params": {
+            "options": [
+              "nl",
+              "us"
+            ],
+            "title": "Country"
+          },
+          "schema": "subscription"
+        },
+        {
+          "message": "Amount must be a whole number.",
+          "path": [
+            "amount"
+          ],
+          "code": "type",
+          "params": {
+            "type": "integer",
+            "received": "number",
+            "title": "Amount"
+          },
+          "schema": "subscription"
+        },
+        {
+          "message": "Newsletter must be yes or no.",
+          "path": [
+            "newsletter"
+          ],
+          "code": "type",
+          "params": {
+            "type": "boolean",
+            "received": "string",
+            "title": "Newsletter"
+          },
+          "schema": "subscription"
+        },
+        {
+          "message": "Value at \"topics.1\" must be one of news, offers.",
+          "path": [
+            "topics",
+            1
+          ],
+          "code": "enum",
+          "params": {
+            "options": [
+              "news",
+              "offers"
+            ]
+          },
+          "schema": "subscription"
+        },
+        {
+          "message": "Value at \"notify.email\" must be a boolean (got number).",
+          "path": [
+            "notify",
+            "email"
+          ],
+          "code": "type",
+          "params": {
+            "type": "boolean",
+            "received": "number"
+          },
+          "schema": "subscription"
+        },
+        {
+          "message": "Readers must have at most 2 items.",
+          "path": [
+            "readers"
+          ],
+          "code": "maxItems",
+          "params": {
+            "maxItems": 2,
+            "count": 3,
+            "title": "Readers"
+          },
+          "schema": "subscription"
+        },
+        {
+          "message": "Value at \"readers.0.email\" is required.",
+          "path": [
+            "readers",
+            0,
+            "email"
+          ],
+          "code": "required",
+          "params": {
+            "key": "email"
+          },
+          "schema": "subscription"
+        },
+        {
+          "message": "Value at \"readers.1.email\" must be a string (got number).",
+          "path": [
+            "readers",
+            1,
+            "email"
+          ],
+          "code": "type",
+          "params": {
+            "type": "string",
+            "received": "number"
+          },
+          "schema": "subscription"
+        },
+        {
+          "message": "Value at \"labels.a\" must be a string (got number).",
+          "path": [
+            "labels",
+            "a"
+          ],
+          "code": "type",
+          "params": {
+            "type": "string",
+            "received": "number"
+          },
+          "schema": "subscription"
+        },
+        {
+          "message": "Value at \"other\" is not allowed.",
+          "path": [
+            "other"
+          ],
+          "code": "additionalProperties",
+          "params": {
+            "key": "other"
+          },
+          "schema": "subscription"
+        }
+      ]
+    },
+    {
       "schema": "missing",
       "value": {},
       "context": {},
@@ -1958,6 +2293,216 @@
           "schema": "missing"
         }
       ]
+    }
+  ],
+  "starts": [
+    {
+      "schema": "signUp",
+      "context": {},
+      "startingValues": {
+        "accountType": "personal",
+        "newsletter": true
+      }
+    },
+    {
+      "schema": "signUp",
+      "saved": {
+        "id": 7,
+        "email": "a@b.co",
+        "accountType": null,
+        "displayName": "Ada"
+      },
+      "context": {},
+      "startingValues": {
+        "displayName": "Ada",
+        "newsletter": true
+      }
+    },
+    {
+      "schema": "membership",
+      "saved": {
+        "accountType": "business",
+        "guests": [
+          {
+            "id": 1,
+            "email": "x@y.z"
+          },
+          {}
+        ]
+      },
+      "context": {},
+      "startingValues": {
+        "accountType": "business",
+        "guests": [
+          {
+            "email": "x@y.z"
+          },
+          {}
+        ]
+      }
+    },
+    {
+      "schema": "household",
+      "saved": {
+        "moving": true,
+        "people": [
+          {
+            "name": "Ada",
+            "age": 3
+          }
+        ],
+        "extra": 1
+      },
+      "context": {},
+      "startingValues": {
+        "moving": true
+      }
+    },
+    {
+      "schema": "delivery",
+      "context": {
+        "country": "nl"
+      },
+      "startingValues": {}
+    },
+    {
+      "schema": "order",
+      "saved": {
+        "total": 5,
+        "payment": null
+      },
+      "context": {
+        "country": "nl"
+      },
+      "startingValues": {
+        "total": 5
+      }
+    },
+    {
+      "schema": "subscription",
+      "context": {},
+      "startingValues": {
+        "amount": 1000,
+        "country": "nl",
+        "greeting": "Hallo",
+        "language": "dutch",
+        "newsletter": true,
+        "notify": {
+          "email": true
+        },
+        "topics": [
+          "news"
+        ]
+      }
+    },
+    {
+      "schema": "subscription",
+      "context": {
+        "country": "nl"
+      },
+      "startingValues": {
+        "amount": 1500,
+        "country": "nl",
+        "greeting": "Hallo",
+        "language": "dutch",
+        "newsletter": true,
+        "notify": {
+          "email": true
+        },
+        "topics": [
+          "news"
+        ]
+      }
+    },
+    {
+      "schema": "subscription",
+      "saved": {
+        "country": "us"
+      },
+      "context": {},
+      "startingValues": {
+        "amount": 1000,
+        "country": "us",
+        "newsletter": true,
+        "notify": {
+          "email": true
+        },
+        "topics": [
+          "news"
+        ]
+      }
+    },
+    {
+      "schema": "subscription",
+      "saved": {
+        "id": 7,
+        "newsletter": null,
+        "topics": null,
+        "notify": {
+          "sms": true,
+          "push": true
+        },
+        "address": {},
+        "readers": [
+          {
+            "id": 1,
+            "email": "a@b.co"
+          },
+          {
+            "role": "owner"
+          },
+          null
+        ],
+        "labels": {
+          "colour": "red",
+          "size": null
+        }
+      },
+      "context": {},
+      "startingValues": {
+        "address": {},
+        "amount": 1000,
+        "country": "nl",
+        "greeting": "Hallo",
+        "labels": {
+          "colour": "red"
+        },
+        "language": "dutch",
+        "notify": {
+          "email": true,
+          "sms": true
+        },
+        "readers": [
+          {
+            "email": "a@b.co",
+            "role": "reader"
+          },
+          {
+            "role": "owner"
+          },
+          null
+        ]
+      }
+    },
+    {
+      "schema": "checkout",
+      "saved": {
+        "billing": "no",
+        "shipping": []
+      },
+      "context": {},
+      "startingValues": {
+        "billing": "no",
+        "shipping": []
+      }
+    },
+    {
+      "schema": "missing",
+      "saved": {
+        "a": 1
+      },
+      "context": {},
+      "startingValues": {}
     }
   ],
   "members": {
@@ -2024,6 +2569,10 @@
         ]
       },
       "excluded": false,
+      "startingValues": {
+        "accountType": "personal",
+        "newsletter": true
+      },
       "payload": null
     },
     "accountType": {
@@ -2063,6 +2612,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": "personal",
       "payload": null
     },
     "displayName": {
@@ -2090,6 +2640,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": null,
       "payload": null
     },
     "taxId": {
@@ -2109,6 +2660,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": null,
       "payload": null
     },
     "businessTaxId": {
@@ -2130,6 +2682,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": null,
       "payload": null
     },
     "newsletter": {
@@ -2150,6 +2703,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": true,
       "payload": null
     },
     "businessNewsletter": {
@@ -2170,6 +2724,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": true,
       "payload": null
     },
     "business": {
@@ -2238,6 +2793,10 @@
         ]
       },
       "excluded": false,
+      "startingValues": {
+        "accountType": "personal",
+        "newsletter": true
+      },
       "payload": {
         "accountType": "business"
       }
@@ -2316,6 +2875,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": null
     },
     "register": {
@@ -2364,6 +2924,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": null
     },
     "profile": {
@@ -2393,6 +2954,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": {},
       "payload": null
     },
     "delivery": {
@@ -2455,6 +3017,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": null
     },
     "deliveryExpress": {
@@ -2526,6 +3089,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": {
         "country": "nl",
         "express": true
@@ -2593,6 +3157,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": null
     },
     "paymentIban": {
@@ -2612,6 +3177,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": null,
       "payload": null
     },
     "paymentBank": {
@@ -2686,6 +3252,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": {
         "method": "bank",
         "amount": 5000
@@ -2726,6 +3293,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": null,
       "payload": "bank"
     },
     "household": {
@@ -2792,6 +3360,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": null
     },
     "householdHoliday": {
@@ -2833,6 +3402,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": null
     },
     "householdMoving": {
@@ -2900,6 +3470,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": {
         "moving": true
       }
@@ -2983,6 +3554,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": {
         "accountType": "personal",
         "password": "",
@@ -3009,6 +3581,7 @@
         "missing": []
       },
       "excluded": true,
+      "startingValues": null,
       "payload": null
     },
     "membershipBusiness": {
@@ -3094,6 +3667,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": {
         "accountType": "business",
         "companyName": "Acme",
@@ -3123,6 +3697,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": null,
       "payload": "Acme"
     },
     "membershipGuest": {
@@ -3150,6 +3725,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": {}
     },
     "booking": {
@@ -3223,6 +3799,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": null
     },
     "bookingCheckIn": {
@@ -3244,6 +3821,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": null,
       "payload": null
     },
     "bookingStreet": {
@@ -3327,6 +3905,7 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": {
         "street": "Markt",
         "guests": [
@@ -3354,6 +3933,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": null,
       "payload": null
     },
     "bookingStreetGuest": {
@@ -3393,9 +3973,167 @@
         ]
       },
       "excluded": false,
+      "startingValues": {},
       "payload": {
         "idType": "passport"
       }
+    },
+    "subscription": {
+      "path": "",
+      "fieldKeys": [
+        "address",
+        "amount",
+        "country",
+        "greeting",
+        "labels",
+        "language",
+        "newsletter",
+        "notify",
+        "readers",
+        "topics"
+      ],
+      "constraints": {
+        "country": {
+          "required": true
+        },
+        "language": {},
+        "greeting": {},
+        "amount": {
+          "required": true,
+          "step": 1
+        },
+        "newsletter": {},
+        "topics": {
+          "multiple": true
+        },
+        "notify": {},
+        "notify.email": {},
+        "notify.sms": {},
+        "address": {},
+        "address.street": {},
+        "readers": {
+          "multiple": true
+        },
+        "labels": {}
+      },
+      "options": {
+        "country": [
+          {
+            "value": "nl"
+          },
+          {
+            "value": "us"
+          }
+        ],
+        "topics": [
+          {
+            "value": "news"
+          },
+          {
+            "value": "offers"
+          }
+        ]
+      },
+      "renderAs": "object",
+      "reads": [
+        "country",
+        "language"
+      ],
+      "annotations": {},
+      "hash": "YAJ6olOtXL",
+      "dependents": {
+        "country": [
+          "language"
+        ],
+        "language": [
+          "greeting"
+        ]
+      },
+      "progress": {
+        "required": [
+          "country",
+          "amount"
+        ],
+        "missing": [
+          "country",
+          "amount"
+        ]
+      },
+      "excluded": false,
+      "startingValues": {
+        "amount": 1000,
+        "country": "nl",
+        "greeting": "Hallo",
+        "language": "dutch",
+        "newsletter": true,
+        "notify": {
+          "email": true
+        },
+        "topics": [
+          "news"
+        ]
+      },
+      "payload": null
+    },
+    "subscriptionReader": {
+      "path": "readers[]",
+      "fieldKeys": [
+        "email",
+        "role"
+      ],
+      "constraints": {
+        "email": {
+          "required": true
+        },
+        "role": {}
+      },
+      "options": {},
+      "renderAs": "object",
+      "reads": [],
+      "annotations": {},
+      "hash": "YAJ6olOtXL",
+      "dependents": {},
+      "progress": {
+        "required": [
+          "email"
+        ],
+        "missing": [
+          "email"
+        ]
+      },
+      "excluded": false,
+      "startingValues": {
+        "role": "reader"
+      },
+      "payload": null
+    },
+    "subscriptionNotify": {
+      "path": "notify",
+      "fieldKeys": [
+        "email",
+        "sms"
+      ],
+      "constraints": {
+        "email": {},
+        "sms": {}
+      },
+      "options": {},
+      "renderAs": "object",
+      "reads": [],
+      "annotations": {
+        "title": "Notify me"
+      },
+      "hash": "YAJ6olOtXL",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
+      },
+      "excluded": false,
+      "startingValues": {
+        "email": true
+      },
+      "payload": null
     },
     "order": {
       "path": "",
@@ -3449,6 +4187,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": {},
       "payload": null
     },
     "dutchOrder": {
@@ -3515,6 +4254,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": {},
       "payload": {
         "country": "nl",
         "payment": "giftCard"
@@ -3556,6 +4296,7 @@
         "missing": []
       },
       "excluded": false,
+      "startingValues": null,
       "payload": null
     }
   }

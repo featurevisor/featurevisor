@@ -545,10 +545,14 @@ cycle, failing the value closed with one `refineError` at the root and one
 `scripts/fixtures/schemas-datafile-project`, with conditions as JSON text, as
 Core writes them by default. Each case validates its `value` against `schema`
 with an instance created with its `context`, and compares the issues in order,
-messages included. `members` records what the handles of three schemas and
-their fields describe: `path`, the field keys in order, `constraints`,
-`options`, `kind`, `reads` and `annotations`. After building the packages,
-regenerate it with:
+messages included, the default ones too. `members` records what handles of its
+schemas, their fields and views with an input describe: `path`, the field keys
+in order, `constraints`, `options`, `renderAs`, `reads`, `annotations`, `hash`,
+`dependents` by each read, `progress`, `excluded`, `payload` and
+`startingValues`, with null for what there is none of. `starts` gives what a form
+starts with from a `saved` value, or none, in a `context`: compare
+`startingValues`, and check the saved value is as it was. After building the
+packages, regenerate it with:
 
 ```sh
 node scripts/generate-schemas-datafile-conformance.mjs

@@ -162,6 +162,21 @@ const cases = [
   ["order", { payment: "giftCard", discount: 11 }, { country: "nl" }],
   ["order", { discount: 21 }, { country: "nl" }],
   ["order", { discount: 31 }, {}],
+  // A titled field's own words, and a path for one without a title, at every depth.
+  [
+    "subscription",
+    {
+      country: "be",
+      amount: 1.5,
+      newsletter: "yes",
+      topics: ["news", "weather"],
+      notify: { email: 1 },
+      readers: [{}, { email: 5 }, { email: "a" }],
+      labels: { a: 1 },
+      other: true,
+    },
+    {},
+  ],
   ["missing", {}, {}],
 ];
 
@@ -191,6 +206,8 @@ const describe = (handle) => ({
   ),
   progress: plain(handle.progress),
   excluded: handle.excluded,
+  // Null for a field that starts with nothing.
+  startingValues: plain(handle.startingValues() ?? null),
   // Null outside a view, which has nothing to send.
   payload: handle.payload === undefined ? null : plain(handle.payload),
 });
@@ -255,16 +272,60 @@ const members = {
   bookingStreet: describe(bookingStreet),
   bookingStreetCity: describe(bookingStreet.field("city")),
   bookingStreetGuest: describe(bookingStreet.field("guests.0")),
+  subscription: describe(s.get("subscription")),
+  subscriptionReader: describe(s.get("subscription").field("readers[]")),
+  subscriptionNotify: describe(s.get("subscription").field("notify")),
   order: describe(order),
   dutchOrder: describe(dutchOrder),
   dutchOrderKind: describe(dutchOrder.field("documentKind")),
 };
+
+// What a form starts with from a saved record, and by the context.
+const starts = [
+  ["signUp", undefined, {}],
+  // A key the schema lacks is left out, and a field saved as nothing starts empty.
+  ["signUp", { id: 7, email: "a@b.co", accountType: null, displayName: "Ada" }, {}],
+  ["membership", { accountType: "business", guests: [{ id: 1, email: "x@y.z" }, {}] }, {}],
+  ["household", { moving: true, people: [{ name: "Ada", age: 3 }], extra: 1 }, {}],
+  ["delivery", undefined, { country: "nl" }],
+  ["order", { total: 5, payment: null }, { country: "nl" }],
+  // Defaults for what is missing, at every depth, and none for what was saved as nothing.
+  ["subscription", undefined, {}],
+  ["subscription", undefined, { country: "nl" }],
+  ["subscription", { country: "us" }, {}],
+  [
+    "subscription",
+    {
+      id: 7,
+      newsletter: null,
+      topics: null,
+      notify: { sms: true, push: true },
+      address: {},
+      readers: [{ id: 1, email: "a@b.co" }, { role: "owner" }, null],
+      labels: { colour: "red", size: null },
+    },
+    {},
+  ],
+  // Not what the schema describes, which validating says.
+  ["checkout", { billing: "no", shipping: [] }, {}],
+  ["missing", { a: 1 }, {}],
+].map(([schema, saved, context]) => ({
+  schema,
+  ...(saved === undefined ? {} : { saved }),
+  context,
+  startingValues: plain(
+    createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }))
+      .get(schema)
+      .startingValues(saved, { context }),
+  ),
+}));
 
 const fixture = {
   kind: "featurevisor.schemas-datafile",
   schemaVersion: 1,
   datafile,
   cases: results,
+  starts,
   members,
 };
 const text = `${JSON.stringify(fixture, null, 2)}\n`;

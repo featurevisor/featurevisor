@@ -101,16 +101,105 @@ function subject(path: ReadonlyArray<PathKey>): string {
   return path.length === 0 ? "Value" : `Value at ${JSON.stringify(formatPath(path))}`;
 }
 
+function characters(count: unknown): string {
+  return count === 1 ? "character" : "characters";
+}
+
 function items(count: unknown): string {
   return count === 1 ? "item" : "items";
 }
 
-/** The default wording of each issue, in lint's English. */
+/** The choices an `enum` names: their titles when every one has one, since those are what a person picks from. */
+function choices(params: Readonly<Record<string, unknown>>): string {
+  return ((params.titles || params.options) as unknown[])
+    .map((option) => (typeof option === "string" ? option : JSON.stringify(option)))
+    .join(", ");
+}
+
+/** What a value of each type is to someone filling in a form. */
+const KINDS: Record<string, string> = {
+  string: "text",
+  integer: "a whole number",
+  number: "a number",
+  boolean: "yes or no",
+};
+
+/**
+ * The default wording for a field that has a title: what is wrong, in the words
+ * of the form it is in. What was found stays in the issue's params, since
+ * whoever typed it can see it.
+ */
+function titledMessage(
+  title: string,
+  code: IssueCode,
+  params: Readonly<Record<string, unknown>>,
+): string | undefined {
+  switch (code) {
+    case "type": {
+      const kind = ownValue(KINDS, params.type as string);
+      return kind ? `${title} must be ${kind}.` : `${title} is not valid.`;
+    }
+    case "const":
+      // A box that has to be ticked.
+      return params.const === true
+        ? `${title} is required.`
+        : `${title} must be ${formatParam(params.const)}.`;
+    case "enum":
+      return params.titles || params.options
+        ? `${title} must be one of ${choices(params)}.`
+        : `${title} is not one of its choices.`;
+    case "minimum":
+      return `${title} must be at least ${params.minimum}.`;
+    case "maximum":
+      return `${title} must be at most ${params.maximum}.`;
+    case "exclusiveMinimum":
+      return `${title} must be more than ${params.exclusiveMinimum}.`;
+    case "exclusiveMaximum":
+      return `${title} must be less than ${params.exclusiveMaximum}.`;
+    case "multipleOf":
+      return `${title} must be a multiple of ${params.multipleOf}.`;
+    case "minLength":
+      return `${title} must be at least ${params.minLength} ${characters(params.minLength)} long.`;
+    case "maxLength":
+      return `${title} must be at most ${params.maxLength} ${characters(params.maxLength)} long.`;
+    case "pattern":
+      return `${title} is not in the expected format.`;
+    case "format":
+      return `${title} must be ${ownValue(FORMATS, params.format as string)}.`;
+    case "minItems":
+      return `${title} must have at least ${params.minItems} ${items(params.minItems)}.`;
+    case "maxItems":
+      return `${title} must have at most ${params.maxItems} ${items(params.maxItems)}.`;
+    case "uniqueItems":
+      return `${title} must not have the same item twice.`;
+    case "required":
+      return `${title} is required.`;
+    case "oneOf":
+    case "refine":
+      return `${title} is not valid.`;
+    case "refineError":
+      return `${title} could not be checked.`;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The default wording of each issue: a titled field's own, or else lint's
+ * English, which names the path and what was found for whoever wrote the code.
+ */
 function defaultMessage(
   code: IssueCode,
   params: Readonly<Record<string, unknown>>,
-  path: ReadonlyArray<PathKey>,
+  { path, mpath }: MessageLookup & { readonly path: ReadonlyArray<PathKey> },
 ): string {
+  // A schema's own title names the whole form, not a field in it.
+  const { title } = params;
+  const titled =
+    mpath.length > 0 && typeof title === "string" && title !== ""
+      ? titledMessage(title, code, params)
+      : undefined;
+  if (titled !== undefined) return titled;
   const at = subject(path);
   switch (code) {
     case "type":
@@ -120,8 +209,7 @@ function defaultMessage(
     case "enum":
       // An option source's lookup knows no list to name.
       if (!params.titles && !params.options) return `${at} is not one of its choices.`;
-      // The choices' titles when every choice has one, since those are what a person picks from.
-      return `${at} must be one of ${((params.titles || params.options) as unknown[]).map((option) => (typeof option === "string" ? option : JSON.stringify(option))).join(", ")}.`;
+      return `${at} must be one of ${choices(params)}.`;
     case "minimum":
       return `${at} must be at least ${params.minimum} (got ${params.value}).`;
     case "maximum":
@@ -133,9 +221,9 @@ function defaultMessage(
     case "multipleOf":
       return `${at} must be a multiple of ${params.multipleOf} (got ${params.value}).`;
     case "minLength":
-      return `${at} must be at least ${params.minLength} characters long (got ${params.length}).`;
+      return `${at} must be at least ${params.minLength} ${characters(params.minLength)} long (got ${params.length}).`;
     case "maxLength":
-      return `${at} must be at most ${params.maxLength} characters long (got ${params.length}).`;
+      return `${at} must be at most ${params.maxLength} ${characters(params.maxLength)} long (got ${params.length}).`;
     case "pattern":
       return `${at} does not match the expected pattern.`;
     case "format":
@@ -168,7 +256,8 @@ function defaultMessage(
 /**
  * The message an issue carries, the first of: the form's message for the
  * field, the schema's from the outside in, the application's for the code, and
- * the default. A message is for the field it names, never for fields inside it.
+ * the default, in a titled field's own words. A message is for the field it
+ * names, never for fields inside it.
  */
 export function chooseMessage(
   code: IssueCode,
@@ -210,5 +299,5 @@ export function chooseMessage(
     return apply(app as Message, params, sources.info);
   }
 
-  return defaultMessage(code, params, at.path);
+  return defaultMessage(code, params, at);
 }
