@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { getProjectConfig } from "../config";
 import { diffDefinitions, diffPlugin } from "./index";
-import { describeEnvironmentsWidening, describeSchemaWidening } from "./schemaWidening";
+import { describeByEnvironment, describeSchemaWidening } from "./schemaWidening";
 
 const signUp = {
   type: "object",
@@ -289,16 +289,15 @@ describe("mutations and issues", () => {
     };
 
     expect(
-      describeEnvironmentsWidening(["dev", "staging", "production"], (environment) =>
-        environment ? by[environment] : [short, long],
+      describeByEnvironment(["dev", "staging", "production"], (environment) =>
+        describeSchemaWidening(...(environment ? by[environment] : [short, long])),
       ),
     ).toEqual(["maxLength raised from 40 to 60 in dev and staging"]);
-    expect(describeEnvironmentsWidening(["dev", "production"], () => [short, long])).toEqual([
+    const raised = () => describeSchemaWidening(short, long);
+    expect(describeByEnvironment(["dev", "production"], raised)).toEqual([
       "maxLength raised from 40 to 60",
     ]);
-    expect(describeEnvironmentsWidening(undefined, () => [short, long])).toEqual([
-      "maxLength raised from 40 to 60",
-    ]);
+    expect(describeByEnvironment(undefined, raised)).toEqual(["maxLength raised from 40 to 60"]);
   });
 });
 
@@ -385,6 +384,110 @@ describe("diff: widening a delivered schema", () => {
     } finally {
       jest.restoreAllMocks();
     }
+  });
+
+  test("weighs a delivered schema whose limit is read from a variable that changed", () => {
+    const order = (extra = "") =>
+      `description: Order\ntags: [web]\ntype: object\nproperties:\n  total:\n    type: integer\n    minimum:\n      variable: smallest\n  gift:\n    type: integer${extra}\nissues:\n  - key: cap\n    conditions: input('gift') > variable('cap')\n    path: gift\n    message: Too much\n`;
+    const variable = (value: number) =>
+      `description: A limit\ntype: integer\ndefaultValue: ${value}\n`;
+    write(
+      "featurevisor.config.js",
+      'module.exports = { tags: ["web"], conditionExpressions: true };\n',
+    );
+    write("schemas/order.yml", order());
+    write("variables/smallest.yml", variable(10));
+    write("variables/cap.yml", variable(30));
+    write("variables/alone.yml", variable(1));
+    const from = commit();
+    const reasons = (write: () => void) => {
+      write();
+      const { widened } = diffDefinitions(root, getProjectConfig(root), { from, to: commit() });
+      return widened;
+    };
+
+    expect(reasons(() => write("variables/alone.yml", variable(9)))).toEqual([]);
+    expect(reasons(() => write("variables/smallest.yml", variable(12)))).toEqual([]);
+    expect(reasons(() => write("variables/smallest.yml", variable(5)))).toEqual([
+      {
+        key: "order",
+        reasons: ['total.minimum reads variable "smallest", lowered from 10 to 5'],
+        targets: ["web"],
+      },
+    ]);
+    // Beside a change to the schema's own file, it is one entry with both reasons.
+    expect(
+      reasons(() => {
+        write("variables/smallest.yml", variable(10));
+        write("variables/cap.yml", variable(40));
+        write(
+          "schemas/order.yml",
+          order().replace("  gift:\n    type: integer", "  gift:\n    type: number"),
+        );
+      }),
+    ).toEqual([
+      {
+        key: "order",
+        reasons: [
+          'gift.type changed from "integer" to "number"',
+          'issues "cap" reads variable "cap", raised from 30 to 40',
+        ],
+        targets: ["web"],
+      },
+    ]);
+  });
+
+  test("weighs a feature's variable a schema reads", () => {
+    const feature = (seats: number) =>
+      `description: Team\ntags: [web]\nbucketBy: userId\nvariablesSchema:\n  seats:\n    type: integer\n    defaultValue: ${seats}\nrules:\n  - key: all\n    conditions: "*"\n    percentage: 100\n`;
+    write(
+      "schemas/team.yml",
+      "description: Team\ntags: [web]\ntype: object\nproperties:\n  seats:\n    type: integer\n    maximum:\n      feature: team\n      variable: seats\n",
+    );
+    write("features/team.yml", feature(5));
+    const from = commit();
+    write("features/team.yml", feature(8));
+    const to = commit();
+
+    const { widened } = diffDefinitions(root, getProjectConfig(root), { from, to });
+    expect(widened).toEqual([
+      {
+        key: "team",
+        reasons: ['seats.maximum reads variable "seats" of feature "team", raised from 5 to 8'],
+        targets: ["web"],
+      },
+    ]);
+  });
+
+  test("weighs every delivered schema when schemaInput changes how fields read", () => {
+    const configure = (rest: string) =>
+      write("featurevisor.config.js", `module.exports = { tags: ["web"]${rest} };\n`);
+    const fields = ["a", "b", "c", "d", "e"].map((key) => `  ${key}:\n    type: string`).join("\n");
+    write(
+      "schemas/signUp.yml",
+      `description: Sign up\ntags: [web]\ntype: object\nproperties:\n${fields}\n`,
+    );
+    const from = commit();
+    const widened = (rest: string) => {
+      configure(rest);
+      const to = commit();
+      return diffDefinitions(root, getProjectConfig(root), { from, to }).widened;
+    };
+
+    expect(widened(', schemaInput: { blank: "value", trim: true }')).toEqual([
+      {
+        key: "signUp",
+        reasons: [
+          "`schemaInput.blank` changes how a, b, c and 2 more fields read",
+          "`schemaInput.trim` changes how a, b, c and 2 more fields read",
+        ],
+        targets: ["web"],
+      },
+    ]);
+    // Written out as it is by default, named in a comment, or worked out in code, it says nothing.
+    expect(widened(', schemaInput: { blank: "absent" }')).toEqual([]);
+    expect(widened(" /* schemaInput: { trim: true } */")).toEqual([]);
+    expect(widened(", schemaInput: { trim: !!process.env.NOWHERE }")).toEqual([]);
   });
 
   test("weighs each environment's datafile, with mutations by environment and issues", () => {

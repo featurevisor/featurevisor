@@ -4,6 +4,7 @@ import type { CustomParser } from "@featurevisor/parsers";
 import type { Schema, Target } from "@featurevisor/types";
 import type { Plugin } from "../cli";
 import { CONFIG_MODULE_NAME, getProjectConfigForSet, type ProjectConfig } from "../config";
+import { DEFAULT_SCHEMA_INPUT, type SchemaInputConfig } from "../config/projectConfig";
 import { FilesystemAdapter } from "../datasource/filesystemAdapter";
 import { compareValues, type ValueChange } from "./compare";
 import { withBuiltConditions } from "./conditions";
@@ -26,9 +27,14 @@ import { DiffGit, diffError, type DiffSelection, type GitFile } from "./git";
 import { formatFeaturevisorCLIError } from "../error";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import { getTargetSchemaKeys } from "../targeting";
-import { describeEnvironmentsWidening } from "./schemaWidening";
+import { describeReadWidening, type ReadSide } from "./readWidening";
+import {
+  describeByEnvironment,
+  describeInputWidening,
+  describeSchemaWidening,
+} from "./schemaWidening";
 import { resolveSchemaEnvironment, toDatafileSchema } from "../builder/schemas";
-import { getEmbeddedSchemas, hasEmbed } from "../schemaNodes";
+import { getEmbeddedSchemas, hasEmbed, type SchemaNode } from "../schemaNodes";
 
 const entities = [
   "feature",
@@ -112,12 +118,13 @@ function deliveredSchema(
   config: ProjectConfig,
   /** The schemas on the same side of the comparison, which a schema that embeds reads. */
   schemas: Record<string, Schema>,
+  input = config.schemaInput,
 ) {
   try {
     // Annotations never decide whether a value passes.
     return toDatafileSchema(
       resolveSchemaEnvironment(schema as Schema, environment, config, schemas),
-      { annotations: false, input: config.schemaInput, schemasByKey: schemas },
+      { annotations: false, input, schemasByKey: schemas },
     );
   } catch {
     return schema;
@@ -131,10 +138,31 @@ function describeDeliveredWidening(
   config: ProjectConfig,
   sides: { before: Record<string, Schema>; after: Record<string, Schema> },
 ) {
-  return describeEnvironmentsWidening(config.environments, (environment) => [
-    deliveredSchema(before, environment, config, sides.before),
-    deliveredSchema(after, environment, config, sides.after),
-  ]);
+  return describeByEnvironment(config.environments, (environment) =>
+    describeSchemaWidening(
+      deliveredSchema(before, environment, config, sides.before),
+      deliveredSchema(after, environment, config, sides.after),
+    ),
+  );
+}
+
+/**
+ * The `schemaInput` a configuration file writes as plain values, or undefined
+ * where it is worked out in code, since a historical one is never executed.
+ */
+function writtenSchemaInput(text: string | undefined): SchemaInputConfig | undefined {
+  const code = (text ?? "").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+  if (!/\bschemaInput\b/.test(code)) return {};
+  const written = /\bschemaInput["']?\s*:\s*\{([^{}]*)\}/.exec(code)?.[1];
+  if (written === undefined) return undefined;
+  const blank = /\bblank["']?\s*:\s*["'](absent|value)["']/.exec(written)?.[1];
+  const trim = /\btrim["']?\s*:\s*(true|false)\b/.exec(written)?.[1];
+  if ((!blank && /\bblank\b/.test(written)) || (!trim && /\btrim\b/.test(written)))
+    return undefined;
+  return {
+    ...(blank ? { blank: blank as SchemaInputConfig["blank"] } : {}),
+    ...(trim ? { trim: trim === "true" } : {}),
+  };
 }
 
 /** An entity type's plural, as its directory and its test specs' directory name it */
@@ -364,6 +392,15 @@ export function diffDefinitions(
     }
   };
   const widened: Array<{ key: string; set?: string; reasons: string[] }> = [];
+  /** Adds why a schema widens, to what its own file's change already says. */
+  const widens = (key: string, set: string | undefined, reasons: string[]) => {
+    if (!reasons.length) return;
+    const known = widened.find((each) => each.key === key && each.set === set);
+    if (known) known.reasons.push(...reasons);
+    else widened.push({ key, set, reasons });
+  };
+  const configOf = (set: string | undefined) =>
+    set === undefined ? config : getProjectConfigForSet(config, set);
   // Each set's schemas on both sides, as the builder reads them, for schemas that embed others.
   const schemaSides = new Map<
     string | undefined,
@@ -448,10 +485,10 @@ export function diffDefinitions(
       const reasons = describeDeliveredWidening(
         withBuiltConditions("schema", previous, view),
         withBuiltConditions("schema", next, view),
-        entity.set === undefined ? config : getProjectConfigForSet(config, entity.set),
+        configOf(entity.set),
         schemasOn(entity.set),
       );
-      if (reasons.length) widened.push({ key: entity.key, set: entity.set, reasons });
+      widens(entity.key, entity.set, reasons);
     }
     const change: EntityChange = { ...entity, file, kind, changes, details: [] };
     const subject = subjectOf(entity.entity, next ?? previous);
@@ -507,10 +544,78 @@ export function diffDefinitions(
       const reasons = describeDeliveredWidening(
         sides.before[key] ?? root,
         root,
-        set === undefined ? config : getProjectConfigForSet(config, set),
+        configOf(set),
         sides,
       );
-      if (reasons.length) widened.push({ key, set, reasons });
+      widens(key, set, reasons);
+    }
+  }
+  // A schema whose limits are read from a variable changes with it too.
+  const fileOf = new Map(
+    Array.from(identified).map(([file, { entity, key, set }]) => [
+      `${entity}\u0000${set ?? ""}\u0000${key}`,
+      file,
+    ]),
+  );
+  const readSide = (side: Endpoint, set: string | undefined): ReadSide => {
+    const read = new Map<string, SchemaNode | undefined>();
+    const find = (entity: "variable" | "feature") => (key: string) => {
+      const id = `${entity}\u0000${set ?? ""}\u0000${key}`;
+      if (!read.has(id)) {
+        const file = fileOf.get(id);
+        const value = file === undefined ? undefined : valueOf(side, file);
+        read.set(id, value && (withBuiltConditions(entity, value, view) as SchemaNode));
+      }
+      return read.get(id);
+    };
+    return { variable: find("variable"), feature: find("feature") };
+  };
+  const sources = result.changes.filter(
+    ({ entity, kind }) => kind === "changed" && (entity === "variable" || entity === "feature"),
+  );
+  for (const set of new Set(sources.map((change) => change.set))) {
+    const schemas = schemasOn(set);
+    const setConfig = configOf(set);
+    const reads = { before: readSide(before, set), after: readSide(after, set) };
+    for (const [key, root] of Object.entries(schemas.after)) {
+      const previous = schemas.before[key];
+      if (!previous) continue;
+      const reasons = describeByEnvironment(setConfig.environments, (environment) =>
+        describeReadWidening(
+          [
+            deliveredSchema(previous, environment, setConfig, schemas.before),
+            deliveredSchema(root, environment, setConfig, schemas.after),
+          ],
+          reads,
+          environment,
+          setConfig,
+        ),
+      );
+      widens(key, set, reasons);
+    }
+  }
+  // So does every schema when the project reads what people enter in another way.
+  const [wasInput, nowInput] = [before, after].map((side) =>
+    writtenSchemaInput(side.contents.get(configPath)),
+  );
+  if (wasInput && nowInput) {
+    const inputs = [wasInput, nowInput].map((input) => ({ ...DEFAULT_SCHEMA_INPUT, ...input }));
+    const changed = compareValues(inputs[0], inputs[1]).length > 0;
+    const sets = Array.from(identified.values(), ({ entity, set }) => ({ entity, set }));
+    for (const set of changed
+      ? new Set(sets.filter(({ entity }) => entity === "schema").map((each) => each.set))
+      : []) {
+      const schemas = schemasOn(set);
+      const setConfig = configOf(set);
+      for (const [key, root] of Object.entries(schemas.after)) {
+        const reasons = describeByEnvironment(setConfig.environments, (environment) => {
+          const [was, now] = inputs.map((input) =>
+            deliveredSchema(root, environment, setConfig, schemas.after, input),
+          );
+          return describeInputWidening(was, now);
+        });
+        widens(key, set, reasons);
+      }
     }
   }
   // A delivered schema is a contract with the applications that load it. Values its old

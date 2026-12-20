@@ -1,13 +1,22 @@
-import { branchesOf, hasOwn, isSchemaNode, variantsOf, type SchemaNode } from "../schemaNodes";
+import {
+  branchesOf,
+  forEachSchemaChild,
+  hasOwn,
+  isSchemaNode,
+  variantsOf,
+  type SchemaNode,
+} from "../schemaNodes";
 
 type Node = SchemaNode;
 
-function label(path: string[], keyword?: string): string {
+/** Where in a schema a reason is about, such as `tags.maxItems`. */
+export function label(path: string[], keyword?: string): string {
   const parts = keyword ? [...path, keyword] : path;
   return parts.length ? parts.join(".") : "the schema";
 }
 
-function show(value: unknown): string {
+/** A value as a reason writes it. */
+export function show(value: unknown): string {
   return JSON.stringify(value);
 }
 
@@ -421,24 +430,57 @@ function inWords(names: string[]): string {
 }
 
 /**
- * How a schema change widens what each environment delivers, from the schema
- * before and after the change as `delivered` gives them for an environment. A
- * reason every environment shares is listed once, and any other names the
- * environments it holds in. Without environments, the schema is weighed once.
+ * How a change widens what each environment delivers, as `describe` gives it
+ * for one. A reason every environment shares is listed once, and any other
+ * names the environments it holds in. Without environments, it is asked once.
  */
-export function describeEnvironmentsWidening(
+export function describeByEnvironment(
   environments: string[] | false | undefined,
-  delivered: (environment: string | undefined) => [before: unknown, after: unknown],
+  describe: (environment: string | undefined) => string[],
 ): string[] {
-  if (!Array.isArray(environments) || environments.length === 0) {
-    return describeSchemaWidening(...delivered(undefined));
-  }
+  if (!Array.isArray(environments) || environments.length === 0) return describe(undefined);
   const where = new Map<string, string[]>();
   for (const environment of environments) {
-    for (const reason of new Set(describeSchemaWidening(...delivered(environment))))
+    for (const reason of new Set(describe(environment)))
       where.set(reason, [...(where.get(reason) || []), environment]);
   }
   return [...where].map(([reason, names]) =>
     names.length === environments.length ? reason : `${reason} in ${inWords(names)}`,
   );
+}
+
+/** A step to a schema inside another, as a reason writes it. */
+function partLabel([part, name]: (string | number)[]): string {
+  if (part === "items") return "[]";
+  if (part === "additionalProperties") return "*";
+  return part === "oneOf" ? `oneOf[${name}]` : String(name);
+}
+
+/**
+ * How the project's `schemaInput` setting changes what a schema accepts: the
+ * fields that then read an empty input, or the white space around text, in
+ * another way. Either can let a value through that another rule refused.
+ */
+export function describeInputWidening(before: unknown, after: unknown): string[] {
+  const fields: Record<"blank" | "trim", string[]> = { blank: [], trim: [] };
+  const visit = (was: unknown, now: unknown, path: string[]): void => {
+    if (!isSchemaNode(was) || !isSchemaNode(now)) return;
+    for (const keyword of ["blank", "trim"] as const)
+      if (was[keyword] !== now[keyword]) fields[keyword].push(label(path));
+    const others: unknown[] = [];
+    forEachSchemaChild(was, (child) => others.push(child));
+    let index = 0;
+    forEachSchemaChild(now, (child, part) =>
+      visit(others[index++], child, [...path, partLabel(part)]),
+    );
+  };
+  visit(before, after, []);
+  return (["blank", "trim"] as const)
+    .filter((keyword) => fields[keyword].length > 0)
+    .map((keyword) => {
+      const names = fields[keyword];
+      const named =
+        names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more fields`] : names;
+      return `\`schemaInput.${keyword}\` changes how ${inWords(named)} read`;
+    });
 }
