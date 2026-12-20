@@ -59,29 +59,12 @@ const NONE: Lookup = Object.create(null);
 
 const hasOwn = (value: object, key: string) => Object.prototype.hasOwnProperty.call(value, key);
 
-/**
- * Whether one key comes before another by Unicode code points, the order every SDK can
- * follow whatever its strings' encoding or its maps keep, where `sort` compares UTF-16 units.
- */
-function before(a: string, b: string): number {
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    const x = a.codePointAt(i)!;
-    const y = b.codePointAt(j)!;
-    if (x !== y) return x - y;
-    i += x > 0xffff ? 2 : 1;
-    j += y > 0xffff ? 2 : 1;
-  }
-  return (i < a.length ? 1 : 0) - (j < b.length ? 1 : 0);
-}
-
-/** A record's own keys in order of code points, since several languages keep no written order. */
-const keysOf = (record: Record<string, unknown>) => Object.keys(record).sort(before);
+/** A record's own keys sorted, since several languages keep no written order. */
+const keysOf = (record: Record<string, unknown>) => Object.keys(record).sort();
 
 /**
- * The first of `names` a record has as its own key, in that order, or else the first key, in
- * order of code points, a package's reader answers.
+ * The first of `names` a record has as its own key, in that order, or else the first key, when
+ * sorted, a package's reader answers.
  */
 function firstKey(record: Record<string, unknown>, names: string[], readers?: object) {
   for (const name of names) if (hasOwn(record, name)) return name;
@@ -92,7 +75,7 @@ function firstKey(record: Record<string, unknown>, names: string[], readers?: ob
 // `{ feature, variable }` reads a feature's variable, so `feature` decides first.
 const SOURCE_KINDS = ["feature", "attribute", "variable"];
 
-/** The first own key of a record, in order of code points, a lookup does not list, besides `own`. */
+/** The first own key of a record, when sorted, a lookup does not list, besides `own`. */
 function unknownKey(record: Record<string, unknown>, known: Lookup, own?: string) {
   for (const key of keysOf(record)) if (key !== own && !known[key]) return key;
   return undefined;
