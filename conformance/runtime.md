@@ -1206,7 +1206,7 @@ these behaviours sit beside them:
   value of an open object carries its key as `params.key`, never over a
   `key` the issue has of its own, so a message can name it, alike in both.
 - A key of an open object that allows any value, `additionalProperties:
-  true`, is a field no rule judges: `field` gives its handle, which takes any
+true`, is a field no rule judges: `field` gives its handle, which takes any
   value and has no constraints, and form data reads its text as it is. Before
   a value chooses one of a node's variants, any key is allowed, but only the
   keys the variants have are fields.
@@ -1283,7 +1283,7 @@ these behaviours sit beside them:
   operator or a key from a newer release, since such conditions would not
   match and a rule that tightens what the node accepts would let through what
   it refuses. Its diagnostic is `schema_keyword_unsupported` with `keyword:
-  "conditions"` and the construct in words. The SDK's module API says which
+"conditions"` and the construct in words. The SDK's module API says which
   construct, through `findUnsupportedCondition`.
 - A schema that fails values closed says why with an `error` diagnostic, once
   per datafile revision: a pattern that does not compile
@@ -1344,9 +1344,12 @@ these behaviours sit beside them:
   mutation that asks whether `other` exists is one of `other.city`. Then comes
   what reads a field inside the path, in the order of the index, and then what
   checks in code read inside it, leaving out every dependent that is at or
-  inside the path, around ones too, since validating that field covers it. Dependents compare as paths: for `invites.0` the
-  dependent `invites[].email` of a check that reads its own field across rows
-  stays, since it names the other rows, and `invites.0.name` goes. Indexes of the
+  inside the path, around ones too, since validating that field covers it. The
+  three groups come in this order in every SDK, while the order inside one that
+  comes from the index is the SDK's own, since its maps keep their own order, so
+  the fixture's lists compare as sets. Dependents compare as paths: for
+  `invites.0` the dependent `invites[].email` of a check that reads its own field
+  across rows stays, since it names the other rows, and `invites.0.name` goes. Indexes of the
   path are placed in the dependents of a read around or inside it, as for a read
   of the path itself. A path the schema lacks has none.
 - A reference that comes back to a schema already being followed, at the same
