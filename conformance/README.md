@@ -567,10 +567,10 @@ idiom.
   decodes it: a plus is a space, a bad escape stays as written, bytes that are
   not UTF-8 read as U+FFFD, and an empty pair names no field. An SDK that
   reads a raw body checks it gives `value`.
-- `merged` adds a server's own issues, `extra`, each built from a path, a code
-  and a message, to the issues validating `value` finds, orders them all by
-  the schema's handle, and gives the order as `[path, code]` pairs and what
-  flattening them gives.
+- `merged` puts a server's own issues, `extra`, each built from a path, a code
+  and a message, before the issues validating `value` finds, orders them all
+  by the schema's handle, which keeps that order between issues at one field,
+  and gives the order as `[path, code]` pairs and what flattening them gives.
 - `farIndexes` validates `value` with the field handle `field` names in a view
   of `input`, for an index far past the end of its list too, which is judged
   alone, and at once.
