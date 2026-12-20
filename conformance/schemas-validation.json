@@ -4300,6 +4300,133 @@
       "diagnostics": []
     },
     {
+      "name": "an enum issue of a list of consts names the mutation that changed a branch",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "free"
+                },
+                {
+                  "const": "pro"
+                }
+              ]
+            }
+          },
+          "mutations": [
+            {
+              "key": "teams",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "plan",
+                    "oneOf",
+                    {
+                      "select": {
+                        "property": "const",
+                        "values": [
+                          "pro"
+                        ]
+                      }
+                    }
+                  ],
+                  "value": {
+                    "const": "team"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "plan": "pro"
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "plan"
+          ],
+          "params": {
+            "options": [
+              "free",
+              "team"
+            ]
+          },
+          "mutation": "teams"
+        }
+      ]
+    },
+    {
+      "name": "an enum issue of a list of consts names the mutation that added a branch",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "free"
+                },
+                {
+                  "const": "pro"
+                }
+              ]
+            }
+          },
+          "mutations": [
+            {
+              "key": "teams",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "append",
+                  "path": [
+                    "properties",
+                    "plan",
+                    "oneOf"
+                  ],
+                  "value": {
+                    "const": "team"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "plan": "business"
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "plan"
+          ],
+          "params": {
+            "options": [
+              "free",
+              "pro",
+              "team"
+            ]
+          },
+          "mutation": "teams"
+        }
+      ]
+    },
+    {
       "name": "additionalProperties false takes no key beyond properties",
       "schemas": {
         "subject": {

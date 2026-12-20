@@ -1130,6 +1130,8 @@ function ruleOf(
     else if (!asks(node) && branchWith(node, asks)) at.push("oneOf", ANY_BRANCH, ...list);
     else at.push(...list);
   } else if (code === "additionalProperties") at.push("properties", path[path.length - 1]);
+  // A list of consts reports `enum` for itself, so its rule is its `oneOf`, branches and all.
+  else if (code === "enum" && isNode(current) && isConstList(current, resolve)) at.push("oneOf");
   else at.push(code);
   return [at, true];
 }
