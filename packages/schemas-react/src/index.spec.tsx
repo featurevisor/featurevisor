@@ -1763,7 +1763,7 @@ describe("a language switch", () => {
     expect(asked).toEqual(["WRONG123"]);
   });
 
-  test("a new translate words a check's issue in the same render, at no extra render", async () => {
+  test("a new translate renders only the fields whose words it changes, asking nothing", async () => {
     const f = sdk();
     const asked: string[] = [];
     const promo = {
@@ -1803,10 +1803,11 @@ describe("a language switch", () => {
     await act(() => wait(10));
     expect(seen.message).toBe("This promo code is not valid");
 
+    // A translate that words the same renders no memoized field.
     renders = 0;
     act(() => tick());
     await act(() => wait(10));
-    expect(renders).toBe(1);
+    expect(renders).toBe(0);
 
     renders = 0;
     act(() => setLocale("nl"));

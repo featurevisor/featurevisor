@@ -48,27 +48,47 @@ interface Wording {
   readonly translate?: SchemasOptions["translate"];
 }
 
+/** A provider's wording as committed: a new object when its messages or translate change. */
+interface Words extends Wording {
+  /** The same object while the messages say the same, which choose an issue's message. */
+  readonly said: object;
+}
+
 /**
- * The wording an instance a provider creates reads: the committed render's,
- * or a hook's own while it validates, so a render React has not committed
- * never words what is on screen, and a hook words with its own render's.
+ * The wording an instance a provider creates reads, a store the hooks listen
+ * to: the committed render's, so a render React has not committed never words
+ * what is on screen, or a hook's while it validates without translating.
  */
 interface WordingCell {
-  committed: Wording;
+  committed: Words;
+  /** The words the listeners last heard of. */
+  told: Words;
   rendering?: Wording;
+  readonly listeners: Set<() => void>;
+  readonly subscribe: (listener: () => void) => () => void;
 }
 
-/** A provider's wording: a new object when its messages or translate change. */
-interface Words extends Wording {
-  readonly cell: WordingCell;
+function createWordingCell(messages: CodeMessages | undefined, translate: Wording["translate"]) {
+  const committed: Words = { messages, translate, said: {} };
+  const listeners = new Set<() => void>();
+  const cell: WordingCell = {
+    committed,
+    told: committed,
+    listeners,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  return cell;
 }
 
-const WordsContext = React.createContext<Words | undefined>(undefined);
+/** The provider's words, the same object for its life, so a new translate renders no hook that words alike. */
+const WordsContext = React.createContext<WordingCell | undefined>(undefined);
 
-/** Runs `work` with the provider's instance reading this wording, as a hook's render or effect has it. */
-function speak<T>(words: Words | undefined, wording: Wording | undefined, work: () => T): T {
-  if (!words) return work();
-  const { cell } = words;
+/** Runs `work` with the provider's instance reading this wording, as a hook validating unworded asks. */
+function speak<T>(cell: WordingCell | undefined, wording: Wording, work: () => T): T {
+  if (!cell) return work();
   const before = cell.rendering;
   cell.rendering = wording;
   try {
@@ -122,14 +142,15 @@ export type SchemasProviderProps =
   | {
       /**
        * Messages per issue code, for the instance this provider creates. Validation reads
-       * those of the last render React committed, and `useValidation` its own render's, so
-       * other messages word the issues it shows again.
+       * those of the last render React committed, and other messages word the issues
+       * `useValidation` shows again.
        */
       messages?: CodeMessages;
       /**
        * The translating function, for the instance this provider creates. Validation reads
-       * the one of the last render React committed, and `useValidation` its own render's, so
-       * another function words the issues it shows again, such as after a language switch.
+       * the one of the last render React committed. Another function words the issues
+       * `useValidation` shows again, such as after a language switch, and renders only a
+       * hook whose issues it words otherwise, so one written inline costs no render.
        */
       translate?: SchemasOptions["translate"];
       schemas?: undefined;
@@ -150,20 +171,19 @@ export type SchemasProviderProps =
 export function SchemasProvider(props: SchemasProviderProps): React.ReactElement {
   const sdk = useSdk();
   const { messages, translate } = props;
+  const [cell] = React.useState(() => createWordingCell(messages, translate));
   // Messages written inline are the same words while they hold the same messages.
-  const [kept, keep] = React.useState<Words>(() => ({
-    messages,
-    translate,
-    cell: { committed: { messages, translate } },
-  }));
-  let words = kept;
-  if (kept.translate !== translate || !sameMessages(kept.messages, messages)) {
-    words = { messages, translate, cell: kept.cell };
-    keep(words);
-  }
-  const { cell } = words;
   useCommitEffect(() => {
-    cell.committed = words;
+    const before = cell.committed;
+    const same = sameMessages(before.messages, messages);
+    if (before.translate !== translate || !same)
+      cell.committed = { messages, translate, said: same ? before.said : {} };
+  });
+  // Each hook words its issues with them again, and renders again only where they read otherwise.
+  useLayoutEffect(() => {
+    if (cell.told === cell.committed) return;
+    cell.told = cell.committed;
+    cell.listeners.forEach((listener) => listener());
   });
 
   const schemas = React.useMemo(() => {
@@ -182,7 +202,7 @@ export function SchemasProvider(props: SchemasProviderProps): React.ReactElement
 
   return (
     <SchemasContext.Provider value={schemas}>
-      <WordsContext.Provider value={props.schemas ? undefined : words}>
+      <WordsContext.Provider value={props.schemas ? undefined : cell}>
         {props.children}
       </WordsContext.Provider>
     </SchemasContext.Provider>
@@ -516,9 +536,15 @@ function createLasting(
   return lasting;
 }
 
-/** A function's number, the same while it is the same function, for telling messages apart. */
-const functionIds = new WeakMap<object, number>();
-let lastFunctionId = 0;
+/** An object's number, the same while it is the same object, for telling functions and messages apart. */
+const objectIds = new WeakMap<object, number>();
+let lastObjectId = 0;
+
+function idOf(object: object): number {
+  let id = objectIds.get(object);
+  if (id === undefined) objectIds.set(object, (id = ++lastObjectId));
+  return id;
+}
 
 /**
  * What options say that rendering reads: the checks and sources, by what
@@ -541,14 +567,11 @@ function shapeOf(options: HandleOptions<any, any> | undefined): string {
     typeof each.lookup,
   ]);
   try {
-    return JSON.stringify([refine, sources, options.messages], (_key, value) => {
-      if (typeof value !== "function") return value;
-      let id = functionIds.get(value);
-      if (id === undefined) functionIds.set(value, (id = ++lastFunctionId));
-      return `\u0000${id}`;
-    });
+    return JSON.stringify([refine, sources, options.messages], (_key, value) =>
+      typeof value === "function" ? `\u0000${idOf(value)}` : value,
+    );
   } catch {
-    return String(++lastFunctionId);
+    return String(++lastObjectId);
   }
 }
 
@@ -1365,7 +1388,9 @@ export function useValidation<T = unknown>(
   const version = useSchemaVersion(schemas, handle.key);
   const scope = useScopeContext();
   const sdk = useSdk() as Featurevisor | undefined;
-  const words = React.useContext(WordsContext);
+  const cell = React.useContext(WordsContext);
+  // The provider's words as committed, which a hook renders again for only where its issues read otherwise.
+  const words = cell && cell.committed;
   const hook = handle instanceof HookHandle ? handle : undefined;
   // A hook's handle renders again once options it reads are committed, or answers are forgotten.
   const changes = useStore(
@@ -1376,27 +1401,24 @@ export function useValidation<T = unknown>(
   // What this render validates with, which its effects use too, never a later render's.
   const at: At | undefined = hook ? { scope, inner: hook.inner } : undefined;
   const given = at ? { [AT]: at } : { context: scopeFor(handle, scope) };
-  // The provider's own instance can leave its checks' issues unworded, for wording while
-  // rendering, so a new translate words them in the render it comes with.
+  // The provider's own instance validates unworded, with the messages chosen, and the hook
+  // words its issues while rendering, so a new translate words them with no validation.
   const unworded =
     !!words && (typeof keyOrHandle === "string" || (!!hook && hook.lasting.schemas === schemas));
-  const validate = (rules: boolean) =>
-    rules
-      ? speak(words, words, () => handle.validateRules(value, given))
-      : speak(words, unworded ? { messages: words!.messages } : words, () =>
-          handle.validate(value, given),
-        );
+  const validate = (rules: boolean) => {
+    const run = () => (rules ? handle.validateRules(value, given) : handle.validate(value, given));
+    return unworded ? speak(cell, { messages: words!.messages }, run) : run();
+  };
 
   // Rules are worked out on every render, so the result holds the value as they read it now.
   const rules = validate(true) as SchemaResult<unknown>;
   /**
-   * Checks' issues worded as this render words: by its translate, with the
-   * context validation hands a message, the instance's under this render's
-   * scope, as validation words the rules' issues last.
+   * Issues worded by a translate, with the context validation hands a
+   * message, the instance's under this render's scope, as validation words
+   * its issues last.
    */
-  const word = (raw: Issues): Issues => {
-    const translate = unworded && raw.length > 0 && words!.translate;
-    if (!translate) return raw;
+  const word = (raw: Issues, translate = words && words.translate): Issues => {
+    if (!unworded || !translate || raw.length === 0) return raw;
     const own = hook ? hook.handedContext(at!) : scopeFor(handle, scope);
     const info = { context: sdk ? sdk.getContext(own) : own || {} };
     return raw.map((issue) => {
@@ -1485,7 +1507,7 @@ export function useValidation<T = unknown>(
     (checked.refresh !== refresh ||
       (checked.issues.length > 0 &&
         (unworded
-          ? !sameMessages(checked.words && checked.words.messages, words!.messages)
+          ? !checked.words || checked.words.said !== words!.said
           : checked.words !== words)));
   const again = `${forKey}\u0001${refresh}`;
   React.useEffect(() => {
@@ -1500,15 +1522,29 @@ export function useValidation<T = unknown>(
     };
   }, [stale, words, again]);
 
-  const checks = word(
+  const checks =
     !needsChecks || !checked
       ? NO_ISSUES
       : settled
         ? checked.issues
-        : stillHeld(checked, around, value, rules),
-  );
+        : stillHeld(checked, around, value, rules);
   // The rules' issues come first, then the checks', as `validate` gives them.
-  const issues = checks.length > 0 ? [...(rules.issues || []), ...checks] : rules.issues;
+  const found = checks.length > 0 ? [...(rules.issues || []), ...checks] : rules.issues;
+  // Renders again when the provider's words change what this hook's issues say, and only then:
+  // their messages chosen, and their words as the committed translate gives them. A handle of
+  // another instance, worded by it, renders again for any new words, and validates again.
+  useStore(
+    cell ? cell.subscribe : noChanges,
+    () => {
+      if (!cell) return "";
+      const now = cell.committed;
+      if (!unworded) return now;
+      const worded = word(found || NO_ISSUES, now.translate);
+      return `${idOf(now.said)}\u0000${valueKey(worded.map((issue) => issue.message))}`;
+    },
+    cell,
+  );
+  const issues = found && word(found);
   // Checking where the rules pass, or once a check is asked: for a new value, or again.
   const validating =
     needsChecks && (settled ? stale && running === again : !rules.issues || running === forKey);
