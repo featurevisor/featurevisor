@@ -629,7 +629,11 @@ idiom.
   no mutation named. Its `starts` compare
   `startingValues` from `saved`, where an optional object saved with no value
   at all starts as one nothing was saved for, and one that holds only an
-  excluded field's value starts from it.
+  excluded field's value starts from it. Its `dependents` give, for a `path`
+  of `schema`, the list of paths its `dependents` returns, in order: a group, a
+  nested group, a list, a row of a list, a field inside a row and a path the
+  schema lacks, where what reads inside a group or a list counts and the
+  paths at or inside it do not.
 - `keptRevision` sets each step's `datafile` in turn, all with revision `1`,
   on one instance created with the first and `context`, and keeps one handle
   of `schema` from the start. After each step, compare `versionChanged`,
