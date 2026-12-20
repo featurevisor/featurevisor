@@ -388,6 +388,11 @@ function describeExpectedConstraints(
     .join(" · ");
 }
 
+/** A field a schema assertion expects the view to leave out, as `path · excluded`. */
+function describeExpectedExcluded(path: unknown) {
+  return `${describeExpectedPath(path)} · excluded`;
+}
+
 /** What a schema assertion expects, one thing an item, or the value as it is before lint says otherwise. */
 function ExpectedList<T>(props: {
   expected: T[];
@@ -456,6 +461,15 @@ function SchemaAssertionContent(props: { assertion: SchemaAssertion }) {
             describe={describeExpectedConstraints}
           />
         )}
+        {assertion.expectedExcluded &&
+          (Array.isArray(assertion.expectedExcluded) && assertion.expectedExcluded.length === 0 ? (
+            <Badge tone="neutral">Nothing excluded</Badge>
+          ) : (
+            <ExpectedList
+              expected={assertion.expectedExcluded}
+              describe={describeExpectedExcluded}
+            />
+          ))}
       </section>
     </div>
   );
@@ -734,6 +748,12 @@ export function getAssertionSummary(
     else if (schema.expectedToBeValid !== undefined)
       expects.push(schema.expectedToBeValid ? "valid" : "invalid");
     if (schema.expectedConstraints) expects.push("constraints");
+    if (schema.expectedExcluded)
+      expects.push(
+        Array.isArray(schema.expectedExcluded) && schema.expectedExcluded.length === 0
+          ? "nothing excluded"
+          : "excluded fields",
+      );
     if (expects.length) parts.push(`expects ${expects.join(", ")}`);
   } else {
     const variable = assertion as VariableAssertion;

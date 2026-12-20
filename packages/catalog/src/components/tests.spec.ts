@@ -514,6 +514,27 @@ describe("catalog test presentation", () => {
     );
   });
 
+  it("shows the fields a schema assertion expects the view to leave out, beside its constraints", () => {
+    const html = renderSchemaAssertion({
+      expectedConstraints: [{ path: ["companyName"], required: true }],
+      expectedExcluded: [["taxId"], ["guests", 0, "passportNumber"]],
+    });
+    expect(html).toContain("companyName · required true");
+    expect(html).toContain("taxId · excluded");
+    expect(html).toContain("guests.0.passportNumber · excluded");
+    // An empty list expects none.
+    expect(renderSchemaAssertion({ expectedExcluded: [] })).toContain("Nothing excluded");
+    // A long spec shows a line for each case.
+    expect(
+      renderSchemaAssertion({ expectedConstraints: [], expectedExcluded: [["taxId"]] }, 40),
+    ).toContain("expects constraints, excluded fields");
+    expect(renderSchemaAssertion({ expectedExcluded: [] }, 40)).toContain(
+      "expects nothing excluded",
+    );
+    // As written before lint says otherwise.
+    expect(renderSchemaAssertion({ expectedExcluded: ["taxId"] })).toContain("taxId");
+  });
+
   it("shows a malformed schema assertion's expected issues as written instead of crashing", () => {
     expect(renderSchemaAssertion({ expectedIssues: "required" })).toContain("required");
     expect(renderSchemaAssertion({ expectedIssues: { code: "required" } })).toContain("required");
