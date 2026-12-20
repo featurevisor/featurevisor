@@ -474,6 +474,8 @@ interface Lasting {
   readonly options: () => HandleOptions<any, any> | undefined;
   readonly keeper: AnswerKeeper;
   readonly flights: Flights;
+  /** The list `dependents` gave for each field and path, given again while it says the same. */
+  readonly dependents: Map<string, ReadonlyArray<string>>;
   /** What the committed options say that rendering reads, which renders the hooks again when it changes. */
   shape: string;
   /** Counts the changes the hooks of the component render and validate again for: options and forgotten answers. */
@@ -498,6 +500,7 @@ function createLasting(
     options: () => committed.options,
     keeper: createAnswerKeeper(() => lasting.notify()),
     flights: new Map(),
+    dependents: new Map(),
     shape: shapeOf(options),
     changes: 0,
     listeners,
@@ -569,14 +572,33 @@ type AtOptions = { [AT]?: At };
  * view to view while its own value is, and says what it said.
  */
 interface Family {
+  readonly version: string;
+  /** A view's own context, as text. */
+  readonly given: string;
   readonly described: string;
-  /** Each field's handle by its path, with the value it was made for. */
-  readonly fields: Map<string, { value: unknown; handle: HookHandle }>;
+  /** Each field's handles by its path, with the value each was made for, and the view that last asked. */
+  readonly fields: Map<string, Array<{ value: unknown; handle: HookHandle; seen: number }>>;
   readonly flights: Flights;
+  /** Counts the views made in the family, so handles no recent view asked for can go. */
+  views: number;
+  /** How many field handles it keeps. */
+  size: number;
 }
 
-/** The most field handles a family keeps, as a long lived form can be asked for any row. */
+/**
+ * The most field handles a family keeps before it lets go of those no recent
+ * view asked for, which it does as a view is made, never while one is read.
+ */
 const MAX_FAMILY_FIELDS = 10_000;
+
+/** The handles a family keeps for one field, one per value, such as a value typed and the value saved. */
+const MAX_FIELD_VALUES = 4;
+
+/** The views and families a hook's handle keeps, for a render that shows several views of one form. */
+const MAX_VIEWS = 4;
+
+/** The most lists `dependents` keeps, by field and path. */
+const MAX_DEPENDENTS = 10_000;
 
 /** A path of plain keys and indexes, whose value can be read by its dots. */
 const PLAIN_PATH = /^[^.[\]*"'\u0000]+(\.[^.[\]*"'\u0000]+)*$/;
@@ -670,14 +692,10 @@ interface ViewContext {
 class HookHandle {
   private readonly handles = new Map<SchemaHandleImpl, HookHandle>();
   private listed?: { keys: ReadonlyArray<string>; fields: HookHandle[] };
-  /** The last view, kept while the input, the context and the rules are the same, so its field handles are too. */
-  private lastView?: {
-    input: unknown;
-    given: string;
-    version: string;
-    view: HookHandle;
-    family?: Family;
-  };
+  /** The latest views, each kept while its input, its context and the rules are the same. */
+  private views?: Array<{ input: unknown; given: string; version: string; view: HookHandle }>;
+  /** The latest families, which keep their views' field handles. */
+  private families?: Family[];
   /** What a field of a family said first, which it says for as long as it is kept. */
   private said?: Record<string, unknown>;
   /** The reads of the schema's conditions, as a check's are written, for reading their values. */
@@ -868,8 +886,17 @@ class HookHandle {
     return this.inner.reads;
   }
 
-  dependents(path: string) {
-    return this.inner.dependents(path);
+  /** The same list while it says the same, so a form library's `deps` keeps a memoized field still. */
+  dependents(path: string): ReadonlyArray<string> {
+    const found = this.inner.dependents(path);
+    const key = `${this.inner.path}\u0000${path}`;
+    const lists = this.lasting.dependents;
+    const kept = lists.get(key);
+    if (kept && sameItems(kept, found)) return kept;
+    const list = Object.freeze(found);
+    if (!kept && lists.size >= MAX_DEPENDENTS) lists.delete(lists.keys().next().value!);
+    lists.set(key, list);
+    return list;
   }
 
   get progress() {
@@ -912,9 +939,10 @@ class HookHandle {
         : undefined
       : options.context;
     const givenKey = valueKey(given);
-    const last = this.lastView;
-    const same = !!last && last.version === version && last.given === givenKey;
-    if (same && last!.input === input) return last!.view;
+    const views = this.views || (this.views = []);
+    for (const kept of views)
+      if (kept.input === input && kept.version === version && kept.given === givenKey)
+        return kept.view;
     const holds = this.view
       ? this.view.holds || options.context
         ? assignOwn({}, this.view.holds, options.context)
@@ -922,18 +950,54 @@ class HookHandle {
       : withScope(this.captured, options.context);
     const inner = this.inner.withInput(input, { context: this.view ? options.context : holds });
     // The hook's own handle keeps its views' field handles while nothing that describes them changes.
-    let family: Family | undefined;
-    if (this.isRoot) {
-      const described = this.describedBy(input);
-      family =
-        same && last!.family && last!.family.described === described
-          ? last!.family
-          : { described, fields: new Map(), flights: new WeakMap() };
-    }
+    const family = this.isRoot
+      ? this.familyFor(version, givenKey, this.describedBy(input))
+      : undefined;
     const context = { given, holds };
     const view = new HookHandle(inner, this.lasting, this.born, undefined, context, family, input);
-    this.lastView = { input, given: givenKey, version, view, family };
+    views.unshift({ input, given: givenKey, version, view });
+    if (views.length > MAX_VIEWS) views.pop();
     return view;
+  }
+
+  /**
+   * The family for what describes a view's fields, the latest first, made
+   * when there is none. Making a view is where a family over its size lets go
+   * of the handles no view of the last two asked for.
+   */
+  private familyFor(version: string, given: string, described: string): Family {
+    const families = this.families || (this.families = []);
+    const at = families.findIndex(
+      (each) => each.version === version && each.given === given && each.described === described,
+    );
+    let family: Family;
+    if (at === -1) {
+      family = {
+        version,
+        given,
+        described,
+        fields: new Map(),
+        flights: new WeakMap(),
+        views: 0,
+        size: 0,
+      };
+      families.unshift(family);
+      if (families.length > MAX_VIEWS) families.pop();
+    } else {
+      family = families[at];
+      if (at > 0) families.unshift(families.splice(at, 1)[0]);
+    }
+    family.views++;
+    if (family.size > MAX_FAMILY_FIELDS) {
+      const since = family.views - 2;
+      family.fields.forEach((kept, path) => {
+        const recent = kept.filter((each) => each.seen >= since);
+        family.size -= kept.length - recent.length;
+        if (recent.length) family.fields.set(path, recent);
+        else family.fields.delete(path);
+      });
+    }
+    return family;
   }
 
   /**
@@ -978,14 +1042,17 @@ class HookHandle {
     return this.family ? this.member(inner, ownValue(this.own, key)) : this.wrap(inner);
   }
 
-  /** A field of a family: the handle kept for its path while its value is the same, else a new one. */
+  /** A field of a family: the handle kept for its path and value, else a new one. */
   private member(inner: SchemaHandleImpl, value: unknown): HookHandle {
     const family = this.family!;
     const kept = family.fields.get(inner.path);
-    if (kept && Object.is(kept.value, value)) {
-      kept.handle.inner = inner;
-      return kept.handle;
-    }
+    if (kept)
+      for (const each of kept)
+        if (Object.is(each.value, value)) {
+          each.seen = family.views;
+          each.handle.inner = inner;
+          return each.handle;
+        }
     const handle = new HookHandle(
       inner,
       this.lasting,
@@ -995,8 +1062,13 @@ class HookHandle {
       family,
       value,
     );
-    if (family.fields.size >= MAX_FAMILY_FIELDS) family.fields.clear();
-    family.fields.set(inner.path, { value, handle });
+    const made = { value, handle, seen: family.views };
+    if (!kept) family.fields.set(inner.path, [made]);
+    else if (kept.push(made) > MAX_FIELD_VALUES) {
+      kept.shift();
+      family.size--;
+    }
+    family.size++;
     return handle;
   }
 

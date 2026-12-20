@@ -1234,6 +1234,106 @@ describe("a view kept for its input", () => {
       });
     });
 
+    describe("identity", () => {
+      test("dependents gives the same list while it says the same", () => {
+        const handle = mount({
+          refine: [
+            {
+              key: "same",
+              path: "confirmPassword",
+              reads: ["password"],
+              check: () => true,
+            },
+          ],
+        });
+        expect(handle().dependents("accountType")).toBe(handle().dependents("accountType"));
+        expect(handle().dependents("accountType")).toEqual(["taxId"]);
+        expect(handle().dependents("lastName")).toBe(handle().dependents("lastName"));
+        expect(handle().dependents("lastName")).toEqual([]);
+        expect(handle().dependents("password")).toBe(handle().dependents("password"));
+        expect(handle().withInput(start).dependents("password")).toBe(
+          handle().dependents("password"),
+        );
+      });
+
+      test("a field's handle stays the same when a scope's attribute the rules do not read changes", () => {
+        const f = createFeaturevisor({ datafile: datafile({ profile }), logLevel: "fatal" });
+        const seen: unknown[] = [];
+        function Form() {
+          seen.push(
+            useSchema("profile")
+              .withInput({ ...start })
+              .field("lastName"),
+          );
+          return null;
+        }
+        const tree = (page: string) => (
+          <FeaturevisorProvider instance={f}>
+            <FeaturevisorScope context={{ page }}>
+              <Form />
+            </FeaturevisorScope>
+          </FeaturevisorProvider>
+        );
+        const view = render(tree("one"));
+        view.rerender(tree("two"));
+        expect(seen).toHaveLength(2);
+        expect(seen[1]).toBe(seen[0]);
+      });
+
+      test("one hook handle gives several views in a render, each keeping its fields", () => {
+        const handle = mount();
+        const saved = { ...start, lastName: "Byron" };
+        const typed = (firstName: string) => ({ ...start, firstName });
+        const first = [handle().withInput(typed("A")), handle().withInput(saved)];
+        const second = [handle().withInput(typed("Ad")), handle().withInput(saved)];
+
+        expect(second[0].field("lastName")).toBe(first[0].field("lastName"));
+        expect(second[1]).toBe(first[1]);
+        expect(second[1].field("lastName")).toBe(first[1].field("lastName"));
+        expect(second[0].field("lastName")).not.toBe(second[1].field("lastName"));
+      });
+
+      test("a form with more fields than the handles kept keeps them while rendering", () => {
+        const list: DatafileSchema = {
+          hash: "l1",
+          type: "object",
+          properties: {
+            note: { type: "string" },
+            rows: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: { a: { type: "string" }, b: { type: "string" }, c: { type: "string" } },
+              },
+            },
+          },
+        };
+        const f = createFeaturevisor({ datafile: datafile({ list }), logLevel: "fatal" });
+        let handle: any;
+        function Form() {
+          handle = useSchema("list");
+          return null;
+        }
+        render(
+          <FeaturevisorProvider instance={f}>
+            <Form />
+          </FeaturevisorProvider>,
+        );
+        // Each row's own handle and its three fields: more than the 10,000 a family keeps.
+        const rows = Array.from({ length: 2600 }, (_, index) => ({ a: `a${index}`, b: "", c: "" }));
+        const walk = (values: any) => {
+          const view = handle.withInput(values);
+          return rows.flatMap((_, index) => {
+            const row = view.field("rows").field(String(index));
+            return [row, ...row.fields];
+          });
+        };
+        const before = walk({ note: "x", rows });
+        const after = walk({ note: "xy", rows });
+        expect(after.filter((field, index) => field === before[index]).length).toBe(before.length);
+      });
+    });
+
     test("so a field in memo renders again only when what it shows can", () => {
       const f = createFeaturevisor({ datafile: datafile({ profile }), logLevel: "fatal" });
       const renders: Record<string, number> = {};
