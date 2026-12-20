@@ -250,6 +250,8 @@ export function getSchemaRuleFindings(
       });
     }
     forEachSchemaChild(node, (child, parts) => visit(child, [...path, ...parts]));
+    // A vocabulary is a schema too, of what annotations and choices can have.
+    for (const key of ["annotationsSchema", "optionSchema"]) visit(node[key], [...path, key]);
   };
   visit(root, []);
 

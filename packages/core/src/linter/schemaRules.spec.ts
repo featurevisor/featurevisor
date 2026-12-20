@@ -109,6 +109,36 @@ mutations:
     ]);
   });
 
+  it("warns of a rule that does nothing in a vocabulary", async () => {
+    const { errors, warnings } = await lint({
+      words: `type: object
+properties:
+  help:
+    type: string
+`,
+      a: `annotationsSchema:
+  schema: words
+  additionalProperties: true
+type: object
+properties:
+  size:
+    type: string
+    enum: [s, m]
+    optionSchema:
+      type: object
+      properties:
+        order:
+          type: integer
+          minLength: 2
+`,
+    });
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([
+      "properties.size.optionSchema.properties.order.minLength: `minLength` goes with `type: string`, so it does nothing here.",
+      "annotationsSchema.additionalProperties: `additionalProperties` beside `schema` does nothing, since the rules are those of schema `words`.",
+    ]);
+  });
+
   it("says nothing of what is about the file, beside a reference at its root", async () => {
     const { errors, warnings } = await lint({
       email: "type: string\n",
