@@ -4,7 +4,7 @@ import { createSchemas, type Schemas } from "@featurevisor/schemas";
 import { getInternals, isRead, READ_KEYWORDS } from "@featurevisor/schemas/internal";
 
 import { AUTHORING_ONLY_FIELDS } from "../builder/schemas";
-import { hasOwn, isSchemaNode, mapSchemaChildren } from "../schemaNodes";
+import { compiledMutations, hasOwn, isSchemaNode, mapSchemaChildren } from "../schemaNodes";
 import { toUnicodePattern } from "./schemaPatterns";
 
 /** The key the node being checked goes under, which no schema file can have. */
@@ -26,7 +26,8 @@ const noSchemas: Record<string, Schema> = {};
  * values are not blamed for it. Keys no datafile delivers, such as
  * `description`, are left out, as the build leaves them out, since the
  * package fails closed on any key it does not read, and so is a keyword whose
- * value is read, which only an application's context answers.
+ * value is read, which only an application's context answers. Mutations are
+ * compiled, as a datafile carries them, since the package applies operations.
  */
 function forEngine(node: unknown): unknown {
   if (!isSchemaNode(node)) return node;
@@ -37,7 +38,8 @@ function forEngine(node: unknown): unknown {
     if (key === "excluded") continue;
     // A limit read when validating is none lint can hold a value to.
     if (READ_KEYWORDS.includes(key) && isRead(value)) continue;
-    if (key === "type" && value === "json") copy[key] = "string";
+    if (key === "mutations") copy[key] = compiledMutations(value);
+    else if (key === "type" && value === "json") copy[key] = "string";
     else if (key === "pattern" && typeof value === "string") {
       const unicode = toUnicodePattern(value);
       if (unicode !== undefined) copy[key] = unicode;

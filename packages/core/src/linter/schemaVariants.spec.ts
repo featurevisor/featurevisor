@@ -24,10 +24,27 @@ const payment = (more: object = {}) => ({
 });
 
 describe("variants of a schema", () => {
-  const schemasByKey = { payment: payment(), card: branch("card"), bank: branch("bank") } as never;
+  const schemasByKey = {
+    payment: payment(),
+    card: branch("card"),
+    bank: branch("bank"),
+    bankWithMutation: branch(
+      "bank",
+      { iban: text },
+      {
+        mutations: [
+          {
+            key: "long",
+            conditions: [{ input: "iban", operator: "exists" }],
+            mutate: { "properties.iban.minLength": 15 },
+          },
+        ],
+      },
+    ),
+  } as never;
   const projectConfig = { tags: ["web"] } as never;
   const schemaZodSchema = getSchemaZodSchema(
-    ["payment", "card", "bank"],
+    ["payment", "card", "bank", "bankWithMutation"],
     schemasByKey,
     projectConfig,
   );
@@ -81,6 +98,40 @@ describe("variants of a schema", () => {
             message: "No",
           },
         ],
+      }),
+    ],
+    [
+      "a mutation inside a variant, with an order and messages beside the variants",
+      payment({
+        messages: { iban: { minLength: "Too short" } },
+        annotations: { order: ["method", "iban"] },
+        oneOf: [
+          branch("card", { cardToken: text }),
+          branch(
+            "bank",
+            { iban: text, bic: { ...text, excluded: true } },
+            {
+              mutations: [
+                {
+                  key: "foreign",
+                  conditions: [{ input: "iban", operator: "startsWith", value: "DE" }],
+                  mutate: {
+                    "properties.bic.excluded": false,
+                    "required:append": "bic",
+                    "properties.iban.minLength": 15,
+                  },
+                },
+              ],
+            },
+          ),
+        ],
+      }),
+    ],
+    [
+      "a mutation in a variant's own schema",
+      payment({
+        annotations: { order: ["method"] },
+        oneOf: [{ schema: "card" }, { schema: "bankWithMutation" }],
       }),
     ],
   ])("takes %s", (_name, schema) => {
@@ -143,6 +194,17 @@ describe("variants of a schema", () => {
     expect(takes({ amount: 1 })).toBe(false);
     // A form leaves out what another choice left behind. A file writes what it means.
     expect(takes({ method: "card", iban: "NL" })).toBe(false);
+  });
+
+  test("a variable's value meets a variant whose mutations apply to no value in lint", () => {
+    const withMutation = payment({
+      required: [],
+      oneOf: [branch("card", { cardToken: text }), { schema: "bankWithMutation" }],
+    });
+    const takes = (value: object) => valueMatchesSchema(withMutation as never, value, schemasByKey);
+
+    expect(takes({ method: "bank", amount: 1, iban: "NL" })).toBe(true);
+    expect(takes({ method: "bank", amount: 0 })).toBe(false);
   });
 
   test("every field a node can have, for checks of a name", () => {

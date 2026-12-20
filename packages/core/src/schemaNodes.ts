@@ -10,6 +10,10 @@ import {
   variantsOf as findVariants,
   type Variants,
 } from "@featurevisor/schemas/internal";
+import type { VariableMutations } from "@featurevisor/types";
+
+import { mutationEntries } from "./builder/mutationEntries";
+import { compileVariableMutation } from "./builder/variableOverrideProgram";
 
 export type SchemaNode = Record<string, unknown>;
 
@@ -105,12 +109,68 @@ export function inlineReferences<T>(
   return copy as T;
 }
 
+/**
+ * A node's list of mutations as the schemas package reads them, each `mutate`
+ * compiled into the operations a datafile carries, since the package applies
+ * operations and parses no notation. A mutation that does not compile has
+ * none, since lint reports it in its own place. Anything else, such as a
+ * schema's mutations by environment, stays as it is.
+ */
+export function compiledMutations(list: unknown): unknown {
+  if (!Array.isArray(list)) return list;
+  return list.map((mutation) => {
+    if (!isSchemaNode(mutation) || mutation.mutate === undefined) return mutation;
+    const { mutate, ...rest } = mutation;
+    let operations: unknown[] = [];
+    try {
+      operations = mutationEntries(mutate as VariableMutations).map(([notation, value]) =>
+        compileVariableMutation(notation, value),
+      );
+    } catch {
+      // Lint reports a mutation that does not compile.
+    }
+    const compiled: SchemaNode = { ...rest, operations };
+    if (rest.mutations !== undefined) compiled.mutations = compiledMutations(rest.mutations);
+    return compiled;
+  });
+}
+
+const forPackage = new WeakMap<object, SchemaNode>();
+
+/**
+ * A node as the schemas package reads its variants: its own mutations, and
+ * those of each branch written in place, compiled. The same copy each time,
+ * since the package keeps what it settles for a node.
+ */
+function forVariants(node: SchemaNode): SchemaNode {
+  const mutates = (each: unknown): each is SchemaNode =>
+    isSchemaNode(each) && Array.isArray(each.mutations);
+  const branches = Array.isArray(node.oneOf) ? node.oneOf : [];
+  if (!mutates(node) && !branches.some(mutates)) return node;
+  let copy = forPackage.get(node);
+  if (!copy) {
+    copy = { ...node };
+    if (mutates(node)) copy.mutations = compiledMutations(node.mutations);
+    if (branches.some(mutates))
+      copy.oneOf = branches.map((branch) =>
+        mutates(branch) ? { ...branch, mutations: compiledMutations(branch.mutations) } : branch,
+      );
+    forPackage.set(node, copy);
+  }
+  return copy;
+}
+
 /** What the schemas package reads references with, over a project's schemas. */
 const readers = new WeakMap<object, never>();
 function readerOf(schemasByKey: Record<string, unknown>): never {
   let reader = readers.get(schemasByKey);
   if (!reader) {
-    reader = { node: (key: string) => schemasByKey[key] } as never;
+    reader = {
+      node: (key: string) => {
+        const node = schemasByKey[key];
+        return isSchemaNode(node) ? forVariants(node) : node;
+      },
+    } as never;
     readers.set(schemasByKey, reader);
   }
   return reader;
@@ -132,7 +192,7 @@ export function variantsOf(
  * node shares with it, so a value is checked, and typed, by one branch alone.
  */
 export function branchesOf(node: SchemaNode, schemasByKey: Record<string, unknown>): unknown[] {
-  return variantObjects(node, readerOf(schemasByKey)) ?? (node.oneOf as unknown[]);
+  return variantObjects(forVariants(node), readerOf(schemasByKey)) ?? (node.oneOf as unknown[]);
 }
 
 /**
