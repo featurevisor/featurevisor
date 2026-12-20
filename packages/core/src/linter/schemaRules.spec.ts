@@ -129,6 +129,53 @@ mutations:
       'mutations.0: With mutation "dutch": An enclosing object\'s messages already word "maximum" for this field, and the outermost wins, so this one never shows. (at properties.seats.messages.maximum)',
     ]);
   });
+
+  it("warns of dependentRequired keyed by a box, which form data reads as false when unticked", async () => {
+    const result = await lint({
+      yesNo: `type: boolean
+`,
+      a: `type: object
+properties:
+  accessibility:
+    type: object
+    properties:
+      wheelchair:
+        type: boolean
+      interpreter:
+        type: boolean
+      interpreterLanguage:
+        type: string
+      hearingLoop:
+        schema: yesNo
+      room:
+        type: string
+      note:
+        oneOf:
+          - type: boolean
+          - const: null
+    dependentRequired:
+      interpreter:
+        - interpreterLanguage
+      room:
+        - wheelchair
+      note:
+        - room
+mutations:
+  - key: dutch
+    conditions: country == 'nl'
+    mutate:
+      properties.accessibility.dependentRequired.hearingLoop:
+        - room
+`,
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.codes).toEqual(["dependent_required_boolean"]);
+    expect(result.warnings).toEqual([
+      "properties.accessibility.dependentRequired.interpreter: `interpreter` is a box, and form data reads one left unticked as `false`, which is a value, so `dependentRequired` asks every form posted for `interpreterLanguage`. Require it in a mutation whose conditions are `input('interpreter') == true` instead.",
+      "properties.accessibility.dependentRequired.note: `note` is a box, and form data reads one left unticked as `false`, which is a value, so `dependentRequired` asks every form posted for `room`. Require it in a mutation whose conditions are `input('note') == true` instead.",
+      "mutations.0: With mutation \"dutch\": `hearingLoop` is a box, and form data reads one left unticked as `false`, which is a value, so `dependentRequired` asks every form posted for `room`. Require it in a mutation whose conditions are `input('hearingLoop') == true` instead. (at properties.accessibility.dependentRequired.hearingLoop)",
+    ]);
+  });
 });
 
 describe("schemas that nothing passes", () => {

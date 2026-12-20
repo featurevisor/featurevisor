@@ -11,6 +11,7 @@ export const LINT_WARNING_CODES = [
   "deadline_overdue",
   "dependency_depth",
   "dependency_expansion_cost",
+  "dependent_required_boolean",
   "deprecated_reference",
   "expression_mixed_logic",
   "expression_negation_intent",

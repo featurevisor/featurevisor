@@ -32,6 +32,28 @@ const RULE_TYPES: Readonly<Record<string, readonly string[]>> = {
   additionalProperties: ["object"],
 };
 
+/**
+ * Whether a field is a box, which form data reads as `false` when it is left
+ * unticked, rather than as missing: `type: boolean`, through references and
+ * a nullable field's other branch.
+ */
+function isBox(
+  node: unknown,
+  schemasByKey: Record<string, Schema>,
+  seen: readonly string[] = [],
+): boolean {
+  if (!isSchemaNode(node)) return false;
+  if (typeof node.schema === "string") {
+    if (seen.includes(node.schema)) return false;
+    return isBox(schemasByKey[node.schema], schemasByKey, [...seen, node.schema]);
+  }
+  if (Array.isArray(node.oneOf)) {
+    const others = node.oneOf.filter((branch) => !(isSchemaNode(branch) && branch.const === null));
+    return others.length === 1 && isBox(others[0], schemasByKey, seen);
+  }
+  return node.type === "boolean" && node.enum === undefined && node.const === undefined;
+}
+
 /** What an `enum` without a value says, which several mutations can leave between them. */
 export const NO_CHOICE = "`enum` lists no value, so nothing passes.";
 
@@ -142,6 +164,23 @@ export function getSchemaRuleFindings(
           idle([...path, rule, index], `\`${show(value)}\` is listed twice.`);
       });
     }
+    // A box is always in what a form posts, so it brings its keys whether it is ticked or not.
+    if (isSchemaNode(node.dependentRequired) && isSchemaNode(node.properties))
+      for (const [trigger, brings] of Object.entries(node.dependentRequired)) {
+        if (!isBox(node.properties[trigger], schemasByKey) || !Array.isArray(brings)) continue;
+        const keys = brings.map((key) => `\`${show(key)}\``);
+        const listed =
+          keys.length > 1
+            ? `${keys.slice(0, -1).join(", ")} and ${keys[keys.length - 1]}`
+            : keys[0];
+        findings.push({
+          path: [...path, "dependentRequired", trigger],
+          message: `\`${trigger}\` is a box, and form data reads one left unticked as \`false\`, which is a value, so \`dependentRequired\` asks every form posted for ${listed}. Require ${keys.length > 1 ? "them" : "it"} in a mutation whose conditions are \`input('${trigger}') == true\` instead.`,
+          code: "dependent_required_boolean",
+          warning: true,
+        });
+      }
+
     if (Array.isArray(node.enum) && node.enum.length === 0)
       findings.push({
         path: [...path, "enum"],
