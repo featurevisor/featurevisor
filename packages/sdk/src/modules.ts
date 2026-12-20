@@ -204,6 +204,18 @@ export interface FeaturevisorModuleApi {
     options?: { type?: string; key?: string; readers?: ConditionReaders },
   ) => boolean;
   /**
+   * The first construct in conditions this SDK does not know, such as an
+   * operator from a newer release, in words, or undefined when it knows them
+   * all, with the leaves `readers` name known too. Conditions given as text
+   * are parsed. `matchConditions` answers such conditions as not matching, so
+   * a package whose conditions tighten what it accepts asks this first, to
+   * fail closed instead.
+   */
+  findUnsupportedCondition?: (
+    conditions: Conditions | string,
+    options?: { readers?: ConditionReaders },
+  ) => string | undefined;
+  /**
    * Evaluates a package's entry as a getter evaluates a flag, through every
    * phase. The request's context is merged over the instance's, then every
    * module's `beforeEvaluation` runs in registration order with `{ type, key,

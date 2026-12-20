@@ -1393,6 +1393,16 @@ export class Featurevisor {
       evaluate: (request, callback) =>
         this.evaluatePackage(request, callback as never, true) as never,
       read: (request, callback) => this.evaluatePackage(request, callback, false) as never,
+      findUnsupportedCondition: (conditions, options = {}) => {
+        // Text that is no JSON, such as a segment key, is a construct every SDK knows.
+        const parsed =
+          typeof conditions === "string"
+            ? parseConditionsIfStringified(conditions, () => undefined)
+            : conditions;
+        return parsed && typeof parsed === "object"
+          ? findUnsupportedCondition(parsed, options.readers)
+          : undefined;
+      },
       matchConditions: (conditions, context, options = {}) => {
         const type = options.type || module.name || "package";
         // A session opens when a leaf first reads a dependency, and ends with this call.

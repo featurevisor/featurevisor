@@ -165,6 +165,29 @@ describe("matchConditions on the module API", () => {
     void f.close();
   });
 
+  test("findUnsupportedCondition names a construct the SDK does not know, so a package can fail closed", () => {
+    const { api, diagnostics } = setup();
+    const readers = { input: () => undefined };
+    // Conditions from a newer release, which no type of this one describes.
+    const within = [{ attribute: "plan", operator: "within", value: [1, 2] }] as never;
+    const age = [{ input: "age", operator: "equals", value: 1 }] as never;
+
+    expect(api.findUnsupportedCondition!(within)).toBe("operator within");
+    expect(api.findUnsupportedCondition!(age)).toBe("comparison input,operator,value");
+    // The leaves its readers name are known, as matchConditions knows them.
+    expect(api.findUnsupportedCondition!(age, { readers })).toBeUndefined();
+    expect(
+      api.findUnsupportedCondition!(
+        JSON.stringify({ and: ["dutch", { attribute: "plan", operator: "within", value: [] }] }),
+      ),
+    ).toBe("operator within");
+    expect(api.findUnsupportedCondition!("dutch")).toBeUndefined();
+    expect(api.findUnsupportedCondition!("*")).toBeUndefined();
+    expect(api.findUnsupportedCondition!([{ feature: "paid" }])).toBeUndefined();
+    // Asking reports nothing, and matching is as it was.
+    expect(diagnostics).toEqual([]);
+  });
+
   test("reports a construct it does not know once for each entry", () => {
     let api: FeaturevisorModuleApi | undefined;
     const reported: unknown[] = [];
