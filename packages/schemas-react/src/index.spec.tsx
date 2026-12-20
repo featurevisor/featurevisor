@@ -1256,6 +1256,108 @@ describe("useValidation", () => {
   });
 });
 
+describe("errors while checking", () => {
+  class Boundary extends React.Component<
+    { children: React.ReactNode },
+    { error?: Error }
+  > {
+    state: { error?: Error } = {};
+    static getDerivedStateFromError(error: Error) {
+      return { error };
+    }
+    render() {
+      return this.state.error ? `caught: ${this.state.error.message}` : this.props.children;
+    }
+  }
+
+  const quiet = () => jest.spyOn(console, "error").mockImplementation(() => {});
+
+  test("a message that throws for a check's issue reaches the nearest error boundary, as a rule's does", async () => {
+    const f = sdk();
+    const refine = [{ key: "free", path: "username", check: async (name: string) => name !== "grace" }];
+    const messages = {
+      username: {
+        refine: () => {
+          throw new Error("message function broke");
+        },
+      },
+    };
+    function NameField() {
+      const signUp = useSchema("signUp", { refine, messages });
+      const result = useValidation(signUp.field("username"), "grace", { debounce: 5 });
+      return <>{result.validating ? "checking" : (result.issues?.[0].message ?? "ok")}</>;
+    }
+    const silence = quiet();
+    const view = render(
+      <FeaturevisorProvider instance={f}>
+        <Boundary>
+          <NameField />
+        </Boundary>
+      </FeaturevisorProvider>,
+    );
+    await act(() => wait(30));
+    silence.mockRestore();
+
+    expect(view.container.textContent).toBe("caught: message function broke");
+  });
+
+  test("a translate that throws for a check's issue reaches the error boundary too", async () => {
+    const f = sdk();
+    const refine = [{ key: "free", path: "username", check: async (name: string) => name !== "grace" }];
+    const translate = (issue: { code: string }) => {
+      if (issue.code === "refine") throw new Error("no words for refine");
+      return undefined;
+    };
+    function NameField() {
+      const signUp = useSchema("signUp", { refine });
+      const result = useValidation(signUp.field("username"), "grace");
+      return <>{result.validating ? "checking" : (result.issues?.[0].message ?? "ok")}</>;
+    }
+    const silence = quiet();
+    const view = render(
+      <FeaturevisorProvider instance={f}>
+        <SchemasProvider translate={translate}>
+          <Boundary>
+            <NameField />
+          </Boundary>
+        </SchemasProvider>
+      </FeaturevisorProvider>,
+    );
+    await act(() => wait(20));
+    silence.mockRestore();
+
+    expect(view.container.textContent).toBe("caught: no words for refine");
+  });
+
+  test("a check that throws fails closed with its issue, and the field stops checking", async () => {
+    const f = sdk();
+    const refine = [
+      {
+        key: "free",
+        path: "username",
+        check: async () => {
+          throw new Error("down");
+        },
+      },
+    ];
+    let latest: any;
+    function NameField() {
+      const signUp = useSchema("signUp", { refine });
+      latest = useValidation(signUp.field("username"), "grace");
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={createFeaturevisor({ datafile: datafile(), logLevel: "fatal" })}>
+        <NameField />
+      </FeaturevisorProvider>,
+    );
+    await act(() => wait(20));
+    void f;
+    expect(latest.validating).toBe(false);
+    expect(latest.issues[0].code).toBe("refineError");
+  });
+});
+
 describe("useValidation on a whole form", () => {
   const booking: DatafileSchema = {
     hash: "b1",

@@ -977,24 +977,35 @@ export function useValidation<T = unknown>(
     const worded = latestWords.current;
     const keeper = current instanceof HookHandle ? current.keeper : undefined;
     const waited = keeper ? keeper.waited : 0;
-    const outcome = current.validate(checking, { context: scopeFor(current, scope) });
+    // An error wording an issue, such as in a check's message or a translate, reaches the
+    // nearest error boundary, as one in a rule's does while rendering.
+    const fail = (error: unknown) => {
+      if (isActive())
+        setChecked(() => {
+          throw error;
+        });
+    };
+    let outcome: SchemaResult<unknown> | Promise<SchemaResult<unknown>>;
+    try {
+      outcome = current.validate(checking, { context: scopeFor(current, scope) });
+    } catch (error) {
+      fail(error);
+      return;
+    }
     // Running once it waits for a check: one the component's answers wait on, or any later answer.
     if (onRunning && isPromise(outcome) && (!keeper || keeper.waited !== waited)) onRunning();
-    Promise.resolve(outcome).then(
-      (result) => {
-        if (isActive())
-          setChecked({
-            for: forKey,
-            around,
-            value: checking,
-            issues: checksOf(result, ruled),
-            words: worded,
-          });
-      },
-      () => {
-        // A newer validation, or an aborted one, settles elsewhere.
-      },
-    );
+    Promise.resolve(outcome).then((result) => {
+      if (isActive())
+        setChecked({
+          for: forKey,
+          around,
+          value: checking,
+          issues: checksOf(result, ruled),
+          words: worded,
+        });
+      // A validation a newer one made stale settles with the newer one's result, or fails with
+      // its error, which that one shows.
+    }, fail);
   };
 
   React.useEffect(() => {
