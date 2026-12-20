@@ -1,7 +1,7 @@
 import type { Schema } from "@featurevisor/types";
 import { BESIDE_REFERENCE } from "@featurevisor/schemas/internal";
 
-import { forEachSchemaChild, isSchemaNode, type SchemaNode } from "../schemaNodes";
+import { ABOUT_KEYS, forEachSchemaChild, isSchemaNode, type SchemaNode } from "../schemaNodes";
 
 type Path = (string | number)[];
 
@@ -166,7 +166,10 @@ export function getSchemaRuleFindings(
     // Beside a reference the rules are the referenced schema's, so only what a use of it can say counts.
     if (typeof node.schema === "string") {
       const ignored = Object.keys(node).filter(
-        (name) => node[name] !== undefined && !BESIDE_REFERENCE.includes(name),
+        (name) =>
+          node[name] !== undefined &&
+          !BESIDE_REFERENCE.includes(name) &&
+          !ABOUT_KEYS.includes(name),
       );
       if (ignored.length > 0) {
         const names = ignored.map((name) => `\`${name}\``);

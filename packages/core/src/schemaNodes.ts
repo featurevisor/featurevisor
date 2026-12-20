@@ -42,8 +42,8 @@ export function resolveSchemaNode(
   return resolveSchemaNode(schemasByKey[node.schema], schemasByKey, seen);
 }
 
-/** What a schema's root holds for its own file, which no use of the schema repeats. */
-const FILE_KEYS = [
+/** What says something of a schema's file or its annotations, and of no value. */
+export const ABOUT_KEYS: readonly string[] = [
   "description",
   "promotable",
   "metadata",
@@ -51,9 +51,10 @@ const FILE_KEYS = [
   "embed",
   "annotationsSchema",
   "optionSchema",
-  "mutations",
-  "issues",
 ];
+
+/** What a schema's root holds for its own file, which no use of the schema repeats. */
+const FILE_KEYS = [...ABOUT_KEYS, "mutations", "issues"];
 
 /** A schema as one use of it has it: its rules, under what the use says beside the reference. */
 function schemaInUse(schema: SchemaNode, use: SchemaNode, keep: readonly string[]): SchemaNode {

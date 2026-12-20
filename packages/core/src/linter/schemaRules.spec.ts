@@ -109,6 +109,19 @@ mutations:
     ]);
   });
 
+  it("says nothing of what is about the file, beside a reference at its root", async () => {
+    const { errors, warnings } = await lint({
+      email: "type: string\n",
+      alias: `tags: [web]
+schema: email
+annotations:
+  title: Mail
+`,
+    });
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
   it("warns of an enum beside a const, and of what is listed twice", async () => {
     const { errors, warnings } = await lint({
       a: `type: object
