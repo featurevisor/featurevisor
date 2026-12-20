@@ -6,12 +6,12 @@ const React = require("react");
 const renderer = require("react-test-renderer");
 const { createFeaturevisor } = require("@featurevisor/sdk");
 const { FeaturevisorProvider } = require("@featurevisor/react");
-const { useSchema, useValidation } = require("@featurevisor/schemas/react");
+const { useSchema, useValidation } = require("@featurevisor/schemas-react");
 
 assert.equal(React.version, "16.8.0");
 // Without it, the hooks read while rendering and listen in an effect.
 assert.equal(React.useSyncExternalStore, undefined);
-const schemasRequire = createRequire(require.resolve("@featurevisor/schemas/react"));
+const schemasRequire = createRequire(require.resolve("@featurevisor/schemas-react"));
 assert.equal(schemasRequire("react"), React);
 assert.equal(schemasRequire("@featurevisor/react"), require("@featurevisor/react"));
 

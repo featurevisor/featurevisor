@@ -10,7 +10,6 @@ import {
   type SchemaIssue,
   type SchemaResult,
 } from "./index";
-import { FIRST_RELEASE } from "./store";
 
 const signUp: DatafileSchema = {
   hash: "s1",
@@ -2565,14 +2564,6 @@ describe("option sources", () => {
       ["Utrecht", "nl", "nl"],
       ["Atlantis", "nl", "nl"],
     ]);
-  });
-});
-
-describe("the first release", () => {
-  test("the peer range on @featurevisor/react names the release the SDK check asks for", () => {
-    const manifest = require("../package.json");
-
-    expect(manifest.peerDependencies["@featurevisor/react"]).toBe(`^${FIRST_RELEASE}`);
   });
 });
 

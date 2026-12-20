@@ -87,11 +87,20 @@ const packages = [
     external: ["@featurevisor/sdk"],
   },
   {
-    name: "@featurevisor/schemas/react",
-    entry: path.join(rootDir, "packages/schemas/src/react.tsx"),
+    name: "@featurevisor/schemas-react",
+    entry: path.join(rootDir, "packages/schemas-react/src/index.tsx"),
     fileName: "featurevisor-schemas-react",
-    budget: 15_650,
-    external: ["react", "react-dom", "@featurevisor/sdk", "@featurevisor/react"],
+    // The hooks alone, since applications install @featurevisor/schemas beside them,
+    // measured at 2,730 when they moved here from @featurevisor/schemas/react.
+    budget: 2_900,
+    external: [
+      "react",
+      "react-dom",
+      "@featurevisor/sdk",
+      "@featurevisor/react",
+      "@featurevisor/schemas",
+      "@featurevisor/schemas/internal",
+    ],
   },
   {
     name: "@featurevisor/openfeature-provider-web",

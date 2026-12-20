@@ -4,9 +4,9 @@ import { createFeaturevisor } from "@featurevisor/sdk";
 import { FeaturevisorProvider, FeaturevisorScope } from "@featurevisor/react";
 import type { DatafileContent, DatafileSchema } from "@featurevisor/types";
 
-import { createSchemas, SchemaError } from "./index";
-import { SchemasProvider, useSchema, useSchemas, useSearch, useValidation } from "./react";
-import type { SchemaHandle } from "./types";
+import { createSchemas, SchemaError } from "@featurevisor/schemas";
+import { SchemasProvider, useSchema, useSchemas, useSearch, useValidation } from "./index";
+import type { SchemaHandle } from "@featurevisor/schemas";
 
 const signUp: DatafileSchema = {
   hash: "s1",
@@ -1054,7 +1054,7 @@ describe("StrictMode and older React", () => {
     jest.isolateModules(() => {
       // The same React that react-dom renders with, without useSyncExternalStore.
       jest.doMock("react", () => ({ ...React, useSyncExternalStore: undefined }));
-      const hooks = require("./react") as typeof import("./react");
+      const hooks = require("./index") as typeof import("./index");
       const { FeaturevisorProvider: Provider } =
         require("@featurevisor/react") as typeof import("@featurevisor/react");
       const f = sdk();
@@ -1135,5 +1135,14 @@ describe("types", () => {
         <Form />
       </FeaturevisorProvider>,
     );
+  });
+});
+
+describe("the first release", () => {
+  test("the peer range on @featurevisor/react names the release the SDK check asks for", () => {
+    const manifest = require("../package.json");
+    const { FIRST_RELEASE } = require("@featurevisor/schemas/internal");
+
+    expect(manifest.peerDependencies["@featurevisor/react"]).toBe(`^${FIRST_RELEASE}`);
   });
 });

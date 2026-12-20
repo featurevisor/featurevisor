@@ -88,8 +88,9 @@ const NAMED = Symbol.for("@featurevisor/schemas/module");
 
 /**
  * The first release of @featurevisor/sdk and @featurevisor/react this package
- * works with, the one that first ships it. Its peer range on
- * @featurevisor/react names the same version, which a test keeps in step.
+ * works with, the one that first ships it. The peer range of
+ * @featurevisor/schemas-react on @featurevisor/react names the same version,
+ * which a test there keeps in step.
  */
 export const FIRST_RELEASE = "4.14.0";
 

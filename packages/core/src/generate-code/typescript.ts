@@ -41,11 +41,14 @@ export interface TypeScriptGenerationOptions {
   importSdkPath?: string;
   importReactPath?: string;
   importSchemasPath?: string;
+  /** Where the schema hooks come from, `@featurevisor/schemas-react` by default. */
+  importSchemasReactPath?: string;
 }
 
 const DEFAULT_SDK_IMPORT_PATH = "@featurevisor/sdk";
 const DEFAULT_REACT_IMPORT_PATH = "@featurevisor/react";
 const DEFAULT_SCHEMAS_IMPORT_PATH = "@featurevisor/schemas";
+const DEFAULT_SCHEMAS_REACT_IMPORT_PATH = "@featurevisor/schemas-react";
 
 function shouldWrapArrayItemType(typeName: string): boolean {
   const trimmed = typeName.trim();
@@ -498,7 +501,10 @@ function getFieldVocabularies(
   return found;
 }
 
-function generateSchemasReactFileContent(importSchemasPath: string): string {
+function generateSchemasReactFileContent(
+  importSchemasPath: string,
+  importSchemasReactPath: string,
+): string {
   return `
 import {
   useSchema as useSchemaBase,
@@ -506,7 +512,7 @@ import {
   useValidation as useValidationBase,
   type ValidationOptions,
   type ValidationResult,
-} from ${JSON.stringify(`${importSchemasPath}/react`)};
+} from ${JSON.stringify(importSchemasReactPath)};
 import type {
   HandleOptions,
   IsAsync,
@@ -517,9 +523,9 @@ import type {
 
 import type { SchemaTypes, SchemaVocabularies } from "./schemas.js";
 
-export { useSearch, type SearchHookOptions, type SearchState } from ${JSON.stringify(`${importSchemasPath}/react`)};
+export { useSearch, type SearchHookOptions, type SearchState } from ${JSON.stringify(importSchemasReactPath)};
 
-/** useSchema from @featurevisor/schemas/react, with keys, values, annotations and options typed. */
+/** useSchema from @featurevisor/schemas-react, with keys, values, annotations and options typed. */
 export function useSchema<
   K extends keyof SchemaTypes & string,
   TResult extends boolean | Promise<boolean> = boolean,
@@ -543,12 +549,12 @@ export function useSchema(
   return useSchemaBase(key, options as never) as never;
 }
 
-/** useSchemas from @featurevisor/schemas/react, with keys, values, annotations and options typed. */
+/** useSchemas from @featurevisor/schemas-react, with keys, values, annotations and options typed. */
 export function useSchemas(): Schemas<SchemaTypes, SchemaVocabularies> {
   return useSchemasBase<SchemaTypes, SchemaVocabularies>();
 }
 
-/** useValidation from @featurevisor/schemas/react, with keys and values typed, for a schema's key or any handle, such as a field's. */
+/** useValidation from @featurevisor/schemas-react, with keys and values typed, for a schema's key or any handle, such as a field's. */
 export function useValidation<K extends keyof SchemaTypes & string>(
   key: K,
   value: unknown,
@@ -700,6 +706,8 @@ export async function generateTypeScriptCodeForProject(
   const schemaKeys = Object.keys(schemasByKey);
   const hasSchemasFile = schemaKeys.length > 0 || Boolean(options.schemas);
   const importSchemasPath = options.importSchemasPath || DEFAULT_SCHEMAS_IMPORT_PATH;
+  const importSchemasReactPath =
+    options.importSchemasReactPath || DEFAULT_SCHEMAS_REACT_IMPORT_PATH;
   // Schemas the selected targets deliver, or those with a selected tag, or every schema.
   const deliveredSchemaKeys =
     selectedTargets.length > 0
@@ -1133,7 +1141,10 @@ export function useVariable(
   const shouldGenerateSchemasReact = Boolean(options.schemas) && shouldGenerateReact;
   if (shouldGenerateSchemasReact) {
     const schemasReactFilePath = path.join(outputPath, "schemas-react.ts");
-    fs.writeFileSync(schemasReactFilePath, generateSchemasReactFileContent(importSchemasPath));
+    fs.writeFileSync(
+      schemasReactFilePath,
+      generateSchemasReactFileContent(importSchemasPath, importSchemasReactPath),
+    );
     console.log(
       `Schemas React file written at: ${getRelativePath(rootDirectoryPath, schemasReactFilePath)}`,
     );

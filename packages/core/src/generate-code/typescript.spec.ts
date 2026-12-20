@@ -33,7 +33,12 @@ function getGeneratedTypeScriptDiagnostics(
       "@featurevisor/vue": [path.join(repositoryPath, "packages/vue/src/index.ts")],
       "@featurevisor/types": [path.join(repositoryPath, "packages/types/src/index.d.ts")],
       "@featurevisor/schemas": [path.join(repositoryPath, "packages/schemas/src/index.ts")],
-      "@featurevisor/schemas/react": [path.join(repositoryPath, "packages/schemas/src/react.tsx")],
+      "@featurevisor/schemas/internal": [
+        path.join(repositoryPath, "packages/schemas/src/internal.ts"),
+      ],
+      "@featurevisor/schemas-react": [
+        path.join(repositoryPath, "packages/schemas-react/src/index.tsx"),
+      ],
     },
     skipLibCheck: true,
     strict: true,

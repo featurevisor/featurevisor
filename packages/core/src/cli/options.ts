@@ -173,6 +173,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     importSdkPath: { type: "string", hidden: true },
     importReactPath: { type: "string", hidden: true },
     importSchemasPath: { type: "string", hidden: true },
+    importSchemasReactPath: { type: "string", hidden: true },
   },
   fmt: {
     ...outputOptions,

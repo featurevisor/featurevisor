@@ -7,7 +7,7 @@ import { createFeaturevisor } from "@featurevisor/sdk";
 import { FeaturevisorProvider } from "@featurevisor/react";
 import type { DatafileContent } from "@featurevisor/types";
 
-import { useSchema, useSearch, useValidation } from "./react";
+import { useSchema, useSearch, useValidation } from "./index";
 
 const datafile = {
   schemaVersion: "4",

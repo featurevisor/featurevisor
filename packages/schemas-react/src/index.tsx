@@ -6,8 +6,11 @@ import type { Featurevisor } from "@featurevisor/sdk";
 import type { Context } from "@featurevisor/types";
 import { useScopeContext, useSdk } from "@featurevisor/react";
 
-import { EMPTY_LIST } from "./derived.js";
+import { createSchemas } from "@featurevisor/schemas";
 import {
+  assignOwn,
+  EMPTY_LIST,
+  getInternals,
   isNeverAborted,
   isPromise,
   parseResult,
@@ -16,9 +19,7 @@ import {
   validity,
   type CheckWrapper,
   type SchemaHandleImpl,
-} from "./handle.js";
-import { assignOwn } from "./paths.js";
-import { createSchemas, getInternals } from "./instance.js";
+} from "@featurevisor/schemas/internal";
 import type {
   ChoiceOf,
   CodeMessages,
@@ -32,7 +33,7 @@ import type {
   SearchOnlyOptions,
   SearchOptions,
   ValidateOptions,
-} from "./types.js";
+} from "@featurevisor/schemas";
 
 /** `T` as written, never inferred from where it is used, so options never type the schema. */
 type Uninferred<T> = [T][T extends unknown ? 0 : never];
