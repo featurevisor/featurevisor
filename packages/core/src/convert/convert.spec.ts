@@ -1064,6 +1064,25 @@ describe("convert", () => {
       ]);
     });
 
+    it.each([path.parse(__dirname).root, os.tmpdir(), __dirname])(
+      "names a file by its place in the project when the command runs in %s",
+      async (directory) => {
+        environmentsProject();
+        const { config, plan } = planned();
+        plan.writes.delete(path.join(root, "sets/staging/features/checkout.yml"));
+        const from = process.cwd();
+        process.chdir(directory);
+        try {
+          const [problem] = (await checkPlan(plan, root, config)).problems;
+          expect(problem).toBe(
+            'Lint after converting: sets/staging/tests/checkout.spec.yml feature: Unknown feature "checkout".',
+          );
+        } finally {
+          process.chdir(from);
+        }
+      },
+    );
+
     it("catch a lost feature that no test reads", async () => {
       environmentsProject();
       fs.rmSync(path.join(root, "tests/banner.spec.yml"));

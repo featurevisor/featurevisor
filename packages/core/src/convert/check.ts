@@ -353,8 +353,10 @@ export async function checkPlan(
         const lintAfter = await lintAll(copy, converted);
         result.lint = lintAfter.length;
         for (const error of lintAfter.slice(0, 10)) {
+          // Lint names a file from where the command runs, and the project is a copy elsewhere.
+          const file = path.relative(copy, path.resolve(error.filePath));
           result.problems.push(
-            `Lint after converting: ${path.relative(copy, path.resolve(copy, error.filePath))} ${error.path.join(".")}: ${error.message}`,
+            `Lint after converting: ${file} ${error.path.join(".")}: ${error.message}`,
           );
         }
         // tests and builds of a project lint rejects say nothing more
