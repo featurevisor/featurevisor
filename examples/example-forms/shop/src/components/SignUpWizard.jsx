@@ -59,7 +59,14 @@ function Wizard({ onSubmit }) {
     const here = isLast
       ? all
       : all.filter((issue) => paths.includes(String(issue.path[0])))
-    flushSync(() => setIssues(here))
+    // On the last step, the first problem can be on a step someone has passed.
+    const failed = steps.findIndex(({ fields }) =>
+      fields.some((field) => field.path === String(here[0]?.path[0])),
+    )
+    flushSync(() => {
+      setIssues(here)
+      if (failed >= 0) setAt(failed)
+    })
     if (here.length > 0)
       focusIssue(ref.current, Object.keys(flattenIssues(here).fieldErrors)[0])
     else if (isLast) onSubmit(result.value)

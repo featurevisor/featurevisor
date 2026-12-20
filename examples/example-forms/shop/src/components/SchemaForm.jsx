@@ -13,6 +13,12 @@ import { Field } from './Field'
 import { Fields } from './Fields'
 import { Rows } from './Rows'
 
+// The same problem of the same field, whatever language it is worded in.
+const isSame = (a, b) =>
+  a.code === b.code &&
+  a.params?.refine === b.params?.refine &&
+  a.path.join('.') === b.path.join('.')
+
 // Renders again only when its own value or issue changes, or what it shows.
 const FormField = memo(function FormField({ field, value, error, change }) {
   return (
@@ -62,22 +68,25 @@ function Form({ schemaKey, record, components = {}, onSubmit, onDraft }) {
   const schema = useSchema(schemaKey)
   const [values, setValues] = useState(() => schema.startingValues(record))
   const [issues, setIssues] = useState([])
+  const [sending, setSending] = useState(false)
+  // The fields that changed since the form was last sent.
+  const edited = useRef([])
   const ref = useRef(null)
   const form = schema.withInput(values)
   const { formErrors, fieldErrors } = flattenIssues(issues)
 
-  const change = useCallback(
-    (path, value) => setValues((values) => withValueAt(values, path, value)),
-    [],
-  )
+  const change = useCallback((path, value) => {
+    edited.current.push(path)
+    setValues((values) => withValueAt(values, path, value))
+  }, [])
 
   // A corrected field loses its message, and so do the fields its value decides.
   const edit = useCallback(
     (path, value) => {
+      const changed = [path, ...schema.dependents(path)]
+      edited.current.push(...changed)
       setValues((values) => changeChoice(schema, values, path, value))
-      setIssues((issues) =>
-        clearIssues(issues, [path, ...schema.dependents(path)]),
-      )
+      setIssues((issues) => clearIssues(issues, changed))
     },
     [schema],
   )
@@ -144,11 +153,14 @@ function Form({ schemaKey, record, components = {}, onSubmit, onDraft }) {
   // The messages on show are worded again when the language changes.
   useEffect(() => {
     if (issues.length === 0) return
-    const shown = issues.map(({ path }) => path.join('.'))
     const reword = async () => {
-      const result = await schema.validate(values)
-      const found = orderIssues(result.issues ?? [], form)
-      setIssues(found.filter(({ path }) => shown.includes(path.join('.'))))
+      const { issues: found = [] } = await schema.validate(values)
+      // One only the server found is not among them, and stays as it is.
+      setIssues((issues) =>
+        issues.map(
+          (issue) => found.find((each) => isSame(each, issue)) ?? issue,
+        ),
+      )
     }
     reword()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -160,17 +172,24 @@ function Form({ schemaKey, record, components = {}, onSubmit, onDraft }) {
     flushSync(() => setIssues(found))
     if (found.length > 0)
       focusIssue(ref.current, Object.keys(flattenIssues(found).fieldErrors)[0])
-
-    return found.length > 0
   }
 
   const submit = async (event) => {
     event.preventDefault()
-    const result = await schema.validate(values)
-    if (show(result.issues ?? [])) return
+    // Pressed again while the first is on its way.
+    if (sending) return
+    setSending(true)
+    edited.current = []
 
-    // What onSubmit answers, if anything, is the server's issues.
-    show((await onSubmit(result.value)) ?? [])
+    try {
+      const { issues, value } = await schema.validate(values)
+      // What onSubmit answers, if anything, is the server's issues.
+      const found = issues ?? (await onSubmit(value)) ?? []
+      // One about a value that was changed meanwhile is out of date.
+      show(clearIssues(found, edited.current))
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -190,7 +209,7 @@ function Form({ schemaKey, record, components = {}, onSubmit, onDraft }) {
           <p>{t('form.toFix', { count: issues.length })}</p>
         )}
       </div>
-      {onDraft && <Draft view={form} save={onDraft} />}
+      {onDraft && !sending && <Draft view={form} save={onDraft} />}
       <button type="submit">
         {t(form.annotations.submitLabel ?? 'form.continue')}
       </button>

@@ -1,7 +1,8 @@
 'use server'
 
 import { formAction } from '@featurevisor/schemas'
-import { createAccount, eighteenYearsAgo, signUp } from './server.js'
+import { eighteenYearsAgo } from './dates.js'
+import { createAccount, signUp } from './server.js'
 
 const submit = formAction(signUp, createAccount, {
   omit: ['password', 'confirmPassword'],

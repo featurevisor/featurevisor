@@ -1,29 +1,25 @@
+import { pathsWhere } from './paths.js'
 import { withValueAt } from './values.js'
 
 const SECRETS = ['password', 'newPassword', 'oneTimeCode']
+const isSecret = (field) => SECRETS.includes(field.annotations.input)
 
 // A draft stays on the device, so what must not stay there is left out.
-function secretPaths(fields) {
-  return fields.flatMap((field) =>
-    SECRETS.includes(field.annotations.input)
-      ? [field.path]
-      : secretPaths(field.fields),
-  )
-}
-
 export function forDraft(view) {
-  let payload = view.payload
-  for (const path of secretPaths(view.fields))
+  let { payload } = view
+  for (const path of pathsWhere(view.fields, payload, isSecret))
     payload = withValueAt(payload, path, undefined)
 
   return { payload, hash: view.hash }
 }
 
-// The values of a draft, unless the schema has changed since.
+// The values of a draft, unless the schema has changed since or the text is broken.
 export function readDraft(key, hash) {
-  const text = localStorage.getItem(key)
-  if (!text) return undefined
+  try {
+    const draft = JSON.parse(localStorage.getItem(key))
 
-  const draft = JSON.parse(text)
-  return draft.hash === hash ? draft.values : undefined
+    return draft?.hash === hash ? draft?.values : undefined
+  } catch {
+    return undefined
+  }
 }

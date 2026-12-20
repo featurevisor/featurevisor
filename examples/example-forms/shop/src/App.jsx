@@ -51,7 +51,10 @@ function CompanySettings({ onSubmit }) {
 
 // A page for each form, with what its chapter passes to it.
 const pages = {
-  'Sign up': (show) => <SignUpWizard onSubmit={show} />,
+  // The value holds the password, which no page should show.
+  'Sign up': (show) => (
+    <SignUpWizard onSubmit={({ displayName }) => show({ displayName })} />
+  ),
   'Sign up on one page': () => <SignUp />,
   'Team invite': (show) => (
     <SchemaForm schemaKey="teamInvites" onSubmit={show} />

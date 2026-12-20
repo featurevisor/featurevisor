@@ -1,18 +1,18 @@
+import { pathsWhere } from './paths.js'
 import { valueAt, withValueAt } from './values.js'
 
-// The fields nobody may change here: a read only object stands for all it holds.
-export function lockedPaths(fields) {
-  return fields.flatMap((field) => {
-    if (field.annotations.readOnly) return [field.path]
+const isLocked = (field) => Boolean(field.annotations.readOnly)
 
-    return lockedPaths(field.fields)
-  })
-}
-
+// The posted record with every field this role may not change as it was saved,
+// validated.
 export function checkRecord(handle, posted, saved, options) {
+  const { fields } = handle.withInput(saved, options)
   let record = posted
-  for (const path of lockedPaths(handle.withInput(saved, options).fields))
-    record = withValueAt(record, path, valueAt(saved, path))
+  for (const path of pathsWhere(fields, saved, isLocked)) {
+    const stored = valueAt(saved, path)
+    if (valueAt(record, path) !== stored)
+      record = withValueAt(record, path, stored)
+  }
 
   return handle.validate(record, options)
 }

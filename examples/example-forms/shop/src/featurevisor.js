@@ -1,20 +1,16 @@
 import { createFeaturevisor } from '@featurevisor/sdk'
 import bundled from './datafiles/featurevisor-web-forms.json'
+import { eighteenYearsAgo, today } from './dates'
 import { report } from './monitoring'
 
 // A CDN address in production.
 const DATAFILE_URL = '/featurevisor-web.json'
 
-// A day as the rules read it, such as 2026-12-20.
-const day = (date) => date.toISOString().slice(0, 10)
-const eighteenYearsAgo = new Date()
-eighteenYearsAgo.setFullYear(eighteenYearsAgo.getFullYear() - 18)
-
 const context = {
   country: 'nl',
   plan: 'free',
-  today: day(new Date()),
-  eighteenYearsAgo: day(eighteenYearsAgo),
+  today: today(),
+  eighteenYearsAgo: eighteenYearsAgo(),
 }
 
 export const f = createFeaturevisor({
@@ -30,6 +26,9 @@ export const f = createFeaturevisor({
 
 export async function refresh() {
   try {
+    // A tab left open overnight is in another day.
+    f.setContext({ today: today(), eighteenYearsAgo: eighteenYearsAgo() })
+
     const response = await fetch(DATAFILE_URL, {
       signal: AbortSignal.timeout(5000),
     })

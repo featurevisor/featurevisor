@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useSchema } from '@featurevisor/schemas-react'
 import { saveField } from '../autosave'
 import { clearIssues } from '../rows'
@@ -8,27 +8,28 @@ import { Fields } from './Fields'
 
 export function ProfileSettings({ record, save }) {
   const profile = useSchema('profile')
-  const [saved, setSaved] = useState(() => profile.startingValues(record))
-  const [values, setValues] = useState(saved)
-  // Fields that failed. Each is tried again when another one saves.
-  const [waiting, setWaiting] = useState([])
+  const [values, setValues] = useState(() => profile.startingValues(record))
   const [issues, setIssues] = useState([])
   const [done, setDone] = useState()
+  // The last record the server accepted.
+  const saved = useRef(values)
+  // Fields that failed. Each is tried again when another one saves.
+  const waiting = useRef([])
+  const queue = useRef(Promise.resolve())
 
   const change = (path, value) => {
     setValues((values) => withValueAt(values, path, value))
     setIssues((issues) =>
       clearIssues(issues, [path, ...profile.dependents(path)]),
     )
-    setDone(undefined)
   }
 
-  const commit = async (path) => {
-    let next = saved
+  const store = async (path, values) => {
+    let next = saved.current
     const failed = []
     const found = []
 
-    for (const each of new Set([path, ...waiting])) {
+    for (const each of new Set([path, ...waiting.current])) {
       const value = valueAt(values, each)
       if (value === valueAt(next, each)) continue
 
@@ -39,19 +40,36 @@ export function ProfileSettings({ record, save }) {
       } else next = result.value
     }
 
-    setWaiting(failed)
+    waiting.current = failed
     setIssues(found)
-    if (next === saved) return
+    if (next === saved.current) return
 
-    await save(next)
-    setSaved(next)
-    setDone(path)
+    try {
+      await save(next)
+      saved.current = next
+      setDone({ path, value: valueAt(values, path) })
+    } catch {
+      waiting.current = [...failed, path]
+      setIssues([
+        ...found,
+        { path: path.split('.'), message: 'Not saved. Try again' },
+      ])
+    }
+  }
+
+  // One save at a time, so each starts from the record the one before it left.
+  const commit = (path) => {
+    queue.current = queue.current.then(() => store(path, values))
   }
 
   // A list's issue is at one of its items, such as `interests.1`.
   const errorOf = ({ path }) =>
     issues.find((issue) => `${issue.path.join('.')}.`.startsWith(`${path}.`))
       ?.message
+
+  // Not for a field that was changed again since.
+  const isDone = ({ path }) =>
+    done?.path === path && done.value === valueAt(values, path)
 
   return (
     <form noValidate>
@@ -64,7 +82,7 @@ export function ProfileSettings({ record, save }) {
             onChange={(value) => change(field.path, value)}
             onBlur={() => commit(field.path)}
             error={errorOf(field)}
-            status={done === field.path ? 'Saved' : undefined}
+            status={isDone(field) ? 'Saved' : undefined}
           />
         )}
       />

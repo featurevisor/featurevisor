@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createFeaturevisor } from '@featurevisor/sdk'
 import { createSchemas } from '@featurevisor/schemas'
+import { eighteenYearsAgo } from './dates.js'
 import { db } from './db.js'
 
 const datafile = JSON.parse(
@@ -32,23 +33,22 @@ const sessionOf = (request) => ({
   plan: request.headers.get('x-plan') ?? 'free',
 })
 
-// The server decides the date, since a browser could send any.
-export function eighteenYearsAgo() {
-  const date = new Date()
-  date.setFullYear(date.getFullYear() - 18)
-
-  return date.toISOString().slice(0, 10)
-}
-
 const refuse = (issues) => Response.json({ issues }, { status: 422 })
 
+const taken = {
+  email: 'That email address already has an account',
+  username: 'That username is taken',
+}
+
 export async function createAccount(value) {
-  const accountId = await db.addAccount(value)
-  if (accountId) return { accountId }
+  const account = await db.addAccount(value)
+  if (account.id) return { accountId: account.id }
 
-  const message = 'That email address already has an account'
+  const name = account.taken
 
-  return { issues: [{ path: ['email'], message, code: 'emailTaken' }] }
+  return {
+    issues: [{ path: [name], message: taken[name], code: `${name}Taken` }],
+  }
 }
 
 export async function handle(request) {

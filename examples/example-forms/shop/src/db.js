@@ -5,13 +5,14 @@ export const db = {
   async hasUsername(username) {
     return this.usernames.has(username)
   },
-  // Answers nothing when a unique key refuses the email.
+  // Two unique keys, each of which can refuse the account.
   async addAccount({ email, username }) {
-    if (this.emails.has(email)) return undefined
+    if (this.emails.has(email)) return { taken: 'email' }
+    if (this.usernames.has(username)) return { taken: 'username' }
 
     this.emails.add(email)
     this.usernames.add(username)
 
-    return this.emails.size
+    return { id: this.emails.size }
   },
 }

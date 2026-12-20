@@ -14,9 +14,11 @@ export function EditProfile({ record, onSave }) {
       schemaKey="profile"
       record={readDraft(key, hash) ?? record}
       onDraft={keep}
-      onSubmit={(value) => {
-        localStorage.removeItem(key)
-        onSave(record.id, value)
+      onSubmit={async (value) => {
+        const issues = await onSave(record.id, value)
+        if (!issues) localStorage.removeItem(key)
+
+        return issues
       }}
     />
   )
