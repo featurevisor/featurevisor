@@ -27,6 +27,9 @@ function unique<T>(values: T[]): T[] {
   });
 }
 
+/** The keywords that declare what a node's annotations and its choices carry, which no branch holds. */
+const VOCABULARIES = ["annotationsSchema", "optionSchema"];
+
 /** The values a node lists: its `enum`, or its `const` as a list of one. */
 function listed(node: Node): unknown[] | undefined {
   if ("const" in node) return [node.const];
@@ -61,7 +64,10 @@ function merge(variants: Node[], schemasByKey: Record<string, unknown>): Node {
     const branches = variants.flatMap((variant) =>
       Array.isArray(variant.oneOf) ? (branchesOf(variant, schemasByKey) as Node[]) : [variant],
     );
-    return { oneOf: unique(branches) };
+    // What the node's annotations and choices carry describes it whichever branch a value takes.
+    const union: Node = { oneOf: unique(branches) };
+    for (const key of VOCABULARIES) if (key in first) union[key] = first[key];
+    return union;
   }
 
   const merged: Node = { ...first };

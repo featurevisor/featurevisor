@@ -1429,6 +1429,97 @@ export { every, some };
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 
+  it("keeps a schema's vocabularies when a mutation adds a branch", async () => {
+    const write = (name: string, lines: string[]) =>
+      fs.writeFileSync(path.join(tempProjectPath, "schemas", `${name}.yml`), lines.join("\n"));
+    write("paymentAnnotations", [
+      "description: What a payment form says about itself",
+      "type: object",
+      "properties:",
+      "  input:",
+      "    type: string",
+    ]);
+    write("payment", [
+      "description: A payment",
+      "tags:",
+      "  - sign-up",
+      "annotationsSchema:",
+      "  schema: paymentAnnotations",
+      "type: object",
+      "properties:",
+      "  reference:",
+      "    type: string",
+      "  speed:",
+      "    oneOf:",
+      "      - const: standard",
+      "      - const: express",
+      "    optionSchema:",
+      "      type: object",
+      "      properties:",
+      "        days:",
+      "          type: integer",
+      "oneOf:",
+      "  - type: object",
+      "    properties:",
+      "      method:",
+      "        type: string",
+      "        const: card",
+      "    required: [method]",
+      "  - type: object",
+      "    properties:",
+      "      method:",
+      "        type: string",
+      "        const: bank",
+      "    required: [method]",
+      "mutations:",
+      "  - key: invoice",
+      "    conditions:",
+      "      - attribute: country",
+      "        operator: equals",
+      "        value: nl",
+      "    mutate:",
+      "      oneOf:append:",
+      "        type: object",
+      "        properties:",
+      "          method:",
+      "            type: string",
+      "            const: invoice",
+      "        required: [method]",
+      "      properties.speed.oneOf:append:",
+      "        const: sameDay",
+    ]);
+    const projectConfig = getProjectConfig(tempProjectPath);
+    const datasource = new Datasource(projectConfig, tempProjectPath);
+
+    await generateTypeScriptCodeForProject(
+      { rootDirectoryPath: tempProjectPath, projectConfig, datasource, options: {} } as any,
+      outputPath,
+      { tag: "sign-up", schemas: true },
+    );
+
+    const content = fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8");
+    expect(content).toContain(
+      '  payment: { annotations: PaymentAnnotationsSchema; options: {}; fields: { "speed": { days?: number } } };',
+    );
+    fs.writeFileSync(
+      path.join(outputPath, "usage.ts"),
+      [
+        'import type { Featurevisor } from "@featurevisor/sdk";',
+        'import { createSchemas } from "./index.js";',
+        "",
+        "export function read(f: Featurevisor) {",
+        '  const payment = createSchemas(f).get("payment");',
+        "  const input: string | undefined = payment.annotations.input;",
+        '  const days: number | undefined = payment.field("speed").option("sameDay")?.days;',
+        "  return [input, days];",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
   it("types each list of choices by its own vocabulary, a referenced list by the referenced schema's", async () => {
     fs.writeFileSync(
       path.join(tempProjectPath, "schemas", "order.yml"),

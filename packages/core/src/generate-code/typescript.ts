@@ -491,7 +491,9 @@ function getChoiceVocabularies(
  * the root's own choices', which for a form is none. Keyed by canonical path,
  * as `VocabularyAt` in @featurevisor/schemas reads it: `plan`,
  * `address.country`, `items[].size`, `labels.*`, and a multiple select by its
- * own path.
+ * own path. The fields of a variant are at their own paths too, and a field
+ * every variant has, as one a mutation's branch widens into each, is listed
+ * once, with each vocabulary it can have.
  */
 function getFieldVocabularies(
   root: Schema,
@@ -501,18 +503,26 @@ function getFieldVocabularies(
   const own = getChoiceVocabularies(root, schemasByKey) || [];
   const same = (vocabularies: Schema[]) =>
     vocabularies.length === own.length && vocabularies.every((each, index) => each === own[index]);
+  const add = (path: string, vocabularies: Schema[]) => {
+    const entry = found.find(([at]) => at === path);
+    if (!entry) return void found.push([path, vocabularies]);
+    const known = entry[1].map((each) => JSON.stringify(each));
+    for (const vocabulary of vocabularies)
+      if (!known.includes(JSON.stringify(vocabulary))) entry[1].push(vocabulary);
+  };
   const join = (path: string, step: string) => (path === "" ? step : `${path}.${step}`);
-  const walk = (node: unknown, path: string, seen: Set<string>) => {
+  const walk = (node: unknown, path: string, seen: Set<string>, branch = false) => {
     if (!isSchemaNode(node)) return;
     if (typeof node.schema === "string") {
       const referenced = schemasByKey[node.schema];
       if (!referenced || seen.has(node.schema)) return;
-      walk(referenced, path, new Set([...seen, node.schema]));
+      walk(referenced, path, new Set([...seen, node.schema]), branch);
       return;
     }
-    if (path !== "") {
+    // A branch's own choices are its node's, which getChoiceVocabularies has read.
+    if (path !== "" && !branch) {
       const vocabularies = getChoiceVocabularies(node, schemasByKey, seen);
-      if (vocabularies && !same(vocabularies)) found.push([path, vocabularies]);
+      if (vocabularies && !same(vocabularies)) add(path, vocabularies);
     }
     if (isSchemaNode(node.properties))
       for (const [key, property] of Object.entries(node.properties))
@@ -520,6 +530,7 @@ function getFieldVocabularies(
     if (isSchemaNode(node.items)) walk(node.items, `${path}[]`, seen);
     if (isSchemaNode(node.additionalProperties))
       walk(node.additionalProperties, join(path, "*"), seen);
+    if (Array.isArray(node.oneOf)) for (const each of node.oneOf) walk(each, path, seen, true);
   };
   walk(root, "", new Set());
   return found;
