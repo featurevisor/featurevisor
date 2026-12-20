@@ -2062,7 +2062,7 @@ issues:
       expect(s.validate("checkout", shipping).issues).toBeUndefined();
       expect(
         s
-          .validate("checkout", shipping, { country: "nl" })
+          .validate("checkout", shipping, { context: { country: "nl" } })
           .issues!.map(({ params }) => params.refine),
       ).toEqual(["shipsElsewhere"]);
     } finally {
