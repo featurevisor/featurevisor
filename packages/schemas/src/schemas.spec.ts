@@ -2152,20 +2152,62 @@ describe("checks in code", () => {
           check: () => new Promise<boolean>((done) => setTimeout(() => done(false), 5)),
         },
         { key: "fast", path: "email", check: async () => false },
-        { key: "rejects", path: "email", check: () => Promise.reject(new Error("down")) },
+        { key: "rejects", path: "country", check: () => Promise.reject(new Error("down")) },
       ],
     });
 
-    const result = await handle.validate(valid);
+    const result = await handle.validate({ ...valid, country: "NL" });
 
     expect(
       result.issues!.map(({ code, path, message }) => [code, path.join("."), message]),
     ).toEqual([
       ["refine", "displayName", "Not allowed"],
       ["refine", "email", "Not allowed"],
-      ["refineError", "email", 'Value at "email" could not be checked.'],
+      ["refineError", "country", 'Value at "country" could not be checked.'],
     ]);
     expect(await handle.isValid(valid)).toBe(false);
+  });
+
+  test("checks on one field run in order and stop at the first that fails, and a check can give params", async () => {
+    const { s } = setup();
+    const asked: string[] = [];
+    // A typo the checksum finds is never sent to the API.
+    const handle = s.get("signUp", {
+      refine: [
+        {
+          key: "checksum",
+          path: "displayName",
+          check: (name: string) => (name.endsWith("!") ? { params: { name } } : true),
+          message: "{name} has a typo",
+        },
+        {
+          key: "available",
+          path: "displayName",
+          check: async (name: string) => {
+            asked.push(name);
+            return name === "Taken" ? { params: { name, refine: "x", title: "y" } } : true;
+          },
+          message: "{name} is taken",
+        },
+        { key: "email", path: "email", check: async () => false, message: "Never" },
+      ],
+    });
+
+    const typo = await handle.validate({ ...valid, displayName: "Ada!" });
+    expect(
+      typo.issues!.map(({ path, params, message }) => [path.join("."), params, message]),
+    ).toEqual([
+      ["displayName", { name: "Ada!", refine: "checksum" }, "Ada! has a typo"],
+      ["email", { refine: "email" }, "Never"],
+    ]);
+    expect(asked).toEqual([]);
+    // A check's params never replace refine or title.
+    const taken = await handle.validate({ ...valid, displayName: "Taken" });
+    expect(taken.issues![0]).toMatchObject({
+      params: { name: "Taken", refine: "available" },
+      message: "Taken is taken",
+    });
+    expect(asked).toEqual(["Taken"]);
   });
 
   test("a check with [] runs for every item, at the item's path", () => {
@@ -2222,13 +2264,20 @@ describe("checks in code", () => {
       ],
     };
     const { s } = setup(undefined, datafile({ order } as never));
+    // The lookup is found, so the check after it on the same field runs too.
     const handle = s.get("order", {
       refine: [{ key: "vatKnown", path: "vatNumber", check: () => false }],
+      optionSources: [{ key: "vatRegister", path: "vatNumber", lookup: async () => true }],
+    });
+    const lookedUp = s.get("order", {
       optionSources: [{ key: "vatRegister", path: "vatNumber", lookup: async () => undefined }],
     });
     const value = { business: true, vatNumber: "NL1" };
 
-    const issues = (await handle.validate(value)).issues!;
+    const issues = [
+      ...(await lookedUp.validate(value)).issues!,
+      ...(await handle.validate(value)).issues!,
+    ];
     expect(issues.map(({ code, params, message }) => [code, params, message])).toEqual([
       [
         "enum",
@@ -2238,7 +2287,10 @@ describe("checks in code", () => {
       ["refine", { refine: "vatKnown", title: "VAT number" }, "VAT number is not valid."],
     ]);
     // The same in a view's field handle.
-    const own = (await handle.withInput(value).field("vatNumber").validate("NL1")).issues!;
+    const own = [
+      ...(await lookedUp.withInput(value).field("vatNumber").validate("NL1")).issues!,
+      ...(await handle.withInput(value).field("vatNumber").validate("NL1")).issues!,
+    ];
     expect(own.map(({ params }) => params)).toEqual([
       { optionSource: "vatRegister", title: "VAT number" },
       { refine: "vatKnown", title: "VAT number" },

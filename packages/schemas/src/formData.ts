@@ -102,7 +102,7 @@ function setAt(
         continue;
       }
       if (step.kind !== "index") return;
-      const existing = holder.byIndex[step.index];
+      const existing: unknown = holder.byIndex[step.index];
       if (last) {
         if (!keep || existing === undefined) holder.byIndex[step.index] = value;
         return;
@@ -112,7 +112,7 @@ function setAt(
     }
 
     if (step.kind !== "key") return;
-    const existing = ownValue(holder, step.key);
+    const existing: unknown = ownValue(holder, step.key);
     if (last) {
       if (!keep || existing === undefined) setOwn(holder, step.key, value);
       return;

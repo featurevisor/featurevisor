@@ -1,5 +1,5 @@
 import { createFeaturevisor } from "@featurevisor/sdk";
-import type { DatafileContent } from "@featurevisor/types";
+import type { AttributeValue, DatafileContent } from "@featurevisor/types";
 
 import { createSchemas, formAction } from "./index";
 import type {
@@ -274,6 +274,116 @@ describe("typed field paths", () => {
       // @ts-expect-error reads are field paths too
       refine: [{ key: "typo", path: "email", reads: ["emial"], check: () => true }],
     });
+  });
+
+  test("a handle holds checks that answer at once beside some that answer later, and checks can give params", () => {
+    const s = typed();
+
+    const mixed = s.get("signUp", {
+      refine: [
+        { key: "promo", path: "displayName", check: async (name) => name.length > 0 },
+        { key: "cards", path: "tags", check: (tags) => tags.length < 5 },
+      ],
+    });
+    expectExactType<IsExact<typeof mixed, SchemaHandle<SignUp, true>>>(true);
+    const reversed = s.get("signUp", {
+      refine: [
+        { key: "cards", path: "tags", check: (tags) => tags.length < 5 },
+        { key: "promo", path: "displayName", check: async (name) => name.length > 0 },
+      ],
+    });
+    expectExactType<IsExact<typeof reversed, SchemaHandle<SignUp, true>>>(true);
+    // A failure with params, at once or later, beside a plain answer.
+    const params = s.get("signUp", {
+      refine: [
+        { key: "typo", path: "displayName", check: (name) => (name ? true : { params: { name } }) },
+        {
+          key: "free",
+          path: "email",
+          check: async (email) => (email ? true : { params: { email } }),
+        },
+        { key: "plain", path: "email", check: async () => false },
+      ],
+    });
+    expectExactType<IsExact<typeof params, SchemaHandle<SignUp, true>>>(true);
+    const sync = s.get("signUp", {
+      refine: [{ key: "typo", path: "displayName", check: (name) => ({ params: { name } }) }],
+    });
+    expectExactType<IsExact<typeof sync, SchemaHandle<SignUp>>>(true);
+    s.get("signUp", {
+      // @ts-expect-error params are a map
+      refine: [{ key: "typo", path: "displayName", check: () => ({ params: "name" }) }],
+    });
+    void [mixed, reversed, params, sync];
+  });
+
+  test("a form's messages are typed by its schema, nested or written out", () => {
+    const s = typed();
+    s.get("signUp", {
+      messages: {
+        required: "Fill this in",
+        displayName: { minLength: "Use at least {minLength} characters" },
+        address: { city: { required: "Which city?" } },
+        "address.city": { required: "Which city?" },
+        items: { "[]": { quantity: { minimum: "Order at least {minimum}" } } },
+        "items[].name": { required: "Name it" },
+        labels: { "*": { maxLength: "Shorter" } },
+      },
+    });
+    s.get("signUp", {
+      messages: {
+        // @ts-expect-error a field the schema lacks
+        displayNam: { minLength: "x" },
+      },
+    });
+    s.get("signUp", {
+      messages: {
+        // @ts-expect-error an issue code that does not exist
+        displayName: { minLenght: "x" },
+      },
+    });
+    s.get("signUp", {
+      messages: {
+        // @ts-expect-error a code nested under a field it does not have
+        address: { citty: { required: "x" } },
+      },
+    });
+  });
+
+  test("the context a validation takes is typed by the instance's", () => {
+    // As generated code types the context: its attributes, and any other key.
+    interface Context {
+      plan?: "free" | "paid";
+      country?: string;
+      [key: string]: AttributeValue;
+    }
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: {},
+        variables: {},
+        schemas: {},
+      } as DatafileContent,
+      logLevel: "fatal",
+    });
+    const s = createSchemas<SchemaTypes, Record<string, unknown>, Context>(f);
+    const run = () => {
+      s.validate("coupon", "x", { plan: "paid" });
+      // @ts-expect-error a value the attribute does not take
+      s.validate("coupon", "x", { plan: "gold" });
+      const signUp = s.get("signUp");
+      signUp.validate({}, { context: { country: "nl" } });
+      // @ts-expect-error a value the attribute does not take, on a handle
+      signUp.validate({}, { context: { plan: "gold" } });
+      const email = signUp.withInput({}).field("email");
+      // @ts-expect-error and on a field's handle from a view
+      email.validate("a", { context: { plan: "gold" } });
+      // @ts-expect-error and when making a view
+      signUp.withInput({}, { context: { plan: "gold" } });
+    };
+    void run;
   });
 
   test("option sources are typed by their path, and a lookup makes the handle asynchronous", () => {

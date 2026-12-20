@@ -49,7 +49,8 @@ const INTERNALS = Symbol.for("@featurevisor/schemas/internals");
 export function createSchemas<
   TSchemas extends object = Record<string, unknown>,
   TVocabularies extends object = Record<string, unknown>,
->(f: Featurevisor, options: SchemasOptions = {}): Schemas<TSchemas, TVocabularies> {
+  TContext extends Context = Context,
+>(f: Featurevisor, options: SchemasOptions = {}): Schemas<TSchemas, TVocabularies, TContext> {
   const store = getStore(f);
   const unsubscribes = new Set<() => void>();
   const listenTo =

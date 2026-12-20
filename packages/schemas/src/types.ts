@@ -255,20 +255,34 @@ export type FieldValue<T, P extends string> = unknown extends T
       : never
     : never;
 
+/**
+ * What a check in code answers: `true` when the value passes, `false` when it
+ * fails, or `{ params }`, a failure whose params its message fills in, such as
+ * the slug that is taken.
+ */
+export type CheckAnswer = boolean | { readonly params: Readonly<Record<string, unknown>> };
+
+/** A check's answer, now or as a promise. */
+export type CheckResult = CheckAnswer | Promise<CheckAnswer>;
+
 interface RefinementBase<TInput> {
   /** Names the check in its issue's params, `{ refine: key }`. */
   key: string;
   /** Other fields whose issues hold the check back too, such as `items` for a total. */
   reads?: ReadonlyArray<FieldPath<TInput>>;
-  /** Its own message, which wins over every other. */
+  /** Its own message, which wins over every other, with the issue's params filled in. */
   message?: string;
 }
 
 /** A check of the whole value. */
 type RootRefinement<TInput, TResult> = RefinementBase<TInput> & {
   path?: "";
-  /** Returns true when the value passes, or a promise of it. */
-  check: (value: TInput, info: CheckInfo<TInput>) => TResult;
+  /**
+   * Returns true when the value passes, false or `{ params }` when it fails, or
+   * a promise of one. A handle may hold checks that answer now beside some
+   * that answer later.
+   */
+  check: (value: TInput, info: CheckInfo<TInput>) => TResult | CheckAnswer;
 };
 
 /** A check of one field, whose value is typed by its path. */
@@ -279,8 +293,8 @@ type FieldRefinement<TInput, P, TResult> = P extends string
        * `contacts[].email`, which checks every item.
        */
       path: P;
-      /** Returns true when the value passes, or a promise of it. */
-      check: (value: FieldValue<TInput, P>, info: CheckInfo<TInput>) => TResult;
+      /** Returns true when the value passes, false or `{ params }` when it fails, or a promise of one. */
+      check: (value: FieldValue<TInput, P>, info: CheckInfo<TInput>) => TResult | CheckAnswer;
     }
   : never;
 
@@ -291,8 +305,8 @@ type UntypedRefinement<TInput, TResult> = RefinementBase<unknown> & {
    * which checks every item. Without one, the check gets the whole value.
    */
   path?: string;
-  /** Returns true when the value passes, or a promise of it. */
-  check: (value: any, info: CheckInfo<TInput>) => TResult;
+  /** Returns true when the value passes, false or `{ params }` when it fails, or a promise of one. */
+  check: (value: any, info: CheckInfo<TInput>) => TResult | CheckAnswer;
 };
 
 /** An option a source gives: a value alone, or with its title and what else it carries. */
@@ -355,17 +369,39 @@ export type OptionSource<TInput = unknown> = unknown extends TInput
  */
 export type Refinement<
   TInput = unknown,
-  TResult extends boolean | Promise<boolean> = boolean | Promise<boolean>,
+  TResult extends CheckResult = CheckResult,
 > = unknown extends TInput
   ? UntypedRefinement<TInput, TResult>
   : RootRefinement<TInput, TResult> | FieldRefinement<TInput, FieldPath<TInput>, TResult>;
 
+/** The messages of a list's items, under `"[]"`. */
+type ItemMessages<T> = T extends ReadonlyArray<infer I> ? { readonly "[]"?: FormMessages<I> } : {};
+
+/** The messages of an object's fields, nested by key. */
+type NestedMessages<T> =
+  T extends ReadonlyArray<unknown>
+    ? {}
+    : T extends object
+      ? { readonly [K in keyof T & string]?: FormMessages<T[K]> }
+      : {};
+
+/**
+ * A form's messages, typed by its schema: a message per issue code, and a map
+ * per field, nested by key, with `"[]"` for a list's items, or written out as
+ * `field` takes a path, such as `address.city` or `items[].name`.
+ */
+export type FormMessages<T = unknown> = unknown extends T
+  ? FieldMessages
+  : CodeMessages &
+      ItemMessages<NonNullable<T>> &
+      NestedMessages<NonNullable<T>> & { readonly [P in FieldPath<T>]?: CodeMessages };
+
 export interface HandleOptions<
   TInput = unknown,
-  TResult extends boolean | Promise<boolean> = boolean | Promise<boolean>,
+  TResult extends CheckResult = boolean | Promise<boolean>,
 > {
   /** Messages for this form, which win over the schema's and the application's. */
-  messages?: FieldMessages;
+  messages?: FormMessages<TInput>;
   /** Checks in code, run after the schema's rules. */
   refine?: ReadonlyArray<Refinement<TInput, TResult>>;
   /** Options from the application, each source for one field, whose lookups run with the checks. */
@@ -375,30 +411,30 @@ export interface HandleOptions<
 /** Options whose option sources only search, which never make validation wait. */
 export type SearchOnlyOptions<
   TInput = unknown,
-  TResult extends boolean | Promise<boolean> = boolean | Promise<boolean>,
+  TResult extends CheckResult = boolean | Promise<boolean>,
 > = HandleOptions<TInput, TResult> & {
   optionSources?: ReadonlyArray<OptionSource<TInput> & { lookup?: undefined }>;
 };
 
 /** What `search` and `lookup` take beside the query or value. */
-export interface SearchOptions {
+export interface SearchOptions<TContext extends Context = Context> {
   /** Merged over the view's and the instance's context. */
-  context?: Context;
+  context?: TContext;
   /** Aborts the call, which then rejects with its reason. */
   signal?: AbortSignal;
 }
 
-export interface ValidateOptions {
+export interface ValidateOptions<TContext extends Context = Context> {
   /** Merged over the instance's context, for checks and messages. */
-  context?: Context;
+  context?: TContext;
   /** Aborts the checks in code, and rejects the validation with its reason. */
   signal?: AbortSignal;
 }
 
 /** What `withInput` takes beside the input. */
-export interface ViewOptions {
+export interface ViewOptions<TContext extends Context = Context> {
   /** Merged over the instance's context, such as a request's on a server. */
-  context?: Context;
+  context?: TContext;
 }
 
 /**
@@ -634,6 +670,7 @@ export interface SchemaHandleBase<
   T = unknown,
   TAsync extends boolean = false,
   V = unknown,
+  TContext extends Context = Context,
 > extends StandardSchemaV1<T, T> {
   /** The schema's key, such as `signUp`. */
   readonly key: string;
@@ -648,7 +685,7 @@ export interface SchemaHandleBase<
    */
   readonly annotations: AnnotationsOf<V> & { readonly default?: T };
   /** An object's fields' handles, the ones its `order` lists first, then the rest in name order by Unicode code point. None for any other value. */
-  readonly fields: ReadonlyArray<SchemaHandle<unknown, TAsync, FieldsVocabulary<V>>>;
+  readonly fields: ReadonlyArray<SchemaHandle<unknown, TAsync, FieldsVocabulary<V>, TContext>>;
   /**
    * The value to send or store on success, or the issues found. It is the value as
    * the rules read it: without fields that are excluded or blank, and with text
@@ -656,20 +693,20 @@ export interface SchemaHandleBase<
    * read as it is comes back itself, and the one given never changes. Never
    * coerces, fills in defaults or drops a key the schema allows.
    */
-  validate(value: unknown, options?: ValidateOptions): Awaitable<TAsync, SchemaResult<T>>;
+  validate(value: unknown, options?: ValidateOptions<TContext>): Awaitable<TAsync, SchemaResult<T>>;
   /**
    * Whether `value` passes, as `validate` judges it. Not a type guard, since
    * what passes is the value as the rules read it, which can differ from the
    * one given: use what `validate` or `parse` answers with as the value.
    */
-  isValid(value: unknown, options?: ValidateOptions): Awaitable<TAsync, boolean>;
+  isValid(value: unknown, options?: ValidateOptions<TContext>): Awaitable<TAsync, boolean>;
   /**
    * The handle for one field, such as `field("displayName")`, `field("items.0")` or
    * `field("items[].name")`, typed by the field with a typed schema.
    */
   field<P extends FieldPath<T>>(
     path: P,
-  ): SchemaHandle<FieldValue<T, P>, TAsync, VocabularyAt<V, P>>;
+  ): SchemaHandle<FieldValue<T, P>, TAsync, VocabularyAt<V, P>, TContext>;
   /** The HTML validation attributes its rules imply: by field path for an object, or for the value itself. */
   readonly constraints: ConstraintsOf<T>;
   /**
@@ -688,7 +725,7 @@ export interface SchemaHandleBase<
   readonly search:
     | ((
         query: string,
-        options?: SearchOptions,
+        options?: SearchOptions<TContext>,
       ) => Promise<ReadonlyArray<SchemaOption<ChoiceOf<T>, unknown>>>)
     | undefined;
   /**
@@ -697,7 +734,7 @@ export interface SchemaHandleBase<
    */
   lookup(
     value: ChoiceOf<T>,
-    options?: SearchOptions,
+    options?: SearchOptions<TContext>,
   ): Promise<SchemaOption<ChoiceOf<T>, unknown> | undefined>;
   /** What its rules say the field renders as, such as `text` or `select`. A project's own annotation can say otherwise. */
   readonly renderAs: RenderAs | undefined;
@@ -710,10 +747,10 @@ export interface SchemaHandleBase<
    */
   fromFormData(
     data: FormData | URLSearchParams | string | Iterable<readonly [string, string]>,
-    options?: ViewOptions,
+    options?: ViewOptions<TContext>,
   ): unknown;
   /** The value `validate` answers with, typed, or a thrown `SchemaError` with the issues. */
-  parse(value: unknown, options?: ValidateOptions): Awaitable<TAsync, T>;
+  parse(value: unknown, options?: ValidateOptions<TContext>): Awaitable<TAsync, T>;
   /**
    * Calls back when a new datafile changes the schema, through a schema it
    * references too. Returns a function that stops it.
@@ -728,7 +765,7 @@ export interface SchemaHandleBase<
    * rather than changing the object it was given. One made from a view keeps
    * that view's context, under the one given.
    */
-  withInput(input: unknown, options?: ViewOptions): SchemaHandle<T, TAsync, V>;
+  withInput(input: unknown, options?: ViewOptions<TContext>): SchemaHandle<T, TAsync, V, TContext>;
   /**
    * The values a form starts with: each field's `default`, under what `saved`
    * holds, such as a record someone is editing. A key the schema does not have
@@ -736,7 +773,7 @@ export interface SchemaHandleBase<
    * saved as `null` starts empty rather than from its default. Changes nothing
    * it is given, and checks nothing.
    */
-  startingValues(saved?: unknown, options?: ViewOptions): StartingValues<T>;
+  startingValues(saved?: unknown, options?: ViewOptions<TContext>): StartingValues<T>;
   /**
    * The fields, relative to this handle, that the conditions of its mutations
    * and issues read, such as `accountType` or `items[].room`, for a form to
@@ -791,7 +828,8 @@ export type SchemaHandle<
   T = unknown,
   TAsync extends boolean = false,
   V = unknown,
-> = SchemaHandleBase<T, TAsync, V>;
+  TContext extends Context = Context,
+> = SchemaHandleBase<T, TAsync, V, TContext>;
 
 /** A schema's vocabularies by its key, or unknown when generated code does not say. */
 export type VocabularyOf<TVocabularies, K> = K extends keyof TVocabularies
@@ -812,27 +850,36 @@ export type IsAsync<TResult> = [TResult] extends [never]
 export interface Schemas<
   TSchemas extends object = Record<string, unknown>,
   TVocabularies extends object = Record<string, unknown>,
+  TContext extends Context = Context,
 > {
   get<K extends keyof TSchemas & string>(
     key: K,
-  ): SchemaHandle<TSchemas[K], false, VocabularyOf<TVocabularies, K>>;
-  get<K extends keyof TSchemas & string, TResult extends boolean | Promise<boolean> = boolean>(
+  ): SchemaHandle<TSchemas[K], false, VocabularyOf<TVocabularies, K>, TContext>;
+  /**
+   * Checks that all answer at once, and option sources that only search, keep
+   * a handle synchronous in its types.
+   */
+  get<K extends keyof TSchemas & string>(
     key: K,
-    options: SearchOnlyOptions<TSchemas[K], TResult>,
-  ): SchemaHandle<TSchemas[K], IsAsync<TResult>, VocabularyOf<TVocabularies, K>>;
-  /** A lookup can answer later, so a handle with one validates asynchronously in its types. */
-  get<K extends keyof TSchemas & string, TResult extends boolean | Promise<boolean> = boolean>(
+    options: SearchOnlyOptions<TSchemas[K], CheckAnswer>,
+  ): SchemaHandle<TSchemas[K], false, VocabularyOf<TVocabularies, K>, TContext>;
+  /**
+   * A check that can answer later, or a lookup, makes a handle validate
+   * asynchronously in its types, and a handle can hold checks that answer at
+   * once beside those that answer later.
+   */
+  get<K extends keyof TSchemas & string>(
     key: K,
-    options: HandleOptions<TSchemas[K], TResult>,
-  ): SchemaHandle<TSchemas[K], true, VocabularyOf<TVocabularies, K>>;
+    options: HandleOptions<TSchemas[K], CheckResult>,
+  ): SchemaHandle<TSchemas[K], true, VocabularyOf<TVocabularies, K>, TContext>;
   validate<K extends keyof TSchemas & string>(
     key: K,
     value: unknown,
-    context?: Context,
+    context?: TContext,
   ): SchemaResult<TSchemas[K]>;
-  isValid<K extends keyof TSchemas & string>(key: K, value: unknown, context?: Context): boolean;
+  isValid<K extends keyof TSchemas & string>(key: K, value: unknown, context?: TContext): boolean;
   /** The value `validate` answers with, typed, or a thrown `SchemaError` with the issues. */
-  parse<K extends keyof TSchemas & string>(key: K, value: unknown, context?: Context): TSchemas[K];
+  parse<K extends keyof TSchemas & string>(key: K, value: unknown, context?: TContext): TSchemas[K];
   /** The keys of the schemas the current datafile has. */
   keys(): string[];
   /** Whether the current datafile has a schema. */
@@ -846,4 +893,5 @@ export type InferSchema<THandle> =
   THandle extends SchemaHandleBase<infer T, boolean, any> ? T : never;
 
 /** The keys an instance knows, such as `SchemaKey<typeof s>`. */
-export type SchemaKey<TSchemas> = TSchemas extends Schemas<infer T, any> ? keyof T & string : never;
+export type SchemaKey<TSchemas> =
+  TSchemas extends Schemas<infer T, any, any> ? keyof T & string : never;

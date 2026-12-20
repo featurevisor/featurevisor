@@ -40,9 +40,9 @@ function holdsObject(field: unknown, resolve: Resolve): boolean {
   const node = resolveNode(field, resolve);
   return Boolean(
     node &&
-      (isObjectNode(node) ||
-        variantsOf(node, resolve) !== undefined ||
-        isObjectNode(nonNullBranch(node, resolve))),
+    (isObjectNode(node) ||
+      variantsOf(node, resolve) !== undefined ||
+      isObjectNode(nonNullBranch(node, resolve))),
   );
 }
 

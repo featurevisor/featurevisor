@@ -513,7 +513,8 @@ export function locate(
         node = properties[step.key];
         // A view that starts at a field has no input for what is around it, so only what is
         // inside it can say the field does not apply, and it is judged rather than let through.
-        excluded = excluded || (childOf(node, "excluded") === true && (!walk || index >= walk.from));
+        excluded =
+          excluded || (childOf(node, "excluded") === true && (!walk || index >= walk.from));
         mpath.push(step.key);
       } else if (isNode(resolved.additionalProperties)) {
         node = resolved.additionalProperties;

@@ -13,7 +13,9 @@ export type {
 export type { StandardSchemaV1 } from "./standard.js";
 export type {
   BuiltInAnnotations,
+  CheckAnswer,
   CheckInfo,
+  CheckResult,
   ChoiceOf,
   CodeMessages,
   ConstraintsOf,
@@ -21,6 +23,7 @@ export type {
   FieldMessages,
   FieldPath,
   FieldValue,
+  FormMessages,
   HandleOptions,
   InferSchema,
   IssueCode,

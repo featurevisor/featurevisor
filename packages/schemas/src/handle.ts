@@ -1004,11 +1004,16 @@ export class SchemaHandleImpl {
     // Each check's issues keep their place, whatever order answers arrive in.
     const slots: SchemaIssue[][] = [];
     const pending: Promise<void>[] = [];
+    // What runs for each place a check's path reaches, in the order the checks are given.
+    const jobs: Array<{
+      run: () => unknown;
+      settle: (answer: unknown) => boolean;
+      broke: (error: unknown) => void;
+      owner: CheckOwner;
+      key: string;
+    }> = [];
 
     for (const { owner, kind, steps, reads } of checks) {
-      // A refinement passes with `true`, and a lookup when it finds a choice, which `enum` reports otherwise.
-      const passes = kind === "refine" ? (answer: unknown) => answer === true : isFound;
-      const failure = kind === "refine" ? "refine" : "enum";
       const own = (
         kind === "refine" ? (owner as Refinement).check : (owner as OptionSource).lookup!
       ) as CheckFunction;
@@ -1022,40 +1027,68 @@ export class SchemaHandleImpl {
 
         const slot: SchemaIssue[] = [];
         slots.push(slot);
-        const fail = (code: "refine" | "enum" | "refineError") =>
-          this.reportCheck(run, located, slot, code, owner, kind, target.path);
-        // A check that throws or rejects fails closed, and says why once, unless aborting made it.
-        const broke = (error: unknown) => {
-          if (!signal.aborted)
-            this.shared.store.resolve.fail({
-              code: "schema_check_error",
-              schema: this.key,
-              check: owner.key,
-              path: owner.path || "",
-              error,
-            });
-          fail("refineError");
-        };
-
-        let outcome: unknown;
-        try {
-          outcome = check(target.value, { input, context, signal });
-        } catch (error) {
-          broke(error);
-          continue;
-        }
-        if (isPromise(outcome)) {
-          answeredLater.add(owner);
-          pending.push(
-            outcome.then((answer) => {
-              if (!passes(answer)) fail(failure);
-            }, broke),
-          );
-        } else if (!passes(outcome)) {
-          fail(failure);
-        }
+        const fail = (code: "refine" | "enum" | "refineError", params?: unknown) =>
+          this.reportCheck(run, located, slot, code, owner, kind, target.path, params);
+        jobs.push({
+          owner,
+          key: JSON.stringify(target.path),
+          run: () => check(target.value, { input, context, signal }),
+          // A refinement passes with `true`, and fails with `false` or `{ params }` for its message.
+          // A lookup passes when it finds a choice, and `enum` reports one it does not.
+          settle: (answer) => {
+            if (kind === "refine" ? answer === true : isFound(answer)) return true;
+            const params = kind === "refine" && isPlainObject(answer) ? answer.params : undefined;
+            fail(kind === "refine" ? "refine" : "enum", params);
+            return false;
+          },
+          // A check that throws or rejects fails closed, and says why once, unless aborting made it.
+          broke: (error) => {
+            if (!signal.aborted)
+              this.shared.store.resolve.fail({
+                code: "schema_check_error",
+                schema: this.key,
+                check: owner.key,
+                path: owner.path || "",
+                error,
+              });
+            fail("refineError");
+          },
+        });
       }
     }
+
+    // Checks on one place run in order and stop at the first that fails, so a typo the first
+    // finds is never sent to the API the second asks. Places run side by side.
+    const places = new Map<string, typeof jobs>();
+    for (const job of jobs) {
+      const place = places.get(job.key);
+      if (place) place.push(job);
+      else places.set(job.key, [job]);
+    }
+    places.forEach((place) => {
+      const from = (index: number): Promise<void> | void => {
+        for (let at = index; at < place.length; at++) {
+          const job = place[at];
+          let outcome: unknown;
+          try {
+            outcome = job.run();
+          } catch (error) {
+            job.broke(error);
+            return;
+          }
+          if (isPromise(outcome)) {
+            answeredLater.add(job.owner);
+            return outcome.then(
+              (answer) => (job.settle(answer) && !signal.aborted ? from(at + 1) : undefined),
+              job.broke,
+            );
+          }
+          if (!job.settle(outcome)) return;
+        }
+      };
+      const chain = from(0);
+      if (chain) pending.push(chain);
+    });
 
     // In a loop, since spreading every slot into one call fails past about 100,000 of them.
     const finish = () => {
@@ -1085,6 +1118,8 @@ export class SchemaHandleImpl {
     owner: CheckOwner,
     kind: Check["kind"],
     path: PathKey[],
+    /** What a refinement that failed gave for its message, never over `refine` or `title`. */
+    given?: unknown,
   ): void {
     // The field as the value's mutations leave it, as the rules' issues name it, so one a mutation adds has its title.
     const field = locate(this.shared.store.resolve, located.node, stepsOf(path), located, {
@@ -1097,10 +1132,10 @@ export class SchemaHandleImpl {
     // An item without a title of its own takes its list's, as the rules' issues do.
     const listTitle =
       typeof last === "number"
-        ? titleOf(
+        ? (titleOf(
             locate(resolve, located.node, stepsOf(path.slice(0, -1)), located)?.node,
             resolve,
-          ) ?? (path.length === 1 ? located.listTitle : undefined)
+          ) ?? (path.length === 1 ? located.listTitle : undefined))
         : path.length === 0
           ? located.listTitle
           : undefined;
@@ -1113,7 +1148,12 @@ export class SchemaHandleImpl {
         }
       : { path, mpath: [...located.mpath, ...path.map(String)], scopes: located.scopes };
     const own = code === "refineError" ? undefined : owner.message;
-    const params = kind === "refine" ? { refine: owner.key } : { optionSource: owner.key };
+    const extra: Record<string, unknown> = {};
+    if (isPlainObject(given))
+      for (const name of Object.keys(given))
+        if (name !== "refine" && name !== "title") setOwn(extra, name, given[name]);
+    const params =
+      kind === "refine" ? assignOwn(extra, { refine: owner.key }) : { optionSource: owner.key };
     const before = run.issues.length;
     report(run, at, code, params, own);
     translate(run, before);
@@ -1188,7 +1228,8 @@ export class SchemaHandleImpl {
     checkOptions("withInput", options, VIEW_OPTIONS);
     const { view } = this;
     // A view made from a view keeps its context, under what this one is given.
-    const context = view && view.context ? { ...view.context, ...options.context } : options.context;
+    const context =
+      view && view.context ? { ...view.context, ...options.context } : options.context;
     // A field of a view keeps the view's whole input, with this field's value replaced, so the
     // mutations around it still see the rest. One that names no single place starts at itself.
     const inside = view ? this.steps.slice(view.from) : [];

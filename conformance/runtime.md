@@ -1370,6 +1370,14 @@ these behaviours sit beside them:
     chosen is empty, at every depth, inside an object nothing was sent for too.
     An optional object is filled in only when that gives it every key it
     requires, and never inside itself, where a schema comes back to itself.
+- Checks in code run after the rules, an option source's lookups first and
+  then the refinements, each in the order given. A refinement passes with
+  `true` and fails with `false` or `{ params }`, whose params join its issue's
+  and fill its message, never over `refine` or `title`. The checks that reach
+  one place run in that order and stop at the first that fails, waiting for one
+  that answers later before the next starts, so a typo one finds is never sent
+  to the API the next asks. Places run side by side, and each issue keeps the
+  place its check and target give it.
 - A handle's methods refuse options they do not take, such as a context
   passed where `{ context }` belongs, with an error naming the shape they take,
   since ignoring a key could turn a server's rules off without a word. Where a
