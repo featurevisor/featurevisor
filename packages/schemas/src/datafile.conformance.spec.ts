@@ -26,6 +26,10 @@ const fixture = JSON.parse(
   forms: { schema: string; data: [string, string][]; value: unknown }[];
   paths: { schema: string; field: string; path: string; name: string }[];
   starts: { schema: string; saved?: unknown; context: Context; startingValues: unknown }[];
+  byValue: {
+    datafile: DatafileContent;
+    dependents: { schema: string; path: string; dependents: string[] }[];
+  };
 };
 
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
@@ -104,6 +108,13 @@ describe("schemas on a datafile the CLI built", () => {
         at,
         name,
       ]);
+  });
+
+  test("a change to a group, a list or a row has the dependents recorded", () => {
+    const f = createFeaturevisor({ datafile: fixture.byValue.datafile, logLevel: "fatal" });
+    const s = createSchemas(f);
+    for (const { schema, path: at, dependents } of fixture.byValue.dependents)
+      expect([at, s.get(schema).dependents(at)]).toEqual([at, dependents]);
   });
 
   test("handles describe the fields as recorded", () => {

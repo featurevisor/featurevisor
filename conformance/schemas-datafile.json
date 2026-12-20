@@ -7414,6 +7414,160 @@
             "service"
           ]
         },
+        "contacts": {
+          "hash": "co1",
+          "type": "object",
+          "properties": {
+            "contact": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "notifications": {
+              "type": "object",
+              "properties": {
+                "sms": {
+                  "type": "boolean"
+                },
+                "phone": {
+                  "type": "string"
+                },
+                "quiet": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "mutations": [
+                {
+                  "key": "smsOn",
+                  "conditions": [
+                    {
+                      "input": "sms",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "phone"
+                    }
+                  ]
+                }
+              ]
+            },
+            "invites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      },
+                      "postcode": {
+                        "type": "string"
+                      }
+                    },
+                    "mutations": [
+                      {
+                        "key": "cityGiven",
+                        "conditions": [
+                          {
+                            "input": "city",
+                            "operator": "exists"
+                          }
+                        ],
+                        "operations": [
+                          {
+                            "op": "appendUnique",
+                            "path": [
+                              "required"
+                            ],
+                            "value": "postcode"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "mutations": [
+                  {
+                    "key": "named",
+                    "conditions": [
+                      {
+                        "input": "name",
+                        "operator": "exists"
+                      }
+                    ],
+                    "operations": [
+                      {
+                        "op": "appendUnique",
+                        "path": [
+                          "required"
+                        ],
+                        "value": "email"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "mutations": [
+            {
+              "key": "smsContact",
+              "conditions": [
+                {
+                  "input": "notifications.sms",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "contact"
+                }
+              ]
+            }
+          ],
+          "issues": [
+            {
+              "key": "phoneNeedsSummary",
+              "conditions": [
+                {
+                  "input": "notifications.phone",
+                  "operator": "exists"
+                }
+              ],
+              "path": "summary",
+              "message": "Say what the phone is for"
+            }
+          ]
+        },
         "partner": {
           "hash": "pa1",
           "type": "object",
@@ -8705,6 +8859,69 @@
             "relationship": "spouse"
           }
         }
+      }
+    ],
+    "dependents": [
+      {
+        "schema": "contacts",
+        "path": "notifications",
+        "dependents": [
+          "contact",
+          "summary"
+        ]
+      },
+      {
+        "schema": "contacts",
+        "path": "notifications.quiet",
+        "dependents": [
+          "notifications.sms",
+          "notifications.phone",
+          "summary"
+        ]
+      },
+      {
+        "schema": "contacts",
+        "path": "notifications.sms",
+        "dependents": [
+          "contact",
+          "notifications.phone",
+          "notifications.quiet",
+          "summary"
+        ]
+      },
+      {
+        "schema": "contacts",
+        "path": "invites",
+        "dependents": []
+      },
+      {
+        "schema": "contacts",
+        "path": "invites.0",
+        "dependents": []
+      },
+      {
+        "schema": "contacts",
+        "path": "invites.1.name",
+        "dependents": [
+          "invites.1.email"
+        ]
+      },
+      {
+        "schema": "contacts",
+        "path": "invites.1.address",
+        "dependents": []
+      },
+      {
+        "schema": "contacts",
+        "path": "invites[].address.city",
+        "dependents": [
+          "invites[].address.postcode"
+        ]
+      },
+      {
+        "schema": "contacts",
+        "path": "nothing.here",
+        "dependents": []
       }
     ]
   },

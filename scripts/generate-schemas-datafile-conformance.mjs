@@ -954,6 +954,76 @@ const byValue = (() => {
         },
         required: ["country", "service"],
       },
+      // Groups and lists whose fields others read, to see what a change to the whole depends on.
+      contacts: {
+        hash: "co1",
+        type: "object",
+        properties: {
+          contact: { type: "string" },
+          summary: { type: "string" },
+          notifications: {
+            type: "object",
+            properties: {
+              sms: { type: "boolean" },
+              phone: { type: "string" },
+              quiet: {
+                type: "object",
+                properties: { from: { type: "string" }, to: { type: "string" } },
+              },
+            },
+            mutations: [
+              {
+                key: "smsOn",
+                conditions: [{ input: "sms", operator: "equals", value: true }],
+                operations: [{ op: "appendUnique", path: ["required"], value: "phone" }],
+              },
+            ],
+          },
+          invites: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                email: { type: "string" },
+                address: {
+                  type: "object",
+                  properties: { city: { type: "string" }, postcode: { type: "string" } },
+                  mutations: [
+                    {
+                      key: "cityGiven",
+                      conditions: [{ input: "city", operator: "exists" }],
+                      operations: [{ op: "appendUnique", path: ["required"], value: "postcode" }],
+                    },
+                  ],
+                },
+              },
+              mutations: [
+                {
+                  key: "named",
+                  conditions: [{ input: "name", operator: "exists" }],
+                  operations: [{ op: "appendUnique", path: ["required"], value: "email" }],
+                },
+              ],
+            },
+          },
+        },
+        mutations: [
+          {
+            key: "smsContact",
+            conditions: [{ input: "notifications.sms", operator: "equals", value: true }],
+            operations: [{ op: "appendUnique", path: ["required"], value: "contact" }],
+          },
+        ],
+        issues: [
+          {
+            key: "phoneNeedsSummary",
+            conditions: [{ input: "notifications.phone", operator: "exists" }],
+            path: "summary",
+            message: "Say what the phone is for",
+          },
+        ],
+      },
       partner,
       person: {
         hash: "pe1",
@@ -1066,7 +1136,24 @@ const byValue = (() => {
     saved,
     startingValues: plain(instance().get("person").startingValues(saved)),
   }));
-  return { datafile, forms, fields, starts };
+  // What a change at a path makes to validate again, for a group, a nested group, a list, a row, a
+  // field inside a row and a path the schema lacks.
+  const dependents = [
+    ["contacts", "notifications"],
+    ["contacts", "notifications.quiet"],
+    ["contacts", "notifications.sms"],
+    ["contacts", "invites"],
+    ["contacts", "invites.0"],
+    ["contacts", "invites.1.name"],
+    ["contacts", "invites.1.address"],
+    ["contacts", "invites[].address.city"],
+    ["contacts", "nothing.here"],
+  ].map(([schema, path]) => ({
+    schema,
+    path,
+    dependents: plain(instance().get(schema).dependents(path)),
+  }));
+  return { datafile, forms, fields, starts, dependents };
 })();
 
 // Datafiles that keep their revision, set in turn on one instance with one handle kept from the

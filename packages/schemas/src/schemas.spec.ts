@@ -5870,6 +5870,22 @@ describe("a change to a group or a list, and a handle's checks", () => {
     ],
   });
 
+  test("dependents of a group or a list are what reads a field inside it", () => {
+    // What reads a field inside the group, bar the fields inside the group itself.
+    expect(handle.dependents("notifications.sms")).toEqual(["contact", "notifications.phone"]);
+    expect(handle.dependents("notifications")).toEqual(["contact"]);
+    expect(handle.dependents("notifications.phone")).toEqual(["notifications.sms"]);
+    // The unique email check names every row, so it stays for a row, and goes for the list.
+    expect(handle.dependents("invites")).toEqual(["summary"]);
+    expect(handle.dependents("invites.0")).toEqual(["invites[].email", "summary"]);
+    expect(handle.dependents("invites.1.name")).toEqual(["invites.1.email"]);
+    expect(handle.dependents("invites.1.email")).toEqual(["invites[].email", "summary"]);
+    expect(handle.dependents("nothing.here")).toEqual([]);
+    // One frozen list while it says the same.
+    expect(handle.dependents("invites.1")).toBe(handle.dependents("invites.0"));
+    expect(handle.dependents("invites")).toBe(handle.dependents("invites"));
+  });
+
   test("a field's handle runs a check that reads only inside the field", () => {
     const rows = [{ primary: true }, { primary: true }];
     expect(

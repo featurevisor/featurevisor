@@ -1516,19 +1516,38 @@ export class SchemaHandleImpl {
       (_node, resolve) => dependentsOf(this.written(), resolve),
       false,
     );
-    const { path: read, indexes } = canonicalRead(parsePath(path));
+    const own = parsePath(path);
+    const { path: read, indexes } = canonicalRead(own);
     const found = ((index && index.get(read)) || []).map((dependent) =>
       placeIndexes(dependent, read, indexes),
     );
     // What a check in code or an option source reads makes its field one to validate again. A
     // check reads every row its reads name, so its field stays every row's, and one that reads
     // its own field across rows, such as a unique email, makes the other rows' fields dependents.
-    const checked = this.checkReads()
+    const checks = this.checkReads();
+    const checked = checks
       .filter(
-        ({ read: own, target }) => own === read && (target !== read || target.indexOf("[]") !== -1),
+        ({ read: at, target }) => at === read && (target !== read || target.indexOf("[]") !== -1),
       )
       .map(({ target }) => target);
-    const list = [...found, ...checked].filter(
+    // A change here changes everything inside it, so what reads a field inside is a dependent too,
+    // except the fields at or inside this one, which validating it covers.
+    const canonical = parsePath(read);
+    const within = (inner: string) =>
+      inner.length > read.length &&
+      inner.lastIndexOf(read, 0) === 0 &&
+      (inner[read.length] === "." || inner[read.length] === "[") &&
+      startsWith(parsePath(inner), canonical);
+    const outside = (dependent: string) => !startsWith(parsePath(dependent), own);
+    const inner: string[] = [];
+    if (index)
+      index.forEach((dependents, key) => {
+        if (within(key))
+          dependents.forEach((dependent) => inner.push(placeIndexes(dependent, key, indexes)));
+      });
+    for (const { read: key, target } of checks)
+      if (within(key) && (target !== key || target.indexOf("[]") !== -1)) inner.push(target);
+    const list = [...found, ...checked, ...inner.filter(outside)].filter(
       (dependent, at, all) => all.indexOf(dependent) === at,
     );
     const { lists } = this.shared;
