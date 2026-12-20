@@ -66,7 +66,7 @@ by applying the same pattern again to its storage key.
 `_test` contains source, set and entityType, and `refusal` for a spec lint
 refuses, as [Specs lint refuses](#specs-lint-refuses) says. Expanded assertions carry `_case`
 with an opaque rerun id, authored assertion index, optional matrix index and
-matrix values. Preserve ids exactly; do not interpret them as regular expressions.
+matrix values, and in a refused spec the case's own `refusal`. Preserve ids exactly; do not interpret them as regular expressions.
 The TypeScript definitions in `packages/types/src/test.d.ts` describe these fields.
 
 Machine reports retain structured argument arrays and zero based paths. Human
@@ -181,12 +181,43 @@ Node holds each listed spec to lint's own rules for specs, the same ones
 `featurevisor lint` reports, and lints nothing else. A spec it refuses is still
 listed, with its assertions expanded and given `_case` as any spec's, and its
 `_test` gains `refusal`, a nonempty array of what lint says, each at a zero
-based path in the spec as written:
+based path in the spec as written. Each expanded assertion's `_case` gains
+`refusal` too, the refusals that belong to that case: those under its own
+authored assertion, `["assertions", <assertionIndex>, ...]`, and those of the
+spec itself, at any path not under an assertion, in the order of `_test`. A
+case with none of either, in a spec refused only for its other assertions,
+gets one refusal at `["assertions", <assertionIndex>]` whose message says
+where lint refuses the spec, such as `Not run, since lint refuses this spec at
+assertions.0.description`, since nothing of it runs:
 
 ```json
 {
   "segment": "paid",
-  "assertions": [{ "description": "The ${{ row.plan }} plan", "_case": { "id": "..." } }],
+  "assertions": [
+    {
+      "description": "The ${{ row.plan }} plan",
+      "_case": {
+        "id": "...",
+        "assertionIndex": 0,
+        "refusal": [
+          { "path": ["assertions", 0, "description"], "message": "Unknown matrix value \"row.plan\"" }
+        ]
+      }
+    },
+    {
+      "description": "The free plan",
+      "_case": {
+        "id": "...",
+        "assertionIndex": 1,
+        "refusal": [
+          {
+            "path": ["assertions", 1],
+            "message": "Not run, since lint refuses this spec at assertions.0.description"
+          }
+        ]
+      }
+    }
+  ],
   "_test": {
     "source": "tests/segments/paidMatrix.spec.yml",
     "set": null,
@@ -200,19 +231,23 @@ based path in the spec as written:
 
 A runner fails every case of such a spec without building anything for it,
 reading its references or invoking a getter, and runs the other specs as
-usual. Each failed case carries one error per refusal, whose message is the
-source, a comma and the path joined with dots, a colon and lint's message, such
-as `tests/segments/paidMatrix.spec.yml, assertions.0.description: Unknown
-matrix value "row.plan"`, with no path part when the path is empty. The
-JavaScript runner gives these errors the type `spec`, the path in the spec as
-their report path, and `details.code` `invalid_test_spec`. A spec without an
-expanded assertion fails as one case. The run fails when any spec is refused.
+usual. Each failed case carries one error per refusal in its `_case.refusal`,
+or in `_test.refusal` when the case has none, as in a listing from before the
+field, whose message is the source, a comma and the path joined with dots, a
+colon and lint's message, such as `tests/segments/paidMatrix.spec.yml,
+assertions.0.description: Unknown matrix value "row.plan"`, with no path part
+when the path is empty. The JavaScript runner gives these errors the type
+`spec`, the path in the spec as their report path, and `details.code`
+`invalid_test_spec`. A spec without an expanded assertion fails as one case,
+with every refusal in `_test.refusal`. The run fails when any spec is refused.
 
-The field is additive, so the envelope stays version 1. A runner from before
-it still fails a refused spec whose references are invalid through its own
-preflight, but runs a spec lint refuses for another reason, such as a matrix
-value it does not have. Node leaves `refusal` out of an inflated run, whose
-specs may name definitions only the build adds.
+Both fields are additive, so the envelope stays version 1. A runner from
+before `_test.refusal` still fails a refused spec whose references are invalid
+through its own preflight, but runs a spec lint refuses for another reason,
+such as a matrix value it does not have. A runner from before `_case.refusal`
+fails every case with every refusal, so a case names another assertion's
+mistake. Node leaves both out of an inflated run, whose specs may name
+definitions only the build adds.
 
 ## Schema specs
 

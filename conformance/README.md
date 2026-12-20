@@ -657,8 +657,8 @@ npx featurevisor list --tests --execution-protocol
 
 They must validate the envelope before building datafiles and preflight all root
 and child references before invoking any SDK getter. A spec whose `_test` holds
-a `refusal` fails every case with it and evaluates nothing, as
-`test-execution.md` says under "Specs lint refuses". Ordinary
+a `refusal` fails each case with the `refusal` of its own `_case` and evaluates
+nothing, as `test-execution.md` says under "Specs lint refuses". Ordinary
 `list --tests --json` output is not a compatibility fallback.
 
 ## Authored mutation parity

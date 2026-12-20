@@ -63,6 +63,12 @@ export interface TestCaseExecutionMetadata {
   assertionIndex: number;
   matrixIndex: number | null;
   matrixValues: Record<string, AssertionMatrixValue>;
+  /**
+   * In a spec lint refuses, what the case fails with: the refusals under its
+   * own authored assertion and those of the spec itself, or one at its
+   * assertion saying where lint refuses the spec when there are none.
+   */
+  refusal?: TestSpecRefusal[];
 }
 
 export interface ExpectedEvaluation {

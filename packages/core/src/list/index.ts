@@ -59,7 +59,7 @@ import {
 import { getCheckReferences } from "../tester/checks";
 import { compileConditions, walkConditionLeaves } from "../datasource/conditions";
 import { listTestSpecs } from "./scenarios";
-import { createSpecRefusals, type SpecRefusal } from "./specRefusals";
+import { createSpecRefusals, getCaseRefusal, type SpecRefusal } from "./specRefusals";
 import {
   DEADLINE_STATUS_FILTERS,
   getDeadlineClock,
@@ -845,6 +845,19 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
           entityType: testEntityType,
           ...(refusal ? { refusal } : {}),
         };
+        // Each case of a refused spec carries what lint says of its own assertion and of the spec.
+        if (refusal)
+          testAssertions = testAssertions.map((assertion) =>
+            assertion._case
+              ? {
+                  ...assertion,
+                  _case: {
+                    ...assertion._case,
+                    refusal: getCaseRefusal(refusal!, assertion._case.assertionIndex),
+                  },
+                }
+              : assertion,
+          ) as typeof testAssertions;
         // Child descriptions are documentation for readers. Native runners do not receive them.
         testAssertions = testAssertions.map((assertion) => {
           const children = (assertion as { children?: Array<Record<string, unknown>> }).children;

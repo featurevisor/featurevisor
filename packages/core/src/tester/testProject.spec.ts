@@ -254,4 +254,117 @@ describe("core: specs lint refuses", () => {
       log.mockRestore();
     }
   });
+
+  describe("a refusal belongs to its own assertion", () => {
+    // Assertion 0 has a typo, assertion 1 is fine and assertion 2 names a segment's matrix value it lacks.
+    const spec = [
+      "segment: paid",
+      "assertions:",
+      "  - context:",
+      "      plan: paid",
+      "    expectedToMatch: true",
+      "    expectedToMath: true",
+      "  - context:",
+      "      plan: free",
+      "    expectedToMatch: false",
+      "  - matrix:",
+      "      plan:",
+      "        - paid",
+      "        - enterprise",
+      "    description: The ${{ tier }} plan",
+      "    context:",
+      "      plan: ${{ plan }}",
+      "    expectedToMatch: true",
+      "",
+    ].join("\n");
+    const typo = { path: ["assertions", 0], message: 'Unrecognized key: "expectedToMath"' };
+    const matrix = {
+      path: ["assertions", 2, "description"],
+      message: 'Unknown matrix value "tier"',
+    };
+
+    it("lists each case with the refusals of its own assertion, or says where the others are", async () => {
+      write("tests/segments/paidTypos.spec.yml", spec);
+      const log = jest.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        await listProject(deps({ tests: true, executionProtocol: true }));
+        const { tests } = JSON.parse(log.mock.calls[0][0]);
+        const refused = tests.find(
+          (test: { _test: { source: string } }) =>
+            test._test.source === "tests/segments/paidTypos.spec.yml",
+        );
+        expect(refused._test.refusal).toEqual([typo, matrix]);
+        expect(
+          refused.assertions.map((assertion: { _case: { refusal?: unknown } }) => [
+            assertion._case.assertionIndex,
+            assertion._case.refusal,
+          ]),
+        ).toEqual([
+          [0, [typo]],
+          [
+            1,
+            [
+              {
+                path: ["assertions", 1],
+                message:
+                  "Not run, since lint refuses this spec at assertions.0 and assertions.2.description",
+              },
+            ],
+          ],
+          [2, [matrix]],
+          [2, [matrix]],
+        ]);
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it("fails each case with the refusals of its own assertion", async () => {
+      write("tests/segments/paidTypos.spec.yml", spec);
+      const options = { json: true, quiet: true, report: createTestReport() };
+
+      expect(await testProject(deps(options), options)).toBe(true);
+      const cases = options.report.results.find(
+        (each) => each.source === "tests/segments/paidTypos.spec.yml",
+      )!.cases;
+      expect(cases.map(({ errors }) => errors.map(({ message }) => message))).toEqual([
+        ['tests/segments/paidTypos.spec.yml, assertions.0: Unrecognized key: "expectedToMath"'],
+        [
+          "tests/segments/paidTypos.spec.yml, assertions.1: Not run, since lint refuses this spec at assertions.0 and assertions.2.description",
+        ],
+        [
+          'tests/segments/paidTypos.spec.yml, assertions.2.description: Unknown matrix value "tier"',
+        ],
+        [
+          'tests/segments/paidTypos.spec.yml, assertions.2.description: Unknown matrix value "tier"',
+        ],
+      ]);
+      expect(cases[1].errors[0]).toEqual(
+        expect.objectContaining({
+          type: "spec",
+          path: ["assertions", 1],
+          details: { code: "invalid_test_spec", specPath: ["assertions", 1] },
+        }),
+      );
+    });
+
+    it("fails every case with what lint says of the spec itself", async () => {
+      write(
+        "tests/segments/paidTypos.spec.yml",
+        spec.replace("segment: paid", "segment: paid\nunexpected: true"),
+      );
+      const options = { json: true, quiet: true, report: createTestReport() };
+
+      expect(await testProject(deps(options), options)).toBe(true);
+      const cases = options.report.results.find(
+        (each) => each.source === "tests/segments/paidTypos.spec.yml",
+      )!.cases;
+      expect(cases.map(({ errors }) => errors.map(({ details }) => details!.specPath))).toEqual([
+        [["assertions", 0], []],
+        [[]],
+        [["assertions", 2, "description"], []],
+        [["assertions", 2, "description"], []],
+      ]);
+    });
+  });
 });

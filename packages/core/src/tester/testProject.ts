@@ -76,8 +76,9 @@ export type DatafileContentByKey = Map<string, DatafileContent>;
 
 /**
  * A spec lint refuses, as a result: each of its cases fails with what lint
- * says, at its place in the file, and nothing is evaluated. A spec without a
- * case still fails, with one.
+ * says of its own assertion and of the spec, at its place in the file, and
+ * nothing is evaluated. A spec without a case still fails, with one, and
+ * with every refusal.
  */
 function getRefusedTestResult(
   test: Test,
@@ -86,13 +87,14 @@ function getRefusedTestResult(
   refusal: TestSpecRefusal[],
 ): TestResult {
   const source = test._test?.source || test.key || "";
-  const errors = refusal.map((each) => ({
-    type: "spec" as const,
-    expected: "a spec lint takes",
-    actual: each.message,
-    message: describeSpecRefusal(source, each),
-    details: { code: "invalid_test_spec", specPath: each.path },
-  }));
+  const errorsOf = (refusals: TestSpecRefusal[]) =>
+    refusals.map((each) => ({
+      type: "spec" as const,
+      expected: "a spec lint takes",
+      actual: each.message,
+      message: describeSpecRefusal(source, each),
+      details: { code: "invalid_test_spec", specPath: each.path },
+    }));
   const assertions = Array.isArray(test.assertions) ? test.assertions : [];
   return {
     type,
@@ -100,11 +102,11 @@ function getRefusedTestResult(
     passed: false,
     duration: 0,
     assertions: (assertions.length > 0 ? assertions : [{}]).map(
-      (assertion: { description?: string }) => ({
+      (assertion: { description?: string; _case?: { refusal?: TestSpecRefusal[] } }) => ({
         description: assertion.description || "Refused by lint",
         duration: 0,
         passed: false,
-        errors,
+        errors: errorsOf(assertion._case?.refusal || refusal),
       }),
     ),
   };

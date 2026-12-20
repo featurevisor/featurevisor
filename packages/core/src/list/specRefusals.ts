@@ -73,6 +73,36 @@ export function createSpecRefusals(deps: Dependencies) {
   };
 }
 
+/** The authored assertion a refusal is under, or undefined for one of the spec itself, such as an unknown key at its root. */
+function assertionOf({ path }: SpecRefusal): number | undefined {
+  return path[0] === "assertions" && typeof path[1] === "number" ? path[1] : undefined;
+}
+
+/**
+ * The refusals a case of a refused spec fails with: those under its own
+ * authored assertion and those of the spec itself, so a case never says it
+ * has another assertion's mistake. A case with none fails with one at its
+ * assertion saying where lint refuses the spec, since nothing of it runs.
+ */
+export function getCaseRefusal(refusal: SpecRefusal[], assertionIndex: number): SpecRefusal[] {
+  const own = refusal.filter((each) => {
+    const index = assertionOf(each);
+    return index === undefined || index === assertionIndex;
+  });
+  if (own.length > 0) return own;
+  const places = Array.from(new Set(refusal.map(({ path }) => path.join("."))));
+  const listed =
+    places.length > 1
+      ? `${places.slice(0, -1).join(", ")} and ${places[places.length - 1]}`
+      : places[0];
+  return [
+    {
+      path: ["assertions", assertionIndex],
+      message: `Not run, since lint refuses this spec at ${listed}`,
+    },
+  ];
+}
+
 /** A refusal as a failed case says it: the spec's file, the path in it and what lint says. */
 export function describeSpecRefusal(source: string, { path, message }: SpecRefusal): string {
   return `${source}${path.length > 0 ? `, ${path.join(".")}` : ""}: ${message}`;
