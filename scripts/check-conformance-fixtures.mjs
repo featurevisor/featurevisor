@@ -28,6 +28,7 @@ const fixtures = [
   // The schemas package's own, which an SDK keeps beside its package when it has a directory of its own.
   { name: "schemas-validation.json", required: true, schemas: true },
   { name: "schemas-datafile.json", required: true, schemas: true },
+  { name: "schemas-agreement.json", required: false, schemas: true },
   { name: "schemas-evaluations.json", required: true, schemas: true },
 ];
 

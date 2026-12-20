@@ -212,7 +212,7 @@ export function ofVariant(node: Node, key: string, resolve: Resolve): boolean {
 /** The fields a value holds that belong only to variants it is not, such as a card's on a bank transfer. */
 export function strayFields(node: Node, value: unknown, resolve: Resolve): string[] {
   const variants = variantsOf(node, resolve);
-  if (!variants || !isPlainObject(value) || chosen(variants, value) === -1) return [];
+  if (!variants || !isPlainObject(value)) return [];
   const own = fieldsOf(variantFor(node, value, resolve)!);
   return Object.keys(value).filter((key) => !hasOwn(own, key) && ofVariant(node, key, resolve));
 }

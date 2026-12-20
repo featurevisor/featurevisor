@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.21.0",
-    "revision": "IuyVtrhQR5",
+    "revision": "5GvvEoy3NK",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -872,7 +872,7 @@
         ]
       },
       "subscription": {
-        "hash": "YAJ6olOtXL",
+        "hash": "dFMpMrktHC",
         "type": "object",
         "properties": {
           "country": {
@@ -990,6 +990,20 @@
             "maxItems": 2,
             "annotations": {
               "title": "Readers"
+            }
+          },
+          "referrer": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 2
+              },
+              {
+                "const": null
+              }
+            ],
+            "annotations": {
+              "title": "Referrer"
             }
           },
           "labels": {
@@ -2139,6 +2153,7 @@
         "labels": {
           "a": 1
         },
+        "referrer": 5,
         "other": true
       },
       "context": {},
@@ -2262,6 +2277,18 @@
           "params": {
             "type": "string",
             "received": "number"
+          },
+          "schema": "subscription"
+        },
+        {
+          "message": "Referrer is not valid.",
+          "path": [
+            "referrer"
+          ],
+          "code": "oneOf",
+          "params": {
+            "matches": 0,
+            "title": "Referrer"
           },
           "schema": "subscription"
         },
@@ -2503,6 +2530,550 @@
       },
       "context": {},
       "startingValues": {}
+    }
+  ],
+  "forms": [
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "country",
+          "nl"
+        ],
+        [
+          "language",
+          "nl"
+        ],
+        [
+          "amount",
+          "12"
+        ],
+        [
+          "newsletter",
+          "on"
+        ],
+        [
+          "notify.sms",
+          "true"
+        ],
+        [
+          "other",
+          "1"
+        ]
+      ],
+      "value": {
+        "country": "nl",
+        "language": "nl",
+        "amount": 12,
+        "newsletter": true,
+        "notify": {
+          "sms": true,
+          "email": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "amount",
+          " 12 "
+        ],
+        [
+          "newsletter",
+          "false"
+        ],
+        [
+          "notify.email",
+          "false"
+        ],
+        [
+          "greeting",
+          " Hi "
+        ]
+      ],
+      "value": {
+        "amount": 12,
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        },
+        "greeting": " Hi "
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "amount",
+          "12px"
+        ],
+        [
+          "newsletter",
+          "maybe"
+        ],
+        [
+          "country",
+          ""
+        ]
+      ],
+      "value": {
+        "amount": "12px",
+        "newsletter": "maybe",
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "amount",
+          "1e3"
+        ],
+        [
+          "amount",
+          "2"
+        ]
+      ],
+      "value": {
+        "amount": 2,
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "amount",
+          "12345678901234567890"
+        ]
+      ],
+      "value": {
+        "amount": "12345678901234567890",
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "amount",
+          "1e999"
+        ]
+      ],
+      "value": {
+        "amount": "1e999",
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [],
+      "value": {
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "topics",
+          "news"
+        ],
+        [
+          "topics",
+          "offers"
+        ]
+      ],
+      "value": {
+        "topics": [
+          "news",
+          "offers"
+        ],
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "topics",
+          "news"
+        ]
+      ],
+      "value": {
+        "topics": [
+          "news"
+        ],
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "topics[]",
+          "news"
+        ],
+        [
+          "topics[]",
+          "offers"
+        ]
+      ],
+      "value": {
+        "topics": [
+          "news",
+          "offers"
+        ],
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "readers.1.email",
+          "b"
+        ],
+        [
+          "readers.0.email",
+          "a"
+        ],
+        [
+          "readers.1.role",
+          "owner"
+        ]
+      ],
+      "value": {
+        "readers": [
+          {
+            "email": "a"
+          },
+          {
+            "email": "b",
+            "role": "owner"
+          }
+        ],
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "readers[0].email",
+          "a"
+        ],
+        [
+          "readers[0][role]",
+          "owner"
+        ],
+        [
+          "readers[2].email",
+          "c"
+        ],
+        [
+          "amount",
+          "1"
+        ]
+      ],
+      "value": {
+        "readers": [
+          {
+            "email": "a",
+            "role": "owner"
+          },
+          {},
+          {
+            "email": "c"
+          }
+        ],
+        "amount": 1,
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "readers.5000000.email",
+          "a"
+        ],
+        [
+          "amount",
+          "1"
+        ]
+      ],
+      "value": {
+        "amount": 1,
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "readers.3.email",
+          "a"
+        ]
+      ],
+      "value": {
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "labels.colour",
+          "red"
+        ],
+        [
+          "labels.__proto__",
+          "x"
+        ],
+        [
+          "__proto__.admin",
+          "true"
+        ],
+        [
+          "constructor",
+          "1"
+        ]
+      ],
+      "value": {
+        "labels": {
+          "colour": "red",
+          "__proto__": "x"
+        },
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "signUp",
+      "data": [
+        [
+          "accountType",
+          "business"
+        ],
+        [
+          "taxId",
+          "DE123456789"
+        ],
+        [
+          "email",
+          "a@b.co"
+        ],
+        [
+          "newsletter",
+          "on"
+        ]
+      ],
+      "value": {
+        "accountType": "business",
+        "taxId": "DE123456789",
+        "newsletter": true
+      }
+    },
+    {
+      "schema": "payment",
+      "data": [
+        [
+          "method",
+          "bank"
+        ],
+        [
+          "amount",
+          "500"
+        ],
+        [
+          "iban",
+          "NL1"
+        ],
+        [
+          "cardToken",
+          ""
+        ]
+      ],
+      "value": {
+        "method": "bank",
+        "amount": 500,
+        "iban": "NL1"
+      }
+    },
+    {
+      "schema": "booking",
+      "data": [
+        [
+          "checkIn",
+          "2026-12-24"
+        ],
+        [
+          "rooms",
+          "2"
+        ],
+        [
+          "guests.0.idType",
+          "passport"
+        ],
+        [
+          "street",
+          "Markt"
+        ]
+      ],
+      "value": {
+        "checkIn": "2026-12-24",
+        "rooms": 2,
+        "guests": [
+          {
+            "idType": "passport"
+          }
+        ],
+        "street": "Markt"
+      }
+    },
+    {
+      "schema": "household",
+      "data": [
+        [
+          "moving",
+          "on"
+        ],
+        [
+          "home.city",
+          "Delft"
+        ],
+        [
+          "people.0.name",
+          "Ada"
+        ],
+        [
+          "people.0.age",
+          "36"
+        ]
+      ],
+      "value": {
+        "moving": true,
+        "home": {
+          "city": "Delft"
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "referrer",
+          ""
+        ],
+        [
+          "language",
+          ""
+        ]
+      ],
+      "value": {
+        "referrer": null,
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "data": [
+        [
+          "referrer",
+          "A"
+        ]
+      ],
+      "value": {
+        "referrer": "A",
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "order",
+      "data": [
+        [
+          "country",
+          "nl"
+        ],
+        [
+          "total",
+          "1500"
+        ],
+        [
+          "express",
+          "on"
+        ],
+        [
+          "payment",
+          "giftCard"
+        ]
+      ],
+      "value": {
+        "country": "nl",
+        "total": 1500,
+        "payment": "giftCard"
+      }
     }
   ],
   "members": {
@@ -3990,6 +4561,7 @@
         "newsletter",
         "notify",
         "readers",
+        "referrer",
         "topics"
       ],
       "constraints": {
@@ -4013,6 +4585,9 @@
         "address.street": {},
         "readers": {
           "multiple": true
+        },
+        "referrer": {
+          "minLength": 2
         },
         "labels": {}
       },
@@ -4040,7 +4615,7 @@
         "language"
       ],
       "annotations": {},
-      "hash": "YAJ6olOtXL",
+      "hash": "dFMpMrktHC",
       "dependents": {
         "country": [
           "language"
@@ -4091,7 +4666,7 @@
       "renderAs": "object",
       "reads": [],
       "annotations": {},
-      "hash": "YAJ6olOtXL",
+      "hash": "dFMpMrktHC",
       "dependents": {},
       "progress": {
         "required": [
@@ -4123,7 +4698,7 @@
       "annotations": {
         "title": "Notify me"
       },
-      "hash": "YAJ6olOtXL",
+      "hash": "dFMpMrktHC",
       "dependents": {},
       "progress": {
         "required": [],

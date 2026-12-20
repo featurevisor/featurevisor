@@ -73,12 +73,15 @@ function fillTemplate(template: string, params: Readonly<Record<string, unknown>
   });
 }
 
+/** What a message says, or undefined for a function that answers no text, which the next message then words. */
 function apply(
   message: Message,
   params: Readonly<Record<string, unknown>>,
   info: MessageInfo,
-): string {
-  return typeof message === "function" ? message(params, info) : fillTemplate(message, params);
+): string | undefined {
+  if (typeof message !== "function") return fillTemplate(message, params);
+  const said: unknown = message(params, info);
+  return typeof said === "string" ? said : undefined;
 }
 
 const TYPE_NAMES: Record<string, string> = {
@@ -109,11 +112,18 @@ function items(count: unknown): string {
   return count === 1 ? "item" : "items";
 }
 
-/** The choices an `enum` names: their titles when every one has one, since those are what a person picks from. */
-function choices(params: Readonly<Record<string, unknown>>): string {
-  return ((params.titles || params.options) as unknown[])
-    .map((option) => (typeof option === "string" ? option : JSON.stringify(option)))
-    .join(", ");
+/**
+ * The choices an `enum` names, or undefined for none, as for an option source
+ * or a list read from a table with no entry: their titles when every one has
+ * one, since those are what a person picks from.
+ */
+function choices(params: Readonly<Record<string, unknown>>): string | undefined {
+  const listed = (params.titles || params.options) as unknown[] | undefined;
+  return listed && listed.length > 0
+    ? listed
+        .map((option) => (typeof option === "string" ? option : JSON.stringify(option)))
+        .join(", ")
+    : undefined;
 }
 
 /** What a value of each type is to someone filling in a form. */
@@ -145,7 +155,7 @@ function titledMessage(
         ? `${title} is required.`
         : `${title} must be ${formatParam(params.const)}.`;
     case "enum":
-      return params.titles || params.options
+      return choices(params)
         ? `${title} must be one of ${choices(params)}.`
         : `${title} is not one of its choices.`;
     case "minimum":
@@ -196,7 +206,7 @@ function defaultMessage(
   // A schema's own title names the whole form, not a field in it.
   const { title } = params;
   const titled =
-    mpath.length > 0 && typeof title === "string" && title !== ""
+    mpath.length > 0 && typeof title === "string" && title.trim() !== ""
       ? titledMessage(title, code, params)
       : undefined;
   if (titled !== undefined) return titled;
@@ -207,9 +217,9 @@ function defaultMessage(
     case "const":
       return `${at} must equal ${JSON.stringify(params.const)}.`;
     case "enum":
-      // An option source's lookup knows no list to name.
-      if (!params.titles && !params.options) return `${at} is not one of its choices.`;
-      return `${at} must be one of ${choices(params)}.`;
+      return choices(params)
+        ? `${at} must be one of ${choices(params)}.`
+        : `${at} is not one of its choices.`;
     case "minimum":
       return `${at} must be at least ${params.minimum} (got ${params.value}).`;
     case "maximum":
@@ -281,7 +291,8 @@ export function chooseMessage(
   const formMessages = navigate(sources.form, mpath);
   const form = formMessages && ownValue(formMessages, code);
   if ((typeof form === "string" || typeof form === "function") && fits(form)) {
-    return apply(form as Message, params, sources.info);
+    const said = apply(form as Message, params, sources.info);
+    if (said !== undefined) return said;
   }
 
   for (const scope of scopes) {
@@ -296,7 +307,8 @@ export function chooseMessage(
   // Only text or a function words an issue, as for a form's own messages.
   const app = sources.app && ownValue(sources.app, code);
   if ((typeof app === "string" || typeof app === "function") && fits(app)) {
-    return apply(app as Message, params, sources.info);
+    const said = apply(app as Message, params, sources.info);
+    if (said !== undefined) return said;
   }
 
   return defaultMessage(code, params, at);

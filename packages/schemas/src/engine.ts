@@ -171,6 +171,25 @@ export function sameJson(first: unknown, second: unknown): boolean {
   );
 }
 
+/**
+ * A value as text that two values share when `sameJson` calls them the same,
+ * so a repeat in a long list is found in one pass over it.
+ */
+export function textOf(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(textOf).join()}]`;
+  if (typeof value !== "object" || value === null)
+    return typeof value === "string" ? JSON.stringify(value) : String(value);
+  const entries = Object.keys(value).sort();
+  return `{${entries.map((key) => `${JSON.stringify(key)}:${textOf((value as Record<string, unknown>)[key])}`).join()}}`;
+}
+
+/** The index of the first item that repeats an earlier one, or -1. */
+function repeatedAt(list: ReadonlyArray<unknown>): number {
+  const seen = new Set<string>();
+  // Each item adds one entry, unless an earlier one added it.
+  return list.findIndex((item, index) => seen.add(textOf(item)).size === index);
+}
+
 /** The kind of a value, as an issue names what it received. */
 function kindOf(value: unknown): string {
   if (value === null) return "null";
@@ -610,16 +629,8 @@ function compileArray(node: Node, resolve: Resolve): ValidateTyped {
     if (maxItems !== undefined && list.length > maxItems) {
       report(run, at, "maxItems", { maxItems, count: list.length });
     }
-    if (unique) {
-      outer: for (let index = 1; index < list.length; index++) {
-        for (let earlier = 0; earlier < index; earlier++) {
-          if (sameJson(list[earlier], list[index])) {
-            report(run, at, "uniqueItems", { index });
-            break outer;
-          }
-        }
-      }
-    }
+    const repeated = unique ? repeatedAt(list) : -1;
+    if (repeated !== -1) report(run, at, "uniqueItems", { index: repeated });
     const mpath = [...at.mpath, "[]"];
     for (let index = 0; index < list.length; index++) {
       const item = { path: [...at.path, index], mpath, scopes: at.scopes, around: at.around };

@@ -1140,8 +1140,9 @@ these behaviours sit beside them:
     its own, goes with it. Until it is chosen, only the shared fields are judged,
     and no key is an extra one.
   - A field that only variants the value is not have is not there, as an
-    excluded one is not: it is left over from another choice. A view gives its
-    handle `excluded: true`, and no entry reports on it.
+    excluded one is not: it is left over from another choice, or was filled in
+    before one was made. A view gives its handle `excluded: true`, and no entry
+    reports on it.
   - A variant can have variants of its own.
 - An object that can be null, a `oneOf` of the object and `const: null`, has the
   object's fields, whether the value is null now or not.
@@ -1264,6 +1265,28 @@ these behaviours sit beside them:
   tick, which "is required". Without a title it is for whoever wrote the code:
   `Value at "amount" must be at most 5 (got 9).`
   With no path it starts with "Value" alone. `schemas-datafile.json` has both.
+- A handle's `fromFormData(data)` reads names and texts in the order a browser
+  posts them, each by the type of the field its name leads to, under the
+  mutations that match in a view. `forms` in `schemas-datafile.json` pins it.
+  - A name is a path as a handle's `field` takes one, `a.0.b` or `a[0].b`, and
+    `a[]` adds an item. The same name given again adds an item to a list, and
+    takes the place of the value before for any other field. A name the schema
+    has no field for is left out.
+  - Text for a number is one when it is written as one and a number can hold it,
+    a safe integer for an `integer`, and stays text otherwise, so an ID of
+    twenty digits fails rather than changes. `on` and `true` are true and `false`
+    is false. Any other text stays as it is.
+  - An empty text leaves its field out, or makes it null where the field takes
+    null and is no list. The row it sits in is still there.
+  - Rows keep their index, and a row of objects that nothing was read for is an
+    empty one, while other lists close their gaps. A name with an index no
+    smaller than the number of names posted is left out, as is one that would
+    leave the lists more gaps, over the whole form, than that number, so a few
+    names never fill millions of rows.
+  - Last, a checkbox nobody ticked is false and a required list with nothing
+    chosen is empty, at every depth, inside an object nothing was sent for too.
+    An optional object is filled in only when that gives it every key it
+    requires, and never inside itself, where a schema comes back to itself.
 - A handle's `startingValues(saved)` is what a form starts with. A field takes
   its saved value, or its `default` where the saved object lacks the key. Saved
   as null it is left out, and never takes its default. An object is read field
@@ -1271,7 +1294,10 @@ these behaviours sit beside them:
   does not allow is left out, at every depth, and an object nothing was found
   for and nothing was saved for is left out too, except the handle's own value,
   which is then empty. Anything saved that is not an object or a list where the
-  schema says so is kept as it is. A default is read with the mutations that
+  schema says so is kept as it is. An excluded field starts with its value like
+  any other, for when it applies, and one that only other variants have is left
+  out. A schema that comes back to itself where nothing is saved starts no
+  deeper than once, and what a default holds of it is left as written. A default is read with the mutations that
   match, so it is read again under the values it gave until it gives the same,
   ten times in all at most. What comes back shares nothing with the datafile. A
   schema the datafile lacks gives an empty object.

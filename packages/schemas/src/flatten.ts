@@ -42,8 +42,9 @@ interface Ordered {
  * Issues in the order a person reads the form, for an error summary or for
  * focusing the first field with an issue: issues about the whole value
  * first, then by the handle's fields in their order, depth first, rows by
- * index, with a key the schema does not describe after those it does. Issues
- * at one place keep the order they came in. Validation itself promises no
+ * index, with a key the schema does not describe after those it does. Give it
+ * the handle `withInput` makes for the value, when mutations or a choice bring
+ * some of the fields. Issues at one place keep the order they came in. Validation itself promises no
  * order, since each platform walks a value in its own.
  */
 export function orderIssues<T extends Placed>(issues: ReadonlyArray<T>, handle: Ordered): T[] {

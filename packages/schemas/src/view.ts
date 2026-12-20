@@ -106,6 +106,31 @@ function mapChildren(node: Node, map: (child: unknown, key?: string, many?: stri
   return copy;
 }
 
+/** The schemas a node of a view came through, whose references `resolveTree` put it in place of. */
+const inlined = new WeakMap<object, ReadonlyArray<string>>();
+
+/**
+ * The keys of the schemas a node references, one through another and through a
+ * nullable one's branch, in a view or outside one.
+ */
+export function referencesOf(node: unknown, resolve: Resolve): ReadonlyArray<string> {
+  if (!isPlainObject(node)) return [];
+  if (Array.isArray(node.oneOf)) {
+    const branches = node.oneOf.filter((branch) => childOf(branch, "const") !== null);
+    return branches.length === 1 ? referencesOf(branches[0], resolve) : [];
+  }
+  const keys: string[] = [...(inlined.get(node) || [])];
+  for (
+    let current: unknown = node;
+    isPlainObject(current) &&
+    typeof current.schema === "string" &&
+    keys.indexOf(current.schema) === -1;
+    current = referenceOf(current, resolve)
+  )
+    keys.push(current.schema);
+  return keys;
+}
+
 /**
  * A node's subtree for a value, with the matching mutations applied at every
  * node for the value there, and what its keywords read in their place.
@@ -163,9 +188,11 @@ export function resolveTree(
     key,
   ]) as Node;
   // The reference's own annotations win over the referenced schema's, as they do outside a view.
-  return assignOwn({}, inner, {
+  const found = assignOwn({}, inner, {
     annotations: assignOwn({}, inner.annotations, current.annotations),
   });
+  inlined.set(found, [key, ...(inlined.get(inner) || [])]);
+  return found;
 }
 
 /** Whether a value a mutation writes holds a keyword that reads, at any depth. */

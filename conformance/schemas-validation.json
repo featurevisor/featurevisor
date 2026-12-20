@@ -16588,6 +16588,180 @@
           }
         }
       }
+    },
+    {
+      "name": "repeats are found at every depth, whatever the order of an object's keys, and never between a text and a number",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "objects": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array"
+                }
+              },
+              "uniqueItems": true
+            },
+            "mixed": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "uniqueItems": true
+            },
+            "texts": {
+              "type": "array",
+              "uniqueItems": true
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "objects": [
+          {
+            "a": [
+              "x"
+            ],
+            "b": [
+              "y",
+              "z"
+            ]
+          },
+          {
+            "a": [
+              "x"
+            ],
+            "b": [
+              "z",
+              "y"
+            ]
+          },
+          {
+            "b": [
+              "y",
+              "z"
+            ],
+            "a": [
+              "x"
+            ]
+          },
+          {
+            "a": [
+              "x"
+            ],
+            "b": [
+              "y",
+              "z"
+            ]
+          }
+        ],
+        "mixed": [
+          "1",
+          1,
+          "true",
+          true
+        ],
+        "texts": [
+          "a,b",
+          "a",
+          "b",
+          "a\",\"b"
+        ]
+      },
+      "issues": [
+        {
+          "code": "uniqueItems",
+          "path": [
+            "objects"
+          ],
+          "params": {
+            "index": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "before a variant is chosen, no variant's own field is there, and a shared one is",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "note": {
+              "type": "string",
+              "trim": true
+            }
+          },
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string",
+                  "const": "card"
+                },
+                "token": {
+                  "type": "string",
+                  "trim": true
+                }
+              },
+              "required": [
+                "token"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string",
+                  "const": "bank"
+                },
+                "iban": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "iban"
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "token": " t ",
+        "iban": 5,
+        "note": " n "
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "method"
+          ],
+          "params": {
+            "key": "method"
+          }
+        }
+      ],
+      "payload": {
+        "note": "n"
+      }
     }
   ]
 }

@@ -3770,10 +3770,96 @@ describe("what a form starts with", () => {
     expect(s.get("nowhere").startingValues(record)).toEqual({});
   });
 
+  test("starts a schema that comes back to itself one level deep, and as deep as a saved value", () => {
+    const name = { type: "string", annotations: { default: "new" } };
+    const tree = {
+      hash: "t1",
+      type: "object",
+      properties: {
+        name,
+        child: { schema: "tree" },
+        other: { oneOf: [{ schema: "tree" }, { const: null }] },
+        children: { type: "array", items: { schema: "tree" } },
+      },
+    };
+    const { s } = setup({}, { ...datafile(), schemas: { tree } as never });
+    const handle = s.get("tree");
+    expect(handle.startingValues()).toEqual({ name: "new" });
+    expect(handle.field("child").startingValues()).toEqual({ name: "new" });
+    expect(handle.field("children[]").startingValues()).toEqual({ name: "new" });
+    expect(handle.startingValues({ child: { id: 1 }, other: {}, children: [{}] })).toEqual({
+      name: "new",
+      child: { name: "new" },
+      other: { name: "new" },
+      children: [{ name: "new" }],
+    });
+    // No deeper than validating goes, which a value that holds itself would otherwise never end.
+    const cyclic: Record<string, unknown> = { name: "a" };
+    cyclic.child = cyclic;
+    expect(handle.startingValues(cyclic)).toMatchObject({ name: "a", child: { name: "a" } });
+  });
+
+  test("leaves what a default holds of the schema it is in as written, however many rows it has", () => {
+    const tree = {
+      hash: "t1",
+      type: "object",
+      properties: {
+        label: { type: "string", annotations: { default: "new" } },
+        children: {
+          type: "array",
+          items: { schema: "tree" },
+          annotations: { default: [{ label: "a" }, {}] },
+        },
+      },
+    };
+    const { s } = setup({}, { ...datafile(), schemas: { tree } as never });
+    const start = { label: "new", children: [{ label: "a" }, {}] };
+    expect(s.get("tree").startingValues()).toEqual(start);
+    // What was saved is filled in, and its own default is again as written.
+    expect(s.get("tree").startingValues({ children: [{}] })).toEqual({
+      label: "new",
+      children: [start],
+    });
+  });
+
   test("answers though two defaults depend on each other", () => {
     expect(["left", "right"]).toContain(
       (start().get("loop").startingValues() as { side: string }).side,
     );
+  });
+});
+
+describe("a view's own context", () => {
+  const schemas = {
+    order: {
+      hash: "o1",
+      type: "object",
+      properties: {
+        total: { type: "integer", maximum: { attribute: "cap" } },
+        lang: { type: "string", annotations: { default: { attribute: "lang" } } },
+      },
+    },
+    plain: { hash: "p1", type: "object", properties: { total: { type: "integer" } } },
+  } as never;
+
+  test("stays for what is made from the view, under what that is given", () => {
+    const order = setup({}, { ...datafile(), schemas }).s.get("order");
+    const view = order.withInput({ total: 5 }, { context: { cap: 1, lang: "nl" } });
+    expect(view.startingValues(undefined, { context: { cap: 9 } })).toEqual({ lang: "nl" });
+    expect(view.withInput({}).field("total").constraints).toEqual({ max: 1, step: 1 });
+    expect(view.withInput({}, { context: { cap: 3 } }).field("total").constraints).toEqual({
+      max: 3,
+      step: 1,
+    });
+  });
+
+  test("is part of its version, for a schema that reads the context and no other", () => {
+    const { s } = setup({}, { ...datafile(), schemas });
+    const versionOf = (key: string, cap: number) =>
+      s.get(key).withInput({ total: 5 }, { context: { cap, lang: "nl" } }).version;
+    expect(versionOf("order", 1)).not.toBe(versionOf("order", 2));
+    expect(versionOf("order", 1)).toBe(versionOf("order", 1));
+    expect(versionOf("plain", 1)).toBe(s.get("plain").version);
   });
 });
 
@@ -3801,6 +3887,7 @@ describe("the default wording of a titled field", () => {
     [{ type: "boolean", const: true }, false, "Amount is required."],
     [{ type: "string", const: "yes" }, "no", "Amount must be yes."],
     [{ type: "string", enum: ["a", "b"] }, "c", "Amount must be one of a, b."],
+    [{ type: "string", enum: [] }, "c", "Amount is not one of its choices."],
     [{ type: "integer", minimum: 5 }, 1, "Amount must be at least 5."],
     [{ type: "integer", maximum: 5 }, 9, "Amount must be at most 5."],
     [{ type: "integer", exclusiveMinimum: 5 }, 5, "Amount must be more than 5."],
@@ -3834,6 +3921,16 @@ describe("the default wording of a titled field", () => {
       },
     );
     expect(s.validate("form", 5).issues![0].message).toBe("Value must be an object (got number).");
+  });
+
+  test("a function that answers no text leaves the wording to the next message", () => {
+    const silent = { messages: { type: () => undefined as never } };
+    expect(issue(titled({ type: "integer" }), "5", silent)[0]).toBe(
+      "Amount must be a whole number.",
+    );
+    expect(issue({ type: "integer", annotations: { title: "  " } }, "5")[0]).toBe(
+      'Value at "field" must be an integer (got string).',
+    );
   });
 
   test("every other wording still wins over it", () => {

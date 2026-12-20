@@ -87,6 +87,14 @@ properties:
     annotations:
       title: Readers
 
+  referrer:
+    oneOf:
+      - type: string
+        minLength: 2
+      - const: null
+    annotations:
+      title: Referrer
+
   labels:
     type: object
     additionalProperties:

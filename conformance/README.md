@@ -551,7 +551,8 @@ in order, `constraints`, `options`, `renderAs`, `reads`, `annotations`, `hash`,
 `dependents` by each read, `progress`, `excluded`, `payload` and
 `startingValues`, with null for what there is none of. `starts` gives what a form
 starts with from a `saved` value, or none, in a `context`: compare
-`startingValues`, and check the saved value is as it was. After building the
+`startingValues`, and check the saved value is as it was. `forms` gives what
+`fromFormData` reads from `data`, the names and texts a browser posts in order. After building the
 packages, regenerate it with:
 
 ```sh
@@ -560,6 +561,30 @@ node scripts/generate-schemas-datafile-conformance.mjs
 
 and check it is current with `--check`. Native validators run it as their
 differential test against JavaScript.
+
+## Random schemas
+
+`schemas-agreement.json` uses `kind: "featurevisor.schemas-agreement"` and
+`schemaVersion: 1`. Each case holds `schemas`, a `form` drawn at random and the
+`shared` one its fields can reference, and a few `values`, with what JavaScript
+answers for each: the `issues` with their messages, `validated` for a value it
+takes, the view's `payload` and `progress`, `startingValues` with the value as
+the saved record, and for each of its `fields` by path the `constraints`,
+`options`, `renderAs`, `excluded` and `dependents`. `reads` is the handle's.
+Compare issues and `dependents` unordered, and numbers by value. Null stands for
+no answer. After building the packages, regenerate it with:
+
+```sh
+node scripts/generate-schemas-agreement-conformance.mjs
+```
+
+It is small, so every SDK runs it with the rest of its tests. While porting or
+changing a validator, write a longer one and point the port's test at it, with
+the path in `FEATUREVISOR_SCHEMAS_AGREEMENT`:
+
+```sh
+node scripts/generate-schemas-agreement-conformance.mjs --seed=7 --schemas=2000 --out=/tmp/agreement.json
+```
 
 ## Native CLI runner contract
 

@@ -42,11 +42,13 @@ export interface FormActionOptions<T> {
 
 /** Removes a field from a copy of the values, at every item and value its `[]` and `*` reach. */
 function omitField(values: Record<string, unknown>, path: string): void {
-  for (const { path: at } of expand(values, parsePath(path))) {
+  // The last row first, since the ones after a row that goes move up.
+  for (const { path: at } of expand(values, parsePath(path)).reverse()) {
     const key = at.pop()!;
     let holder = values as Record<PathKey, unknown>;
     for (const step of at) holder = holder[step] as Record<PathKey, unknown>;
-    delete holder[key];
+    if (Array.isArray(holder)) holder.splice(key as number, 1);
+    else delete holder[key];
   }
 }
 

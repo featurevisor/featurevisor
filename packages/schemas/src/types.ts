@@ -697,6 +697,9 @@ export interface SchemaHandleBase<
    * members, `constraints`, `options`, `annotations`, `fields` and `field` included,
    * describe the rules with every mutation whose conditions match that input and
    * the context applied, and a field validates as it would inside that input.
+   * It answers for the input as it is now, so make another when a value changes
+   * rather than changing the object it was given. One made from a view keeps
+   * that view's context, under the one given.
    */
   withInput(input: unknown, options?: ViewOptions): SchemaHandle<T, TAsync, V>;
   /**

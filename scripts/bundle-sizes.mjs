@@ -90,7 +90,7 @@ const packages = [
     // again for reading what people enter, `excluded`, `blank`, `trim` and `payload`, and for
     // `reads` and `dependents` following what mutations write, measured at 20,729, and
     // once more for changes to one use of a schema and for variants, measured at 22,123.
-    budget: 23_250,
+    budget: 24_450,
     external: ["@featurevisor/sdk"],
   },
   {

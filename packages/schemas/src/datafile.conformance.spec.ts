@@ -23,6 +23,7 @@ const fixture = JSON.parse(
   datafile: DatafileContent;
   cases: DatafileCase[];
   members: Record<string, unknown>;
+  forms: { schema: string; data: [string, string][]; value: unknown }[];
   starts: { schema: string; saved?: unknown; context: Context; startingValues: unknown }[];
 };
 
@@ -81,6 +82,15 @@ describe("schemas on a datafile the CLI built", () => {
       expect(plain(handle.startingValues(given, { context }))).toEqual(startingValues);
       // What it is given stays as it was.
       expect(given).toEqual(saved);
+    },
+  );
+
+  test.each(fixture.forms.map((form, index) => [index, form] as const))(
+    "form data reads as recorded, %i",
+    (_index, { schema, data, value }) => {
+      const f = createFeaturevisor({ datafile: fixture.datafile, logLevel: "fatal" });
+      const read = createSchemas(f).get(schema).fromFormData(new URLSearchParams(data));
+      expect(plain(read)).toEqual(value);
     },
   );
 

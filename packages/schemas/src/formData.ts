@@ -33,7 +33,14 @@ function readText(raw: FormDataEntryValue, type: string | undefined): unknown {
   if (typeof raw !== "string") return raw;
   if (type === "integer" || type === "number") {
     const trimmed = raw.trim();
-    return NUMBER.test(trimmed) ? Number(trimmed) : raw;
+    if (!NUMBER.test(trimmed)) return raw;
+    const number = Number(trimmed);
+    // One a number cannot hold stays the text it was, which its rules refuse, rather than another number.
+    const held =
+      type === "integer" && Number.isInteger(number)
+        ? Number.isSafeInteger(number)
+        : Number.isFinite(number);
+    return held ? number : raw;
   }
   if (type === "boolean") {
     if (raw === "on" || raw === "true") return true;

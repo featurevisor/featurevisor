@@ -173,6 +173,7 @@ const cases = [
       notify: { email: 1 },
       readers: [{}, { email: 5 }, { email: "a" }],
       labels: { a: 1 },
+      referrer: 5,
       other: true,
     },
     {},
@@ -320,12 +321,51 @@ const starts = [
   ),
 }));
 
+// Form data as a browser posts it, read by each schema's types, with the field or the input it is read under.
+const forms = [
+  // Text stays text, a number is one where it reads as one, and an unchecked box is false.
+  ["subscription", "country=nl&language=nl&amount=12&newsletter=on&notify.sms=true&other=1"],
+  ["subscription", "amount= 12 &newsletter=false&notify.email=false&greeting= Hi "],
+  ["subscription", "amount=12px&newsletter=maybe&country="],
+  ["subscription", "amount=1e3&amount=2"],
+  // A number no number can hold stays its text, rather than another number.
+  ["subscription", "amount=12345678901234567890"],
+  ["subscription", "amount=1e999"],
+  ["subscription", ""],
+  // Several values of one name, a list by index, and by brackets.
+  ["subscription", "topics=news&topics=offers"],
+  ["subscription", "topics=news"],
+  ["subscription", "topics[]=news&topics[]=offers"],
+  // Rows keep their place, whatever the names' order, and an empty box keeps its row.
+  ["subscription", "readers.1.email=b&readers.0.email=a&readers.1.role=owner"],
+  ["subscription", "readers[0].email=a&readers[0][role]=owner&readers[2].email=c&amount=1"],
+  // A far index fills no list, and neither do many small gaps together.
+  ["subscription", "readers.5000000.email=a&amount=1"],
+  ["subscription", "readers.3.email=a"],
+  // An open object's keys, and names that reach for a prototype.
+  ["subscription", "labels.colour=red&labels.__proto__=x&__proto__.admin=true&constructor=1"],
+  // The fields a choice brings, and those of a variant.
+  ["signUp", "accountType=business&taxId=DE123456789&email=a@b.co&newsletter=on"],
+  ["payment", "method=bank&amount=500&iban=NL1&cardToken="],
+  ["booking", "checkIn=2026-12-24&rooms=2&guests.0.idType=passport&street=Markt"],
+  ["household", "moving=on&home.city=Delft&people.0.name=Ada&people.0.age=36"],
+  // Clearing a field that takes null sets it to null.
+  ["subscription", "referrer=&language="],
+  ["subscription", "referrer=A"],
+  ["order", "country=nl&total=1500&express=on&payment=giftCard"],
+].map(([schema, query]) => {
+  const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" })).get(schema);
+  const data = new URLSearchParams(query);
+  return { schema, data: [...data.entries()], value: plain(handle.fromFormData(data)) };
+});
+
 const fixture = {
   kind: "featurevisor.schemas-datafile",
   schemaVersion: 1,
   datafile,
   cases: results,
   starts,
+  forms,
   members,
 };
 const text = `${JSON.stringify(fixture, null, 2)}\n`;

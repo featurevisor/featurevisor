@@ -74,7 +74,7 @@ const person = {
   },
 } as DatafileSchema;
 
-function setup() {
+function setup(schemas: Record<string, DatafileSchema> = { invites, prefs, address, person }) {
   const f = createFeaturevisor({
     datafile: {
       schemaVersion: "4",
@@ -82,7 +82,7 @@ function setup() {
       segments: {},
       features: {},
       variables: {},
-      schemas: { invites, prefs, address, person },
+      schemas,
     } as DatafileContent,
     logLevel: "fatal",
   });
@@ -154,6 +154,43 @@ describe("indices in form data", () => {
 });
 
 describe("checkboxes in form data", () => {
+  test("a number no number can hold stays the text it was, so its rules refuse it", () => {
+    const schemas = {
+      order: {
+        hash: "o1",
+        type: "object",
+        properties: { id: { type: "integer" }, weight: { type: "number" } },
+      },
+    } as Record<string, DatafileSchema>;
+    const order = setup(schemas).get("order");
+    const read = (query: string) => order.fromFormData(new URLSearchParams(query));
+    expect(read("id=9007199254740991&weight=1e3")).toEqual({ id: 9007199254740991, weight: 1000 });
+    // An ID rounded to another one would pass and be stored.
+    expect(read("id=12345678901234567890&weight=1e999")).toEqual({
+      id: "12345678901234567890",
+      weight: "1e999",
+    });
+    expect(order.validate(read("id=12345678901234567890")).issues).toMatchObject([
+      { code: "type", path: ["id"] },
+    ]);
+    // Too precise for a double, which is what a number is.
+    expect(read("weight=0.1234567890123456789")).toEqual({ weight: 0.12345678901234568 });
+  });
+
+  test("what a failed submit leaves out of a list leaves no hole in it", async () => {
+    const left = async (path: string) => {
+      const action = formAction(setup({ invites }).get("invites"), () => ({}), {
+        omit: [path] as never,
+      });
+      const data = new URLSearchParams("invites.0.email=a&invites.1.email=b&tags=x");
+      const state: unknown = await action(data);
+      return (state as { values: { invites: unknown } }).values.invites;
+    };
+    expect(await left("invites[]")).toEqual([]);
+    expect(await left("invites.0")).toEqual([{ email: "b", admin: false }]);
+    expect(await left("invites[].email")).toEqual([{ admin: false }, { admin: false }]);
+  });
+
   test("a required object made only of checkboxes reads as unchecked when nothing under it is sent", () => {
     const s = setup();
     const value = s.get("prefs").fromFormData(new URLSearchParams("name=Ada"));

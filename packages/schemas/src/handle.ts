@@ -14,10 +14,12 @@ import {
 import {
   childOf,
   isPlainObject,
+  MAX_REFERENCE_DEPTH,
   missingField,
   missingParams,
   report,
   sameJson,
+  textOf,
   titleOf,
   translate,
   type Position,
@@ -71,6 +73,7 @@ import {
   place,
   progressOf,
   readsOf,
+  referencesOf,
   resolveTree,
   type Adjust,
   type Adjusted,
@@ -1021,7 +1024,11 @@ export class SchemaHandleImpl {
       this.wrapCheck,
       {
         values: input,
-        context: options.context,
+        // A view made from a view keeps its context, under what this one is given.
+        context:
+          this.view && this.view.context
+            ? { ...this.view.context, ...options.context }
+            : options.context,
         from: this.steps.length,
       },
     );
@@ -1050,7 +1057,9 @@ export class SchemaHandleImpl {
   get version(): string {
     const { store } = this.shared;
     const version = store.contextualVersion(this.key);
-    return typeof version === "string" ? version : `${store.api.getRevision()}`;
+    if (typeof version !== "string") return `${store.api.getRevision()}`;
+    const context = this.view && this.view.context;
+    return context && store.followsContext(this.key) ? `${version} ${textOf(context)}` : version;
   }
 
   /**
@@ -1127,8 +1136,8 @@ export class SchemaHandleImpl {
   startingValues(saved?: unknown, options: ViewOptions = {}): unknown {
     // Nothing says which of a record's keys are the schema's before a datafile has it.
     if (!this.shared.store.entry(this.key)) return {};
-    const context = options.context || (this.view && this.view.context);
-    const start = (values: unknown) => this.withInput(values, { context }).start(saved);
+    const above = this.path === "" ? [this.key] : [];
+    const start = (values: unknown) => this.withInput(values, options).start(saved, above);
     let values = start(saved);
     for (let round = 1; round < MAX_STARTING_ROUNDS; round++) {
       const next = start(values);
@@ -1138,19 +1147,34 @@ export class SchemaHandleImpl {
     return values === undefined && this.renderAs === "object" ? {} : values;
   }
 
-  /** What this field starts with, from its saved value or its default, or undefined for neither. */
-  private start(saved: unknown): unknown {
+  /**
+   * What this field starts with, from its saved value or its default, or
+   * undefined for neither. `above` holds the schemas it sits in, by key. One
+   * that comes back to itself, such as a tree, starts one level deep where
+   * nothing is saved, with what a default `written` in it holds left as it is,
+   * and goes no deeper than validating does where it is saved.
+   */
+  private start(saved: unknown, above: ReadonlyArray<string>, written = false): unknown {
+    const references =
+      this.derive("references", (node, resolve) => referencesOf(node, resolve)) || [];
+    if ((written || saved === undefined) && references.some((key) => above.indexOf(key) !== -1))
+      return saved;
+    if (above.length >= MAX_REFERENCE_DEPTH) return saved;
+    above = above.concat(references);
     const given = saved === undefined ? copied(this.annotations.default) : saved;
+    written = written || saved === undefined;
     // Saved as nothing, which a form shows as an empty input, and never as the default.
     if (given === null) return undefined;
     const { renderAs } = this;
     if (renderAs === "list" && Array.isArray(given))
-      return given.map((row, index) => (row === null ? row : this.field(`${index}`).start(row)));
+      return given.map((row, index) =>
+        row === null ? row : this.field(`${index}`).start(row, above, written),
+      );
     if (renderAs !== "object" || (given !== undefined && !isPlainObject(given))) return given;
 
     const values: Record<string, unknown> = {};
     const keep = (key: string, value: unknown) => {
-      const own = value === null ? undefined : this.child(key).start(value);
+      const own = value === null ? undefined : this.child(key).start(value, above, written);
       if (own !== undefined) setOwn(values, key, own);
     };
     const keys = this.fieldKeys();
