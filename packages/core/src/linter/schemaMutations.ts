@@ -18,6 +18,7 @@ import {
   isSchemaNode,
   resolveSchemaNode,
   schemaPathEnd,
+  wholeChild,
   withEveryField,
   writtenSchemaNodes,
   type SchemaNode,
@@ -846,14 +847,14 @@ export function getSchemaMutationFindings(
     return false;
   };
 
-  /** One list of an object's issues, at a path, nested at any depth. */
-  const checkIssues = (node: Node, list: unknown[], at: Path) => {
+  /** One list of an object's issues, at a path, nested at any depth, which read the fields of `whole`. */
+  const checkIssues = (node: Node, whole: Node, list: unknown[], at: Path) => {
     // Keys are unique across the whole tree, since each is an issue's `params.refine`.
     const keys = new Set<string>();
     const visitEntries = (list: unknown, at: Path, readsAbove: boolean) => {
       forEachEntry(list, at, (entry, here) => {
         checkKey(keys, entry, here, "Issue", findings);
-        const valid = checkConditions(entry.conditions, node, [...here, "conditions"]);
+        const valid = checkConditions(entry.conditions, whole, [...here, "conditions"]);
         // An entry nested under others matches only when they do, so their inputs count too.
         const reads = readsAbove || (valid && readsInput(entry.conditions));
         const nested = Array.isArray(entry.issues) ? entry.issues : undefined;
@@ -882,10 +883,10 @@ export function getSchemaMutationFindings(
         const paths = typeof entry.path === "string" ? [entry.path] : entry.path;
         if (Array.isArray(paths)) {
           paths.forEach((fieldPath, index) => {
-            if (typeof fieldPath !== "string" || namesField(node, fieldPath, schemasByKey)) return;
+            if (typeof fieldPath !== "string" || namesField(whole, fieldPath, schemasByKey)) return;
             findings.push({
               path: Array.isArray(entry.path) ? [...here, "path", index] : [...here, "path"],
-              message: `\`${fieldPath}\` names no field of this node, whose fields are ${fieldNames(node, schemasByKey)}. An issue's path is relative to the node it sits on.`,
+              message: `\`${fieldPath}\` names no field of this node, whose fields are ${fieldNames(whole, schemasByKey)}. An issue's path is relative to the node it sits on.`,
             });
           });
         }
@@ -899,10 +900,10 @@ export function getSchemaMutationFindings(
         }
         for (const [name, param] of Object.entries(params || {})) {
           if (!isSchemaNode(param) || typeof param.input !== "string") continue;
-          if (namesField(node, param.input, schemasByKey)) continue;
+          if (namesField(whole, param.input, schemasByKey)) continue;
           findings.push({
             path: [...here, "params", name, "input"],
-            message: `\`${param.input}\` names no field of this node, whose fields are ${fieldNames(node, schemasByKey)}. A param reads a field relative to the node the issue sits on.`,
+            message: `\`${param.input}\` names no field of this node, whose fields are ${fieldNames(whole, schemasByKey)}. A param reads a field relative to the node the issue sits on.`,
           });
         }
         if (typeof entry.message === "string") {
@@ -919,7 +920,7 @@ export function getSchemaMutationFindings(
           // `{title}` is the title of the field the issue sits at, or of the node without a path.
           const targets = Array.isArray(paths)
             ? paths.map((fieldPath) =>
-                typeof fieldPath === "string" ? fieldAt(node, fieldPath, schemasByKey) : undefined,
+                typeof fieldPath === "string" ? fieldAt(whole, fieldPath, schemasByKey) : undefined,
               )
             : [node];
           if (
@@ -941,9 +942,10 @@ export function getSchemaMutationFindings(
 
   /**
    * One list of a node's mutations, at a path, nested at any depth: each
-   * mutation after the ones it is nested in, then all of them together.
+   * mutation after the ones it is nested in, then all of them together. Their
+   * conditions read the fields of `whole`.
    */
-  const checkMutations = (node: Node, path: Path, list: unknown[], at: Path) => {
+  const checkMutations = (node: Node, whole: Node, path: Path, list: unknown[], at: Path) => {
     // Keys are unique across the whole tree, since an issue names the mutation by its key.
     const keys = new Set<string>();
     const all: { key: string; steps: Step[] }[] = [];
@@ -959,7 +961,7 @@ export function getSchemaMutationFindings(
     ) => {
       forEachEntry(entries, at, (mutation, here) => {
         checkKey(keys, mutation, here, "Mutation", findings);
-        checkConditions(mutation.conditions, node, [...here, "conditions"]);
+        checkConditions(mutation.conditions, whole, [...here, "conditions"]);
         const nested = Array.isArray(mutation.mutations) ? mutation.mutations : undefined;
         let next = chain;
         if (mutation.mutate === undefined) {
@@ -1076,14 +1078,16 @@ export function getSchemaMutationFindings(
   };
 
   // Mutations and issues under conditions, at any node, applied when validating.
-  const visitNode = (node: unknown, path: Path) => {
+  const visitNode = (node: unknown, whole: Node, path: Path) => {
     if (!isSchemaNode(node)) return;
-    visitLists(node, path, "mutations", (list, at) => checkMutations(node, path, list, at));
+    visitLists(node, path, "mutations", (list, at) => checkMutations(node, whole, path, list, at));
     if (node.issues !== undefined && takesIssues(node, path))
-      visitLists(node, path, "issues", (list, at) => checkIssues(node, list, at));
-    forEachSchemaChild(node, (child, part) => visitNode(child, [...path, ...part]));
+      visitLists(node, path, "issues", (list, at) => checkIssues(node, whole, list, at));
+    forEachSchemaChild(node, (child, part) =>
+      visitNode(child, wholeChild(whole, child, part, schemasByKey), [...path, ...part]),
+    );
   };
-  visitNode(root, []);
+  visitNode(root, root as Node, []);
 
   return findings;
 }

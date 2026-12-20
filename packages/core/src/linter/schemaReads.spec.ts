@@ -253,6 +253,48 @@ describe("lint of values a schema reads", () => {
     expect(errors).toEqual([[`properties.amount.${at}`, expect.stringContaining(message)]]);
   });
 
+  it("looks up by a field beside a variant, and never by another variant's", async () => {
+    const variants = (key: string) => ({
+      "schemas/payment.yml": `description: A payment
+type: object
+properties:
+  currency:
+    type: string
+    enum: [eur, sek]
+oneOf:
+  - type: object
+    properties:
+      method:
+        const: card
+      cardType:
+        type: string
+        enum: [eur, sek]
+  - type: object
+    properties:
+      method:
+        const: bank
+      amount:
+        type: integer
+        maximum:
+          lookup:
+            table:
+              eur: 10
+              sek: 100
+          key:
+            input: ${key}
+`,
+    });
+    expect((await lint(variants("currency"))).errors).toEqual([]);
+    expect((await lint(variants("cardType"))).errors).toEqual([
+      [
+        "oneOf.1.properties.amount.maximum.key.input",
+        expect.stringContaining(
+          "names no field beside this one, whose fields are currency, method, amount",
+        ),
+      ],
+    ]);
+  });
+
   it("refuses a fraction for a count, a list of other values, and a lookup with no object around it", async () => {
     const { errors } = await lint({
       ...form(

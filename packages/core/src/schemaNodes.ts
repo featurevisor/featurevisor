@@ -201,6 +201,22 @@ export function branchesOf(node: SchemaNode, schemasByKey: Record<string, unknow
 }
 
 /**
+ * What a schema inside a node reads its fields from, `whole` being what the
+ * node reads its own from: a variant as one object with the fields beside its
+ * `oneOf`, as its value holds them, and any other schema itself.
+ */
+export function wholeChild(
+  whole: SchemaNode,
+  child: unknown,
+  [keyword, index]: (string | number)[],
+  schemasByKey: Record<string, unknown>,
+): SchemaNode {
+  return (
+    keyword === "oneOf" ? branchesOf(whole, schemasByKey)[index as number] : child
+  ) as SchemaNode;
+}
+
+/**
  * The node a reference leads to, with every field it can have: for one with
  * variants, those of each, and for an object that can be null, those of its
  * other branch. For checks of a field's name, whatever the value will be.

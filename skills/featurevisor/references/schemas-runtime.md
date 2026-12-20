@@ -347,7 +347,7 @@ properties:
 
 ## Objects told apart by one field
 
-A `oneOf` of objects with a `const` of their own in one shared field validates by the branch the value names, so issues are about that branch alone. Fields beside the `oneOf` go with every branch. A missing choice reports `required` at that field and an unknown one `enum`. Handles offer the field as a choice, titled by each branch's `title`, and a view shows the fields of the branch chosen. Generated types are a union by it. `properties` beside branches that nothing tells apart fail lint.
+A `oneOf` of objects with a `const` of their own in one shared field validates by the branch the value names, so issues are about that branch alone. Fields beside the `oneOf` go with every branch, and a branch's own `mutations`, `issues` and lookups read them with its own, never another branch's. A missing choice reports `required` at that field and an unknown one `enum`. Handles offer the field as a choice, titled by each branch's `title`, and a view shows the fields of the branch chosen. Generated types are a union by it. `properties` beside branches that nothing tells apart fail lint.
 
 ## One use of a schema
 

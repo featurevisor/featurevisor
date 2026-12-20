@@ -1,0 +1,87 @@
+description: A transfer, whose bank variant has rules that read the fields beside it
+
+tags:
+  - web
+
+type: object
+
+properties:
+  amount:
+    type: integer
+    annotations:
+      title: Amount
+  currency:
+    type: string
+    enum:
+      - eur
+      - sek
+  receiver:
+    type: object
+    properties:
+      country:
+        type: string
+  giftNote:
+    type: string
+
+required:
+  - amount
+  - currency
+
+oneOf:
+  - type: object
+    properties:
+      method:
+        const: card
+      cardToken:
+        type: string
+
+  - type: object
+    properties:
+      method:
+        const: bank
+      iban:
+        type: string
+      reference:
+        type: string
+      fee:
+        type: integer
+        maximum:
+          lookup:
+            table:
+              eur: 10
+              sek: 100
+          key:
+            input: currency
+    required:
+      - method
+    mutations:
+      - key: large
+        conditions: |
+          input('amount') > 1000
+          or input('giftNote') exists
+        mutate:
+          required:appendUnique: reference
+    issues:
+      - key: wrongCountry
+        conditions: |
+          input('iban') exists
+          and input('receiver.country') exists
+          and not (input('iban') startsWith input('receiver.country'))
+        path: iban
+        params:
+          country:
+            input: receiver.country
+        message: This account is not in {country}
+
+      - key: tooSmall
+        conditions: |
+          input('amount') < 5
+          and input('iban') exists
+        path: amount
+        message: "{title} starts at 5 by bank transfer"
+
+mutations:
+  - key: noGiftNote
+    conditions: input('currency') == 'sek'
+    mutate:
+      properties.giftNote.excluded: true

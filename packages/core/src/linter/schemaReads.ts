@@ -8,6 +8,7 @@ import {
   resolveSchemaNode,
   schemaEntryLists,
   type SchemaNode,
+  wholeChild,
   withEveryField,
 } from "../schemaNodes";
 import { valueMatchesSchema } from "./featureSchema";
@@ -240,7 +241,8 @@ export function getSchemaReadFindings(
     }
   };
 
-  const visit = (node: unknown, path: Path, owner: SchemaNode | undefined) => {
+  // `whole` is the node as its own fields and issues read it, and `owner` the object around it.
+  const visit = (node: unknown, whole: SchemaNode, path: Path, owner: SchemaNode | undefined) => {
     if (!isSchemaNode(node)) return;
     for (const keyword of READ_KEYWORDS)
       if (isRead(node[keyword]))
@@ -258,16 +260,21 @@ export function getSchemaReadFindings(
         if (!isSchemaNode(entry)) return;
         for (const [name, param] of Object.entries(isSchemaNode(entry.params) ? entry.params : {}))
           if (isRead(param) && typeof param.input !== "string")
-            knownOf(param, node, [...at, index, "params", name]);
+            knownOf(param, whole, [...at, index, "params", name]);
         if (Array.isArray(entry.issues)) visitIssues(entry.issues, [...at, index, "issues"]);
       });
     for (const { list, path: at } of schemaEntryLists(node.issues))
       visitIssues(list, [...path, "issues", ...at]);
     forEachSchemaChild(node, (child, part) => {
       const inside = part[0] === "properties" || part[0] === "additionalProperties";
-      visit(child, [...path, ...part], inside ? node : owner);
+      visit(
+        child,
+        wholeChild(whole, child, part, schemasByKey),
+        [...path, ...part],
+        inside ? whole : owner,
+      );
     });
   };
-  visit(root, [], undefined);
+  visit(root, root as SchemaNode, [], undefined);
   return findings;
 }

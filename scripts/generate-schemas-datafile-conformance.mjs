@@ -39,6 +39,7 @@ const build = cli([
 ]);
 assert.equal(build.status, 0, build.stderr || build.stdout);
 const datafile = JSON.parse(build.stdout);
+const { transfer } = datafile.schemas;
 
 const cases = [
   ["signUp", {}, {}],
@@ -123,6 +124,23 @@ const cases = [
   ["payment", { method: "cash", amount: 0 }, {}],
   ["payment", { method: "card", amount: 5, iban: "12" }, {}],
   ["payment", { method: "bank", amount: 5000, iban: "12" }, {}],
+  // A variant's own rules that read the fields beside it: a mutation, an issue at a shared field
+  // and one worded with another, and a limit looked up by one. A card has none of them, and a
+  // shared field that does not apply is absent to them too.
+  ["transfer", { amount: 2, currency: "eur", method: "card", cardToken: "a" }, {}],
+  ["transfer", { amount: 2, currency: "eur", method: "bank", iban: "NL1" }, {}],
+  ["transfer", { amount: 2000, currency: "eur", method: "bank", iban: "NL1" }, {}],
+  ["transfer", { amount: 2000, currency: "eur", method: "card" }, {}],
+  ["transfer", { amount: 50, currency: "eur", method: "bank", giftNote: "Hi" }, {}],
+  ["transfer", { amount: 50, currency: "sek", method: "bank", giftNote: "Hi" }, {}],
+  ["transfer", { amount: 50, currency: "eur", method: "bank", fee: 11 }, {}],
+  ["transfer", { amount: 50, currency: "sek", method: "bank", fee: 11 }, {}],
+  [
+    "transfer",
+    { amount: 50, currency: "eur", method: "bank", iban: "DE1", receiver: { country: "NL" } },
+    {},
+  ],
+  ["transfer", { amount: "x", currency: "eur", method: "bank", iban: "NL1" }, {}],
   // Two uses of one schema, one with changes of its own.
   ["household", { home: { country: "FR" }, holiday: { country: "FR" } }, {}],
   ["household", { moving: true, home: { city: "Ee" }, holiday: { city: "Ee" } }, {}],
@@ -465,6 +483,10 @@ const viewFields = [
   ["register", { password: "lovelace1", confirmPassword: "other" }, "password", "lovelace2"],
   ["delivery", { city: "Delft", document: "passport" }, "insured", true],
   ["delivery", { city: "Delft", document: "id" }, "insured", true],
+  ["transfer", { currency: "eur", method: "bank", iban: "NL1" }, "amount", 2],
+  ["transfer", { currency: "eur", method: "card" }, "amount", 2],
+  ["transfer", { amount: 20, currency: "eur", method: "bank" }, "fee", 11],
+  ["transfer", { amount: 20, currency: "sek", method: "bank" }, "fee", 11],
 ].map(([schema, input, field, value]) => {
   const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }))
     .get(schema)
@@ -1069,6 +1091,7 @@ const byValue = (() => {
           },
         ],
       },
+      transfer,
       // The same, where a mutation writes what the parent requires, so no group is always there.
       aroundChanged: {
         hash: "ar2",
@@ -1169,6 +1192,14 @@ const byValue = (() => {
     ["insideBranch", "", undefined, {}, {}],
     ["insideBranch", "", undefined, {}, { kind: "a", months: 3 }],
     ["addsBranch", "", undefined, {}, {}],
+    // A variant whose rules read the fields beside it.
+    ["transfer", ""],
+    ["transfer", "", { amount: 2000, currency: "sek", method: "bank", giftNote: "Hi" }],
+    ["transfer", "reference", { amount: 2000, currency: "sek", method: "bank" }],
+    ["transfer", "reference", { amount: 20, currency: "eur", method: "bank", giftNote: "Hi" }],
+    ["transfer", "reference", { amount: 20, currency: "sek", method: "bank", giftNote: "Hi" }],
+    ["transfer", "fee", { amount: 20, currency: "eur", method: "bank" }, {}, 11],
+    ["transfer", "fee", { amount: 20, currency: "sek", method: "bank" }, {}, 11],
   ].map(([schema, field, input, context = {}, value]) => {
     const root = instance(context).get(schema);
     const view = input === undefined ? root : root.withInput(input);
@@ -1218,6 +1249,9 @@ const byValue = (() => {
     ["around", "billing.street"],
     ["around", "maybe.street"],
     ["aroundChanged", "billing.street"],
+    ["transfer", "amount"],
+    ["transfer", "currency"],
+    ["transfer", "receiver"],
   ].map(([schema, path]) => ({
     schema,
     path,

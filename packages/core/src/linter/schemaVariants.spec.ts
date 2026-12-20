@@ -101,6 +101,72 @@ describe("variants of a schema", () => {
       }),
     ],
     [
+      "a variant's rules that read the fields beside it",
+      payment({
+        properties: {
+          amount: { type: "integer", minimum: 1 },
+          country: { type: "object", properties: { code: text } },
+        },
+        oneOf: [
+          branch("card", { cardToken: text }),
+          branch(
+            "bank",
+            { iban: text },
+            {
+              mutations: [
+                {
+                  key: "large",
+                  conditions: [{ input: "amount", operator: "greaterThan", value: 100 }],
+                  mutate: { "required:appendUnique": "iban" },
+                },
+              ],
+              issues: [
+                {
+                  key: "elsewhere",
+                  conditions: [
+                    { input: "iban", operator: "startsWith", valueFrom: { input: "country.code" } },
+                  ],
+                  path: ["iban", "amount", "country.code"],
+                  params: { given: { input: "amount" } },
+                  message: "Not for {given}",
+                },
+              ],
+            },
+          ),
+        ],
+      }),
+    ],
+    [
+      "a variant of a variant that reads the fields beside both",
+      payment({
+        oneOf: [
+          branch("card"),
+          branch(
+            "bank",
+            { iban: text },
+            {
+              oneOf: ["once", "monthly"].map((plan) => ({
+                type: "object",
+                properties: { plan: { const: plan }, day: { type: "integer" } },
+                issues: [
+                  {
+                    key: "small",
+                    conditions: [
+                      { input: "amount", operator: "lessThan", value: 10 },
+                      { input: "iban", operator: "exists" },
+                      { input: "day", operator: "exists" },
+                    ],
+                    path: "amount",
+                    message: "No",
+                  },
+                ],
+              })),
+            },
+          ),
+        ],
+      }),
+    ],
+    [
       "a mutation inside a variant, with an order and messages beside the variants",
       payment({
         messages: { iban: { minLength: "Too short" } },
@@ -222,6 +288,67 @@ describe("variants of a schema", () => {
         ],
       }),
       /names no field of this node, whose fields are amount, method, cardToken, iban/,
+    ],
+    [
+      "a variant's rule that reads another variant's field",
+      payment({
+        oneOf: [
+          branch("card", { cardToken: text }),
+          branch(
+            "bank",
+            { iban: text },
+            {
+              mutations: [
+                {
+                  key: "m",
+                  conditions: [{ input: "cardToken", operator: "exists" }],
+                  mutate: { "properties.iban.minLength": 2 },
+                },
+              ],
+            },
+          ),
+        ],
+      }),
+      /^oneOf\.1\.mutations\.0\.conditions\.0\.input: `input\('cardToken'\)` names no field of this node, whose fields are amount, method, iban\./,
+    ],
+    [
+      "a variant's comparison that a field beside it cannot take",
+      payment({
+        oneOf: [
+          branch("card"),
+          branch(
+            "bank",
+            {},
+            {
+              issues: [
+                {
+                  key: "i",
+                  conditions: [{ input: "amount", operator: "equals", value: "ten" }],
+                  message: "No",
+                },
+              ],
+            },
+          ),
+        ],
+      }),
+      /^oneOf\.1\.issues\.0\.conditions\.0\.value: Value does not match the schema of field "amount"\./,
+    ],
+    [
+      "a variant in a schema of its own that reads the fields of one that uses it",
+      branch(
+        "bank",
+        { iban: text },
+        {
+          mutations: [
+            {
+              key: "m",
+              conditions: [{ input: "amount", operator: "exists" }],
+              mutate: { "properties.iban.minLength": 2 },
+            },
+          ],
+        },
+      ),
+      /names no field of this node, whose fields are method, iban\./,
     ],
     [
       "a variant that requires a field nothing has",

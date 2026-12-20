@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.21.0",
-    "revision": "5GvvEoy3NK",
+    "revision": "LvkhMTC2TH",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -1055,6 +1055,145 @@
             ]
           }
         ]
+      },
+      "transfer": {
+        "hash": "Mrg0lnqscC",
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "method": {
+                "const": "card",
+                "blank": "absent"
+              },
+              "cardToken": {
+                "type": "string",
+                "blank": "absent"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "method": {
+                "const": "bank",
+                "blank": "absent"
+              },
+              "iban": {
+                "type": "string",
+                "blank": "absent"
+              },
+              "reference": {
+                "type": "string",
+                "blank": "absent"
+              },
+              "fee": {
+                "type": "integer",
+                "maximum": {
+                  "lookup": {
+                    "table": {
+                      "eur": 10,
+                      "sek": 100
+                    }
+                  },
+                  "key": {
+                    "input": "currency"
+                  }
+                },
+                "blank": "absent"
+              }
+            },
+            "required": [
+              "method"
+            ],
+            "mutations": [
+              {
+                "key": "large",
+                "conditions": "{\"or\":[{\"input\":\"amount\",\"operator\":\"greaterThan\",\"value\":1000},{\"input\":\"giftNote\",\"operator\":\"exists\"}]}",
+                "operations": [
+                  {
+                    "op": "appendUnique",
+                    "path": [
+                      "required"
+                    ],
+                    "value": "reference"
+                  }
+                ]
+              }
+            ],
+            "issues": [
+              {
+                "key": "wrongCountry",
+                "conditions": "[{\"input\":\"iban\",\"operator\":\"exists\"},{\"input\":\"receiver.country\",\"operator\":\"exists\"},{\"not\":[{\"input\":\"iban\",\"operator\":\"startsWith\",\"valueFrom\":{\"input\":\"receiver.country\"}}]}]",
+                "path": "iban",
+                "params": {
+                  "country": {
+                    "input": "receiver.country"
+                  }
+                },
+                "message": "This account is not in {country}"
+              },
+              {
+                "key": "tooSmall",
+                "conditions": "[{\"input\":\"amount\",\"operator\":\"lessThan\",\"value\":5},{\"input\":\"iban\",\"operator\":\"exists\"}]",
+                "path": "amount",
+                "message": "{title} starts at 5 by bank transfer"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "blank": "absent",
+            "annotations": {
+              "title": "Amount"
+            }
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "eur",
+              "sek"
+            ],
+            "blank": "absent"
+          },
+          "receiver": {
+            "type": "object",
+            "properties": {
+              "country": {
+                "type": "string",
+                "blank": "absent"
+              }
+            }
+          },
+          "giftNote": {
+            "type": "string",
+            "blank": "absent"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "mutations": [
+          {
+            "key": "noGiftNote",
+            "conditions": "{\"input\":\"currency\",\"operator\":\"equals\",\"value\":\"sek\"}",
+            "operations": [
+              {
+                "op": "set",
+                "path": [
+                  "properties",
+                  "giftNote",
+                  "excluded"
+                ],
+                "value": true
+              }
+            ]
+          }
+        ]
       }
     }
   },
@@ -1959,6 +2098,261 @@
           ],
           "iban": [
             "Value at \"iban\" does not match the expected pattern."
+          ]
+        }
+      }
+    },
+    {
+      "schema": "transfer",
+      "value": {
+        "amount": 2,
+        "currency": "eur",
+        "method": "card",
+        "cardToken": "a"
+      },
+      "context": {},
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
+    },
+    {
+      "schema": "transfer",
+      "value": {
+        "amount": 2,
+        "currency": "eur",
+        "method": "bank",
+        "iban": "NL1"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Amount starts at 5 by bank transfer",
+          "path": [
+            "amount"
+          ],
+          "code": "refine",
+          "params": {
+            "refine": "tooSmall",
+            "title": "Amount"
+          },
+          "schema": "transfer"
+        }
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "amount": [
+            "Amount starts at 5 by bank transfer"
+          ]
+        }
+      }
+    },
+    {
+      "schema": "transfer",
+      "value": {
+        "amount": 2000,
+        "currency": "eur",
+        "method": "bank",
+        "iban": "NL1"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"reference\" is required.",
+          "path": [
+            "reference"
+          ],
+          "code": "required",
+          "params": {
+            "key": "reference"
+          },
+          "schema": "transfer",
+          "mutation": "large"
+        }
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "reference": [
+            "Value at \"reference\" is required."
+          ]
+        }
+      }
+    },
+    {
+      "schema": "transfer",
+      "value": {
+        "amount": 2000,
+        "currency": "eur",
+        "method": "card"
+      },
+      "context": {},
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
+    },
+    {
+      "schema": "transfer",
+      "value": {
+        "amount": 50,
+        "currency": "eur",
+        "method": "bank",
+        "giftNote": "Hi"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"reference\" is required.",
+          "path": [
+            "reference"
+          ],
+          "code": "required",
+          "params": {
+            "key": "reference"
+          },
+          "schema": "transfer",
+          "mutation": "large"
+        }
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "reference": [
+            "Value at \"reference\" is required."
+          ]
+        }
+      }
+    },
+    {
+      "schema": "transfer",
+      "value": {
+        "amount": 50,
+        "currency": "sek",
+        "method": "bank",
+        "giftNote": "Hi"
+      },
+      "context": {},
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
+    },
+    {
+      "schema": "transfer",
+      "value": {
+        "amount": 50,
+        "currency": "eur",
+        "method": "bank",
+        "fee": 11
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"fee\" must be at most 10 (got 11).",
+          "path": [
+            "fee"
+          ],
+          "code": "maximum",
+          "params": {
+            "maximum": 10,
+            "value": 11
+          },
+          "schema": "transfer"
+        }
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "fee": [
+            "Value at \"fee\" must be at most 10 (got 11)."
+          ]
+        }
+      }
+    },
+    {
+      "schema": "transfer",
+      "value": {
+        "amount": 50,
+        "currency": "sek",
+        "method": "bank",
+        "fee": 11
+      },
+      "context": {},
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
+    },
+    {
+      "schema": "transfer",
+      "value": {
+        "amount": 50,
+        "currency": "eur",
+        "method": "bank",
+        "iban": "DE1",
+        "receiver": {
+          "country": "NL"
+        }
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "This account is not in NL",
+          "path": [
+            "iban"
+          ],
+          "code": "refine",
+          "params": {
+            "country": "NL",
+            "refine": "wrongCountry"
+          },
+          "schema": "transfer"
+        }
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "iban": [
+            "This account is not in NL"
+          ]
+        }
+      }
+    },
+    {
+      "schema": "transfer",
+      "value": {
+        "amount": "x",
+        "currency": "eur",
+        "method": "bank",
+        "iban": "NL1"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Amount must be a whole number.",
+          "path": [
+            "amount"
+          ],
+          "code": "type",
+          "params": {
+            "type": "integer",
+            "received": "string",
+            "title": "Amount"
+          },
+          "schema": "transfer"
+        }
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "amount": [
+            "Amount must be a whole number."
           ]
         }
       }
@@ -6247,6 +6641,71 @@
       "field": "insured",
       "value": true,
       "issues": []
+    },
+    {
+      "schema": "transfer",
+      "input": {
+        "currency": "eur",
+        "method": "bank",
+        "iban": "NL1"
+      },
+      "field": "amount",
+      "value": 2,
+      "issues": [
+        {
+          "message": "Amount starts at 5 by bank transfer",
+          "path": [],
+          "code": "refine",
+          "params": {
+            "refine": "tooSmall",
+            "title": "Amount"
+          },
+          "schema": "transfer"
+        }
+      ]
+    },
+    {
+      "schema": "transfer",
+      "input": {
+        "currency": "eur",
+        "method": "card"
+      },
+      "field": "amount",
+      "value": 2,
+      "issues": []
+    },
+    {
+      "schema": "transfer",
+      "input": {
+        "amount": 20,
+        "currency": "eur",
+        "method": "bank"
+      },
+      "field": "fee",
+      "value": 11,
+      "issues": [
+        {
+          "message": "Value must be at most 10 (got 11).",
+          "path": [],
+          "code": "maximum",
+          "params": {
+            "maximum": 10,
+            "value": 11
+          },
+          "schema": "transfer"
+        }
+      ]
+    },
+    {
+      "schema": "transfer",
+      "input": {
+        "amount": 20,
+        "currency": "sek",
+        "method": "bank"
+      },
+      "field": "fee",
+      "value": 11,
+      "issues": []
     }
   ],
   "formsUnderMutations": {
@@ -7655,6 +8114,145 @@
             }
           ]
         },
+        "transfer": {
+          "hash": "Mrg0lnqscC",
+          "type": "object",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "card",
+                  "blank": "absent"
+                },
+                "cardToken": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "bank",
+                  "blank": "absent"
+                },
+                "iban": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "reference": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "fee": {
+                  "type": "integer",
+                  "maximum": {
+                    "lookup": {
+                      "table": {
+                        "eur": 10,
+                        "sek": 100
+                      }
+                    },
+                    "key": {
+                      "input": "currency"
+                    }
+                  },
+                  "blank": "absent"
+                }
+              },
+              "required": [
+                "method"
+              ],
+              "mutations": [
+                {
+                  "key": "large",
+                  "conditions": "{\"or\":[{\"input\":\"amount\",\"operator\":\"greaterThan\",\"value\":1000},{\"input\":\"giftNote\",\"operator\":\"exists\"}]}",
+                  "operations": [
+                    {
+                      "op": "appendUnique",
+                      "path": [
+                        "required"
+                      ],
+                      "value": "reference"
+                    }
+                  ]
+                }
+              ],
+              "issues": [
+                {
+                  "key": "wrongCountry",
+                  "conditions": "[{\"input\":\"iban\",\"operator\":\"exists\"},{\"input\":\"receiver.country\",\"operator\":\"exists\"},{\"not\":[{\"input\":\"iban\",\"operator\":\"startsWith\",\"valueFrom\":{\"input\":\"receiver.country\"}}]}]",
+                  "path": "iban",
+                  "params": {
+                    "country": {
+                      "input": "receiver.country"
+                    }
+                  },
+                  "message": "This account is not in {country}"
+                },
+                {
+                  "key": "tooSmall",
+                  "conditions": "[{\"input\":\"amount\",\"operator\":\"lessThan\",\"value\":5},{\"input\":\"iban\",\"operator\":\"exists\"}]",
+                  "path": "amount",
+                  "message": "{title} starts at 5 by bank transfer"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "blank": "absent",
+              "annotations": {
+                "title": "Amount"
+              }
+            },
+            "currency": {
+              "type": "string",
+              "enum": [
+                "eur",
+                "sek"
+              ],
+              "blank": "absent"
+            },
+            "receiver": {
+              "type": "object",
+              "properties": {
+                "country": {
+                  "type": "string",
+                  "blank": "absent"
+                }
+              }
+            },
+            "giftNote": {
+              "type": "string",
+              "blank": "absent"
+            }
+          },
+          "required": [
+            "amount",
+            "currency"
+          ],
+          "mutations": [
+            {
+              "key": "noGiftNote",
+              "conditions": "{\"input\":\"currency\",\"operator\":\"equals\",\"value\":\"sek\"}",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "giftNote",
+                    "excluded"
+                  ],
+                  "value": true
+                }
+              ]
+            }
+          ]
+        },
         "aroundChanged": {
           "hash": "ar2",
           "type": "object",
@@ -8911,6 +9509,284 @@
             "mutation": "changed"
           }
         ]
+      },
+      {
+        "schema": "transfer",
+        "field": "",
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "amount": {
+            "required": true,
+            "step": 1
+          },
+          "currency": {
+            "required": true
+          },
+          "receiver": {},
+          "receiver.country": {},
+          "giftNote": {},
+          "method": {
+            "required": true
+          }
+        },
+        "annotations": {},
+        "reads": [
+          "currency",
+          "method",
+          "amount",
+          "giftNote",
+          "iban",
+          "receiver.country"
+        ],
+        "dependents": {
+          "currency": [
+            "giftNote",
+            "fee",
+            "reference"
+          ],
+          "method": [
+            "cardToken",
+            "iban",
+            "reference",
+            "fee",
+            "amount"
+          ],
+          "amount": [
+            "reference"
+          ],
+          "giftNote": [
+            "reference"
+          ],
+          "iban": [
+            "amount"
+          ],
+          "receiver.country": [
+            "iban"
+          ]
+        },
+        "progress": {
+          "required": [
+            "method",
+            "amount",
+            "currency"
+          ],
+          "missing": [
+            "method",
+            "amount",
+            "currency"
+          ]
+        }
+      },
+      {
+        "schema": "transfer",
+        "field": "",
+        "input": {
+          "amount": 2000,
+          "currency": "sek",
+          "method": "bank",
+          "giftNote": "Hi"
+        },
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "amount": {
+            "required": true,
+            "step": 1
+          },
+          "currency": {
+            "required": true
+          },
+          "receiver": {},
+          "receiver.country": {},
+          "giftNote": {},
+          "method": {
+            "required": true
+          },
+          "iban": {},
+          "reference": {
+            "required": true
+          },
+          "fee": {
+            "max": 100,
+            "step": 1
+          }
+        },
+        "annotations": {},
+        "reads": [
+          "currency",
+          "method",
+          "amount",
+          "giftNote",
+          "iban",
+          "receiver.country"
+        ],
+        "dependents": {
+          "currency": [
+            "giftNote",
+            "fee",
+            "reference"
+          ],
+          "method": [
+            "cardToken",
+            "iban",
+            "reference",
+            "fee",
+            "amount"
+          ],
+          "amount": [
+            "reference"
+          ],
+          "giftNote": [
+            "reference"
+          ],
+          "iban": [
+            "amount"
+          ],
+          "receiver.country": [
+            "iban"
+          ]
+        },
+        "progress": {
+          "required": [
+            "method",
+            "amount",
+            "currency",
+            "reference"
+          ],
+          "missing": [
+            "reference"
+          ]
+        }
+      },
+      {
+        "schema": "transfer",
+        "field": "reference",
+        "input": {
+          "amount": 2000,
+          "currency": "sek",
+          "method": "bank"
+        },
+        "context": {},
+        "path": "reference",
+        "renderAs": "text",
+        "constraints": {
+          "required": true
+        },
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "transfer",
+        "field": "reference",
+        "input": {
+          "amount": 20,
+          "currency": "eur",
+          "method": "bank",
+          "giftNote": "Hi"
+        },
+        "context": {},
+        "path": "reference",
+        "renderAs": "text",
+        "constraints": {
+          "required": true
+        },
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "transfer",
+        "field": "reference",
+        "input": {
+          "amount": 20,
+          "currency": "sek",
+          "method": "bank",
+          "giftNote": "Hi"
+        },
+        "context": {},
+        "path": "reference",
+        "renderAs": "text",
+        "constraints": {},
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "transfer",
+        "field": "fee",
+        "input": {
+          "amount": 20,
+          "currency": "eur",
+          "method": "bank"
+        },
+        "context": {},
+        "path": "fee",
+        "renderAs": "number",
+        "constraints": {
+          "max": 10,
+          "step": 1
+        },
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        },
+        "value": 11,
+        "issues": [
+          {
+            "message": "Value must be at most 10 (got 11).",
+            "path": [],
+            "code": "maximum",
+            "params": {
+              "maximum": 10,
+              "value": 11
+            },
+            "schema": "transfer"
+          }
+        ]
+      },
+      {
+        "schema": "transfer",
+        "field": "fee",
+        "input": {
+          "amount": 20,
+          "currency": "sek",
+          "method": "bank"
+        },
+        "context": {},
+        "path": "fee",
+        "renderAs": "number",
+        "constraints": {
+          "max": 100,
+          "step": 1
+        },
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        },
+        "value": 11,
+        "issues": []
       }
     ],
     "starts": [
@@ -9084,6 +9960,29 @@
         "path": "billing.street",
         "dependents": [
           "billing.city"
+        ]
+      },
+      {
+        "schema": "transfer",
+        "path": "amount",
+        "dependents": [
+          "reference"
+        ]
+      },
+      {
+        "schema": "transfer",
+        "path": "currency",
+        "dependents": [
+          "giftNote",
+          "fee",
+          "reference"
+        ]
+      },
+      {
+        "schema": "transfer",
+        "path": "receiver",
+        "dependents": [
+          "iban"
         ]
       }
     ]
