@@ -713,6 +713,38 @@ describe("form data under mutations", () => {
   });
 });
 
+describe("reading form data again", () => {
+  // `b` is a field once `a` is there, and `a` goes once `b` is there, so readings can go round.
+  const turns = {
+    hash: "t1",
+    type: "object",
+    properties: { a: { type: "integer" }, c: { type: "string" } },
+    mutations: [
+      {
+        key: "bringsB",
+        conditions: [{ input: "a", operator: "exists" }],
+        operations: [{ op: "set", path: ["properties", "b"], value: { type: "integer" } }],
+      },
+      {
+        key: "dropsA",
+        conditions: [{ input: "b", operator: "exists" }],
+        operations: [{ op: "remove", path: ["properties", "a"] }],
+      },
+    ],
+  } as unknown as DatafileSchema;
+
+  test("starts from no input, whatever a view holds, and stops at a reading it has seen before", () => {
+    const s = setup({ turns });
+    const handle = s.get("turns");
+    const body = "a=1&b=2&c=x";
+
+    const read = handle.fromFormData(body);
+    expect(read).toEqual({ a: 1, c: "x" });
+    for (const input of [{ a: 1, b: 2 }, { b: 2 }, { a: 1 }, { c: "y" }])
+      expect(handle.withInput(input).fromFormData(body)).toEqual(read);
+  });
+});
+
 describe("formAction calls", () => {
   test("it takes the form data alone, as a form's action passes it, or after the previous state", async () => {
     const s = setup();

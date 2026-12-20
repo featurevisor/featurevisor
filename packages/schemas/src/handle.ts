@@ -19,6 +19,7 @@ import {
   missingParams,
   report,
   sameJson,
+  textOf,
   titleOf,
   translate,
   type Matcher,
@@ -1656,14 +1657,19 @@ export class SchemaHandleImpl {
     checkOptions("fromFormData", options, VIEW_OPTIONS);
     const entries = entriesOf(data);
     const { context } = options;
-    let value = (context ? this.inContext(context) : this).readForm(entries);
+    // It starts from no input at its own place, whatever a view holds there, so a body reads
+    // the same however it is reached. Around a field of a view, the view's input stays.
+    let value = this.withInput(undefined, { context }).readForm(entries);
     // Mutations can bring fields a form posts, such as a variant for business accounts, so it is
-    // read again under a view of what it read, until two readings agree.
+    // read again under a view of what it read, until a reading comes back. Readings that go
+    // round stop at the first one seen again.
     if (!this.shared.store.holdsMutations(this.key)) return value;
+    const seen = [textOf(value)];
     for (let round = 1; round < MAX_STARTING_ROUNDS; round++) {
-      const next = this.withInput(value, { context }).readForm(entries);
-      if (sameJson(next, value)) break;
-      value = next;
+      value = this.withInput(value, { context }).readForm(entries);
+      const text = textOf(value);
+      if (seen.indexOf(text) !== -1) break;
+      seen.push(text);
     }
     return value;
   }
@@ -1680,21 +1686,6 @@ export class SchemaHandleImpl {
       false,
     );
     return readEntries(node, entries, this.shared.store.resolve);
-  }
-
-  /** The same handle under a context: a view of its own values, or of nothing outside one. */
-  private inContext(context: Context): SchemaHandleImpl {
-    const { view } = this;
-    return new SchemaHandleImpl(
-      this.shared,
-      this.key,
-      this.getOptions,
-      this.steps,
-      this.wrapCheck,
-      view
-        ? { values: view.values, context: { ...view.context, ...context }, from: view.from }
-        : { values: undefined, context, from: this.steps.length },
-    );
   }
 }
 

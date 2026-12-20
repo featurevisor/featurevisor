@@ -1373,11 +1373,15 @@ these behaviours sit beside them:
   With no path it starts with "Value" alone. `schemas-datafile.json` has both.
 - A handle's `fromFormData(data, { context })` reads names and texts in the
   order a browser posts them, each by the type of the field its name leads to,
-  under the mutations that match in the context and in a view. Where the schema
-  has mutations, it reads again under a view of what it read, with the same
-  context, until two readings are the same, ten times in all at most, so the
-  fields a mutation brings, such as a variant it appends, are read. `forms` and
-  `formsUnderMutations` in `schemas-datafile.json` pin it.
+  under the mutations that match in the context. It reads first with no input
+  at the handle's own place, whatever a view holds there, so a body reads the
+  same however it is reached, though around a field of a view the view's input
+  stays. Where the schema has mutations, it reads again under a view of what
+  it read, with the same context, until a reading comes back that it has read
+  before, which it answers with, ten readings in all at most, so the fields a
+  mutation brings, such as a variant it appends, are read, and readings that
+  go round end alike. `forms` and `formsUnderMutations` in
+  `schemas-datafile.json` pin it.
   - A name is a path as a handle's `field` takes one, `a.0.b` or `a[0].b`, and
     `a[]` adds an item. The same name given again adds an item to a list, and
     takes the place of the value before for any other field. A name the schema
