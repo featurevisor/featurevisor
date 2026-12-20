@@ -1,6 +1,6 @@
 # @featurevisor/schemas-react
 
-React hooks for [Featurevisor schemas](https://featurevisor.com/docs/schemas/): `SchemasProvider`, `useSchemas`, `useSchema`, `useValidation` and `useSearch`, which follow the datafile and the context of `@featurevisor/react`'s provider.
+React hooks for [Featurevisor schemas](https://featurevisor.com/docs/schemas/): `SchemasProvider`, `useSchemas`, `useSchema`, `useValidation`, `useSearch` and `forgetAnswers`, which follow the datafile and the context of `@featurevisor/react`'s provider.
 
 ```
 npm install @featurevisor/sdk @featurevisor/schemas @featurevisor/react @featurevisor/schemas-react

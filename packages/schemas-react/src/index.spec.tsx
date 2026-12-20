@@ -5,7 +5,14 @@ import { FeaturevisorProvider, FeaturevisorScope } from "@featurevisor/react";
 import type { DatafileContent, DatafileSchema } from "@featurevisor/types";
 
 import { createSchemas, SchemaError } from "@featurevisor/schemas";
-import { SchemasProvider, useSchema, useSchemas, useSearch, useValidation } from "./index";
+import {
+  forgetAnswers,
+  SchemasProvider,
+  useSchema,
+  useSchemas,
+  useSearch,
+  useValidation,
+} from "./index";
 import type { SchemaHandle } from "@featurevisor/schemas";
 
 const signUp: DatafileSchema = {
@@ -439,6 +446,161 @@ describe("scope context and kept answers", () => {
     expect(handle.isValid({ quantity: 3, total: 10 })).toBe(false);
     expect(handle.isValid({ quantity: 3, total: 10, note: "x" })).toBe(false);
     expect(asked).toEqual([10, 10]);
+  });
+});
+
+describe("what a kept answer is kept by", () => {
+  const team: DatafileSchema = {
+    hash: "t1",
+    type: "object",
+    properties: {
+      slug: { type: "string" },
+      note: { type: "string" },
+      invites: {
+        type: "array",
+        items: { type: "object", properties: { email: { type: "string" } } },
+      },
+    },
+  };
+  type Team = { slug?: string; note?: string; invites?: { email: string }[] };
+
+  function mount(options: any) {
+    const f = createFeaturevisor({
+      datafile: datafile({ team }),
+      logLevel: "fatal",
+      context: { userId: "user-1" },
+    });
+    const found: { handle?: any } = {};
+    function Form() {
+      found.handle = useSchema("team", options);
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
+    return { f, handle: () => found.handle };
+  }
+  const paths = (result: any) => (result.issues || []).map((issue: any) => issue.path.join("."));
+
+  test("a check that reads the input is asked again for another input, as across rows", () => {
+    const asked: string[] = [];
+    const { handle } = mount({
+      refine: [
+        {
+          key: "uniqueEmail",
+          path: "invites[].email",
+          check: (email: string, { input }: { input: Team }) => {
+            asked.push(email);
+            return input.invites!.filter((row) => row.email === email).length === 1;
+          },
+        },
+      ],
+    });
+    const one = { invites: [{ email: "ada@example.com" }] };
+    const two = { invites: [{ email: "ada@example.com" }, { email: "ada@example.com" }] };
+
+    expect(paths(handle().validate(one))).toEqual([]);
+    expect(paths(handle().validate(two))).toEqual(["invites.0.email", "invites.1.email"]);
+    // The same input again is answered from what was kept.
+    expect(paths(handle().validate({ ...two }))).toEqual(["invites.0.email", "invites.1.email"]);
+    expect(asked).toEqual(["ada@example.com", "ada@example.com"]);
+  });
+
+  test("a check that reads neither the input nor the context keeps its answer through both", async () => {
+    const asked: string[] = [];
+    const { f, handle } = mount({
+      refine: [
+        {
+          key: "slugFree",
+          path: "slug",
+          check: async (slug: string, { signal }: { signal: AbortSignal }) => {
+            asked.push(slug);
+            return !signal.aborted && slug !== "taken";
+          },
+        },
+      ],
+    });
+
+    await handle().validate({ slug: "acme" });
+    await handle().validate({ slug: "acme", note: "Hello" });
+    await handle().validate({ slug: "acme" }, { context: { locale: "nl" } });
+    act(() => f.setContext({ locale: "de" }));
+    await handle().validate({ slug: "acme" });
+    expect(asked).toEqual(["acme"]);
+  });
+
+  test("forgetAnswers forgets a check's kept answers, or every one", async () => {
+    let taken: string[] = [];
+    const asked: string[] = [];
+    const { handle } = mount({
+      refine: [
+        {
+          key: "slugFree",
+          path: "slug",
+          check: async (slug: string) => {
+            asked.push(`slug ${slug}`);
+            return taken.indexOf(slug) === -1;
+          },
+        },
+        {
+          key: "noteKind",
+          path: "note",
+          check: async (note: string) => {
+            asked.push(`note ${note}`);
+            return note !== "rude";
+          },
+        },
+      ],
+    });
+    const value = { slug: "acme", note: "Hello" };
+
+    expect(paths(await handle().validate(value))).toEqual([]);
+    // The server says the slug is taken after the form checked it.
+    taken = ["acme"];
+    expect(paths(await handle().validate(value))).toEqual([]);
+    forgetAnswers(handle(), "slugFree");
+    expect(paths(await handle().validate(value))).toEqual(["slug"]);
+    expect(asked).toEqual(["slug acme", "note Hello", "slug acme"]);
+
+    // A view's field shares the component's answers, and forgets them for it.
+    forgetAnswers(handle().withInput(value).field("slug"));
+    expect(paths(await handle().validate(value))).toEqual(["slug"]);
+    expect(asked).toEqual(["slug acme", "note Hello", "slug acme", "slug acme", "note Hello"]);
+
+    // A plain handle keeps nothing, so there is nothing to forget.
+    expect(() => forgetAnswers(createSchemas(sdk()).get("signUp"))).not.toThrow();
+  });
+
+  test("a call forgotten while it runs settles for those waiting, and is asked again after", async () => {
+    const asked: string[] = [];
+    const answers: Array<(free: boolean) => void> = [];
+    const { handle } = mount({
+      refine: [
+        {
+          key: "slugFree",
+          path: "slug",
+          check: (slug: string) =>
+            new Promise<boolean>((resolve, reject) => {
+              asked.push(slug);
+              answers.push((free) => (free ? resolve(true) : reject(new Error("down"))));
+            }),
+        },
+      ],
+    });
+
+    const first = handle().validate({ slug: "acme" });
+    forgetAnswers(handle());
+    // A newer validation asks anew, and the older one settles with it, as the latest wins.
+    const second = handle().validate({ slug: "acme" });
+    answers[0](false);
+    answers[1](true);
+    expect(paths(await second)).toEqual([]);
+    expect(await first).toBe(await second);
+    // The failed call that was forgotten leaves the newer answer kept.
+    await handle().validate({ slug: "acme" });
+    expect(asked).toEqual(["acme", "acme"]);
   });
 });
 

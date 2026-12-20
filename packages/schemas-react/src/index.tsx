@@ -175,6 +175,8 @@ function withScope(scope: Context | undefined, context: Context | undefined): Co
 }
 
 interface Call {
+  /** The check's or source's key, for forgetting its answers. */
+  key: string;
   answered: boolean;
   answer?: unknown;
   promise?: Promise<unknown>;
@@ -182,64 +184,132 @@ interface Call {
   waiting: number;
 }
 
-/**
- * Keeps each check's and each lookup's answer for the component's life, per
- * value, per the values its `reads` name and per context, and shares one call
- * between validations waiting on the same answer. A call nobody waits for any
- * more is aborted, and a call that failed is asked again next time.
- */
-function createAnswerKeeper(): CheckWrapper {
-  const calls = new Map<string, Call>();
-  return (owner, check) => (value, info) => {
-    const read = readValues(owner, info.input);
-    // A refinement and an option source can share a key, so each kind keeps its own answers.
-    const kind = "check" in owner ? "refine" : "optionSource";
-    const id = [kind, owner.key, value, read, info.context].map(valueKey).join("\u0000");
-    const kept = calls.get(id);
-    if (kept && kept.answered) return kept.answer;
+/** A component's kept answers, which its handles, their views and their fields share. */
+interface AnswerKeeper {
+  readonly wrap: CheckWrapper;
+  /** Forgets the answers of the check or source with this key, or of every one, so the next validation asks again. */
+  forget(key?: string): void;
+  /** Counts the calls validations have waited on, so a hook can tell whether one waits for a check. */
+  readonly waited: number;
+}
 
-    let call = kept;
-    if (!call) {
-      const controller = new AbortController();
-      const outcome = check(value, { ...info, signal: controller.signal });
-      if (!isPromise(outcome)) {
-        calls.set(id, { answered: true, answer: outcome, waiting: 0 });
-        return outcome;
-      }
-      call = { answered: false, controller, waiting: 0 };
-      const current = call;
-      call.promise = outcome.then(
-        (answer) => {
-          current.answered = true;
-          current.answer = answer;
-          current.promise = undefined;
-          return answer;
-        },
-        (error) => {
-          calls.delete(id);
-          throw error;
-        },
-      );
-      calls.set(id, call);
-    }
+/** What a check has been seen to read from what it is given beside its value. */
+interface Seen {
+  input: boolean;
+  context: boolean;
+}
 
-    const shared = call;
-    // A caller that can never abort, such as `lookup` without a signal, waits for good.
-    if (isNeverAborted(info.signal)) return shared.promise;
-    shared.waiting++;
-    info.signal.addEventListener(
-      "abort",
-      () => {
-        shared.waiting--;
-        if (shared.waiting === 0 && shared.promise) {
-          calls.delete(id);
-          shared.controller?.abort(info.signal.reason);
-        }
-      },
-      { once: true },
-    );
-    return shared.promise;
+/** A value's key, worked out once for the same object, as a validation's input is for each of its rows. */
+function keyOnce(): (value: unknown) => string {
+  let last: { value: unknown; key: string } | undefined;
+  return (value) => {
+    if (!last || last.value !== value) last = { value, key: valueKey(value) };
+    return last.key;
   };
+}
+
+/**
+ * Keeps each check's and each lookup's answer for the component's life, by
+ * what the answer read: the value, the values its `reads` name, and the whole
+ * input and the context once the check has been seen to read them. It shares
+ * one call between validations waiting on the same answer. A call nobody
+ * waits for any more is aborted, and a call that failed is asked again next time.
+ */
+function createAnswerKeeper(): AnswerKeeper {
+  const calls = new Map<string, Call>();
+  const seen = new WeakMap<object, Seen>();
+  const inputKey = keyOnce();
+  const contextKey = keyOnce();
+  const keeper = {
+    waited: 0,
+    forget(key?: string) {
+      calls.forEach((call, id) => {
+        if (key === undefined || call.key === key) calls.delete(id);
+      });
+    },
+    wrap: ((owner, check) => (value, info) => {
+      let reads = seen.get(owner);
+      if (!reads) seen.set(owner, (reads = { input: false, context: false }));
+      const what = reads;
+      // A check that names what it reads is kept by those values, and one that names nothing by the input it reads.
+      const named = Array.isArray(owner.reads) && owner.reads.length > 0;
+      // A refinement and an option source can share a key, so each kind keeps its own answers.
+      const kind = "check" in owner ? "refine" : "optionSource";
+      const idOf = () =>
+        [
+          kind,
+          valueKey(owner.key),
+          valueKey(value),
+          named ? valueKey(readValues(owner, info.input)) : "",
+          what.input && !named ? inputKey(info.input) : "",
+          what.context ? contextKey(info.context) : "",
+        ].join("\u0000");
+      let id = idOf();
+      const kept = calls.get(id);
+      if (kept && kept.answered) return kept.answer;
+
+      let call = kept;
+      if (!call) {
+        const controller = new AbortController();
+        const given = { ...info, signal: controller.signal };
+        // Reading the input or the context makes them part of what keeps this check's answers.
+        Object.defineProperties(given, {
+          input: {
+            enumerable: true,
+            get: () => ((what.input = true), info.input),
+          },
+          context: {
+            enumerable: true,
+            get: () => ((what.context = true), info.context),
+          },
+        });
+        const outcome = check(value, given);
+        // What it read while answering keys its answer.
+        id = idOf();
+        if (!isPromise(outcome)) {
+          calls.set(id, { key: owner.key, answered: true, answer: outcome, waiting: 0 });
+          return outcome;
+        }
+        call = { key: owner.key, answered: false, controller, waiting: 0 };
+        const current = call;
+        const asked = id;
+        call.promise = outcome.then(
+          (answer) => {
+            current.answered = true;
+            current.answer = answer;
+            current.promise = undefined;
+            return answer;
+          },
+          (error) => {
+            // Unless it was forgotten, and a newer call took its place.
+            if (calls.get(asked) === current) calls.delete(asked);
+            throw error;
+          },
+        );
+        calls.set(id, call);
+      }
+
+      const shared = call;
+      const sharedId = id;
+      keeper.waited++;
+      // A caller that can never abort, such as `lookup` without a signal, waits for good.
+      if (isNeverAborted(info.signal)) return shared.promise;
+      shared.waiting++;
+      info.signal.addEventListener(
+        "abort",
+        () => {
+          shared.waiting--;
+          if (shared.waiting === 0 && shared.promise) {
+            if (calls.get(sharedId) === shared) calls.delete(sharedId);
+            shared.controller?.abort(info.signal.reason);
+          }
+        },
+        { once: true },
+      );
+      return shared.promise;
+    }) as CheckWrapper,
+  };
+  return keeper;
 }
 
 const SUPERSEDED = Symbol("superseded by a newer validation");
@@ -274,6 +344,8 @@ class HookHandle {
     readonly inner: SchemaHandleImpl,
     /** The enclosing scopes' context where the hook was called, read when validating. */
     private readonly scope: () => Context | undefined,
+    /** The component's kept answers, which its views and fields share. */
+    readonly keeper: AnswerKeeper,
     private readonly flights: Flights = new WeakMap(),
   ) {
     this["~standard"] = standardProps(this);
@@ -411,7 +483,11 @@ class HookHandle {
       sameContext(last.context, context)
     )
       return last.view;
-    const view = new HookHandle(this.inner.withInput(input, { context }), () => undefined);
+    const view = new HookHandle(
+      this.inner.withInput(input, { context }),
+      () => undefined,
+      this.keeper,
+    );
     this.lastView = { input, context, version, view };
     return view;
   }
@@ -430,7 +506,7 @@ class HookHandle {
   private wrap(inner: SchemaHandleImpl): HookHandle {
     let field = this.handles.get(inner);
     if (!field) {
-      field = new HookHandle(inner, this.scope, this.flights);
+      field = new HookHandle(inner, this.scope, this.keeper, this.flights);
       this.handles.set(inner, field);
     }
     return field;
@@ -551,22 +627,35 @@ export function useSchema(
   // What lasts for the component: the schema's own handle, its checks' answers and those in flight.
   const lasting = React.useMemo(() => {
     const around = () => latestScope.current;
+    const keeper = createAnswerKeeper();
     const inner = getInternals(schemas).createHandle(
       key,
       () => latest.current,
-      createAnswerKeeper(),
+      keeper.wrap,
       around,
     );
-    return { inner, around, flights: new WeakMap() as Flights };
+    return { inner, around, keeper, flights: new WeakMap() as Flights };
   }, [schemas, key]);
 
   const version = useSchemaVersion(schemas, key);
   const around = scope && internals.followsContext(key) ? valueKey(scope) : "";
   const handle = React.useMemo(
-    () => new HookHandle(lasting.inner, lasting.around, lasting.flights),
+    () => new HookHandle(lasting.inner, lasting.around, lasting.keeper, lasting.flights),
     [lasting, version, around],
   );
   return handle as unknown as SchemaHandle<unknown, boolean, unknown>;
+}
+
+/**
+ * Forgets the answers a component's handle keeps for the check or option
+ * source with this key, or for every one without a key, so the next
+ * validation asks again: after the server refuses a value the form was told
+ * is free, or before a last validation that must ask. It takes the handle
+ * `useSchema` gives, or a view or field of it, which share its answers. A
+ * plain handle keeps none.
+ */
+export function forgetAnswers(handle: SchemaHandle<any, boolean, any>, key?: string): void {
+  if (handle instanceof HookHandle) handle.keeper.forget(key);
 }
 
 export interface ValidationOptions {
