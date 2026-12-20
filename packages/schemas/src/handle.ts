@@ -1666,10 +1666,11 @@ export class SchemaHandleImpl {
     // It starts from no input at its own place, whatever a view holds there, so a body reads
     // the same however it is reached. Around a field of a view, the view's input stays.
     let reading = this.withInput(undefined, { context }).readForm(entries);
-    // Mutations can bring fields a form posts, such as a variant for business accounts, so it is
-    // read again under a view of what it read, until a reading comes back. Readings that go
-    // round stop at the first one seen again.
-    if (!this.shared.store.holdsMutations(this.key)) return reading.value;
+    // Mutations can bring fields a form posts, such as a variant for business accounts, and the
+    // variant a value chooses says how a field several share reads, so it is read again under a
+    // view of what it read, until a reading comes back. Readings that go round stop at the first
+    // one seen again.
+    if (!this.shared.store.readsFormAgain(this.key)) return reading.value;
     const seen = [textOf(reading.value)];
     for (let round = 1; round < MAX_STARTING_ROUNDS; round++) {
       reading = this.withInput(reading.value, { context }).readForm(entries, reading.rows);

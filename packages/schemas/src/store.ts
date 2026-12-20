@@ -32,7 +32,7 @@ import {
   contextMutates,
   followsContext,
   holdsEntries,
-  holdsMutations,
+  readsFormAgain,
   outsideReadsOf,
   readsValues,
   type Adjust,
@@ -61,8 +61,8 @@ export interface Store {
   holdsEntries(key: string): boolean;
   /** Whether a schema has mutations that read the context alone, which a handle outside a view applies. */
   contextMutates(key: string): boolean;
-  /** Whether a schema has mutations, so its form data is read again under what it read. */
-  holdsMutations(key: string): boolean;
+  /** Whether a schema has mutations or variants, so its form data is read again under what it read. */
+  readsFormAgain(key: string): boolean;
   /** What changes when the schema does, through the schemas it references too, since its hash covers them. */
   version(key: string): unknown;
   /**
@@ -379,7 +379,7 @@ export function getStore(f: Featurevisor): Store {
     alwaysChanges: (key) => fact("always", key, alwaysChanges),
     holdsEntries: (key) => fact("entries", key, holdsEntries),
     contextMutates: (key) => fact("contextMutates", key, contextMutates),
-    holdsMutations: (key) => fact("mutations", key, holdsMutations),
+    readsFormAgain: (key) => fact("formAgain", key, readsFormAgain),
     version(key) {
       const node = entry(key);
       return node ? (node.hash ?? node) : undefined;

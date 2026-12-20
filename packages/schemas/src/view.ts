@@ -111,12 +111,17 @@ export function contextMutates(node: unknown, resolve: Resolve): boolean {
   );
 }
 
-/** Whether a schema has mutations at any depth, through references, which can change how its form data reads. */
-export function holdsMutations(node: unknown, resolve: Resolve): boolean {
+/**
+ * Whether a schema has mutations or variants at any depth, through references,
+ * so how its form data reads depends on what was read.
+ */
+export function readsFormAgain(node: unknown, resolve: Resolve): boolean {
   return someNode(
     node,
     resolve,
-    ({ mutations }) => Array.isArray(mutations) && mutations.length > 0,
+    (each) =>
+      (Array.isArray(each.mutations) && each.mutations.length > 0) ||
+      variantsOf(each, resolve) !== undefined,
   );
 }
 

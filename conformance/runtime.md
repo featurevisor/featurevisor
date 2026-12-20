@@ -1376,14 +1376,17 @@ these behaviours sit beside them:
   under the mutations that match in the context. It reads first with no input
   at the handle's own place, whatever a view holds there, so a body reads the
   same however it is reached, though around a field of a view the view's input
-  stays. Where the schema has mutations, it reads again under a view of what
-  it read, with the same context, until a reading comes back that it has read
+  stays. Where the schema has mutations or variants, it reads again under a
+  view of what it read, with the same context, until a reading comes back that it has read
   before, which it answers with, ten readings in all at most, so the fields a
   mutation brings, such as a variant it appends, are read, and readings that
   go round end alike. Each reading finds a name's field as validating walks
   to it in the reading before, so a row and an open object's value are read
   under the mutations their own value brings, such as a gift line's message,
-  with each row found by the place it has once its list is numbered from 0.
+  with each row found by the place it has once its list is numbered from 0,
+  and a field several variants share is read by the variant the value
+  chooses, so a bank's account number `0042` stays text where a card's number
+  would be a number.
   `forms` and `formsUnderMutations` in `schemas-datafile.json` pin it.
   - A name is a path as a handle's `field` takes one, `a.0.b` or `a[0].b`, and
     `a[]` adds an item. The same name given again adds an item to a list, and

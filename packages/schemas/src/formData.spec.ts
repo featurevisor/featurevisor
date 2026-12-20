@@ -579,6 +579,78 @@ describe("variants in form data", () => {
   });
 });
 
+describe("a field several variants share", () => {
+  const answer = {
+    type: "object",
+    properties: { kind: { type: "string" } },
+    oneOf: [
+      {
+        type: "object",
+        properties: { kind: { type: "string", const: "yesNo" }, value: { type: "boolean" } },
+        required: ["kind", "value"],
+      },
+      {
+        type: "object",
+        properties: { kind: { type: "string", const: "scale" }, value: { type: "integer" } },
+        required: ["kind", "value"],
+      },
+    ],
+    required: ["kind"],
+  };
+  const payment = {
+    type: "object",
+    oneOf: [
+      {
+        type: "object",
+        properties: { method: { const: "card" }, number: { type: "integer" } },
+        required: ["method", "number"],
+      },
+      {
+        type: "object",
+        properties: {
+          method: { const: "bank" },
+          number: { type: "string", pattern: "^[0-9]{4,}$" },
+        },
+        required: ["method", "number"],
+      },
+    ],
+  };
+  const questionnaire = {
+    hash: "q1",
+    type: "object",
+    properties: { single: answer, rows: { type: "array", items: answer }, payment },
+  } as unknown as DatafileSchema;
+
+  test("is read by the variant the value chooses, whatever the order of names", () => {
+    const s = setup({ questionnaire });
+    const handle = s.get("questionnaire");
+
+    expect(handle.fromFormData("single.kind=scale&single.value=4")).toEqual({
+      single: { kind: "scale", value: 4 },
+    });
+    expect(handle.fromFormData("single.value=on&single.kind=yesNo")).toEqual({
+      single: { kind: "yesNo", value: true },
+    });
+    const rows = handle.fromFormData(
+      "rows.0.kind=scale&rows.0.value=4&rows.1.value=true&rows.1.kind=yesNo",
+    );
+    expect(rows).toEqual({
+      rows: [
+        { kind: "scale", value: 4 },
+        { kind: "yesNo", value: true },
+      ],
+    });
+    expect(handle.validate(rows)).toEqual({ value: rows });
+    // Leading zeros of an account number stay, since the bank's number is text.
+    expect(handle.fromFormData("payment.number=0042&payment.method=bank")).toEqual({
+      payment: { method: "bank", number: "0042" },
+    });
+    expect(handle.fromFormData("payment.method=card&payment.number=0042")).toEqual({
+      payment: { method: "card", number: 42 },
+    });
+  });
+});
+
 describe("form data under mutations", () => {
   // Card and PayPal for everyone, an invoice for business accounts, and Klarna, with a birth
   // date, where the order ships to Germany, each a variant a mutation appends.
