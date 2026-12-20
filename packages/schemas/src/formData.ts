@@ -295,21 +295,26 @@ export function entriesOf(data: FormInput): Array<[string, FormDataEntryValue]> 
  */
 export interface RowPlaces {
   readonly keys?: Record<string, RowPlaces>;
-  readonly rows?: { readonly order: number[]; readonly at: Record<number, RowPlaces> };
+  readonly rows?: {
+    /** The place of each row, by the index it was posted under. */
+    readonly place: Record<number, number>;
+    readonly at: Record<number, RowPlaces>;
+  };
 }
 
 /** The places of a reading's rows, before its lists are numbered from 0. */
 function placesOf(value: unknown): RowPlaces | undefined {
   if (value instanceof Rows) {
-    const order: number[] = [];
+    const place: Record<number, number> = Object.create(null);
+    let count = 0;
     const at: Record<number, RowPlaces> = Object.create(null);
     for (const key of Object.keys(value.byIndex)) {
       const index = Number(key);
-      order.push(index);
+      place[index] = count++;
       const inner = placesOf(value.byIndex[index]);
       if (inner) at[index] = inner;
     }
-    return { rows: { order, at } };
+    return { rows: { place, at } };
   }
   if (!isPlainObject(value)) return undefined;
   let keys: Record<string, RowPlaces> | undefined;
@@ -337,9 +342,9 @@ function placedSteps(steps: PathStep[], places: RowPlaces | undefined): PathStep
       return step;
     }
     const rows = at && at.rows;
-    const position = rows ? rows.order.indexOf(step.index) : -1;
+    const position = rows && rows.place[step.index];
     at = rows ? rows.at[step.index] : undefined;
-    if (position === -1) return { kind: "items" };
+    if (position === undefined) return { kind: "items" };
     return position === step.index ? step : { kind: "index", index: position };
   });
 }
