@@ -151,7 +151,8 @@ function entriesByKey(list: unknown): Map<string, string> {
     // An issue's wording never decides whether a value passes.
     const compared: Node = { ...entry };
     delete compared.message;
-    entries.set(entry.key, JSON.stringify(compared));
+    // An entry on several fields is one copy per path, which all count.
+    entries.set(entry.key, (entries.get(entry.key) || "") + JSON.stringify(compared));
   }
   return entries;
 }

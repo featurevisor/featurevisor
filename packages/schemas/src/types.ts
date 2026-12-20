@@ -43,8 +43,16 @@ export interface SchemaEvaluationDetails {
   valid: boolean;
   /** Names the rules that answered, so versions of a schema can be compared. */
   hash?: string;
-  /** Each issue by its path, its code, and the mutation that set its rule. */
-  issues: Array<{ path: ReadonlyArray<PathKey>; code: IssueCode; mutation?: string }>;
+  /**
+   * Each issue by its path, its code, the key of the `issues` entry that
+   * reported it, and the mutation that set its rule.
+   */
+  issues: Array<{
+    path: ReadonlyArray<PathKey>;
+    code: IssueCode;
+    refine?: string;
+    mutation?: string;
+  }>;
 }
 
 /** A validation of a schema's rules, as modules see it in `afterEvaluation` and `observeEvaluation`. */

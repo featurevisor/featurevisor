@@ -88,12 +88,30 @@ export interface SchemaIssueEntry {
   description?: string;
   /** Context attributes, segments, features and variables, and `input` leaves over the value validated. */
   conditions: Conditions;
-  /** The field the issue belongs to, by dots relative to the node, or the node itself when absent. */
-  path?: string;
+  /**
+   * The field the issue belongs to, by dots relative to the node, or the node
+   * itself when absent. A list reports the issue at each of its fields, with
+   * the same key, as one entry per path in a datafile.
+   */
+  path?: string | string[];
+  /** Values the message can show beside `refine` and `title`, by name, such as `{price}`. */
+  params?: SchemaIssueParams;
   /** The schema's message for the issue, as a template. An entry with nested `issues` can leave it out, to group them. */
   message?: string;
   /** Entries checked only once this one's conditions match, each joining them with its own. */
   issues?: SchemaIssueEntry[];
+}
+
+/**
+ * One of an `issues` entry's params: a literal, such as `class: deferred`, or
+ * `{ input }`, a field of the entry's node by dots, read when the entry
+ * reports and left out when the value has none.
+ */
+export type SchemaIssueParam = string | number | boolean | { input: string };
+
+/** An `issues` entry's params, by name. */
+export interface SchemaIssueParams {
+  [name: string]: SchemaIssueParam;
 }
 
 /**
@@ -104,6 +122,7 @@ export interface DatafileSchemaIssueEntry {
   key: string;
   conditions: Conditions;
   path?: string;
+  params?: SchemaIssueParams;
   message: string;
 }
 

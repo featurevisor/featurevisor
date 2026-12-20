@@ -307,6 +307,9 @@ function validationAnswer(
   const issues: SchemaEvaluationDetails["issues"] = [];
   for (const issue of run.issues) {
     const item: SchemaEvaluationDetails["issues"][number] = { path: issue.path, code: issue.code };
+    // An entry's key tells apart entries that report at one path. It is authored text, never a value.
+    if (issue.code === "refine" && typeof issue.params.refine === "string")
+      item.refine = issue.params.refine;
     if (issue.mutation !== undefined) item.mutation = issue.mutation;
     issues.push(item);
   }

@@ -5,6 +5,7 @@ import type { ProjectConfig } from "../config";
 import { refineWithMessage } from "./zodHelpers";
 import { suggestKey } from "./diagnostics";
 import { FIELD_BUILT_INS, OPTION_BUILT_INS } from "./schemaAnnotations";
+import { getMessagePlaceholders } from "./messagePlaceholders";
 import { schemaVaries } from "./schemaMutations";
 import { getMetadataZodSchema, requiredMetadataChecks } from "./metadataSchema";
 import { compileSchemaPattern, toUnicodePattern } from "./schemaPatterns";
@@ -623,16 +624,7 @@ export const SCHEMA_ISSUE_PARAMS: Record<string, readonly string[]> = {
   refineError: ["refine", "title"],
 };
 
-/** The placeholders of a message template: `{name}`, with `{{` and `}}` for literal braces. */
-export function getMessagePlaceholders(template: string): string[] {
-  const names: string[] = [];
-  const pattern = /\{\{|\}\}|\{([^{}]*)\}/g;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(template))) {
-    if (match[1] !== undefined) names.push(match[1]);
-  }
-  return names;
-}
+export { getMessagePlaceholders } from "./messagePlaceholders";
 
 const schemaMessagesZodSchema: z.ZodType<SchemaMessages> = z.lazy(() =>
   z.record(
@@ -833,10 +825,62 @@ interface IssueShape {
   key: string;
   description?: string;
   conditions?: unknown;
-  path?: string;
+  path?: string | string[];
+  params?: Record<string, unknown>;
   message?: string;
   issues?: IssueShape[];
 }
+
+/** The params every entry's issue carries, which its own `params` cannot replace. */
+const RESERVED_ENTRY_PARAMS = ["refine", "title"];
+
+/** One of an entry's params: a literal, or `{ input }`, a field of its node. */
+const issueParamZodSchema = z.union([
+  z.string(),
+  z.number().refine(Number.isFinite, "A param's number must be finite."),
+  z.boolean(),
+  z.object({ input: z.string().min(1) }).strict(),
+]);
+
+const issueParamsZodSchema = z
+  .record(z.string(), issueParamZodSchema)
+  .superRefine((params, context) => {
+    for (const name of Object.keys(params)) {
+      if (RESERVED_ENTRY_PARAMS.includes(name)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [name],
+          message: `\`${name}\` is a param every issue carries already, so an entry cannot set it. Give the value another name.`,
+        });
+      } else if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [name],
+          message: `Param "${name}" must be a name a message can write as a placeholder, such as \`price\`, with letters, digits and underscores.`,
+        });
+      }
+    }
+  });
+
+/** An entry's `path`: one field, or a list of distinct fields it reports at each of. */
+const issuePathZodSchema = z.union([
+  z.string().min(1),
+  z
+    .array(z.string().min(1))
+    .min(1, "A list of paths needs at least one.")
+    .superRefine((paths, context) => {
+      paths.forEach((path, index) => {
+        if (paths.indexOf(path) !== index) {
+          context.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [index],
+            message: `\`${path}\` is listed twice. Each field is named once.`,
+          });
+        }
+      });
+    }),
+]);
+
 const issueListZodSchema: z.ZodType<IssueShape[]> = z.lazy(() =>
   z.array(
     z
@@ -844,7 +888,8 @@ const issueListZodSchema: z.ZodType<IssueShape[]> = z.lazy(() =>
         key: z.string().min(1),
         description: z.string().optional(),
         conditions: z.unknown(),
-        path: z.string().min(1).optional(),
+        path: issuePathZodSchema.optional(),
+        params: issueParamsZodSchema.optional(),
         // Required unless the entry nests others, which schemaMutations.ts says.
         message: z.string().min(1).optional(),
         issues: issueListZodSchema.optional(),

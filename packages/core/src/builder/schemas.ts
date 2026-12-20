@@ -304,6 +304,7 @@ function compileIssueEntry<C>(
     key: entry.key,
     conditions,
     ...(entry.path !== undefined ? { path: entry.path } : {}),
+    ...(entry.params !== undefined ? { params: entry.params } : {}),
     message: entry.message,
   } as Omit<SchemaIssueEntry, "conditions"> & { conditions: C };
 }
@@ -471,10 +472,17 @@ function compileSchemaMutations(
 }
 
 /** Issues with conditions written as features' are, and no maintainer's description. */
+/**
+ * A node's issues as a datafile carries them: an entry whose `path` is a list
+ * becomes one entry per path, sharing its key, conditions, params and
+ * message, so every runtime reports it at each field, released ones too.
+ */
 function compileSchemaIssues(entries: SchemaIssueEntry[], options: DatafileSchemaOptions) {
-  return entries.map((entry) =>
-    compileIssueEntry(entry, compileConditions(entry.conditions, options.stringify)),
-  );
+  return entries.flatMap((entry) => {
+    const conditions = compileConditions(entry.conditions, options.stringify);
+    if (!Array.isArray(entry.path)) return [compileIssueEntry(entry, conditions)];
+    return entry.path.map((path) => compileIssueEntry({ ...entry, path }, conditions));
+  });
 }
 
 /** A node as a datafile carries it, without the keys `removedKeys` names, at any depth. */

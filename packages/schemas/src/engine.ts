@@ -778,6 +778,28 @@ export function inputsOf(conditions: unknown, found: (path: string) => void): vo
 }
 
 /**
+ * An entry's `params` for its message: each literal as written, and each
+ * `{ input }` read from the value at the entry's node, left out when the value
+ * has no such field, so the message fills it with nothing.
+ */
+function entryParams(
+  params: NonNullable<DatafileSchemaIssueEntry["params"]>,
+  value: unknown,
+): Record<string, unknown> {
+  const resolved: Record<string, unknown> = {};
+  for (const name of Object.keys(params)) {
+    if (name === "refine" || name === "title") continue;
+    const param = params[name];
+    if (isPlainObject(param)) {
+      if (typeof param.input !== "string") continue;
+      const read = readInput(value, param.input);
+      if (read !== undefined) resolved[name] = read;
+    } else resolved[name] = param;
+  }
+  return resolved;
+}
+
+/**
  * An object's `issues`: after its own rules, each entry whose conditions match
  * reports its issue at its path, with that field's title and the messages
  * around it. An entry waits while an issue of shape sits at or inside its path,
@@ -816,7 +838,14 @@ function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate 
         title: parts.length > 0 ? titleOf(field, resolve) : at.title,
         own: entry.message,
       };
-      report(run, target, "refine", { refine: entry.key });
+      // The entry's own params, read only now that it reports, never over `refine` or `title`.
+      const params = entry.params ? entryParams(entry.params, value) : undefined;
+      report(
+        run,
+        target,
+        "refine",
+        params ? { ...params, refine: entry.key } : { refine: entry.key },
+      );
     }
   };
 }

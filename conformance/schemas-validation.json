@@ -4736,6 +4736,289 @@
         "code": "x"
       },
       "issues": []
+    },
+    {
+      "name": "an issue entry's literal params fill its message and join its issue's params",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer"
+            },
+            "price": {
+              "type": "integer"
+            }
+          },
+          "issues": [
+            {
+              "key": "depositTooHigh",
+              "conditions": [
+                {
+                  "input": "deposit",
+                  "operator": "greaterThanOrEquals",
+                  "valueFrom": {
+                    "input": "price"
+                  }
+                }
+              ],
+              "path": "deposit",
+              "params": {
+                "class": "deferred",
+                "rank": 2,
+                "blocking": true
+              },
+              "message": "The deposit is {class}"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 900,
+        "price": 800
+      },
+      "issues": [
+        {
+          "code": "refine",
+          "path": [
+            "deposit"
+          ],
+          "params": {
+            "class": "deferred",
+            "rank": 2,
+            "blocking": true,
+            "refine": "depositTooHigh"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an issue entry's input param reads a field of its node when it reports",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer"
+            },
+            "price": {
+              "type": "integer"
+            }
+          },
+          "issues": [
+            {
+              "key": "depositTooHigh",
+              "conditions": [
+                {
+                  "input": "deposit",
+                  "operator": "greaterThanOrEquals",
+                  "valueFrom": {
+                    "input": "price"
+                  }
+                }
+              ],
+              "path": "deposit",
+              "params": {
+                "price": {
+                  "input": "price"
+                }
+              },
+              "message": "The deposit must be below the price of {price}"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 900,
+        "price": 800
+      },
+      "issues": [
+        {
+          "code": "refine",
+          "path": [
+            "deposit"
+          ],
+          "params": {
+            "price": 800,
+            "refine": "depositTooHigh"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an issue entry's input param is left out when the value has no such field",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            },
+            "phone": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "issues": [
+            {
+              "key": "contactMissing",
+              "conditions": [
+                {
+                  "input": "email",
+                  "operator": "notExists"
+                },
+                {
+                  "input": "phone",
+                  "operator": "notExists"
+                }
+              ],
+              "params": {
+                "label": {
+                  "input": "label"
+                }
+              },
+              "message": "Give a way to reach {label}"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {},
+      "issues": [
+        {
+          "code": "refine",
+          "path": [],
+          "params": {
+            "refine": "contactMissing"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an issue entry's params never replace refine or title",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string",
+              "annotations": {
+                "title": "Email"
+              }
+            }
+          },
+          "issues": [
+            {
+              "key": "emailMissing",
+              "conditions": [
+                {
+                  "input": "email",
+                  "operator": "notExists"
+                }
+              ],
+              "path": "email",
+              "params": {
+                "refine": "other",
+                "title": "Other"
+              },
+              "message": "{title} is needed"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {},
+      "issues": [
+        {
+          "code": "refine",
+          "path": [
+            "email"
+          ],
+          "params": {
+            "refine": "emailMissing",
+            "title": "Email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an entry built once per path reports at each with the same key",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            },
+            "phone": {
+              "type": "string"
+            }
+          },
+          "issues": [
+            {
+              "key": "contactMissing",
+              "conditions": [
+                {
+                  "input": "email",
+                  "operator": "notExists"
+                },
+                {
+                  "input": "phone",
+                  "operator": "notExists"
+                }
+              ],
+              "path": "email",
+              "message": "Give a phone number or an email"
+            },
+            {
+              "key": "contactMissing",
+              "conditions": [
+                {
+                  "input": "email",
+                  "operator": "notExists"
+                },
+                {
+                  "input": "phone",
+                  "operator": "notExists"
+                }
+              ],
+              "path": "phone",
+              "message": "Give a phone number or an email"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {},
+      "issues": [
+        {
+          "code": "refine",
+          "path": [
+            "email"
+          ],
+          "params": {
+            "refine": "contactMissing"
+          }
+        },
+        {
+          "code": "refine",
+          "path": [
+            "phone"
+          ],
+          "params": {
+            "refine": "contactMissing"
+          }
+        }
+      ]
     }
   ]
 }

@@ -822,6 +822,175 @@ issues:
     }
   });
 
+  test("an entry on several fields with params lints, and builds one datafile entry per path", async () => {
+    const files = {
+      "schemas/contact.yml": `description: How to reach someone
+
+tags:
+  - web
+
+type: object
+
+properties:
+  email:
+    type: string
+  phone:
+    type: string
+  name:
+    type: string
+
+issues:
+  - key: contactMissing
+    conditions:
+      - input: email
+        operator: notExists
+      - input: phone
+        operator: notExists
+    path: [email, phone]
+    params:
+      name:
+        input: name
+      group: contact
+    message: Give {name} a phone number or an email
+`,
+    };
+    expect(await lint(files)).toEqual([]);
+
+    const { root, projectConfig, datasource } = createProject(files);
+    try {
+      const datafile = await getCustomDatafile({
+        projectConfig,
+        datasource,
+        environment: "production",
+        tag: "web",
+        revision: "1",
+      });
+      const entries = (datafile.schemas!.contact as any).issues;
+      expect(
+        entries.map(({ key, path, params, message }: any) => [key, path, params, message]),
+      ).toEqual([
+        [
+          "contactMissing",
+          "email",
+          { name: { input: "name" }, group: "contact" },
+          "Give {name} a phone number or an email",
+        ],
+        [
+          "contactMissing",
+          "phone",
+          { name: { input: "name" }, group: "contact" },
+          "Give {name} a phone number or an email",
+        ],
+      ]);
+
+      // Released runtimes report each copy, and this one fills the params.
+      const f = createFeaturevisor({ datafile, logLevel: "fatal" });
+      const result = createSchemas(f).validate("contact", { name: "Ada" });
+      expect(result.issues!.map(({ path, message, params }) => [path, message, params])).toEqual([
+        [
+          ["email"],
+          "Give Ada a phone number or an email",
+          { name: "Ada", group: "contact", refine: "contactMissing" },
+        ],
+        [
+          ["phone"],
+          "Give Ada a phone number or an email",
+          { name: "Ada", group: "contact", refine: "contactMissing" },
+        ],
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("lint checks an entry's path list and params", async () => {
+    const errors = await lint({
+      "schemas/contact.yml": `description: How to reach someone
+
+type: object
+
+properties:
+  email:
+    type: string
+  phone:
+    type: string
+
+issues:
+  - key: unknownField
+    conditions: input('email') == null
+    path: [email, fax]
+    message: Unknown
+  - key: unknownRead
+    conditions: input('email') == null
+    params:
+      who:
+        input: nme
+    message: Hello {who}
+  - key: unknownPlaceholder
+    conditions: input('email') == null
+    message: Hello {nobody}, see {refine}
+  - key: grouping
+    conditions: input('phone') == null
+    params:
+      group: contact
+    issues:
+      - key: nested
+        conditions: input('email') == null
+        message: Nested
+`,
+      "schemas/reserved.yml": `description: Params a schema cannot set
+
+type: object
+
+properties:
+  email:
+    type: string
+
+issues:
+  - key: twice
+    conditions: input('email') == null
+    path: [email, email]
+    message: Twice
+  - key: reserved
+    conditions: input('email') == null
+    params:
+      title: Mine
+    message: Reserved
+`,
+    });
+    const byFile = (file: string) =>
+      errors.filter(({ key }) => key === file).map(({ at, message }) => [at, message]);
+    expect(byFile("contact")).toEqual(
+      expect.arrayContaining([
+        [
+          "issues.0.path.1",
+          "`fax` names no field of this node, whose fields are email, phone. An issue's path is relative to the node it sits on.",
+        ],
+        [
+          "issues.1.params.who.input",
+          "`nme` names no field of this node, whose fields are email, phone. A param reads a field relative to the node the issue sits on.",
+        ],
+        [
+          "issues.2.message",
+          'Placeholder "{nobody}" is neither a param of this issue nor one every issue carries. Use {refine}, {title}, add it to `params`, or write {{ and }} for literal braces.',
+        ],
+        [
+          "issues.3.params",
+          "An issue's `params` fill its `message`, so an entry that only groups others takes none. Set them on the entries it groups.",
+        ],
+      ]),
+    );
+    expect(byFile("reserved")).toEqual(
+      expect.arrayContaining([
+        ["issues.0.path.1", "`email` is listed twice. Each field is named once."],
+        [
+          "issues.1.params.title",
+          "`title` is a param every issue carries already, so an entry cannot set it. Give the value another name.",
+        ],
+      ]),
+    );
+  });
+
   test("lint checks every issue entry", async () => {
     const errors = await lint({
       "schemas/broken.yml": `description: Broken issues

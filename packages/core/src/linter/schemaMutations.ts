@@ -20,6 +20,7 @@ import {
   type SchemaNode,
 } from "../schemaNodes";
 import { getInputLeafIssues } from "./conditionSchema";
+import { getMessagePlaceholders } from "./messagePlaceholders";
 import { valueMatchesSchema } from "./featureSchema";
 import { findReservedSchemaNames } from "./reservedNames";
 import { getSchemaAnnotationFindings } from "./schemaAnnotations";
@@ -671,11 +672,43 @@ export function getSchemaMutationFindings(
               "An issue's conditions read at least one `input`, or it would fail every value for everyone they match. They say when a value fails, such as `input('confirmPassword') != input('password')`.",
           });
         }
-        if (typeof entry.path === "string" && !namesField(node, entry.path, schemasByKey)) {
-          findings.push({
-            path: [...here, "path"],
-            message: `\`${entry.path}\` names no field of this node, whose fields are ${fieldNames(node, schemasByKey)}. An issue's path is relative to the node it sits on.`,
+        // One field, or each of a list, relative to the node.
+        const paths = typeof entry.path === "string" ? [entry.path] : entry.path;
+        if (Array.isArray(paths)) {
+          paths.forEach((fieldPath, index) => {
+            if (typeof fieldPath !== "string" || namesField(node, fieldPath, schemasByKey)) return;
+            findings.push({
+              path: Array.isArray(entry.path) ? [...here, "path", index] : [...here, "path"],
+              message: `\`${fieldPath}\` names no field of this node, whose fields are ${fieldNames(node, schemasByKey)}. An issue's path is relative to the node it sits on.`,
+            });
           });
+        }
+        const params = isSchemaNode(entry.params) ? entry.params : undefined;
+        if (params && entry.message === undefined) {
+          findings.push({
+            path: [...here, "params"],
+            message:
+              "An issue's `params` fill its `message`, so an entry that only groups others takes none. Set them on the entries it groups.",
+          });
+        }
+        for (const [name, param] of Object.entries(params || {})) {
+          if (!isSchemaNode(param) || typeof param.input !== "string") continue;
+          if (namesField(node, param.input, schemasByKey)) continue;
+          findings.push({
+            path: [...here, "params", name, "input"],
+            message: `\`${param.input}\` names no field of this node, whose fields are ${fieldNames(node, schemasByKey)}. A param reads a field relative to the node the issue sits on.`,
+          });
+        }
+        if (typeof entry.message === "string") {
+          // Every issue carries `refine` and `title`, and an entry's issue its own params too.
+          const names = ["refine", "title", ...Object.keys(params || {})];
+          for (const placeholder of getMessagePlaceholders(entry.message)) {
+            if (names.includes(placeholder)) continue;
+            findings.push({
+              path: [...here, "message"],
+              message: `Placeholder "{${placeholder}}" is neither a param of this issue nor one every issue carries. Use ${names.map((name) => `{${name}}`).join(", ")}, add it to \`params\`, or write {{ and }} for literal braces.`,
+            });
+          }
         }
         visitEntries(nested, [...here, "issues"], reads);
       });
