@@ -13,7 +13,7 @@ export function ProfileSettings({ record, save }) {
   const [done, setDone] = useState()
   // The last record the server accepted.
   const saved = useRef(values)
-  // Fields that failed. Each is tried again when another one saves.
+  // Fields that are not saved yet. Each is tried again when another one saves.
   const waiting = useRef([])
   const queue = useRef(Promise.resolve())
 
@@ -26,6 +26,7 @@ export function ProfileSettings({ record, save }) {
 
   const store = async (path, values) => {
     let next = saved.current
+    const sent = []
     const failed = []
     const found = []
 
@@ -37,22 +38,27 @@ export function ProfileSettings({ record, save }) {
       if (result.issues) {
         failed.push(each)
         found.push(...result.issues)
-      } else next = result.value
+      } else {
+        sent.push(each)
+        next = result.value
+      }
     }
 
     waiting.current = failed
     setIssues(found)
-    if (next === saved.current) return
+    if (sent.length === 0) return
 
     try {
       await save(next)
       saved.current = next
-      setDone({ path, value: valueAt(values, path) })
+      setDone({ paths: sent, values })
     } catch {
-      waiting.current = [...failed, path]
+      // Nothing of it was stored, so all of it waits.
+      waiting.current = [...failed, ...sent]
+      const message = 'Not saved. Try again'
       setIssues([
         ...found,
-        { path: path.split('.'), message: 'Not saved. Try again' },
+        ...sent.map((each) => ({ path: each.split('.'), message })),
       ])
     }
   }
@@ -69,7 +75,8 @@ export function ProfileSettings({ record, save }) {
 
   // Not for a field that was changed again since.
   const isDone = ({ path }) =>
-    done?.path === path && done.value === valueAt(values, path)
+    done?.paths.includes(path) &&
+    valueAt(done.values, path) === valueAt(values, path)
 
   return (
     <form noValidate>

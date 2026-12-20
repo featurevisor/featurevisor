@@ -22,6 +22,8 @@ module.exports = {
     "^@featurevisor/signals$": "<rootDir>/../signals/src",
     "^@featurevisor/signals/react$": "<rootDir>/../signals/src/react",
     "^@featurevisor/schemas$": "<rootDir>/../schemas/src",
+    // The example shop's components, which the specs render too, import it by name.
+    "^@featurevisor/schemas-react$": "<rootDir>/src",
     "^@featurevisor/schemas/internal$": "<rootDir>/../schemas/src/internal",
   },
 };

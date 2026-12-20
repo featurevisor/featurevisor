@@ -1,15 +1,16 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 
-export function useDraft(view, save, delay = 800) {
-  const draft = JSON.stringify({ values: view.payload, hash: view.hash })
-  // What the form started with is nobody's edit, so it is not kept.
-  const started = useRef(draft)
+const textOf = ({ payload, hash }) => JSON.stringify({ values: payload, hash })
+
+// Keeps a draft of what differs from what is saved, once typing pauses. `keep`
+// gets no draft when nothing differs.
+export function useDraft(view, saved, keep, delay = 800) {
+  const text = textOf(view)
+  const draft = text === textOf(saved) ? undefined : text
 
   useEffect(() => {
-    if (draft === started.current) return
-    started.current = undefined
-    const timer = setTimeout(() => save(draft), delay)
+    const timer = setTimeout(() => keep(draft), draft ? delay : 0)
 
     return () => clearTimeout(timer)
-  }, [draft, save, delay])
+  }, [draft, keep, delay])
 }

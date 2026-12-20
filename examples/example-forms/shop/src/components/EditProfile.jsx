@@ -1,25 +1,21 @@
 import { useCallback } from 'react'
 import { useSchema } from '@featurevisor/schemas-react'
-import { readDraft } from '../drafts'
+import { keepDraft, readDraft } from '../drafts'
 import { SchemaForm } from './SchemaForm'
 
 export function EditProfile({ record, onSave }) {
   const { hash } = useSchema('profile')
   const key = `draft:profile:${record.id}`
-  const keep = useCallback((draft) => localStorage.setItem(key, draft), [key])
+  const keep = useCallback((draft) => keepDraft(key, draft), [key])
 
   return (
     <SchemaForm
       key={record.id}
       schemaKey="profile"
-      record={readDraft(key, hash) ?? record}
+      record={record}
+      draft={readDraft(key, hash)}
       onDraft={keep}
-      onSubmit={async (value) => {
-        const issues = await onSave(record.id, value)
-        if (!issues) localStorage.removeItem(key)
-
-        return issues
-      }}
+      onSubmit={(value) => onSave(record.id, value)}
     />
   )
 }

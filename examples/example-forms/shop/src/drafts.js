@@ -13,6 +13,12 @@ export function forDraft(view) {
   return { payload, hash: view.hash }
 }
 
+// Keeps a draft, or forgets the one that is there.
+export function keepDraft(key, draft) {
+  if (draft) localStorage.setItem(key, draft)
+  else localStorage.removeItem(key)
+}
+
 // The values of a draft, unless the schema has changed since or the text is broken.
 export function readDraft(key, hash) {
   try {

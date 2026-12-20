@@ -56,17 +56,28 @@ function Waiting() {
   )
 }
 
-// Saves the form's draft while someone types.
-function Draft({ view, save }) {
-  useDraft(forDraft(view), save)
+// Keeps the form's draft while someone types.
+function Draft({ view, saved, keep }) {
+  useDraft(forDraft(view), forDraft(saved), keep)
   return null
 }
 
-function Form({ schemaKey, record, components = {}, onSubmit, onDraft }) {
+function Form({
+  schemaKey,
+  record,
+  draft,
+  components = {},
+  onSubmit,
+  onDraft,
+}) {
   const t = useT()
   const locale = useLocale()
   const schema = useSchema(schemaKey)
-  const [values, setValues] = useState(() => schema.startingValues(record))
+  // What the server has, which needs no draft: the record, then what it accepts.
+  const [saved, setSaved] = useState(() => schema.startingValues(record))
+  const [values, setValues] = useState(() =>
+    draft ? schema.startingValues(draft) : saved,
+  )
   const [issues, setIssues] = useState([])
   const [sending, setSending] = useState(false)
   // The fields that changed since the form was last sent.
@@ -187,6 +198,11 @@ function Form({ schemaKey, record, components = {}, onSubmit, onDraft }) {
       const found = issues ?? (await onSubmit(value)) ?? []
       // One about a value that was changed meanwhile is out of date.
       show(clearIssues(found, edited.current))
+      if (found.length > 0) return
+
+      setSaved(values)
+      // The page may have moved on by now. What was typed meanwhile stays a draft.
+      if (edited.current.length === 0) onDraft?.(undefined)
     } finally {
       setSending(false)
     }
@@ -209,7 +225,9 @@ function Form({ schemaKey, record, components = {}, onSubmit, onDraft }) {
           <p>{t('form.toFix', { count: issues.length })}</p>
         )}
       </div>
-      {onDraft && !sending && <Draft view={form} save={onDraft} />}
+      {onDraft && (
+        <Draft view={form} saved={schema.withInput(saved)} keep={onDraft} />
+      )}
       <button type="submit">
         {t(form.annotations.submitLabel ?? 'form.continue')}
       </button>
