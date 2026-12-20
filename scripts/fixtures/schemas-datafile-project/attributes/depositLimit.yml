@@ -1,0 +1,3 @@
+description: The largest deposit this account may pay, in cents, from the service that owns it
+
+type: integer

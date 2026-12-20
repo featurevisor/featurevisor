@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 
-import { isNode, mutateEntries, walkSchemaNodes } from "./schemaNodes";
+import { describeRead, isNode, mutateEntries, READ_KEYWORDS, walkSchemaNodes } from "./schemaNodes";
 import { OverviewSection } from "./ui";
 import { getEntityRoute } from "../entityTypes";
 import {
@@ -327,6 +327,19 @@ function TypeLabel(props: { node: Node; setKey?: string }) {
   return null;
 }
 
+/** What each keyword asks with what it reads, as `range` words a written one: `at least variable minimumOrderTotal`. */
+const READ_RULES: Record<(typeof READ_KEYWORDS)[number], (read: string) => string> = {
+  minimum: (read) => `at least ${read}`,
+  maximum: (read) => `at most ${read}`,
+  exclusiveMinimum: (read) => `above ${read}`,
+  exclusiveMaximum: (read) => `below ${read}`,
+  minLength: (read) => `at least ${read} characters`,
+  maxLength: (read) => `up to ${read} characters`,
+  minItems: (read) => `at least ${read} items`,
+  maxItems: (read) => `up to ${read} items`,
+  enum: (read) => `one of ${read}`,
+};
+
 /** What each `format` asks of text, as a person reads it. */
 const FORMAT_RULES: Record<string, string> = {
   date: "a date",
@@ -344,6 +357,10 @@ function rulesOf(node: Node): React.ReactNode[] {
   if (length) rules.push(length);
   const bounds = range(node.minimum, node.maximum);
   if (bounds) rules.push(bounds);
+  for (const keyword of READ_KEYWORDS) {
+    const read = describeRead(node[keyword]);
+    if (read) rules.push(READ_RULES[keyword](read));
+  }
   if (typeof node.exclusiveMinimum === "number") rules.push(`above ${node.exclusiveMinimum}`);
   if (typeof node.exclusiveMaximum === "number") rules.push(`below ${node.exclusiveMaximum}`);
   if (typeof node.multipleOf === "number") rules.push(`a multiple of ${node.multipleOf}`);

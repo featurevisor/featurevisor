@@ -8,6 +8,16 @@ import type {
 
 import { FORMAT_NAMES, matchesFormat } from "./formats.js";
 import {
+  readInput,
+  readKeywords,
+  readSource,
+  resolveKeywords,
+  unsupportedRead,
+  type Candidate,
+  type Reader,
+  type Tightened,
+} from "./keywords.js";
+import {
   chooseMessage,
   type MessageLookup,
   type MessageScope,
@@ -19,6 +29,8 @@ import type { IssueCode, PathKey, SchemaIssue, SchemasOptions } from "./types.js
 /** Where validation is in a value: its path, its message path and the schema messages around it. */
 export interface Position extends MessageLookup {
   readonly path: ReadonlyArray<PathKey>;
+  /** The object the field sits in, whose fields a lookup's key can read. */
+  readonly around?: unknown;
 }
 
 /** One validation: where issues go and how they are worded. */
@@ -36,6 +48,8 @@ export interface Run {
   depth?: number;
   /** Answers a mutation's or an issue entry's conditions, in the schema's package evaluation. */
   readonly match: Matcher;
+  /** Reads what a keyword or an entry's param names, in the same evaluation, where the SDK can. */
+  readonly read?: Reader;
 }
 
 export type Validate = (value: unknown, run: Run, at: Position) => void;
@@ -54,7 +68,14 @@ export type Failure =
   /** A check in code or an option source's lookup that throws or rejects, by its key and its path. */
   | { code: "schema_check_error"; schema: string; check: string; path: string; error: unknown }
   /** A key or a `format` this release does not read, from a newer release, by its name. */
-  | { code: "schema_keyword_unsupported"; schema: string; keyword: string; format?: string };
+  | { code: "schema_keyword_unsupported"; schema: string; keyword: string; format?: string }
+  /** A keyword's value that has none, or one the keyword cannot use, by what it reads. */
+  | {
+      code: "schema_read_missing" | "schema_read_invalid" | "schema_read_skipped";
+      schema: string;
+      keyword: string;
+      read: string;
+    };
 
 /**
  * A compiled schema by key in the current datafile, for references, or
@@ -375,15 +396,35 @@ export function compilePattern(source: string): RegExp | null {
   }
 }
 
-function compileString(node: Node, resolve: Resolve): Validate {
-  const minLength = typeof node.minLength === "number" ? node.minLength : undefined;
-  const maxLength = typeof node.maxLength === "number" ? node.maxLength : undefined;
+/**
+ * A type's rules. `rules` is the node itself, or a copy whose keywords hold what
+ * they read, for a node that reads any.
+ */
+type ValidateTyped = (value: unknown, run: Run, at: Position, rules: Node) => void;
+
+/** A keyword that holds a number, or undefined without one. */
+function numberIn(node: Record<string, unknown>, keyword: string): number | undefined {
+  return typeof node[keyword] === "number" ? (node[keyword] as number) : undefined;
+}
+
+/** What a type's rules take from a node, worked out once for the node itself and again for a copy that holds what it read. */
+function ofRules<T>(node: Node, take: (rules: Node) => T): (rules: Node) => T {
+  const own = take(node);
+  return (rules) => (rules === node ? own : take(rules));
+}
+
+function compileString(node: Node, resolve: Resolve): ValidateTyped {
+  const lengths = ofRules(node, (rules) => ({
+    minLength: numberIn(rules, "minLength"),
+    maxLength: numberIn(rules, "maxLength"),
+  }));
   const format = node.format;
   const source = typeof node.pattern === "string" ? node.pattern : undefined;
   const pattern = source !== undefined ? resolve.pattern(source) : undefined;
 
-  return (value, run, at) => {
+  return (value, run, at, rules) => {
     const text = value as string;
+    const { minLength, maxLength } = lengths(rules);
     if (format !== undefined && !matchesFormat(format, text)) report(run, at, "format", { format });
     if (minLength !== undefined || maxLength !== undefined) {
       const length = codePointLength(text);
@@ -403,20 +444,19 @@ function compileString(node: Node, resolve: Resolve): Validate {
 
 /** The keywords a number's rules hold, each only when it is a number. */
 export function numbersOf(node: Record<string, unknown>) {
-  const read = (keyword: string) =>
-    typeof node[keyword] === "number" ? (node[keyword] as number) : undefined;
   return {
-    minimum: read("minimum"),
-    maximum: read("maximum"),
-    exclusiveMinimum: read("exclusiveMinimum"),
-    exclusiveMaximum: read("exclusiveMaximum"),
-    multipleOf: read("multipleOf"),
+    minimum: numberIn(node, "minimum"),
+    maximum: numberIn(node, "maximum"),
+    exclusiveMinimum: numberIn(node, "exclusiveMinimum"),
+    exclusiveMaximum: numberIn(node, "exclusiveMaximum"),
+    multipleOf: numberIn(node, "multipleOf"),
   };
 }
 
-function compileNumber(node: Node): Validate {
-  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = numbersOf(node);
-  return (value, run, at) => {
+function compileNumber(node: Node): ValidateTyped {
+  const numbers = ofRules(node, numbersOf);
+  return (value, run, at, rules) => {
+    const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = numbers(rules);
     const number = value as number;
     if (minimum !== undefined && number < minimum)
       report(run, at, "minimum", { minimum, value: number });
@@ -431,13 +471,16 @@ function compileNumber(node: Node): Validate {
   };
 }
 
-function compileArray(node: Node, resolve: Resolve): Validate {
-  const minItems = typeof node.minItems === "number" ? node.minItems : undefined;
-  const maxItems = typeof node.maxItems === "number" ? node.maxItems : undefined;
+function compileArray(node: Node, resolve: Resolve): ValidateTyped {
+  const counts = ofRules(node, (rules) => ({
+    minItems: numberIn(rules, "minItems"),
+    maxItems: numberIn(rules, "maxItems"),
+  }));
   const unique = node.uniqueItems === true;
   const items = node.items !== undefined ? compileNode(node.items, resolve) : undefined;
-  return (value, run, at) => {
+  return (value, run, at, rules) => {
     const list = value as unknown[];
+    const { minItems, maxItems } = counts(rules);
     if (minItems !== undefined && list.length < minItems) {
       report(run, at, "minItems", { minItems, count: list.length });
     }
@@ -456,7 +499,7 @@ function compileArray(node: Node, resolve: Resolve): Validate {
     }
     const mpath = [...at.mpath, "[]"];
     for (let index = 0; index < list.length; index++) {
-      const item = { path: [...at.path, index], mpath, scopes: at.scopes };
+      const item = { path: [...at.path, index], mpath, scopes: at.scopes, around: at.around };
       if (items) items(list[index], run, item);
       else if (typeof list[index] !== "string") {
         // An array without `items` holds strings only.
@@ -516,7 +559,9 @@ function compileObject(node: Node, resolve: Resolve): Validate {
       compiledProperties.set(key, compileNode(properties[key], resolve));
   }
   // Without `dependentRequired`, what an object requires is the same for every value.
-  const required = isPlainObject(node.dependentRequired) ? undefined : requiredKeys(node, {});
+  const required = isPlainObject(node.dependentRequired)
+    ? undefined
+    : Array.from(requiredKeys(node, {}));
   const additional = node.additionalProperties;
   const compiledAdditional = isPlainObject(additional)
     ? compileNode(additional, resolve)
@@ -526,8 +571,8 @@ function compileObject(node: Node, resolve: Resolve): Validate {
     const object = value as Record<string, unknown>;
 
     // Each key the object requires must be there, whatever `properties` holds.
-    (required || requiredKeys(node, object)).forEach((dependentOn, key) => {
-      if (hasOwn(object, key) && object[key] !== undefined) return;
+    for (const [key, dependentOn] of required || requiredKeys(node, object)) {
+      if (hasOwn(object, key) && object[key] !== undefined) continue;
       const field = childOf(properties, key);
       report(
         run,
@@ -535,7 +580,7 @@ function compileObject(node: Node, resolve: Resolve): Validate {
         "required",
         missingParams(key, dependentOn),
       );
-    });
+    }
 
     for (const key of Object.keys(object)) {
       const child = object[key];
@@ -547,6 +592,7 @@ function compileObject(node: Node, resolve: Resolve): Validate {
           path: [...at.path, key],
           mpath: [...at.mpath, key],
           scopes: at.scopes,
+          around: object,
         });
       } else if (additional === true) {
         continue;
@@ -555,6 +601,7 @@ function compileObject(node: Node, resolve: Resolve): Validate {
           path: [...at.path, key],
           mpath: [...at.mpath, "*"],
           scopes: at.scopes,
+          around: object,
         });
       } else if (properties || additional !== undefined) {
         // Anything but `true` or a schema, `false` included, takes no key beyond `properties`.
@@ -603,8 +650,10 @@ function compileRules(node: Node, resolve: Resolve): Validate {
 
   if (Array.isArray(node.oneOf)) return compileOneOf(node, resolve);
 
+  const ofType = compileTyped(node, resolve);
+  const own: Validate = (value, run, at) => ofType(value, run, at, node);
   // A listed timestamp must still be one, so its typed rules run after the value matches.
-  const typed = node.format === "date-time" ? compileTyped(node, resolve) : undefined;
+  const typed = node.format === "date-time" ? own : undefined;
 
   if ("const" in node) {
     return (value, run, at) => {
@@ -613,21 +662,77 @@ function compileRules(node: Node, resolve: Resolve): Validate {
     };
   }
 
-  if (Array.isArray(node.enum)) {
-    const options = node.enum as unknown[];
+  const listed = (options: unknown[], value: unknown, run: Run, at: Position) => {
+    if (!options.some((option) => sameJson(value, option))) {
+      const titles = titlesOf(options.map((option) => optionEntry(node, option)));
+      report(run, at, "enum", { options, ...titles });
+    } else typed?.(value, run, at);
+  };
+
+  const names = readKeywords(node);
+  if (names.length > 0) {
     return (value, run, at) => {
-      if (!options.some((option) => sameJson(value, option))) {
-        const titles = titlesOf(options.map((option) => optionEntry(node, option)));
-        report(run, at, "enum", { options, ...titles });
-      } else typed?.(value, run, at);
+      // An SDK whose evaluations read nothing for a package cannot say what a source holds,
+      // while values written in place, as a table's or a tightened limit's, need none of it.
+      let unread = false;
+      const read = run.read || (() => void (unread = true));
+      const found = resolveKeywords(node, names, read, at.around, sameJson);
+      if (unread || found.problem) {
+        resolve.fail(
+          found.problem && !unread
+            ? { ...found.problem, schema: run.schema }
+            : { code: "schema_keyword_unsupported", schema: run.schema, keyword: names[0] },
+        );
+        report(run, at, "refineError", {});
+        return;
+      }
+      for (const skipped of found.skipped || [])
+        resolve.fail({ ...skipped, code: "schema_read_skipped", schema: run.schema });
+      const { rules, winners } = found;
+      const start = run.issues.length;
+      const here = winners ? withWinners(at, winners) : at;
+      if (Array.isArray(rules.enum)) listed(rules.enum, value, run, here);
+      else ofType(value, run, here, rules as Node);
+      if (!winners) return;
+      // The limit that binds is the winner's, so its mutation set the rule, whichever came last.
+      for (let index = start; index < run.issues.length; index++) {
+        const issue = run.issues[index] as { mutation?: string } & SchemaIssue;
+        const winner = issue.path.length === at.path.length ? winners[issue.code] : undefined;
+        if (winner) issue.mutation = winner.mutation;
+      }
     };
   }
 
-  return compileTyped(node, resolve);
+  if (Array.isArray(node.enum)) {
+    const options = node.enum as unknown[];
+    return (value, run, at) => listed(options, value, run, at);
+  }
+
+  return own;
+}
+
+/**
+ * Where a field with tightened keywords is worded: each winner's own message
+ * for its keyword, read where its mutation writes it, so a message further out
+ * still wins over it, and it wins over those further in.
+ */
+function withWinners(at: Position, winners: Record<string, Candidate>): Position {
+  let { scopes } = at;
+  for (const keyword of Object.keys(winners)) {
+    const { message, depth = 0 } = winners[keyword];
+    if (message === undefined) continue;
+    const base = at.mpath.length - depth;
+    let messages: SchemaMessages = { [keyword]: message };
+    for (let step = at.mpath.length - 1; step >= base; step--)
+      messages = { [at.mpath[step]]: messages };
+    const before = scopes.filter((scope) => scope.base < base);
+    scopes = [...before, { messages, base }, ...scopes.filter((scope) => scope.base >= base)];
+  }
+  return { ...at, scopes };
 }
 
 /** A node's rules by its type: the type itself, then the keywords that type takes. */
-function compileTyped(node: Node, resolve: Resolve): Validate {
+function compileTyped(node: Node, resolve: Resolve): ValidateTyped {
   const type = node.type as string | undefined;
   // A type it does not know, such as `null` or an inherited name like `constructor`, fails every value.
   const check: ((value: unknown) => boolean) | undefined =
@@ -640,26 +745,16 @@ function compileTyped(node: Node, resolve: Resolve): Validate {
   const array = !type || type === "array" ? compileArray(node, resolve) : undefined;
   const object = !type || type === "object" ? compileObject(node, resolve) : undefined;
 
-  return (value, run, at) => {
+  return (value, run, at, rules) => {
     if (check && !check(value)) {
       report(run, at, "type", { type, received: kindOf(value) });
       return;
     }
-    if (typeof value === "string") string?.(value, run, at);
-    else if (typeof value === "number") number?.(value, run, at);
-    else if (Array.isArray(value)) array?.(value, run, at);
+    if (typeof value === "string") string?.(value, run, at, rules);
+    else if (typeof value === "number") number?.(value, run, at, rules);
+    else if (Array.isArray(value)) array?.(value, run, at, rules);
     else if (isPlainObject(value)) object?.(value, run, at);
   };
-}
-
-/** The value at a dot path inside a value, through own keys only, for `input` leaves. */
-function readInput(value: unknown, path: string): unknown {
-  let current = value;
-  for (const part of path.split(".")) {
-    if (!current || typeof current !== "object" || !hasOwn(current, part)) return undefined;
-    current = (current as Record<string, unknown>)[part];
-  }
-  return current;
 }
 
 /**
@@ -733,6 +828,80 @@ export function matchingMutations(node: Node, value: unknown, match: Matcher): s
   return id;
 }
 
+/** An operation as a datafile holds it, the SDK's own or one only schemas have. */
+interface SchemaOperation {
+  op: string;
+  path: ReadonlyArray<string | number | object>;
+  value?: unknown;
+}
+
+/** The value a path of keys and indexes leads to in a node's rules, or undefined. */
+function valueAt(rules: unknown, path: SchemaOperation["path"]): unknown {
+  let current = rules;
+  for (const part of path) {
+    if (Array.isArray(current) && typeof part === "number") current = current[part];
+    else if (typeof part === "string") current = childOf(current, part);
+    else return undefined;
+  }
+  return current;
+}
+
+/**
+ * The path a mutation writes a field's message for a keyword at, from the
+ * path of the keyword's own rule: `messages.total.maximum` for
+ * `properties.total.maximum`.
+ */
+function messagePath(path: SchemaOperation["path"]): (string | number | object)[] {
+  const fields: (string | number | object)[] = [];
+  for (let index = 0; index < path.length - 1; index++) {
+    if (path[index] === "properties") fields.push(path[++index]);
+    else if (path[index] === "items") fields.push("[]");
+    else if (path[index] === "additionalProperties") fields.push("*");
+  }
+  return ["messages", ...fields, path[path.length - 1]];
+}
+
+/**
+ * Applies one mutation's operations. The SDK applies all it knows. `tighten`
+ * is the package's own: which value is stricter may be known only when a
+ * value is validated, so the keyword keeps each one it was given, with the
+ * message the same mutation writes for it, which then shows only if it wins.
+ */
+function applyMutation(rules: Node, mutation: DatafileSchemaMutation): Node {
+  const operations = mutation.operations as unknown as SchemaOperation[];
+  const tightens = operations.filter(({ op }) => op === "tighten");
+  if (tightens.length === 0)
+    return applyVariableOperations(rules as never, operations as never) as Node;
+  const sameText = (first: unknown, second: unknown) =>
+    JSON.stringify(first) === JSON.stringify(second);
+  const messageOf = (tighten: SchemaOperation) =>
+    operations.find(({ op, path }) => op === "set" && sameText(path, messagePath(tighten.path)));
+  const messages = tightens.map(messageOf);
+  for (const operation of operations) {
+    if (messages.indexOf(operation) !== -1) continue;
+    let applied = operation;
+    if (operation.op === "tighten") {
+      const { path, value } = operation;
+      const given = valueAt(rules, path);
+      const message = messages[tightens.indexOf(operation)];
+      const tighten: Candidate[] =
+        isPlainObject(given) && Array.isArray(given.tighten)
+          ? [...(given as unknown as Tightened).tighten]
+          : given === undefined
+            ? []
+            : [{ value: given }];
+      tighten.push({
+        value,
+        mutation: mutation.key,
+        ...(message ? { message: message.value as string, depth: message.path.length - 2 } : {}),
+      });
+      applied = { op: "set", path, value: { tighten } };
+    }
+    rules = applyVariableOperations(rules as never, [applied as never]) as Node;
+  }
+  return rules;
+}
+
 /** A node's rules with the mutations an id names applied in order, without `mutations`, the same object for the same id. */
 export function mutatedRules(node: Node, id: string): Node {
   let byId = mutated.get(node);
@@ -742,8 +911,7 @@ export function mutatedRules(node: Node, id: string): Node {
     const mutations = node.mutations as unknown as DatafileSchemaMutation[];
     rules = assignOwn({}, node) as Node;
     delete rules.mutations;
-    for (const index of matchedOf(id))
-      rules = applyVariableOperations(rules as never, mutations[index].operations) as Node;
+    for (const index of matchedOf(id)) rules = applyMutation(rules, mutations[index]);
     byId.set(id, rules);
   }
   return rules;
@@ -794,7 +962,12 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
           : (path: ReadonlyArray<unknown>) => reaches(path, rule, whole);
       for (let index = matched.length - 1; index >= 0; index--) {
         const mutation = mutations[matched[index]];
-        if (mutation.operations.some((operation) => sets(operation.path))) {
+        // A `tighten` that won named itself already, and one that lost set nothing.
+        if (
+          mutation.operations.some(
+            (operation) => (operation.op as string) !== "tighten" && sets(operation.path),
+          )
+        ) {
           issue.mutation = mutation.key;
           break;
         }
@@ -822,23 +995,21 @@ export function inputsOf(conditions: unknown, found: (path: string) => void): vo
 }
 
 /**
- * An entry's `params` for its message: each literal as written, and each
- * `{ input }` read from the value at the entry's node, left out when the value
- * has no such field, so the message fills it with nothing.
+ * An entry's `params` for its message: each literal as written, and each read
+ * answered, an `{ input }` from the value at the entry's node. One with no
+ * value is left out, so the message fills it with nothing.
  */
 function entryParams(
   params: NonNullable<DatafileSchemaIssueEntry["params"]>,
   value: unknown,
+  read: Reader = () => undefined,
 ): Record<string, unknown> {
   const resolved: Record<string, unknown> = {};
   for (const name of Object.keys(params)) {
     if (name === "refine" || name === "title") continue;
     const param = params[name];
-    if (isPlainObject(param)) {
-      if (typeof param.input !== "string") continue;
-      const read = readInput(value, param.input);
-      if (read !== undefined) resolved[name] = read;
-    } else resolved[name] = param;
+    const found = isPlainObject(param) ? readSource(param, read, value) : param;
+    if (found !== undefined) resolved[name] = found;
   }
   return resolved;
 }
@@ -883,7 +1054,7 @@ function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate 
         own: entry.message,
       };
       // The entry's own params, read only now that it reports, never over `refine` or `title`.
-      const params = entry.params ? entryParams(entry.params, value) : undefined;
+      const params = entry.params ? entryParams(entry.params, value, run.read) : undefined;
       report(
         run,
         target,
@@ -942,6 +1113,8 @@ function unsupportedKeyword(
       return { code: "schema_keyword_unsupported", schema: "", keyword: key };
     }
   }
+  const read = unsupportedRead(node);
+  if (read !== undefined) return { code: "schema_keyword_unsupported", schema: "", keyword: read };
   if (hasOwn(node, "format") && FORMAT_NAMES.indexOf(node.format) === -1) {
     return {
       code: "schema_keyword_unsupported",

@@ -21,6 +21,8 @@ interface ValidationCase {
   schemas: DatafileContent["schemas"];
   /** Segments the schemas' conditions read. */
   segments?: DatafileContent["segments"];
+  /** Global variables the schemas' conditions and keywords read. */
+  variables?: DatafileContent["variables"];
   /** The context validation uses. */
   context?: Context;
   schema: string;
@@ -49,7 +51,7 @@ function sorted(issues: ReadonlyArray<PortableIssue>): PortableIssue[] {
 describe("schemas validation conformance", () => {
   test("is the version this runner knows", () => {
     expect(fixture.kind).toBe("featurevisor.schemas-validation");
-    expect(fixture.schemaVersion).toBe(2);
+    expect(fixture.schemaVersion).toBe(3);
     expect(fixture.cases.length).toBeGreaterThan(0);
   });
 
@@ -63,7 +65,7 @@ describe("schemas validation conformance", () => {
           revision: "1",
           segments: testCase.segments || {},
           features: {},
-          variables: {},
+          variables: testCase.variables || {},
           schemas: testCase.schemas,
         } as DatafileContent,
         context: testCase.context || {},

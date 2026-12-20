@@ -1,0 +1,169 @@
+import type { Attribute, ParsedFeature, ParsedVariable, Schema } from "@featurevisor/types";
+import { isRead } from "@featurevisor/schemas/internal";
+
+import type { Datasource } from "../datasource";
+import { resolveSchemaAtPath, type PathSegment } from "../linter/mutationNotation";
+import { forEachSchemaRead, sourcesOf } from "../schemaReads";
+import {
+  isSchemaNode,
+  mapSchemaChildren,
+  resolveSchemaNode,
+  type SchemaNode,
+} from "../schemaNodes";
+
+/** What a project declares that a schema's lists can be read from. */
+interface Project {
+  attributes: Record<string, Attribute>;
+  variables: Record<string, ParsedVariable>;
+  features: Record<string, ParsedFeature>;
+  schemas: Record<string, Schema>;
+}
+
+/** Every value a source can hold, or undefined when the project cannot say. */
+type Values = unknown[] | undefined;
+
+const segmentsOf = (path: unknown): (string | number)[] =>
+  path === undefined
+    ? []
+    : Array.isArray(path)
+      ? path
+      : String(path)
+          .split(/[.[\]]/)
+          .filter(Boolean);
+
+function at(value: unknown, path: (string | number)[]): unknown {
+  return path.reduce<unknown>(
+    (current, part) =>
+      typeof current === "object" && current !== null
+        ? (current as Record<string | number, unknown>)[part]
+        : undefined,
+    value,
+  );
+}
+
+/** Each value an override and those nested in it give, or undefined once one changes a part of it. */
+function overrideValues(overrides: unknown): Values {
+  const lists = Array.isArray(overrides)
+    ? [overrides]
+    : isSchemaNode(overrides)
+      ? Object.values(overrides).filter(Array.isArray)
+      : [];
+  const values: unknown[] = [];
+  for (const override of lists.flat()) {
+    if (!isSchemaNode(override)) continue;
+    if (override.mutate !== undefined) return undefined;
+    values.push(override.value);
+    const nested = overrideValues(override.overrides);
+    if (!nested) return undefined;
+    values.push(...nested);
+  }
+  return values;
+}
+
+/** The list of choices a declared type gives, when its items have an `enum`. */
+function declaredList(schema: Schema | null | undefined, project: Project): Values {
+  const list = schema && resolveSchemaNode(schema, project.schemas);
+  const items = list && resolveSchemaNode(list.items, project.schemas);
+  return Array.isArray(items?.enum) ? [items.enum] : undefined;
+}
+
+function valuesOf(source: SchemaNode, project: Project): Values {
+  const path = segmentsOf(source.path);
+  if (typeof source.attribute === "string") {
+    const [name, ...rest] = source.attribute.split(".");
+    const declared = resolveSchemaAtPath(
+      (project.attributes[name] as unknown as Schema) || null,
+      rest.map((key): PathSegment => ({ key })),
+      project.schemas,
+    );
+    return declaredList(declared, project);
+  }
+  const key = String(source.variable);
+  const feature = typeof source.feature === "string" ? project.features[source.feature] : undefined;
+  const variable = (
+    source.feature === undefined ? project.variables[key] : feature?.variablesSchema?.[key]
+  ) as ParsedVariable | undefined;
+  if (!variable) return undefined;
+  // A feature's rules and variations can give its variables other values, so only its type can say.
+  const own =
+    source.feature === undefined && variable.compose === undefined
+      ? overrideValues(variable.overrides)
+      : undefined;
+  if (!own) {
+    const declared = resolveSchemaAtPath(
+      variable as unknown as Schema,
+      path.map(
+        (part): PathSegment =>
+          typeof part === "number" ? { key: "", index: part } : { key: part },
+      ),
+      project.schemas,
+    );
+    return declaredList(declared, project);
+  }
+  return [variable.defaultValue, ...own].map((value) => at(value, path));
+}
+
+/** Every list an `enum` read can give, or undefined when one is unknown or none is needed. */
+function listsOf(read: SchemaNode, project: Project): Values {
+  const { ifMissing } = read;
+  // A keyword that is skipped allows any value of the field's type.
+  if (ifMissing === "skip") return undefined;
+  const instead = isSchemaNode(ifMissing) ? [ifMissing.value] : [];
+  if (!isSchemaNode(read.lookup)) {
+    const values = valuesOf(read, project);
+    return values && [...values, ...instead];
+  }
+  const tables = isSchemaNode(read.lookup.table)
+    ? [read.lookup.table]
+    : valuesOf(read.lookup, project);
+  return tables && [...tables.flatMap((table) => Object.values(table || {})), ...instead];
+}
+
+/**
+ * Schemas whose `enum`s that are read hold every value they can give, for the
+ * types of their fields, as a union is written from a list. One whose values
+ * the project cannot say is left out, so its field has its plain type.
+ */
+export async function withReadEnums(
+  schemasByKey: Record<string, Schema>,
+  datasource: Datasource,
+): Promise<Record<string, Schema>> {
+  const sources: SchemaNode[] = [];
+  for (const schema of Object.values(schemasByKey))
+    forEachSchemaRead(schema, ({ holder, read }) => {
+      if (holder === "enum") sources.push(...sourcesOf(read));
+    });
+  const project: Project = { attributes: {}, variables: {}, features: {}, schemas: schemasByKey };
+  for (const { attribute, feature, variable } of sources) {
+    try {
+      if (typeof attribute === "string") {
+        const key = attribute.split(".")[0];
+        project.attributes[key] ||= await datasource.readAttribute(key);
+      } else if (typeof feature === "string")
+        project.features[feature] ||= await datasource.readFeature(feature);
+      else if (typeof variable === "string")
+        project.variables[variable] ||= await datasource.readVariable(variable);
+    } catch {
+      // Lint reports a source the project does not have.
+    }
+  }
+
+  const literal = (node: unknown): unknown => {
+    if (!isSchemaNode(node)) return node;
+    const copy = mapSchemaChildren(node, literal);
+    if (!isRead(copy.enum)) return copy;
+    const lists = listsOf(copy.enum, project);
+    delete copy.enum;
+    if (!lists || !lists.every(Array.isArray)) return copy;
+    const seen = new Set<string>();
+    const values = (lists as unknown[][]).flat().filter((value) => {
+      const text = JSON.stringify(value);
+      return !seen.has(text) && seen.add(text);
+    });
+    if (values.length > 0) copy.enum = values;
+    return copy;
+  };
+  return Object.fromEntries(
+    Object.entries(schemasByKey).map(([key, schema]) => [key, literal(schema) as Schema]),
+  );
+}

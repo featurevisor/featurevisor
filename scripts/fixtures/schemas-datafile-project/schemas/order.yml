@@ -1,0 +1,64 @@
+description: An order whose limits come from variables, the context and a table
+
+tags:
+  - web
+
+type: object
+
+properties:
+  total:
+    type: integer
+    minimum:
+      variable: minimumOrderTotal
+
+  deposit:
+    type: integer
+    maximum:
+      attribute: depositLimit
+      ifMissing: skip
+
+  country:
+    type: string
+
+  documentKind:
+    type: string
+    enum:
+      lookup:
+        variable: documentKinds
+      key:
+        input: country
+      ifMissing: skip
+    annotations:
+      options:
+        passport:
+          title: Passport
+        idCard:
+          title: ID card
+        driversLicense:
+          title: Driver's license
+
+  payment:
+    type: string
+
+  discount:
+    type: integer
+    maximum: 30
+
+messages:
+  total:
+    minimum: The minimum order is {minimum} cents
+  discount:
+    maximum: At most {maximum} percent off
+
+mutations:
+  - key: giftCardCap
+    conditions: input('payment') == 'giftCard'
+    mutate:
+      properties.discount.maximum:tighten: 10
+      messages.discount.maximum: Gift card orders take at most {maximum} percent off
+
+  - key: marketCap
+    conditions: country == 'nl'
+    mutate:
+      properties.discount.maximum:tighten: 20
+      messages.discount.maximum: Discounts in this market are at most {maximum} percent

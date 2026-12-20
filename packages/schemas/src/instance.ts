@@ -2,7 +2,7 @@ import type { Featurevisor } from "@featurevisor/sdk";
 import type { Context } from "@featurevisor/types";
 
 import { SchemaHandleImpl, type CheckWrapper, type HandleShared } from "./handle.js";
-import { getStore } from "./store.js";
+import { CONTEXT_EVENTS, getStore } from "./store.js";
 import type { HandleOptions, Schemas, SchemasOptions } from "./types.js";
 
 /** An instance's internals, for its framework entries. */
@@ -13,9 +13,16 @@ export interface SchemasInternals {
     getOptions: () => HandleOptions<any, any> | undefined,
     wrapCheck?: CheckWrapper,
   ): SchemaHandleImpl;
-  /** Calls back on every datafile the SDK instance accepts, until the returned function is called. */
+  /**
+   * Calls back on every datafile the SDK instance accepts, and on every change
+   * of its context or sticky values, until the returned function is called.
+   * `version` says whether any of it concerns a schema.
+   */
   subscribe(callback: () => void): () => void;
-  /** What a datafile holds for a key, which changes when the schema does. */
+  /**
+   * What a datafile holds for a key, which changes when the schema does, and
+   * with the context for a schema whose keywords read their values.
+   */
   version(key: string): unknown;
 }
 
@@ -37,14 +44,17 @@ export function createSchemas<
 >(f: Featurevisor, options: SchemasOptions = {}): Schemas<TSchemas, TVocabularies> {
   const store = getStore(f);
   const unsubscribes = new Set<() => void>();
-  const listen = (callback: () => void) => {
-    const stop = f.on("datafile_set", () => callback());
-    unsubscribes.add(stop);
-    return () => {
-      unsubscribes.delete(stop);
-      stop();
+  const listenTo =
+    (events: ReadonlyArray<Parameters<Featurevisor["on"]>[0]>) => (callback: () => void) => {
+      const stops = events.map((event) => f.on(event, () => callback()));
+      const stop = () => stops.forEach((unsubscribe) => unsubscribe());
+      unsubscribes.add(stop);
+      return () => {
+        unsubscribes.delete(stop);
+        stop();
+      };
     };
-  };
+  const listen = listenTo(["datafile_set"]);
   const shared: HandleShared = { store, options, listen };
   const plain = new Map<string, SchemaHandleImpl>();
   const withOptions = new WeakMap<object, Map<string, SchemaHandleImpl>>();
@@ -64,7 +74,7 @@ export function createSchemas<
   const internals: SchemasInternals = {
     createHandle: (key, getOptions, wrapCheck) =>
       new SchemaHandleImpl(shared, key, getOptions, [], wrapCheck),
-    subscribe: listen,
+    subscribe: listenTo(["datafile_set", ...CONTEXT_EVENTS]),
     version: (key) => store.version(key),
   };
 

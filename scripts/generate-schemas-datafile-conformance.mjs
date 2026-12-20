@@ -114,6 +114,14 @@ const cases = [
     },
     {},
   ],
+  // Limits from a variable, the context and a table, and the strictest of several.
+  ["order", { total: 1200, deposit: 100000 }, {}],
+  ["order", { total: 1200, deposit: 501 }, { country: "nl", depositLimit: 500 }],
+  ["order", { country: "us", documentKind: "idCard" }, {}],
+  ["order", { country: "fr", documentKind: "anything" }, {}],
+  ["order", { payment: "giftCard", discount: 11 }, { country: "nl" }],
+  ["order", { discount: 21 }, { country: "nl" }],
+  ["order", { discount: 31 }, {}],
   ["missing", {}, {}],
 ];
 
@@ -148,6 +156,11 @@ const business = signUp.withInput({ accountType: "business" });
 const booking = s.get("booking");
 // What a street and a kind of document bring is required only once each is typed.
 const bookingStreet = booking.withInput({ street: "Markt", guests: [{ idType: "passport" }, {}] });
+const order = s.get("order");
+const dutchOrder = order.withInput(
+  { country: "nl", payment: "giftCard" },
+  { context: { country: "nl", depositLimit: 500 } },
+);
 const members = {
   signUp: describe(signUp),
   accountType: describe(signUp.field("accountType")),
@@ -166,6 +179,9 @@ const members = {
   bookingStreet: describe(bookingStreet),
   bookingStreetCity: describe(bookingStreet.field("city")),
   bookingStreetGuest: describe(bookingStreet.field("guests.0")),
+  order: describe(order),
+  dutchOrder: describe(dutchOrder),
+  dutchOrderKind: describe(dutchOrder.field("documentKind")),
 };
 
 const fixture = {

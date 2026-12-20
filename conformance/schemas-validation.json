@@ -1,6 +1,6 @@
 {
   "kind": "featurevisor.schemas-validation",
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "cases": [
     {
       "name": "a string passes type string",
@@ -6793,6 +6793,6641 @@
           "params": {
             "key": "city",
             "dependentOn": "street"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a minimum reads a global variable",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": {
+                "variable": "minimumOrderTotal"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "total": 999
+      },
+      "issues": [
+        {
+          "code": "minimum",
+          "path": [
+            "total"
+          ],
+          "params": {
+            "minimum": 1000,
+            "value": 999
+          }
+        }
+      ]
+    },
+    {
+      "name": "a minimum reads a variable's override for the context",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "country": "nl"
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": {
+                "variable": "minimumOrderTotal"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "total": 1200
+      },
+      "issues": [
+        {
+          "code": "minimum",
+          "path": [
+            "total"
+          ],
+          "params": {
+            "minimum": 1500,
+            "value": 1200
+          }
+        }
+      ]
+    },
+    {
+      "name": "a minimum that reads a variable takes the limit itself",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "country": "nl"
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": {
+                "variable": "minimumOrderTotal"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "total": 1500
+      },
+      "issues": []
+    },
+    {
+      "name": "a maximum reads a path inside a variable",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "variable": "limits",
+                "path": [
+                  "deposit",
+                  "max"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 501
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "deposit"
+          ],
+          "params": {
+            "maximum": 500,
+            "value": 501
+          }
+        }
+      ]
+    },
+    {
+      "name": "a maximum reads an attribute",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "depositLimit": 100
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "depositLimit"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 101
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "deposit"
+          ],
+          "params": {
+            "maximum": 100,
+            "value": 101
+          }
+        }
+      ]
+    },
+    {
+      "name": "a maximum reads a nested attribute",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "limits": {
+          "deposit": 100
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "limits.deposit"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 101
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "deposit"
+          ],
+          "params": {
+            "maximum": 100,
+            "value": 101
+          }
+        }
+      ]
+    },
+    {
+      "name": "a missing attribute fails the field closed",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [
+        "schema_read_missing"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "depositLimit"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 1
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "deposit"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a missing attribute fails closed when the read says so",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [
+        "schema_read_missing"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "depositLimit",
+                "ifMissing": "fail"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 1
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "deposit"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a null attribute is missing",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [
+        "schema_read_missing"
+      ],
+      "context": {
+        "depositLimit": null
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "depositLimit"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 1
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "deposit"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a missing read on an absent field reports nothing",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "depositLimit"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {},
+      "issues": []
+    },
+    {
+      "name": "a missing read can skip its keyword, and the others stay",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": {
+                "attribute": "depositLimit",
+                "ifMissing": "skip"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 0
+      },
+      "issues": [
+        {
+          "code": "minimum",
+          "path": [
+            "deposit"
+          ],
+          "params": {
+            "minimum": 1,
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "a missing read can use a value instead",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "depositLimit",
+                "ifMissing": {
+                  "value": 50
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 51
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "deposit"
+          ],
+          "params": {
+            "maximum": 50,
+            "value": 51
+          }
+        }
+      ]
+    },
+    {
+      "name": "a value for a missing read is not used while there is one",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "depositLimit": 100
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "depositLimit",
+                "ifMissing": {
+                  "value": 50
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 51
+      },
+      "issues": []
+    },
+    {
+      "name": "a variable without a value is missing",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [
+        "schema_read_missing"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "variable": "empty"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 1
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "deposit"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a variable the datafile lacks is missing",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "variable": "nothing",
+                "ifMissing": "skip"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 1
+      },
+      "issues": []
+    },
+    {
+      "name": "a limit of the wrong type fails the field closed",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [
+        "schema_read_invalid"
+      ],
+      "context": {
+        "depositLimit": "100"
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "depositLimit"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 1
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "deposit"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "skip does not cover a limit of the wrong type",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [
+        "schema_read_invalid"
+      ],
+      "context": {
+        "depositLimit": "100"
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "depositLimit",
+                "ifMissing": "skip"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 1
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "deposit"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a length read as a fraction fails closed",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [
+        "schema_read_invalid"
+      ],
+      "context": {
+        "limit": 1.5
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": {
+                "attribute": "limit"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "a"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "name"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a count read below zero fails closed",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [
+        "schema_read_invalid"
+      ],
+      "context": {
+        "limit": -1
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "tags": {
+              "type": "array",
+              "minItems": {
+                "attribute": "limit"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "tags": []
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "tags"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "lengths read attributes",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "least": 2,
+        "most": 3
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": {
+                "attribute": "least"
+              },
+              "maxLength": {
+                "attribute": "most"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "abcd"
+      },
+      "issues": [
+        {
+          "code": "maxLength",
+          "path": [
+            "name"
+          ],
+          "params": {
+            "maxLength": 3,
+            "length": 4
+          }
+        }
+      ]
+    },
+    {
+      "name": "counts read attributes",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "most": 1
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "tags": {
+              "type": "array",
+              "maxItems": {
+                "attribute": "most"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      "issues": [
+        {
+          "code": "maxItems",
+          "path": [
+            "tags"
+          ],
+          "params": {
+            "maxItems": 1,
+            "count": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "exclusive bounds read attributes",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "most": 1.5
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "rate": {
+              "type": "number",
+              "exclusiveMaximum": {
+                "attribute": "most"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "rate": 1.5
+      },
+      "issues": [
+        {
+          "code": "exclusiveMaximum",
+          "path": [
+            "rate"
+          ],
+          "params": {
+            "exclusiveMaximum": 1.5,
+            "value": 1.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "a type that is wrong reports alone, though the limit was read",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "depositLimit": 1
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "depositLimit"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": "5"
+      },
+      "issues": [
+        {
+          "code": "type",
+          "path": [
+            "deposit"
+          ],
+          "params": {
+            "type": "integer",
+            "received": "string"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an enum reads a variable",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string",
+              "enum": {
+                "variable": "shippingCountries"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "fr"
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "country"
+          ],
+          "params": {
+            "options": [
+              "nl",
+              "de"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "an enum reads an attribute",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "allowed": [
+          "open"
+        ]
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": {
+                "attribute": "allowed"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "status": "open"
+      },
+      "issues": []
+    },
+    {
+      "name": "an enum skipped while its list loads takes any value of the type",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": {
+                "attribute": "allowed",
+                "ifMissing": "skip"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "status": 5
+      },
+      "issues": [
+        {
+          "code": "type",
+          "path": [
+            "status"
+          ],
+          "params": {
+            "type": "string",
+            "received": "number"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an enum that reads an empty list takes nothing",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "allowed": []
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": {
+                "attribute": "allowed"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "status": "open"
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "status"
+          ],
+          "params": {
+            "options": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a keyword set by a mutation can read",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "country": "nl"
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "discount": {
+              "type": "integer",
+              "maximum": 30
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "market",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": {
+                    "variable": "giftCardCap"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "discount": 11
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 10,
+            "value": 11
+          },
+          "mutation": "market"
+        }
+      ]
+    },
+    {
+      "name": "a way to treat a missing read from a newer release fails closed",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "depositLimit": 5
+      },
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "attribute": "depositLimit",
+                "ifMissing": "warn"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 1
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "deposit"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a source from a newer release fails closed",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "maximum": {
+                "sum": [
+                  "a"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 1
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "deposit"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a keyword that cannot read in this release fails closed",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "step": 5
+      },
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "deposit": {
+              "type": "integer",
+              "multipleOf": {
+                "attribute": "step"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "deposit": 1
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "deposit"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a lookup picks a field's choices by another field",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "variable": "documentKinds"
+                },
+                "key": {
+                  "input": "country"
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "nl",
+        "kind": "driversLicense"
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "kind"
+          ],
+          "params": {
+            "options": [
+              "passport",
+              "idCard"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a lookup takes what the entry lists",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "variable": "documentKinds"
+                },
+                "key": {
+                  "input": "country"
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "us",
+        "kind": "driversLicense"
+      },
+      "issues": []
+    },
+    {
+      "name": "a lookup without its key is missing",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [
+        "schema_read_missing"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "variable": "documentKinds"
+                },
+                "key": {
+                  "input": "country"
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "kind": "passport"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "kind"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a lookup of a key the table lacks is missing",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [
+        "schema_read_missing"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "variable": "documentKinds"
+                },
+                "key": {
+                  "input": "country"
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "fr",
+        "kind": "passport"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "kind"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a lookup can skip when the table lacks the key",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "diagnostics": [],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "variable": "documentKinds"
+                },
+                "key": {
+                  "input": "country"
+                },
+                "ifMissing": "skip"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "fr",
+        "kind": "passport"
+      },
+      "issues": []
+    },
+    {
+      "name": "a lookup of an inherited name is missing",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "variable": "documentKinds"
+                },
+                "key": {
+                  "input": "country"
+                },
+                "ifMissing": "skip"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "constructor",
+        "kind": "passport"
+      },
+      "issues": []
+    },
+    {
+      "name": "a lookup reads a table written in place",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string"
+            },
+            "discount": {
+              "type": "integer",
+              "maximum": {
+                "lookup": {
+                  "table": {
+                    "gift": 10,
+                    "card": 30
+                  }
+                },
+                "key": {
+                  "input": "method"
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "gift",
+        "discount": 11
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 10,
+            "value": 11
+          }
+        }
+      ]
+    },
+    {
+      "name": "a lookup's key can be an attribute",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "country": "nl"
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "variable": "documentKinds"
+                },
+                "key": {
+                  "attribute": "country"
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "kind": "idCard"
+      },
+      "issues": []
+    },
+    {
+      "name": "a lookup's key can be a number or a boolean",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "on": {
+              "type": "boolean"
+            },
+            "a": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "variable": "documentKinds"
+                },
+                "key": {
+                  "input": "count"
+                }
+              }
+            },
+            "b": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "variable": "documentKinds"
+                },
+                "key": {
+                  "input": "on"
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "count": 1,
+        "on": true,
+        "a": "one",
+        "b": "yes"
+      },
+      "issues": []
+    },
+    {
+      "name": "a lookup in a row reads that row",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "people": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "country": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": {
+                      "lookup": {
+                        "variable": "documentKinds"
+                      },
+                      "key": {
+                        "input": "country"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "people": [
+          {
+            "country": "nl",
+            "kind": "idCard"
+          },
+          {
+            "country": "us",
+            "kind": "idCard"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "people",
+            1,
+            "kind"
+          ],
+          "params": {
+            "options": [
+              "passport",
+              "driversLicense"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a lookup on a list's items reads the object around the list",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kinds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": {
+                  "lookup": {
+                    "variable": "documentKinds"
+                  },
+                  "key": {
+                    "input": "country"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "nl",
+        "kinds": [
+          "passport",
+          "driversLicense"
+        ]
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "kinds",
+            1
+          ],
+          "params": {
+            "options": [
+              "passport",
+              "idCard"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "tighten keeps the base when it is stricter",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "discount": {
+              "type": "integer",
+              "maximum": 30
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "gift",
+              "conditions": [
+                {
+                  "input": "method",
+                  "operator": "equals",
+                  "value": "gift"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": 40
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "gift",
+        "discount": 31
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 30,
+            "value": 31
+          }
+        }
+      ]
+    },
+    {
+      "name": "tighten sets the limit when it is stricter, and names its mutation",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "discount": {
+              "type": "integer",
+              "maximum": 30
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "gift",
+              "conditions": [
+                {
+                  "input": "method",
+                  "operator": "equals",
+                  "value": "gift"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": 10
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "gift",
+        "discount": 11
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 10,
+            "value": 11
+          },
+          "mutation": "gift"
+        }
+      ]
+    },
+    {
+      "name": "the strictest of several tightens wins, whatever their order",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "discount": {
+              "type": "integer",
+              "maximum": 30
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "strict",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": 5
+                }
+              ]
+            },
+            {
+              "key": "loose",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": 20
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "discount": 6
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 5,
+            "value": 6
+          },
+          "mutation": "strict"
+        }
+      ]
+    },
+    {
+      "name": "on a tie the one that set it first keeps it",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "discount": {
+              "type": "integer",
+              "maximum": 30
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "first",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": 10
+                }
+              ]
+            },
+            {
+              "key": "second",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": 10
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "discount": 11
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 10,
+            "value": 11
+          },
+          "mutation": "first"
+        }
+      ]
+    },
+    {
+      "name": "tighten on a keyword not set sets it",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "discount": {
+              "type": "integer",
+              "maximum": 30
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "gift",
+              "conditions": [
+                {
+                  "input": "method",
+                  "operator": "equals",
+                  "value": "gift"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": 10
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "gift",
+        "discount": 11
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 10,
+            "value": 11
+          },
+          "mutation": "gift"
+        }
+      ]
+    },
+    {
+      "name": "tighten with a variable follows its value",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "plan": "paid"
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "discount": {
+              "type": "integer",
+              "maximum": 30
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "gift",
+              "conditions": [
+                {
+                  "input": "method",
+                  "operator": "equals",
+                  "value": "gift"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": {
+                    "variable": "giftCardCap"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "gift",
+        "discount": 31
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 30,
+            "value": 31
+          }
+        }
+      ]
+    },
+    {
+      "name": "tighten with a variable that is stricter names its mutation",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "discount": {
+              "type": "integer",
+              "maximum": 30
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "gift",
+              "conditions": [
+                {
+                  "input": "method",
+                  "operator": "equals",
+                  "value": "gift"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": {
+                    "variable": "giftCardCap"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "method": "gift",
+        "discount": 11
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 10,
+            "value": 11
+          },
+          "mutation": "gift"
+        }
+      ]
+    },
+    {
+      "name": "tighten that skips a missing read leaves the rest",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "discount": {
+              "type": "integer",
+              "maximum": 30
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "gift",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": {
+                    "attribute": "cap",
+                    "ifMissing": "skip"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "discount": 31
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 30,
+            "value": 31
+          }
+        }
+      ]
+    },
+    {
+      "name": "a plain set after a tighten replaces it",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "discount": {
+              "type": "integer",
+              "maximum": 30
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "tight",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": 5
+                }
+              ]
+            },
+            {
+              "key": "reset",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": 20
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "discount": 21
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 20,
+            "value": 21
+          },
+          "mutation": "reset"
+        }
+      ]
+    },
+    {
+      "name": "a tighten after a plain set competes with it",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "discount": {
+              "type": "integer",
+              "maximum": 30
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "market",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": 20
+                }
+              ]
+            },
+            {
+              "key": "gift",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "discount",
+                    "maximum"
+                  ],
+                  "value": 25
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "discount": 21
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "discount"
+          ],
+          "params": {
+            "maximum": 20,
+            "value": 21
+          },
+          "mutation": "market"
+        }
+      ]
+    },
+    {
+      "name": "tighten raises a lower bound",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "age": {
+              "type": "integer",
+              "minimum": 16
+            }
+          },
+          "mutations": [
+            {
+              "key": "adult",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 18
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "age": 17
+      },
+      "issues": [
+        {
+          "code": "minimum",
+          "path": [
+            "age"
+          ],
+          "params": {
+            "minimum": 18,
+            "value": 17
+          },
+          "mutation": "adult"
+        }
+      ]
+    },
+    {
+      "name": "tighten keeps the values both lists hold",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string",
+              "enum": [
+                "nl",
+                "de",
+                "fr"
+              ]
+            }
+          },
+          "mutations": [
+            {
+              "key": "eu",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "country",
+                    "enum"
+                  ],
+                  "value": [
+                    "de",
+                    "nl",
+                    "us"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "fr"
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "country"
+          ],
+          "params": {
+            "options": [
+              "nl",
+              "de"
+            ]
+          },
+          "mutation": "eu"
+        }
+      ]
+    },
+    {
+      "name": "an entry's params read a variable and an attribute",
+      "variables": {
+        "minimumOrderTotal": {
+          "type": "integer",
+          "defaultValue": 1000,
+          "overrides": [
+            {
+              "key": "nl",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "equals",
+                  "value": "nl"
+                }
+              ],
+              "value": 1500
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "defaultValue": {
+            "deposit": {
+              "max": 500
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "shippingCountries": {
+          "type": "array",
+          "defaultValue": [
+            "nl",
+            "de"
+          ]
+        },
+        "giftCardCap": {
+          "type": "integer",
+          "defaultValue": 10,
+          "overrides": [
+            {
+              "key": "loose",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "paid"
+                }
+              ],
+              "value": 40
+            }
+          ]
+        },
+        "documentKinds": {
+          "type": "object",
+          "defaultValue": {
+            "1": [
+              "one"
+            ],
+            "nl": [
+              "passport",
+              "idCard"
+            ],
+            "us": [
+              "passport",
+              "driversLicense"
+            ],
+            "true": [
+              "yes"
+            ]
+          }
+        },
+        "empty": {
+          "type": "integer",
+          "defaultValue": null
+        }
+      },
+      "context": {
+        "country": "nl",
+        "name": "Ada"
+      },
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "integer"
+            }
+          },
+          "issues": [
+            {
+              "key": "low",
+              "conditions": [
+                {
+                  "input": "total",
+                  "operator": "lessThan",
+                  "valueFrom": {
+                    "variable": "minimumOrderTotal"
+                  }
+                }
+              ],
+              "path": "total",
+              "params": {
+                "least": {
+                  "variable": "minimumOrderTotal"
+                },
+                "name": {
+                  "attribute": "name"
+                },
+                "none": {
+                  "attribute": "nothing"
+                },
+                "cap": {
+                  "lookup": {
+                    "table": {
+                      "nl": 5
+                    }
+                  },
+                  "key": {
+                    "attribute": "country"
+                  }
+                }
+              },
+              "message": "At least {least}"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "total": 1
+      },
+      "issues": [
+        {
+          "code": "refine",
+          "path": [
+            "total"
+          ],
+          "params": {
+            "least": 1500,
+            "name": "Ada",
+            "cap": 5,
+            "refine": "low"
           }
         }
       ]

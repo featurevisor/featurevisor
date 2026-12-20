@@ -46,3 +46,37 @@ export function walkSchemaNodes(
   };
   walk(schema, "", "", 0);
 }
+
+/** The keywords whose value a schema can read when it validates, as `@featurevisor/schemas` does. */
+export const READ_KEYWORDS = [
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "minLength",
+  "maxLength",
+  "minItems",
+  "maxItems",
+  "enum",
+] as const;
+
+/** What a read takes its value from: itself, and for a lookup its table and its key. */
+export function readSources(read: unknown): Node[] {
+  if (!isNode(read)) return [];
+  if (!isNode(read.lookup)) return [read];
+  return [...(isNode(read.lookup.table) ? [] : [read.lookup]), ...readSources(read.key)];
+}
+
+/** A read in words: `variable minimumOrderTotal`, or `documentKinds by country` for a lookup. */
+export function describeRead(read: unknown): string | undefined {
+  if (!isNode(read)) return undefined;
+  if (isNode(read.lookup)) {
+    const table = isNode(read.lookup.table) ? "a table" : describeRead(read.lookup);
+    return `${table} by ${describeRead(read.key) ?? "no key"}`;
+  }
+  if (typeof read.attribute === "string") return `attribute ${read.attribute}`;
+  if (typeof read.input === "string") return `field ${read.input}`;
+  if (typeof read.variable !== "string") return undefined;
+  const path = Array.isArray(read.path) ? read.path.join(".") : read.path;
+  return `variable ${typeof read.feature === "string" ? `${read.feature} › ` : ""}${read.variable}${path ? `.${path}` : ""}`;
+}

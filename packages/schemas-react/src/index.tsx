@@ -102,13 +102,13 @@ export function useSchemas<
   if (provided) return provided as Schemas<TSchemas, TVocabularies>;
   if (sdk) return fallbackFor(sdk) as Schemas<TSchemas, TVocabularies>;
   throw new Error(
-    "@featurevisor/schemas/react needs a SchemasProvider or a FeaturevisorProvider above it.",
+    "@featurevisor/schemas-react needs a SchemasProvider or a FeaturevisorProvider above it.",
   );
 }
 
 const { useSyncExternalStore } = React as Partial<typeof React>;
 
-/** What the datafile holds for a key, read again when a datafile is set. */
+/** What the datafile holds for a key, read again when a datafile is set, or a context the schema reads. */
 function useSchemaVersion(schemas: Schemas<any, any>, key: string): unknown {
   const internals = getInternals(schemas);
   const read = () => internals.version(key);
@@ -120,11 +120,17 @@ function useSchemaVersion(schemas: Schemas<any, any>, key: string): unknown {
   // React 16.8 and 17 read while rendering and listen in an effect.
   const [, refresh] = React.useReducer((count: number) => count + 1, 0);
   const version = read();
+  const latest = React.useRef(version);
+  latest.current = version;
   React.useEffect(() => {
-    const stop = subscribe(refresh);
-    if (read() !== version) refresh();
+    const update = () => {
+      if (read() !== latest.current) refresh();
+    };
+    const stop = subscribe(update);
+    // What changed between rendering and listening.
+    update();
     return stop;
-  }, [subscribe]);
+  }, [subscribe, key]);
   return version;
 }
 

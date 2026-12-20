@@ -1,10 +1,12 @@
 import type { Schema, SchemaKey, SchemaMessages, Value } from "@featurevisor/types";
+import { isRead } from "@featurevisor/schemas/internal";
 import { z } from "zod";
 
 import type { ProjectConfig } from "../config";
 import { refineWithMessage } from "./zodHelpers";
-import { suggestKey } from "./diagnostics";
+import { diagnosticParseOptions, suggestKey } from "./diagnostics";
 import { FIELD_BUILT_INS, OPTION_BUILT_INS } from "./schemaAnnotations";
+import { paramReadZodSchema, readable, withoutReads } from "./schemaReadShapes";
 import { getMessagePlaceholders } from "./messagePlaceholders";
 import { schemaVaries } from "./schemaMutations";
 import { getMetadataZodSchema, requiredMetadataChecks } from "./metadataSchema";
@@ -965,13 +967,25 @@ interface IssueShape {
 /** The params every entry's issue carries, which its own `params` cannot replace. */
 const RESERVED_ENTRY_PARAMS = ["refine", "title"];
 
-/** One of an entry's params: a literal, or `{ input }`, a field of its node. */
-const issueParamZodSchema = z.union([
-  z.string(),
-  z.number().refine(Number.isFinite, "A param's number must be finite."),
-  z.boolean(),
-  z.object({ input: z.string().min(1) }).strict(),
-]);
+const literalParamZodSchema = z.union(
+  [z.string(), z.number().refine(Number.isFinite, "A param's number must be finite."), z.boolean()],
+  {
+    error: "A param is text, a number, true or false, or a value it reads, such as `input: price`.",
+  },
+);
+const inputParamZodSchema = z.object({ input: z.string().min(1) }).strict();
+
+/** One of an entry's params: a literal, `{ input }`, a field of its node, or what a keyword can read. */
+const issueParamZodSchema = z.unknown().superRefine((value, ctx) => {
+  const schema = !isRead(value)
+    ? literalParamZodSchema
+    : "input" in value
+      ? inputParamZodSchema
+      : paramReadZodSchema;
+  const result = schema.safeParse(value, diagnosticParseOptions);
+  if (!result.success)
+    for (const issue of result.error.issues) ctx.addIssue({ ...issue, continue: false } as never);
+});
 
 const issueParamsZodSchema = z
   .record(z.string(), issueParamZodSchema)
@@ -1059,6 +1073,11 @@ export function getSchemaZodSchema(
   /** For a definition other files reference as a vocabulary, the built in names its root may require. */
   vocabularyBuiltIns: readonly string[] = [],
 ) {
+  // Only a schema file's keywords can read their value. A variable's schema is the same for everyone.
+  const orRead = <T extends z.ZodTypeAny>(literal: T): T =>
+    projectConfig ? (readable(literal) as unknown as T) : literal;
+  // Checks of what is written pass over what is read, whose own checks need the whole project (schemaReads.ts).
+  const written = <T>(data: T): T => (projectConfig ? withoutReads(data) : data);
   /** `builtIns` are the names a vocabulary's root may require without listing them. */
   const node = (root: boolean, builtIns: readonly string[] = []): z.ZodType<Schema> =>
     z
@@ -1093,20 +1112,20 @@ export function getSchemaZodSchema(
           : {}),
         type: propertyTypeEnum.optional(),
         // `null` is how a nullable value's `oneOf` branch is written: `const: null`.
-        enum: z.array(z.union([valueZodSchema, z.null()])).optional(),
+        enum: orRead(z.array(z.union([valueZodSchema, z.null()]))).optional(),
         const: z.union([valueZodSchema, z.null()]).optional(),
-        minimum: z.number().optional(),
-        maximum: z.number().optional(),
-        exclusiveMinimum: z.number().optional(),
-        exclusiveMaximum: z.number().optional(),
+        minimum: orRead(z.number()).optional(),
+        maximum: orRead(z.number()).optional(),
+        exclusiveMinimum: orRead(z.number()).optional(),
+        exclusiveMaximum: orRead(z.number()).optional(),
         multipleOf: multipleOfZodSchema.optional(),
-        minLength: countZodSchema.optional(),
-        maxLength: countZodSchema.optional(),
+        minLength: orRead(countZodSchema).optional(),
+        maxLength: orRead(countZodSchema).optional(),
         pattern: z.string().optional(),
         format: schemaFormatZodSchema.optional(),
         items: schemaZodSchema.optional(),
-        minItems: countZodSchema.optional(),
-        maxItems: countZodSchema.optional(),
+        minItems: orRead(countZodSchema).optional(),
+        maxItems: orRead(countZodSchema).optional(),
         uniqueItems: z.boolean().optional(),
         required: z.array(z.string()).optional(),
         dependentRequired: dependentRequiredZodSchema.optional(),
@@ -1172,16 +1191,16 @@ export function getSchemaZodSchema(
           });
         }
       })
-      .superRefine((data, ctx) => refineEnumMatchesType(data, [], ctx))
-      .superRefine((data, ctx) => refineMinimumMaximum(data, [], ctx))
-      .superRefine((data, ctx) => refineNumberKeywords(data, [], ctx))
+      .superRefine((data, ctx) => refineEnumMatchesType(written(data), [], ctx))
+      .superRefine((data, ctx) => refineMinimumMaximum(written(data), [], ctx))
+      .superRefine((data, ctx) => refineNumberKeywords(written(data), [], ctx))
       .superRefine((data, ctx) => refineDependentRequired(data, [], ctx))
       // Schema files are new, so their patterns compile with `u` from the start.
       .superRefine((data, ctx) =>
-        refineStringLengthPattern(data, [], ctx, projectConfig ? "error" : "warning"),
+        refineStringLengthPattern(written(data), [], ctx, projectConfig ? "error" : "warning"),
       )
-      .superRefine((data, ctx) => refineSchemaFormat(data, [], ctx, schemasByKey))
-      .superRefine((data, ctx) => refineArrayItems(data, [], ctx))
+      .superRefine((data, ctx) => refineSchemaFormat(written(data), [], ctx, schemasByKey))
+      .superRefine((data, ctx) => refineArrayItems(written(data), [], ctx))
       .superRefine((data, ctx) => refineSchemaMessages(data, ctx, schemasByKey))
       // Variables check their schemas' `required` names with their values (featureSchema.ts).
       .superRefine((data, ctx) => {

@@ -1,7 +1,5 @@
-import type { VariableMutationOperation } from "@featurevisor/types";
-
 import { mutationEntries, mutationEntryPath } from "../builder/mutationEntries";
-import { compileVariableMutation } from "../builder/variableOverrideProgram";
+import { compileSchemaMutation, type SchemaMutationOperation } from "../builder/schemaMutation";
 import { schemaPathEnd, writtenSchemaNodes } from "../schemaNodes";
 import { getPortableRegexError } from "./regexSafety";
 
@@ -277,9 +275,9 @@ export function getSchemaPatterns(
     }
     entries.forEach(([notation, value], index) => {
       const entryPath = [...at, ...mutationEntryPath(mutate as never, index, notation)];
-      let operation: VariableMutationOperation;
+      let operation: SchemaMutationOperation;
       try {
-        operation = compileVariableMutation(notation, value);
+        operation = compileSchemaMutation(notation, value);
       } catch {
         // Lint reports a `mutate` that does not compile.
         return;

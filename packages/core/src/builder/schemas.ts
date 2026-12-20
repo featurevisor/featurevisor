@@ -24,11 +24,12 @@ import {
   schemaPathEnd,
   writtenSchemaNodes,
 } from "../schemaNodes";
+import { getSchemaReadSources } from "../schemaReads";
 import { getSchemaClosure, getSchemaReferences } from "../targeting";
 import { resolveForEnvironment, type InheritConfig } from "./environments";
 import { generateHashFromString } from "./hashes";
 import { mutationEntries } from "./mutationEntries";
-import { compileVariableMutation } from "./variableOverrideProgram";
+import { compileSchemaMutation, type SchemaMutationOperation } from "./schemaMutation";
 
 /**
  * Fields never delivered at any depth: for maintainers, and the choices
@@ -100,8 +101,8 @@ export interface DatafileSchemaOptions {
 }
 
 /** A `mutate` map or list compiled into the operations the SDK applies, in order. */
-export function compileMutate(mutate: VariableMutations): VariableMutationOperation[] {
-  return mutationEntries(mutate).map(([key, value]) => compileVariableMutation(key, value));
+export function compileMutate(mutate: VariableMutations): SchemaMutationOperation[] {
+  return mutationEntries(mutate).map(([key, value]) => compileSchemaMutation(key, value));
 }
 
 /**
@@ -331,7 +332,9 @@ export function flattenSchemaEntries<T>(node: T): T {
  * A node with the mutations that always apply, those whose conditions are `*`
  * before any whose conditions can fail, applied to its rules, so a datafile
  * holds the changed rules and handles read them as the base. The rest stay
- * mutations, applied in order when a value is validated.
+ * mutations, applied in order when a value is validated, and so does one that
+ * tightens a limit and every one after it, since which limit is stricter can
+ * depend on the context.
  */
 export function applyAlwaysMutations<T>(node: T): T {
   const record = node as Record<string, unknown> | undefined;
@@ -341,13 +344,19 @@ export function applyAlwaysMutations<T>(node: T): T {
       : undefined;
   if (!mutations) return node;
   let count = 0;
-  while (count < mutations.length && mutations[count]?.conditions === "*") count++;
+  const applies = (mutation: SchemaMutation | undefined) =>
+    mutation?.conditions === "*" &&
+    !compileMutate(mutation.mutate ?? {}).some(({ op }) => op === "tighten");
+  while (count < mutations.length && applies(mutations[count])) count++;
   if (count === 0) return node;
   const base: Record<string, unknown> = { ...record };
   delete base.mutations;
   let rules: unknown = base;
   for (const mutation of mutations.slice(0, count))
-    rules = applyVariableOperations(rules as never, compileMutate(mutation.mutate));
+    rules = applyVariableOperations(
+      rules as never,
+      compileMutate(mutation.mutate) as VariableMutationOperation[],
+    );
   const rest = mutations.slice(count);
   return (rest.length > 0 ? { ...(rules as object), mutations: rest } : rules) as T;
 }
@@ -365,9 +374,9 @@ export function getSchemaConditions(schema: unknown): Conditions[] {
 export type SchemaReadKind = "segment" | "feature" | "variable";
 
 /**
- * What a schema's conditions read, at any node, by kind and key: segments,
- * features for their flags and variables, and global variables, as a
- * feature's hash follows its conditions.
+ * What a schema reads, at any node, in its conditions, its keywords and its
+ * issues' params, by kind and key: segments, features for their flags and
+ * variables, and global variables, as a feature's hash follows its conditions.
  */
 function getSchemaReads(schema: unknown): [SchemaReadKind, string][] {
   const reads: [SchemaReadKind, string][] = [];
@@ -377,12 +386,16 @@ function getSchemaReads(schema: unknown): [SchemaReadKind, string][] {
     references.features.forEach((key) => reads.push(["feature", key]));
     references.variables.forEach((key) => reads.push(["variable", key]));
   }
+  for (const { feature, variable } of getSchemaReadSources(schema)) {
+    if (typeof feature === "string") reads.push(["feature", feature]);
+    else if (typeof variable === "string") reads.push(["variable", variable]);
+  }
   return reads;
 }
 
 /**
- * The dependency roots a schema's conditions read: segments, flags, feature
- * variables and global variables, in the order its conditions list them.
+ * The dependency roots a schema reads: segments, flags, feature variables and
+ * global variables, those of its conditions first, in the order it lists them.
  */
 export function getSchemaDependencyRoots(schema: unknown): string[] {
   const roots: string[] = [];
@@ -394,6 +407,12 @@ export function getSchemaDependencyRoots(schema: unknown): string[] {
       roots.push(featureVariableNode(feature, variable)),
     );
     references.variables.forEach((ref) => roots.push(variableNode(ref)));
+  }
+  for (const { feature, variable } of getSchemaReadSources(schema)) {
+    if (typeof variable !== "string") continue;
+    roots.push(
+      typeof feature === "string" ? featureVariableNode(feature, variable) : variableNode(variable),
+    );
   }
   return roots;
 }

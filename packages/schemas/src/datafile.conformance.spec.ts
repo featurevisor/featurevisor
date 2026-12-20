@@ -73,6 +73,11 @@ describe("schemas on a datafile the CLI built", () => {
     const s = createSchemas(f);
     const signUp = s.get("signUp");
     const business = signUp.withInput({ accountType: "business" });
+    const order = s.get("order");
+    const dutchOrder = order.withInput(
+      { country: "nl", payment: "giftCard" },
+      { context: { country: "nl", depositLimit: 500 } },
+    );
     const booking = s.get("booking");
     const bookingStreet = booking.withInput({
       street: "Markt",
@@ -94,6 +99,9 @@ describe("schemas on a datafile the CLI built", () => {
       bookingStreet: describeHandle(bookingStreet),
       bookingStreetCity: describeHandle(bookingStreet.field("city")),
       bookingStreetGuest: describeHandle(bookingStreet.field("guests.0")),
+      order: describeHandle(order),
+      dutchOrder: describeHandle(dutchOrder),
+      dutchOrderKind: describeHandle(dutchOrder.field("documentKind")),
     }).toEqual(fixture.members);
   });
 });

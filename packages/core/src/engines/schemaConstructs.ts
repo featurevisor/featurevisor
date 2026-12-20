@@ -1,7 +1,3 @@
-import type { VariableMutations } from "@featurevisor/types";
-
-import { mutationEntries, mutationEntryPath } from "../builder/mutationEntries";
-import { compileVariableMutation } from "../builder/variableOverrideProgram";
 import {
   forEachSchemaChild,
   isSchemaNode,
@@ -9,6 +5,7 @@ import {
   schemaPathEnd,
   writtenSchemaNodes,
 } from "../schemaNodes";
+import { forEachSchemaRead, schemaOperations, sourcesOf } from "../schemaReads";
 import type { EngineConstructId } from "./constructs";
 
 type Path = (string | number)[];
@@ -66,20 +63,8 @@ export function findSchemaConstructs(root: unknown, found: Found): void {
     mutations.forEach((mutation, index) => {
       if (!isSchemaNode(mutation)) return;
       const at = [...path, index];
-      const { mutate, operations } = mutation;
-      if (isSchemaNode(mutate) || Array.isArray(mutate)) {
-        mutationEntries(mutate as VariableMutations).forEach(([notation, value], entry) =>
-          visitOperation(compileVariableMutation(notation, value), [
-            ...at,
-            "mutate",
-            ...mutationEntryPath(mutate as VariableMutations, entry, notation),
-          ]),
-        );
-      }
-      if (Array.isArray(operations))
-        operations.forEach((operation, entry) =>
-          visitOperation(operation, [...at, "operations", entry]),
-        );
+      for (const { operation, path: here } of schemaOperations(mutation, at))
+        visitOperation(operation, here);
       if (Array.isArray(mutation.mutations))
         visitMutations(mutation.mutations, [...at, "mutations"]);
     });
@@ -87,6 +72,7 @@ export function findSchemaConstructs(root: unknown, found: Found): void {
   /** A change to a node's keyword, or one that writes nodes of its own. */
   const visitOperation = (operation: unknown, path: Path): void => {
     if (!isSchemaNode(operation) || !Array.isArray(operation.path)) return;
+    if (operation.op === "tighten") found("schema.tighten", path);
     const { path: target, value } = operation;
     const end = schemaPathEnd(target);
     for (const written of writtenSchemaNodes(end, value))
@@ -99,4 +85,12 @@ export function findSchemaConstructs(root: unknown, found: Found): void {
   };
 
   visitNode(root, []);
+  forEachSchemaRead(root, ({ holder, read, path }) => {
+    // A param came with every kind of read it can make.
+    if (holder === "params") return;
+    if ("lookup" in read) found("schema.lookup", path);
+    for (const source of sourcesOf(read))
+      if (source.attribute !== undefined) found("schema.readAttribute", path);
+      else if (source.variable !== undefined) found("schema.readVariable", path);
+  });
 }

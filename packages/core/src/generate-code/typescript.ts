@@ -13,6 +13,7 @@ import { Dependencies } from "../dependencies";
 import { FeaturevisorCLIError } from "../error";
 import { resolveSchemaEnvironment, variesByEnvironment } from "../builder/schemas";
 import { isSchemaNode } from "../schemaNodes";
+import { withReadEnums } from "./readEnums";
 import { widenSchemaMutations } from "./widenMutations";
 import {
   buildDependencyGraph,
@@ -703,6 +704,7 @@ export async function generateTypeScriptCodeForProject(
   for (const key of Object.keys(schemasByKey)) {
     schemasByKey[key] = widenSchemaMutations(schemasByKey[key]);
   }
+  Object.assign(schemasByKey, await withReadEnums(schemasByKey, datasource));
   const schemaKeys = Object.keys(schemasByKey);
   const hasSchemasFile = schemaKeys.length > 0 || Boolean(options.schemas);
   const importSchemasPath = options.importSchemasPath || DEFAULT_SCHEMAS_IMPORT_PATH;

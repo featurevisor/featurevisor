@@ -87,6 +87,11 @@ function emptyFails(rules: Node, resolve: Resolve): boolean {
 function rangeOf(rules: Node): Pick<FieldConstraints, "min" | "max" | "step"> {
   const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = numbersOf(rules);
   const integer = rules.type === "integer";
+  if (exclusiveMinimum === undefined && exclusiveMaximum === undefined && !multipleOf && !integer)
+    return {
+      ...(minimum === undefined ? {} : { min: minimum }),
+      ...(maximum === undefined ? {} : { max: maximum }),
+    };
   const step = integer ? multipleOf || 1 : undefined;
   const limit = (
     bound: number | undefined,

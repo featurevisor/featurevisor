@@ -1109,13 +1109,60 @@ these behaviours sit beside them:
 - A field's handle given no value, `undefined` in JavaScript, reads the field
   as absent. It passes unless the object around the field requires it, and
   then reports `required` with the params validating the whole value gives.
+- `exclusiveMinimum` and `exclusiveMaximum` refuse their own value.
+  `multipleOf` holds an integer above 0 and judges the remainder of dividing
+  two doubles, which is exact for integers up to 2^53.
+- `dependentRequired` requires each key listed for a key the object has. A key
+  whose value is null is there. Each missing key is one `required` issue, with
+  the first key that brings it as `params.dependentOn`, and without it when
+  `required` lists the key itself.
+- Each `format` accepts exactly this text, so every SDK accepts the same:
+  - `date`: `YYYY-MM-DD` for a day that exists, in years 0001 to 9999.
+  - `date-time` and `semver`: what date comparisons and version operators read.
+  - `uuid`: 32 hexadecimal digits in either case, hyphenated 8, 4, 4, 4 and 12.
+  - `email`: at most 254 characters, with one `@`. Before it, 1 to 64 ASCII
+    letters, digits and ``!#$%&'*+/=?^_`{|}~.-``, with no dot first, last or
+    beside another. After it, at most 253 characters of two labels or more,
+    each 1 to 63 ASCII letters, digits and hyphens, with no hyphen first or
+    last, and a last label of letters only, or starting with `xn--`.
+  - `uri`: `http://` or `https://` in lower case, then a host as after the `@`
+    above or `localhost`, an optional port of 1 to 5 digits, and an optional
+    path, query and fragment of ASCII letters, digits and
+    `-._~!$&'()*+,;=:@/`, with `?` in the last two, and anything else as `%` and
+    two hexadecimal digits. No user name comes before the host.
+- A bound, a length, a count or an `enum` can hold a map in place of its value,
+  which is read when validating, in the schema's evaluation, as `valueFrom`
+  reads: `{ attribute }`, `{ variable, path }` or `{ feature, variable, path }`.
+  `{ lookup, key }` gives a table's entry: `lookup` is one of those or a `table`
+  written in place, and `key` one of those or `{ input }`, a field of the object
+  around the field, whose text, number or boolean names the entry, through own
+  keys only. A missing value, null included, fails the field with a
+  `refineError` issue and a `schema_read_missing` diagnostic, or leaves the
+  keyword out when `ifMissing` is `skip`, with a `schema_read_skipped`
+  diagnostic at `debug` each time, or uses `ifMissing`'s `value`. A value the
+  keyword cannot use fails the field with `schema_read_invalid`, whatever
+  `ifMissing` says: a bound is a finite number, a length or a count a whole one
+  of 0 or more, and an `enum` a list. An issue's params hold the value read.
+- `tighten` in a mutation keeps every value its keyword was given, the one the
+  node had first. Validating uses the strictest: the largest of `minimum`,
+  `exclusiveMinimum`, `minLength` and `minItems`, the smallest of the others,
+  and the values every list of an `enum` holds, in the first one's order. The
+  issue names the mutation whose value it was, the earlier one when two are
+  equal, and no mutation when the node's own was. A message the same mutation
+  sets for that field and keyword shows only then. A later `set` replaces them
+  all.
+- An annotation's `default` can be read the same way on a field that is no
+  object, and an entry's `params` too. Without a value, each is left out.
 - A delivered node whose keys, or whose `format`, this release does not read
   carries a rule from a newer one, so it fails every value closed with a
-  `refineError` issue. Keys under `annotations` and `messages` are never rules.
+  `refineError` issue. So does a source, or an `ifMissing`, it does not know,
+  and a map in a keyword that reads nothing. Keys under `annotations` and
+  `messages` are never rules.
 - A schema that fails values closed says why with an `error` diagnostic, once
   per datafile revision: a pattern that does not compile
   (`schema_pattern_unsupported`), a keyword or format it does not read
-  (`schema_keyword_unsupported`), a mutation that cannot be applied
+  (`schema_keyword_unsupported`), a limit with no value or one it cannot use
+  (`schema_read_missing`, `schema_read_invalid`), a mutation that cannot be applied
   (`schema_mutation_error`), references nested too deep
   (`schema_reference_depth`), and a check in code or an option source's
   lookup that throws or rejects (`schema_check_error`). The last carries

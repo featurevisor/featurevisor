@@ -1,4 +1,5 @@
 import type { Schema } from "@featurevisor/types";
+import { isDefaultRead, isRead } from "@featurevisor/schemas/internal";
 
 import {
   forEachSchemaChild,
@@ -209,6 +210,8 @@ export function getSchemaAnnotationFindings(
   };
 
   const checkDefault = (node: Node, value: unknown, at: Path) => {
+    // One that is read is checked with the keywords that are (schemaReads.ts).
+    if (isDefaultRead(node)) return;
     if (!valueMatchesSchema(node, value, schemas)) {
       errors.push({
         path: at,
@@ -267,7 +270,9 @@ export function getSchemaAnnotationFindings(
     at: Path,
     optionVocabulary: Node | undefined,
   ) => {
-    if (!Array.isArray(node.enum)) {
+    // A list that is read when validating can hold any value, so nothing says an entry names none.
+    const read = isRead(node.enum);
+    if (!Array.isArray(node.enum) && !read) {
       errors.push({
         path: at,
         message:
@@ -280,6 +285,17 @@ export function getSchemaAnnotationFindings(
         path: at,
         message: "`options` must be a map from each choice's value to what it carries.",
       });
+      return;
+    }
+    if (read) {
+      for (const [key, entry] of Object.entries(value)) {
+        if (isSchemaNode(entry)) checkChoice(entry, [...at, key], optionVocabulary);
+        else
+          errors.push({
+            path: [...at, key],
+            message: "A choice's entry must be a map, such as `{ title: ... }`.",
+          });
+      }
       return;
     }
     const values = node.enum as unknown[];
@@ -385,7 +401,7 @@ export function getSchemaAnnotationFindings(
     const choiceList = isChoiceList(node, schemas);
     let optionVocabulary: Node | undefined;
     if (node.optionSchema !== undefined) {
-      if (Array.isArray(node.enum) || choiceList) {
+      if (Array.isArray(node.enum) || isRead(node.enum) || choiceList) {
         optionVocabulary = vocabulary(node, path, "optionSchema", OPTION_BUILT_INS);
       } else {
         errors.push({

@@ -96,6 +96,33 @@ describe("a schema's structure on its Overview", () => {
     ).toBe(true);
   });
 
+  test("limits that are read, exclusive bounds, multiples, formats and keys that go together, in words", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        total: { type: "integer", minimum: { variable: "minimumOrderTotal" }, multipleOf: 5 },
+        rate: { type: "number", exclusiveMinimum: 0, exclusiveMaximum: { attribute: "topRate" } },
+        email: { type: "string", format: "email", maxLength: { attribute: "limits.email" } },
+        kind: {
+          type: "string",
+          enum: { lookup: { variable: "documentKinds" }, key: { input: "country" } },
+        },
+        address: {
+          type: "object",
+          properties: { street: { type: "string" }, city: { type: "string" } },
+          dependentRequired: { street: ["city"] },
+        },
+      },
+    };
+    const fields = text(render(<SchemaFields schema={schema} />));
+
+    expect(fields).toContain("at least variable minimumOrderTotal a multiple of 5");
+    expect(fields).toContain("below attribute topRate above 0");
+    expect(fields).toContain("up to attribute limits.email characters an email address");
+    expect(fields).toContain("one of variable documentKinds by field country");
+    expect(fields).toContain("city required with street");
+  });
+
   test("nested objects and the items of a list show their fields inside, by their own names", () => {
     const fields = text(render(<SchemaFields schema={profileForm} />));
 

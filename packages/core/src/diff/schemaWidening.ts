@@ -26,10 +26,46 @@ function bound(
 ) {
   const was = before[keyword];
   const now = after[keyword];
+  // What a limit reads depends on the context, so one that is read cannot be weighed.
+  if (isSchemaNode(was) || isSchemaNode(now)) {
+    if (was !== undefined) reasons.push(...describeRead(was, now, label(path, keyword)));
+    return;
+  }
   if (typeof was !== "number") return;
   if (typeof now !== "number") reasons.push(`${label(path, keyword)} ${was} removed`);
   else if (direction === "lowered" ? now < was : now > was)
     reasons.push(`${label(path, keyword)} ${direction} from ${was} to ${now}`);
+}
+
+/** A limit that is read, in words: `variable "minimumOrderTotal"`. */
+function readWords(value: unknown): string {
+  if (!isSchemaNode(value)) return Array.isArray(value) ? `a list of ${value.length}` : show(value);
+  if (isSchemaNode(value.lookup))
+    return isSchemaNode(value.lookup.table) ? "a table" : `an entry of ${readWords(value.lookup)}`;
+  if (value.attribute !== undefined) return `attribute ${show(value.attribute)}`;
+  return `variable ${show(value.variable)}${value.feature === undefined ? "" : ` of feature ${show(value.feature)}`}`;
+}
+
+/** A keyword that was read, or now is: another source, a table's entry, or what a missing value does. */
+function describeRead(was: unknown, now: unknown, at: string): string[] {
+  if (show(was) === show(now)) return [];
+  if (now === undefined) return [`${at} ${readWords(was)} removed`];
+  if (readWords(was) !== readWords(now))
+    return [`${at} changed from ${readWords(was)} to ${readWords(now)}`];
+  const missing = (value: unknown) => {
+    const rule = isSchemaNode(value) ? value.ifMissing : undefined;
+    return isSchemaNode(rule)
+      ? `uses ${show(rule.value)}`
+      : rule === "skip"
+        ? "is skipped"
+        : "fails";
+  };
+  if (missing(was) !== missing(now))
+    // Failing every value lets nothing through, so a change to it only narrows.
+    return missing(now) === "fails"
+      ? []
+      : [`${at} ${missing(now)} when ${readWords(now)} is missing`];
+  return [`${at} looks up another value`];
 }
 
 const STRINGS = { type: "string" };
@@ -264,7 +300,9 @@ export function describeSchemaWidening(
     );
   }
 
-  if (Array.isArray(before.enum)) {
+  if (isSchemaNode(before.enum) || (before.enum !== undefined && isSchemaNode(after.enum))) {
+    reasons.push(...describeRead(before.enum, after.enum, label(path, "enum")));
+  } else if (Array.isArray(before.enum)) {
     if (!Array.isArray(after.enum)) {
       reasons.push(`${label(path, "enum")} removed`);
     } else {

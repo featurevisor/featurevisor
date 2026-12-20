@@ -53,6 +53,14 @@ function resolve(schema: Schema, schemasByKey: Record<string, Schema>): Schema {
   return resolveSchemaAtPath(schema, [], schemasByKey) || schema;
 }
 
+/** Every kind a schema can hold, for checks outside comparisons. */
+export function getKinds(
+  schema: Schema | undefined,
+  schemasByKey: Record<string, Schema>,
+): string[] {
+  return kindsOf(schema, schemasByKey);
+}
+
 /** Every kind a schema can hold, one per branch of a `oneOf`. Integers count as numbers. */
 function kindsOf(schema: Schema | undefined, schemasByKey: Record<string, Schema>): string[] {
   if (!schema) return [];

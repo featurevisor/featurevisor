@@ -3,11 +3,16 @@ import { getComparisonReads } from "@featurevisor/expressions";
 import { getReadComparisonIssues } from "./readTypes";
 import type { ReadOther } from "./requiredVariablesSchema";
 import { applyVariableOperations } from "@featurevisor/sdk";
+import { isDefaultRead, READ_KEYWORDS } from "@featurevisor/schemas/internal";
 import type { z } from "zod";
 
 import type { AllowedConditions } from "../config";
 import { mutationEntries, mutationEntryPath } from "../builder/mutationEntries";
-import { compileVariableMutation } from "../builder/variableOverrideProgram";
+import {
+  compileSchemaMutation,
+  tightenMessagePath,
+  type SchemaMutationOperation,
+} from "../builder/schemaMutation";
 import { getSchemaReferences } from "../targeting";
 import {
   forEachSchemaChild,
@@ -19,12 +24,14 @@ import {
   writtenSchemaNodes,
   type SchemaNode,
 } from "../schemaNodes";
+import { forEachSchemaRead } from "../schemaReads";
 import { getInputLeafIssues } from "./conditionSchema";
 import { getMessagePlaceholders } from "./messagePlaceholders";
 import { valueMatchesSchema } from "./featureSchema";
 import { findReservedSchemaNames } from "./reservedNames";
 import { getSchemaAnnotationFindings } from "./schemaAnnotations";
 import { containsEmbed } from "./schemaEmbed";
+import { getSchemaReadFindings } from "./schemaReads";
 
 type Node = SchemaNode;
 type Path = (string | number)[];
@@ -72,6 +79,10 @@ export function schemaVaries(
   if (!schema) return false;
   // A schema that embeds is the schema each environment names, even one schema everywhere.
   if (hasChangingRules(schema) || hasEmbed(schema)) return true;
+  // What a keyword reads can be different for everyone.
+  let reads = false;
+  forEachSchemaRead(schema, () => (reads = true));
+  if (reads) return true;
   for (const reference of getSchemaReferences(schema)) {
     if (schemaVaries(reference, schemasByKey, seen)) return true;
   }
@@ -79,7 +90,7 @@ export function schemaVaries(
 }
 
 /** Whether an operation changes a node's `mutations` or `issues`, through its path or in a node it writes. */
-function changesRules(operation: VariableMutationOperation): boolean {
+function changesRules(operation: SchemaMutationOperation): boolean {
   const end = schemaPathEnd(operation.path);
   if (end === "rules") return true;
   return (
@@ -89,7 +100,7 @@ function changesRules(operation: VariableMutationOperation): boolean {
 }
 
 /** Whether an operation writes `embed` on a node, through its path or in a node it writes. */
-function writesEmbed(operation: VariableMutationOperation): boolean {
+function writesEmbed(operation: SchemaMutationOperation): boolean {
   const { path } = operation;
   if (
     path.some((part, index) => part === "embed" && schemaPathEnd(path.slice(0, index)) === "node")
@@ -121,7 +132,7 @@ function step(current: unknown, part: PathPart): unknown {
 }
 
 /** The part of an operation's path that a value lacks, or undefined when it reaches. */
-function missingPart(target: unknown, operation: VariableMutationOperation): number | undefined {
+function missingPart(target: unknown, operation: SchemaMutationOperation): number | undefined {
   let current = target;
   const last = operation.path.length - 1;
   for (let index = 0; index <= last; index++) {
@@ -129,7 +140,7 @@ function missingPart(target: unknown, operation: VariableMutationOperation): num
     const next = step(current, part);
     if (next === undefined) {
       // A new key can be set at the end, as a new property is added. Anything else must exist.
-      const mayBeNew = index === last && operation.op === "set";
+      const mayBeNew = index === last && (operation.op === "set" || operation.op === "tighten");
       const addable = Array.isArray(current) || (isSchemaNode(current) && typeof part === "string");
       return mayBeNew && addable ? undefined : index;
     }
@@ -151,7 +162,7 @@ interface TypeChange {
  */
 function findTypeChange(
   target: unknown,
-  operation: VariableMutationOperation,
+  operation: SchemaMutationOperation,
   schemasByKey: Record<string, Schema>,
 ): TypeChange | undefined {
   if (operation.op !== "set") return undefined;
@@ -236,6 +247,7 @@ function failingDefaults(
   if (
     isSchemaNode(annotations) &&
     hasOwn(annotations, "default") &&
+    !isDefaultRead(node) &&
     !valueMatchesSchema(node, annotations.default, schemasByKey)
   ) {
     out.push([...at, "annotations", "default"]);
@@ -307,7 +319,7 @@ function findingKey({ path, message }: { path: Path; message: string }): string 
 
 /** One operation of a `mutate`, with the notation it was written in and where that `mutate` sits. */
 interface Step {
-  operation: VariableMutationOperation;
+  operation: SchemaMutationOperation;
   notation: string;
   mutate: Path;
 }
@@ -318,6 +330,29 @@ const NOT_APPLIED: Record<string, string> = {
   "Variable mutation expected an object": "what it reaches is not a map",
 };
 
+/**
+ * An operation as the SDK applies it. Tightening a limit sets it to the value
+ * given when that is stricter, or when either is read and nobody can say yet,
+ * so the schema it leaves is checked with the value in its place.
+ */
+function asSdkOperation(
+  operation: SchemaMutationOperation,
+  node: unknown,
+): VariableMutationOperation {
+  if (operation.op !== "tighten") return operation;
+  const { path, value } = operation;
+  const keyword = String(path[path.length - 1]);
+  const given = path.reduce<unknown>(step, node);
+  let strictest: unknown = value;
+  if (Array.isArray(given) && Array.isArray(value))
+    strictest = given.filter((item) =>
+      value.some((other) => JSON.stringify(other) === JSON.stringify(item)),
+    );
+  else if (typeof given === "number" && typeof value === "number")
+    strictest = /^(exclusiveM|m)in/.test(keyword) ? Math.max(given, value) : Math.min(given, value);
+  return { op: "set", path, value: strictest } as VariableMutationOperation;
+}
+
 /** A node with steps applied in order, or the first step that cannot apply and why. */
 function applySteps(
   node: unknown,
@@ -326,7 +361,7 @@ function applySteps(
   let value = node;
   for (const step of steps) {
     try {
-      value = applyVariableOperations(value as never, [step.operation]);
+      value = applyVariableOperations(value as never, [asSdkOperation(step.operation, value)]);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return {
@@ -387,11 +422,21 @@ export function getSchemaMutationFindings(
       return undefined;
     }
     const operations: Step[] = [];
+    /** Where this mutation words the limits it tightens. */
+    const words = new Set<string>();
+    for (const [notation, value] of entries) {
+      if (!/:tighten\s*$/.test(notation)) continue;
+      try {
+        words.add(JSON.stringify(tightenMessagePath(compileSchemaMutation(notation, value).path)));
+      } catch {
+        // Reported below, where every entry is compiled.
+      }
+    }
     entries.forEach(([notation, value], index) => {
       const at = [...path, ...mutationEntryPath(mutate as VariableMutations, index, notation)];
-      let operation: VariableMutationOperation;
+      let operation: SchemaMutationOperation;
       try {
-        operation = compileVariableMutation(notation, value);
+        operation = compileSchemaMutation(notation, value);
       } catch (error) {
         findings.push({ path: at, message: (error as Error).message });
         return;
@@ -414,7 +459,41 @@ export function getSchemaMutationFindings(
         });
         return;
       }
-      const missing = missingPart(target, operation);
+      if (operation.op === "tighten") {
+        const keyword = operation.path[operation.path.length - 1];
+        const owner = operation.path.slice(0, -1);
+        if (
+          typeof keyword !== "string" ||
+          !READ_KEYWORDS.includes(keyword) ||
+          schemaPathEnd(owner) !== "node" ||
+          owner.some((part) => typeof part === "object")
+        ) {
+          findings.push({
+            path: at,
+            message: `\`:tighten\` keeps the stricter of two limits, so it changes a field's ${READ_KEYWORDS.slice(0, -1).join(", ")} or enum.`,
+          });
+          return;
+        }
+        const given = operation.path.reduce<unknown>(step, target);
+        if (
+          Array.isArray(given) &&
+          Array.isArray(value) &&
+          !given.some((item) =>
+            value.some((other) => JSON.stringify(other) === JSON.stringify(item)),
+          )
+        )
+          findings.push({
+            path: at,
+            message:
+              "`:tighten` keeps the values both lists hold, and these share none, so no value would pass.",
+            code: "tighten_empty",
+            warning: true,
+          });
+      }
+      // The message of a limit the same mutation tightens shows when it wins, whatever is there.
+      const missing = words.has(JSON.stringify(operation.path))
+        ? undefined
+        : missingPart(target, operation);
       if (missing !== undefined) {
         findings.push({
           path: at,
@@ -471,6 +550,12 @@ export function getSchemaMutationFindings(
   const reportedAnnotations = new Set(
     [...authoredAnnotations.errors, ...authoredAnnotations.warnings].map(findingKey),
   );
+  // What the schema reads as written, reported where it is, and then once for what mutations write.
+  const reportedReads = new Set<string>();
+  for (const finding of getSchemaReadFindings(root, schemasByKey, options.readOther)) {
+    reportedReads.add(findingKey(finding));
+    findings.push(finding);
+  }
 
   /** Reports a resolved or mutated schema's issues under the entry that made it, and whether it passed. */
   const validate = (schema: unknown, path: Path, what: string): boolean => {
@@ -493,6 +578,16 @@ export function getSchemaMutationFindings(
         findings.push({
           path,
           message: `${what}, the \`default\` at ${readable(at, at.length)} does not pass its field's rules.`,
+        });
+      }
+      // A mutation can read a limit, or change what a read is checked against.
+      for (const finding of getSchemaReadFindings(schema, schemasByKey, options.readOther)) {
+        if (reportedReads.has(findingKey(finding))) continue;
+        reportedReads.add(findingKey(finding));
+        findings.push({
+          path,
+          message: `${what}: ${finding.message} (at ${readable(finding.path, finding.path.length)})`,
+          ...(finding.code ? { code: finding.code } : {}),
         });
       }
       // A mutation can write annotations, or change what they are checked against.

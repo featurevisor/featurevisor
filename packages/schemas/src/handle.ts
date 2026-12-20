@@ -67,6 +67,9 @@ import {
 } from "./view.js";
 
 /** What a missing schema has left to fill: nothing it can name. */
+/** For an SDK whose evaluations read nothing for a package, so a form is described without what it would read. */
+const NOTHING_READ = () => undefined;
+
 const NO_PROGRESS: Progress = Object.freeze({ required: EMPTY_LIST, missing: EMPTY_LIST });
 
 /** What a check runs for: a refinement, or an option source's lookup. */
@@ -383,6 +386,7 @@ export class SchemaHandleImpl {
         node: unknown;
         required?: boolean;
         dependentOn?: string;
+        around?: unknown;
       } & MessageLookup)
     | undefined {
     const { store } = this.shared;
@@ -408,6 +412,7 @@ export class SchemaHandleImpl {
       scopes: field.scopes,
       required: field.required,
       dependentOn: field.dependentOn,
+      around: field.around,
     };
   }
 
@@ -415,11 +420,25 @@ export class SchemaHandleImpl {
    * The node this handle describes, in a view with the matching mutations
    * applied at every depth, and whether the object it sits in requires it.
    */
-  private describe(view?: View): { node: unknown; required?: boolean } | undefined {
+  private describe(view?: View, reads = false): { node: unknown; required?: boolean } | undefined {
     const { store } = this.shared;
     const root = store.resolve(this.key);
     if (!root) return undefined;
-    if (!view) return locate(store.resolve, root.node, this.steps);
+    if (!view) {
+      const field = locate(store.resolve, root.node, this.steps);
+      if (!field || !reads) return field;
+      // What its keywords read follows the instance's context, with no mutation applied.
+      return store.read(this.key, undefined, (scope) => ({
+        node: resolveTree(
+          field.node,
+          undefined,
+          (node) => node,
+          store.resolve,
+          scope.read || NOTHING_READ,
+        ),
+        required: field.required,
+      }));
+    }
     // A view's mutations match in the schema's evaluation, with the view's context.
     return store.read(this.key, view.context, (scope) => {
       const adjust = adjuster(scope.match);
@@ -430,7 +449,14 @@ export class SchemaHandleImpl {
       });
       return field
         ? {
-            node: resolveTree(field.node, field.value, adjust, store.resolve),
+            node: resolveTree(
+              field.node,
+              field.value,
+              adjust,
+              store.resolve,
+              reads ? scope.read || NOTHING_READ : undefined,
+              field.around,
+            ),
             required: field.required,
           }
         : undefined;
@@ -440,7 +466,8 @@ export class SchemaHandleImpl {
   /**
    * What a member derives from the node, kept until the datafile changes, since
    * a field's can come from a referenced schema. A view's is kept until the
-   * context or sticky values change too, since its mutations' conditions read them.
+   * context or sticky values change too, since its mutations' conditions read
+   * them, and so is that of a schema whose keywords do.
    */
   private derive<T>(
     kind: string,
@@ -450,14 +477,15 @@ export class SchemaHandleImpl {
     const entry = store.entry(this.key);
     if (!entry) return undefined;
     const revision = store.api.getRevision();
-    const context = this.view && store.contextVersion();
+    const reads = store.readsValues(this.key);
+    const context = this.view || reads ? store.contextVersion() : undefined;
     let memo = this.memo;
     if (!memo || memo.entry !== entry || memo.revision !== revision || memo.context !== context)
       memo = this.memo = {
         entry,
         revision,
         context,
-        described: this.describe(this.view),
+        described: this.describe(this.view, reads),
         made: new Map(),
       };
     const { made, described } = memo;
@@ -577,6 +605,7 @@ export class SchemaHandleImpl {
       issues: [],
       failed: false,
       match: scope.match,
+      read: scope.read,
       sources: {
         form: this.getOptions()?.messages,
         app: instance.messages,
@@ -617,7 +646,13 @@ export class SchemaHandleImpl {
           "required",
           missingParams(this.name as string, located.dependentOn),
         );
-    } else located.validate(value, run, { path: [], mpath: located.mpath, scopes: located.scopes });
+    } else
+      located.validate(value, run, {
+        path: [],
+        mpath: located.mpath,
+        scopes: located.scopes,
+        around: located.around,
+      });
     // Last, once mutations have named their issues.
     translate(run);
     return located;

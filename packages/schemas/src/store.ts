@@ -20,7 +20,8 @@ import {
 import type { MessageLookup, MessageScope } from "./messages.js";
 import type { SchemaEvaluation, SchemaEvaluationDetails, SchemaEvaluationReason } from "./types.js";
 import { hasOwn, type PathStep } from "./paths.js";
-import type { Adjust } from "./view.js";
+import type { Reader } from "./keywords.js";
+import { readsValues, type Adjust } from "./view.js";
 
 /** What every schemas instance on one SDK instance shares: its module API and compiled schemas. */
 export interface Store {
@@ -33,7 +34,12 @@ export interface Store {
   entry(key: string): DatafileSchema | undefined;
   /** The keys of the schemas the datafile holds. */
   keys(): string[];
-  /** What changes when the schema does, through the schemas it references too, since its hash covers them. */
+  /** Whether a schema's keywords read values, at any node and through references, so its description follows the context. */
+  readsValues(key: string): boolean;
+  /**
+   * What changes when the schema does, through the schemas it references too,
+   * since its hash covers them, and with the context when its keywords read it.
+   */
   version(key: string): unknown;
   /**
    * A number that changes when the SDK instance's context or sticky values do,
@@ -73,11 +79,20 @@ export interface Store {
 export interface Scope {
   readonly context: Context;
   readonly match: Matcher;
+  /** What a keyword reads, which an SDK from before keywords could read does not give. */
+  readonly read?: Reader;
 }
 
 const stores = new WeakMap<Featurevisor, Store>();
 
 const SECTION = "schemas";
+
+/** What changes the answers of conditions and reads while the datafile stays. */
+export const CONTEXT_EVENTS = [
+  "context_set",
+  "sticky_features_set",
+  "sticky_variables_set",
+] as const;
 
 /**
  * Set on an SDK instance once a copy of this package registers its named
@@ -133,6 +148,7 @@ function scopeOf(scope: PackageEvaluationScope): Scope {
   return {
     context: scope.context,
     match: (conditions, readers) => scope.matchConditions(conditions as never, { readers }),
+    read: scope.read && ((source) => scope.read(source as never)),
   };
 }
 
@@ -148,12 +164,14 @@ export function getStore(f: Featurevisor): Store {
   // What was reported, and patterns compiled, for the datafile of `revision`, dropped for a new one.
   const reported = new Set<string>();
   const patterns = new Map<string, RegExp | null>();
+  const readers = new Map<string, boolean>();
   let revision: string | undefined;
   const fresh = () => {
     if (api.getRevision() === revision) return;
     revision = api.getRevision();
     reported.clear();
     patterns.clear();
+    readers.clear();
   };
   type Diagnostic = Parameters<FeaturevisorModuleApi["reportDiagnostic"]>[0];
   const once = (id: string, diagnostic: Diagnostic) => {
@@ -189,11 +207,21 @@ export function getStore(f: Featurevisor): Store {
   resolve.node = entry;
   // A schema that fails values closed says why once per datafile, as an error.
   resolve.fail = (failure: Failure) => {
-    const { code, schema, pattern, check, path, error, keyword, format } = failure as Failure &
-      Record<string, any>;
+    const { code, schema, pattern, check, path, error, keyword, format, read } =
+      failure as Failure & Record<string, any>;
     const name = JSON.stringify(schema);
+    // Every validation that runs without a limit says so, for telemetry that counts them.
+    if (code === "schema_read_skipped") {
+      api.reportDiagnostic({
+        level: "debug",
+        code,
+        message: `Schema ${name} validated without ${keyword}, since ${read} has no value.`,
+        details: { schemaKey: schema, keyword, read },
+      });
+      return;
+    }
     // A pattern fails alike in every schema, so it is reported once whichever carries it.
-    once(JSON.stringify([code, schema, pattern, check, keyword, format]), {
+    once(JSON.stringify([code, schema, pattern, check, keyword, format, read]), {
       level: "error",
       code,
       message:
@@ -205,14 +233,23 @@ export function getStore(f: Featurevisor): Store {
               ? `Check ${JSON.stringify(check)} of schema ${name} threw or rejected, so the value it checks fails closed.`
               : code === "schema_keyword_unsupported"
                 ? `Schema ${name} uses ${format !== undefined ? `format ${JSON.stringify(format)}` : `keyword ${JSON.stringify(keyword)}`}, which this release of @featurevisor/schemas does not read, so the values it applies to fail closed. Upgrade the package, or keep the keyword out of what this application's target delivers.`
-                : `Schema ${name} fails the value closed, since the value is nested more than ${MAX_REFERENCE_DEPTH} references deep.`,
+                : code === "schema_read_missing"
+                  ? `Keyword ${keyword} of schema ${name} reads ${read}, which has no value, so the values it applies to fail closed. Give it one, or say what the keyword does without it with ifMissing.`
+                  : code === "schema_read_invalid"
+                    ? `Keyword ${keyword} of schema ${name} reads ${read}, whose value it cannot use, so the values it applies to fail closed.`
+                    : `Schema ${name} fails the value closed, since the value is nested more than ${MAX_REFERENCE_DEPTH} references deep.`,
       details:
         pattern !== undefined
           ? { pattern }
           : check !== undefined
             ? { schemaKey: schema, check, path }
             : keyword !== undefined
-              ? { schemaKey: schema, keyword, ...(format !== undefined ? { format } : {}) }
+              ? {
+                  schemaKey: schema,
+                  keyword,
+                  ...(format !== undefined ? { format } : {}),
+                  ...(read !== undefined ? { read } : {}),
+                }
               : { schemaKey: schema },
       // The SDK leaves out an `originalError` that is undefined.
       originalError: error,
@@ -232,16 +269,24 @@ export function getStore(f: Featurevisor): Store {
     compile,
     entry,
     keys: () => api.getEntryKeys(SECTION),
+    readsValues(key) {
+      fresh();
+      let found = readers.get(key);
+      if (found === undefined) readers.set(key, (found = readsValues(entry(key), resolve)));
+      return found;
+    },
     version(key) {
       const node = entry(key);
-      return node ? (node.hash ?? node) : undefined;
+      const version = node ? (node.hash ?? node) : undefined;
+      return typeof version === "string" && store.readsValues(key)
+        ? `${version} ${store.contextVersion()}`
+        : version;
     },
     contextVersion() {
       // Listening from the first view on, so an instance without one never makes the SDK work out what changed.
       if (!watching) {
         watching = true;
-        for (const event of ["context_set", "sticky_features_set", "sticky_variables_set"] as const)
-          f.on(event, () => contextChanges++);
+        for (const event of CONTEXT_EVENTS) f.on(event, () => contextChanges++);
       }
       return contextChanges;
     },
@@ -263,6 +308,16 @@ export function getStore(f: Featurevisor): Store {
                 throw error;
               }
             },
+            read:
+              scope.read &&
+              ((source) => {
+                try {
+                  return scope.read(source as never);
+                } catch (error) {
+                  conditionFailed = true;
+                  throw error;
+                }
+              }),
           });
         } catch (error) {
           if (!conditionFailed) thrown = { error };
@@ -297,6 +352,8 @@ export interface FieldLocation {
   readonly required?: boolean;
   /** The key beside the field, in a view's values, that brings it along through `dependentRequired`. */
   readonly dependentOn?: string;
+  /** The object the field sits in, in a view's values. */
+  readonly around?: unknown;
 }
 
 /** How a view walks: its values, from which step they apply, and what applies a node's matching mutations. */
@@ -327,6 +384,7 @@ export function locate(
   let value = walk && walk.value;
   let required = false;
   let dependentOn: string | undefined;
+  let around: unknown;
   const mpath = [...start.mpath];
   const scopes = [...start.scopes];
 
@@ -355,9 +413,12 @@ export function locate(
     if (step.kind === "key") {
       const properties = resolved.properties;
       // A key the object requires is required whatever `properties` holds.
-      const keys = requiredKeys(resolved, value);
-      required = keys.has(step.key);
-      dependentOn = keys.get(step.key);
+      required = Array.isArray(resolved.required) && resolved.required.indexOf(step.key) !== -1;
+      if (!required && isPlainObject(resolved.dependentRequired)) {
+        const keys = requiredKeys(resolved, value);
+        required = keys.has(step.key);
+        dependentOn = keys.get(step.key);
+      }
       if (isPlainObject(properties) && hasOwn(properties, step.key)) {
         node = properties[step.key];
         mpath.push(step.key);
@@ -365,7 +426,10 @@ export function locate(
         node = resolved.additionalProperties;
         mpath.push("*");
       } else return undefined;
-      if (inView) value = childOf(value, step.key);
+      if (inView) {
+        around = value;
+        value = childOf(value, step.key);
+      }
       continue;
     }
 
@@ -374,7 +438,10 @@ export function locate(
       node = resolved.additionalProperties;
       mpath.push("*");
       // `*` names no one value.
-      if (inView) value = undefined;
+      if (inView) {
+        around = value;
+        value = undefined;
+      }
       continue;
     }
 
@@ -386,5 +453,5 @@ export function locate(
       value = step.kind === "index" && Array.isArray(value) ? value[step.index] : undefined;
   }
 
-  return { node, mpath, scopes, value, required, dependentOn };
+  return { node, mpath, scopes, value, required, dependentOn, around };
 }

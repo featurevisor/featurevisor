@@ -1,10 +1,10 @@
 import type { ParsedFeature, ParsedVariable, Schema, Target } from "@featurevisor/types";
 
 import type { Datasource } from "./datasource";
-import type { VariableMutationOperation, VariableMutations } from "@featurevisor/types";
+import type { VariableMutations } from "@featurevisor/types";
 
 import { mutationEntries } from "./builder/mutationEntries";
-import { compileVariableMutation } from "./builder/variableOverrideProgram";
+import { compileSchemaMutation, type SchemaMutationOperation } from "./builder/schemaMutation";
 import {
   forEachSchemaChild,
   forEachSchemaMutation,
@@ -109,11 +109,11 @@ export function targetIncludesSchema(
 }
 
 /** A mutation's operations, authored as `mutate` or compiled as a datafile's `operations`. */
-function operationsOf(mutation: SchemaNode): VariableMutationOperation[] {
-  if (Array.isArray(mutation.operations)) return mutation.operations as VariableMutationOperation[];
+function operationsOf(mutation: SchemaNode): SchemaMutationOperation[] {
+  if (Array.isArray(mutation.operations)) return mutation.operations as SchemaMutationOperation[];
   try {
     return mutationEntries(mutation.mutate as VariableMutations).map(([notation, value]) =>
-      compileVariableMutation(notation, value),
+      compileSchemaMutation(notation, value),
     );
   } catch {
     // Lint reports a `mutate` that does not compile.

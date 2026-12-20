@@ -1,8 +1,5 @@
-import type { VariableMutations } from "@featurevisor/types";
-
-import { mutationEntries, mutationEntryPath } from "./builder/mutationEntries";
-import { compileVariableMutation } from "./builder/variableOverrideProgram";
 import { forEachSchemaChild, isSchemaNode, schemaEntryLists, type SchemaNode } from "./schemaNodes";
+import { schemaOperations } from "./schemaReads";
 
 type Path = (string | number)[];
 
@@ -85,23 +82,9 @@ export function getSchemaMessages(root: unknown): SchemaMessage[] {
         mutation: String(mutation.key),
         ...(environment === undefined ? {} : { environment }),
       };
-      const { mutate } = mutation;
-      if (isSchemaNode(mutate) || Array.isArray(mutate)) {
-        mutationEntries(mutate as VariableMutations).forEach(([notation, value], entryIndex) => {
-          const operation = compileVariableMutation(notation, value);
-          if (!("value" in operation)) return;
-          visitWritten(
-            operation.path,
-            operation.value,
-            field,
-            [
-              ...at,
-              "mutate",
-              ...mutationEntryPath(mutate as VariableMutations, entryIndex, notation),
-            ],
-            origin,
-          );
-        });
+      for (const { operation, path: here } of schemaOperations(mutation, at)) {
+        if ("value" in operation)
+          visitWritten(operation.path, operation.value, field, here, origin);
       }
       if (Array.isArray(mutation.mutations)) {
         visitMutations(mutation.mutations, field, [...at, "mutations"], environment);

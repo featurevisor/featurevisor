@@ -450,7 +450,7 @@ not at all, since whether to warn is each SDK's choice.
 ## Schemas validation
 
 `schemas-validation.json` uses `kind: "featurevisor.schemas-validation"` and
-`schemaVersion: 2`. Each case has a datafile's `schemas` section, the key to
+`schemaVersion: 3`. Each case has a datafile's `schemas` section, the key to
 validate, a value, and the expected issues, each with its `code`, `path` and
 `params`. An empty list means the value passes. Validate every case twice and
 compare issues as an unordered list. Messages are not part of the contract.
@@ -467,13 +467,24 @@ changed its rule, and an issue entry reports `code: "refine"` with its key in
 Preserve the raw `2.0` and `1.0` spellings, which check that numbers compare
 by value, and the emoji, whose lengths count code points.
 
+Version 3 adds `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
+`dependentRequired` and the formats `date`, `email`, `uri` and `uuid`, as
+`runtime.md` describes them, an entry's `params`, and keywords that read their
+value. A case can give the global `variables` its schemas read, as a datafile
+carries them. An operation of a mutation can be `tighten`, which the SDK does
+not apply: the schemas package keeps each limit a keyword was given and the
+strictest counts.
+
 A case can give `diagnostics`, the codes of the error diagnostics validating it
 reports, each once however often it is validated. Compare them unordered when a
 case gives them. They name a schema that fails values closed: a pattern that
 does not compile with JavaScript's `u` flag (`schema_pattern_unsupported`), a
 mutation whose operations cannot be applied (`schema_mutation_error`, with a
 `refineError` issue), and a value nested more than 128 references deep
-(`schema_reference_depth`, with a `refineError` issue). A check in code that
+(`schema_reference_depth`, with a `refineError` issue), a keyword, a format or a
+source this release does not read (`schema_keyword_unsupported`), and a limit
+that is missing (`schema_read_missing`) or of a type its keyword cannot use
+(`schema_read_invalid`), each with a `refineError` issue. A check in code that
 throws reports `schema_check_error` in the same way, though no case gives one,
 since cases carry no code. Other cases pin
 patterns read with `u` and the `$`, `\s` and `.` rules in `runtime.md`, `-0`
@@ -483,7 +494,7 @@ conditions as JSON text, titles in params, and the rules JavaScript ignores,
 such as rules beside a reference.
 
 `@featurevisor/schemas` runs every case. Lint runs those without mutations,
-issue entries or diagnostics, through both its checks: the yes or no check,
+issue entries, values that are read or diagnostics, through both its checks: the yes or no check,
 which validates with the package's engine, and the check that words issues for
 variable values, which must pass and fail alike. Lint reports a schema that
 fails closed as an error of the schema, reads a pattern that compiles only

@@ -25,12 +25,13 @@ describe("lint against the shared schemas validation fixture", () => {
   // conditions, or that report issue entries, are the package's alone. So are cases where
   // the schema itself fails closed, such as a pattern that does not compile with u or a
   // reference loop: lint reports the schema, reads such a pattern as its rewrite, and does
-  // not blame values.
+  // not blame values. So are cases whose keywords read a limit, which only an application's
+  // context answers.
   const cases = fixture.cases.filter(
     (testCase) =>
       testCase.schemas[testCase.schema] &&
       !testCase.diagnostics &&
-      !/"(mutations|issues)":/.test(JSON.stringify(testCase.schemas)),
+      !/"(mutations|issues|attribute|variable|lookup)":/.test(JSON.stringify(testCase.schemas)),
   );
   // A variable's schema always has a type, or describes its value another way.
   const variableCases = cases.filter((testCase) => {

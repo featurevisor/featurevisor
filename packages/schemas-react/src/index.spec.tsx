@@ -1138,6 +1138,50 @@ describe("types", () => {
   });
 });
 
+describe("keywords that read the context", () => {
+  test("a form shows a limit that arrives in the context, and renders for no other schema", () => {
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: {},
+        schemas: {
+          checkout: {
+            hash: "c1",
+            type: "object",
+            properties: { deposit: { type: "integer", maximum: { attribute: "depositLimit" } } },
+          },
+          coupon: { hash: "c2", type: "string", minLength: 8 },
+        },
+      } as never,
+    });
+    const renders = { checkout: 0, coupon: 0 };
+    let max: number | undefined;
+    const Checkout = () => {
+      renders.checkout++;
+      max = useSchema("checkout").constraints.deposit.max;
+      return null;
+    };
+    const Coupon = () => {
+      renders.coupon++;
+      void useSchema("coupon").constraints;
+      return null;
+    };
+    render(
+      <FeaturevisorProvider instance={f}>
+        <Checkout />
+        <Coupon />
+      </FeaturevisorProvider>,
+    );
+    expect(max).toBeUndefined();
+
+    act(() => f.setContext({ depositLimit: 500 }));
+    expect(max).toBe(500);
+    expect(renders).toEqual({ checkout: 2, coupon: 1 });
+  });
+});
+
 describe("peer dependencies", () => {
   const manifest = require("../package.json");
 

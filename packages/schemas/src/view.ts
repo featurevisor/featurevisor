@@ -5,9 +5,18 @@ import {
   matchingMutations,
   mutatedRules,
   requiredKeys,
+  sameJson,
   type Matcher,
   type Resolve,
 } from "./engine.js";
+import {
+  describeKeywords,
+  inputsOfSource,
+  isDefaultRead,
+  READ_KEYWORDS,
+  readKeywords,
+  type Reader,
+} from "./keywords.js";
 import { assignOwn, setOwn, type PathStep } from "./paths.js";
 
 type Node = Record<string, unknown>;
@@ -63,19 +72,28 @@ function mapChildren(node: Node, map: (child: unknown, key?: string, many?: stri
 
 /**
  * A node's subtree for a value, with the matching mutations applied at every
- * node for the value there. References are inlined, so each use of a schema,
- * such as a billing and a shipping address, resolves for its own value. Items
- * and the values of an open object resolve for no value, since each is its own.
+ * node for the value there, and what its keywords read in their place.
+ * References are inlined, so each use of a schema, such as a billing and a
+ * shipping address, resolves for its own value. Items and the values of an
+ * open object resolve for no value, since each is its own.
  */
 export function resolveTree(
   node: unknown,
   value: unknown,
   adjust: Adjust,
   resolve: Resolve,
+  /** What its keywords read, or undefined for a schema that reads nothing, whose nodes hold their values. */
+  read?: Reader,
+  /** The object the node's value sits in, whose fields a lookup's key can read. */
+  around?: unknown,
   seen: string[] = [],
 ): unknown {
-  let current = adjust(node, value);
-  if (!isPlainObject(current)) return current;
+  const adjusted = adjust(node, value);
+  if (!isPlainObject(adjusted)) return adjusted;
+  let current =
+    read && (readKeywords(adjusted).length > 0 || isDefaultRead(adjusted))
+      ? describeKeywords(adjusted, read, around, sameJson)
+      : adjusted;
   const key = current.schema;
   if (typeof key !== "string") {
     // What the value's own keys bring is required of it as any key is.
@@ -83,23 +101,72 @@ export function resolveTree(
       current = assignOwn({}, current, {
         required: Array.from(requiredKeys(current, value).keys()),
       });
-    return mapChildren(current as Node, (child, name, many) =>
+    return mapChildren(current, (child, name, many) =>
       resolveTree(
         child,
         many ? undefined : name ? childOf(value, name) : value,
         adjust,
         resolve,
+        read,
+        // A field's and an open value's is this object. An item's is the one around its list.
+        name !== undefined || many === "*" ? value : around,
         seen,
       ),
     );
   }
   const target = seen.indexOf(key) === -1 ? resolve.node(key) : undefined;
   if (!target) return current;
-  const inner = resolveTree(target, value, adjust, resolve, [...seen, key]) as Node;
+  const inner = resolveTree(target, value, adjust, resolve, read, around, [...seen, key]) as Node;
   // The reference's own annotations win over the referenced schema's, as they do outside a view.
   return assignOwn({}, inner, {
     annotations: assignOwn({}, inner.annotations, current.annotations),
   });
+}
+
+/** Whether a value a mutation writes holds a keyword that reads, at any depth. */
+function writesReads(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(writesReads);
+  if (!isPlainObject(value)) return false;
+  return (
+    readKeywords(value).length > 0 ||
+    isDefaultRead(value) ||
+    Object.keys(value).some((key) => writesReads(value[key]))
+  );
+}
+
+/** Whether a mutation's operation can leave a keyword that reads: one it tightens, writes, or writes a node with. */
+function operationReads({ op, path, value }: Node): boolean {
+  const last = Array.isArray(path) ? path[path.length - 1] : undefined;
+  return (
+    op === "tighten" ||
+    writesReads(value) ||
+    (isPlainObject(value) && (READ_KEYWORDS.indexOf(last) !== -1 || last === "default"))
+  );
+}
+
+/**
+ * Whether any keyword of a node, at any depth and through references, or any
+ * `default` beside them, is read rather than written, or can be once a mutation
+ * matches, so what describes the node depends on the context.
+ */
+export function readsValues(node: unknown, resolve: Resolve, seen: string[] = []): boolean {
+  if (!isPlainObject(node)) return false;
+  if (readKeywords(node).length > 0 || isDefaultRead(node)) return true;
+  if (Array.isArray(node.mutations)) {
+    for (const { operations } of node.mutations as { operations?: Node[] }[])
+      if (Array.isArray(operations) && operations.some(operationReads)) return true;
+  }
+  const key = node.schema;
+  if (typeof key === "string" && seen.indexOf(key) === -1) {
+    seen.push(key);
+    if (readsValues(resolve.node(key), resolve, seen)) return true;
+  }
+  let found = false;
+  mapChildren(node, (child) => {
+    found = found || readsValues(child, resolve, seen);
+    return child;
+  });
+  return found;
 }
 
 /** A copy of values with a value at a path, so the fields around it read as they will. `[]` and `*` name no one place. */
@@ -119,16 +186,23 @@ export function place(values: unknown, steps: ReadonlyArray<PathStep>, value: un
 
 /**
  * The fields, relative to a node, that its rules read beside the one they
- * judge: those the conditions of its mutations and issues name, and those that
- * bring others through `dependentRequired`, at any depth and through
- * references, as `field` takes paths: `accountType`, `address.country` or
- * `items[].room`.
+ * judge: those the conditions of its mutations and issues name, those that
+ * bring others through `dependentRequired`, and those a keyword looks up its
+ * value by, at any depth and through references, as `field` takes paths:
+ * `accountType`, `address.country` or `items[].room`.
  */
 export function readsOf(node: unknown, resolve: Resolve): string[] {
   const reads: string[] = [];
-  const visit = (current: unknown, at: string, seen: string[]): unknown => {
+  const visit = (current: unknown, at: string, seen: string[], owner?: string): unknown => {
     if (!isPlainObject(current)) return;
-    const join = (path: string) => (at ? `${at}.${path}` : path);
+    const join = (path: string) => joinRead(at, path);
+    // A lookup's key is a field beside this one, which nothing names from the field itself.
+    if (owner !== undefined)
+      for (const keyword of readKeywords(current))
+        inputsOfSource(current[keyword], (path) => {
+          const read = joinRead(owner, path);
+          if (reads.indexOf(read) === -1) reads.push(read);
+        });
     for (const list of [current.mutations, current.issues]) {
       if (!Array.isArray(list)) continue;
       for (const entry of list)
@@ -143,9 +217,14 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
     }
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
-      visit(resolve.node(key), at, [...seen, key]);
+      visit(resolve.node(key), at, [...seen, key], owner);
     mapChildren(current, (child, name, many) =>
-      visit(child, name ? join(name) : many === "[]" ? `${at}[]` : many ? join(many) : at, seen),
+      visit(
+        child,
+        name ? join(name) : many === "[]" ? `${at}[]` : many ? join(many) : at,
+        seen,
+        name || many === "*" ? at : owner,
+      ),
     );
   };
   visit(node, "", []);
@@ -215,9 +294,12 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     if (!list) index.set(read, [target]);
     else if (list.indexOf(target) === -1) list.push(target);
   };
-  const visit = (current: unknown, at: string, seen: string[]): void => {
+  const visit = (current: unknown, at: string, seen: string[], owner?: string): void => {
     if (!isPlainObject(current)) return;
     const join = (path: string) => joinRead(at, path);
+    if (owner !== undefined)
+      for (const keyword of readKeywords(current))
+        inputsOfSource(current[keyword], (path) => add(joinRead(owner, path), at));
     if (Array.isArray(current.mutations)) {
       for (const mutation of current.mutations) {
         if (!isPlainObject(mutation) || !Array.isArray(mutation.operations)) continue;
@@ -226,7 +308,14 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
         const targets: string[] = [];
         for (const operation of mutation.operations) {
           if (isPlainObject(operation) && Array.isArray(operation.path))
-            for (const field of changedFields(operation, current)) targets.push(join(field));
+            for (const field of changedFields(operation, current)) {
+              targets.push(join(field));
+              // A keyword it writes can look its value up by another field beside this one.
+              const { path, value } = operation;
+              if (READ_KEYWORDS.indexOf(path[path.length - 1] as string) === -1) continue;
+              const parent = field.replace(/\[\]$/, "").replace(/(^|\.)[^.]*$/, "");
+              inputsOfSource(value, (read) => add(join(joinRead(parent, read)), join(field)));
+            }
         }
         for (const read of reads) for (const target of targets) add(read, target);
       }
@@ -241,8 +330,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
         if (isPlainObject(params)) {
           for (const name of Object.keys(params)) {
             const param = params[name];
-            if (isPlainObject(param) && typeof param.input === "string")
-              reads.push(join(param.input));
+            inputsOfSource(param, (path) => reads.push(join(path)));
           }
         }
         for (const read of reads) add(read, target);
@@ -257,9 +345,14 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     }
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
-      visit(resolve.node(key), at, [...seen, key]);
+      visit(resolve.node(key), at, [...seen, key], owner);
     mapChildren(current, (child, name, many) =>
-      visit(child, name ? join(name) : many === "[]" ? `${at}[]` : many ? join(many) : at, seen),
+      visit(
+        child,
+        name ? join(name) : many === "[]" ? `${at}[]` : many ? join(many) : at,
+        seen,
+        name || many === "*" ? at : owner,
+      ),
     );
   };
   visit(node, "", []);
