@@ -2692,7 +2692,8 @@
           "code": "type",
           "params": {
             "type": "string",
-            "received": "number"
+            "received": "number",
+            "key": "a"
           },
           "schema": "subscription"
         },
@@ -2755,6 +2756,59 @@
           ],
           "other": [
             "Value at \"other\" is not allowed."
+          ]
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "value": {
+        "country": "nl",
+        "amount": 5,
+        "labels": {
+          "2024": true,
+          "member.joined": 1
+        }
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"labels[\\\"2024\\\"]\" must be a string (got boolean).",
+          "path": [
+            "labels",
+            "2024"
+          ],
+          "code": "type",
+          "params": {
+            "type": "string",
+            "received": "boolean",
+            "key": "2024"
+          },
+          "schema": "subscription"
+        },
+        {
+          "message": "Value at \"labels[\\\"member.joined\\\"]\" must be a string (got number).",
+          "path": [
+            "labels",
+            "member.joined"
+          ],
+          "code": "type",
+          "params": {
+            "type": "string",
+            "received": "number",
+            "key": "member.joined"
+          },
+          "schema": "subscription"
+        }
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "labels[\"2024\"]": [
+            "Value at \"labels[\\\"2024\\\"]\" must be a string (got boolean)."
+          ],
+          "labels[\"member.joined\"]": [
+            "Value at \"labels[\\\"member.joined\\\"]\" must be a string (got number)."
           ]
         }
       }
@@ -2953,7 +3007,6 @@
       },
       "context": {},
       "startingValues": {
-        "address": {},
         "amount": 1000,
         "country": "nl",
         "greeting": "Hallo",
@@ -3089,11 +3142,7 @@
       ],
       "value": {
         "amount": "12px",
-        "newsletter": "maybe",
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": "maybe"
       }
     },
     {
@@ -3111,11 +3160,7 @@
       ],
       "value": {
         "amount": 2,
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3129,11 +3174,7 @@
       ],
       "value": {
         "amount": "1.5",
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3216,11 +3257,7 @@
       ],
       "value": {
         "amount": "12345678901234567890",
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3234,11 +3271,7 @@
       ],
       "value": {
         "amount": "1e999",
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3246,11 +3279,7 @@
       "body": "",
       "data": [],
       "value": {
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3271,11 +3300,7 @@
           "news",
           "offers"
         ],
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3291,11 +3316,7 @@
         "topics": [
           "news"
         ],
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3316,11 +3337,7 @@
           "news",
           "offers"
         ],
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3350,11 +3367,7 @@
           "news",
           "offers"
         ],
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3384,11 +3397,7 @@
             "role": "owner"
           }
         ],
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3423,11 +3432,7 @@
           }
         ],
         "amount": 1,
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3450,11 +3455,7 @@
             "email": "b"
           }
         ],
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3477,11 +3478,7 @@
           }
         ],
         "amount": 1,
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3499,11 +3496,7 @@
             "email": "a"
           }
         ],
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3531,11 +3524,7 @@
         "labels": {
           "colour": "red"
         },
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3559,11 +3548,7 @@
         "labels": {
           "member.joined": "yes"
         },
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3695,11 +3680,7 @@
       ],
       "value": {
         "referrer": null,
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3713,11 +3694,7 @@
       ],
       "value": {
         "referrer": "A",
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3763,11 +3740,7 @@
       "value": {
         "greeting": "Hello there!",
         "country": "nl",
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3786,11 +3759,7 @@
       "value": {
         "greeting": "�(",
         "language": "�",
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     },
     {
@@ -3818,11 +3787,7 @@
         "greeting": "100%",
         "amount": 1,
         "language": "nl",
-        "newsletter": false,
-        "notify": {
-          "email": false,
-          "sms": false
-        }
+        "newsletter": false
       }
     }
   ],
@@ -3872,7 +3837,7 @@
     {
       "schema": "subscription",
       "field": "labels[x.y]",
-      "path": "labels.x.y",
+      "path": "labels[\"x.y\"]",
       "name": "x.y"
     },
     {
@@ -3880,6 +3845,54 @@
       "field": "labels.a.b",
       "path": "labels.a.b",
       "name": "b"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"member.joined\"]",
+      "path": "labels[\"member.joined\"]",
+      "name": "member.joined"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels['member.joined']",
+      "path": "labels[\"member.joined\"]",
+      "name": "member.joined"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"2024\"]",
+      "path": "labels[\"2024\"]",
+      "name": "2024"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"a]b\"]",
+      "path": "labels[\"a]b\"]",
+      "name": "a]b"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"*\"]",
+      "path": "labels[\"*\"]",
+      "name": "*"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"\"]",
+      "path": "labels[\"\"]",
+      "name": ""
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"\\\"q\\\"\"]",
+      "path": "labels.\"q\"",
+      "name": "\"q\""
+    },
+    {
+      "schema": "subscription",
+      "field": "labels.01",
+      "path": "labels.01",
+      "name": "01"
     }
   ],
   "members": {
@@ -6483,7 +6496,8 @@
             "code": "maxLength",
             "params": {
               "maxLength": 5,
-              "length": 6
+              "length": 6,
+              "key": "en"
             },
             "schema": "listing"
           }
@@ -6515,7 +6529,8 @@
             "code": "maxLength",
             "params": {
               "maxLength": 5,
-              "length": 6
+              "length": 6,
+              "key": "en"
             },
             "schema": "listing"
           }
@@ -6536,6 +6551,2006 @@
               "key": "en"
             },
             "schema": "listing"
+          }
+        ]
+      }
+    ]
+  },
+  "byValue": {
+    "datafile": {
+      "schemaVersion": "4",
+      "revision": "1",
+      "segments": {},
+      "features": {},
+      "schemas": {
+        "insideBranch": {
+          "hash": "ib1",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "a"
+                },
+                "months": {
+                  "type": "integer",
+                  "maximum": 6
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "b"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "e"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          ],
+          "required": [
+            "kind"
+          ],
+          "mutations": [
+            {
+              "key": "changed",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "oneOf",
+                    0,
+                    "properties",
+                    "months",
+                    "maximum"
+                  ],
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        },
+        "addsBranch": {
+          "hash": "ab1",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "a"
+                },
+                "months": {
+                  "type": "integer",
+                  "maximum": 6
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "b"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "e"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          ],
+          "required": [
+            "kind"
+          ],
+          "mutations": [
+            {
+              "key": "changed",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "append",
+                  "path": [
+                    "oneOf"
+                  ],
+                  "value": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "c"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "cart": {
+          "hash": "c1",
+          "type": "object",
+          "properties": {
+            "note": {
+              "type": "string"
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "plain",
+                      "gift"
+                    ]
+                  },
+                  "qty": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "mutations": [
+                  {
+                    "key": "giftLine",
+                    "conditions": [
+                      {
+                        "input": "kind",
+                        "operator": "equals",
+                        "value": "gift"
+                      }
+                    ],
+                    "operations": [
+                      {
+                        "op": "set",
+                        "path": [
+                          "properties",
+                          "message"
+                        ],
+                        "value": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      {
+                        "op": "set",
+                        "path": [
+                          "properties",
+                          "wraps"
+                        ],
+                        "value": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      {
+                        "op": "set",
+                        "path": [
+                          "properties",
+                          "card"
+                        ],
+                        "value": {
+                          "type": "boolean"
+                        }
+                      },
+                      {
+                        "op": "append",
+                        "path": [
+                          "required"
+                        ],
+                        "value": "message"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "byId": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "plain",
+                      "gift"
+                    ]
+                  },
+                  "qty": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "mutations": [
+                  {
+                    "key": "giftLine",
+                    "conditions": [
+                      {
+                        "input": "kind",
+                        "operator": "equals",
+                        "value": "gift"
+                      }
+                    ],
+                    "operations": [
+                      {
+                        "op": "set",
+                        "path": [
+                          "properties",
+                          "message"
+                        ],
+                        "value": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      {
+                        "op": "set",
+                        "path": [
+                          "properties",
+                          "wraps"
+                        ],
+                        "value": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      {
+                        "op": "set",
+                        "path": [
+                          "properties",
+                          "card"
+                        ],
+                        "value": {
+                          "type": "boolean"
+                        }
+                      },
+                      {
+                        "op": "append",
+                        "path": [
+                          "required"
+                        ],
+                        "value": "message"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "delivery": {
+              "type": "object",
+              "properties": {
+                "slots": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "slots"
+              ]
+            },
+            "marketing": {
+              "type": "object",
+              "properties": {
+                "consent": {
+                  "const": true
+                },
+                "channel": {
+                  "type": "string"
+                }
+              }
+            },
+            "people": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "age": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  {
+                    "const": null
+                  }
+                ]
+              }
+            },
+            "extra": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "questionnaire": {
+          "hash": "q1",
+          "type": "object",
+          "properties": {
+            "single": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string"
+                }
+              },
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "yesNo"
+                    },
+                    "value": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "scale"
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ]
+                }
+              ],
+              "required": [
+                "kind"
+              ]
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  }
+                },
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "yesNo"
+                      },
+                      "value": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "value"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "scale"
+                      },
+                      "value": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "value"
+                    ]
+                  }
+                ],
+                "required": [
+                  "kind"
+                ]
+              }
+            },
+            "payment": {
+              "type": "object",
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "const": "card"
+                    },
+                    "number": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "number"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "const": "bank"
+                    },
+                    "number": {
+                      "type": "string",
+                      "pattern": "^[0-9]{4,}$"
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "number"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "answers": {
+          "hash": "a1",
+          "type": "object",
+          "properties": {
+            "newsletter": {
+              "type": "boolean"
+            },
+            "acceptTerms": {
+              "const": true
+            },
+            "smoker": {
+              "enum": [
+                true,
+                false
+              ]
+            },
+            "pregnant": {
+              "type": "boolean",
+              "enum": [
+                true,
+                false
+              ]
+            }
+          },
+          "required": [
+            "smoker",
+            "acceptTerms"
+          ]
+        },
+        "turns": {
+          "hash": "t1",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "integer"
+            },
+            "c": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "bringsB",
+              "conditions": [
+                {
+                  "input": "a",
+                  "operator": "exists"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "b"
+                  ],
+                  "value": {
+                    "type": "integer"
+                  }
+                }
+              ]
+            },
+            {
+              "key": "dropsA",
+              "conditions": [
+                {
+                  "input": "b",
+                  "operator": "exists"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "remove",
+                  "path": [
+                    "properties",
+                    "a"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "club": {
+          "hash": "k1",
+          "type": "object",
+          "properties": {
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "boolean"
+              },
+              "required": [
+                "member.joined",
+                "2024"
+              ]
+            },
+            "odd": {
+              "type": "object",
+              "properties": {
+                "a.b": {
+                  "type": "string",
+                  "minLength": 2
+                },
+                "x]y": {
+                  "type": "string"
+                },
+                "*": {
+                  "type": "string"
+                },
+                "": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "a.b",
+                "*"
+              ],
+              "dependentRequired": {
+                "a.b": [
+                  "note"
+                ]
+              }
+            }
+          },
+          "required": [
+            "labels"
+          ]
+        },
+        "account": {
+          "hash": "ac1",
+          "type": "object",
+          "properties": {
+            "iban": {
+              "type": "string"
+            },
+            "holder": {
+              "type": "string"
+            }
+          }
+        },
+        "hire": {
+          "hash": "h1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "bank": {
+              "schema": "account"
+            },
+            "locked": {
+              "type": "object",
+              "properties": {
+                "since": {
+                  "type": "string"
+                },
+                "deep": {
+                  "schema": "account"
+                }
+              },
+              "annotations": {
+                "readOnly": true
+              }
+            }
+          },
+          "mutations": [
+            {
+              "key": "managerReview",
+              "conditions": [
+                {
+                  "attribute": "role",
+                  "operator": "equals",
+                  "value": "manager"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "bank",
+                    "annotations"
+                  ],
+                  "value": {
+                    "readOnly": true
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "shipping": {
+          "hash": "sh1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "service": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "table": {
+                    "de": [
+                      "sameDay"
+                    ],
+                    "nl": [
+                      "overnight",
+                      "sameDay"
+                    ]
+                  }
+                },
+                "key": {
+                  "input": "country"
+                }
+              }
+            }
+          },
+          "required": [
+            "country",
+            "service"
+          ]
+        },
+        "partner": {
+          "hash": "pa1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "relationship": {
+              "type": "string",
+              "enum": [
+                "spouse",
+                "partner"
+              ],
+              "annotations": {
+                "default": "spouse"
+              }
+            },
+            "consent": {
+              "type": "boolean"
+            },
+            "note": {
+              "type": "string",
+              "excluded": true
+            }
+          },
+          "required": [
+            "name",
+            "relationship"
+          ]
+        },
+        "person": {
+          "hash": "pe1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "co": {
+              "hash": "pa1",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "relationship": {
+                  "type": "string",
+                  "enum": [
+                    "spouse",
+                    "partner"
+                  ],
+                  "annotations": {
+                    "default": "spouse"
+                  }
+                },
+                "consent": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string",
+                  "excluded": true
+                }
+              },
+              "required": [
+                "name",
+                "relationship"
+              ]
+            },
+            "ref": {
+              "schema": "partner"
+            },
+            "maybe": {
+              "oneOf": [
+                {
+                  "schema": "partner"
+                },
+                {
+                  "const": null
+                }
+              ]
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "extra": {
+                    "hash": "pa1",
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "blank": "absent"
+                      },
+                      "relationship": {
+                        "type": "string",
+                        "enum": [
+                          "spouse",
+                          "partner"
+                        ],
+                        "annotations": {
+                          "default": "spouse"
+                        }
+                      },
+                      "consent": {
+                        "type": "boolean"
+                      },
+                      "note": {
+                        "type": "string",
+                        "excluded": true
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "relationship"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "forms": [
+      {
+        "schema": "cart",
+        "body": "lines.0.kind=plain&lines.0.qty=1&lines.1.kind=gift&lines.1.message=Happy+birthday&lines.1.wraps=2",
+        "value": {
+          "lines": [
+            {
+              "kind": "plain",
+              "qty": 1
+            },
+            {
+              "kind": "gift",
+              "message": "Happy birthday",
+              "wraps": 2,
+              "card": false
+            }
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "cart",
+        "body": "byId.a1.kind=gift&byId.a1.message=Hi&byId.b2.kind=plain&byId.b2.message=No",
+        "value": {
+          "byId": {
+            "a1": {
+              "kind": "gift",
+              "message": "Hi",
+              "card": false
+            },
+            "b2": {
+              "kind": "plain"
+            }
+          }
+        },
+        "issues": []
+      },
+      {
+        "schema": "cart",
+        "body": "lines.9.message=Later&lines.4.kind=plain&lines.9.kind=gift&lines.7.qty=x&lines.4.message=No",
+        "value": {
+          "lines": [
+            {
+              "kind": "plain"
+            },
+            {
+              "qty": "x"
+            },
+            {
+              "message": "Later",
+              "kind": "gift",
+              "card": false
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": "Value at \"lines.1.kind\" is required.",
+            "path": [
+              "lines",
+              1,
+              "kind"
+            ],
+            "code": "required",
+            "params": {
+              "key": "kind"
+            },
+            "schema": "cart"
+          },
+          {
+            "message": "Value at \"lines.1.qty\" must be an integer (got string).",
+            "path": [
+              "lines",
+              1,
+              "qty"
+            ],
+            "code": "type",
+            "params": {
+              "type": "integer",
+              "received": "string"
+            },
+            "schema": "cart"
+          }
+        ]
+      },
+      {
+        "schema": "cart",
+        "body": "people.0.name=&people.1.name=Bo&people.3.age=&people.7.name=Al",
+        "value": {
+          "people": [
+            {},
+            {
+              "name": "Bo"
+            },
+            {},
+            {
+              "name": "Al"
+            }
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "cart",
+        "body": "note=Hi",
+        "value": {
+          "note": "Hi"
+        },
+        "issues": []
+      },
+      {
+        "schema": "cart",
+        "body": "note=Hi&marketing.channel=email&delivery.slots=a",
+        "value": {
+          "note": "Hi",
+          "marketing": {
+            "channel": "email",
+            "consent": false
+          },
+          "delivery": {
+            "slots": [
+              "a"
+            ]
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"marketing.consent\" must equal true.",
+            "path": [
+              "marketing",
+              "consent"
+            ],
+            "code": "const",
+            "params": {
+              "const": true
+            },
+            "schema": "cart"
+          }
+        ]
+      },
+      {
+        "schema": "cart",
+        "body": "extra.colour=red&extra.size=5&extra.a.b=1",
+        "value": {
+          "extra": {
+            "colour": "red",
+            "size": "5"
+          }
+        },
+        "issues": []
+      },
+      {
+        "schema": "questionnaire",
+        "body": "single.value=on&single.kind=yesNo&rows.0.kind=scale&rows.0.value=4&rows.1.value=true&rows.1.kind=yesNo",
+        "value": {
+          "single": {
+            "value": true,
+            "kind": "yesNo"
+          },
+          "rows": [
+            {
+              "kind": "scale",
+              "value": 4
+            },
+            {
+              "value": true,
+              "kind": "yesNo"
+            }
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "questionnaire",
+        "body": "payment.number=0042&payment.method=bank",
+        "value": {
+          "payment": {
+            "number": "0042",
+            "method": "bank"
+          }
+        },
+        "issues": []
+      },
+      {
+        "schema": "questionnaire",
+        "body": "payment.method=card&payment.number=0042",
+        "value": {
+          "payment": {
+            "method": "card",
+            "number": 42
+          }
+        },
+        "issues": []
+      },
+      {
+        "schema": "answers",
+        "body": "",
+        "value": {
+          "newsletter": false,
+          "acceptTerms": false
+        },
+        "issues": [
+          {
+            "message": "Value at \"smoker\" is required.",
+            "path": [
+              "smoker"
+            ],
+            "code": "required",
+            "params": {
+              "key": "smoker"
+            },
+            "schema": "answers"
+          },
+          {
+            "message": "Value at \"acceptTerms\" must equal true.",
+            "path": [
+              "acceptTerms"
+            ],
+            "code": "const",
+            "params": {
+              "const": true
+            },
+            "schema": "answers"
+          }
+        ]
+      },
+      {
+        "schema": "answers",
+        "body": "smoker=false&pregnant=true&acceptTerms=on",
+        "value": {
+          "smoker": false,
+          "pregnant": true,
+          "acceptTerms": true,
+          "newsletter": false
+        },
+        "issues": []
+      },
+      {
+        "schema": "club",
+        "body": "labels[\"member.joined\"]=on&labels[\"2024\"]=on&odd[\"a.b\"]=xy&odd[\"x]y\"]=z",
+        "value": {
+          "labels": {
+            "2024": true,
+            "member.joined": true
+          },
+          "odd": {
+            "a.b": "xy",
+            "x]y": "z"
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"odd[\\\"*\\\"]\" is required.",
+            "path": [
+              "odd",
+              "*"
+            ],
+            "code": "required",
+            "params": {
+              "key": "*"
+            },
+            "schema": "club"
+          },
+          {
+            "message": "Value at \"odd.note\" is required.",
+            "path": [
+              "odd",
+              "note"
+            ],
+            "code": "required",
+            "params": {
+              "key": "note",
+              "dependentOn": "a.b"
+            },
+            "schema": "club"
+          }
+        ]
+      },
+      {
+        "schema": "turns",
+        "body": "a=1&b=2&c=x",
+        "value": {
+          "a": 1,
+          "c": "x"
+        },
+        "issues": []
+      },
+      {
+        "schema": "turns",
+        "body": "a=1&b=2&c=x",
+        "input": {
+          "a": 1,
+          "b": 2
+        },
+        "value": {
+          "a": 1,
+          "c": "x"
+        },
+        "issues": []
+      },
+      {
+        "schema": "turns",
+        "body": "a=1&b=2&c=x",
+        "input": {
+          "b": 2
+        },
+        "value": {
+          "a": 1,
+          "c": "x"
+        },
+        "issues": []
+      }
+    ],
+    "fields": [
+      {
+        "schema": "answers",
+        "field": "",
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "newsletter": {},
+          "acceptTerms": {
+            "required": true
+          },
+          "smoker": {
+            "required": true
+          },
+          "pregnant": {}
+        },
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [
+            "smoker",
+            "acceptTerms"
+          ],
+          "missing": [
+            "smoker",
+            "acceptTerms"
+          ]
+        }
+      },
+      {
+        "schema": "answers",
+        "field": "newsletter",
+        "context": {},
+        "path": "newsletter",
+        "renderAs": "boolean",
+        "constraints": {},
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "answers",
+        "field": "acceptTerms",
+        "context": {},
+        "path": "acceptTerms",
+        "renderAs": "boolean",
+        "constraints": {
+          "required": true
+        },
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "answers",
+        "field": "smoker",
+        "context": {},
+        "path": "smoker",
+        "renderAs": "select",
+        "constraints": {
+          "required": true
+        },
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "answers",
+        "field": "pregnant",
+        "context": {},
+        "path": "pregnant",
+        "renderAs": "select",
+        "constraints": {},
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "cart",
+        "field": "extra.colour",
+        "context": {},
+        "path": "extra.colour",
+        "renderAs": null,
+        "constraints": {},
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        },
+        "value": {
+          "any": [
+            1
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "hire",
+        "field": "locked.since",
+        "context": {},
+        "path": "locked.since",
+        "renderAs": "text",
+        "constraints": {},
+        "annotations": {
+          "readOnly": true
+        },
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "hire",
+        "field": "locked.deep.iban",
+        "context": {},
+        "path": "locked.deep.iban",
+        "renderAs": "text",
+        "constraints": {},
+        "annotations": {
+          "readOnly": true
+        },
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "hire",
+        "field": "bank.iban",
+        "context": {},
+        "path": "bank.iban",
+        "renderAs": "text",
+        "constraints": {},
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "hire",
+        "field": "bank.iban",
+        "input": {},
+        "context": {
+          "role": "manager"
+        },
+        "path": "bank.iban",
+        "renderAs": "text",
+        "constraints": {},
+        "annotations": {
+          "readOnly": true
+        },
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "shipping",
+        "field": "",
+        "input": {
+          "country": "de",
+          "service": "overnight"
+        },
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "country": {
+            "required": true
+          },
+          "service": {
+            "required": true
+          }
+        },
+        "annotations": {},
+        "reads": [
+          "country"
+        ],
+        "dependents": {
+          "country": [
+            "service"
+          ]
+        },
+        "progress": {
+          "required": [
+            "country",
+            "service"
+          ],
+          "missing": [
+            "service"
+          ]
+        }
+      },
+      {
+        "schema": "shipping",
+        "field": "",
+        "input": {
+          "country": "nl",
+          "service": "overnight"
+        },
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "country": {
+            "required": true
+          },
+          "service": {
+            "required": true
+          }
+        },
+        "annotations": {},
+        "reads": [
+          "country"
+        ],
+        "dependents": {
+          "country": [
+            "service"
+          ]
+        },
+        "progress": {
+          "required": [
+            "country",
+            "service"
+          ],
+          "missing": []
+        }
+      },
+      {
+        "schema": "club",
+        "field": "",
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "labels": {
+            "required": true
+          },
+          "odd": {},
+          "odd[\"a.b\"]": {
+            "required": true,
+            "minLength": 2
+          },
+          "odd[\"x]y\"]": {},
+          "odd[\"*\"]": {
+            "required": true
+          },
+          "odd[\"\"]": {},
+          "odd.note": {}
+        },
+        "annotations": {},
+        "reads": [
+          "odd[\"a.b\"]"
+        ],
+        "dependents": {
+          "odd[\"a.b\"]": [
+            "odd.note",
+            "odd[\"x]y\"]",
+            "odd[\"*\"]",
+            "odd[\"\"]"
+          ]
+        },
+        "progress": {
+          "required": [
+            "labels[\"member.joined\"]",
+            "labels[\"2024\"]"
+          ],
+          "missing": [
+            "labels[\"member.joined\"]",
+            "labels[\"2024\"]"
+          ]
+        }
+      },
+      {
+        "schema": "club",
+        "field": "",
+        "input": {
+          "labels": {},
+          "odd": {
+            "note": "x"
+          }
+        },
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "labels": {
+            "required": true
+          },
+          "odd": {},
+          "odd[\"a.b\"]": {
+            "required": true,
+            "minLength": 2
+          },
+          "odd[\"x]y\"]": {},
+          "odd[\"*\"]": {
+            "required": true
+          },
+          "odd[\"\"]": {},
+          "odd.note": {}
+        },
+        "annotations": {},
+        "reads": [
+          "odd[\"a.b\"]"
+        ],
+        "dependents": {
+          "odd[\"a.b\"]": [
+            "odd.note",
+            "odd[\"x]y\"]",
+            "odd[\"*\"]",
+            "odd[\"\"]"
+          ]
+        },
+        "progress": {
+          "required": [
+            "labels[\"member.joined\"]",
+            "labels[\"2024\"]",
+            "odd[\"a.b\"]",
+            "odd[\"*\"]"
+          ],
+          "missing": [
+            "labels[\"member.joined\"]",
+            "labels[\"2024\"]",
+            "odd[\"a.b\"]",
+            "odd[\"*\"]"
+          ]
+        }
+      },
+      {
+        "schema": "club",
+        "field": "odd",
+        "context": {},
+        "path": "odd",
+        "renderAs": "object",
+        "constraints": {
+          "[\"a.b\"]": {
+            "required": true,
+            "minLength": 2
+          },
+          "[\"x]y\"]": {},
+          "[\"*\"]": {
+            "required": true
+          },
+          "[\"\"]": {},
+          "note": {}
+        },
+        "annotations": {},
+        "reads": [
+          "[\"a.b\"]"
+        ],
+        "dependents": {
+          "[\"a.b\"]": [
+            "note"
+          ]
+        },
+        "progress": {
+          "required": [
+            "[\"a.b\"]",
+            "[\"*\"]"
+          ],
+          "missing": [
+            "[\"a.b\"]",
+            "[\"*\"]"
+          ]
+        }
+      },
+      {
+        "schema": "club",
+        "field": "labels[\"member.joined\"]",
+        "context": {},
+        "path": "labels[\"member.joined\"]",
+        "renderAs": "boolean",
+        "constraints": {},
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        },
+        "value": true,
+        "issues": []
+      },
+      {
+        "schema": "insideBranch",
+        "field": "",
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "kind": {
+            "required": true
+          }
+        },
+        "annotations": {},
+        "reads": [
+          "kind"
+        ],
+        "dependents": {
+          "kind": [
+            "months"
+          ]
+        },
+        "progress": {
+          "required": [
+            "kind"
+          ],
+          "missing": [
+            "kind"
+          ]
+        },
+        "value": {},
+        "issues": [
+          {
+            "message": "Value at \"kind\" is required.",
+            "path": [
+              "kind"
+            ],
+            "code": "required",
+            "params": {
+              "key": "kind"
+            },
+            "schema": "insideBranch"
+          }
+        ]
+      },
+      {
+        "schema": "insideBranch",
+        "field": "",
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "kind": {
+            "required": true
+          }
+        },
+        "annotations": {},
+        "reads": [
+          "kind"
+        ],
+        "dependents": {
+          "kind": [
+            "months"
+          ]
+        },
+        "progress": {
+          "required": [
+            "kind"
+          ],
+          "missing": [
+            "kind"
+          ]
+        },
+        "value": {
+          "kind": "a",
+          "months": 3
+        },
+        "issues": [
+          {
+            "message": "Value at \"months\" must be at most 2 (got 3).",
+            "path": [
+              "months"
+            ],
+            "code": "maximum",
+            "params": {
+              "maximum": 2,
+              "value": 3
+            },
+            "schema": "insideBranch",
+            "mutation": "changed"
+          }
+        ]
+      },
+      {
+        "schema": "addsBranch",
+        "field": "",
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "kind": {
+            "required": true
+          }
+        },
+        "annotations": {},
+        "reads": [
+          "kind"
+        ],
+        "dependents": {
+          "kind": [
+            "months"
+          ]
+        },
+        "progress": {
+          "required": [
+            "kind"
+          ],
+          "missing": [
+            "kind"
+          ]
+        },
+        "value": {},
+        "issues": [
+          {
+            "message": "Value at \"kind\" is required.",
+            "path": [
+              "kind"
+            ],
+            "code": "required",
+            "params": {
+              "key": "kind"
+            },
+            "schema": "addsBranch",
+            "mutation": "changed"
+          }
+        ]
+      }
+    ],
+    "starts": [
+      {
+        "schema": "person",
+        "saved": {
+          "name": "A",
+          "co": {},
+          "ref": {},
+          "maybe": {},
+          "rows": [
+            {
+              "extra": {}
+            }
+          ]
+        },
+        "startingValues": {
+          "name": "A",
+          "rows": [
+            {}
+          ]
+        }
+      },
+      {
+        "schema": "person",
+        "saved": {
+          "name": "A",
+          "co": {
+            "name": ""
+          },
+          "ref": {
+            "name": " "
+          },
+          "maybe": {
+            "name": ""
+          }
+        },
+        "startingValues": {
+          "name": "A"
+        }
+      },
+      {
+        "schema": "person",
+        "saved": {
+          "co": {
+            "name": "B"
+          }
+        },
+        "startingValues": {
+          "co": {
+            "name": "B",
+            "relationship": "spouse"
+          }
+        }
+      },
+      {
+        "schema": "person",
+        "saved": {
+          "co": {
+            "note": "kept"
+          },
+          "ref": {
+            "name": "",
+            "note": "x"
+          }
+        },
+        "startingValues": {
+          "co": {
+            "note": "kept",
+            "relationship": "spouse"
+          },
+          "ref": {
+            "name": "",
+            "note": "x",
+            "relationship": "spouse"
+          }
+        }
+      }
+    ]
+  },
+  "keptRevision": {
+    "context": {
+      "plan": "pro"
+    },
+    "schema": "order",
+    "value": {
+      "qty": 5
+    },
+    "steps": [
+      {
+        "datafile": {
+          "schemaVersion": "4",
+          "revision": "1",
+          "segments": {
+            "free": {
+              "hash": "free",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "free"
+                }
+              ]
+            }
+          },
+          "features": {},
+          "schemas": {
+            "order": {
+              "hash": "o1",
+              "type": "object",
+              "properties": {
+                "qty": {
+                  "type": "integer",
+                  "maximum": 10
+                }
+              },
+              "mutations": [
+                {
+                  "key": "free",
+                  "conditions": "free",
+                  "operations": [
+                    {
+                      "op": "set",
+                      "path": [
+                        "properties",
+                        "qty",
+                        "maximum"
+                      ],
+                      "value": 2
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "versionChanged": false,
+        "constraints": {
+          "qty": {
+            "max": 10,
+            "step": 1
+          }
+        },
+        "issues": []
+      },
+      {
+        "datafile": {
+          "schemaVersion": "4",
+          "revision": "1",
+          "segments": {
+            "free": {
+              "hash": "pro",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "pro"
+                }
+              ]
+            }
+          },
+          "features": {},
+          "schemas": {
+            "order": {
+              "hash": "o1",
+              "type": "object",
+              "properties": {
+                "qty": {
+                  "type": "integer",
+                  "maximum": 10
+                }
+              },
+              "mutations": [
+                {
+                  "key": "free",
+                  "conditions": "free",
+                  "operations": [
+                    {
+                      "op": "set",
+                      "path": [
+                        "properties",
+                        "qty",
+                        "maximum"
+                      ],
+                      "value": 2
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "versionChanged": true,
+        "constraints": {
+          "qty": {
+            "max": 2,
+            "step": 1
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"qty\" must be at most 2 (got 5).",
+            "path": [
+              "qty"
+            ],
+            "code": "maximum",
+            "params": {
+              "maximum": 2,
+              "value": 5
+            },
+            "schema": "order",
+            "mutation": "free"
+          }
+        ]
+      },
+      {
+        "datafile": {
+          "schemaVersion": "4",
+          "revision": "1",
+          "segments": {
+            "free": {
+              "hash": "pro",
+              "conditions": [
+                {
+                  "attribute": "plan",
+                  "operator": "equals",
+                  "value": "pro"
+                }
+              ]
+            }
+          },
+          "features": {},
+          "schemas": {
+            "order": {
+              "hash": "o1",
+              "type": "object",
+              "properties": {
+                "qty": {
+                  "type": "integer",
+                  "maximum": 10
+                }
+              },
+              "mutations": [
+                {
+                  "key": "free",
+                  "conditions": "free",
+                  "operations": [
+                    {
+                      "op": "set",
+                      "path": [
+                        "properties",
+                        "qty",
+                        "maximum"
+                      ],
+                      "value": 2
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "versionChanged": false,
+        "constraints": {
+          "qty": {
+            "max": 2,
+            "step": 1
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"qty\" must be at most 2 (got 5).",
+            "path": [
+              "qty"
+            ],
+            "code": "maximum",
+            "params": {
+              "maximum": 2,
+              "value": 5
+            },
+            "schema": "order",
+            "mutation": "free"
           }
         ]
       }
