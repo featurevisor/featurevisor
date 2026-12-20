@@ -1093,6 +1093,88 @@ describe("a view kept for its input", () => {
       expect(asked).toEqual(["Byron"]);
     });
 
+    describe("after a row is removed or moved", () => {
+      // An admin invite requires a name, by a mutation each row reads on its own.
+      const team = {
+        hash: "t1",
+        type: "object",
+        properties: {
+          invites: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                email: { type: "string" },
+                name: { type: "string" },
+                admin: { type: "boolean" },
+              },
+              required: ["email"],
+              mutations: [
+                {
+                  key: "adminInvite",
+                  conditions: [{ input: "admin", operator: "equals", value: true }],
+                  operations: [{ op: "appendUnique", path: ["required"], value: "name" }],
+                },
+              ],
+            },
+          },
+        },
+      } as unknown as DatafileSchema;
+
+      function mountTeam() {
+        const f = createFeaturevisor({ datafile: datafile({ team }), logLevel: "fatal" });
+        const found: { handle?: any } = {};
+        function Form() {
+          found.handle = useSchema("team");
+          return null;
+        }
+        render(
+          <FeaturevisorProvider instance={f}>
+            <Form />
+          </FeaturevisorProvider>,
+        );
+        return { handle: () => found.handle, plain: createSchemas(f).get("team") };
+      }
+      const required = (field: any) => field.constraints.required === true;
+
+      test("a row's field says what the row now at its index says, once the row above is removed", () => {
+        const { handle, plain } = mountTeam();
+        const before = { invites: [{ email: "a@x" }, { email: "b@x", admin: true }] };
+        const after = { invites: [{ email: "b@x", admin: true }] };
+
+        expect(required(handle().withInput(before).field("invites.0.name"))).toBe(false);
+        expect(required(handle().withInput(after).field("invites.0.name"))).toBe(true);
+        expect(required(plain.withInput(after).field("invites.0.name"))).toBe(true);
+      });
+
+      test("and once rows are moved, through fields as a renderer walks them", () => {
+        const { handle } = mountTeam();
+        const name = (values: unknown) =>
+          handle()
+            .withInput(values)
+            .field("invites")
+            .field("0")
+            .fields.find((field: any) => field.name === "name");
+
+        expect(required(name({ invites: [{}, {}, { admin: true }] }))).toBe(false);
+        expect(required(name({ invites: [{ admin: true }, {}, {}] }))).toBe(true);
+        // A key that goes missing where it was read changes what the rows say too.
+        expect(required(name({ invites: [{}, { admin: true }] }))).toBe(false);
+        expect(required(name({ invites: [{ admin: true }, { admin: true }] }))).toBe(true);
+        expect(required(name({ invites: [{}, { admin: true }] }))).toBe(false);
+      });
+
+      test("while typing in a row keeps the other fields' handles", () => {
+        const { handle } = mountTeam();
+        const before = handle().withInput({ invites: [{ email: "a" }, { admin: true }] });
+        const after = handle().withInput({ invites: [{ email: "ad" }, { admin: true }] });
+
+        expect(after.field("invites.1.name")).toBe(before.field("invites.1.name"));
+        expect(after.field("invites.0.name")).toBe(before.field("invites.0.name"));
+        expect(after.field("invites.0.email")).not.toBe(before.field("invites.0.email"));
+      });
+    });
+
     test("so a field in memo renders again only when what it shows can", () => {
       const f = createFeaturevisor({ datafile: datafile({ profile }), logLevel: "fatal" });
       const renders: Record<string, number> = {};

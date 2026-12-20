@@ -390,6 +390,42 @@ function ownValue(value: unknown, key: string): unknown {
     : undefined;
 }
 
+/** A read through every row, `[]`, or every value of an object, `*`, which reaches many places. */
+const MANY_PLACES = /[[*]/;
+
+const PLACE = Symbol("place");
+
+/** What JSON writes for a value read in its place: the place, then the value. */
+const PLACED = {
+  toJSON(this: { [PLACE]: [string, unknown] }) {
+    return this[PLACE];
+  },
+};
+
+/**
+ * A copy of an input whose values each carry their place, read as the input
+ * would be: the same rows and keys, with every value a leaf no path reads
+ * into, which JSON writes with where it was.
+ */
+function withPlaces(value: unknown, place: string): unknown {
+  if (Array.isArray(value))
+    return value.map((item, index) => withPlaces(item, `${place}\u0001${index}`));
+  if (value && typeof value === "object") {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype === Object.prototype || prototype === null) {
+      // Without a prototype, a key such as `__proto__` stays a key.
+      const copy: Record<string, unknown> = Object.create(null);
+      for (const key of Object.keys(value))
+        copy[key] = withPlaces((value as Record<string, unknown>)[key], `${place}\u0001${key}`);
+      return copy;
+    }
+  }
+  if (value === undefined) return undefined;
+  const leaf = Object.create(PLACED);
+  leaf[PLACE] = [place, value];
+  return leaf;
+}
+
 /** Whether two lists hold the same items in the same order. */
 function sameItems(one: ReadonlyArray<unknown>, other: ReadonlyArray<unknown>): boolean {
   return one.length === other.length && one.every((item, index) => item === other[index]);
@@ -609,7 +645,10 @@ class HookHandle {
 
   /**
    * The values in an input that the schema's conditions read, and its checks
-   * and sources, as text: while it is the same, so is what every field says.
+   * and sources, each with its place, as text: while it is the same, so is
+   * what every field says. A read through rows or an object's values reads
+   * each value with its place, so a row removed or moved above another, or a
+   * key gone where it was read, changes it.
    */
   private describedBy(input: unknown): string {
     const { reads } = this.inner;
@@ -621,10 +660,16 @@ class HookHandle {
       ...(options.refine || []),
       ...(options.optionSources || []),
     ];
+    let placed: { input: unknown } | undefined;
     return valueKey(
-      owners.map((owner) =>
-        owner.reads && owner.reads.length ? readValues(owner as never, input) : 0,
-      ),
+      owners.map((owner) => {
+        if (!owner.reads || !owner.reads.length) return 0;
+        // A path without `[]` or `*` reads one place, whose value alone says where it is.
+        if (!owner.reads.some((read) => MANY_PLACES.test(read)))
+          return readValues(owner as never, input);
+        if (!placed) placed = { input: withPlaces(input, "") };
+        return readValues(owner as never, placed.input);
+      }),
     );
   }
 
