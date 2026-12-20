@@ -84,8 +84,10 @@ const packages = [
     // mutations by environment, nested rules, option schemas and sources, schema
     // conditions evaluated with modules, and validations as observed evaluations.
     // Raised from 14,350 for failing closed on unknown keywords, entry params,
-    // `dependents`, `progress`, `hash` and `orderIssues`, measured at 15,289.
-    budget: 16_050,
+    // `dependents`, `progress`, `hash` and `orderIssues`, measured at 15,289. Raised
+    // again for keywords that read their value, lookups, `:tighten`, the formats,
+    // exclusive bounds, `multipleOf` and `dependentRequired`, measured at 18,678.
+    budget: 19_400,
     external: ["@featurevisor/sdk"],
   },
   {
