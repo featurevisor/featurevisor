@@ -10794,7 +10794,7 @@
       "issues": []
     },
     {
-      "name": "a lookup without its key is missing",
+      "name": "a lookup keyed by a field with no value waits for it, saying nothing",
       "variables": {
         "minimumOrderTotal": {
           "type": "integer",
@@ -10873,9 +10873,7 @@
           "defaultValue": null
         }
       },
-      "diagnostics": [
-        "schema_read_missing"
-      ],
+      "diagnostics": [],
       "schemas": {
         "subject": {
           "hash": "subject-1",
@@ -10902,15 +10900,7 @@
       "value": {
         "kind": "passport"
       },
-      "issues": [
-        {
-          "code": "refineError",
-          "path": [
-            "kind"
-          ],
-          "params": {}
-        }
-      ]
+      "issues": []
     },
     {
       "name": "a lookup of a key the table lacks is missing",

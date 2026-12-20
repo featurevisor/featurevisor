@@ -572,3 +572,39 @@ describe("several limits on one field", () => {
     },
   );
 });
+
+describe("a limit looked up by another field", () => {
+  const bands = { engineer: 55000, sales: 40000 };
+  const onboarding: DatafileSchema = {
+    hash: "o1",
+    type: "object",
+    properties: {
+      role: { type: "string" },
+      salary: {
+        type: "integer",
+        minimum: { lookup: { table: bands }, key: { input: "role" } },
+      },
+    },
+    required: ["role"],
+  } as never;
+
+  test("is skipped without a diagnostic while that field has no value", () => {
+    const { s, diagnostics: all } = setup({ onboarding });
+    const diagnostics = {
+      get list() {
+        return all.filter(({ code }) => code.startsWith("schema_"));
+      },
+    };
+    const codes = (value: unknown) =>
+      (s.validate("onboarding", value).issues || []).map(({ code, path }) => [code, path.join(".")]);
+
+    expect(codes({ salary: 1 })).toEqual([["required", "role"]]);
+    expect(codes({ role: null, salary: 1 })).toEqual([["type", "role"]]);
+    expect(diagnostics.list).toEqual([]);
+    expect(codes({ role: "engineer", salary: 1 })).toEqual([["minimum", "salary"]]);
+    // A key the table lacks, without ifMissing, still fails closed and says why.
+    expect(codes({ role: "pilot", salary: 1 })).toEqual([["refineError", "salary"]]);
+    expect(diagnostics.list.map(({ code }) => code)).toEqual(["schema_read_missing"]);
+    expect(s.get("onboarding").withInput({}).field("salary").constraints).toEqual({ step: 1 });
+  });
+});

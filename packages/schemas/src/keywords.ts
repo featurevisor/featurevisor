@@ -141,6 +141,14 @@ export function readSource(source: Node, read: Reader, around: unknown): unknown
   return isMap(table) ? ownValue(table, String(key)) : undefined;
 }
 
+/** Whether a source is a lookup keyed by a field of the object around, which has no value yet. */
+function waitsForKey(source: Node, around: unknown): boolean {
+  if (!isMap(source.lookup) || !isMap(source.key) || typeof source.key.input !== "string")
+    return false;
+  const key = readInput(around, source.key.input);
+  return key === undefined || key === null;
+}
+
 /** The fields of the object around a field that a source reads, through a lookup's key. */
 export function inputsOfSource(source: unknown, found: (path: string) => void): void {
   if (!isMap(source)) return;
@@ -187,6 +195,13 @@ export function resolveKeywords(
     let value = readSource(source, read, around);
     if (value === undefined || value === null) {
       const { ifMissing } = source;
+      // A form not filled in yet has no value for a field a lookup is keyed by, which is no
+      // fault of the schema's, so the limit waits for it, as an entry waits, and says nothing.
+      // A value `ifMissing` gives is what the author said to use without one.
+      if (!isMap(ifMissing) && waitsForKey(source, around)) {
+        delete rules[keyword];
+        continue;
+      }
       if (ifMissing === "skip") {
         (resolved.skipped || (resolved.skipped = [])).push({
           keyword,

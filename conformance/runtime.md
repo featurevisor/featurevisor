@@ -1230,7 +1230,11 @@ these behaviours sit beside them:
   keys only. A missing value, null included, fails the field with a
   `refineError` issue and a `schema_read_missing` diagnostic, or leaves the
   keyword out when `ifMissing` is `skip`, with a `schema_read_skipped`
-  diagnostic at `debug` each time, or uses `ifMissing`'s `value`. A value the
+  diagnostic at `debug` each time, or uses `ifMissing`'s `value`. While the
+  field a lookup's `key` reads through `input` has no value, null included,
+  the form is not filled in yet, so the keyword is left out and nothing is
+  reported, whatever `ifMissing` says, unless it gives a `value`, which is
+  used. A key the table lacks is missing as before. A value the
   keyword cannot use fails the field with `schema_read_invalid`, whatever
   `ifMissing` says: a bound is a finite number, a length or a count a whole one
   of 0 or more, and an `enum` a list. An issue's params hold the value read.
