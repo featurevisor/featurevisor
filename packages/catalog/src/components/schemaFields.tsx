@@ -1,7 +1,14 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 
-import { describeRead, isNode, mutateEntries, READ_KEYWORDS, walkSchemaNodes } from "./schemaNodes";
+import {
+  describeRead,
+  isNode,
+  mutateEntries,
+  mutationPath,
+  READ_KEYWORDS,
+  walkSchemaNodes,
+} from "./schemaNodes";
 import { OverviewSection } from "./ui";
 import { getEntityRoute } from "../entityTypes";
 import {
@@ -154,22 +161,7 @@ const RuleLinkBaseContext = React.createContext<string | undefined>(undefined);
 function changedFields(mutate: unknown): string[] {
   const changed = new Set<string>();
   for (const [notation, value] of mutateEntries(mutate)) {
-    const parts = notation.replace(/:[A-Za-z]+$/, "").split(".");
-    const field: string[] = [];
-    let index = 0;
-    for (;;) {
-      if (parts[index] === "properties" && index + 1 < parts.length) {
-        field.push(parts[index + 1]);
-        index += 2;
-      } else if (parts[index] === "items" || /^oneOf\[/.test(parts[index] ?? "")) {
-        // A branch's fields sit where the node's do.
-        index += 1;
-      } else if (parts[index] === "additionalProperties") {
-        field.push("*");
-        index += 1;
-      } else break;
-    }
-    const rest = parts.slice(index);
+    const { field, rest } = mutationPath(notation);
     if (rest[0] === "required") {
       for (const name of Array.isArray(value) ? value : [value])
         if (typeof name === "string") changed.add([...field, name].join("."));

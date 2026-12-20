@@ -2,9 +2,10 @@ import { getComparisonReads } from "@featurevisor/expressions";
 import {
   isNode,
   mutateEntries,
-  READ_KEYWORDS,
+  nodeReads,
   readSources,
   walkSchemaNodes,
+  writtenReads,
 } from "./components/schemaNodes";
 import type { CatalogEntityType, DependencyCheck, DirectDependency } from "./types";
 
@@ -220,17 +221,14 @@ export function collectAuthoredReferences(
         const named = [...parts, typeof row.key === "string" ? row.key : `#${index + 1}`];
         for (const param of Object.values(isNode(row.params) ? row.params : {}))
           addReads(param, named);
-        // A value a mutation writes in a keyword's place, whatever it reaches it by.
-        for (const [, value] of mutateEntries(row.mutate)) addReads(value, named);
+        for (const [notation, value] of mutateEntries(row.mutate))
+          for (const read of writtenReads(notation, value)) addReads(read, named);
         visitEntries(row[nested], nested, parts);
       });
     };
     walkSchemaNodes(entity, (node, _fieldPath, cardPath) => {
       const where = cardPath ? `at ${cardPath}` : undefined;
-      for (const keyword of READ_KEYWORDS) addReads(node[keyword], ["rules", where, keyword]);
-      const annotations = node.annotations;
-      if (isNode(annotations) && node.type !== "object")
-        addReads(annotations.default, ["rules", where, "default"]);
+      for (const { holder, read } of nodeReads(node)) addReads(read, ["rules", where, holder]);
       for (const field of ["mutations", "issues"] as const)
         for (const [environment, list] of byEnvironment(node[field]))
           visitEntries(list, field, [field, environment, where]);

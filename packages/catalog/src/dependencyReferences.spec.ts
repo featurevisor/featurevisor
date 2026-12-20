@@ -39,4 +39,59 @@ describe("what a schema reads in place of written values", () => {
       ["feature", "checkout", "rules › at kind › default › variable kind"],
     ]);
   });
+
+  const reads = (mutate: unknown) =>
+    collectAuthoredReferences("schema", {
+      type: "object",
+      mutations: [{ key: "m", conditions: "*", mutate }],
+    }).map(({ type, key, location }) => `${type} ${key} at ${location}`);
+
+  it.each([
+    ["a field", { "properties.tip": { type: "integer", maximum: { variable: "cap" } } }],
+    [
+      "a list's items",
+      { "properties.tips.items": { type: "integer", maximum: { variable: "cap" } } },
+    ],
+    ["every field", { properties: { tip: { type: "integer", maximum: { variable: "cap" } } } }],
+    ["a branch", { "oneOf:append": { type: "integer", maximum: { variable: "cap" } } }],
+    ["one branch", { "oneOf[0]": { type: "integer", maximum: { variable: "cap" } } }],
+    [
+      "a field with fields of its own",
+      {
+        "properties.address": {
+          type: "object",
+          properties: {
+            lines: { type: "array", items: { type: "string", maxLength: { variable: "cap" } } },
+          },
+        },
+      },
+    ],
+    [
+      "a field with a default",
+      { "properties.tip": { type: "integer", annotations: { default: { variable: "cap" } } } },
+    ],
+    [
+      "annotations",
+      { "properties.tip.annotations": { title: "Tip", default: { variable: "cap" } } },
+    ],
+    ["a default", { "properties.tip.annotations.default": { variable: "cap" } }],
+    ["a list of changes", [{ "properties.tip.maximum": { variable: "cap" } }]],
+  ])("counts what %s a mutation writes reads", (_name, mutate) => {
+    expect(reads(mutate)).toEqual(["variable cap at mutations › m"]);
+  });
+
+  it.each([
+    [
+      "an annotation of the project's own",
+      { "properties.tip.annotations.from": { variable: "cap" } },
+    ],
+    ["a message", { "properties.tip.messages": { maximum: "cap" } }],
+    [
+      "an object's default",
+      { "properties.tip": { type: "object", annotations: { default: { variable: "cap" } } } },
+    ],
+    ["a written limit", { "properties.tip.maximum": 5 }],
+  ])("takes %s for no read", (_name, mutate) => {
+    expect(reads(mutate)).toEqual([]);
+  });
 });
