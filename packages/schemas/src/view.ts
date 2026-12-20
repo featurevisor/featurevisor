@@ -75,6 +75,28 @@ export function adjustOnce(adjust: Adjust, known: Adjusted): Adjust {
 /** Applies the mutations that always apply, for what describes a schema without an input. */
 export const always = adjuster((conditions) => conditions === "*");
 
+/** Whether a schema has `issues` entries at any depth, or a mutation that writes them, through references too. */
+export function holdsEntries(node: unknown, resolve: Resolve): boolean {
+  return someNode(
+    node,
+    resolve,
+    ({ issues, mutations }) =>
+      (Array.isArray(issues) && issues.length > 0) ||
+      (Array.isArray(mutations) &&
+        mutations.some(
+          (mutation) =>
+            isPlainObject(mutation) &&
+            Array.isArray(mutation.operations) &&
+            mutation.operations.some(
+              (operation) =>
+                isPlainObject(operation) &&
+                Array.isArray(operation.path) &&
+                operation.path.indexOf("issues") !== -1,
+            ),
+        )),
+  );
+}
+
 /** Whether a schema has mutations that always apply, at any depth, which the build could not apply itself. */
 export function alwaysChanges(node: unknown, resolve: Resolve): boolean {
   return someNode(

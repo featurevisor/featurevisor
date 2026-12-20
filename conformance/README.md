@@ -582,6 +582,13 @@ idiom.
 - `farIndexes` validates `value` with the field handle `field` names in a view
   of `input`, for an index far past the end of its list too, which is judged
   alone, and at once.
+- `viewFields` validates `value` in the same way, where the objects around
+  the field have `issues` entries: an entry whose `path` is the field, or lies
+  inside it, judges the view's whole input with `value` in the field's place,
+  waits for the issues of shape of the fields it reads, as validating the
+  whole value does, and reports at a path that starts at the field. An entry
+  about another field reports nothing there. A field handle outside a view runs
+  no entry of the objects around it, since it has no input to judge one on.
 - `translations` validates `value` with an instance whose last wording step,
   `translate`, answers `code|message` for every issue but `required`, for
   which it answers nothing, and gives the messages, compared as an unordered

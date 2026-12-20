@@ -26,7 +26,7 @@ import type { Reader } from "./keywords.js";
 import { nullableOf } from "./derived.js";
 import { readsInput } from "./reading.js";
 import { variantFor, variantWith } from "./variants.js";
-import { alwaysChanges, followsContext, readsValues, type Adjust } from "./view.js";
+import { alwaysChanges, followsContext, holdsEntries, readsValues, type Adjust } from "./view.js";
 
 /** What every schemas instance on one SDK instance shares: its module API and compiled schemas. */
 export interface Store {
@@ -46,6 +46,8 @@ export interface Store {
   readAsWritten(): void;
   /** Whether a schema has mutations that always apply, which a handle outside a view describes it with. */
   alwaysChanges(key: string): boolean;
+  /** Whether a schema has `issues` entries, which a view's field judges on the whole input. */
+  holdsEntries(key: string): boolean;
   /** What changes when the schema does, through the schemas it references too, since its hash covers them. */
   version(key: string): unknown;
   /** The same, and with the context for a schema whose rules read it, for what renders with the schema. */
@@ -309,6 +311,7 @@ export function getStore(f: Featurevisor): Store {
     readsInput: (key) => !asWritten && fact("input", key, readsInput),
     readAsWritten: () => (asWritten = true),
     alwaysChanges: (key) => fact("always", key, alwaysChanges),
+    holdsEntries: (key) => fact("entries", key, holdsEntries),
     version(key) {
       const node = entry(key);
       return node ? (node.hash ?? node) : undefined;

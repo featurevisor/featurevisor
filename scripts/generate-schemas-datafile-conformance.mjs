@@ -425,6 +425,26 @@ const farIndexes = [
   return { schema, input, field, value, issues: plain(handle.validate(value).issues || []) };
 });
 
+// A field of a view validated with its value in place: the entries of the objects around it
+// whose path is the field, or inside it, judge the view's whole input, and wait for the issues
+// of shape of the fields they read, as validating the whole value does. Entries about other
+// fields do not report at the field.
+const viewFields = [
+  ["register", { password: "lovelace1" }, "confirmPassword", "lovelace2"],
+  ["register", { password: "lovelace1" }, "confirmPassword", "lovelace1"],
+  ["register", { password: 5 }, "confirmPassword", "lovelace2"],
+  ["register", { password: "short" }, "confirmPassword", "lovelace2"],
+  ["register", { password: "lovelace1", confirmPassword: "other" }, "password", "lovelace2"],
+  ["delivery", { city: "Delft", document: "passport" }, "insured", true],
+  ["delivery", { city: "Delft", document: "id" }, "insured", true],
+].map(([schema, input, field, value]) => {
+  const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }))
+    .get(schema)
+    .withInput(input)
+    .field(field);
+  return { schema, input, field, value, issues: plain(handle.validate(value).issues || []) };
+});
+
 // A message's last step, which a translation plugs into: here it answers the code and the
 // message, and nothing for `required`, which keeps the message chosen.
 const translations = [
@@ -518,6 +538,7 @@ const fixture = {
   members,
   merged,
   farIndexes,
+  viewFields,
   translations,
   updates,
   codes,

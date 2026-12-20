@@ -129,6 +129,12 @@ export interface Run {
    * the SDK once.
    */
   matched?: unknown[];
+  /**
+   * Reports only the issue entries of the objects above this depth, for a
+   * field of a view, which judges the entries around it on the whole input
+   * and its own below it.
+   */
+  entriesAbove?: number;
 }
 
 export type Validate = (value: unknown, run: Run, at: Position) => void;
@@ -1443,6 +1449,7 @@ function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate 
     const before = run.shapes ? run.shapes.length : 0;
     rules(value, run, at);
     if (!isPlainObject(value)) return;
+    if (run.entriesAbove !== undefined && depthOf(at) >= run.entriesAbove) return;
     const found = (run.shapes || []).slice(before).map((path) => path.slice(depthOf(at)));
     // `input` reads the value at this node, as a mutation's conditions do.
     const readers = inputReaders(value);

@@ -152,6 +152,17 @@ interface Located extends MessageLookup {
   readonly value: unknown;
   /** The whole input as the rules read it, in a view from the schema's root, or the value. */
   readonly input: unknown;
+  /** For a field of a view, the view's whole input, whose objects' entries about the field it runs. */
+  readonly whole?: Whole;
+}
+
+/** A view's whole input, with a field's value in its place, and where the field sits in it. */
+interface Whole {
+  readonly validate: Validate;
+  readonly value: unknown;
+  readonly at: Position;
+  /** The field's path from the view's root. */
+  readonly inside: PathKey[];
 }
 
 /** What a handle describes: its node, in a view resolved, and where its field stands. */
@@ -431,6 +442,29 @@ function validationAnswer(
  * A schema's handle, or a field's. Everything it does reads the current
  * datafile when it is used, so it stays right for the life of an application.
  */
+/**
+ * The issues a field's own node cannot report: those the entries of the
+ * objects around it report about the field, or a field inside it, judged on
+ * the view's whole input. Their paths start at the field, as its own do.
+ */
+function entriesAround({ validate, value, at, inside }: Whole, run: Run): void {
+  const around: Run = {
+    ...run,
+    issues: [],
+    failed: false,
+    shapes: undefined,
+    depth: undefined,
+    following: undefined,
+    entriesAbove: inside.length,
+  };
+  validate(value, around, at);
+  for (const issue of around.issues) {
+    if (issue.code !== "refine" || !isAtOrInside(issue.path, inside)) continue;
+    run.issues.push(assignOwn({}, issue, { path: issue.path.slice(inside.length) }) as SchemaIssue);
+    run.failed = true;
+  }
+}
+
 export class SchemaHandleImpl {
   readonly key: string;
   private shownPath?: string;
@@ -516,6 +550,21 @@ export class SchemaHandleImpl {
     // A path that names one place in a view has been read there. Any other is read alone.
     const placed = placeable && inside.every(({ kind }) => kind === "key" || kind === "index");
     const read = !reading ? value : placed ? field.value : readAlone(node, value, steps, reading);
+    // The entries of the objects around a field judge the view's whole input, as validating it would.
+    const start =
+      placed && inside.length > 0 && store.holdsEntries(this.key)
+        ? view.from === 0
+          ? { node: root.node, mpath: [], scopes: [] }
+          : locate(store.resolve, root.node, steps.slice(0, view.from))
+        : undefined;
+    const whole: Whole | undefined = start && {
+      validate: store.resolve.compile(start.node),
+      value: values,
+      at: { path: [], mpath: start.mpath, scopes: start.scopes },
+      inside: inside.map((step) =>
+        step.kind === "index" ? step.index : (step as { key: string }).key,
+      ),
+    };
     return {
       validate: store.resolve.compile(node),
       node,
@@ -527,6 +576,7 @@ export class SchemaHandleImpl {
       excluded: field.excluded,
       value: read,
       input: this.inRootView() ? values : read,
+      whole,
     };
   }
 
@@ -854,6 +904,7 @@ export class SchemaHandleImpl {
         scopes: located.scopes,
         around: located.around,
       });
+    if (located && !located.excluded && located.whole) entriesAround(located.whole, run);
     // Last, once mutations have named their issues.
     translate(run);
     return located;

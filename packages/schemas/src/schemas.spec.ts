@@ -1878,6 +1878,49 @@ describe("issues", () => {
     expect(codes(s.validate("address", postcodeCity).issues)).toEqual([["refine", "postcode"]]);
   });
 
+  test("a view's field runs the entries of the objects around it for the field, on the whole input", () => {
+    const s = setup();
+    const view = s.get("signUp").withInput({ ...value, confirmPassword: "lovelaced" });
+    const confirmation = view.field("confirmPassword");
+
+    // The given value takes the field's place in the view's input.
+    expect(confirmation.validate("lovelaced").issues).toEqual([
+      {
+        message: "Confirmation does not match the password",
+        path: [],
+        code: "refine",
+        params: { refine: "passwordsDiffer", title: "Confirmation" },
+        schema: "signUp",
+      },
+    ]);
+    expect(confirmation.validate("lovelace").issues).toBeUndefined();
+    expect(confirmation.isValid("lovelace")).toBe(true);
+    // An entry about a field inside the field, at its path from the field, and the field's own entries once.
+    const address = view.field("address");
+    expect(codes(address.validate({ city: "lovelace" }).issues)).toEqual([["refine", "city"]]);
+    expect(codes(address.validate({ city: "1012", postcode: "1012" }).issues)).toEqual([
+      ["refine", "postcode"],
+    ]);
+    expect(codes(view.field("address.city").validate("lovelace").issues)).toEqual([["refine", ""]]);
+    // An entry waits for the issues of shape of the fields it reads, as validating the whole value does.
+    const unreadable = s.get("signUp").withInput({ ...value, password: 5 });
+    expect(unreadable.field("confirmPassword").validate("other").issues).toBeUndefined();
+    // An entry without a path, or about another field, belongs to the whole value.
+    expect(
+      s
+        .get("signUp")
+        .withInput({ email: "a" }, { context: { country: "nl" } })
+        .field("email")
+        .validate("a").issues,
+    ).toBeUndefined();
+    // A view of a field judges the entries from its own root down.
+    const postcode = s.get("signUp").field("address").withInput({ city: "1012" }).field("postcode");
+    expect(codes(postcode.validate("1012").issues)).toEqual([["refine", ""]]);
+    expect(postcode.validate("1013").issues).toBeUndefined();
+    // Outside a view, a field has no input to judge the entries around it on.
+    expect(s.get("signUp").field("confirmPassword").validate("lovelaced").issues).toBeUndefined();
+  });
+
   test("a mutation can change a node's issues", () => {
     const s = setup();
     const nowhere = { city: "Nowhere" };
