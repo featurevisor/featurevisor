@@ -1427,47 +1427,53 @@ export class Featurevisor {
     const { type, key } = request;
     let options = this.getEvaluationDependencies(request.context || {}, {}, { type, key });
     let failure: { error: unknown } | undefined;
-    try {
-      // The modules run in the evaluation's session, as a getter's do. Those
-      // without a beforeEvaluation hook are passed over.
-      options = beforeEvaluation(this.modules, options as never) as typeof options;
-    } catch (error) {
-      if (strict) failure = { error };
-      else
-        this.reportDiagnostic({
-          level: "error",
-          code: "evaluation_error",
-          message: "beforeEvaluation failed",
-          originalError: error,
-          details: { type, key },
-        });
+    // The modules run in the evaluation's session, as a getter's do. Those
+    // without a beforeEvaluation hook are passed over.
+    if (this.modules.length) {
+      try {
+        options = beforeEvaluation(this.modules, options as never) as typeof options;
+      } catch (error) {
+        if (strict) failure = { error };
+        else
+          this.reportDiagnostic({
+            level: "error",
+            code: "evaluation_error",
+            message: "beforeEvaluation failed",
+            originalError: error,
+            details: { type, key },
+          });
+      }
     }
     // One copy for every condition of the evaluation, with each call's
-    // readers set while it runs. It keeps the modules' session, or opens one
-    // when a leaf first reads a dependency, as matchConditions does, so the
-    // evaluation's conditions share it.
-    const session = inheritEvaluation(options, Object.assign({}, options) as EvaluateDependencies);
-    const context = options.context;
+    // readers set while it runs, made when a condition or a read first needs
+    // it, so an evaluation that reads nothing copies nothing. It keeps the
+    // modules' session, or opens one when a leaf first reads a dependency, as
+    // matchConditions does, so the evaluation's conditions share it.
+    let session: EvaluateDependencies | undefined;
+    const sessionOf = (): EvaluateDependencies =>
+      session ||
+      (session = inheritEvaluation(options, Object.assign({}, options) as EvaluateDependencies));
     // Closures, so a callback may destructure them.
     const scope: PackageEvaluationScope = {
-      context,
+      context: options.context,
       matchConditions: (conditions, matchOptions = {}) => {
         if (failure) throw failure.error;
-        const previous = session.readers;
-        session.readers = matchOptions.readers;
+        const own = sessionOf();
+        const previous = own.readers;
+        own.readers = matchOptions.readers;
         try {
-          return this.matchPackageConditions(conditions, session, type, key, strict);
+          return this.matchPackageConditions(conditions, own, type, key, strict);
         } catch (error) {
           failure = { error };
           throw error;
         } finally {
-          session.readers = previous;
+          own.readers = previous;
         }
       },
       read: (source) => {
         if (failure) throw failure.error;
         try {
-          return this.read(source as never, session);
+          return this.read(source as never, sessionOf());
         } catch (error) {
           // As a condition that fails: it fails the whole of evaluate, and only itself in read.
           if (strict) {
@@ -1489,7 +1495,7 @@ export class Featurevisor {
       try {
         return callback(scope);
       } finally {
-        endEvaluation(session as never);
+        endEvaluation((session || options) as never);
       }
     }
 
@@ -1509,7 +1515,9 @@ export class Featurevisor {
           `The callback of evaluate for ${type} "${key}" answered error. Throw the error instead.`,
         );
       evaluation = { type, key, reason: answer.reason, details: answer.details };
-      evaluation = afterEvaluation(this.modules, evaluation as never, options as never);
+      // Without modules, afterEvaluation leaves a package's evaluation as it is.
+      if (this.modules.length)
+        evaluation = afterEvaluation(this.modules, evaluation as never, options as never);
     } catch (error) {
       evaluation = {
         type,
@@ -1525,7 +1533,7 @@ export class Featurevisor {
         details: { type, key },
       });
     } finally {
-      endEvaluation(session as never);
+      endEvaluation((session || options) as never);
     }
     if (this.observers.length) this.observe(evaluation, options.context, options);
     return evaluation;
