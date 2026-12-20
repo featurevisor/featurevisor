@@ -596,6 +596,8 @@ export function getSchemaMutationFindings(
         (value, each) => inlineReferences(value, each.operation.path, schemasByKey),
         node,
       );
+      // No reference is written out, so what the schema says is what its own file's checks read.
+      if (inlined === node) return (cache[key] = NOTHING);
       const schema = withNode(root, path, inlined);
       const own = new Set<string>();
       if (schemaZodSchema.safeParse(schema).success) {
