@@ -232,11 +232,7 @@ describe("typed field paths", () => {
     expectExactType<
       IsExact<
         Extract<FieldPath<Club>, `labels${string}`>,
-        | "labels"
-        | 'labels["member.joined"]'
-        | "labels.2024"
-        | 'labels["2024"]'
-        | "labels.plain"
+        "labels" | 'labels["member.joined"]' | "labels.2024" | 'labels["2024"]' | "labels.plain"
       >
     >(true);
     const quoted: FieldPath<Club> = 'tags["a.b"]';

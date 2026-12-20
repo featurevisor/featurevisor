@@ -598,7 +598,10 @@ describe("a limit looked up by another field", () => {
       },
     };
     const codes = (value: unknown) =>
-      (s.validate("onboarding", value).issues || []).map(({ code, path }) => [code, path.join(".")]);
+      (s.validate("onboarding", value).issues || []).map(({ code, path }) => [
+        code,
+        path.join("."),
+      ]);
 
     expect(codes({ salary: 1 })).toEqual([["required", "role"]]);
     expect(codes({ role: null, salary: 1 })).toEqual([["type", "role"]]);

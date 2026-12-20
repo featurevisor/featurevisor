@@ -863,9 +863,10 @@ describe("reading form data again", () => {
     });
 
     const saved: unknown[] = [];
-    const state = await formAction(handle, (value) => void saved.push(value))(
-      new URLSearchParams("lines.0.kind=gift&lines.0.message=Hi&lines.0.wraps=1"),
-    );
+    const state = await formAction(
+      handle,
+      (value) => void saved.push(value),
+    )(new URLSearchParams("lines.0.kind=gift&lines.0.message=Hi&lines.0.wraps=1"));
     expect(state).toMatchObject({ ok: true });
     expect(saved).toEqual([{ lines: [{ kind: "gift", message: "Hi", wraps: 1, card: false }] }]);
   });
@@ -1023,7 +1024,11 @@ describe("formAction calls", () => {
     const s = setup({ prefs: titled, address });
     const action = formAction(s.get("prefs"), (value) => ({
       issues: [
-        { path: ["name"], message: "{title} {name} is taken", params: { name: (value as any).name } },
+        {
+          path: ["name"],
+          message: "{title} {name} is taken",
+          params: { name: (value as any).name },
+        },
         { path: ["tags", 0], message: "{title}: {tag} is not allowed", params: { tag: "x" } },
         { path: [], message: "Try {when}", params: { when: "later" } },
         { path: ["name"], message: "{{literal}} {missing}" },

@@ -1954,9 +1954,9 @@ describe("issues", () => {
     void _omitted;
 
     // A missing optional confirmation differs from the password, so passwordsDiffer reports too.
-    expect(codes(s.validate("signUp", unconfirmed, { context: { country: "de" } }).issues)).toEqual([
-      ["refine", "confirmPassword"],
-    ]);
+    expect(codes(s.validate("signUp", unconfirmed, { context: { country: "de" } }).issues)).toEqual(
+      [["refine", "confirmPassword"]],
+    );
     const dutch = s.validate("signUp", unconfirmed, { context: { country: "nl" } }).issues!;
     expect(dutch.map((issue) => [issue.params.refine, issue.path.join(".")])).toEqual([
       ["passwordsDiffer", "confirmPassword"],
@@ -2079,7 +2079,9 @@ describe("issues", () => {
     expect(codes(s.validate("address", nowhere, { context: { plan: "paid" } }).issues)).toEqual([
       ["refine", "city"],
     ]);
-    expect(s.validate("address", nowhere, { context: { plan: "paid" } }).issues![0].mutation).toBe("paid");
+    expect(s.validate("address", nowhere, { context: { plan: "paid" } }).issues![0].mutation).toBe(
+      "paid",
+    );
   });
 });
 
@@ -5165,9 +5167,7 @@ describe("a row by its index", () => {
     expect(items.field(1).path).toBe("items.1");
     expect(items.field(0).path).toBe("items.0");
     expect(items.field(1)).toBe(items.field("1"));
-    expect(codes(items.field(0).validate({ quantity: 1 }).issues)).toEqual([
-      ["required", "name"],
-    ]);
+    expect(codes(items.field(0).validate({ quantity: 1 }).issues)).toEqual([["required", "name"]]);
     for (const wrong of [1.5, -1, NaN, Infinity, 1e10])
       expect(() => items.field(wrong as never)).toThrow(TypeError);
     for (const wrong of [undefined, null, {}, true])
@@ -5466,7 +5466,9 @@ describe("a check's signal and params", () => {
     const s = createSchemas(f);
     const given = (key: string, params: Record<string, unknown>) =>
       s.get("signUp", {
-        refine: [{ key, path: "displayName", check: () => ({ params }), message: "{name} is taken" }],
+        refine: [
+          { key, path: "displayName", check: () => ({ params }), message: "{name} is taken" },
+        ],
       });
 
     const fine = given("fine", { name: "Ada", similar: ["Ada1", { n: 2, ok: true, none: null }] });
@@ -5509,7 +5511,10 @@ describe("a datafile that keeps its revision", () => {
     const first = {
       ...datafile({ order } as never),
       segments: {
-        free: { hash: "f1", conditions: [{ attribute: "plan", operator: "equals", value: "free" }] },
+        free: {
+          hash: "f1",
+          conditions: [{ attribute: "plan", operator: "equals", value: "free" }],
+        },
       },
     } as DatafileContent;
     const f = createFeaturevisor({ datafile: first, context: { plan: "pro" }, logLevel: "fatal" });
@@ -5553,8 +5558,10 @@ describe("an open object's value issue", () => {
     const { s } = setup(undefined, datafile({ labels } as never));
     const handle = s.get("labels");
 
-    const issues = handle.validate({ labels: { colour: 5, size: { text: "long" } }, sizes: { s: 10 } })
-      .issues!;
+    const issues = handle.validate({
+      labels: { colour: 5, size: { text: "long" } },
+      sizes: { s: 10 },
+    }).issues!;
     expect(issues.map(({ code, path, params }) => [code, path.join("."), params])).toEqual([
       ["type", "labels.colour", { type: "object", received: "number", key: "colour" }],
       ["maxLength", "labels.size.text", { maxLength: 3, length: 4 }],
@@ -5605,9 +5612,9 @@ describe("the mutation a discriminator's issue names", () => {
     expect(named([always("set", ["oneOf", 0, "properties", "months", "maximum"], 2)])).toEqual([
       ["required", "kind", undefined],
     ]);
-    expect(named([always("set", ["oneOf", 1, "properties", "note"], { type: "string" })])).toEqual(
-      [["required", "kind", undefined]],
-    );
+    expect(named([always("set", ["oneOf", 1, "properties", "note"], { type: "string" })])).toEqual([
+      ["required", "kind", undefined],
+    ]);
     // Adding, removing or replacing a branch changes which variants there are.
     expect(named([always("append", ["oneOf"], variant("c"))])).toEqual([
       ["required", "kind", "changed"],

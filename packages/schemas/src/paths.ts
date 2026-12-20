@@ -91,7 +91,8 @@ export function formatSteps(steps: ReadonlyArray<PathStep>): string {
   let text = "";
   for (const step of steps) {
     if (step.kind === "key") text = joinKey(text, step.key);
-    else if (step.kind === "index") text = text === "" ? String(step.index) : `${text}.${step.index}`;
+    else if (step.kind === "index")
+      text = text === "" ? String(step.index) : `${text}.${step.index}`;
     else if (step.kind === "items") text += "[]";
     else text = text === "" ? "*" : `${text}.*`;
   }
@@ -160,7 +161,9 @@ export function parsePath(path: string): PathStep[] {
     } else if (char === "[") {
       flushKey();
       const quoted =
-        path[index + 1] === '"' || path[index + 1] === "'" ? readQuoted(path, index + 1) : undefined;
+        path[index + 1] === '"' || path[index + 1] === "'"
+          ? readQuoted(path, index + 1)
+          : undefined;
       if (quoted) {
         steps.push({ kind: "key", key: quoted.key });
         index = quoted.end + 1;

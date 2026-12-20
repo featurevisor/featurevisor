@@ -905,7 +905,9 @@ export function placeIndexes(dependent: string, changed: string, indexes: number
   const steps = parsePath(dependent);
   const changedSteps = parsePath(changed);
   const same = (step: PathStep, other: PathStep | undefined) =>
-    !!other && step.kind === other.kind && (step.kind !== "key" || step.key === (other as typeof step).key);
+    !!other &&
+    step.kind === other.kind &&
+    (step.kind !== "key" || step.key === (other as typeof step).key);
   let list = 0;
   let unshared = false;
   return formatSteps(
