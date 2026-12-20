@@ -114,9 +114,17 @@ async function run(spec: string, files: Record<string, string> = {}) {
     const deps = { rootDirectoryPath: root, projectConfig, datasource, options: {} };
     const lint = await lintProject(deps as any, { json: true });
     const report = createTestReport();
-    await testProject(deps as any, { json: true, report });
+    // A spec lint refuses never runs, and the run says why.
+    let refused: string | undefined;
+    try {
+      await testProject(deps as any, { json: true, report });
+    } catch (error) {
+      if ((error as { code?: string }).code !== "invalid_test_spec") throw error;
+      refused = (error as Error).message;
+    }
     return {
       lint: lint.errors.map(({ path: at, message }) => [at.join("."), message]),
+      refused,
       passed: report.passed,
       assertions: report.results.flatMap((result) =>
         result.cases.map((entry) => ({
@@ -455,9 +463,8 @@ assertions:
     ]);
   });
 
-  test("a path written as text says what it takes", async () => {
-    await expect(
-      run(`schema: signUp
+  test("a path written as text says what it takes, and the spec does not run", async () => {
+    const result = await run(`schema: signUp
 
 assertions:
   - description: A path as text
@@ -467,8 +474,13 @@ assertions:
     expectedConstraints:
       - path: taxId
         required: true
-`),
-    ).rejects.toThrow('is a list, such as [address, city], not "taxId"');
+`);
+    const message = "A `path` in expectedConstraints is a list, such as [address, city].";
+    expect(result.lint).toEqual([["assertions.0.expectedConstraints.0.path", message]]);
+    expect(result.refused).toContain(
+      `tests/schemas/signUp.spec.yml, assertions.0.expectedConstraints.0.path: ${message}`,
+    );
+    expect(result.assertions).toEqual([]);
   });
 
   test("lint asks for at least one expectation and one constraint to compare", async () => {

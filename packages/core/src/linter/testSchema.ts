@@ -996,7 +996,10 @@ export function getTestAuthoringShapes(
                 .array(
                   z
                     .object({
-                      path: z.array(z.union([z.string(), z.number()])),
+                      path: z.array(z.union([z.string(), z.number()]), {
+                        error:
+                          "A `path` in expectedConstraints is a list, such as [address, city].",
+                      }),
                       required: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
                       minLength: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
                       maxLength: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),

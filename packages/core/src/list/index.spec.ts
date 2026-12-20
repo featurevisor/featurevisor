@@ -15,6 +15,17 @@ function createFeatureFixture(overrides: Partial<ParsedFeature> = {}): ParsedFea
   };
 }
 
+/** What lint reads of a project to hold specs to its rules, which listing for native runners does. */
+function definitionsFor(segments: string[]) {
+  return {
+    listFeatures: async () => [],
+    listSegments: async () => segments,
+    listTargets: async () => [],
+    listVariables: async () => [],
+    listSchemas: async () => [],
+  };
+}
+
 describe("core: list", function () {
   test.each([false, true])(
     "marks compositions only in text output (pretty: %s)",
@@ -122,6 +133,7 @@ describe("core: list", function () {
   });
   test("versions execution output without changing ordinary listings", async () => {
     const datasource = {
+      ...definitionsFor(["nl", "de"]),
       listTests: async () => [],
       listScenarios: async () => ["journeys.audience"],
       readScenario: async () => ({
@@ -241,6 +253,7 @@ describe("core: list", function () {
       };
       const before = JSON.stringify(definitions);
       const datasource = {
+        ...definitionsFor(Object.keys(definitions)),
         listTests: async () => (entityType === "segment" ? ["audience"] : []),
         readTest: async () => ({
           segment: "audience",
@@ -293,6 +306,7 @@ describe("core: list", function () {
         projectConfig: {} as any,
         options: { applyMatrix: true, executionProtocol: true },
         datasource: {
+          ...definitionsFor(["a", "b"]),
           listTests: async () => ["a"],
           listScenarios: async () => [],
           readTest: async () => ({
@@ -306,7 +320,8 @@ describe("core: list", function () {
       "test",
     );
     expect(Object.keys(test._segments)).toEqual(["a", "b"]);
-    expect(readSegment).toHaveBeenCalledTimes(2);
+    // Once each to hold the spec to lint's rules, and once each to discover them.
+    expect(readSegment).toHaveBeenCalledTimes(4);
   });
   test("excludes features with missing tags when tag filter is provided", async function () {
     const datasource = {

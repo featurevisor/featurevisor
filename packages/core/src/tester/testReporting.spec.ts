@@ -186,19 +186,21 @@ describe("core: test command reporting", () => {
     expect(normal.json).not.toContain("Caused by:");
   });
 
-  it.each([null, "control"])(
+  // A deprecated feature warns when it is evaluated, in a spec lint takes.
+  it.each([true, false])(
     "preserves warnings once for hidden passing and visible failing cases (%s)",
-    async (expectedVariation) => {
+    async (expectedToBeEnabled) => {
       fs.rmSync(path.join(root, "tests/scenarios/limit.spec.json"));
       write("attributes/userId.json", { description: "User", type: "string" });
       write("features/checkout.json", {
         description: "Checkout",
+        deprecated: true,
         bucketBy: "userId",
         rules: [{ key: "all", conditions: "*", percentage: 100 }],
       });
       write("tests/checkout.spec.json", {
         feature: "checkout",
-        assertions: [{ at: 0, expectedVariation }],
+        assertions: [{ at: 0, expectedToBeEnabled }],
       });
       const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
       const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -209,18 +211,21 @@ describe("core: test command reporting", () => {
         datasource: new Datasource(projectConfig, root),
         parsed: { onlyFailures: true },
       } as any);
-      expect(result).toBe(expectedVariation === null ? undefined : false);
+      // The flag is on, so expecting it off fails.
+      expect(result).toBe(expectedToBeEnabled ? undefined : false);
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn).toHaveBeenCalledWith('[Featurevisor] warn: No variations (feature "checkout")');
+      expect(warn).toHaveBeenCalledWith(
+        '[Featurevisor] warn: Feature is deprecated (feature "checkout")',
+      );
       const text = log.mock.calls.flat().join("\n");
-      expect(text.includes("Testing:")).toBe(expectedVariation !== null);
+      expect(text.includes("Testing:")).toBe(!expectedToBeEnabled);
       log.mockRestore();
       warn.mockRestore();
       const json = await run({ onlyFailures: true });
       expect(
-        json.stderr.flat().filter((value) => String(value).includes("No variations")),
+        json.stderr.flat().filter((value) => String(value).includes("Feature is deprecated")),
       ).toHaveLength(1);
-      expect(json.report.passed).toBe(expectedVariation === null);
+      expect(json.report.passed).toBe(expectedToBeEnabled);
       expect(json.report.results[0].cases[0]).not.toHaveProperty("hints");
     },
   );
@@ -273,7 +278,9 @@ describe("core: test command reporting", () => {
     expect(report.errors).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          message: expect.stringContaining('segment "missing" not found'),
+          message: expect.stringContaining(
+            'tests/missing.spec.json, segment: Unknown segment "missing".',
+          ),
         }),
       ]),
     );

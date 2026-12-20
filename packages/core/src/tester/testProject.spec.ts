@@ -1,9 +1,12 @@
 import type { Test, TestFeature, TestVariable } from "@featurevisor/types";
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 import { filterTestForTargets, testProject } from "./testProject";
 import { getProjectConfig } from "../config";
 import { Datasource } from "../datasource";
+import { listProject } from "../list";
 import { getProjectSetExecutions } from "../sets";
 import { createTestReport } from "./report";
 
@@ -122,5 +125,87 @@ describe("core: test target selection", () => {
       "base",
       "web",
     ]);
+  });
+});
+
+describe("core: specs lint refuses", () => {
+  let root: string;
+  const write = (file: string, content: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), content);
+  };
+  const deps = (options: Record<string, unknown>) => {
+    const projectConfig = getProjectConfig(root);
+    return {
+      rootDirectoryPath: root,
+      projectConfig,
+      datasource: new Datasource(projectConfig, root),
+      options,
+    };
+  };
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-refused-specs-"));
+    write("featurevisor.config.js", "module.exports = { tags: ['web'] };\n");
+    write("attributes/plan.yml", "description: Plan\ntype: string\n");
+    write(
+      "segments/paid.yml",
+      "description: Paid\nconditions:\n  - attribute: plan\n    operator: equals\n    value: paid\n",
+    );
+    write("targets/web.yml", "description: Web\ntag: web\n");
+    write(
+      "tests/segments/paid.spec.yml",
+      "segment: paid\nassertions:\n  - context:\n      plan: paid\n    expectedToMatch: true\n",
+    );
+    // A matrix of objects cannot be read by property, so `row.plan` is no value of it.
+    write(
+      "tests/segments/paidMatrix.spec.yml",
+      [
+        "segment: paid",
+        "assertions:",
+        "  - matrix:",
+        "      row:",
+        "        - plan: paid",
+        "    description: The ${{ row.plan }} plan",
+        "    context:",
+        "      plan: paid",
+        "    expectedToMatch: true",
+        "",
+      ].join("\n"),
+    );
+  });
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  it("refuses to run a spec lint refuses, naming its file and what is wrong", async () => {
+    const options = { json: true, quiet: true, report: createTestReport() };
+    const error = await testProject(deps(options), options).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.code).toBe("invalid_test_spec");
+    expect(error.message).toBe(
+      [
+        "Lint refuses this spec, so no test ran:",
+        '  tests/segments/paidMatrix.spec.yml, assertions.0.description: Unknown matrix value "row.plan"',
+        "Fix it as `featurevisor lint` says, then run the tests again.",
+      ].join("\n"),
+    );
+    expect(options.report.results).toEqual([]);
+  });
+
+  it("refuses it in the listing native runners read too, and runs the rest without it", async () => {
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await expect(listProject(deps({ tests: true, executionProtocol: true }))).rejects.toThrow(
+        "Lint refuses this spec, so no test ran:",
+      );
+      // The authored listing reads specs as written, and runs nothing.
+      await expect(listProject(deps({ tests: true, json: true }))).resolves.toBeUndefined();
+    } finally {
+      log.mockRestore();
+    }
+    fs.rmSync(path.join(root, "tests/segments/paidMatrix.spec.yml"));
+    const options = { json: true, quiet: true, report: createTestReport() };
+    expect(await testProject(deps(options), options)).toBe(false);
+    expect(options.report.passed).toBe(true);
   });
 });

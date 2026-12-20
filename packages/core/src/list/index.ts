@@ -59,6 +59,7 @@ import {
 import { getCheckReferences } from "../tester/checks";
 import { compileConditions, walkConditionLeaves } from "../datasource/conditions";
 import { listTestSpecs } from "./scenarios";
+import { createSpecRefusals, refuseSpecs, type SpecRefusal } from "./specRefusals";
 import {
   DEADLINE_STATUS_FILTERS,
   getDeadlineClock,
@@ -357,6 +358,15 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
   }
 
   const metadataFilters = getMetadataFilters(options);
+  // Specs `test` runs, and those native runners list to run, are first held to lint's rules,
+  // unless the build inflates the project, when they may name definitions lint never sees.
+  const specRefusals =
+    entityType === "test" &&
+    (options.refuseInvalidSpecs || options.executionProtocol) &&
+    !options.inflate
+      ? createSpecRefusals(deps)
+      : undefined;
+  const refused: SpecRefusal[] = [];
 
   async function initializeEntitiesWithTests() {
     if (entitiesWithTestsInitialized) {
@@ -682,6 +692,16 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
         assertNoRemovedSticky(testAssertions as FeatureAssertion[], key);
       }
 
+      // A spec lint refuses could mean anything, such as a matrix value it does not have, so none runs.
+      if (specRefusals && !(keyRegex && !keyRegex.test(testEntityKey))) {
+        const found = await specRefusals(key, testEntityType === "scenario");
+        if (found.length > 0) {
+          const source = getTestSource(deps, key, testEntityType);
+          refused.push(...found.map((refusal) => ({ ...refusal, source })));
+          continue;
+        }
+      }
+
       // --apply-matrix
       if (applyMatrix) {
         if (testEntityType === "feature") {
@@ -906,6 +926,8 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
       key,
     });
   }
+
+  refuseSpecs(refused);
 
   if (entityType === "test" && typeof options.case === "string" && result.length === 0) {
     throwTestCaseNotFound(options.case);

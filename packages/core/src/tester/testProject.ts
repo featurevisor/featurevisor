@@ -310,12 +310,19 @@ export async function testProject(
   }
 
   // Validate and select cases before building datafiles, including when searching sets.
+  // The builder inflates by deps.options, so the listing knows specs may name what it adds.
   const tests = await listEntities<Test>(
     {
       rootDirectoryPath,
       projectConfig,
       datasource,
-      options: { ...options, applyMatrix: true, executionMetadata: true },
+      options: {
+        ...options,
+        inflate: deps.options.inflate || options.inflate,
+        refuseInvalidSpecs: true,
+        applyMatrix: true,
+        executionMetadata: true,
+      },
     },
     "test",
   );
