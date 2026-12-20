@@ -52,6 +52,7 @@ const packages = [
     runtimeExports: {
       createSchemas: "function",
       flattenIssues: "function",
+      orderIssues: "function",
       formAction: "function",
       initialFormState: "object",
       SchemaError: "function",

@@ -26,3 +26,57 @@ export function flattenIssues(issues: ReadonlyArray<SchemaIssue>): FlattenedIssu
   }
   return flattened;
 }
+
+/** The parts of a handle `orderIssues` reads: its fields in order, and a field by path. */
+interface Ordered {
+  readonly fields: ReadonlyArray<Ordered & { readonly name: string }>;
+  field(path: string): Ordered;
+}
+
+/**
+ * Issues in the order a person reads the form, for an error summary or for
+ * focusing the first field with an issue: issues about the whole value
+ * first, then by the handle's fields in their order, depth first, rows by
+ * index, with a key the schema does not describe after those it does. Issues
+ * at one place keep the order they came in. Validation itself promises no
+ * order, since each platform walks a value in its own.
+ */
+export function orderIssues(issues: ReadonlyArray<SchemaIssue>, handle: Ordered): SchemaIssue[] {
+  const names = new Map<Ordered, string[]>();
+  const namesOf = (at: Ordered) => {
+    let list = names.get(at);
+    if (!list) names.set(at, (list = at.fields.map((field) => field.name)));
+    return list;
+  };
+  const rankOf = (issue: SchemaIssue): number[] => {
+    const rank: number[] = [];
+    let at: Ordered | undefined = handle;
+    for (const step of issue.path) {
+      if (typeof step === "number") {
+        rank.push(step);
+        at = at && at.field(String(step));
+        continue;
+      }
+      const position: number = at ? namesOf(at).indexOf(step) : -1;
+      if (position === -1) {
+        // Past every field the schema describes, and nothing below it is ordered.
+        rank.push(Number.MAX_SAFE_INTEGER);
+        at = undefined;
+      } else {
+        rank.push(position);
+        at = at && at.fields[position];
+      }
+    }
+    return rank;
+  };
+  const ranked = issues.map((issue, index) => ({ issue, index, rank: rankOf(issue) }));
+  ranked.sort((first, second) => {
+    const length = Math.min(first.rank.length, second.rank.length);
+    for (let index = 0; index < length; index++) {
+      if (first.rank[index] !== second.rank[index]) return first.rank[index] - second.rank[index];
+    }
+    // A place before the places inside it, and otherwise the order they came in.
+    return first.rank.length - second.rank.length || first.index - second.index;
+  });
+  return ranked.map(({ issue }) => issue);
+}

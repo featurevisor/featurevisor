@@ -5,6 +5,7 @@ import {
   createSchemas,
   flattenIssues,
   formAction,
+  orderIssues,
   initialFormState,
   SchemaError,
   type SchemaIssue,
@@ -3517,5 +3518,53 @@ describe("what a handle tells a form", () => {
       missing: ["accountType"],
     });
     expect(s.get("missing").progress).toEqual({ required: [], missing: [] });
+  });
+});
+
+describe("orderIssues", () => {
+  test("orders issues as the form reads, whole value first, fields in order, rows by index", () => {
+    const { s } = setup();
+    const handle = s.get("signUp");
+    const result = handle.validate({
+      tags: ["new", "new"],
+      items: [{ quantity: 0 }, { name: "Tea", quantity: 0 }],
+      email: "nope",
+      unknownKey: 1,
+      displayName: "A",
+    });
+    const ordered = orderIssues(result.issues!, handle);
+
+    // Name order by code point, since signUp has no `order`, and an unknown key last.
+    expect(ordered.map(({ code, path }) => [code, path.join(".")])).toEqual([
+      ["minLength", "displayName"],
+      ["pattern", "email"],
+      ["required", "items.0.name"],
+      ["minimum", "items.0.quantity"],
+      ["minimum", "items.1.quantity"],
+      ["uniqueItems", "tags"],
+      ["additionalProperties", "unknownKey"],
+    ]);
+    expect(orderIssues([], handle)).toEqual([]);
+  });
+
+  test("follows a schema's `order`, and keeps issues at one place as they came", () => {
+    const form: DatafileSchema = {
+      hash: "o1",
+      type: "object",
+      properties: { a: { type: "string", minLength: 3, pattern: "^x" }, b: { type: "string" } },
+      required: ["a", "b"],
+      annotations: { order: ["b", "a"] },
+    };
+    const { s } = setup(undefined, datafile({ form }));
+    const handle = s.get("form");
+    const result = handle.validate({ a: "y" });
+
+    expect(
+      orderIssues(result.issues!, handle).map(({ code, path }) => [code, path.join(".")]),
+    ).toEqual([
+      ["required", "b"],
+      ["minLength", "a"],
+      ["pattern", "a"],
+    ]);
   });
 });

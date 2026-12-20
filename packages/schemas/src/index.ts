@@ -1,5 +1,5 @@
 export { createSchemas } from "./instance.js";
-export { flattenIssues } from "./flatten.js";
+export { flattenIssues, orderIssues } from "./flatten.js";
 export type { FlattenedIssues } from "./flatten.js";
 export { SchemaError } from "./errors.js";
 export { formAction, initialFormState } from "./formAction.js";
