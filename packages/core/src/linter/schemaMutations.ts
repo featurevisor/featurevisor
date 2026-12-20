@@ -141,9 +141,13 @@ function missingPart(target: unknown, operation: VariableMutationOperation): num
     const part = operation.path[index];
     const next = step(current, part);
     if (next === undefined) {
-      // A new key can be set at the end, as a new property is added. Anything else must exist.
+      // A new key can be set at the end, as a new property is added, or a new item at a list's
+      // end. Anything else must exist, as the schemas package requires, since the SDK ignores it.
+      // A key of a list is left to applying it, which says the list is not a map.
       const mayBeNew = index === last && operation.op === "set";
-      const addable = Array.isArray(current) || (isSchemaNode(current) && typeof part === "string");
+      const addable = Array.isArray(current)
+        ? part === current.length || typeof part === "string"
+        : isSchemaNode(current) && typeof part === "string";
       return mayBeNew && addable ? undefined : index;
     }
     current = next;
@@ -157,6 +161,8 @@ function missingHint(target: unknown, { op, path }: VariableMutationOperation, i
   const owner = path.slice(0, index).reduce<unknown>(step, target);
   if (Array.isArray(owner) && typeof part === "string" && /^\d+$/.test(part))
     return ` An item of a list is named by its index in brackets, such as \`${readable([...path.slice(0, index), Number(part)], index)}\`.`;
+  if (Array.isArray(owner) && typeof part === "number" && op === "set")
+    return ` The list has ${owner.length} ${owner.length === 1 ? "item" : "items"}, so a new one goes at \`${readable([...path.slice(0, index), owner.length], index)}\`.`;
   if (index === path.length - 1 && /append|prepend/i.test(op) && typeof part === "string")
     return ` Write \`${part}: []\` there first, for the mutation to add to.`;
   return isSchemaNode(owner) && typeof part === "string"
@@ -376,6 +382,13 @@ function applySteps(
   for (const step of steps) {
     try {
       value = inlineReferences(value, step.operation.path, schemasByKey);
+      // What the steps before it took away is not there for it, which the schemas package refuses.
+      const missing = missingPart(value, step.operation);
+      if (missing !== undefined)
+        return {
+          failed: step,
+          reason: `\`${readable(step.operation.path, missing)}\` is not there`,
+        };
       value = applyVariableOperations(value as never, [step.operation]);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

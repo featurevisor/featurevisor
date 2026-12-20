@@ -1203,6 +1203,18 @@ these behaviours sit beside them:
   `messages`, `annotations` and `excluded` beside a reference are the use's
   own, so a path to one of them stops there. Keep no copy of the schema past
   the datafile that holds it, since it can change on its own.
+- A mutation's operations apply in order, and each must reach what it
+  changes: every part of its path is there once the operations before it have
+  applied, but for a `set` that adds a key to an object or an item at a list's
+  end. A path past a reference must reach into that use of the schema. An
+  operation that reaches nothing, such as a `set` under a field that is not
+  there, an `append` to a list that is not there or a `remove` past a list's
+  end, cannot be applied, as an operation the SDK refuses cannot. The value
+  then fails closed at the node with a `refineError` issue and a
+  `schema_mutation_error` diagnostic, and a view keeps the node as it is. The
+  SDK applies a variable's operations that reach nothing as if they did, which
+  stays so. Lint refuses such a mutation, so only a datafile lint never
+  checked holds one.
 - A handle outside a view describes a schema with the mutations whose conditions
   are `*`, and no other. The build applies those it can to the rules, and
   leaves one that goes on past a reference, with every one after it.

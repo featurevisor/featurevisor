@@ -3018,6 +3018,7 @@ describe("modules", () => {
             hash: "s1",
             type: "object",
             properties: { taxId: { type: "string" }, name: { type: "string" } },
+            required: [],
             mutations: [
               {
                 key: "dutch",
@@ -3184,6 +3185,127 @@ describe("schemas that fail closed", () => {
     const profile = s.get("profile");
     expect(profile.field("name").constraints.maxLength).toBe(10);
     expect(profile.withInput({ name: "Ada" }).field("name").constraints.maxLength).toBe(10);
+  });
+
+  test.each([
+    [
+      "a set under a field that is not there",
+      { op: "set", path: ["properties", "nickname", "maxLength"], value: 3 },
+    ],
+    ["a set past the end of a list", { op: "set", path: ["required", 2], value: "name" }],
+    [
+      "a set by a selector that finds nothing",
+      {
+        op: "set",
+        path: ["oneOf", { select: { property: "const", values: ["c"] } }],
+        value: { const: "d" },
+      },
+    ],
+    [
+      "an append to a list that is not there",
+      { op: "append", path: ["properties", "name", "enum"], value: "Ada" },
+    ],
+    [
+      "an append to what is not a list",
+      { op: "append", path: ["properties", "name", "maxLength"], value: 3 },
+    ],
+    ["a remove past the end of a list", { op: "remove", path: ["required", 1] }],
+    [
+      "a remove of a key that is not there",
+      { op: "remove", path: ["properties", "name", "pattern"] },
+    ],
+    [
+      "a removeValue from a list that is not there",
+      { op: "removeValue", path: ["properties", "name", "enum"], value: "Ada" },
+    ],
+    [
+      "a before at an index that is not there",
+      { op: "before", path: ["required", 4], value: "name" },
+    ],
+  ])("%s fails the value closed, and a view keeps the node as it is", (_, operation) => {
+    const { s, diagnostics } = failing({
+      profile: {
+        hash: "p1",
+        type: "object",
+        properties: {
+          name: { type: "string", maxLength: 10 },
+          plan: { oneOf: [{ const: "a" }, { const: "b" }] },
+        },
+        required: ["name"],
+        mutations: [
+          {
+            key: "reachesNothing",
+            conditions: [{ input: "name", operator: "equals", value: "Ada" }],
+            operations: [operation],
+          },
+        ] as never,
+      },
+    });
+    expect(codes(s.validate("profile", { name: "Ada" }).issues)).toEqual([["refineError", ""]]);
+    expect(codes(s.validate("profile", { name: "Ada" }).issues)).toEqual([["refineError", ""]]);
+    // A value the mutation does not match passes.
+    expect(s.validate("profile", { name: "Grace" }).issues).toBeUndefined();
+    expect(diagnostics.map(({ code }) => code)).toEqual(["schema_mutation_error"]);
+    const view = s.get("profile").withInput({ name: "Ada" });
+    expect(view.field("name").constraints).toEqual({ required: true, maxLength: 10 });
+    expect(view.constraints.required).toBeUndefined();
+  });
+
+  test("a mutation past a reference that reaches nothing there fails the reference's value closed", () => {
+    const { s, diagnostics } = failing({
+      order: {
+        hash: "o1",
+        type: "object",
+        properties: { address: { schema: "address" } },
+        mutations: [
+          {
+            key: "reachesNothing",
+            conditions: "*",
+            operations: [
+              {
+                op: "set",
+                path: ["properties", "address", "properties", "zip", "minLength"],
+                value: 4,
+              },
+            ],
+          },
+        ] as never,
+      },
+      address: { hash: "a1", type: "object", properties: { city: { type: "string" } } },
+    });
+    expect(codes(s.validate("order", { address: { city: "Leiden" } }).issues)).toEqual([
+      ["refineError", "address"],
+    ]);
+    expect(s.validate("address", { city: "Leiden" }).issues).toBeUndefined();
+    expect(diagnostics.map(({ code }) => code)).toEqual(["schema_mutation_error"]);
+  });
+
+  test("operations that add what they set, and later ones that reach it, apply", () => {
+    const { s, diagnostics } = failing({
+      profile: {
+        hash: "p1",
+        type: "object",
+        properties: { name: { type: "string" } },
+        mutations: [
+          {
+            key: "nickname",
+            conditions: "*",
+            operations: [
+              { op: "set", path: ["properties", "nickname"], value: { type: "string" } },
+              { op: "set", path: ["properties", "nickname", "maxLength"], value: 3 },
+              { op: "set", path: ["required"], value: [] },
+              { op: "set", path: ["required", 0], value: "nickname" },
+              { op: "appendUnique", path: ["required"], value: "name" },
+            ],
+          },
+        ] as never,
+      },
+    });
+    expect(codes(s.validate("profile", { nickname: "Adaline" }).issues)).toEqual([
+      ["required", "name"],
+      ["maxLength", "nickname"],
+    ]);
+    expect(diagnostics).toEqual([]);
   });
 
   test("a pattern that does not compile with u fails every value, once reported", () => {

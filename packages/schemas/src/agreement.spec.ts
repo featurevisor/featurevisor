@@ -316,10 +316,13 @@ describe("what a form shows agrees with what validating says", () => {
     "a mutation that always applies and changes nothing changes nothing",
     ({ schema, handle, value, same }) => {
       const { form, shared } = schema;
+      // It reaches what is there, as lint requires, so it writes the annotations whole.
       const idle = {
         key: "idle",
         conditions: "*",
-        operations: [{ op: "set", path: ["annotations", "note"], value: "x" }],
+        operations: [
+          { op: "set", path: ["annotations"], value: { ...(form.annotations || {}), note: "x" } },
+        ],
       };
       const other = handleOf({
         form: { ...form, mutations: [...(form.mutations || []), idle] },

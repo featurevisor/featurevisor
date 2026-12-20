@@ -1698,6 +1698,90 @@ mutations:
     ]);
   });
 
+  test("a mutation that reaches nothing once the others have applied, or past a list's end, is reported", async () => {
+    const errors = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  name:
+    type: string
+    pattern: ^[a-z]+$
+  plan:
+    oneOf:
+      - const: a
+      - const: b
+
+required: [name]
+
+mutations:
+  production:
+    - key: relaxed
+      conditions: input('name') exists
+      mutate:
+        properties.name.pattern:remove: true
+    - key: stricter
+      conditions: input('name') exists
+      mutate:
+        properties.name.pattern: ^[a-z]{2,}$
+    - key: farItem
+      conditions: input('name') exists
+      mutate:
+        required[2]: plan
+    - key: nextItem
+      conditions: input('name') exists
+      mutate:
+        required[1]: plan
+`,
+    });
+    expect(errors.filter(({ key }) => key === "form")).toEqual([
+      {
+        key: "form",
+        at: "mutations.production.2.mutate.required[2]",
+        message:
+          "`required[2]` reaches nothing: `required[2]` is not there. The list has 1 item, so a new one goes at `required[1]`. A mutation changes what exists, and creates no objects on the way.",
+      },
+    ]);
+  });
+
+  test("a mutation that reaches what another took away, with every mutation applied, is reported", async () => {
+    const errors = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  name:
+    type: string
+    pattern: ^[a-z]+$
+
+mutations:
+  production:
+    - key: relaxed
+      conditions: input('name') exists
+      mutate:
+        properties.name.pattern:remove: true
+    - key: lengthOnly
+      conditions: input('name') exists
+      mutate:
+        properties.name:remove: true
+    - key: stricter
+      conditions: input('name') exists
+      mutate:
+        properties.name.minLength: 2
+`,
+    });
+    expect(errors.filter(({ key }) => key === "form")).toEqual([
+      {
+        key: "form",
+        at: "mutations.production.2.mutate",
+        message:
+          'With every mutation applied, `properties.name.minLength` of mutation "stricter" cannot apply, since `properties.name` is not there.',
+      },
+    ]);
+  });
+
   test("a list of mutations that is not one says so", async () => {
     const errors = await lint({
       "schemas/form.yml": `description: A form

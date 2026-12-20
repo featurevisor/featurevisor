@@ -100,7 +100,10 @@ function randomOperation(random: Random, key: string, node: Node, fields: string
     case "drop":
       return [{ op: "set", path: ["required"], value: [] }];
     case "unlist":
-      return node.required.length > 0 ? [{ op: "remove", path: ["required"] }] : [];
+      // Taking a key out leaves the list, so every other operation still reaches it, as lint asks.
+      return node.required.length > 0
+        ? [{ op: "removeValue", path: ["required"], value: key }]
+        : [];
     case "bring":
       return node.dependentRequired
         ? [{ op: "set", path: ["dependentRequired", pick(fields)], value: [key] }]

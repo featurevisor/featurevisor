@@ -1209,18 +1209,74 @@ function valueAt(rules: unknown, path: SchemaOperation["path"]): unknown {
   return current;
 }
 
+/** The operations the SDK knows, whose paths must reach what they change. The SDK refuses any other. */
+const OPERATIONS: ReadonlyArray<string> = [
+  "set",
+  "append",
+  "appendUnique",
+  "removeValue",
+  "prepend",
+  "before",
+  "after",
+  "remove",
+];
+
+/** What one part of an operation's path reaches in a node's rules, or undefined when it reaches nothing. */
+function reachedBy(current: unknown, part: unknown): unknown {
+  if (Array.isArray(current)) {
+    if (typeof part === "number") return current[part];
+    if (!isNode(part) || !isNode(part.select)) return undefined;
+    const { property, values } = part.select;
+    if (typeof property !== "string" || !Array.isArray(values)) return undefined;
+    // An item a selector picks, as the SDK picks it.
+    for (const item of current)
+      if (isNode(item) && hasOwn(item, property) && values.indexOf(item[property]) !== -1)
+        return item;
+    return undefined;
+  }
+  return isNode(current) && typeof part === "string" ? ownValue(current, part) : undefined;
+}
+
 /**
- * Applies one mutation's operations, as the SDK does. A change past a reference
- * stays with the reference instead, since the schema it leads to belongs to
- * every other use too, and can change on its own.
+ * Whether an operation's path reaches what it changes, as lint requires: every
+ * part must be there, but for a `set` that adds a key to an object, or an item
+ * at a list's end. The SDK applies variables' operations that reach nothing as
+ * if they did, and a schema's mutation that does is from a datafile lint never
+ * checked, which fails closed.
+ */
+function operationReaches(rules: unknown, { op, path }: SchemaOperation): boolean {
+  let current = rules;
+  for (let index = 0; index < path.length; index++) {
+    const part = path[index];
+    const next = reachedBy(current, part);
+    if (next === undefined) {
+      if (index !== path.length - 1 || op !== "set") return false;
+      return Array.isArray(current)
+        ? part === current.length
+        : isNode(current) && typeof part === "string";
+    }
+    current = next;
+  }
+  return true;
+}
+
+/**
+ * Applies one mutation's operations in order, as the SDK does, each of which
+ * must reach what it changes. A change past a reference stays with the
+ * reference instead, since the schema it leads to belongs to every other use
+ * too, and can change on its own. There it must reach what it changes too.
  */
 function applyMutation(rules: Node, mutation: DatafileSchemaMutation): Node {
   const operations = mutation.operations as unknown as SchemaOperation[];
-  if (!operations.some(({ path }) => pastReference(rules, path)))
-    return applyVariableOperations(rules as never, operations as never) as Node;
   for (const operation of operations) {
     let applied = operation;
     const owner = pastReference(rules, operation.path) as SchemaOperation["path"] | undefined;
+    // An operation the SDK refuses, or one with no list for a path, says why when the SDK applies it.
+    const checked = OPERATIONS.indexOf(operation.op) !== -1 && Array.isArray(operation.path);
+    if (!owner && checked && !operationReaches(rules, operation))
+      throw new Error(
+        `Mutation "${mutation.key}" cannot apply ${operation.op} at ${JSON.stringify(operation.path)}, which reaches nothing`,
+      );
     if (owner) {
       const reference = valueAt(rules, owner) as Node;
       const change = { ...operation, path: operation.path.slice(owner.length) };

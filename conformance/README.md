@@ -491,7 +491,15 @@ source this release does not read (`schema_keyword_unsupported`), and a limit
 that is missing (`schema_read_missing`) or of a type its keyword cannot use
 (`schema_read_invalid`), each with a `refineError` issue. A check in code that
 throws reports `schema_check_error` in the same way, though no case gives one,
-since cases carry no code. Other cases pin
+since cases carry no code. The mutations that cannot be applied are one the SDK
+refuses, and one whose path reaches nothing, as `runtime.md` says: a `set`
+under a field that is not there, past a list's end or by a selector that finds
+nothing, an `append` or a `removeValue` to a list that is not there, an
+`append` to what is not a list, a `remove` of a key that is not there, a
+`remove` or a `before` past a list's end, and a path past a reference that
+reaches nothing in that use. Two cases beside them
+pass: a mutation that does not match the value fails nothing, and a `set` adds
+a key or an item at a list's end that a later operation reaches. Other cases pin
 patterns read with `u` and the `$`, `\s` and `.` rules in `runtime.md`, `-0`
 equal to `0`, numbers as doubles, `format` holding issue entries back,
 `additionalProperties` other than `true` or a schema taking no extra key,

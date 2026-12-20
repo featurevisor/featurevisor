@@ -3602,6 +3602,701 @@
       ]
     },
     {
+      "name": "a mutation's set under a field that is not there fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "a"
+                },
+                {
+                  "const": "b"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "nickname",
+                    "maxLength"
+                  ],
+                  "value": 3
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
+    },
+    {
+      "name": "a mutation's set past the end of a list fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "a"
+                },
+                {
+                  "const": "b"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "required",
+                    2
+                  ],
+                  "value": "plan"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
+    },
+    {
+      "name": "a mutation's set by a selector that finds nothing fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "a"
+                },
+                {
+                  "const": "b"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "plan",
+                    "oneOf",
+                    {
+                      "select": {
+                        "property": "const",
+                        "values": [
+                          "c"
+                        ]
+                      }
+                    }
+                  ],
+                  "value": {
+                    "const": "d"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
+    },
+    {
+      "name": "a mutation's append to a list that is not there fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "a"
+                },
+                {
+                  "const": "b"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "append",
+                  "path": [
+                    "properties",
+                    "name",
+                    "enum"
+                  ],
+                  "value": "Ada"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
+    },
+    {
+      "name": "a mutation's append to what is not a list fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "a"
+                },
+                {
+                  "const": "b"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "append",
+                  "path": [
+                    "properties",
+                    "name",
+                    "maxLength"
+                  ],
+                  "value": 3
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
+    },
+    {
+      "name": "a mutation's remove past the end of a list fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "a"
+                },
+                {
+                  "const": "b"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "remove",
+                  "path": [
+                    "required",
+                    1
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
+    },
+    {
+      "name": "a mutation's remove of a key that is not there fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "a"
+                },
+                {
+                  "const": "b"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "remove",
+                  "path": [
+                    "properties",
+                    "name",
+                    "pattern"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
+    },
+    {
+      "name": "a mutation's removeValue from a list that is not there fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "a"
+                },
+                {
+                  "const": "b"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "removeValue",
+                  "path": [
+                    "properties",
+                    "name",
+                    "enum"
+                  ],
+                  "value": "Ada"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
+    },
+    {
+      "name": "a mutation's before at an index that is not there fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "a"
+                },
+                {
+                  "const": "b"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "before",
+                  "path": [
+                    "required",
+                    4
+                  ],
+                  "value": "plan"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
+    },
+    {
+      "name": "a mutation that reaches nothing fails only the values it matches",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "a"
+                },
+                {
+                  "const": "b"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": [
+                {
+                  "input": "name",
+                  "operator": "equals",
+                  "value": "Ada"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "nickname",
+                    "maxLength"
+                  ],
+                  "value": 3
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Grace"
+      },
+      "issues": [],
+      "diagnostics": []
+    },
+    {
+      "name": "a mutation's operation reaches what an earlier one adds, and a set adds a key or an item at a list's end",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "plan": {
+              "oneOf": [
+                {
+                  "const": "a"
+                },
+                {
+                  "const": "b"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "mutations": [
+            {
+              "key": "broken",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "nickname"
+                  ],
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "nickname",
+                    "maxLength"
+                  ],
+                  "value": 3
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "required",
+                    1
+                  ],
+                  "value": "nickname"
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "plan",
+                    "oneOf",
+                    {
+                      "select": {
+                        "property": "const",
+                        "values": [
+                          "b"
+                        ]
+                      }
+                    }
+                  ],
+                  "value": {
+                    "const": "c"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada",
+        "nickname": "Adaline",
+        "plan": "c"
+      },
+      "issues": [
+        {
+          "code": "maxLength",
+          "path": [
+            "nickname"
+          ],
+          "params": {
+            "maxLength": 3,
+            "length": 7
+          },
+          "mutation": "broken"
+        }
+      ],
+      "diagnostics": []
+    },
+    {
       "name": "additionalProperties false takes no key beyond properties",
       "schemas": {
         "subject": {
@@ -14153,7 +14848,7 @@
       }
     },
     {
-      "name": "a path past a reference that reaches nothing changes nothing",
+      "name": "a path past a reference that reaches nothing fails that use closed",
       "schemas": {
         "subject": {
           "hash": "subject-1",
@@ -14268,14 +14963,25 @@
           "birthDate": "2000-01-01"
         }
       },
-      "issues": [],
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "holder"
+          ],
+          "params": {}
+        }
+      ],
       "payload": {
         "strict": true,
         "holder": {
           "name": "Ada",
           "birthDate": "2000-01-01"
         }
-      }
+      },
+      "diagnostics": [
+        "schema_mutation_error"
+      ]
     },
     {
       "name": "a variant is judged with the fields it shares, and no other variant",
