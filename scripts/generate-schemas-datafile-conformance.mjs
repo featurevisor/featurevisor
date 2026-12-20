@@ -182,6 +182,9 @@ const cases = [
     },
     {},
   ],
+  // Keys a path would read otherwise are quoted in every path written, and an open object's value
+  // issue names its key in params.
+  ["subscription", { country: "nl", amount: 5, labels: { "member.joined": 1, 2024: true } }, {}],
   ["missing", {}, {}],
 ];
 
@@ -661,6 +664,377 @@ const openKeys = (() => {
   return { datafile, cases };
 })();
 
+// Form data, fields and starts read by the value, on a datafile of its own: rows and an open
+// object's values under their own mutations, a field several variants share, rows of nullable
+// objects, optional groups nobody touched, keys of an object that allows any value, boxes and
+// questions, readings that go round, quoted keys, read only objects, choices a lookup took away,
+// and optional objects saved empty.
+const byValue = (() => {
+  const giftLine = {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: ["plain", "gift"] },
+      qty: { type: "integer" },
+    },
+    required: ["kind"],
+    mutations: [
+      {
+        key: "giftLine",
+        conditions: [{ input: "kind", operator: "equals", value: "gift" }],
+        operations: [
+          { op: "set", path: ["properties", "message"], value: { type: "string", minLength: 1 } },
+          { op: "set", path: ["properties", "wraps"], value: { type: "integer", minimum: 1 } },
+          { op: "set", path: ["properties", "card"], value: { type: "boolean" } },
+          { op: "append", path: ["required"], value: "message" },
+        ],
+      },
+    ],
+  };
+  const answer = {
+    type: "object",
+    properties: { kind: { type: "string" } },
+    oneOf: [
+      {
+        type: "object",
+        properties: { kind: { type: "string", const: "yesNo" }, value: { type: "boolean" } },
+        required: ["kind", "value"],
+      },
+      {
+        type: "object",
+        properties: { kind: { type: "string", const: "scale" }, value: { type: "integer" } },
+        required: ["kind", "value"],
+      },
+    ],
+    required: ["kind"],
+  };
+  const account = {
+    hash: "ac1",
+    type: "object",
+    properties: { iban: { type: "string" }, holder: { type: "string" } },
+  };
+  const partner = {
+    hash: "pa1",
+    type: "object",
+    properties: {
+      name: { type: "string", blank: "absent" },
+      relationship: {
+        type: "string",
+        enum: ["spouse", "partner"],
+        annotations: { default: "spouse" },
+      },
+      consent: { type: "boolean" },
+    },
+    required: ["name", "relationship"],
+  };
+  const datafile = {
+    schemaVersion: "4",
+    revision: "1",
+    segments: {},
+    features: {},
+    schemas: {
+      cart: {
+        hash: "c1",
+        type: "object",
+        properties: {
+          note: { type: "string" },
+          lines: { type: "array", items: giftLine },
+          byId: { type: "object", additionalProperties: giftLine },
+          delivery: {
+            type: "object",
+            properties: { slots: { type: "array", minItems: 1, items: { type: "string" } } },
+            required: ["slots"],
+          },
+          marketing: {
+            type: "object",
+            properties: { consent: { const: true }, channel: { type: "string" } },
+          },
+          people: {
+            type: "array",
+            items: {
+              oneOf: [
+                {
+                  type: "object",
+                  properties: { name: { type: "string" }, age: { type: "integer" } },
+                },
+                { const: null },
+              ],
+            },
+          },
+          extra: { type: "object", additionalProperties: true },
+        },
+      },
+      questionnaire: {
+        hash: "q1",
+        type: "object",
+        properties: {
+          single: answer,
+          rows: { type: "array", items: answer },
+          payment: {
+            type: "object",
+            oneOf: [
+              {
+                type: "object",
+                properties: { method: { const: "card" }, number: { type: "integer" } },
+                required: ["method", "number"],
+              },
+              {
+                type: "object",
+                properties: {
+                  method: { const: "bank" },
+                  number: { type: "string", pattern: "^[0-9]{4,}$" },
+                },
+                required: ["method", "number"],
+              },
+            ],
+          },
+        },
+      },
+      answers: {
+        hash: "a1",
+        type: "object",
+        properties: {
+          newsletter: { type: "boolean" },
+          acceptTerms: { const: true },
+          smoker: { enum: [true, false] },
+          pregnant: { type: "boolean", enum: [true, false] },
+        },
+        required: ["smoker", "acceptTerms"],
+      },
+      // `b` is a field once `a` is there, and `a` goes once `b` is there, so readings go round.
+      turns: {
+        hash: "t1",
+        type: "object",
+        properties: { a: { type: "integer" }, c: { type: "string" } },
+        mutations: [
+          {
+            key: "bringsB",
+            conditions: [{ input: "a", operator: "exists" }],
+            operations: [{ op: "set", path: ["properties", "b"], value: { type: "integer" } }],
+          },
+          {
+            key: "dropsA",
+            conditions: [{ input: "b", operator: "exists" }],
+            operations: [{ op: "remove", path: ["properties", "a"] }],
+          },
+        ],
+      },
+      club: {
+        hash: "k1",
+        type: "object",
+        properties: {
+          labels: {
+            type: "object",
+            additionalProperties: { type: "boolean" },
+            required: ["member.joined", "2024"],
+          },
+          odd: {
+            type: "object",
+            properties: {
+              "a.b": { type: "string", minLength: 2 },
+              "x]y": { type: "string" },
+              "*": { type: "string" },
+              "": { type: "string" },
+              note: { type: "string" },
+            },
+            required: ["a.b", "*"],
+            dependentRequired: { "a.b": ["note"] },
+          },
+        },
+        required: ["labels"],
+      },
+      account,
+      hire: {
+        hash: "h1",
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          bank: { schema: "account" },
+          locked: {
+            type: "object",
+            properties: { since: { type: "string" }, deep: { schema: "account" } },
+            annotations: { readOnly: true },
+          },
+        },
+        mutations: [
+          {
+            key: "managerReview",
+            conditions: [{ attribute: "role", operator: "equals", value: "manager" }],
+            operations: [
+              {
+                op: "set",
+                path: ["properties", "bank", "annotations"],
+                value: { readOnly: true },
+              },
+            ],
+          },
+        ],
+      },
+      shipping: {
+        hash: "sh1",
+        type: "object",
+        properties: {
+          country: { type: "string" },
+          service: {
+            type: "string",
+            enum: {
+              lookup: { table: { de: ["sameDay"], nl: ["overnight", "sameDay"] } },
+              key: { input: "country" },
+            },
+          },
+        },
+        required: ["country", "service"],
+      },
+      partner,
+      person: {
+        hash: "pe1",
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          co: partner,
+          ref: { schema: "partner" },
+          maybe: { oneOf: [{ schema: "partner" }, { const: null }] },
+          rows: { type: "array", items: { type: "object", properties: { extra: partner } } },
+        },
+      },
+    },
+  };
+  const instance = (context = {}) =>
+    createSchemas(createFeaturevisor({ datafile, context, logLevel: "fatal" }));
+  const forms = [
+    [
+      "cart",
+      "lines.0.kind=plain&lines.0.qty=1&lines.1.kind=gift&lines.1.message=Happy+birthday&lines.1.wraps=2",
+    ],
+    ["cart", "byId.a1.kind=gift&byId.a1.message=Hi&byId.b2.kind=plain&byId.b2.message=No"],
+    [
+      "cart",
+      "lines.9.message=Later&lines.4.kind=plain&lines.9.kind=gift&lines.7.qty=x&lines.4.message=No",
+    ],
+    ["cart", "people.0.name=&people.1.name=Bo&people.3.age=&people.7.name=Al"],
+    ["cart", "note=Hi"],
+    ["cart", "note=Hi&marketing.channel=email&delivery.slots=a"],
+    ["cart", "extra.colour=red&extra.size=5&extra.a.b=1"],
+    [
+      "questionnaire",
+      "single.value=on&single.kind=yesNo&rows.0.kind=scale&rows.0.value=4&rows.1.value=true&rows.1.kind=yesNo",
+    ],
+    ["questionnaire", "payment.number=0042&payment.method=bank"],
+    ["questionnaire", "payment.method=card&payment.number=0042"],
+    ["answers", ""],
+    ["answers", "smoker=false&pregnant=true&acceptTerms=on"],
+    ["club", 'labels["member.joined"]=on&labels["2024"]=on&odd["a.b"]=xy&odd["x]y"]=z'],
+    // The same body reads the same however the handle is reached, whatever a view holds.
+    ["turns", "a=1&b=2&c=x"],
+    ["turns", "a=1&b=2&c=x", { a: 1, b: 2 }],
+    ["turns", "a=1&b=2&c=x", { b: 2 }],
+  ].map(([schema, body, input]) => {
+    const handle = instance().get(schema);
+    const value = plain(
+      (input === undefined ? handle : handle.withInput(input)).fromFormData(body),
+    );
+    return {
+      schema,
+      body,
+      ...(input === undefined ? {} : { input }),
+      value,
+      issues: plain(handle.validate(value).issues || []),
+    };
+  });
+  const fields = [
+    ["answers", ""],
+    ["answers", "newsletter"],
+    ["answers", "acceptTerms"],
+    ["answers", "smoker"],
+    ["answers", "pregnant"],
+    ["cart", "extra.colour", undefined, {}, { any: [1] }],
+    ["hire", "locked.since"],
+    ["hire", "locked.deep.iban"],
+    ["hire", "bank.iban"],
+    ["hire", "bank.iban", {}, { role: "manager" }],
+    ["shipping", "", { country: "de", service: "overnight" }],
+    ["shipping", "", { country: "nl", service: "overnight" }],
+    ["club", ""],
+    ["club", "", { labels: {}, odd: { note: "x" } }],
+    ["club", "odd"],
+    ["club", 'labels["member.joined"]', undefined, {}, true],
+  ].map(([schema, field, input, context = {}, value]) => {
+    const root = instance(context).get(schema);
+    const view = input === undefined ? root : root.withInput(input);
+    const handle = field === "" ? view : view.field(field);
+    return {
+      schema,
+      field,
+      ...(input === undefined ? {} : { input }),
+      context,
+      path: handle.path,
+      renderAs: handle.renderAs === undefined ? null : handle.renderAs,
+      constraints: plain(handle.constraints),
+      annotations: plain(handle.annotations),
+      reads: plain(handle.reads),
+      dependents: Object.fromEntries(
+        handle.reads.map((read) => [read, plain(handle.dependents(read))]),
+      ),
+      progress: plain(handle.progress),
+      ...(value === undefined ? {} : { value, issues: plain(handle.validate(value).issues || []) }),
+    };
+  });
+  const starts = [
+    { name: "A", co: {}, ref: {}, maybe: {}, rows: [{ extra: {} }] },
+    { name: "A", co: { name: "" }, ref: { name: " " }, maybe: { name: "" } },
+    { co: { name: "B" } },
+  ].map((saved) => ({
+    schema: "person",
+    saved,
+    startingValues: plain(instance().get("person").startingValues(saved)),
+  }));
+  return { datafile, forms, fields, starts };
+})();
+
+// Datafiles that keep their revision, set in turn on one instance with one handle kept from the
+// start: one that changes the segment a mutation reads changes the version and the answer, and
+// one with the same content changes neither.
+const keptRevision = (() => {
+  const content = (plan) => ({
+    schemaVersion: "4",
+    revision: "1",
+    segments: {
+      free: { hash: plan, conditions: [{ attribute: "plan", operator: "equals", value: plan }] },
+    },
+    features: {},
+    schemas: {
+      order: {
+        hash: "o1",
+        type: "object",
+        properties: { qty: { type: "integer", maximum: 10 } },
+        mutations: [
+          {
+            key: "free",
+            conditions: "free",
+            operations: [{ op: "set", path: ["properties", "qty", "maximum"], value: 2 }],
+          },
+        ],
+      },
+    },
+  });
+  const context = { plan: "pro" };
+  const f = createFeaturevisor({ datafile: content("free"), context, logLevel: "fatal" });
+  const handle = createSchemas(f).get("order");
+  let version = handle.version;
+  const value = { qty: 5 };
+  const steps = [content("free"), content("pro"), content("pro")].map((datafile) => {
+    f.setDatafile(datafile, true);
+    const changed = handle.version !== version;
+    version = handle.version;
+    return {
+      datafile,
+      versionChanged: changed,
+      constraints: plain(handle.constraints),
+      issues: plain(handle.validate(value).issues || []),
+    };
+  });
+  return { context, schema: "order", value, steps };
+})();
+
 // What every SDK's constants name: each issue code, and each kind a field renders as.
 const typesSource = readFileSync(join(root, "packages", "schemas", "src", "types.ts"), "utf8");
 const unionOf = (name) => {
@@ -681,6 +1055,16 @@ const paths = [
   'labels["""b"""]',
   "labels[x.y]",
   "labels.a.b",
+  // A key in quotes is that key, whatever it holds, and is written quoted where a path would read
+  // it otherwise: with a dot, a bracket or nothing in it, as `*`, or as digits of an index.
+  'labels["member.joined"]',
+  "labels['member.joined']",
+  'labels["2024"]',
+  'labels["a]b"]',
+  'labels["*"]',
+  'labels[""]',
+  'labels["\\"q\\""]',
+  "labels.01",
 ].map((field) => {
   const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }))
     .get("subscription")
@@ -702,6 +1086,8 @@ const fixture = {
   viewFields,
   formsUnderMutations,
   openKeys,
+  byValue,
+  keptRevision,
   translations,
   updates,
   codes,

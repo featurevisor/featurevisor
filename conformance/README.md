@@ -564,7 +564,8 @@ starts with from a `saved` value, or none, in a `context`: compare
 `startingValues`, and check the saved value is as it was. `forms` gives what
 `fromFormData` reads from `data`, the names and texts a browser posts in order.
 `paths` gives the `path` and `name` of the handle `field` gives for a path as a
-form writes it.
+form writes it, quoted keys included, and the path written back quotes a key
+a path would read otherwise.
 
 Every SDK answers the same in the sections that follow too, each in its own
 idiom.
@@ -602,6 +603,36 @@ idiom.
   handle `field` names, in a view of `input` where it has one. Compare
   `issues`, messages included: a key the object requires is worded by its own
   key in `messages`, and a value by `"*"`, alike in both.
+- `byValue` has a `datafile` of its own. Its `forms` read each raw `body`
+  with `fromFormData` on the handle of `schema`, or on a view of `input` where
+  the case gives one, and compare `value`, then validate it and compare
+  `issues`, messages included. They pin what reading by the value says: a
+  row and an open object's value read under the mutations their own value
+  brings, a gift line's message and unticked card included, with rows posted
+  under far indexes and out of order found by their places; a field several
+  variants share read by the variant the value chooses, so `0042` stays text
+  for a bank and is 42 for a card; an all empty row of nullable objects kept;
+  an optional object nothing was posted for left out, and one something was
+  posted for read whole; the keys of an object that allows any value read as
+  text; a box read as false and a yes or no question left missing; quoted
+  keys; and readings that go round ending at the first reading seen again,
+  the same from every view. Its `fields` describe the handle `field` names,
+  in a view of `input` where the case gives one, in an instance with
+  `context`: compare `path`, `renderAs`, `constraints`, `annotations`,
+  `reads`, `dependents` by each read and `progress`, and where the case gives
+  a `value`, the `issues` validating it finds. They pin a box against a
+  question, a field of an object that allows any value, `readOnly` reaching
+  the fields inside an object, a choice a lookup took away counting as
+  missing, and quoted keys in every path. Its `starts` compare
+  `startingValues` from `saved`, where an optional object saved with no value
+  once read starts as one nothing was saved for.
+- `keptRevision` sets each step's `datafile` in turn, all with revision `1`,
+  on one instance created with the first and `context`, and keeps one handle
+  of `schema` from the start. After each step, compare `versionChanged`,
+  whether the handle's version differs from the one before the step, since
+  the version's text is each SDK's own, then `constraints`, and the `issues`
+  validating `value` finds. A datafile that changes the segment a mutation
+  reads changes both, and one with the same content changes neither.
 - `translations` validates `value` with an instance whose last wording step,
   `translate`, answers `code|message` for every issue but `required`, for
   which it answers nothing, and gives the messages, compared as an unordered
