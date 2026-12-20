@@ -875,10 +875,13 @@ class HookHandle {
     return this.inner.hasChecks();
   }
 
-  field(path: string): HookHandle {
-    const inner = this.inner.field(path);
-    if (this.family && typeof path === "string" && PLAIN_PATH.test(path))
-      return this.member(inner, path.split(".").reduce(ownValue, this.own));
+  field(path: string | number): HookHandle {
+    // The inner handle refuses a number that is no row's index.
+    const inner = this.inner.field(path as string);
+    // A row's index is its path as text, `field(1)` the handle `field("1")` gives.
+    const text = typeof path === "number" ? String(path) : path;
+    if (this.family && typeof text === "string" && PLAIN_PATH.test(text))
+      return this.member(inner, text.split(".").reduce(ownValue, this.own));
     return this.wrap(inner);
   }
 

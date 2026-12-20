@@ -1223,6 +1223,17 @@ describe("a view kept for its input", () => {
         expect(required(name({ invites: [{}, { admin: true }] }))).toBe(false);
       });
 
+      test("a row's handle by its index is the one its index as text gives", () => {
+        const { handle } = mountTeam();
+        const view = handle().withInput({ invites: [{ email: "a" }, { admin: true }] });
+        const list = view.field("invites");
+
+        expect(list.field(1)).toBe(list.field("1"));
+        expect(list.field(1).field("name").path).toBe("invites.1.name");
+        expect(required(list.field(1).field("name"))).toBe(true);
+        expect(() => list.field(1.5)).toThrow(TypeError);
+      });
+
       test("while typing in a row keeps the other fields' handles", () => {
         const { handle } = mountTeam();
         const before = handle().withInput({ invites: [{ email: "a" }, { admin: true }] });
