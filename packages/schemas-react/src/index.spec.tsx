@@ -1981,6 +1981,10 @@ describe("keywords that read the context", () => {
 
     act(() => f.setContext({ plan: "paid" }));
     expect(max).toBe(5);
+    // `issue` reads `limit`, not `plan`.
+    expect(renders).toEqual({ attribute: 2, segment: 2, nested: 2, issue: 1, input: 1 });
+
+    act(() => f.setContext({ limit: 3 }));
     expect(renders).toEqual({ attribute: 2, segment: 2, nested: 2, issue: 2, input: 1 });
   });
 
