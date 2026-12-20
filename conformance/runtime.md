@@ -1333,7 +1333,21 @@ these behaviours sit beside them:
   Lint refuses each of these schemas, and a hostile value fails another rule.
 - A field's path reads a step of digits as an index when it is `0`, or at most
   nine digits without a leading zero, so every SDK holds it in a 32 bit
-  integer. Any other step is a key, such as `01` or `1000000000`.
+  integer. Any other step is a key, such as `01` or `1000000000`. A key in
+  quotes in brackets is that key, whatever it holds: `labels["member.joined"]`,
+  `labels["2024"]`, and with double quotes the text reads as a JSON string, so
+  `\"` is a quote, while a backslash in single quotes escapes the character
+  after it. Where no bracket follows the closing quote, the brackets hold the
+  key with one quote taken off each end, as before.
+- Every path an SDK writes is written one way: keys by dots, indexes by dots,
+  `[]` for every item and `*` for every value, with a key a path would read
+  otherwise quoted in brackets as a JSON string, `labels["member.joined"]`. A
+  key is quoted when it is empty, is `*`, holds a dot or a bracket, or is
+  digits that read as an index. So a handle's `path`, an issue's
+  `params.field`, the keys of flattened issues and of a form action's errors,
+  `reads`, `dependents`, `progress` and the keys of an object's constraints
+  and options read back, through `field`, as the same field. Default messages
+  name the path so written.
   `farIndexes` in `schemas-datafile.json` pins both. Where a language lets a
   handle's `field` take a number, a whole number from 0 to 999999999 is a
   row's index, the same handle as its digits give, and any other number is
@@ -1400,8 +1414,9 @@ these behaviours sit beside them:
     change. `on` and `true` are true and `false` is false. Any other text stays
     as it is.
   - A name with a `__proto__`, `prototype` or `constructor` step is left out,
-    so no form reaches an object's prototype. A key that holds a dot is quoted
-    in brackets, `labels["member.joined"]`, as `field` takes it.
+    so no form reaches an object's prototype. A key a path would read
+    otherwise is quoted in brackets, `labels["member.joined"]`, as `field`
+    takes it.
   - An empty text leaves its field out, or makes it null where the field takes
     null and is no list. A file with no name and nothing in it, which a
     browser posts for a file input nobody used, is an empty text. An item of a

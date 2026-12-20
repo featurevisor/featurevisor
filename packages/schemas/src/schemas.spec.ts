@@ -5170,3 +5170,93 @@ describe("an open object that allows any value", () => {
     expect(handle.field("payment.other").validate("x").issues![0].code).toBe("schemaNotFound");
   });
 });
+
+describe("keys a path would read otherwise", () => {
+  const club = {
+    hash: "k1",
+    type: "object",
+    properties: {
+      labels: {
+        type: "object",
+        additionalProperties: { type: "boolean" },
+        required: ["member.joined", "2024"],
+      },
+      odd: {
+        type: "object",
+        properties: {
+          "a.b": { type: "string", minLength: 2 },
+          "x]y": { type: "string" },
+          '"q"': { type: "string" },
+          "*": { type: "string" },
+          "": { type: "string" },
+          note: { type: "string" },
+        },
+        required: ["a.b", "*"],
+        dependentRequired: { "a.b": ["note"] },
+      },
+    },
+    required: ["labels"],
+  } as unknown as DatafileSchema;
+
+  test("are quoted wherever a path is written, so every path reads back as the same field", async () => {
+    const { s } = setup(undefined, datafile({ club }));
+    const handle = s.get("club");
+
+    const joined = handle.field('labels["member.joined"]');
+    expect(joined.path).toBe('labels["member.joined"]');
+    expect(handle.field(joined.path)).toBe(joined);
+    expect(handle.field(joined.path).validate(true)).toEqual({ value: true });
+    expect(handle.field('labels["2024"]').path).toBe('labels["2024"]');
+    expect(handle.field('odd["x]y"]').path).toBe('odd["x]y"]');
+    // Quotes read as themselves after a dot, so only brackets quote a key.
+    expect(handle.field("odd['\"q\"']").path).toBe('odd."q"');
+    expect(handle.field('odd["\\"q\\""]').name).toBe('"q"');
+    expect(handle.field('odd."q"').name).toBe('"q"');
+    expect(handle.field('odd["*"]').path).toBe('odd["*"]');
+    expect(handle.field('odd[""]').path).toBe('odd[""]');
+    expect(handle.field("odd").fields.find((field) => field.name === "a.b")!.path).toBe(
+      'odd["a.b"]',
+    );
+    expect(handle.field("labels.*").path).toBe("labels.*");
+    expect(handle.field("labels.plain").path).toBe("labels.plain");
+    const missing = handle.field('odd["nope.x"]').validate("x").issues![0];
+    expect(missing.params.field).toBe('odd["nope.x"]');
+
+    const issues = handle.validate({ labels: {}, odd: { "a.b": "x" } }).issues!;
+    const flat = flattenIssues(issues).fieldErrors;
+    expect(Object.keys(flat).sort()).toEqual(
+      ['labels["2024"]', 'labels["member.joined"]', 'odd["*"]', 'odd["a.b"]', "odd.note"].sort(),
+    );
+    for (const key of Object.keys(flat)) expect(handle.field(key).path).toBe(key);
+    expect(issues.find((issue) => issue.code === "minLength")!.message).toBe(
+      'Value at "odd[\\"a.b\\"]" must be at least 2 characters long (got 1).',
+    );
+
+    // A form's messages take the quoted path.
+    const worded = s.get("club", {
+      messages: { 'labels["member.joined"]': { required: "Say when they joined" } },
+    });
+    expect(
+      worded.validate({ labels: { 2024: true } }).issues!.map((issue) => issue.message),
+    ).toContain("Say when they joined");
+
+    // What a form posts under a quoted name, and what formAction answers, name the same field.
+    const action = formAction(handle, () => ({}));
+    const state = await action(initialFormState, new URLSearchParams('labels["2024"]=on'));
+    expect(Object.keys(state.errors.fieldErrors)).toEqual(['labels["member.joined"]']);
+    expect(state.values).toEqual({ labels: { 2024: true } });
+
+    expect(handle.reads).toContain('odd["a.b"]');
+    // What it brings, and the object's own fields, since it decides whether the object holds a value.
+    const dependents = handle.dependents('odd["a.b"]');
+    expect(dependents).toEqual(expect.arrayContaining(["odd.note", 'odd["x]y"]', 'odd[""]']));
+    for (const dependent of dependents) expect(handle.field(dependent).path).toBe(dependent);
+    expect(handle.withInput({ labels: {}, odd: { note: "x" } }).progress.required).toEqual([
+      'labels["member.joined"]',
+      'labels["2024"]',
+      'odd["a.b"]',
+      'odd["*"]',
+    ]);
+    expect(Object.keys(handle.field("odd").constraints as object)).toContain('["a.b"]');
+  });
+});

@@ -8,7 +8,7 @@ import {
   resolveNode,
   type Resolve,
 } from "./engine.js";
-import { assignOwn, compareNames, hasOwn, setOwn } from "./paths.js";
+import { assignOwn, compareNames, hasOwn, joinKey, setOwn } from "./paths.js";
 import type { FieldConstraints, RenderAs, SchemaOption } from "./types.js";
 
 type Node = Record<string, unknown>;
@@ -173,12 +173,13 @@ function byPath<T>(
     const properties = isNode(current.properties) ? current.properties : {};
     const required = Array.isArray(current.required) ? current.required : [];
     for (const key of Object.keys(properties)) {
-      const path = prefix + key;
+      // A key a path would read otherwise is quoted, as a handle's path writes it.
+      const path = joinKey(prefix, key);
       const found = read(properties[key], required.indexOf(key) !== -1);
       // An own key, so a field named `__proto__` stays a field.
       if (found !== undefined) setOwn(result, path, found);
       const child = rulesOf(properties[key], resolve);
-      if (child && isObjectNode(child)) visit(child, `${path}.`);
+      if (child && isObjectNode(child)) visit(child, path);
     }
     seen.delete(current);
   };

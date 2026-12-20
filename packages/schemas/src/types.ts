@@ -204,6 +204,22 @@ type Join<Prefix extends string, Step extends string> = Prefix extends ""
     ? `${Prefix}${Step}`
     : `${Prefix}.${Step}`;
 
+/**
+ * A key as a path writes it: by itself, or quoted in brackets where a path
+ * would read it otherwise, `labels["member.joined"]`. Digits can be either,
+ * since only some read as an index.
+ */
+type KeyStep<K extends string> = K extends
+  | ""
+  | "*"
+  | `${string}.${string}`
+  | `${string}[${string}`
+  | `${string}]${string}`
+  ? `["${K}"]`
+  : K extends `${number}`
+    ? K | `["${K}"]`
+    : K;
+
 interface FieldEntry<P extends string, V> {
   path: P;
   value: V;
@@ -225,7 +241,7 @@ type StepEntries<C, P extends string, D extends number> = [C] extends [never]
         | {
             [K in KnownKeys<C>]-?: FieldEntries<
               Exclude<K extends keyof C ? C[K] : never, undefined>,
-              Join<P, K>,
+              Join<P, KeyStep<K>>,
               D
             >;
           }[KnownKeys<C>]
@@ -235,12 +251,14 @@ type StepEntries<C, P extends string, D extends number> = [C] extends [never]
               :
                   | FieldEntries<Exclude<C[string], undefined>, Join<P, "*">, D>
                   | FieldEntries<Exclude<C[string], undefined>, Join<P, string>, D>
+                  | FieldEntries<Exclude<C[string], undefined>, Join<P, `["${string}"]`>, D>
             : never);
 
 /**
  * The field paths `field` takes for a value of type `T`, such as `address.city`,
  * `items.0.name`, `items[0].name`, `items[].name` or `labels.*`, typed like
- * React Hook Form's field names. Any string when `T` is unknown.
+ * React Hook Form's field names, with a key a path would read otherwise
+ * quoted, `labels["member.joined"]`. Any string when `T` is unknown.
  */
 export type FieldPath<T> = unknown extends T ? string : FieldEntries<T, "", 6>["path"];
 

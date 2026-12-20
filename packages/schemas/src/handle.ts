@@ -40,7 +40,7 @@ import {
 import { fillTemplate, nestFormMessages, type MessageLookup } from "./messages.js";
 import {
   assignOwn,
-  formatPath,
+  formatSteps,
   hasOwn,
   isAtOrInside,
   matchesSteps,
@@ -515,13 +515,13 @@ export class SchemaHandleImpl {
     return this.standard || (this.standard = standardProps(this));
   }
 
-  /** The field's path as written, such as `invites[].email`, made when first read. */
+  /**
+   * The field's path as written, such as `invites[].email`, with a key a path
+   * would read otherwise quoted, such as `labels["member.joined"]`, made when
+   * first read.
+   */
   get path(): string {
-    if (this.shownPath === undefined)
-      this.shownPath =
-        this.steps.length === 0
-          ? ""
-          : formatPath(this.steps.map(stepText)).replace(/\.\[\]/g, "[]");
+    if (this.shownPath === undefined) this.shownPath = formatSteps(this.steps);
     return this.shownPath;
   }
 

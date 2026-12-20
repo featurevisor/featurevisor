@@ -224,6 +224,29 @@ describe("typed field paths", () => {
     expectExactType<IsExact<FieldPath<string>, never>>(true);
   });
 
+  test("a key a path would read otherwise is quoted, and its unquoted form names nothing", () => {
+    type Club = {
+      labels: { "member.joined": boolean; "2024": boolean; plain: boolean };
+      tags: Record<string, number>;
+    };
+    expectExactType<
+      IsExact<
+        Extract<FieldPath<Club>, `labels${string}`>,
+        | "labels"
+        | 'labels["member.joined"]'
+        | "labels.2024"
+        | 'labels["2024"]'
+        | "labels.plain"
+      >
+    >(true);
+    const quoted: FieldPath<Club> = 'tags["a.b"]';
+    const dotted: FieldPath<Club> = "tags.colour";
+    // @ts-expect-error a dotted key reads as two steps
+    const wrong: FieldPath<Club> = "labels.member.joined";
+    void [quoted, dotted, wrong];
+    expectExactType<IsExact<FieldValue<Club, 'labels["member.joined"]'>, boolean>>(true);
+  });
+
   test("an untyped handle takes any path", () => {
     const f = createFeaturevisor({ logLevel: "fatal" });
     const handle = createSchemas(f).get("signUp");

@@ -61,9 +61,78 @@ export function readsAsKey(key: string): boolean {
 }
 
 /**
+ * A key in brackets, quoted as JSON quotes text, for a key `parsePath` would
+ * read otherwise: one with a dot, a bracket or nothing in it, `*`, or digits
+ * that read as an index.
+ */
+function quotedKey(key: string): string {
+  return `[${JSON.stringify(key)}]`;
+}
+
+/** A path with a key after it: by a dot, or quoted in brackets where a path would read the key otherwise. */
+export function joinKey(at: string, key: string): string {
+  if (!readsAsKey(key)) return at + quotedKey(key);
+  return at === "" ? key : `${at}.${key}`;
+}
+
+/** Two paths as one, the second written from where the first ends, which may start with a bracket. */
+export function joinPaths(at: string, path: string): string {
+  if (at === "" || path === "") return at + path;
+  return path.charAt(0) === "[" ? at + path : `${at}.${path}`;
+}
+
+/**
+ * A path as a handle writes it, the one writer of paths: keys by dots, each
+ * quoted in brackets where a path would read it otherwise, such as
+ * `labels["member.joined"]`, indexes by dots, `[]` for every item and `*` for
+ * every value.
+ */
+export function formatSteps(steps: ReadonlyArray<PathStep>): string {
+  let text = "";
+  for (const step of steps) {
+    if (step.kind === "key") text = joinKey(text, step.key);
+    else if (step.kind === "index") text = text === "" ? String(step.index) : `${text}.${step.index}`;
+    else if (step.kind === "items") text += "[]";
+    else text = text === "" ? "*" : `${text}.*`;
+  }
+  return text;
+}
+
+/**
+ * The text of a key quoted in brackets, from the quote at `start`, and where
+ * the bracket after it closes, or undefined where no bracket follows the
+ * closing quote. A backslash escapes the next character, and double quotes
+ * read as JSON reads them.
+ */
+function readQuoted(path: string, start: number): { key: string; end: number } | undefined {
+  const quote = path[start];
+  for (let index = start + 1; index < path.length; index++) {
+    const char = path[index];
+    if (char === "\\") {
+      index++;
+      continue;
+    }
+    if (char !== quote) continue;
+    if (path[index + 1] !== "]") return undefined;
+    const inside = path.slice(start + 1, index);
+    let key = inside.replace(/\\(.)/g, "$1");
+    if (quote === '"')
+      try {
+        key = JSON.parse(`"${inside}"`) as string;
+      } catch {
+        // An escape JSON does not know stands for the character after it.
+      }
+    return { key, end: index + 1 };
+  }
+  return undefined;
+}
+
+/**
  * Reads a field path as form libraries write it: `address.city`, `items.0.name`,
  * `items[0].name`, `items[].name` or `labels.*`. A number after a dot or in
- * brackets is an index, so `items.0` and `items[0]` are the same.
+ * brackets is an index, so `items.0` and `items[0]` are the same. A key in
+ * quotes in brackets is that key, whatever it holds, so `labels["member.joined"]`
+ * and `labels["2024"]` are keys, as `formatSteps` writes them.
  */
 export function parsePath(path: string): PathStep[] {
   const steps: PathStep[] = [];
@@ -90,6 +159,13 @@ export function parsePath(path: string): PathStep[] {
       index++;
     } else if (char === "[") {
       flushKey();
+      const quoted =
+        path[index + 1] === '"' || path[index + 1] === "'" ? readQuoted(path, index + 1) : undefined;
+      if (quoted) {
+        steps.push({ kind: "key", key: quoted.key });
+        index = quoted.end + 1;
+        continue;
+      }
       const end = path.indexOf("]", index);
       const inside = end === -1 ? path.slice(index + 1) : path.slice(index + 1, end);
       if (inside === "") steps.push({ kind: "items" });
@@ -104,12 +180,23 @@ export function parsePath(path: string): PathStep[] {
   return steps;
 }
 
-/** A path as a field name with dots, such as `items.0.name`, the names forms give their inputs. */
+/**
+ * A path as a field name with dots, such as `items.0.name`, the names forms
+ * give their inputs: indexes by dots, and keys as `formatSteps` writes them,
+ * quoted where a path would read them otherwise.
+ */
 export function formatPath(path: ReadonlyArray<PathKey>): string {
-  if (path.length === 1) return String(path[0]);
+  if (path.length === 1 && typeof path[0] === "string" && readsAsKey(path[0])) return path[0];
   let text = "";
-  for (let index = 0; index < path.length; index++)
-    text += index === 0 ? String(path[index]) : `.${String(path[index])}`;
+  for (let index = 0; index < path.length; index++) {
+    const part = path[index];
+    text =
+      typeof part === "number"
+        ? text === ""
+          ? String(part)
+          : `${text}.${part}`
+        : joinKey(text, String(part));
+  }
   return text;
 }
 

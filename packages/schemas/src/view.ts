@@ -23,7 +23,16 @@ import {
   readKeywords,
   type Reader,
 } from "./keywords.js";
-import { assignOwn, compareNames, setOwn, type PathStep } from "./paths.js";
+import {
+  assignOwn,
+  compareNames,
+  formatSteps,
+  joinKey,
+  joinPaths,
+  parsePath,
+  setOwn,
+  type PathStep,
+} from "./paths.js";
 import { variantFor, variantsOf } from "./variants.js";
 import { getOptions, isObjectNode, nonNullBranch } from "./derived.js";
 import type { SchemaOption } from "./types.js";
@@ -526,57 +535,62 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
   const reads: string[] = [];
   const visit = (current: unknown, at: string, seen: string[], owner?: string): unknown => {
     if (!isNode(current)) return;
-    const join = (path: string) => joinRead(at, path);
+    const add = (read: string) => {
+      if (reads.indexOf(read) === -1) reads.push(read);
+    };
     // A lookup's key is a field beside this one, which nothing names from the field itself.
     if (owner !== undefined)
       for (const keyword of readKeywords(current))
-        inputsOfSource(current[keyword], (path) => {
-          const read = joinRead(owner, path);
-          if (reads.indexOf(read) === -1) reads.push(read);
-        });
+        inputsOfSource(current[keyword], (path) => add(joinDots(owner, path)));
     for (const list of [current.mutations, current.issues]) {
       if (!Array.isArray(list)) continue;
       for (const entry of list)
-        inputsOf(isPlainObject(entry) && entry.conditions, (path) => {
-          if (reads.indexOf(join(path)) === -1) reads.push(join(path));
-        });
+        inputsOf(isPlainObject(entry) && entry.conditions, (path) => add(joinDots(at, path)));
     }
     // What a mutation writes reads once it matches, as what the node holds does.
     for (const { written } of writesOf(current, resolve))
       visit(written.part, placed(at, written.at), seen, ownerOf(at, written, owner));
     // What tells variants apart is read, to know which fields there are.
     const variants = variantsOf(current, resolve);
-    if (variants && reads.indexOf(join(variants.key)) === -1) reads.push(join(variants.key));
+    if (variants) add(joinKey(at, variants.key));
     // A key that brings others is read, to know whether they are required.
     if (isNode(current.dependentRequired)) {
-      for (const trigger of Object.keys(current.dependentRequired))
-        if (reads.indexOf(join(trigger)) === -1) reads.push(join(trigger));
+      for (const trigger of Object.keys(current.dependentRequired)) add(joinKey(at, trigger));
     }
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
       visit(referenceOf(current, resolve), at, [...seen, key], owner);
     forEachChild(current, (child, name, many) =>
-      visit(
-        child,
-        name ? join(name) : many === "[]" ? `${at}[]` : many ? join(many) : at,
-        seen,
-        name || many === "*" ? at : owner,
-      ),
+      visit(child, childPath(at, name, many), seen, name || many === "*" ? at : owner),
     );
   };
   visit(node, "", []);
   return reads;
 }
 
-/** A field path joined as `readsOf` writes them: dots between keys, and `[]` after a list. */
-function joinRead(at: string, path: string): string {
-  return at ? `${at}.${path}` : path;
+/**
+ * A dot path, as conditions and entries write the fields they read, from a
+ * node's path, written as `field` takes paths, a key quoted where a path
+ * would read it otherwise.
+ */
+function joinDots(at: string, path: string): string {
+  return path === "" ? at : path.split(".").reduce(joinKey, at);
+}
+
+/** The path of a node's child, as `forEachChild` names it: a key, its items or its values, or a branch at its own. */
+function childPath(at: string, name: string | undefined, many: string | undefined): string {
+  return name !== undefined
+    ? joinKey(at, name)
+    : many === "[]"
+      ? `${at}[]`
+      : many
+        ? joinPaths(at, "*")
+        : at;
 }
 
 /** A path relative to a node, which may be the node's own or start at its items, joined to the node's. */
 function placed(at: string, path: string): string {
-  if (!path) return at;
-  return path.charAt(0) === "[" ? at + path : joinRead(at, path);
+  return joinPaths(at, path);
 }
 
 /** The part of a node that a mutation's operation writes. */
@@ -615,7 +629,7 @@ function writtenBy(operation: Node, node: Node, resolve: Resolve): Written {
     before = followNode(before, resolve);
     if (path[index] === "properties" && typeof next === "string") {
       owner = at;
-      at = placed(at, next);
+      at = joinKey(at, next);
       before = childOf(childOf(before, "properties"), next);
       index += 2;
     } else if (path[index] === "items") {
@@ -698,7 +712,7 @@ function changedFields(
           if (placed(from, written.at) === at && written.rest[0] === keyword)
             namesIn(operation.value, names);
     }
-    return names.map((name) => placed(at, name));
+    return names.map((name) => joinKey(at, name));
   }
   return at ? [at] : [];
 }
@@ -726,10 +740,10 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
   };
   const visit = (current: unknown, at: string, seen: string[], owner?: string): void => {
     if (!isNode(current)) return;
-    const join = (path: string) => joinRead(at, path);
+    const join = (path: string) => joinDots(at, path);
     if (owner !== undefined)
       for (const keyword of readKeywords(current))
-        inputsOfSource(current[keyword], (path) => add(joinRead(owner, path), at));
+        inputsOfSource(current[keyword], (path) => add(joinDots(owner, path), at));
     const writes = writesOf(current, resolve);
     const listed = (field: string, keyword: string) =>
       writes
@@ -767,30 +781,25 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     // Choosing another variant takes away the fields of the one before.
     const variants = variantsOf(current, resolve);
     if (variants) {
-      const by = join(variants.key);
+      const by = joinKey(at, variants.key);
       for (const branch of variants.branches)
         for (const name of Object.keys(branch.node.properties as Node)) {
-          add(by, join(name));
-          if (name !== variants.key) hides.push({ by, field: join(name) });
+          add(by, joinKey(at, name));
+          if (name !== variants.key) hides.push({ by, field: joinKey(at, name) });
         }
     }
     if (isNode(current.dependentRequired)) {
       for (const trigger of Object.keys(current.dependentRequired)) {
         const names: string[] = [];
         namesIn(current.dependentRequired[trigger], names);
-        for (const name of names) add(join(trigger), join(name));
+        for (const name of names) add(joinKey(at, trigger), joinKey(at, name));
       }
     }
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
       visit(referenceOf(current, resolve), at, [...seen, key], owner);
     forEachChild(current, (child, name, many) =>
-      visit(
-        child,
-        name ? join(name) : many === "[]" ? `${at}[]` : many ? join(many) : at,
-        seen,
-        name || many === "*" ? at : owner,
-      ),
+      visit(child, childPath(at, name, many), seen, name || many === "*" ? at : owner),
     );
   };
   visit(node, "", []);
@@ -827,13 +836,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
       return;
     }
     forEachChild(current, (child, name, many) => {
-      const path = name
-        ? joinRead(at, name)
-        : many === "[]"
-          ? `${at}[]`
-          : many
-            ? joinRead(at, many)
-            : at;
+      const path = childPath(at, name, many);
       if ((name || many) && found.indexOf(path) === -1) found.push(path);
       inside(child, path, seen, found);
     });
@@ -846,15 +849,9 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
       return;
     }
     forEachChild(current, (child, name, many) => {
-      const path = name
-        ? joinRead(at, name)
-        : many === "[]"
-          ? `${at}[]`
-          : many
-            ? joinRead(at, many)
-            : at;
+      const path = childPath(at, name, many);
       if (name && holdsObject(child)) {
-        const fields = ownFields(child, seen).map((field) => joinRead(path, field));
+        const fields = ownFields(child, seen).map((field) => joinKey(path, field));
         const found: string[] = [];
         inside(child, path, seen, found);
         for (const read of found) for (const field of fields) add(read, field);
@@ -877,7 +874,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     before = size();
     for (const { by, field } of hides)
       for (const [read, fields] of Array.from(index.entries()))
-        if (read === field || read.startsWith(`${field}.`) || read.startsWith(`${field}[]`))
+        if (read === field || read.startsWith(`${field}.`) || read.startsWith(`${field}[`))
           fields.slice().forEach((target) => add(by, target));
   }
   return index;
@@ -888,8 +885,8 @@ export function canonicalRead(steps: ReadonlyArray<PathStep>): { path: string; i
   let path = "";
   const indexes: number[] = [];
   for (const step of steps) {
-    if (step.kind === "key") path = joinRead(path, step.key);
-    else if (step.kind === "values") path = joinRead(path, "*");
+    if (step.kind === "key") path = joinKey(path, step.key);
+    else if (step.kind === "values") path = joinPaths(path, "*");
     else {
       path = `${path}[]`;
       if (step.kind === "index") indexes.push(step.index);
@@ -905,18 +902,26 @@ export function canonicalRead(steps: ReadonlyArray<PathStep>): { path: string; i
  * share keeps `[]`.
  */
 export function placeIndexes(dependent: string, changed: string, indexes: number[]): string {
-  const parts = dependent.split("[]");
-  const changedParts = changed.split("[]");
-  let out = parts[0];
-  for (let list = 1; list < parts.length; list++) {
-    // The same list in both, reached by the same fields, and an index the change names.
-    const shared =
-      list - 1 < indexes.length &&
-      parts.slice(0, list).join("[]") === changedParts.slice(0, list).join("[]");
-    if (!shared) return `${out}[]${parts.slice(list).join("[]")}`;
-    out = `${out ? `${out}.` : ""}${indexes[list - 1]}${parts[list]}`;
-  }
-  return out;
+  const steps = parsePath(dependent);
+  const changedSteps = parsePath(changed);
+  const same = (step: PathStep, other: PathStep | undefined) =>
+    !!other && step.kind === other.kind && (step.kind !== "key" || step.key === (other as typeof step).key);
+  let list = 0;
+  let unshared = false;
+  return formatSteps(
+    steps.map((step, at): PathStep => {
+      if (step.kind !== "items" || unshared) return step;
+      // The same list in both, reached by the same fields, and an index the change names.
+      const shared =
+        list < indexes.length &&
+        steps.slice(0, at + 1).every((each, index) => same(each, changedSteps[index]));
+      if (!shared) {
+        unshared = true;
+        return step;
+      }
+      return { kind: "index", index: indexes[list++] };
+    }),
+  );
 }
 
 /** What a form has yet to fill: every field required now, and those of them without a value. */
@@ -987,7 +992,7 @@ export function progressOf(
     if (Array.isArray(value)) {
       if (resolved.items === undefined) return;
       value.forEach((item, index) =>
-        visit(resolved && (resolved as Node).items, joinRead(at, String(index)), item, followed),
+        visit(resolved && (resolved as Node).items, joinPaths(at, String(index)), item, followed),
       );
       return;
     }
@@ -998,7 +1003,7 @@ export function progressOf(
       const field = childOf(properties, name);
       // An object is no field to fill: its own required fields are, below.
       if (childOf(field, "excluded") === true || holdsObject(field, resolve)) return;
-      const path = joinRead(at, name);
+      const path = joinKey(at, name);
       const given = childOf(value, name);
       required.push(path);
       if (given === undefined || isEmptyList(given) || !isChoice(field, given, resolve))
@@ -1010,13 +1015,13 @@ export function progressOf(
       for (const name of Object.keys(properties).sort(compareNames)) {
         const child = childOf(value, name);
         const field = properties[name];
-        if (child !== undefined) visit(field, joinRead(at, name), child, followed);
+        if (child !== undefined) visit(field, joinKey(at, name), child, followed);
         else if (
           keys.has(name) &&
           childOf(field, "excluded") !== true &&
           holdsObject(field, resolve)
         )
-          visit(field, joinRead(at, name), {}, followed);
+          visit(field, joinKey(at, name), {}, followed);
       }
     }
   };
