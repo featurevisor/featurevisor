@@ -599,6 +599,17 @@ export function getTestAuthoringShapes(
               description: z.string().optional(),
               context: z.record(z.string(), z.unknown()),
               environment: environmentZodSchema(false),
+              target: refineWithMessage(
+                z.string(),
+                (value) => {
+                  if (value.indexOf("${{") === 0) {
+                    return true;
+                  }
+
+                  return availableTargetKeys.includes(value);
+                },
+                (value) => `Unknown target "${value}"`,
+              ).optional(),
               at: atZodSchema.optional(),
               stickyFeatures: stickyFeaturesZodSchema.optional(),
               stickyVariables: stickyVariablesZodSchema.optional(),
