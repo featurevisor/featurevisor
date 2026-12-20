@@ -1329,7 +1329,10 @@ these behaviours sit beside them:
 - A field's path reads a step of digits as an index when it is `0`, or at most
   nine digits without a leading zero, so every SDK holds it in a 32 bit
   integer. Any other step is a key, such as `01` or `1000000000`.
-  `farIndexes` in `schemas-datafile.json` pins both.
+  `farIndexes` in `schemas-datafile.json` pins both. Where a language lets a
+  handle's `field` take a number, a whole number from 0 to 999999999 is a
+  row's index, the same handle as its digits give, and any other number is
+  refused with an error, never read as the handle itself.
 - A `title` that is empty or all white space is no title, so it words nothing
   and is no part of params.
 - A handle's `version` is text that changes whenever the same value could

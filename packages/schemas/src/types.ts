@@ -711,6 +711,18 @@ export interface SchemaHandleBase<
   field<P extends FieldPath<T>>(
     path: P,
   ): SchemaHandle<FieldValue<T, P>, TAsync, VocabularyAt<V, P>, TContext>;
+  /**
+   * A list's row by its index, a whole number from 0, the same handle as
+   * `field("1")` for `field(1)`. Any other number throws a `TypeError`.
+   */
+  field(
+    index: number,
+  ): SchemaHandle<
+    T extends ReadonlyArray<infer Item> ? Item : unknown,
+    TAsync,
+    VocabularyAt<V, "[]">,
+    TContext
+  >;
   /** The HTML validation attributes its rules imply: by field path for an object, or for the value itself. */
   readonly constraints: ConstraintsOf<T>;
   /**

@@ -5070,3 +5070,23 @@ describe("orderIssues", () => {
     ]);
   });
 });
+
+describe("a row by its index", () => {
+  test("field(number) reads a whole number as a row index, and refuses any other number", () => {
+    const { s } = setup();
+    const items = s.get("signUp").field("items");
+
+    expect(items.field(1).path).toBe("items.1");
+    expect(items.field(0).path).toBe("items.0");
+    expect(items.field(1)).toBe(items.field("1"));
+    expect(codes(items.field(0).validate({ quantity: 1 }).issues)).toEqual([
+      ["required", "name"],
+    ]);
+    for (const wrong of [1.5, -1, NaN, Infinity, 1e10])
+      expect(() => items.field(wrong as never)).toThrow(TypeError);
+    for (const wrong of [undefined, null, {}, true])
+      expect(() => items.field(wrong as never)).toThrow(
+        "field takes a path as text, or a row's index as a whole number",
+      );
+  });
+});

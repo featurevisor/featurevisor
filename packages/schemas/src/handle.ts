@@ -94,6 +94,9 @@ const unchanged: Adjust = (node) => node;
 /** How many field handles a handle keeps for the paths asked of it. */
 const MAX_FIELD_HANDLES = 1024;
 
+/** The largest index a path holds, nine digits, so every SDK holds it in a 32 bit integer. */
+const MAX_INDEX = 999999999;
+
 /** How often defaults are read again under what they gave. Two that depend on each other never settle. */
 const MAX_STARTING_ROUNDS = 10;
 
@@ -1220,8 +1223,20 @@ export class SchemaHandleImpl {
     });
   }
 
-  field(path: string): SchemaHandleImpl {
-    return this.handle(path, () => parsePath(path));
+  field(path: string | number): SchemaHandleImpl {
+    if (typeof path === "number") {
+      // A row's index, as a path writes it, which every SDK holds in a 32 bit integer.
+      if (!Number.isInteger(path) || path < 0 || path > MAX_INDEX)
+        throw new TypeError(
+          `field takes a path as text, or a row's index as a whole number from 0 to ${MAX_INDEX}, not ${path}.`,
+        );
+      path = String(path);
+    } else if (typeof path !== "string")
+      throw new TypeError(
+        `field takes a path as text, or a row's index as a whole number, not ${path === null ? "null" : typeof path}.`,
+      );
+    const text = path;
+    return this.handle(text, () => parsePath(text));
   }
 
   /**
