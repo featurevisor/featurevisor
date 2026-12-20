@@ -83,7 +83,9 @@ const packages = [
     // About five percent above the measured size, as the other budgets, after
     // mutations by environment, nested rules, option schemas and sources, schema
     // conditions evaluated with modules, and validations as observed evaluations.
-    budget: 14_350,
+    // Raised from 14,350 for failing closed on unknown keywords, entry params,
+    // `dependents`, `progress`, `hash` and `orderIssues`, measured at 15,289.
+    budget: 16_050,
     external: ["@featurevisor/sdk"],
   },
   {
