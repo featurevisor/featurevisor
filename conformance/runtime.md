@@ -1389,10 +1389,11 @@ these behaviours sit beside them:
     in brackets, `labels["member.joined"]`, as `field` takes it.
   - An empty text leaves its field out, or makes it null where the field takes
     null and is no list. A file with no name and nothing in it, which a
-    browser posts for a file input nobody used, is an empty text. An item of a list of values named by its index is a
-    value, so an empty one is an empty string and keeps its place. The row of
-    objects an empty text sits in is still there, as an empty object when all
-    its texts were empty.
+    browser posts for a file input nobody used, is an empty text. An item of a
+    list of values named by its index is a value, so an empty one is an empty
+    string and keeps its place. The row of objects an empty text sits in, one
+    that can be null too, is still there, as an empty object when all its
+    texts were empty.
   - A list's rows come in index order and are numbered from 0, so a form that
     removed a row reads the rest in order, and a far index is one row. Rows that
     `[]` or a name given again add come after them, in the order posted. Every

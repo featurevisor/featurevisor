@@ -246,6 +246,36 @@ describe("rows in form data", () => {
     expect(read("invites", "tags=&tags=x").tags).toEqual(["x"]);
   });
 
+  test("an all empty row of nullable objects is kept, so the rows after it keep their place", () => {
+    const s = setup({
+      team: {
+        hash: "t1",
+        type: "object",
+        properties: {
+          people: {
+            type: "array",
+            items: {
+              oneOf: [
+                {
+                  type: "object",
+                  properties: { name: { type: "string" }, age: { type: "integer" } },
+                },
+                { const: null },
+              ],
+            },
+          },
+        },
+      } as DatafileSchema,
+    });
+
+    expect(s.get("team").fromFormData("people.0.name=&people.1.name=Bo")).toEqual({
+      people: [{}, { name: "Bo" }],
+    });
+    expect(s.get("team").fromFormData("people.3.age=&people.7.name=Bo")).toEqual({
+      people: [{}, { name: "Bo" }],
+    });
+  });
+
   test("formAction answers with the rows as read, so a form drawn from them again stays in step", async () => {
     const s = setup();
     const action = formAction(s.get("invites"), () => ({}));

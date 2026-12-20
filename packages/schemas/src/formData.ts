@@ -157,7 +157,9 @@ function keepRow(
     if (steps[end].kind !== "index") continue;
     const row = steps.slice(0, end + 1);
     const located = locate(resolve, node, row);
-    if (located && isObjectNode(resolveNode(located.node, resolve))) {
+    const rules = located && resolveNode(located.node, resolve);
+    // A row that can be null is the object of its other branch.
+    if (rules && isObjectNode(nonNullBranch(rules, resolve))) {
       setAt(root, row, {}, true);
       return;
     }
