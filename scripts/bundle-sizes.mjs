@@ -92,8 +92,10 @@ const packages = [
     // once more for changes to one use of a schema and for variants, measured at 22,123.
     // Raised for validators by type, one place per walk, views that copy only what
     // changes, answers that always wait when a check can, and actions that fail a
-    // submit, measured at 24,964.
-    budget: 29_400,
+    // submit, measured at 24,964. Raised for form data read by the rules its own value
+    // brings, rows and variants included, versions of only what the rules read, progress,
+    // checks with params and in order, and paths that quote a key, measured at 30,312.
+    budget: 31_800,
     external: ["@featurevisor/sdk"],
   },
   {
@@ -106,8 +108,10 @@ const packages = [
     // for its input, measured at 3,178. Raised for answers kept by what a check read and
     // forgotten on request, checks on a whole form while other rules fail, issues worded
     // again after a language switch and field handles kept from view to view, measured
-    // at 4,547.
-    budget: 4_780,
+    // at 4,547. Raised for concurrent rendering without refs written while rendering,
+    // handles kept by place, the provider's words as a store and answers asked again when
+    // the context a check reads changes, measured at 6,240.
+    budget: 6_560,
     external: [
       "react",
       "react-dom",
