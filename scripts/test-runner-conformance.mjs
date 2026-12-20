@@ -357,7 +357,7 @@ function schemaSpecsFixture() {
     description: "An address",
     tags: ["all"],
     type: "object",
-    properties: { city: { type: "string", minLength: 1 } },
+    properties: { street: { type: "string" }, city: { type: "string", minLength: 1 } },
     required: ["city"],
   });
   write(project, "schemas/signUp.json", {
@@ -520,7 +520,7 @@ function schemaSpecsFixture() {
       {
         ...forms,
         matrix: { accountType: ["personal", "other"] },
-        value: { accountType: "${{ accountType }}", displayName: "Grace", address: {} },
+        value: { accountType: "${{ accountType }}", displayName: "Grace", address: { street: "Main" } },
         expectedIssues: [{ path: ["address", "city"], code: "required" }],
       },
       {
