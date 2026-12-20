@@ -961,6 +961,7 @@ export class SchemaHandleImpl {
     value: unknown,
     options: ValidateOptions = {},
   ): SchemaResult<unknown> | Promise<SchemaResult<unknown>> {
+    checkOptions("validate", options, VALIDATE_OPTIONS);
     if (!this.waits()) return this.judge(value, options);
     // A handle that answers with a promise rejects it for an error before any check
     // runs too, such as one the instance's message function throws.
@@ -1184,6 +1185,7 @@ export class SchemaHandleImpl {
    * input, and the context, applied at every depth.
    */
   withInput(input: unknown, options: ViewOptions = {}): SchemaHandleImpl {
+    checkOptions("withInput", options, VIEW_OPTIONS);
     const { view } = this;
     // A view made from a view keeps its context, under what this one is given.
     const context = view && view.context ? { ...view.context, ...options.context } : options.context;
@@ -1314,6 +1316,7 @@ export class SchemaHandleImpl {
    * they gave until they give the same.
    */
   startingValues(saved?: unknown, options: ViewOptions = {}): unknown {
+    checkOptions("startingValues", options, VIEW_OPTIONS);
     // A record saved as null is no record, as languages without undefined read it.
     if (saved === null) saved = undefined;
     // Nothing says which of a record's keys are the schema's before a datafile has it.
@@ -1447,6 +1450,7 @@ export class SchemaHandleImpl {
       this.searcher = {
         source,
         run: (query, options = {}) => {
+          checkOptions("search", options, VALIDATE_OPTIONS);
           const info = this.sourceInfo(options);
           return answerOf(
             () => source.search!(query, info as never),
@@ -1495,6 +1499,7 @@ export class SchemaHandleImpl {
 
   /** The choice for a value: the schema's own, or else the one the field's option source looks up. */
   lookup(value: unknown, options: SearchOptions = {}): Promise<SchemaOption | undefined> {
+    checkOptions("lookup", options, VALIDATE_OPTIONS);
     const own = this.option(value);
     if (own) return Promise.resolve(own);
     const source = this.source("lookup");
@@ -1514,6 +1519,7 @@ export class SchemaHandleImpl {
   }
 
   fromFormData(data: FormInput, options: ViewOptions = {}): unknown {
+    checkOptions("fromFormData", options, VIEW_OPTIONS);
     const entries = entriesOf(data);
     const { context } = options;
     let value = (context ? this.inContext(context) : this).readForm(entries);
@@ -1556,6 +1562,27 @@ export class SchemaHandleImpl {
         : { values: undefined, context, from: this.steps.length },
     );
   }
+}
+
+/** The options each of a handle's methods takes, by method. */
+const VALIDATE_OPTIONS = ["context", "signal"];
+const VIEW_OPTIONS = ["context"];
+
+/**
+ * Throws a `TypeError` naming the right shape when options hold a key the
+ * method does not take, such as a context passed where `{ context }` belongs,
+ * since ignoring it could turn a server's rules off without a word.
+ */
+function checkOptions(method: string, options: unknown, keys: ReadonlyArray<string>): void {
+  if (options === undefined) return;
+  const shape = `{ ${keys.join(", ")} }`;
+  if (!isPlainObject(options))
+    throw new TypeError(`${method} takes its options as ${shape}, not ${typeof options}.`);
+  const unknown = Object.keys(options).filter((key) => keys.indexOf(key) === -1);
+  if (unknown.length > 0)
+    throw new TypeError(
+      `${method} takes its options as ${shape}, and ${unknown.map((key) => `"${key}"`).join(", ")} ${unknown.length === 1 ? "is" : "are"} not one of them. A context goes in { context: { ... } }.`,
+    );
 }
 
 /** A validation's value, as the rules read it, or a thrown `SchemaError`, waiting for a promise when there is one. */

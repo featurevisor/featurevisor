@@ -3829,6 +3829,35 @@ describe("conveniences", () => {
     ).toBe("City!");
   });
 
+  test("a handle's method refuses options it does not take, naming the shape it does", () => {
+    const { s } = setup();
+    const signUp = s.get("signUp");
+    const message =
+      'validate takes its options as { context, signal }, and "country" is not one of them. A context goes in { context: { ... } }.';
+
+    // A context passed where { context } belongs would otherwise turn a market's rules off unseen.
+    expect(() => signUp.validate(valid, { country: "de" } as never)).toThrow(
+      new TypeError(message),
+    );
+    expect(() => signUp.isValid(valid, { country: "de" } as never)).toThrow(TypeError);
+    expect(() => signUp.parse(valid, { country: "de" } as never)).toThrow(TypeError);
+    expect(() => signUp.withInput({}, { country: "de" } as never)).toThrow(
+      new TypeError(
+        'withInput takes its options as { context }, and "country" is not one of them. A context goes in { context: { ... } }.',
+      ),
+    );
+    expect(() => signUp.startingValues(undefined, { locale: "nl", plan: "paid" } as never)).toThrow(
+      /startingValues takes its options as \{ context \}, and "locale", "plan" are not one of them/,
+    );
+    expect(() => signUp.fromFormData("", "nl" as never)).toThrow(
+      new TypeError("fromFormData takes its options as { context }, not string."),
+    );
+    expect(() => signUp.lookup("x", { context: {}, retries: 2 } as never)).toThrow(TypeError);
+    // The shapes they take pass, as does none at all.
+    expect(signUp.validate(valid, { context: { country: "de" } }).issues).toBeUndefined();
+    expect(signUp.validate(valid, undefined).issues).toBeUndefined();
+  });
+
   test("keys and has tell which schemas the datafile has", () => {
     const { f, s } = setup();
 
