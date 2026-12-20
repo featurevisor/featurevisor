@@ -2099,8 +2099,51 @@ describe("keywords that read the context", () => {
     expect(shown.pop()).toBeUndefined();
     act(() => f.setContext({ limit: 5 }));
     expect(shown.pop()).toBeUndefined();
-    // Its rules read nothing, so only the scope it sits in is part of it.
-    expect(container.textContent!.split(" ")[0]).toBe(coupon!.split(" ")[0]);
+    // Its rules read nothing, so neither the context nor the scope changes it.
+    expect(container.textContent).toBe(coupon);
+  });
+
+  test("a hook's version holds no context in clear, and its handle follows only what the rules read", () => {
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: {},
+        schemas: {
+          transfer: {
+            hash: "t1",
+            type: "object",
+            properties: { amount: { type: "integer", maximum: { attribute: "limit" } } },
+          },
+        },
+      } as never,
+    });
+    const seen: any[] = [];
+    const Transfer = () => {
+      seen.push(useSchema("transfer"));
+      return null;
+    };
+    const at = (context: Record<string, string | number>) => (
+      <FeaturevisorProvider instance={f}>
+        <FeaturevisorScope context={context}>
+          <Transfer />
+        </FeaturevisorScope>
+      </FeaturevisorProvider>
+    );
+    const { rerender } = render(at({ limit: 500, email: "ada@example.com" }));
+    const first = seen[seen.length - 1];
+    const version = first.version;
+    expect(version).not.toContain("ada@example.com");
+    expect(version).not.toContain("500");
+
+    // A key the rules do not read keeps the handle, and one they read gives a new one.
+    rerender(at({ limit: 500, email: "grace@example.com" }));
+    expect(seen[seen.length - 1]).toBe(first);
+    rerender(at({ limit: 300, email: "grace@example.com" }));
+    expect(seen[seen.length - 1]).not.toBe(first);
+    expect(seen[seen.length - 1].version).not.toBe(version);
+    expect(seen[seen.length - 1].field("amount").constraints.max).toBe(300);
   });
 
   test("a limit shown reads the scope's context, as validating does, in a view and outside one", () => {

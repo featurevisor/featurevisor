@@ -561,10 +561,9 @@ class HookHandle {
     return this.inner.hash;
   }
 
-  /** The enclosing scopes' context is part of it, since rules read it as they read the instance's. */
+  /** The inner handle's, which digests what the rules read in the enclosing scopes' context too. */
   get version() {
-    const scope = this.scope();
-    return scope ? `${this.inner.version} ${valueKey(scope)}` : this.inner.version;
+    return this.inner.version;
   }
 
   get excluded() {
@@ -795,7 +794,9 @@ export function useSchema(
   }, [schemas, key]);
 
   const version = useSchemaVersion(schemas, key);
-  const around = scope && internals.followsContext(key) ? valueKey(scope) : "";
+  // What the rules read in the scope's context, as a digest, so another scope's context the rules
+  // do not read keeps the handle. The scope is the latest by now, so it is read here.
+  const around = scope && internals.followsContext(key) ? lasting.inner.version : "";
   const handle = React.useMemo(
     () =>
       new HookHandle(
