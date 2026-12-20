@@ -3416,10 +3416,33 @@ describe("conveniences", () => {
     expect(s.validate("capped", { amount: 7 }).issues![0].message).toBe("Max is 20");
   });
 
+  test("a form's messages are keyed by field paths, nested or written out", () => {
+    const { s } = setup();
+    const written = s.get("signUp", {
+      messages: { displayName: { minLength: "Too short" }, "address.city": { required: "City!" } },
+    });
+    const nested = s.get("signUp", {
+      messages: {
+        displayName: { minLength: "Too short" },
+        address: { city: { required: "City!" } },
+      },
+    });
+    for (const handle of [written, nested]) {
+      expect(handle.field("displayName").validate("A").issues![0].message).toBe("Too short");
+    }
+    const withAddress = { displayName: "A", address: {} };
+    expect(written.validate(withAddress).issues).toEqual(nested.validate(withAddress).issues);
+    expect(
+      written.validate(withAddress).issues!.find(({ path }) => path.join(".") === "address.city")!
+        .message,
+    ).toBe("City!");
+  });
+
   test("keys and has tell which schemas the datafile has", () => {
     const { f, s } = setup();
 
-    expect(s.keys()).toEqual(["signUp", "address", "coupon"]);
+    // In name order by code point, as every SDK lists them, whatever order the datafile has.
+    expect(s.keys()).toEqual(["address", "coupon", "signUp"]);
     expect(s.has("coupon")).toBe(true);
     expect(s.has("missing")).toBe(false);
 

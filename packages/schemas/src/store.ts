@@ -21,7 +21,7 @@ import {
 } from "./engine.js";
 import type { MessageLookup, MessageScope } from "./messages.js";
 import type { SchemaEvaluation, SchemaEvaluationDetails, SchemaEvaluationReason } from "./types.js";
-import { hasOwn, type PathStep } from "./paths.js";
+import { compareNames, hasOwn, type PathStep } from "./paths.js";
 import type { Reader } from "./keywords.js";
 import { nullableOf } from "./derived.js";
 import { readsInput } from "./reading.js";
@@ -303,7 +303,8 @@ export function getStore(f: Featurevisor): Store {
     api,
     resolve,
     entry,
-    keys: () => api.getEntryKeys(SECTION),
+    // In name order by code point, as every SDK lists them, whatever order the datafile has.
+    keys: () => api.getEntryKeys(SECTION).slice().sort(compareNames),
     readsValues: (key) => fact("values", key, readsValues),
     readsInput: (key) => !asWritten && fact("input", key, readsInput),
     readAsWritten: () => (asWritten = true),

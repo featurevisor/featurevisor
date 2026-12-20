@@ -30,7 +30,7 @@ import {
 } from "./engine.js";
 import { valueOf } from "./errors.js";
 import { readFormData } from "./formData.js";
-import type { MessageLookup } from "./messages.js";
+import { nestFormMessages, type MessageLookup } from "./messages.js";
 import {
   assignOwn,
   formatPath,
@@ -805,7 +805,7 @@ export class SchemaHandleImpl {
         ? readingOf(adjuster(scope.match, true, matched), store.resolve)
         : undefined,
       sources: {
-        form: this.getOptions()?.messages,
+        form: nestFormMessages(this.getOptions()?.messages),
         app: instance.messages,
         info: { context: scope.context },
       },

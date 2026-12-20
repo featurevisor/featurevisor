@@ -8,7 +8,7 @@ import type {
   MessageInfo,
   PathKey,
 } from "./types.js";
-import { formatPath, ownValue } from "./paths.js";
+import { formatPath, ownValue, parsePath, setOwn } from "./paths.js";
 
 /**
  * Messages from a schema's `messages` that can word issues below `base`, the
@@ -39,6 +39,49 @@ export interface MessageSources {
 
 function isMap(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A form's messages with every key that holds a map read as a field path, kept per messages object. */
+const nestedForms = new WeakMap<object, Record<string, unknown>>();
+
+/**
+ * A form's messages in the nested shape a schema's `messages` has. A key that
+ * holds a map is a field path, read as `field` reads one, so `"address.city"`
+ * and `{ address: { city: ... } }` say the same, and an item is `[]` at any
+ * index. A key that holds a message is an issue code.
+ */
+export function nestFormMessages(messages: unknown): FieldMessages | undefined {
+  if (!isMap(messages)) return undefined;
+  let nested = nestedForms.get(messages);
+  if (!nested) nestedForms.set(messages, (nested = nest(messages, {})));
+  return nested as FieldMessages;
+}
+
+function nest(
+  messages: Record<string, unknown>,
+  into: Record<string, unknown>,
+): Record<string, unknown> {
+  for (const key of Object.keys(messages)) {
+    const value = messages[key];
+    if (!isMap(value)) {
+      setOwn(into, key, value);
+      continue;
+    }
+    let at = into;
+    const parts =
+      key === "[]" || key === "*"
+        ? [key]
+        : parsePath(key).map((step) =>
+            step.kind === "key" ? step.key : step.kind === "values" ? "*" : "[]",
+          );
+    for (const part of parts) {
+      let next = ownValue(at, part);
+      if (!isMap(next)) setOwn(at, part, (next = {}));
+      at = next as Record<string, unknown>;
+    }
+    nest(value, at);
+  }
+  return into;
 }
 
 /** The map of messages a path leads to, through own keys only. */
