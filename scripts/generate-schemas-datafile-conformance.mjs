@@ -338,6 +338,11 @@ const forms = [
   ["subscription", "amount=1e3&amount=2"],
   // A fraction for an integer is a number, which the field's type then refuses.
   ["subscription", "amount=1.5"],
+  // An integer reads a sign and digits alone, so fifty five thousand written with a point, a
+  // comma or an exponent stays text, which its type refuses. A number reads a point and an exponent.
+  ["booking", "rooms=55.000&deposit=1e3&rating=4.5"],
+  ["booking", "rooms= +2 &deposit=00500&rating=.5e1"],
+  ["booking", "rooms=5.&deposit=1,000&rating=4,5"],
   // A number no number can hold stays its text, rather than another number.
   ["subscription", "amount=12345678901234567890"],
   ["subscription", "amount=1e999"],

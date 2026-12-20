@@ -219,6 +219,40 @@ describe("checkboxes in form data", () => {
     expect(read("weight=0.1234567890123456789")).toEqual({ weight: 0.12345678901234568 });
   });
 
+  test("an integer reads a sign and digits, and a number a decimal with a point and an exponent", () => {
+    const schemas = {
+      order: {
+        hash: "o1",
+        type: "object",
+        properties: { income: { type: "integer" }, weight: { type: "number" } },
+      },
+    } as Record<string, DatafileSchema>;
+    const order = setup(schemas).get("order");
+    const income = (text: string) =>
+      order.fromFormData([["income", text]] as [string, string][]) as { income?: unknown };
+    const weight = (text: string) =>
+      order.fromFormData([["weight", text]] as [string, string][]) as { weight?: unknown };
+    // Fifty five thousand as a Dutch or German reader writes it is never fifty five.
+    expect(["55000", " -12 ", "+7", "00012"].map((text) => income(text).income)).toEqual([
+      55000, -12, 7, 12,
+    ]);
+    expect(
+      ["55.000", "55,000", "1e3", ".5", "5.", "1.5", "0x10"].map((text) => income(text).income),
+    ).toEqual(["55.000", "55,000", "1e3", ".5", "5.", "1.5", "0x10"]);
+    expect(["1e3", ".5", "5.", "-1.5E-2"].map((text) => weight(text).weight)).toEqual([
+      1000, 0.5, 5, -0.015,
+    ]);
+    expect(["55,5", "1_000", "Infinity", "0x10"].map((text) => weight(text).weight)).toEqual([
+      "55,5",
+      "1_000",
+      "Infinity",
+      "0x10",
+    ]);
+    expect(order.validate(income("55.000")).issues).toMatchObject([
+      { code: "type", path: ["income"] },
+    ]);
+  });
+
   test("what a failed submit leaves out of a list leaves no hole in it", async () => {
     const left = async (path: string) => {
       const action = formAction(setup({ invites }).get("invites"), () => ({}), {

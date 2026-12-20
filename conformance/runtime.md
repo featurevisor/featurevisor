@@ -1312,10 +1312,13 @@ these behaviours sit beside them:
     `a[]` adds an item. The same name given again adds an item to a list, and
     takes the place of the value before for any other field. A name the schema
     has no field for is left out.
-  - Text for a number is one when it is written as one and a number can hold it,
-    a safe integer for an `integer`, and stays text otherwise, so an ID of
-    twenty digits fails rather than changes. `on` and `true` are true and `false`
-    is false. Any other text stays as it is.
+  - Text for an `integer` is one when it is a sign and digits, white space
+    around them aside, and a safe integer holds it. Text for a `number` is one
+    when it is a decimal, with a point and an exponent as number inputs post
+    them, and a double holds it. Any other text stays text, so `55.000` or
+    `1e3` in an integer field and an ID of twenty digits fail rather than
+    change. `on` and `true` are true and `false` is false. Any other text stays
+    as it is.
   - An empty text leaves its field out, or makes it null where the field takes
     null and is no list. The row it sits in is still there.
   - Rows keep their index, and a row of objects that nothing was read for is an

@@ -5,7 +5,10 @@ import { locate } from "./store.js";
 
 type Container = Record<string, unknown> | unknown[];
 
+/** What a `number` field reads: a decimal with a point and an exponent, as number inputs post them. */
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+/** What an `integer` field reads: a sign and digits, so `55.000` or `1e3` stay text its type refuses. */
+const INTEGER = /^[+-]?\d+$/;
 
 /** The one kind every listed value has, so `enum: [1, 2]` reads as a number, or undefined. */
 function listedType(values: unknown[]): string | undefined {
@@ -33,7 +36,7 @@ function readText(raw: FormDataEntryValue, type: string | undefined): unknown {
   if (typeof raw !== "string") return raw;
   if (type === "integer" || type === "number") {
     const trimmed = raw.trim();
-    if (!NUMBER.test(trimmed)) return raw;
+    if (!(type === "integer" ? INTEGER : NUMBER).test(trimmed)) return raw;
     const number = Number(trimmed);
     // One a number cannot hold stays the text it was, which its rules refuse, rather than another number.
     const held =
