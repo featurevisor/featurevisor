@@ -652,7 +652,7 @@ export function diffDefinitions(
       if (!delivering.length) continue;
       result.widened.push({ key, ...(set ? { set } : {}), reasons, targets: deliveringKeys });
       result.warnings.push(
-        `Schema "${key}"${set ? ` in set "${set}"` : ""} now accepts values it rejected before: ${reasons.join(", ")}. Target ${delivering.join(", ")} delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.`,
+        `Schema "${key}"${set ? ` in set "${set}"` : ""} now accepts values it rejected before: ${reasons.join(", ")}. ${delivering.length === 1 ? "Target" : "Targets"} ${listed(delivering)} ${delivering.length === 1 ? "delivers" : "deliver"} it to applications, whose code may not expect them. Regenerate their types and release them before this change.`,
       );
     }
   }

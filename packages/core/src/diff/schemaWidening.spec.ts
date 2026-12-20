@@ -362,6 +362,23 @@ describe("diff: widening a delivered schema", () => {
     ]);
   });
 
+  test("names several targets that deliver it in a list, with the verb to match", () => {
+    write("targets/api.yml", "description: API\ntag: web\n");
+    write("targets/forms.yml", "description: Forms\ntag: web\n");
+    const from = commit();
+    write(
+      "schemas/address.yml",
+      "description: Address\ntype: object\nproperties:\n  city:\n    type: string\n    maxLength: 50\n",
+    );
+    const to = commit();
+
+    const result = diffDefinitions(root, getProjectConfig(root), { from, to });
+
+    expect(result.warnings).toEqual([
+      'Schema "address" now accepts values it rejected before: city.maxLength raised from 20 to 50. Targets "api", "forms" and "web" deliver it to applications, whose code may not expect them. Regenerate their types and release them before this change.',
+    ]);
+  });
+
   test("--fail-on=widening exits with 1 when a delivered schema widens, and 0 without it", async () => {
     const from = git("rev-parse", "HEAD");
     write(
