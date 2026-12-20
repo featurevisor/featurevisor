@@ -51,3 +51,7 @@ properties:
   rowTitle:
     description: How a summary names a row of a list, such as `Guest {n}`
     type: string
+
+  submitLabel:
+    description: Text, or a translation key, on the button that submits the form
+    type: string
