@@ -330,7 +330,7 @@ describe("schema.ts :: refineEnumMatchesType", () => {
     expect(issues.some((i) => issueMessage(i).includes("index 1"))).toBe(true);
   });
 
-  it("recurses into items and adds issue for enum mismatch in items", () => {
+  it("leaves items to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineEnumMatchesType(
       {
@@ -340,11 +340,10 @@ describe("schema.ts :: refineEnumMatchesType", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["items", "enum", 1]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into properties and adds issue for enum mismatch in property", () => {
+  it("leaves properties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineEnumMatchesType(
       {
@@ -356,11 +355,10 @@ describe("schema.ts :: refineEnumMatchesType", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["properties", "level", "enum", 2]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into oneOf branches", () => {
+  it("leaves oneOf branches to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineEnumMatchesType(
       {
@@ -372,11 +370,10 @@ describe("schema.ts :: refineEnumMatchesType", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["oneOf", 1, "enum", 1]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into additionalProperties", () => {
+  it("leaves additionalProperties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineEnumMatchesType(
       {
@@ -386,8 +383,7 @@ describe("schema.ts :: refineEnumMatchesType", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["additionalProperties", "enum", 1]);
+    expect(issues).toHaveLength(0);
   });
 
   it("does nothing when schema is null or not an object", () => {
@@ -450,7 +446,7 @@ describe("schema.ts :: refineMinimumMaximum", () => {
     expect(issues).toHaveLength(0);
   });
 
-  it("recurses into items", () => {
+  it("leaves items to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineMinimumMaximum(
       {
@@ -460,11 +456,10 @@ describe("schema.ts :: refineMinimumMaximum", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["items", "minimum"]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into additionalProperties", () => {
+  it("leaves additionalProperties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineMinimumMaximum(
       {
@@ -474,8 +469,7 @@ describe("schema.ts :: refineMinimumMaximum", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["additionalProperties", "minimum"]);
+    expect(issues).toHaveLength(0);
   });
 });
 
@@ -535,7 +529,7 @@ describe("schema.ts :: refineStringLengthPattern", () => {
     expect(issueMessage(issues[0])).toContain("index 1");
   });
 
-  it("recurses into items and properties", () => {
+  it("leaves items and properties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineStringLengthPattern(
       {
@@ -547,11 +541,10 @@ describe("schema.ts :: refineStringLengthPattern", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["properties", "code", "minLength"]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into additionalProperties", () => {
+  it("leaves additionalProperties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineStringLengthPattern(
       {
@@ -561,8 +554,7 @@ describe("schema.ts :: refineStringLengthPattern", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["additionalProperties", "minLength"]);
+    expect(issues).toHaveLength(0);
   });
 });
 
@@ -620,7 +612,7 @@ describe("schema.ts :: refineArrayItems", () => {
     expect(issues[0].path).toEqual(["enum", 1]);
   });
 
-  it("recurses into items", () => {
+  it("leaves items to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineArrayItems(
       {
@@ -630,11 +622,10 @@ describe("schema.ts :: refineArrayItems", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["items", "minItems"]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into additionalProperties", () => {
+  it("leaves additionalProperties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineArrayItems(
       {
@@ -649,8 +640,7 @@ describe("schema.ts :: refineArrayItems", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["additionalProperties", "minItems"]);
+    expect(issues).toHaveLength(0);
   });
 });
 

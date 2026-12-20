@@ -77,8 +77,9 @@ type SchemaLike = {
 };
 
 /**
- * Recursively validates that when a schema has both `type` and `enum`, every enum value matches the type.
- * Also recurses into oneOf branches.
+ * Validates that when a schema has both `type` and `enum`, every enum value
+ * matches the type. Each node it is called on: a schema's child nodes run it
+ * themselves, so an error is reported once.
  */
 export function refineEnumMatchesType(
   schema: SchemaLike,
@@ -100,37 +101,11 @@ export function refineEnumMatchesType(
       }
     }
   }
-  if (schema.items && typeof schema.items === "object") {
-    refineEnumMatchesType(schema.items as SchemaLike, [...pathPrefix, "items"], ctx);
-  }
-  if (schema.properties && typeof schema.properties === "object") {
-    for (const k of Object.keys(schema.properties)) {
-      refineEnumMatchesType(
-        schema.properties[k] as SchemaLike,
-        [...pathPrefix, "properties", k],
-        ctx,
-      );
-    }
-  }
-  if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-    refineEnumMatchesType(
-      schema.additionalProperties as SchemaLike,
-      [...pathPrefix, "additionalProperties"],
-      ctx,
-    );
-  }
-  if (schema.oneOf && Array.isArray(schema.oneOf)) {
-    schema.oneOf.forEach((branch, i) => {
-      if (branch && typeof branch === "object") {
-        refineEnumMatchesType(branch as SchemaLike, [...pathPrefix, "oneOf", i], ctx);
-      }
-    });
-  }
 }
 
 /**
  * Validates that when a schema has type "integer" or "number", minimum <= maximum when both set,
- * and const/enum values (if present) fall within the range.
+ * and const/enum values (if present) fall within the range. Child nodes run it themselves.
  */
 export function refineMinimumMaximum(
   schema: SchemaLike,
@@ -189,32 +164,6 @@ export function refineMinimumMaximum(
         }
       }
     }
-  }
-  if (schema.items && typeof schema.items === "object") {
-    refineMinimumMaximum(schema.items as SchemaLike, [...pathPrefix, "items"], ctx);
-  }
-  if (schema.properties && typeof schema.properties === "object") {
-    for (const k of Object.keys(schema.properties)) {
-      refineMinimumMaximum(
-        schema.properties[k] as SchemaLike,
-        [...pathPrefix, "properties", k],
-        ctx,
-      );
-    }
-  }
-  if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-    refineMinimumMaximum(
-      schema.additionalProperties as SchemaLike,
-      [...pathPrefix, "additionalProperties"],
-      ctx,
-    );
-  }
-  if (schema.oneOf && Array.isArray(schema.oneOf)) {
-    schema.oneOf.forEach((branch, i) => {
-      if (branch && typeof branch === "object") {
-        refineMinimumMaximum(branch as SchemaLike, [...pathPrefix, "oneOf", i], ctx);
-      }
-    });
   }
 }
 
@@ -318,7 +267,8 @@ export function refineSchemaFormat(
 }
 
 /**
- * Validate string lengths, patterns and their literal values recursively.
+ * Validate string lengths, patterns and their literal values at one node, as
+ * its child nodes run it themselves, so an error is reported once.
  * Patterns compile with the `u` flag, as `@featurevisor/schemas` reads them. A
  * pattern that compiles only without it is an error in a schema file, and a
  * warning in a variable's schema until the next major version, which lint
@@ -421,44 +371,6 @@ export function refineStringLengthPattern(
       }
     }
   }
-  if (schema.items && typeof schema.items === "object") {
-    refineStringLengthPattern(
-      schema.items as SchemaLike,
-      [...pathPrefix, "items"],
-      ctx,
-      withoutUnicode,
-    );
-  }
-  if (schema.properties && typeof schema.properties === "object") {
-    for (const k of Object.keys(schema.properties)) {
-      refineStringLengthPattern(
-        schema.properties[k] as SchemaLike,
-        [...pathPrefix, "properties", k],
-        ctx,
-        withoutUnicode,
-      );
-    }
-  }
-  if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-    refineStringLengthPattern(
-      schema.additionalProperties as SchemaLike,
-      [...pathPrefix, "additionalProperties"],
-      ctx,
-      withoutUnicode,
-    );
-  }
-  if (schema.oneOf && Array.isArray(schema.oneOf)) {
-    schema.oneOf.forEach((branch, i) => {
-      if (branch && typeof branch === "object") {
-        refineStringLengthPattern(
-          branch as SchemaLike,
-          [...pathPrefix, "oneOf", i],
-          ctx,
-          withoutUnicode,
-        );
-      }
-    });
-  }
 }
 
 /**
@@ -524,7 +436,7 @@ function valueDeepEqualForRefine(a: unknown, b: unknown): boolean {
 
 /**
  * Validates that when a schema has type "array", minItems <= maxItems when both set,
- * and const/enum array values (if present) satisfy length and uniqueItems.
+ * and const/enum array values (if present) satisfy length and uniqueItems. Child nodes run it themselves.
  */
 export function refineArrayItems(
   schema: SchemaLike,
@@ -582,28 +494,6 @@ export function refineArrayItems(
       const v = schema.enum[i];
       if (Array.isArray(v)) checkArray(v, [...pathPrefix, "enum", i]);
     }
-  }
-  if (schema.items && typeof schema.items === "object") {
-    refineArrayItems(schema.items as SchemaLike, [...pathPrefix, "items"], ctx);
-  }
-  if (schema.properties && typeof schema.properties === "object") {
-    for (const k of Object.keys(schema.properties)) {
-      refineArrayItems(schema.properties[k] as SchemaLike, [...pathPrefix, "properties", k], ctx);
-    }
-  }
-  if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-    refineArrayItems(
-      schema.additionalProperties as SchemaLike,
-      [...pathPrefix, "additionalProperties"],
-      ctx,
-    );
-  }
-  if (schema.oneOf && Array.isArray(schema.oneOf)) {
-    schema.oneOf.forEach((branch, i) => {
-      if (branch && typeof branch === "object") {
-        refineArrayItems(branch as SchemaLike, [...pathPrefix, "oneOf", i], ctx);
-      }
-    });
   }
 }
 

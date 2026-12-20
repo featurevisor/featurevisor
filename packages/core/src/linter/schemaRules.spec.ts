@@ -251,6 +251,45 @@ properties:
   });
 });
 
+it("reports a rule's error once, however deep its field is", async () => {
+  const field = (indent: string) =>
+    [
+      "size:",
+      "  type: string",
+      "  enum: [s, 2]",
+      "slug:",
+      "  type: string",
+      "  pattern: ^[a-z\\_]+$",
+      "count:",
+      "  type: integer",
+      "  minimum: 5",
+      "  maximum: 2",
+      "tags:",
+      "  type: array",
+      "  items:",
+      "    type: string",
+      "  minItems: 5",
+      "  maxItems: 2",
+    ]
+      .map((line) => indent + line)
+      .join("\n");
+  const { errors } = await lint({
+    a: `type: object\nproperties:\n${field("  ")}\n  box:\n    type: object\n    properties:\n${field("      ")}\n`,
+  });
+  const messages = [
+    'size.enum.1: Enum value at index 1 (2) does not match type "string". All enum values must be of the same type as `type`.',
+    'slug.pattern: `pattern` "^[a-z\\_]+$" compiles only without the u flag, which schemas read patterns with. Write it as "^[a-z_]+$".',
+    'count.minimum: When `type` is "integer", `minimum` (5) must be less than or equal to `maximum` (2).',
+    'tags.minItems: When `type` is "array", `minItems` (5) must be less than or equal to `maxItems` (2).',
+  ];
+  expect([...errors].sort()).toEqual(
+    [
+      ...messages.map((message) => `properties.${message}`),
+      ...messages.map((message) => `properties.box.properties.${message}`),
+    ].sort(),
+  );
+});
+
 it("says what to write when a mutation's path reaches nothing", async () => {
   const { errors } = await lint({
     a: `type: object
