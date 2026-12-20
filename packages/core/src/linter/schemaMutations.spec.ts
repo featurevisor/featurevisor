@@ -1249,6 +1249,30 @@ ${indent(conditions)}
     expect(await found("      input: name\n      operator: includes\n      value: a")).toEqual([
       [`${at}.value`, 'Operator "includes" can only be used with array fields.'],
     ]);
+    // Text that is not a date never matches before or after, so a rule written so would report every value or none.
+    expect(
+      await found("      input: name\n      operator: after\n      value: 2026-01-01"),
+    ).toEqual([
+      [`${at}.value`, 'Operator "after" can only be used with fields of format date or date-time.'],
+    ]);
+    expect(
+      await found(
+        "      input: name\n      operator: before\n      valueFrom:\n        input: end",
+      ),
+    ).toEqual([
+      [
+        `${at}.value`,
+        'Operator "before" can only be used with fields of format date or date-time.',
+      ],
+    ]);
+    expect(
+      await found("      input: end\n      operator: after\n      valueFrom:\n        input: name"),
+    ).toEqual([
+      [
+        `${at}.valueFrom.input`,
+        'Field "name" is of another type, so "after" cannot compare "end" with it.',
+      ],
+    ]);
     expect(
       await found(
         "      input: age\n      operator: equals\n      valueFrom:\n        input: name",

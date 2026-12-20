@@ -642,6 +642,19 @@ function validateLeafCondition(
     return;
   }
 
+  // A field's text that is not a date never matches before or after, so it must say it holds one.
+  if (
+    dateOperators.includes(data.operator) &&
+    noun === "field" &&
+    !leafTypes.includes("date-time")
+  ) {
+    addIssue(
+      context,
+      `Operator "${data.operator}" can only be used with fields of format date or date-time.`,
+    );
+    return;
+  }
+
   if (
     dateOperators.includes(data.operator) &&
     !leafTypes.some((type) => ["string", "date-time"].includes(type))
