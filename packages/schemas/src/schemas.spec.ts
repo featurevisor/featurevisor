@@ -3694,6 +3694,51 @@ describe("numbers and keys that belong together", () => {
   });
 });
 
+describe("dependents of a change to one use of a schema", () => {
+  test("names what the schema's own mutations require, which the change undoes", () => {
+    const when = (input: string) => [{ input, operator: "exists" }];
+    const schemas = {
+      account: {
+        hash: "a1",
+        type: "object",
+        properties: { guest: { type: "boolean" }, holder: { schema: "person" } },
+        mutations: [
+          {
+            key: "guest",
+            conditions: when("guest"),
+            operations: [{ op: "set", path: ["properties", "holder", "required"], value: [] }],
+          },
+        ],
+      } as never,
+      person: {
+        hash: "p1",
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          phone: { type: "string" },
+          sms: { type: "boolean" },
+        },
+        required: ["name"],
+        mutations: [
+          {
+            key: "sms",
+            conditions: when("sms"),
+            operations: [{ op: "appendUnique", path: ["required"], value: "phone" }],
+          },
+        ],
+      } as never,
+    };
+    const { s } = setup({}, { ...datafile(), schemas });
+    const account = s.get("account");
+    const codes = (value: object) =>
+      (account.validate(value).issues || []).map(({ path }) => path.join("."));
+
+    expect(codes({ holder: { sms: true } })).toEqual(["holder.name", "holder.phone"]);
+    expect(codes({ guest: true, holder: { sms: true } })).toEqual([]);
+    expect(account.dependents("guest").sort()).toEqual(["holder.name", "holder.phone"]);
+  });
+});
+
 describe("issues a server sends", () => {
   test("an issue survives JSON, and places as a validation's own does, beside one with a server's code", () => {
     const { s } = setup();

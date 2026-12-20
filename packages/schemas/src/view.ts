@@ -342,6 +342,8 @@ interface Written {
   rest: unknown[];
   /** The field's node as the operation writes it, with nothing but what it writes. */
   part: unknown;
+  /** The schemas its path goes past, each with the field that references it. */
+  past: { at: string; node: Node }[];
 }
 
 /** Follows an operation's path through `properties`, `items` and references to the field it writes into. */
@@ -351,8 +353,16 @@ function writtenBy(operation: Node, node: Node, resolve: Resolve): Written {
   let owner: string | undefined;
   let before: unknown = node;
   let index = 0;
+  const past: Written["past"] = [];
   while (index < path.length) {
     const next = path[index + 1];
+    const passed: unknown[] = [];
+    for (let each = before; isPlainObject(each) && typeof each.schema === "string"; ) {
+      each = referenceOf(each, resolve);
+      if (!isPlainObject(each) || passed.indexOf(each) !== -1) break;
+      passed.push(each);
+      past.push({ at, node: each });
+    }
     before = followNode(before, resolve);
     if (path[index] === "properties" && typeof next === "string") {
       owner = at;
@@ -378,7 +388,7 @@ function writtenBy(operation: Node, node: Node, resolve: Resolve): Written {
     if (typeof key === "string") setOwn((part = {}) as Node, key, inside);
     else part = [inside];
   }
-  return { at, owner, before, rest, part };
+  return { at, owner, before, rest, part, past };
 }
 
 /** Every operation of a node's mutations, with its mutation and what it writes. */
@@ -417,13 +427,14 @@ const LISTS_FIELDS: ReadonlyArray<unknown> = ["required", "dependentRequired"];
  * The fields, relative to a node, that one of its mutation's operations
  * changes: the field it writes into, or for a change to what that object
  * requires, every field it names. One that sets or removes a whole list changes
- * every field the list can hold too, whether the node or another mutation put
- * it there. A change to `messages` changes no rule.
+ * every field the list can hold too, whether the node, another mutation or a
+ * schema it reaches into put it there. A change to `messages` changes no rule.
  */
 function changedFields(
   { op, value }: Node,
-  { at, before, rest }: Written,
+  { at, before, rest, past }: Written,
   listed: (at: string, keyword: string) => unknown[],
+  resolve: Resolve,
 ): string[] {
   const keyword = rest[0] as string;
   if (LISTS_FIELDS.indexOf(keyword) !== -1) {
@@ -432,6 +443,11 @@ function changedFields(
     if (op === "set" || op === "remove") {
       namesIn(childOf(before, keyword), names);
       listed(at, keyword).forEach((other) => namesIn(other, names));
+      // A change to one use of a schema comes after the schema's own, so it undoes those too.
+      for (const { at: from, node } of past)
+        for (const { operation, written } of writesOf(node, resolve))
+          if (placed(from, written.at) === at && written.rest[0] === keyword)
+            namesIn(operation.value, names);
     }
     return names.map((name) => placed(at, name));
   }
@@ -471,7 +487,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
         .filter(({ written }) => written.at === field && written.rest[0] === keyword)
         .map(({ operation }) => operation.value);
     for (const { mutation, operation, written } of writes) {
-      const fields = changedFields(operation, written, listed);
+      const fields = changedFields(operation, written, listed, resolve);
       // A field written whole is excluded, or not, as what is written says.
       const excludes = !written.rest.length || childOf(written.part, "excluded") !== undefined;
       inputsOf(mutation.conditions, (path) =>
