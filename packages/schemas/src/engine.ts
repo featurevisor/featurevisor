@@ -32,6 +32,61 @@ export interface Position extends MessageLookup {
   readonly around?: unknown;
 }
 
+/**
+ * A field's or an item's place below another, whose paths are made only when
+ * an issue asks for them, so a value that passes allocates none for each of
+ * its fields. `mkey` is what the message path adds: the key, `"[]"` for an
+ * item, `"*"` for an open object's value, or nothing for a key the object
+ * words itself.
+ */
+class Place implements Position {
+  private madePath?: PathKey[];
+  private madeMpath?: ReadonlyArray<string>;
+  readonly depth: number;
+  readonly mdepth: number;
+
+  constructor(
+    private readonly parent: Position,
+    private readonly key: PathKey,
+    private readonly mkey: string | undefined,
+    readonly scopes: ReadonlyArray<MessageScope>,
+    readonly around?: unknown,
+    readonly title?: string,
+  ) {
+    this.depth = depthOf(parent) + 1;
+    this.mdepth = mdepthOf(parent) + (mkey === undefined ? 0 : 1);
+  }
+
+  get path(): ReadonlyArray<PathKey> {
+    return this.madePath || (this.madePath = [...this.parent.path, this.key]);
+  }
+
+  get mpath(): ReadonlyArray<string> {
+    if (!this.madeMpath)
+      this.madeMpath =
+        this.mkey === undefined ? this.parent.mpath : [...this.parent.mpath, this.mkey];
+    return this.madeMpath;
+  }
+
+  /** The same place, under other messages and a title. */
+  within(scopes: ReadonlyArray<MessageScope>, title: string | undefined): Place {
+    const place = new Place(this.parent, this.key, this.mkey, scopes, this.around, title);
+    place.madePath = this.madePath;
+    place.madeMpath = this.madeMpath;
+    return place;
+  }
+}
+
+/** How deep in the value a place is, without making its path. */
+function depthOf(at: Position): number {
+  return at instanceof Place ? at.depth : at.path.length;
+}
+
+/** How long a place's message path is, without making it. */
+function mdepthOf(at: Position): number {
+  return at instanceof Place ? at.mdepth : at.mpath.length;
+}
+
 /** One validation: where issues go and how they are worded. */
 export interface Run {
   readonly schema: string;
@@ -650,9 +705,8 @@ function compileArray(node: Node, resolve: Resolve): ValidateTyped {
     }
     const repeated = unique ? repeatedAt(list) : -1;
     if (repeated !== -1) report(run, at, "uniqueItems", { index: repeated });
-    const mpath = [...at.mpath, "[]"];
     for (let index = 0; index < list.length; index++) {
-      const item = { path: [...at.path, index], mpath, scopes: at.scopes, around: at.around };
+      const item = new Place(at, index, "[]", at.scopes, at.around);
       if (items) items(list[index], run, item);
       else if (typeof list[index] !== "string") {
         // An array without `items` holds strings only.
@@ -664,7 +718,7 @@ function compileArray(node: Node, resolve: Resolve): ValidateTyped {
 
 /** Where a key an object has no field for sits, worded by the object's messages, without a title of its own. */
 function untitled(at: Position, key: string): Position {
-  return { path: [...at.path, key], mpath: at.mpath, scopes: at.scopes };
+  return new Place(at, key, undefined, at.scopes);
 }
 
 function isPrimitive(value: unknown): boolean {
@@ -744,21 +798,11 @@ function compileObject(node: Node, resolve: Resolve): Validate {
       if (child === undefined) continue;
       const property = compiledProperties.get(key);
       if (property) {
-        property(child, run, {
-          path: [...at.path, key],
-          mpath: [...at.mpath, key],
-          scopes: at.scopes,
-          around: object,
-        });
+        property(child, run, new Place(at, key, key, at.scopes, object));
       } else if (additional === true) {
         continue;
       } else if (compiledAdditional) {
-        compiledAdditional(child, run, {
-          path: [...at.path, key],
-          mpath: [...at.mpath, "*"],
-          scopes: at.scopes,
-          around: object,
-        });
+        compiledAdditional(child, run, new Place(at, key, "*", at.scopes, object));
       } else if (properties || additional !== undefined) {
         // Anything but `true` or a schema, `false` included, takes no key beyond `properties`.
         // An extra key has no field of its own, so the object that rejects it words its issue, without a title.
@@ -786,7 +830,7 @@ function compileRules(node: Node, resolve: Resolve): Validate {
     return (value, run, at) => {
       const depth = run.depth || 0;
       const following = run.following || (run.following = []);
-      const level = at.path.length;
+      const level = depthOf(at);
       let loops = depth >= MAX_REFERENCE_DEPTH;
       // A walk only goes deeper into the value, so the same key at the same depth is the same value.
       for (let index = following.length - 2; !loops && index >= 0; index -= 2)
@@ -1116,7 +1160,7 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
       const issue = run.issues[position] as { mutation?: string } & SchemaIssue;
       // A mutation inside the node applies last, so its claim stands.
       if (issue.mutation !== undefined) continue;
-      const [rule, whole] = ruleOf(rules, issue.path.slice(at.path.length), issue, resolve);
+      const [rule, whole] = ruleOf(rules, issue.path.slice(depthOf(at)), issue, resolve);
       // An issue entry's issue sits at its own path, so the mutation is one that changed `issues`.
       const sets =
         issue.code === "refine"
@@ -1209,7 +1253,7 @@ function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate 
     const before = run.shapes ? run.shapes.length : 0;
     rules(value, run, at);
     if (!isPlainObject(value)) return;
-    const found = (run.shapes || []).slice(before).map((path) => path.slice(at.path.length));
+    const found = (run.shapes || []).slice(before).map((path) => path.slice(depthOf(at)));
     // `input` reads the value at this node, as a mutation's conditions do.
     const readers = inputReaders(value);
     for (const [index, entry] of entries.entries()) {
@@ -1224,7 +1268,7 @@ function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate 
       parts.forEach((part, depth) => {
         field = childOf(resolveNode(field, resolve, held)?.properties, part);
         held = childOf(held, part);
-        ownScopes(field, at.mpath.length + depth + 1, resolve, scopes);
+        ownScopes(field, mdepthOf(at) + depth + 1, resolve, scopes);
       });
       const target: Position = {
         path: [...at.path, ...parts],
@@ -1360,11 +1404,14 @@ export function compileNode(node: unknown, resolve: Resolve): Validate {
   const messages = isPlainObject(node.messages) ? (node.messages as SchemaMessages) : undefined;
   const title = ownTitle(node.annotations);
   if (!messages && title === undefined) return rules;
-  return (value, run, at) =>
-    rules(value, run, {
-      ...at,
-      scopes: messages ? [...at.scopes, { messages, base: at.mpath.length }] : at.scopes,
-      // A reference's own title wins over the title of the schema it references.
-      title: at.title ?? title,
-    });
+  return (value, run, at) => {
+    const scopes = messages ? [...at.scopes, { messages, base: mdepthOf(at) }] : at.scopes;
+    // A reference's own title wins over the title of the schema it references.
+    const titled = at.title ?? title;
+    rules(
+      value,
+      run,
+      at instanceof Place ? at.within(scopes, titled) : { ...at, scopes, title: titled },
+    );
+  };
 }
