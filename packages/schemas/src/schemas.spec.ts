@@ -5797,3 +5797,93 @@ describe("readOnly on an object", () => {
     expect(handle.withInput({}).field("bank.iban").annotations.readOnly).toBeUndefined();
   });
 });
+
+describe("a change to a group or a list, and a handle's checks", () => {
+  const contacts = {
+    hash: "con1",
+    type: "object",
+    properties: {
+      contact: { type: "string" },
+      summary: { type: "string" },
+      notifications: {
+        type: "object",
+        properties: { sms: { type: "boolean" }, phone: { type: "string" } },
+        mutations: [
+          {
+            key: "smsOn",
+            conditions: [{ input: "sms", operator: "equals", value: true }],
+            operations: [{ op: "appendUnique", path: ["required"], value: "phone" }],
+          },
+        ],
+      },
+      invites: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { name: { type: "string" }, email: { type: "string" } },
+          mutations: [
+            {
+              key: "named",
+              conditions: [{ input: "name", operator: "exists" }],
+              operations: [{ op: "appendUnique", path: ["required"], value: "email" }],
+            },
+          ],
+        },
+      },
+      emergencyContacts: {
+        type: "array",
+        items: { type: "object", properties: { primary: { type: "boolean" } } },
+      },
+    },
+    mutations: [
+      {
+        key: "smsContact",
+        conditions: [{ input: "notifications.sms", operator: "equals", value: true }],
+        operations: [{ op: "appendUnique", path: ["required"], value: "contact" }],
+      },
+    ],
+  };
+  const { s } = setup(undefined, datafile({ contacts } as never));
+  const handle = s.get("contacts", {
+    refine: [
+      {
+        key: "uniqueEmail",
+        path: "invites[].email",
+        reads: ["invites[].email"],
+        check: () => true,
+      },
+      { key: "summaryFits", path: "summary", reads: ["invites[].email"], check: () => true },
+      {
+        key: "onePrimary",
+        path: "emergencyContacts",
+        reads: ["emergencyContacts[].primary"],
+        check: (rows: Array<{ primary?: boolean }>) =>
+          rows.filter((row) => row.primary).length === 1,
+      },
+      {
+        key: "rowFits",
+        path: "emergencyContacts[]",
+        reads: ["emergencyContacts[].primary"],
+        check: (row: { primary?: boolean }) => row.primary !== undefined,
+      },
+      { key: "needsContact", path: "emergencyContacts", reads: ["contact"], check: () => false },
+    ],
+  });
+
+  test("a field's handle runs a check that reads only inside the field", () => {
+    const rows = [{ primary: true }, { primary: true }];
+    expect(
+      handle
+        .field("emergencyContacts")
+        .validate(rows)
+        .issues?.map((issue) => issue.code),
+    ).toEqual(["refine"]);
+    expect(handle.field("emergencyContacts").validate([{ primary: true }]).issues).toBeUndefined();
+    // A row's handle does not hold the other rows that `[]` names, so it runs none of them.
+    const one = [{ primary: true }, {}];
+    const issues = handle.field("emergencyContacts").validate(one).issues!;
+    expect(issues.map((issue) => issue.path)).toEqual([[1]]);
+    // A row's handle does not hold the other rows that a read of `[]` names, so it runs none of them.
+    expect(handle.field("emergencyContacts.1").validate({}).issues).toBeUndefined();
+  });
+});

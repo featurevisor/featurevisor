@@ -1488,6 +1488,15 @@ these behaviours sit beside them:
   date, a function or `undefined`, fails the check closed as a check that
   throws does, with `refineError` and `schema_check_error`, whose error names
   the param.
+- A field's handle runs the checks at or inside it. Outside a view taken at
+  the schema's root it runs a check with `reads` only when every read lies
+  inside what the handle holds: the read starts with the handle's steps, each
+  the same, a key with the same key, an index with the same index and `[]` with
+  `[]`. A read of `[]` against a handle at an index names the other rows, so it
+  lies outside. The reads it runs are relative to the handle, as the check's
+  path is, since the issues it matches them against are. A check with a read
+  outside is left out, since it may need fields the handle cannot see. In a view
+  from the root every check runs and nothing changes.
 - A handle's methods refuse options they do not take, such as a context
   passed where `{ context }` belongs, with an error naming the shape they take,
   since ignoring a key could turn a server's rules off without a word. Where a

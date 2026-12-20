@@ -323,6 +323,21 @@ function covers(step: PathStep, own: PathStep): boolean {
   return own.kind === "index" && own.index === step.index;
 }
 
+/** Whether two steps are the same: the same key, the same index, or `[]` with `[]`. */
+function sameStep(step: PathStep, other: PathStep | undefined): boolean {
+  return (
+    !!other &&
+    step.kind === other.kind &&
+    (step.kind !== "key" || step.key === (other as typeof step).key) &&
+    (step.kind !== "index" || step.index === (other as typeof step).index)
+  );
+}
+
+/** Whether steps start with the given ones, each the same. */
+function startsWith(steps: PathStep[], start: PathStep[]): boolean {
+  return start.every((step, at) => sameStep(step, steps[at]));
+}
+
 /**
  * Where a check's params hold more than JSON values, such as a date, a
  * function, `undefined` or `NaN`, as a path from the params, or undefined
@@ -821,11 +836,20 @@ export class SchemaHandleImpl {
         return;
       }
       // A field's handle carries the checks at or inside it. One that reads other
-      // fields needs the whole input, which only a view from the schema's root holds.
-      if ((reads.length > 0 && !this.inRootView()) || steps.length < this.steps.length) return;
+      // fields needs the whole input, which only a view from the schema's root holds,
+      // unless it reads only inside the field, where the issues it is matched against are.
+      const whole = this.inRootView();
+      if (steps.length < this.steps.length) return;
+      if (!whole && !reads.every((read) => startsWith(read, this.steps))) return;
       // A check's `[]` and `*` reach every item and value, so one at an index or a key too.
       const inside = this.steps.every((own, index) => covers(steps[index], own));
-      if (inside) checks.push({ owner, kind, steps: steps.slice(this.steps.length), reads });
+      if (inside)
+        checks.push({
+          owner,
+          kind,
+          steps: steps.slice(this.steps.length),
+          reads: whole ? reads : reads.map((read) => read.slice(this.steps.length)),
+        });
     };
     for (const source of options?.optionSources || [])
       if (typeof source.lookup === "function") add(source as OptionSource, "lookup");
