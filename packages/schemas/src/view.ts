@@ -968,6 +968,8 @@ export function progressOf(
   value: unknown,
   adjust: Adjust,
   resolve: Resolve,
+  /** What keywords read, so a list of choices a lookup gives is the field's choices now. */
+  read?: Reader,
 ): Progress {
   const required: string[] = [];
   const missing: string[] = [];
@@ -1006,7 +1008,12 @@ export function progressOf(
       const path = joinKey(at, name);
       const given = childOf(value, name);
       required.push(path);
-      if (given === undefined || isEmptyList(given) || !isChoice(field, given, resolve))
+      // The choices it has now, such as those a lookup by another field gives.
+      const choices =
+        read && isNode(field) && readKeywords(field).length > 0
+          ? describeKeywords(field, read, value)
+          : field;
+      if (given === undefined || isEmptyList(given) || !isChoice(choices, given, resolve))
         missing.push(path);
     });
     if (properties) {

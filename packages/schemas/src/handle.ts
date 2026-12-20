@@ -1508,7 +1508,13 @@ export class SchemaHandleImpl {
               : undefined;
             const field = locate(store.resolve, root.node, this.steps, undefined, walk);
             if (!field) return NO_PROGRESS;
-            const result = progressOf(field.node, view ? field.value : {}, adjust, store.resolve);
+            const result = progressOf(
+              field.node,
+              view ? field.value : {},
+              adjust,
+              store.resolve,
+              scope.read || NOTHING_READ,
+            );
             return Object.freeze({
               required: Object.freeze(result.required),
               missing: Object.freeze(result.missing),

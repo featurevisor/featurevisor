@@ -4524,6 +4524,41 @@ describe("progress", () => {
   });
 });
 
+describe("progress and choices a lookup gives", () => {
+  test("a choice a lookup took away counts as missing", () => {
+    const shipping = {
+      hash: "p2",
+      type: "object",
+      properties: {
+        country: { type: "string" },
+        service: {
+          type: "string",
+          enum: {
+            lookup: { table: { de: ["sameDay"], nl: ["overnight", "sameDay"] } },
+            key: { input: "country" },
+          },
+        },
+        services: {
+          type: "array",
+          items: { type: "string", enum: ["overnight", "sameDay"] },
+          maxItems: { lookup: { table: { de: 1, nl: 2 } }, key: { input: "country" } },
+        },
+      },
+      required: ["country", "service"],
+    };
+    const { s } = setup(undefined, datafile({ shipping } as never));
+    const handle = s.get("shipping");
+
+    expect(handle.withInput({ country: "nl", service: "overnight" }).progress.missing).toEqual([]);
+    expect(handle.withInput({ country: "de", service: "overnight" }).progress.missing).toEqual([
+      "service",
+    ]);
+    expect(handle.withInput({ country: "de", service: "sameDay" }).progress.missing).toEqual([]);
+    // With no country yet the lookup has no list, so any choice is one.
+    expect(handle.withInput({ service: "overnight" }).progress.missing).toEqual(["country"]);
+  });
+});
+
 describe("an optional object nobody filled in", () => {
   const joint = {
     hash: "j1",

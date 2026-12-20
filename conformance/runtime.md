@@ -1193,7 +1193,8 @@ these behaviours sit beside them:
   never an object: a required object's own required fields count instead,
   whether it holds a value yet or not. A field is missing when it has no value,
   when it is a list with nothing in it, or when its value, or every item of a
-  list of choices, is no longer one of its choices. `progress` lists an
+  list of choices, is no longer one of its choices, those a keyword reads
+  included, such as a list a lookup gives for the country chosen. `progress` lists an
   object's keys in the order `required` lists them, then those
   `dependentRequired` brings, and then what the objects in it ask for and what
   the fields hold, by field name in order of code points, rows by index. No SDK
