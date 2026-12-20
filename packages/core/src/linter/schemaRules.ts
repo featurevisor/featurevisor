@@ -1,4 +1,5 @@
 import type { Schema } from "@featurevisor/types";
+import { BESIDE_REFERENCE } from "@featurevisor/schemas/internal";
 
 import { forEachSchemaChild, isSchemaNode, type SchemaNode } from "../schemaNodes";
 
@@ -162,6 +163,23 @@ export function getSchemaRuleFindings(
 
   const visit = (node: unknown, path: Path) => {
     if (!isSchemaNode(node)) return;
+    // Beside a reference the rules are the referenced schema's, so only what a use of it can say counts.
+    if (typeof node.schema === "string") {
+      const ignored = Object.keys(node).filter(
+        (name) => node[name] !== undefined && !BESIDE_REFERENCE.includes(name),
+      );
+      if (ignored.length > 0) {
+        const names = ignored.map((name) => `\`${name}\``);
+        const listed =
+          names.length > 1
+            ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
+            : names[0];
+        idle(
+          [...path, ignored[0]],
+          `${listed} beside \`schema\` ${names.length > 1 ? "do" : "does"} nothing, since the rules are those of schema \`${node.schema}\`.`,
+        );
+      }
+    }
     const { type } = node;
     if (typeof type === "string")
       for (const [rule, types] of Object.entries(RULE_TYPES))

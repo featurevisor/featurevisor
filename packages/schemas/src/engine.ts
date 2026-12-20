@@ -415,7 +415,12 @@ export function referenceOf(
 }
 
 /** What sits beside a reference and belongs to the use, so a path to it stays there. */
-const BESIDE_REFERENCE: ReadonlyArray<unknown> = ["schema", "messages", "annotations", "excluded"];
+export const BESIDE_REFERENCE: ReadonlyArray<unknown> = [
+  "schema",
+  "messages",
+  "annotations",
+  "excluded",
+];
 
 /** How much of an operation's path leads to a reference that the rest goes on past, or undefined. */
 export function pastReference(

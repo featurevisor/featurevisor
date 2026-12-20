@@ -47,6 +47,31 @@ async function lint(schemas: Record<string, string>) {
 const clean = { errors: [], warnings: [], codes: [] };
 
 describe("schema rules that do nothing", () => {
+  it("warns of a keyword beside a reference, once for the node, naming the schema", async () => {
+    const result = await lint({
+      email: "type: string\nminLength: 3\n",
+      form: `type: object
+properties:
+  own:
+    schema: email
+    type: string
+    minLength: 1
+    messages:
+      minLength: Too short
+    annotations:
+      title: Email
+    excluded: false
+  plain:
+    schema: email
+`,
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      "properties.own.type: `type` and `minLength` beside `schema` do nothing, since the rules are those of schema `email`.",
+    ]);
+    expect(result.codes).toEqual(["rule_without_effect"]);
+  });
+
   it("warns of a rule beside a type it does not go with, at any depth and once for each", async () => {
     const result = await lint({
       a: `type: object
