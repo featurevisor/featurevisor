@@ -103,8 +103,11 @@ const packages = [
     // The hooks alone, since applications install @featurevisor/schemas beside them,
     // measured at 2,730 when they moved here from @featurevisor/schemas/react. Raised for
     // handles that are new when their rules are, measured at 3,020, and for a view kept
-    // for its input, measured at 3,178.
-    budget: 3_340,
+    // for its input, measured at 3,178. Raised for answers kept by what a check read and
+    // forgotten on request, checks on a whole form while other rules fail, issues worded
+    // again after a language switch and field handles kept from view to view, measured
+    // at 4,547.
+    budget: 4_780,
     external: [
       "react",
       "react-dom",
