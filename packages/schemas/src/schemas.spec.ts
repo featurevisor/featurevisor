@@ -3536,6 +3536,54 @@ describe("what a handle tells a form", () => {
   });
 });
 
+describe("numbers and keys that belong together", () => {
+  const form: DatafileSchema = {
+    hash: "n1",
+    type: "object",
+    properties: {
+      below: { type: "integer", minimum: -7, maximum: 23, multipleOf: 5 },
+      open: { type: "integer", exclusiveMinimum: 5, exclusiveMaximum: 10 },
+      tight: { type: "integer", minimum: 8, exclusiveMinimum: 5 },
+      decimal: { type: "number", exclusiveMinimum: 0.5 },
+      street: { type: "string" },
+      city: { type: "string" },
+    },
+    dependentRequired: { street: ["city"] },
+  };
+
+  test("constraints give the lowest and highest values the rules take", () => {
+    const { s } = setup(undefined, datafile({ form }));
+
+    expect(s.get("form").constraints).toEqual({
+      below: { min: -5, max: 20, step: 5 },
+      open: { min: 6, max: 9, step: 1 },
+      tight: { min: 8, step: 1 },
+      // A decimal above 0.5 can come as close to it as it likes.
+      decimal: { min: 0.5 },
+      street: {},
+      city: {},
+    });
+  });
+
+  test("a field another brings is required in a view, and validated alone says which", () => {
+    const { s } = setup(undefined, datafile({ form }));
+    const handle = s.get("form");
+    const typed = handle.withInput({ street: "Markt" });
+
+    expect(handle.field("city").constraints).toEqual({});
+    expect(typed.field("city").constraints).toEqual({ required: true });
+    expect(handle.field("city").validate(undefined).issues).toBeUndefined();
+    expect(typed.field("city").validate(undefined).issues).toEqual([
+      expect.objectContaining({
+        code: "required",
+        params: { key: "city", dependentOn: "street" },
+      }),
+    ]);
+    expect(handle.reads).toEqual(["street"]);
+    expect(handle.dependents("street")).toEqual(["city"]);
+  });
+});
+
 describe("issues a server sends", () => {
   test("an issue survives JSON, and places as a validation's own does, beside one with a server's code", () => {
     const { s } = setup();

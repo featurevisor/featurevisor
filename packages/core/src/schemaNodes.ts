@@ -155,6 +155,20 @@ export function forEachSchemaMutation(
   }
 }
 
+/**
+ * A node's `mutations` or `issues`: its list, or at a schema's root a list for
+ * each environment, with the path parts that lead to each.
+ */
+export function schemaEntryLists(
+  entries: unknown,
+): { list: unknown[]; path: string[]; environment?: string }[] {
+  if (Array.isArray(entries)) return [{ list: entries, path: [] }];
+  if (!isSchemaNode(entries)) return [];
+  return Object.entries(entries)
+    .filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))
+    .map(([environment, list]) => ({ list, path: [environment], environment }));
+}
+
 /** Whether a schema's root embeds another schema for each environment. */
 export function hasEmbed(schema: unknown): schema is SchemaNode & { embed: unknown } {
   return isSchemaNode(schema) && schema.embed !== undefined;

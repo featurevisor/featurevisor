@@ -29,6 +29,9 @@ const SCHEMA_KEYS = [
   "const",
   "minimum",
   "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
   "minLength",
   "maxLength",
   "pattern",
@@ -38,6 +41,7 @@ const SCHEMA_KEYS = [
   "uniqueItems",
   "properties",
   "required",
+  "dependentRequired",
   "additionalProperties",
 ];
 
@@ -191,7 +195,7 @@ export const HOUSE_STYLE = {
     /** A mutation in a schema's mutations, at any node, with the mutations nested under it last */
     schemaMutation: ["key", "description", "conditions", "mutate", "mutations"],
     /** An entry in a schema's issues, at any object node, with the entries nested under it last */
-    schemaIssue: ["key", "description", "conditions", "path", "message", "issues"],
+    schemaIssue: ["key", "description", "conditions", "path", "params", "message", "issues"],
     target: [
       "promotable",
       "description",

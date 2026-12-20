@@ -2,7 +2,12 @@ import type { ParsedFeature, ParsedVariable, Schema } from "@featurevisor/types"
 import { z } from "zod";
 import { suggestKey } from "./diagnostics";
 import { getPortableTimestamp, isValidVersion } from "@featurevisor/sdk";
-import { formatValueMessage, getSchemaKind, valueMatchesFormat } from "./schemaFormats";
+import {
+  DATE_OPERAND,
+  formatValueMessage,
+  getSchemaKind,
+  valueMatchesFormat,
+} from "./schemaFormats";
 import { getBacktrackingError } from "./regexSafety";
 
 import { resolveVariableSchema } from "./featureSchema";
@@ -421,11 +426,8 @@ function validateOperand(
       );
   } else if (dateOperators.includes(operator)) {
     if (type !== "string") addValueIssue(ctx, `Operator "${operator}" requires a string variable.`);
-    if (typeof value !== "string" || getPortableTimestamp(value) === null)
-      addValueIssue(
-        ctx,
-        `when operator is "${operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-      );
+    if (typeof value !== "string" || getPortableTimestamp(value, true) === null)
+      addValueIssue(ctx, `when operator is "${operator}", ${DATE_OPERAND}`);
   } else if (membershipOperators.includes(operator)) {
     if (["object", "array", "boolean"].includes(type || ""))
       addValueIssue(
@@ -525,12 +527,9 @@ function validateUnknownOperand(
     );
   } else if (
     dateOperators.includes(operator) &&
-    (typeof value !== "string" || getPortableTimestamp(value) === null)
+    (typeof value !== "string" || getPortableTimestamp(value, true) === null)
   ) {
-    addValueIssue(
-      ctx,
-      `when operator is "${operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-    );
+    addValueIssue(ctx, `when operator is "${operator}", ${DATE_OPERAND}`);
   } else if (arrayListOperators.includes(operator)) {
     if (!Array.isArray(value))
       addValueIssue(

@@ -5,7 +5,7 @@ import path from "node:path";
 import { getProjectConfig } from "../config";
 import { Datasource } from "../datasource";
 import { lintProject } from "../linter/lintProject";
-import { findEngineConstructs, isNewerThan, parseEnginesFloor } from ".";
+import { findBuiltConstructs, findEngineConstructs, isNewerThan, parseEnginesFloor } from ".";
 import { ENGINE_CONSTRUCTS, NEXT_RELEASE } from "./constructs";
 
 const example = path.resolve(__dirname, "../../../../examples/example-targets");
@@ -94,6 +94,106 @@ describe("engines: the lowest release a target supports", () => {
       },
       { path: ["force", 0, "conditions", 0, "valueFrom"], construct: "valueFrom.attribute" },
     ]);
+  });
+});
+
+describe("constructs of schemas and dates", () => {
+  const found = (definition: unknown) =>
+    findEngineConstructs("schema", definition).map(({ construct, path }) => [
+      construct,
+      path.join("."),
+    ]);
+
+  it("finds each keyword, format and param where a file writes it, in nodes and mutations", () => {
+    expect(
+      found({
+        type: "object",
+        properties: {
+          email: { type: "string", format: "email" },
+          at: { type: "string", format: "date-time" },
+          rooms: { type: "array", items: { type: "integer", multipleOf: 5 } },
+        },
+        dependentRequired: { email: ["rooms"] },
+        mutations: {
+          production: [
+            {
+              key: "strict",
+              conditions: "*",
+              mutate: {
+                "properties.email.format": "uuid",
+                "properties.rooms.items.exclusiveMinimum": 0,
+                "properties.day": { type: "string", format: "date" },
+                "properties.rooms.items.minimum": 1,
+              },
+              mutations: [
+                {
+                  key: "inner",
+                  conditions: "*",
+                  mutate: { "dependentRequired.email:append": "at" },
+                },
+              ],
+            },
+          ],
+        },
+        issues: [
+          {
+            key: "group",
+            conditions: "*",
+            issues: [{ key: "one", conditions: "*", params: { class: "a" }, message: "One" }],
+          },
+        ],
+      }),
+    ).toEqual([
+      ["schema.dependentRequired", "dependentRequired"],
+      ["schema.format.email", "properties.email.format"],
+      ["schema.multipleOf", "properties.rooms.items.multipleOf"],
+      ["schema.format.uuid", "mutations.production.0.mutate.properties.email.format"],
+      [
+        "schema.exclusiveBounds",
+        "mutations.production.0.mutate.properties.rooms.items.exclusiveMinimum",
+      ],
+      ["schema.format.date", "mutations.production.0.mutate.properties.day.format"],
+      [
+        "schema.dependentRequired",
+        "mutations.production.0.mutations.0.mutate.dependentRequired.email:append",
+      ],
+      ["schema.issueParams", "issues.0.issues.0.params"],
+    ]);
+  });
+
+  it("finds the same in what a datafile carries", () => {
+    const built = {
+      type: "object",
+      hash: "a",
+      properties: { day: { type: "string", format: "date" } },
+      mutations: [
+        {
+          key: "strict",
+          conditions: '[{"attribute":"day","operator":"after","value":"2026-12-24"}]',
+          operations: [{ op: "set", path: ["properties", "day", "format"], value: "email" }],
+        },
+      ],
+      issues: [{ key: "one", conditions: "*", params: { class: "a" }, message: "One" }],
+    };
+    expect([...findBuiltConstructs(built, "schema")].sort()).toEqual([
+      "condition.date",
+      "schema.format.date",
+      "schema.format.email",
+      "schema.issueParams",
+    ]);
+    // A feature's variable named like a keyword is no construct.
+    expect([...findBuiltConstructs({ variables: { multipleOf: 5 } }, "feature")]).toEqual([]);
+  });
+
+  it("finds a date alone in before and after only", () => {
+    const leaf = (operator: string, value: unknown) => ({
+      conditions: [{ attribute: "day", operator, value }],
+    });
+    expect(findEngineConstructs("segment", leaf("before", "2026-12-24"))).toEqual([
+      { construct: "condition.date", path: ["conditions", 0, "value"] },
+    ]);
+    expect(findEngineConstructs("segment", leaf("before", "2026-12-24T00:00:00Z"))).toEqual([]);
+    expect(findEngineConstructs("segment", leaf("equals", "2026-12-24"))).toEqual([]);
   });
 });
 

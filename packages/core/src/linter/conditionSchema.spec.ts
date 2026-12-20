@@ -360,9 +360,26 @@ describe("conditionSchema.ts :: getConditionsZodSchema", () => {
         "ISO 8601",
       );
       expectConditionsFailure(
-        { attribute: "device", operator: "after", value: "2025-12-31" },
-        "ISO 8601",
+        { attribute: "device", operator: "after", value: "2025-12-32" },
+        "use a date YYYY-MM-DD, which is midnight UTC",
       );
+    });
+
+    it("takes a date alone in before and after, for a timestamp, a date or plain text", () => {
+      for (const format of [undefined, "date", "date-time"]) {
+        const conditions = getConditionsZodSchema(
+          minimalProjectConfig(),
+          { day: { description: "A day", type: "string", format } } as any,
+          {},
+        );
+        for (const operator of ["before", "after"]) {
+          const leaf = { attribute: "day", operator, value: "2025-12-31" };
+          expect([format, conditions.safeParse(leaf).success]).toEqual([format, true]);
+        }
+        // A date compares as a time, as a timestamp does.
+        const equals = { attribute: "day", operator: "equals", value: "2025-12-31" };
+        expect(conditions.safeParse(equals).success).toBe(format === undefined);
+      }
     });
 
     it.each([

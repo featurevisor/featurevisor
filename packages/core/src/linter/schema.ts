@@ -57,6 +57,10 @@ type SchemaLike = {
   minLength?: number;
   maxLength?: number;
   pattern?: string;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
+  multipleOf?: number;
+  dependentRequired?: Record<string, unknown>;
   format?: string;
   minItems?: number;
   maxItems?: number;
@@ -598,6 +602,129 @@ export function refineArrayItems(
   }
 }
 
+/** `multipleOf` divides integers evenly, which fractions cannot do alike in every language. */
+export const multipleOfZodSchema = z
+  .number()
+  .int(
+    "`multipleOf` takes an integer, since a fraction divides differently in different languages. Count in smaller units, such as cents.",
+  )
+  .positive("`multipleOf` takes an integer above 0.");
+
+export const dependentRequiredZodSchema = z.record(
+  z.string(),
+  z.array(z.string()).min(1, "List at least one key that this one brings, or leave it out."),
+);
+
+/** The literal values of a node, each with where it sits: its `const`, and each value of its `enum`. */
+function literalsOf(schema: SchemaLike): [unknown, (string | number)[]][] {
+  return [
+    ...(schema.const === undefined ? [] : [[schema.const, ["const"]] as [unknown, string[]]]),
+    ...(schema.enum || []).map(
+      (value, index) => [value, ["enum", index]] as [unknown, (string | number)[]],
+    ),
+  ];
+}
+
+/**
+ * Exclusive bounds and `multipleOf` at one node: the type they need, that they
+ * leave some value between them, and the node's own literal values.
+ */
+export function refineNumberKeywords(
+  schema: SchemaLike,
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+): void {
+  const { type, minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = schema;
+  const add = (message: string, at: (string | number)[]) =>
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [...path, ...at] });
+  const numeric = type === "integer" || type === "number";
+  for (const keyword of ["exclusiveMinimum", "exclusiveMaximum"] as const) {
+    if (schema[keyword] !== undefined && !numeric)
+      add(`\`${keyword}\` goes with \`type: integer\` or \`type: number\`.`, [keyword]);
+  }
+  if (multipleOf !== undefined && type !== "integer")
+    add("`multipleOf` goes with `type: integer`.", ["multipleOf"]);
+  if (!numeric) return;
+
+  // The tightest of each side, and whether it takes its own value.
+  const low =
+    exclusiveMinimum !== undefined && (minimum === undefined || exclusiveMinimum >= minimum)
+      ? { keyword: "exclusiveMinimum", value: exclusiveMinimum, open: true }
+      : { keyword: "minimum", value: minimum, open: false };
+  const high =
+    exclusiveMaximum !== undefined && (maximum === undefined || exclusiveMaximum <= maximum)
+      ? { keyword: "exclusiveMaximum", value: exclusiveMaximum, open: true }
+      : { keyword: "maximum", value: maximum, open: false };
+  if (
+    low.value !== undefined &&
+    high.value !== undefined &&
+    // Two plain bounds are refineMinimumMaximum's to compare.
+    (low.open || high.open) &&
+    low.value >= high.value
+  )
+    add(
+      `No value is ${low.open ? "above" : "at least"} \`${low.keyword}\` (${low.value}) and ${high.open ? "below" : "at most"} \`${high.keyword}\` (${high.value}).`,
+      [low.keyword],
+    );
+
+  for (const [value, at] of literalsOf(schema)) {
+    if (typeof value !== "number") continue;
+    if (exclusiveMinimum !== undefined && value <= exclusiveMinimum)
+      add(`${value} is not above \`exclusiveMinimum\` (${exclusiveMinimum}).`, at);
+    if (exclusiveMaximum !== undefined && value >= exclusiveMaximum)
+      add(`${value} is not below \`exclusiveMaximum\` (${exclusiveMaximum}).`, at);
+    if (multipleOf && value % multipleOf !== 0)
+      add(`${value} is not a multiple of \`multipleOf\` (${multipleOf}).`, at);
+  }
+}
+
+/**
+ * `dependentRequired` at one node: it goes on an object, each key and each one it
+ * brings is a field of an object that takes no others, and none brings itself
+ * or the same key twice.
+ */
+export function refineDependentRequired(
+  schema: SchemaLike,
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+): void {
+  const { dependentRequired, properties } = schema;
+  if (!dependentRequired || typeof dependentRequired !== "object") return;
+  const add = (message: string, at: (string | number)[]) =>
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message,
+      path: [...path, "dependentRequired", ...at],
+    });
+  if (schema.type !== undefined && schema.type !== "object") {
+    add("`dependentRequired` goes with `type: object`.", []);
+    return;
+  }
+  const closed =
+    !!properties &&
+    typeof properties === "object" &&
+    (schema.additionalProperties === undefined || schema.additionalProperties === false);
+  const fields = closed ? Object.keys(properties) : [];
+  const check = (name: string, at: (string | number)[]) => {
+    if (!closed || Object.prototype.hasOwnProperty.call(properties, name)) return;
+    add(
+      `Unknown field "${name}".${suggestKey(name, fields, { transpositions: true })} This object takes no keys beyond its \`properties\`. Fields: ${fields.join(", ") || "none"}.`,
+      at,
+    );
+  };
+  for (const [trigger, brings] of Object.entries(dependentRequired)) {
+    check(trigger, [trigger]);
+    if (!Array.isArray(brings)) continue;
+    brings.forEach((name, index) => {
+      if (typeof name !== "string") return;
+      if (name === trigger) add(`\`${name}\` cannot bring itself.`, [trigger, index]);
+      else if (brings.indexOf(name) !== index)
+        add(`\`${name}\` is listed twice.`, [trigger, index]);
+      else check(name, [trigger, index]);
+    });
+  }
+}
+
 /**
  * The params each issue code fills a message's placeholders from, as
  * `@featurevisor/schemas` reports them, with `title` when the field has one. A
@@ -610,6 +737,9 @@ export const SCHEMA_ISSUE_PARAMS: Record<string, readonly string[]> = {
   enum: ["options", "titles", "title"],
   minimum: ["minimum", "value", "title"],
   maximum: ["maximum", "value", "title"],
+  exclusiveMinimum: ["exclusiveMinimum", "value", "title"],
+  exclusiveMaximum: ["exclusiveMaximum", "value", "title"],
+  multipleOf: ["multipleOf", "value", "title"],
   minLength: ["minLength", "length", "title"],
   maxLength: ["maxLength", "length", "title"],
   pattern: ["pattern", "title"],
@@ -617,7 +747,8 @@ export const SCHEMA_ISSUE_PARAMS: Record<string, readonly string[]> = {
   minItems: ["minItems", "count", "title"],
   maxItems: ["maxItems", "count", "title"],
   uniqueItems: ["index", "title"],
-  required: ["key", "title"],
+  // `dependentOn` when another field brings it, through `dependentRequired`.
+  required: ["key", "dependentOn", "title"],
   additionalProperties: ["key"],
   oneOf: ["matches", "title"],
   refine: ["refine", "title"],
@@ -966,6 +1097,9 @@ export function getSchemaZodSchema(
         const: z.union([valueZodSchema, z.null()]).optional(),
         minimum: z.number().optional(),
         maximum: z.number().optional(),
+        exclusiveMinimum: z.number().optional(),
+        exclusiveMaximum: z.number().optional(),
+        multipleOf: multipleOfZodSchema.optional(),
         minLength: countZodSchema.optional(),
         maxLength: countZodSchema.optional(),
         pattern: z.string().optional(),
@@ -975,6 +1109,7 @@ export function getSchemaZodSchema(
         maxItems: countZodSchema.optional(),
         uniqueItems: z.boolean().optional(),
         required: z.array(z.string()).optional(),
+        dependentRequired: dependentRequiredZodSchema.optional(),
         properties: z.record(z.string(), schemaZodSchema).optional(),
         additionalProperties: z.union([z.literal(true), schemaZodSchema]).optional(),
         messages: schemaMessagesZodSchema.optional(),
@@ -1039,6 +1174,8 @@ export function getSchemaZodSchema(
       })
       .superRefine((data, ctx) => refineEnumMatchesType(data, [], ctx))
       .superRefine((data, ctx) => refineMinimumMaximum(data, [], ctx))
+      .superRefine((data, ctx) => refineNumberKeywords(data, [], ctx))
+      .superRefine((data, ctx) => refineDependentRequired(data, [], ctx))
       // Schema files are new, so their patterns compile with `u` from the start.
       .superRefine((data, ctx) =>
         refineStringLengthPattern(data, [], ctx, projectConfig ? "error" : "warning"),

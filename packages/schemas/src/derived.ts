@@ -2,6 +2,7 @@ import {
   annotationsOf,
   isConstList,
   isPlainObject,
+  numbersOf,
   optionEntry,
   resolveNode,
   type Resolve,
@@ -78,6 +79,39 @@ function emptyFails(rules: Node, resolve: Resolve): boolean {
   return !isBooleanChoice(values) || values.indexOf(false) < 0;
 }
 
+/**
+ * A number's `min`, `max` and `step`. An integer above an exclusive bound starts
+ * at the next one, and a multiple at the next multiple, since a browser counts
+ * steps from `min`. A decimal has no next value, so its exclusive bound stays.
+ */
+function rangeOf(rules: Node): Pick<FieldConstraints, "min" | "max" | "step"> {
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = numbersOf(rules);
+  const integer = rules.type === "integer";
+  const step = integer ? multipleOf || 1 : undefined;
+  const limit = (
+    bound: number | undefined,
+    exclusive: number | undefined,
+    round: (value: number) => number,
+    towards: 1 | -1,
+  ) => {
+    const limits: number[] = [];
+    if (bound !== undefined) limits.push(bound);
+    if (exclusive !== undefined)
+      limits.push(integer && Number.isInteger(exclusive) ? exclusive + towards : exclusive);
+    if (limits.length === 0) return undefined;
+    const tightest = towards === 1 ? Math.max(...limits) : Math.min(...limits);
+    // Adding zero turns the -0 that rounding up a negative can give into 0.
+    return step === undefined ? tightest : round(tightest / step) * step + 0;
+  };
+  const min = limit(minimum, exclusiveMinimum, Math.ceil, 1);
+  const max = limit(maximum, exclusiveMaximum, Math.floor, -1);
+  return {
+    ...(min === undefined ? {} : { min }),
+    ...(max === undefined ? {} : { max }),
+    ...(step === undefined ? {} : { step }),
+  };
+}
+
 function attributesOf(node: unknown, required: boolean, resolve: Resolve): FieldConstraints {
   const constraints: FieldConstraints = {};
   const resolved = resolveNode(node, resolve);
@@ -89,9 +123,7 @@ function attributesOf(node: unknown, required: boolean, resolve: Resolve): Field
     if (typeof rules.minLength === "number") constraints.minLength = rules.minLength;
     if (typeof rules.maxLength === "number") constraints.maxLength = rules.maxLength;
   } else if (rules.type === "integer" || rules.type === "number") {
-    if (typeof rules.minimum === "number") constraints.min = rules.minimum;
-    if (typeof rules.maximum === "number") constraints.max = rules.maximum;
-    if (rules.type === "integer") constraints.step = 1;
+    Object.assign(constraints, rangeOf(rules));
   } else if (rules.type === "array") {
     constraints.multiple = true;
   }

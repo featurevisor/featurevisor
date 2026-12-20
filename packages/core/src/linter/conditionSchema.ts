@@ -10,7 +10,7 @@ import { getComparisonReads } from "@featurevisor/expressions";
 import { z } from "zod";
 import { getPortableTimestamp, isValidVersion } from "@featurevisor/sdk";
 import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
-import { getSchemaKind, valueMatchesFormat } from "./schemaFormats";
+import { DATE_OPERAND, getSchemaKind, valueMatchesFormat } from "./schemaFormats";
 
 import { ProjectConfig } from "../config";
 import { refineWithMessage, UNKNOWN_REFERENCE } from "./zodHelpers";
@@ -64,10 +64,6 @@ type ResolvedLeaf =
   | { kind: "schema"; schema: SchemaNode }
   | { kind: "flat-object-property" }
   | { kind: "flat-array-item" };
-
-function isIsoDateString(value: string): boolean {
-  return getPortableTimestamp(value) !== null;
-}
 
 function isPrimitiveAttributeValue(value: unknown): boolean {
   return (
@@ -262,7 +258,7 @@ export function matchesSchemaValue(
   }
 
   const isDateTime = getSchemaKind(resolved) === "date-time";
-  if (isDateTime && nativeDates && value instanceof Date) {
+  if (isDateTime && resolved.format !== "date" && nativeDates && value instanceof Date) {
     const timestamp = getPortableTimestamp(value);
     if (timestamp === null) return false;
     if (resolved.const !== undefined && getPortableTimestamp(resolved.const) !== timestamp) {
@@ -276,8 +272,8 @@ export function matchesSchemaValue(
     }
     return true;
   }
-  // Enum and const constrain a valid timestamp; they must not bypass its type.
-  if (isDateTime && (typeof value !== "string" || !isIsoDateString(value))) {
+  // Enum and const constrain a valid date or timestamp; they must not bypass its type.
+  if (isDateTime && !valueMatchesFormat(resolved.format, value)) {
     return false;
   }
 
@@ -643,7 +639,7 @@ function validateLeafCondition(
   ) {
     addIssue(
       context,
-      `Operator "${data.operator}" can only be used with string ${noun}s, including format: date-time.`,
+      `Operator "${data.operator}" can only be used with string ${noun}s, including format: date and date-time.`,
     );
     return;
   }
@@ -858,21 +854,15 @@ function refineLeafValue(
     if (typeof data.value === "undefined" || data.value === null || data.value === "") {
       addIssue(context, `when operator is "${data.operator}", value must be provided`);
     } else if (typeof data.value === "string") {
-      if (!isIsoDateString(data.value)) {
-        addIssue(
-          context,
-          `when operator is "${data.operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-        );
+      if (getPortableTimestamp(data.value, true) === null) {
+        addIssue(context, `when operator is "${data.operator}", ${DATE_OPERAND}`);
       }
     } else if (data.value instanceof Date) {
       if (getPortableTimestamp(data.value) === null) {
         addIssue(context, `when operator is "${data.operator}", value is a Date but invalid`);
       }
     } else {
-      addIssue(
-        context,
-        `when operator is "${data.operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-      );
+      addIssue(context, `when operator is "${data.operator}", ${DATE_OPERAND}`);
     }
   }
 

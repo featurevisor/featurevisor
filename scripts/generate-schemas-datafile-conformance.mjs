@@ -83,6 +83,37 @@ const cases = [
     { country: "de" },
   ],
   ["register", { confirmPassword: "x" }, {}],
+  // Rules that count, formats, and keys that bring others, each with its words.
+  [
+    "booking",
+    {
+      checkIn: "2026-02-30",
+      rooms: 0,
+      deposit: 700,
+      rating: 5,
+      email: "ada@example",
+      reference: "1",
+      street: "Markt",
+      guests: [{ idNumber: "1" }],
+    },
+    {},
+  ],
+  [
+    "booking",
+    {
+      checkIn: "2026-02-28",
+      rooms: 1,
+      deposit: 1000,
+      rating: 4.5,
+      email: "ada@example.com",
+      reference: "123e4567-e89b-42d3-a456-426614174000",
+      street: "Markt",
+      city: "Delft",
+      postcode: "2611",
+      guests: [{}],
+    },
+    {},
+  ],
   ["missing", {}, {}],
 ];
 
@@ -114,6 +145,9 @@ const describe = (handle) => ({
 });
 const signUp = s.get("signUp");
 const business = signUp.withInput({ accountType: "business" });
+const booking = s.get("booking");
+// What a street and a kind of document bring is required only once each is typed.
+const bookingStreet = booking.withInput({ street: "Markt", guests: [{ idType: "passport" }, {}] });
 const members = {
   signUp: describe(signUp),
   accountType: describe(signUp.field("accountType")),
@@ -128,6 +162,10 @@ const members = {
   register: describe(s.get("register")),
   // Fields no order lists come in name order by code point: a UTF-16 sort would put the emoji first.
   profile: describe(s.get("profile")),
+  booking: describe(booking),
+  bookingStreet: describe(bookingStreet),
+  bookingStreetCity: describe(bookingStreet.field("city")),
+  bookingStreetGuest: describe(bookingStreet.field("guests.0")),
 };
 
 const fixture = {

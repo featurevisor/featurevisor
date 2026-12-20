@@ -73,6 +73,11 @@ describe("schemas on a datafile the CLI built", () => {
     const s = createSchemas(f);
     const signUp = s.get("signUp");
     const business = signUp.withInput({ accountType: "business" });
+    const booking = s.get("booking");
+    const bookingStreet = booking.withInput({
+      street: "Markt",
+      guests: [{ idType: "passport" }, {}],
+    });
     expect({
       signUp: describeHandle(signUp),
       accountType: describeHandle(signUp.field("accountType")),
@@ -85,6 +90,10 @@ describe("schemas on a datafile the CLI built", () => {
       checkout: describeHandle(s.get("checkout")),
       register: describeHandle(s.get("register")),
       profile: describeHandle(s.get("profile")),
+      booking: describeHandle(booking),
+      bookingStreet: describeHandle(bookingStreet),
+      bookingStreetCity: describeHandle(bookingStreet.field("city")),
+      bookingStreetGuest: describeHandle(bookingStreet.field("guests.0")),
     }).toEqual(fixture.members);
   });
 });

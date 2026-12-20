@@ -223,7 +223,7 @@ describe("global variable schema", () => {
       }
     });
 
-    it.each(["email", "date", 42, null, true])("rejects unsupported format %j", (format) => {
+    it.each(["phone", "", 42, null, true])("rejects unsupported format %j", (format) => {
       const result = parse({ ...definition, format });
       expect(result.success).toBe(false);
       if (!result.success) expect(result.error.issues[0].path).toEqual(["format"]);

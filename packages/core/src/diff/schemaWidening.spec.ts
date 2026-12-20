@@ -57,6 +57,47 @@ describe("describeSchemaWidening", () => {
     expect(describeSchemaWidening(signUp, narrowed)).toEqual([]);
   });
 
+  test("weighs exclusive bounds, multiples and keys that bring others", () => {
+    const before = {
+      type: "object",
+      properties: { deposit: { type: "integer", exclusiveMinimum: 0, multipleOf: 10 } },
+      dependentRequired: { street: ["city", "postcode"] },
+    };
+    const deposit = (rules: object) => ({
+      ...before,
+      properties: { deposit: { type: "integer", ...rules } },
+    });
+
+    expect(describeSchemaWidening(before, deposit({ multipleOf: 5 }))).toEqual([
+      "deposit.exclusiveMinimum 0 removed",
+      "deposit.multipleOf changed from 10 to 5",
+    ]);
+    // Every multiple of 20 is one of 10, and a bound that rises lets fewer in.
+    expect(
+      describeSchemaWidening(before, deposit({ exclusiveMinimum: 5, multipleOf: 20 })),
+    ).toEqual([]);
+    expect(
+      describeSchemaWidening(before, { ...before, dependentRequired: { street: ["city"] } }),
+    ).toEqual(["postcode is no longer required beside street"]);
+    expect(
+      describeSchemaWidening(before, {
+        ...before,
+        dependentRequired: { street: ["city"] },
+        required: ["postcode"],
+      }),
+    ).toEqual([]);
+  });
+
+  test("an issue's params are wording, which widens nothing", () => {
+    const schema = (params: object) => ({
+      type: "object",
+      issues: [{ key: "limit", conditions: "*", params, message: "Too much" }],
+    });
+    expect(
+      describeSchemaWidening(schema({ class: "deferred" }), schema({ class: "blocking" })),
+    ).toEqual([]);
+  });
+
   test("names changes it cannot weigh, and extra keys", () => {
     expect(
       describeSchemaWidening(

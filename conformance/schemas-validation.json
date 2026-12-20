@@ -4523,7 +4523,7 @@
         "subject": {
           "hash": "subject-1",
           "type": "integer",
-          "exclusiveMaximum": 10
+          "unknownRule": 10
         }
       },
       "schema": "subject",
@@ -4545,7 +4545,7 @@
         "subject": {
           "hash": "subject-1",
           "type": "string",
-          "format": "email"
+          "format": "unknown-format"
         }
       },
       "schema": "subject",
@@ -5016,6 +5016,1783 @@
           ],
           "params": {
             "refine": "contactMissing"
+          }
+        }
+      ]
+    },
+    {
+      "name": "exclusiveMinimum refuses its own value",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "number",
+          "exclusiveMinimum": 10
+        }
+      },
+      "schema": "subject",
+      "value": 10,
+      "issues": [
+        {
+          "code": "exclusiveMinimum",
+          "path": [],
+          "params": {
+            "exclusiveMinimum": 10,
+            "value": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "exclusiveMinimum takes the smallest step above it",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "number",
+          "exclusiveMinimum": 10
+        }
+      },
+      "schema": "subject",
+      "value": 10.000000000000002,
+      "issues": []
+    },
+    {
+      "name": "exclusiveMaximum refuses its own value",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "number",
+          "exclusiveMaximum": 10
+        }
+      },
+      "schema": "subject",
+      "value": 10,
+      "issues": [
+        {
+          "code": "exclusiveMaximum",
+          "path": [],
+          "params": {
+            "exclusiveMaximum": 10,
+            "value": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "exclusiveMaximum takes a value below it",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "number",
+          "exclusiveMaximum": 10
+        }
+      },
+      "schema": "subject",
+      "value": 9.999999999999998,
+      "issues": []
+    },
+    {
+      "name": "a bound and an exclusive bound each report",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "integer",
+          "minimum": 5,
+          "exclusiveMinimum": 5
+        }
+      },
+      "schema": "subject",
+      "value": 4,
+      "issues": [
+        {
+          "code": "minimum",
+          "path": [],
+          "params": {
+            "minimum": 5,
+            "value": 4
+          }
+        },
+        {
+          "code": "exclusiveMinimum",
+          "path": [],
+          "params": {
+            "exclusiveMinimum": 5,
+            "value": 4
+          }
+        }
+      ]
+    },
+    {
+      "name": "multipleOf takes a multiple",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "integer",
+          "multipleOf": 5
+        }
+      },
+      "schema": "subject",
+      "value": 15,
+      "issues": []
+    },
+    {
+      "name": "multipleOf takes zero",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "integer",
+          "multipleOf": 5
+        }
+      },
+      "schema": "subject",
+      "value": 0,
+      "issues": []
+    },
+    {
+      "name": "multipleOf takes a negative multiple",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "integer",
+          "multipleOf": 5
+        }
+      },
+      "schema": "subject",
+      "value": -15,
+      "issues": []
+    },
+    {
+      "name": "multipleOf refuses anything between",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "integer",
+          "multipleOf": 5
+        }
+      },
+      "schema": "subject",
+      "value": 16,
+      "issues": [
+        {
+          "code": "multipleOf",
+          "path": [],
+          "params": {
+            "multipleOf": 5,
+            "value": 16
+          }
+        }
+      ]
+    },
+    {
+      "name": "multipleOf refuses a negative between",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "integer",
+          "multipleOf": 5
+        }
+      },
+      "schema": "subject",
+      "value": -16,
+      "issues": [
+        {
+          "code": "multipleOf",
+          "path": [],
+          "params": {
+            "multipleOf": 5,
+            "value": -16
+          }
+        }
+      ]
+    },
+    {
+      "name": "multipleOf is exact up to 2 to the 53rd",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "integer",
+          "multipleOf": 2
+        }
+      },
+      "schema": "subject",
+      "value": 9007199254740991,
+      "issues": [
+        {
+          "code": "multipleOf",
+          "path": [],
+          "params": {
+            "multipleOf": 2,
+            "value": 9007199254740991
+          }
+        }
+      ]
+    },
+    {
+      "name": "format date: a day",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "schema": "subject",
+      "value": "2026-01-31",
+      "issues": []
+    },
+    {
+      "name": "format date: 29 February in a leap year",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "schema": "subject",
+      "value": "2024-02-29",
+      "issues": []
+    },
+    {
+      "name": "format date: 29 February in a common year",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "schema": "subject",
+      "value": "2026-02-29",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "date"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format date: 30 February",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "schema": "subject",
+      "value": "2024-02-30",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "date"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format date: a month of one digit",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "schema": "subject",
+      "value": "2026-1-031",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "date"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format date: the first year",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "schema": "subject",
+      "value": "0001-01-01",
+      "issues": []
+    },
+    {
+      "name": "format date: year zero",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "schema": "subject",
+      "value": "0000-01-01",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "date"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format date: a timestamp",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "schema": "subject",
+      "value": "2026-01-31T00:00:00Z",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "date"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format date: a final line break",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "schema": "subject",
+      "value": "2026-01-31\n",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "date"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format date: slashes",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "schema": "subject",
+      "value": "2026/01/31",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "date"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uuid: lower case",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "schema": "subject",
+      "value": "123e4567-e89b-42d3-a456-426614174000",
+      "issues": []
+    },
+    {
+      "name": "format uuid: upper case",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "schema": "subject",
+      "value": "123E4567-E89B-42D3-A456-426614174000",
+      "issues": []
+    },
+    {
+      "name": "format uuid: any version, the nil one too",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "schema": "subject",
+      "value": "00000000-0000-0000-0000-000000000000",
+      "issues": []
+    },
+    {
+      "name": "format uuid: without hyphens",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "schema": "subject",
+      "value": "123e4567e89b42d3a456426614174000",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uuid"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uuid: in braces",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "schema": "subject",
+      "value": "{123e4567-e89b-42d3-a456-426614174000}",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uuid"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uuid: a letter that is no digit",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "schema": "subject",
+      "value": "123e4567-e89b-42d3-a456-42661417400g",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uuid"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: an address",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada@example.com",
+      "issues": []
+    },
+    {
+      "name": "format email: a tag, an apostrophe and dots",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada.o'neil+forms@mail.example.co.uk",
+      "issues": []
+    },
+    {
+      "name": "format email: upper case",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ADA@EXAMPLE.COM",
+      "issues": []
+    },
+    {
+      "name": "format email: a name of 64 characters",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com",
+      "issues": []
+    },
+    {
+      "name": "format email: a name of 65 characters",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: 254 characters",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbb.co",
+      "issues": []
+    },
+    {
+      "name": "format email: 255 characters",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbb.co",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: a label of 64 characters",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: an international domain in punycode",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada@xn--bcher-kva.example",
+      "issues": []
+    },
+    {
+      "name": "format email: a last label in punycode",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada@example.xn--p1ai",
+      "issues": []
+    },
+    {
+      "name": "format email: a last label with digits",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada@example.c0m",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: a domain of one label",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada@localhost",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: a domain starting with a hyphen",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada@-example.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: a domain ending with a dot",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada@example.com.",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: a name starting with a dot",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": ".ada@example.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: a name ending with a dot",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada.@example.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: two dots together",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada..lovelace@example.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: a quoted name",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "\"ada lovelace\"@example.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: an address literal",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada@[192.0.2.1]",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: letters beyond ASCII",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "adá@example.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: two at signs",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada@home@example.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: no name",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "@example.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: no at sign",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada.example.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: spaces around it",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": " ada@example.com ",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: a final line break",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "ada@example.com\n",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format email: empty text",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "schema": "subject",
+      "value": "",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "email"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: an address",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "https://example.com",
+      "issues": []
+    },
+    {
+      "name": "format uri: a port, a path, a query and a fragment",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "http://shop.example.com:8080/a/b.html?q=1&r=%20x#top",
+      "issues": []
+    },
+    {
+      "name": "format uri: localhost with a port",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "http://localhost:3000/",
+      "issues": []
+    },
+    {
+      "name": "format uri: a query right after the host",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "https://example.com?q=1",
+      "issues": []
+    },
+    {
+      "name": "format uri: a question mark inside the query",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "https://example.com/?q=a?b",
+      "issues": []
+    },
+    {
+      "name": "format uri: a scheme in upper case",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "HTTPS://example.com",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: another scheme",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "ftp://example.com/file",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: a script",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "javascript:alert(1)",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: a user name before the host",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "https://example.com@other.example",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: no host",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "https:///path",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: a host of one label",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "https://intranet/",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: a host written as numbers",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "https://192.0.2.1/",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: a port of six digits",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "https://example.com:123456/",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: a space",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "https://example.com/a b",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: a percent without two digits",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "https://example.com/100%",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: letters beyond ASCII",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "https://example.com/café",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "format uri: a relative address",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "schema": "subject",
+      "value": "/path",
+      "issues": [
+        {
+          "code": "format",
+          "path": [],
+          "params": {
+            "format": "uri"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dependentRequired asks for nothing while its key is absent",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "postcode": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "street": [
+              "city",
+              "postcode"
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "city": "Delft"
+      },
+      "issues": []
+    },
+    {
+      "name": "dependentRequired asks for each key its own brings",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "postcode": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "street": [
+              "city",
+              "postcode"
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "street": "Markt"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "city"
+          ],
+          "params": {
+            "key": "city",
+            "dependentOn": "street"
+          }
+        },
+        {
+          "code": "required",
+          "path": [
+            "postcode"
+          ],
+          "params": {
+            "key": "postcode",
+            "dependentOn": "street"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dependentRequired passes once every key it brings is there",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "postcode": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "street": [
+              "city",
+              "postcode"
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "street": "Markt",
+        "city": "Delft",
+        "postcode": "2611"
+      },
+      "issues": []
+    },
+    {
+      "name": "a key that is null is there for dependentRequired",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "street": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "const": null
+                }
+              ]
+            },
+            "city": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "street": [
+              "city"
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "street": null
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "city"
+          ],
+          "params": {
+            "key": "city",
+            "dependentOn": "street"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dependentRequired both ways asks for the one missing",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "idType": {
+              "type": "string"
+            },
+            "idNumber": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "idNumber": [
+              "idType"
+            ],
+            "idType": [
+              "idNumber"
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "idNumber": "1"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "idType"
+          ],
+          "params": {
+            "key": "idType",
+            "dependentOn": "idNumber"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a key required anyway reports once, without what else asks for it",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "postcode": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "street": [
+              "city",
+              "postcode"
+            ]
+          },
+          "required": [
+            "city"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "street": "Markt",
+        "postcode": "2611"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "city"
+          ],
+          "params": {
+            "key": "city"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a key two others bring reports once, for the first listed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "c": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "a": [
+              "c"
+            ],
+            "b": [
+              "c"
+            ]
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "b": "1",
+        "a": "1"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "c"
+          ],
+          "params": {
+            "key": "c",
+            "dependentOn": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dependentRequired in a row asks of that row",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "guests": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "street": {
+                    "type": "string"
+                  },
+                  "city": {
+                    "type": "string"
+                  },
+                  "postcode": {
+                    "type": "string"
+                  }
+                },
+                "dependentRequired": {
+                  "street": [
+                    "city",
+                    "postcode"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "guests": [
+          {},
+          {
+            "street": "Markt",
+            "city": "Delft"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "guests",
+            1,
+            "postcode"
+          ],
+          "params": {
+            "key": "postcode",
+            "dependentOn": "street"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a mutation that sets dependentRequired is named by the issue",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "street": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "postcode": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "street": [
+              "city"
+            ]
+          },
+          "mutations": [
+            {
+              "key": "full",
+              "conditions": [
+                {
+                  "input": "kind",
+                  "operator": "equals",
+                  "value": "full"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "append",
+                  "path": [
+                    "dependentRequired",
+                    "street"
+                  ],
+                  "value": "postcode"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "kind": "full",
+        "street": "Markt",
+        "city": "Delft"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "postcode"
+          ],
+          "params": {
+            "key": "postcode",
+            "dependentOn": "street"
+          },
+          "mutation": "full"
+        }
+      ]
+    },
+    {
+      "name": "an issues entry waits for a key dependentRequired asks for",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "postcode": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "street": [
+              "city",
+              "postcode"
+            ]
+          },
+          "issues": [
+            {
+              "key": "known",
+              "conditions": [
+                {
+                  "input": "city",
+                  "operator": "notEquals",
+                  "value": "Delft"
+                }
+              ],
+              "path": "city",
+              "message": "Delft only"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "street": "Markt",
+        "postcode": "2611"
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "city"
+          ],
+          "params": {
+            "key": "city",
+            "dependentOn": "street"
           }
         }
       ]

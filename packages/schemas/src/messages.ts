@@ -91,6 +91,15 @@ const TYPE_NAMES: Record<string, string> = {
   primitive: "a string, number, boolean or null",
 };
 
+const FORMATS: Record<string, string> = {
+  date: "a date such as 2026-01-31",
+  "date-time": "a timestamp such as 2026-01-31T09:00:00Z",
+  email: "an email address",
+  semver: "a version such as 1.2.3",
+  uri: "a web address such as https://example.com",
+  uuid: "a UUID such as 123e4567-e89b-42d3-a456-426614174000",
+};
+
 function subject(path: ReadonlyArray<PathKey>): string {
   return path.length === 0 ? "Value" : `Value at ${JSON.stringify(formatPath(path))}`;
 }
@@ -120,6 +129,12 @@ function defaultMessage(
       return `${at} must be at least ${params.minimum} (got ${params.value}).`;
     case "maximum":
       return `${at} must be at most ${params.maximum} (got ${params.value}).`;
+    case "exclusiveMinimum":
+      return `${at} must be more than ${params.exclusiveMinimum} (got ${params.value}).`;
+    case "exclusiveMaximum":
+      return `${at} must be less than ${params.exclusiveMaximum} (got ${params.value}).`;
+    case "multipleOf":
+      return `${at} must be a multiple of ${params.multipleOf} (got ${params.value}).`;
     case "minLength":
       return `${at} must be at least ${params.minLength} characters long (got ${params.length}).`;
     case "maxLength":
@@ -127,9 +142,7 @@ function defaultMessage(
     case "pattern":
       return `${at} does not match the expected pattern.`;
     case "format":
-      return params.format === "date-time"
-        ? `${at} must be a timestamp such as 2026-01-31T09:00:00Z.`
-        : `${at} must be a version such as 1.2.3.`;
+      return `${at} must be ${ownValue(FORMATS, params.format as string)}.`;
     case "minItems":
       return `${at} must have at least ${params.minItems} ${items(params.minItems)} (got ${params.count}).`;
     case "maxItems":

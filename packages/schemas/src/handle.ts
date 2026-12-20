@@ -13,6 +13,7 @@ import {
 import {
   isPlainObject,
   missingField,
+  missingParams,
   report,
   sameJson,
   titleOf,
@@ -376,7 +377,14 @@ export class SchemaHandleImpl {
     value: unknown,
     run: Run,
     root: ReturnType<Store["resolve"]>,
-  ): ({ validate: Validate; node: unknown; required?: boolean } & MessageLookup) | undefined {
+  ):
+    | ({
+        validate: Validate;
+        node: unknown;
+        required?: boolean;
+        dependentOn?: string;
+      } & MessageLookup)
+    | undefined {
     const { store } = this.shared;
     if (!root) return undefined;
     const view = this.view;
@@ -399,6 +407,7 @@ export class SchemaHandleImpl {
       mpath: field.mpath,
       scopes: field.scopes,
       required: field.required,
+      dependentOn: field.dependentOn,
     };
   }
 
@@ -606,7 +615,7 @@ export class SchemaHandleImpl {
           run,
           missingField([], located.mpath, located.scopes, located.node, store.resolve),
           "required",
-          { key: this.name },
+          missingParams(this.name as string, located.dependentOn),
         );
     } else located.validate(value, run, { path: [], mpath: located.mpath, scopes: located.scopes });
     // Last, once mutations have named their issues.

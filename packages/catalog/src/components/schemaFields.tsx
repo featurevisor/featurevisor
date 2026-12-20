@@ -327,6 +327,16 @@ function TypeLabel(props: { node: Node; setKey?: string }) {
   return null;
 }
 
+/** What each `format` asks of text, as a person reads it. */
+const FORMAT_RULES: Record<string, string> = {
+  date: "a date",
+  "date-time": "a timestamp",
+  email: "an email address",
+  semver: "a version",
+  uri: "a web address",
+  uuid: "a UUID",
+};
+
 /** A node's rules as a person reads them, rather than as keywords. */
 function rulesOf(node: Node): React.ReactNode[] {
   const rules: React.ReactNode[] = [];
@@ -334,6 +344,9 @@ function rulesOf(node: Node): React.ReactNode[] {
   if (length) rules.push(length);
   const bounds = range(node.minimum, node.maximum);
   if (bounds) rules.push(bounds);
+  if (typeof node.exclusiveMinimum === "number") rules.push(`above ${node.exclusiveMinimum}`);
+  if (typeof node.exclusiveMaximum === "number") rules.push(`below ${node.exclusiveMaximum}`);
+  if (typeof node.multipleOf === "number") rules.push(`a multiple of ${node.multipleOf}`);
   if (typeof node.pattern === "string") {
     rules.push(
       <>
@@ -341,8 +354,8 @@ function rulesOf(node: Node): React.ReactNode[] {
       </>,
     );
   }
-  if (node.format === "date-time") rules.push("a timestamp");
-  if (node.format === "semver") rules.push("a version");
+  const format = typeof node.format === "string" ? FORMAT_RULES[node.format] : undefined;
+  if (format) rules.push(format);
   const count = range(node.minItems, node.maxItems, "item");
   if (count) rules.push(count);
   if (node.uniqueItems === true) rules.push("no item twice");
@@ -352,6 +365,10 @@ function rulesOf(node: Node): React.ReactNode[] {
         always <code className="font-mono text-[11px] text-text">{JSON.stringify(node.const)}</code>
       </>,
     );
+  }
+  if (isNode(node.dependentRequired)) {
+    for (const [key, brings] of Object.entries(node.dependentRequired))
+      if (Array.isArray(brings)) rules.push(`${brings.join(" and ")} required with ${key}`);
   }
   if (node.additionalProperties === true) rules.push("any other keys too");
   // Without `properties` or `additionalProperties`, an object holds flat values only.

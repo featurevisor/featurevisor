@@ -148,9 +148,10 @@ function entriesByKey(list: unknown): Map<string, string> {
   if (!Array.isArray(list)) return entries;
   for (const entry of list) {
     if (!isSchemaNode(entry) || typeof entry.key !== "string") continue;
-    // An issue's wording never decides whether a value passes.
+    // An issue's wording, and the params it fills, never decide whether a value passes.
     const compared: Node = { ...entry };
     delete compared.message;
+    delete compared.params;
     // An entry on several fields is one copy per path, which all count.
     entries.set(entry.key, (entries.get(entry.key) || "") + JSON.stringify(compared));
   }
@@ -275,10 +276,22 @@ export function describeSchemaWidening(
 
   bound(before, after, "minimum", path, reasons, "lowered");
   bound(before, after, "maximum", path, reasons, "raised");
+  bound(before, after, "exclusiveMinimum", path, reasons, "lowered");
+  bound(before, after, "exclusiveMaximum", path, reasons, "raised");
   bound(before, after, "minLength", path, reasons, "lowered");
   bound(before, after, "maxLength", path, reasons, "raised");
   bound(before, after, "minItems", path, reasons, "lowered");
   bound(before, after, "maxItems", path, reasons, "raised");
+
+  // Every multiple of 10 is one of 5, so only a divisor that divides the one from before narrows.
+  if (typeof before.multipleOf === "number" && before.multipleOf !== after.multipleOf) {
+    if (typeof after.multipleOf !== "number")
+      reasons.push(`${label(path, "multipleOf")} ${before.multipleOf} removed`);
+    else if (after.multipleOf % before.multipleOf !== 0)
+      reasons.push(
+        `${label(path, "multipleOf")} changed from ${before.multipleOf} to ${after.multipleOf}`,
+      );
+  }
 
   if (typeof before.pattern === "string" && before.pattern !== after.pattern) {
     reasons.push(
@@ -302,6 +315,19 @@ export function describeSchemaWidening(
     const still = new Set(Array.isArray(after.required) ? (after.required as string[]) : []);
     for (const key of before.required as string[]) {
       if (!still.has(key)) reasons.push(`${label([...path, key])} is no longer required`);
+    }
+  }
+
+  if (isSchemaNode(before.dependentRequired)) {
+    const now = isSchemaNode(after.dependentRequired) ? after.dependentRequired : {};
+    // A key now required of every value is required of these too.
+    const always = new Set(Array.isArray(after.required) ? (after.required as string[]) : []);
+    for (const [trigger, brings] of Object.entries(before.dependentRequired)) {
+      const still = new Set(Array.isArray(now[trigger]) ? (now[trigger] as string[]) : []);
+      for (const key of Array.isArray(brings) ? (brings as string[]) : []) {
+        if (!still.has(key) && !always.has(key))
+          reasons.push(`${label([...path, key])} is no longer required beside ${trigger}`);
+      }
     }
   }
 

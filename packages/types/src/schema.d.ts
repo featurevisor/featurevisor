@@ -17,7 +17,11 @@ export type Value =
 export type SchemaType = "boolean" | "string" | "integer" | "number" | "object" | "array";
 
 /** Semantic string formats. `semver` is Featurevisor's portable version grammar. */
-export type SchemaFormat = "date-time" | "semver";
+/**
+ * What text a string holds: a day such as `2026-01-31`, a timestamp, a version,
+ * an identifier, an address for mail, or one for the web.
+ */
+export type SchemaFormat = "date" | "date-time" | "email" | "semver" | "uri" | "uuid";
 
 /**
  * Messages for a schema node's issues. A text value is a message template for
@@ -183,6 +187,12 @@ export interface Schema {
   // Numeric validation keywords (when type is "integer" or "number")
   maximum?: number;
   minimum?: number;
+  /** A number the value stays below, and never equals. */
+  exclusiveMaximum?: number;
+  /** A number the value stays above, and never equals. */
+  exclusiveMinimum?: number;
+  /** An integer the value divides by evenly, for `type: integer` only. */
+  multipleOf?: number;
 
   // String validation keywords (when type is "string")
   maxLength?: number;
@@ -198,6 +208,8 @@ export interface Schema {
 
   // Object validation keywords
   required?: string[];
+  /** Keys required once another is there, such as `street: [city, postcode]`. */
+  dependentRequired?: { [key: string]: string[] };
   properties?: { [key: string]: Schema };
   /** A schema for every key not in `properties`, or `true` for any key with any value. */
   additionalProperties?: Schema | true;

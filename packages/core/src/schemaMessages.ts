@@ -2,7 +2,7 @@ import type { VariableMutations } from "@featurevisor/types";
 
 import { mutationEntries, mutationEntryPath } from "./builder/mutationEntries";
 import { compileVariableMutation } from "./builder/variableOverrideProgram";
-import { forEachSchemaChild, isSchemaNode, type SchemaNode } from "./schemaNodes";
+import { forEachSchemaChild, isSchemaNode, schemaEntryLists, type SchemaNode } from "./schemaNodes";
 
 type Path = (string | number)[];
 
@@ -26,15 +26,6 @@ export interface SchemaMessage {
 }
 
 type Origin = Pick<SchemaMessage, "mutation" | "environment">;
-
-/** A list, or at a schema's root a list for each environment, with the path parts to each. */
-function lists(value: unknown): { list: unknown[]; path: Path; environment?: string }[] {
-  if (Array.isArray(value)) return [{ list: value, path: [] }];
-  if (!isSchemaNode(value)) return [];
-  return Object.entries(value)
-    .filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))
-    .map(([environment, list]) => ({ list, path: [environment], environment }));
-}
 
 const join = (field: string, key: string) =>
   key === "[]" ? `${field}[]` : field ? `${field}.${key}` : key;
@@ -172,10 +163,10 @@ export function getSchemaMessages(root: unknown): SchemaMessage[] {
           : join(field, keyword === "properties" ? String(key) : keyword === "items" ? "[]" : "*");
       visitNode(child, inside, [...path, ...part], origin);
     });
-    for (const { list, path: at, environment } of lists(node.mutations)) {
+    for (const { list, path: at, environment } of schemaEntryLists(node.mutations)) {
       visitMutations(list, field, [...path, "mutations", ...at], environment);
     }
-    for (const { list, path: at, environment } of lists(node.issues)) {
+    for (const { list, path: at, environment } of schemaEntryLists(node.issues)) {
       const from = environment === undefined ? origin : { ...origin, environment };
       visitIssues(list, field, [...path, "issues", ...at], from);
     }

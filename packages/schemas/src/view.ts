@@ -4,6 +4,7 @@ import {
   isPlainObject,
   matchingMutations,
   mutatedRules,
+  requiredKeys,
   type Matcher,
   type Resolve,
 } from "./engine.js";
@@ -73,11 +74,16 @@ export function resolveTree(
   resolve: Resolve,
   seen: string[] = [],
 ): unknown {
-  const current = adjust(node, value);
+  let current = adjust(node, value);
   if (!isPlainObject(current)) return current;
   const key = current.schema;
   if (typeof key !== "string") {
-    return mapChildren(current, (child, name, many) =>
+    // What the value's own keys bring is required of it as any key is.
+    if (isPlainObject(current.dependentRequired))
+      current = assignOwn({}, current, {
+        required: Array.from(requiredKeys(current, value).keys()),
+      });
+    return mapChildren(current as Node, (child, name, many) =>
       resolveTree(
         child,
         many ? undefined : name ? childOf(value, name) : value,
@@ -112,9 +118,11 @@ export function place(values: unknown, steps: ReadonlyArray<PathStep>, value: un
 }
 
 /**
- * The fields, relative to a node, that the conditions of its mutations and
- * issues read, at any depth and through references, as `field` takes paths:
- * `accountType`, `address.country` or `items[].room`.
+ * The fields, relative to a node, that its rules read beside the one they
+ * judge: those the conditions of its mutations and issues name, and those that
+ * bring others through `dependentRequired`, at any depth and through
+ * references, as `field` takes paths: `accountType`, `address.country` or
+ * `items[].room`.
  */
 export function readsOf(node: unknown, resolve: Resolve): string[] {
   const reads: string[] = [];
@@ -127,6 +135,11 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
         inputsOf(isPlainObject(entry) && entry.conditions, (path) => {
           if (reads.indexOf(join(path)) === -1) reads.push(join(path));
         });
+    }
+    // A key that brings others is read, to know whether they are required.
+    if (isPlainObject(current.dependentRequired)) {
+      for (const trigger of Object.keys(current.dependentRequired))
+        if (reads.indexOf(join(trigger)) === -1) reads.push(join(trigger));
     }
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
@@ -235,6 +248,13 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
         for (const read of reads) add(read, target);
       }
     }
+    if (isPlainObject(current.dependentRequired)) {
+      for (const trigger of Object.keys(current.dependentRequired)) {
+        const names: string[] = [];
+        namesIn(current.dependentRequired[trigger], names);
+        for (const name of names) add(join(trigger), join(name));
+      }
+    }
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
       visit(resolve.node(key), at, [...seen, key]);
@@ -321,14 +341,11 @@ export function progressOf(
     }
     if (!isPlainObject(value)) return;
     const properties = isPlainObject(resolved.properties) ? resolved.properties : undefined;
-    if (Array.isArray(resolved.required)) {
-      for (const name of resolved.required) {
-        if (typeof name !== "string") continue;
-        const path = joinRead(at, name);
-        required.push(path);
-        if (childOf(value, name) === undefined) missing.push(path);
-      }
-    }
+    requiredKeys(resolved, value).forEach((_trigger, name) => {
+      const path = joinRead(at, name);
+      required.push(path);
+      if (childOf(value, name) === undefined) missing.push(path);
+    });
     if (properties) {
       for (const name of Object.keys(properties)) {
         const child = childOf(value, name);

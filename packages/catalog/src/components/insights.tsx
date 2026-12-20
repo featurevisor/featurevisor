@@ -165,6 +165,37 @@ function collectSchemaRefs(schema: unknown, refs: Set<string>) {
   Object.values(node).forEach((value) => collectSchemaRefs(value, refs));
 }
 
+/** A value each `format` takes. */
+const FORMAT_EXAMPLES: Record<string, string> = {
+  date: "2026-01-01",
+  "date-time": "2026-01-01T00:00:00Z",
+  email: "ada@example.com",
+  semver: "1.0.0",
+  uri: "https://example.com",
+  uuid: "123e4567-e89b-42d3-a456-426614174000",
+};
+
+/** A number near a node's lower bound, or its upper one, that keeps its other rules where it can. */
+function exampleNumber(node: SchemaNode): number {
+  const integer = node.type === "integer";
+  const step = integer ? Number(node.multipleOf) || 1 : 0;
+  const { minimum, exclusiveMinimum, exclusiveMaximum } = node;
+  if (typeof minimum === "number" || typeof exclusiveMinimum === "number") {
+    const low = Math.max(
+      typeof minimum === "number" ? minimum : -Infinity,
+      typeof exclusiveMinimum === "number" ? exclusiveMinimum : -Infinity,
+    );
+    const open = low === exclusiveMinimum;
+    if (!integer) return open ? low + 0.5 : low;
+    const first = Math.ceil(low / step) * step;
+    return open && first === low ? first + step : first;
+  }
+  const usual = integer ? step : 0.5;
+  return typeof exclusiveMaximum === "number" && usual >= exclusiveMaximum
+    ? exclusiveMaximum - usual
+    : usual;
+}
+
 /** A representative value for a schema: enums pick their first option, bounds their minimum. */
 export function generateSchemaExample(
   schema: unknown,
@@ -192,15 +223,14 @@ export function generateSchemaExample(
 
   switch (node.type) {
     case "string": {
-      if (node.format === "date-time") return "2026-01-01T00:00:00Z";
-      if (node.format === "semver") return "1.0.0";
+      const formatted = typeof node.format === "string" ? FORMAT_EXAMPLES[node.format] : undefined;
+      if (formatted) return formatted;
       const minLength = Number(node.minLength) || 0;
       return minLength > 7 ? "x".repeat(minLength) : "example";
     }
     case "integer":
-      return typeof node.minimum === "number" ? Math.ceil(node.minimum) : 1;
     case "number":
-      return typeof node.minimum === "number" ? node.minimum : 0.5;
+      return exampleNumber(node);
     case "boolean":
       return true;
     case "array": {

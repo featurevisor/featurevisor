@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.21.0",
-    "revision": "IvtVCaCgSZ",
+    "revision": "MX9ycjhLhY",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -35,6 +35,94 @@
         "required": [
           "city"
         ]
+      },
+      "booking": {
+        "hash": "6okMaXfeYz",
+        "type": "object",
+        "properties": {
+          "checkIn": {
+            "type": "string",
+            "format": "date",
+            "annotations": {
+              "title": "Check in"
+            }
+          },
+          "rooms": {
+            "type": "integer",
+            "maximum": 9,
+            "exclusiveMinimum": 0
+          },
+          "deposit": {
+            "type": "integer",
+            "minimum": 1,
+            "exclusiveMaximum": 100000,
+            "multipleOf": 500
+          },
+          "rating": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "exclusiveMaximum": 5
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "reference": {
+            "type": "string",
+            "format": "uuid",
+            "annotations": {
+              "readOnly": true
+            }
+          },
+          "street": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "postcode": {
+            "type": "string"
+          },
+          "guests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "idType": {
+                  "type": "string"
+                },
+                "idNumber": {
+                  "type": "string"
+                }
+              },
+              "dependentRequired": {
+                "idNumber": [
+                  "idType"
+                ],
+                "idType": [
+                  "idNumber"
+                ]
+              }
+            }
+          }
+        },
+        "required": [
+          "checkIn"
+        ],
+        "dependentRequired": {
+          "street": [
+            "city",
+            "postcode"
+          ]
+        },
+        "messages": {
+          "deposit": {
+            "multipleOf": "Pay the deposit in steps of {multipleOf} cents"
+          },
+          "city": {
+            "required": "A street needs its {key}"
+          }
+        }
       },
       "checkout": {
         "hash": "CrZt1Can24",
@@ -613,6 +701,153 @@
       ]
     },
     {
+      "schema": "booking",
+      "value": {
+        "checkIn": "2026-02-30",
+        "rooms": 0,
+        "deposit": 700,
+        "rating": 5,
+        "email": "ada@example",
+        "reference": "1",
+        "street": "Markt",
+        "guests": [
+          {
+            "idNumber": "1"
+          }
+        ]
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "A street needs its city",
+          "path": [
+            "city"
+          ],
+          "code": "required",
+          "params": {
+            "key": "city",
+            "dependentOn": "street"
+          },
+          "schema": "booking"
+        },
+        {
+          "message": "Value at \"postcode\" is required.",
+          "path": [
+            "postcode"
+          ],
+          "code": "required",
+          "params": {
+            "key": "postcode",
+            "dependentOn": "street"
+          },
+          "schema": "booking"
+        },
+        {
+          "message": "Value at \"checkIn\" must be a date such as 2026-01-31.",
+          "path": [
+            "checkIn"
+          ],
+          "code": "format",
+          "params": {
+            "format": "date",
+            "title": "Check in"
+          },
+          "schema": "booking"
+        },
+        {
+          "message": "Value at \"rooms\" must be more than 0 (got 0).",
+          "path": [
+            "rooms"
+          ],
+          "code": "exclusiveMinimum",
+          "params": {
+            "exclusiveMinimum": 0,
+            "value": 0
+          },
+          "schema": "booking"
+        },
+        {
+          "message": "Pay the deposit in steps of 500 cents",
+          "path": [
+            "deposit"
+          ],
+          "code": "multipleOf",
+          "params": {
+            "multipleOf": 500,
+            "value": 700
+          },
+          "schema": "booking"
+        },
+        {
+          "message": "Value at \"rating\" must be less than 5 (got 5).",
+          "path": [
+            "rating"
+          ],
+          "code": "exclusiveMaximum",
+          "params": {
+            "exclusiveMaximum": 5,
+            "value": 5
+          },
+          "schema": "booking"
+        },
+        {
+          "message": "Value at \"email\" must be an email address.",
+          "path": [
+            "email"
+          ],
+          "code": "format",
+          "params": {
+            "format": "email"
+          },
+          "schema": "booking"
+        },
+        {
+          "message": "Value at \"reference\" must be a UUID such as 123e4567-e89b-42d3-a456-426614174000.",
+          "path": [
+            "reference"
+          ],
+          "code": "format",
+          "params": {
+            "format": "uuid"
+          },
+          "schema": "booking"
+        },
+        {
+          "message": "Value at \"guests.0.idType\" is required.",
+          "path": [
+            "guests",
+            0,
+            "idType"
+          ],
+          "code": "required",
+          "params": {
+            "key": "idType",
+            "dependentOn": "idNumber"
+          },
+          "schema": "booking"
+        }
+      ]
+    },
+    {
+      "schema": "booking",
+      "value": {
+        "checkIn": "2026-02-28",
+        "rooms": 1,
+        "deposit": 1000,
+        "rating": 4.5,
+        "email": "ada@example.com",
+        "reference": "123e4567-e89b-42d3-a456-426614174000",
+        "street": "Markt",
+        "city": "Delft",
+        "postcode": "2611",
+        "guests": [
+          {}
+        ]
+      },
+      "context": {},
+      "issues": []
+    },
+    {
       "schema": "missing",
       "value": {},
       "context": {},
@@ -1038,6 +1273,212 @@
       "progress": {
         "required": [],
         "missing": []
+      }
+    },
+    "booking": {
+      "path": "",
+      "fieldKeys": [
+        "checkIn",
+        "city",
+        "deposit",
+        "email",
+        "guests",
+        "postcode",
+        "rating",
+        "reference",
+        "rooms",
+        "street"
+      ],
+      "constraints": {
+        "checkIn": {
+          "required": true
+        },
+        "rooms": {
+          "min": 1,
+          "max": 9,
+          "step": 1
+        },
+        "deposit": {
+          "min": 500,
+          "max": 99500,
+          "step": 500
+        },
+        "rating": {
+          "min": 0,
+          "max": 5
+        },
+        "email": {},
+        "reference": {},
+        "street": {},
+        "city": {},
+        "postcode": {},
+        "guests": {
+          "multiple": true
+        }
+      },
+      "options": {},
+      "renderAs": "object",
+      "reads": [
+        "street",
+        "guests[].idNumber",
+        "guests[].idType"
+      ],
+      "annotations": {},
+      "hash": "6okMaXfeYz",
+      "dependents": {
+        "street": [
+          "city",
+          "postcode"
+        ],
+        "guests[].idNumber": [
+          "guests[].idType"
+        ],
+        "guests[].idType": [
+          "guests[].idNumber"
+        ]
+      },
+      "progress": {
+        "required": [
+          "checkIn"
+        ],
+        "missing": [
+          "checkIn"
+        ]
+      }
+    },
+    "bookingStreet": {
+      "path": "",
+      "fieldKeys": [
+        "checkIn",
+        "city",
+        "deposit",
+        "email",
+        "guests",
+        "postcode",
+        "rating",
+        "reference",
+        "rooms",
+        "street"
+      ],
+      "constraints": {
+        "checkIn": {
+          "required": true
+        },
+        "rooms": {
+          "min": 1,
+          "max": 9,
+          "step": 1
+        },
+        "deposit": {
+          "min": 500,
+          "max": 99500,
+          "step": 500
+        },
+        "rating": {
+          "min": 0,
+          "max": 5
+        },
+        "email": {},
+        "reference": {},
+        "street": {},
+        "city": {
+          "required": true
+        },
+        "postcode": {
+          "required": true
+        },
+        "guests": {
+          "multiple": true
+        }
+      },
+      "options": {},
+      "renderAs": "object",
+      "reads": [
+        "street",
+        "guests[].idNumber",
+        "guests[].idType"
+      ],
+      "annotations": {},
+      "hash": "6okMaXfeYz",
+      "dependents": {
+        "street": [
+          "city",
+          "postcode"
+        ],
+        "guests[].idNumber": [
+          "guests[].idType"
+        ],
+        "guests[].idType": [
+          "guests[].idNumber"
+        ]
+      },
+      "progress": {
+        "required": [
+          "checkIn",
+          "city",
+          "postcode",
+          "guests.0.idNumber"
+        ],
+        "missing": [
+          "checkIn",
+          "city",
+          "postcode",
+          "guests.0.idNumber"
+        ]
+      }
+    },
+    "bookingStreetCity": {
+      "path": "city",
+      "fieldKeys": [],
+      "constraints": {
+        "required": true
+      },
+      "options": [],
+      "renderAs": "text",
+      "reads": [],
+      "annotations": {},
+      "hash": "6okMaXfeYz",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
+      }
+    },
+    "bookingStreetGuest": {
+      "path": "guests.0",
+      "fieldKeys": [
+        "idNumber",
+        "idType"
+      ],
+      "constraints": {
+        "idType": {},
+        "idNumber": {
+          "required": true
+        }
+      },
+      "options": {},
+      "renderAs": "object",
+      "reads": [
+        "idNumber",
+        "idType"
+      ],
+      "annotations": {},
+      "hash": "6okMaXfeYz",
+      "dependents": {
+        "idNumber": [
+          "idType"
+        ],
+        "idType": [
+          "idNumber"
+        ]
+      },
+      "progress": {
+        "required": [
+          "idNumber"
+        ],
+        "missing": [
+          "idNumber"
+        ]
       }
     }
   }

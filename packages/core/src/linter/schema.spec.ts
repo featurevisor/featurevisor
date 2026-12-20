@@ -113,7 +113,7 @@ describe("portable timestamp format", () => {
     },
   );
 
-  it.each(["email", "date", "", 42, null, true, {}])("rejects format %j", (format) => {
+  it.each(["phone", "", 42, null, true, {}])("rejects format %j", (format) => {
     expect(getSchemaZodSchema().safeParse({ type: "string", format }).success).toBe(false);
   });
 
@@ -258,8 +258,7 @@ describe("schema.ts :: valueZodSchema and propertyTypeEnum", () => {
     });
 
     it.each([
-      ["date", "Use `format: date-time`"],
-      ["email", "Featurevisor supports format: date-time and semver."],
+      ["phone", "Featurevisor supports format: date, date-time, email, semver, uri and uuid."],
     ])("rejects unsupported format %s", (format, message) => {
       const result = getSchemaZodSchema().safeParse({ type: "string", format });
       expect(result.success).toBe(false);
@@ -934,5 +933,81 @@ describe("schema.ts :: getSchemaZodSchema", () => {
         .join(" ");
       expect(messages).toMatch(/unrecognized|invalidKey/i);
     });
+  });
+});
+
+describe("numbers and keys that belong together", () => {
+  const problems = (schema: object) => {
+    const result = getSchemaZodSchema().safeParse(schema);
+    return result.success
+      ? []
+      : result.error.issues.map(({ path, message }) => [path.join("."), message]);
+  };
+
+  it("takes exclusive bounds, multiples and dependentRequired", () => {
+    expect(
+      problems({
+        type: "object",
+        properties: {
+          deposit: { type: "integer", exclusiveMinimum: 0, multipleOf: 5, enum: [5, 10] },
+          rating: { type: "number", minimum: 0, exclusiveMaximum: 5 },
+        },
+        dependentRequired: { deposit: ["rating"], rating: ["deposit"] },
+      }),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [{ type: "string", exclusiveMinimum: 1 }, "exclusiveMinimum", "goes with `type: integer`"],
+    [{ type: "number", multipleOf: 5 }, "multipleOf", "goes with `type: integer`"],
+    [{ type: "integer", multipleOf: 0.5 }, "multipleOf", "takes an integer, since a fraction"],
+    [{ type: "integer", multipleOf: 0 }, "multipleOf", "above 0"],
+    [{ type: "integer", exclusiveMinimum: 5, maximum: 5 }, "exclusiveMinimum", "No value is above"],
+    [{ type: "number", minimum: 5, exclusiveMaximum: 5 }, "minimum", "No value is at least"],
+    [{ type: "integer", exclusiveMinimum: 5, const: 5 }, "const", "5 is not above"],
+    [{ type: "integer", exclusiveMaximum: 5, enum: [4, 5] }, "enum.1", "5 is not below"],
+    [{ type: "integer", multipleOf: 5, enum: [5, 6] }, "enum.1", "6 is not a multiple of"],
+  ])("refuses %j", (schema, path, message) => {
+    expect(problems(schema)).toEqual([[path, expect.stringContaining(message)]]);
+  });
+
+  it("refuses keys an object cannot have, and a key that brings itself or one twice", () => {
+    const object = (dependentRequired: object, rest: object = {}) => ({
+      type: "object",
+      properties: { street: { type: "string" }, city: { type: "string" } },
+      dependentRequired,
+      ...rest,
+    });
+    expect(
+      problems(object({ stret: ["city"], street: ["street", "city", "city", "cty"] })),
+    ).toEqual([
+      [
+        "dependentRequired.stret",
+        expect.stringContaining('Unknown field "stret". Did you mean "street"?'),
+      ],
+      ["dependentRequired.street.0", "`street` cannot bring itself."],
+      ["dependentRequired.street.2", "`city` is listed twice."],
+      ["dependentRequired.street.3", expect.stringContaining('Unknown field "cty"')],
+    ]);
+    // An object open to other keys can name ones it does not describe.
+    expect(problems(object({ other: ["more"] }, { additionalProperties: true }))).toEqual([]);
+    expect(problems(object({ street: [] }))).toEqual([
+      ["dependentRequired.street", expect.stringContaining("List at least one key")],
+    ]);
+    expect(problems({ type: "string", dependentRequired: { a: ["b"] } })).toEqual([
+      ["dependentRequired", "`dependentRequired` goes with `type: object`."],
+    ]);
+  });
+
+  it.each([
+    ["date", "2026-02-28", "2026-02-30"],
+    ["email", "ada@example.com", "ada@example"],
+    ["uri", "https://example.com/help", "example.com/help"],
+    ["uuid", "123e4567-e89b-42d3-a456-426614174000", "123e4567"],
+  ])("checks literals of format: %s", (format, good, bad) => {
+    expect(problems({ type: "string", format, const: good })).toEqual([]);
+    expect(problems({ type: "string", format, enum: [good, bad] })).toEqual([
+      ["enum.1", expect.stringContaining(`format: ${format}`)],
+    ]);
   });
 });

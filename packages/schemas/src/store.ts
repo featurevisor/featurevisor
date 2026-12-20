@@ -15,6 +15,7 @@ import {
   type Matcher,
   type Resolve,
   type Validate,
+  requiredKeys,
 } from "./engine.js";
 import type { MessageLookup, MessageScope } from "./messages.js";
 import type { SchemaEvaluation, SchemaEvaluationDetails, SchemaEvaluationReason } from "./types.js";
@@ -294,6 +295,8 @@ export interface FieldLocation {
   readonly value?: unknown;
   /** Whether the object the field sits in requires it, after that object's mutations in a view. */
   readonly required?: boolean;
+  /** The key beside the field, in a view's values, that brings it along through `dependentRequired`. */
+  readonly dependentOn?: string;
 }
 
 /** How a view walks: its values, from which step they apply, and what applies a node's matching mutations. */
@@ -323,6 +326,7 @@ export function locate(
   let node = root;
   let value = walk && walk.value;
   let required = false;
+  let dependentOn: string | undefined;
   const mpath = [...start.mpath];
   const scopes = [...start.scopes];
 
@@ -331,6 +335,7 @@ export function locate(
     const inView = walk && index >= walk.from;
     const adjust = inView ? walk.adjust : undefined;
     required = false;
+    dependentOn = undefined;
     // The node's messages, then those of each schema it references, at the same depth.
     const seen: string[] = [];
     let resolved = adjust ? adjust(node, value) : node;
@@ -349,8 +354,10 @@ export function locate(
 
     if (step.kind === "key") {
       const properties = resolved.properties;
-      // A key `required` lists is required whatever `properties` holds.
-      required = Array.isArray(resolved.required) && resolved.required.indexOf(step.key) !== -1;
+      // A key the object requires is required whatever `properties` holds.
+      const keys = requiredKeys(resolved, value);
+      required = keys.has(step.key);
+      dependentOn = keys.get(step.key);
       if (isPlainObject(properties) && hasOwn(properties, step.key)) {
         node = properties[step.key];
         mpath.push(step.key);
@@ -379,5 +386,5 @@ export function locate(
       value = step.kind === "index" && Array.isArray(value) ? value[step.index] : undefined;
   }
 
-  return { node, mpath, scopes, value, required };
+  return { node, mpath, scopes, value, required, dependentOn };
 }

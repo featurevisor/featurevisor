@@ -2,7 +2,7 @@ import type { Attribute, AttributeProperty, AssertionMatrix, Schema } from "@fea
 import { getPortableTimestamp } from "@featurevisor/sdk";
 
 import { matchesSchemaValue } from "./conditionSchema";
-import { getSchemaKind } from "./schemaFormats";
+import { getSchemaKind, valueMatchesFormat } from "./schemaFormats";
 import { applyCombinationToValue, getMatrixCombinations } from "../list/matrix";
 
 type SchemaNode = Attribute | AttributeProperty | Schema;
@@ -175,8 +175,11 @@ export function getContextWarnings(
 
     const attribute = path.join(".");
     const types = getTypes(resolved, schemas);
+    const plain = resolved.format === "date";
     const invalidDate =
-      types.length === 1 && types[0] === "date-time" && getPortableTimestamp(value) === null;
+      types.length === 1 &&
+      types[0] === "date-time" &&
+      (plain ? !valueMatchesFormat("date", value) : getPortableTimestamp(value) === null);
     const description = describeValue(value);
     const received = description.length > 80 ? `${description.slice(0, 79)}…` : description;
     const constraint = invalidDate
@@ -187,7 +190,11 @@ export function getContextWarnings(
       path,
       value,
       message: invalidDate
-        ? `Context value ${received} for "${attribute}" is not a valid date. The before and after operators do not match this value. Use YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm.`
+        ? plain
+          ? `Context value ${received} for "${attribute}" is not a calendar date. Use YYYY-MM-DD, as its attribute's format: date says.`
+          : getPortableTimestamp(value, true) !== null
+            ? `Context value ${received} for "${attribute}" is a date alone, and its attribute is a timestamp. The before and after operators read it as midnight UTC. Use YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm, or declare the attribute with format: date.`
+            : `Context value ${received} for "${attribute}" is not a valid date. The before and after operators do not match this value. Use YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm.`
         : constraint
           ? `Context value ${received} for "${attribute}" ${constraint}.`
           : `Context value ${received} for "${attribute}" does not match its attribute type "${types.map(describeKind).join(" or ") || "declared schema"}".${

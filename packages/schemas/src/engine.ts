@@ -1,9 +1,4 @@
-import {
-  applyVariableOperations,
-  getPortableTimestamp,
-  isValidVersion,
-  type ConditionReaders,
-} from "@featurevisor/sdk";
+import { applyVariableOperations, type ConditionReaders } from "@featurevisor/sdk";
 import type {
   DatafileSchema,
   DatafileSchemaIssueEntry,
@@ -11,6 +6,7 @@ import type {
   SchemaMessages,
 } from "@featurevisor/types";
 
+import { FORMAT_NAMES, matchesFormat } from "./formats.js";
 import {
   chooseMessage,
   type MessageLookup,
@@ -388,12 +384,7 @@ function compileString(node: Node, resolve: Resolve): Validate {
 
   return (value, run, at) => {
     const text = value as string;
-    if (
-      format === "date-time"
-        ? getPortableTimestamp(text) === null
-        : format === "semver" && !isValidVersion(text)
-    )
-      report(run, at, "format", { format });
+    if (format !== undefined && !matchesFormat(format, text)) report(run, at, "format", { format });
     if (minLength !== undefined || maxLength !== undefined) {
       const length = codePointLength(text);
       if (minLength !== undefined && length < minLength) {
@@ -410,15 +401,33 @@ function compileString(node: Node, resolve: Resolve): Validate {
   };
 }
 
+/** The keywords a number's rules hold, each only when it is a number. */
+export function numbersOf(node: Record<string, unknown>) {
+  const read = (keyword: string) =>
+    typeof node[keyword] === "number" ? (node[keyword] as number) : undefined;
+  return {
+    minimum: read("minimum"),
+    maximum: read("maximum"),
+    exclusiveMinimum: read("exclusiveMinimum"),
+    exclusiveMaximum: read("exclusiveMaximum"),
+    multipleOf: read("multipleOf"),
+  };
+}
+
 function compileNumber(node: Node): Validate {
-  const minimum = typeof node.minimum === "number" ? node.minimum : undefined;
-  const maximum = typeof node.maximum === "number" ? node.maximum : undefined;
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = numbersOf(node);
   return (value, run, at) => {
     const number = value as number;
     if (minimum !== undefined && number < minimum)
       report(run, at, "minimum", { minimum, value: number });
     if (maximum !== undefined && number > maximum)
       report(run, at, "maximum", { maximum, value: number });
+    if (exclusiveMinimum !== undefined && number <= exclusiveMinimum)
+      report(run, at, "exclusiveMinimum", { exclusiveMinimum, value: number });
+    if (exclusiveMaximum !== undefined && number >= exclusiveMaximum)
+      report(run, at, "exclusiveMaximum", { exclusiveMaximum, value: number });
+    if (multipleOf !== undefined && number % multipleOf !== 0)
+      report(run, at, "multipleOf", { multipleOf, value: number });
   };
 }
 
@@ -471,6 +480,34 @@ function isPrimitive(value: unknown): boolean {
   );
 }
 
+/**
+ * The keys an object requires for a value, in order, each with the key that
+ * asks for it, or undefined for one `required` lists: those, then for each key
+ * of `dependentRequired` the value has, the ones it brings. Each comes once,
+ * and a key whose value is `undefined` is not there.
+ */
+export function requiredKeys(
+  node: Record<string, unknown>,
+  value: unknown,
+): Map<string, string | undefined> {
+  const keys = new Map<string, string | undefined>();
+  if (Array.isArray(node.required)) for (const key of node.required) keys.set(key, undefined);
+  const dependent = node.dependentRequired;
+  if (isPlainObject(dependent)) {
+    for (const trigger of Object.keys(dependent)) {
+      const brings = dependent[trigger];
+      if (!Array.isArray(brings) || childOf(value, trigger) === undefined) continue;
+      for (const key of brings) if (!keys.has(key)) keys.set(key, trigger);
+    }
+  }
+  return keys;
+}
+
+/** The params of a missing key's issue, naming the key that asks for it when another does. */
+export function missingParams(key: string, dependentOn?: string): Record<string, unknown> {
+  return dependentOn === undefined ? { key } : { key, dependentOn };
+}
+
 function compileObject(node: Node, resolve: Resolve): Validate {
   const properties = isPlainObject(node.properties) ? node.properties : undefined;
   const compiledProperties = new Map<string, Validate>();
@@ -478,7 +515,8 @@ function compileObject(node: Node, resolve: Resolve): Validate {
     for (const key of Object.keys(properties))
       compiledProperties.set(key, compileNode(properties[key], resolve));
   }
-  const required = Array.isArray(node.required) ? (node.required as string[]) : [];
+  // Without `dependentRequired`, what an object requires is the same for every value.
+  const required = isPlainObject(node.dependentRequired) ? undefined : requiredKeys(node, {});
   const additional = node.additionalProperties;
   const compiledAdditional = isPlainObject(additional)
     ? compileNode(additional, resolve)
@@ -487,17 +525,17 @@ function compileObject(node: Node, resolve: Resolve): Validate {
   return (value, run, at) => {
     const object = value as Record<string, unknown>;
 
-    // Each key `required` lists must be there, whatever `properties` holds.
-    for (const key of required) {
-      if (hasOwn(object, key) && object[key] !== undefined) continue;
+    // Each key the object requires must be there, whatever `properties` holds.
+    (required || requiredKeys(node, object)).forEach((dependentOn, key) => {
+      if (hasOwn(object, key) && object[key] !== undefined) return;
       const field = childOf(properties, key);
       report(
         run,
         missingField([...at.path, key], [...at.mpath, key], at.scopes, field, resolve),
         "required",
-        { key },
+        missingParams(key, dependentOn),
       );
-    }
+    });
 
     for (const key of Object.keys(object)) {
       const child = object[key];
@@ -629,7 +667,11 @@ function readInput(value: unknown, path: string): unknown {
  * `properties.taxId.pattern`, and whether the walk reached it, which it does
  * not through a reference or a `oneOf`.
  */
-function ruleOf(rules: unknown, path: ReadonlyArray<PathKey>, code: string): [PathKey[], boolean] {
+function ruleOf(
+  rules: unknown,
+  path: ReadonlyArray<PathKey>,
+  { code, params }: Pick<SchemaIssue, "code" | "params">,
+): [PathKey[], boolean] {
   // A missing or an extra key is a rule of the object around it.
   const parent = code === "required" || code === "additionalProperties";
   const steps = parent ? path.slice(0, -1) : path;
@@ -649,7 +691,9 @@ function ruleOf(rules: unknown, path: ReadonlyArray<PathKey>, code: string): [Pa
       current = node.additionalProperties;
     } else return [at, false];
   }
-  if (code === "required") at.push("required");
+  if (code === "required" && params.dependentOn !== undefined)
+    at.push("dependentRequired", params.dependentOn as string);
+  else if (code === "required") at.push("required");
   else if (code === "additionalProperties") at.push("properties", path[path.length - 1]);
   else at.push(code);
   return [at, true];
@@ -742,7 +786,7 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
       const issue = run.issues[position] as { mutation?: string } & SchemaIssue;
       // A mutation inside the node applies last, so its claim stands.
       if (issue.mutation !== undefined) continue;
-      const [rule, whole] = ruleOf(rules, issue.path.slice(at.path.length), issue.code);
+      const [rule, whole] = ruleOf(rules, issue.path.slice(at.path.length), issue);
       // An issue entry's issue sits at its own path, so the mutation is one that changed `issues`.
       const sets =
         issue.code === "refine"
@@ -864,6 +908,9 @@ const KNOWN_KEYS: ReadonlyArray<string> = [
   "const",
   "minimum",
   "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
   "minLength",
   "maxLength",
   "pattern",
@@ -873,6 +920,7 @@ const KNOWN_KEYS: ReadonlyArray<string> = [
   "uniqueItems",
   "properties",
   "required",
+  "dependentRequired",
   "additionalProperties",
   "messages",
   "annotations",
@@ -880,9 +928,6 @@ const KNOWN_KEYS: ReadonlyArray<string> = [
   "issues",
   "hash",
 ];
-
-/** The `format` values this release checks. */
-const KNOWN_FORMATS: ReadonlyArray<unknown> = ["date-time", "semver"];
 
 /**
  * What a node holds that this release cannot read, a key or a `format`, or
@@ -897,7 +942,7 @@ function unsupportedKeyword(
       return { code: "schema_keyword_unsupported", schema: "", keyword: key };
     }
   }
-  if (hasOwn(node, "format") && KNOWN_FORMATS.indexOf(node.format) === -1) {
+  if (hasOwn(node, "format") && FORMAT_NAMES.indexOf(node.format) === -1) {
     return {
       code: "schema_keyword_unsupported",
       schema: "",
