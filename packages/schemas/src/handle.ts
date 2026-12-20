@@ -973,14 +973,19 @@ export class SchemaHandleImpl {
           missingParams(this.name as string, located.dependentOn),
         );
       }
-    } else
+    } else {
+      // A value of an open object carries its key in its issues, as validating the whole value does.
+      const last = this.steps[this.steps.length - 1];
+      const open = last && last.kind === "key" && located.mpath[located.mpath.length - 1] === "*";
       located.validate(located.value, run, {
         path: [],
         mpath: located.mpath,
         scopes: located.scopes,
         around: located.around,
         listTitle: located.listTitle,
+        valueKey: open ? (last as { key: string }).key : undefined,
       });
+    }
     if (located && !located.excluded && located.whole) entriesAround(located.whole, run);
     // Last, once mutations have named their issues.
     translate(run);

@@ -30,6 +30,8 @@ export interface Position extends MessageLookup {
   readonly path: ReadonlyArray<PathKey>;
   /** The object the field sits in, whose fields a lookup's key can read. */
   readonly around?: unknown;
+  /** For a value of an open object, its key, which every issue about the value carries in its params. */
+  readonly valueKey?: string;
 }
 
 /**
@@ -79,6 +81,11 @@ class Place implements Position {
 
   get path(): ReadonlyArray<PathKey> {
     return this.madePath || (this.madePath = [...this.parent.path, this.key]);
+  }
+
+  /** An open object's value's key, which its issues carry, so a message can name it. */
+  get valueKey(): string | undefined {
+    return this.mkey === "*" ? String(this.key) : undefined;
   }
 
   get mpath(): ReadonlyArray<string> {
@@ -339,6 +346,9 @@ export function report(
   // The field's title, so a message can say `{title} is required`, or for an item without one its list's.
   const title = at.title ?? at.listTitle;
   if (title !== undefined) params = { ...params, title };
+  // An open object's value's key, so a message can name which, never over a key of the issue's own.
+  const { valueKey } = at;
+  if (valueKey !== undefined && !hasOwn(params, "key")) params = { ...params, key: valueKey };
   const message = chooseMessage(code, params, at, run.sources, ownMessage);
   run.issues.push({ message, path: at.path, code, params, schema: run.schema });
 }

@@ -5527,3 +5527,40 @@ describe("a datafile that keeps its revision", () => {
     expect(codes(handle.validate({ qty: 5 }).issues)).toEqual([["maximum", "qty"]]);
   });
 });
+
+describe("an open object's value issue", () => {
+  test("carries the key in its params, so a message can name it", () => {
+    const labels = {
+      hash: "l1",
+      type: "object",
+      properties: {
+        labels: {
+          type: "object",
+          additionalProperties: {
+            type: "object",
+            properties: { text: { type: "string", maxLength: 3 } },
+            required: ["text"],
+          },
+          messages: { "*": { type: "Give {key} a label" } },
+        },
+        sizes: { type: "object", additionalProperties: { type: "integer", maximum: 9 } },
+      },
+    };
+    const { s } = setup(undefined, datafile({ labels } as never));
+    const handle = s.get("labels");
+
+    const issues = handle.validate({ labels: { colour: 5, size: { text: "long" } }, sizes: { s: 10 } })
+      .issues!;
+    expect(issues.map(({ code, path, params }) => [code, path.join("."), params])).toEqual([
+      ["type", "labels.colour", { type: "object", received: "number", key: "colour" }],
+      ["maxLength", "labels.size.text", { maxLength: 3, length: 4 }],
+      ["maximum", "sizes.s", { maximum: 9, value: 10, key: "s" }],
+    ]);
+    expect(issues[0].message).toBe("Give colour a label");
+    expect(handle.field("sizes.m").validate(12).issues![0].params).toEqual({
+      maximum: 9,
+      value: 12,
+      key: "m",
+    });
+  });
+});

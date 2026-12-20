@@ -1202,7 +1202,9 @@ these behaviours sit beside them:
 - A key an open object requires, which `properties` does not list, is worded
   by its own key in `messages`, and its value's rules by `"*"`, alike when the
   whole value is validated and when a field's handle validates the key, and a
-  form's messages, in the same shape, win over the schema's.
+  form's messages, in the same shape, win over the schema's. An issue about a
+  value of an open object carries its key as `params.key`, never over a
+  `key` the issue has of its own, so a message can name it, alike in both.
 - A key of an open object that allows any value, `additionalProperties:
   true`, is a field no rule judges: `field` gives its handle, which takes any
   value and has no constraints, and form data reads its text as it is. Before
