@@ -45,6 +45,8 @@ interface Use {
   table?: boolean;
   /** What the place does without a value: `fail`, `skip`, or use another. */
   ifMissing: unknown;
+  /** The place is an `enum`, whose values generated types list. */
+  typed?: boolean;
 }
 
 /** Where a path of a delivered schema leads, as reasons write it: its fields, and the entry by its key. */
@@ -81,7 +83,13 @@ function usesOf(root: unknown): Use[] {
     const at = placeOf(root, path);
     const add = (source: unknown, more: Partial<Use>) => {
       if (isSchemaNode(source) && typeof source.variable === "string")
-        uses.push({ at, source, ifMissing, ...more });
+        uses.push({
+          at,
+          source,
+          ifMissing,
+          ...(holder === "enum" ? { typed: true } : {}),
+          ...more,
+        });
     };
     if (!isSchemaNode(lookup)) add(read, { limit: LIMITS[holder] });
     else {
@@ -311,18 +319,35 @@ function describeUse(use: Use, before: Given[], after: Given[]): string[] {
  * here can weigh it.
  */
 export function describeReadWidening(
-  [before, after]: [before: unknown, after: unknown],
+  schemas: [before: unknown, after: unknown],
   sides: { before: ReadSide; after: ReadSide },
   environment: string | undefined,
   config: InheritConfig,
 ): string[] {
+  return weighReadWidening(schemas, sides, environment, config).map(({ reason }) => reason);
+}
+
+/**
+ * The reasons `describeReadWidening` gives, each saying whether it can change
+ * the types generated from the schema, as the values of an `enum` read from a
+ * variable do, and a limit read from one does not.
+ */
+export function weighReadWidening(
+  [before, after]: [before: unknown, after: unknown],
+  sides: { before: ReadSide; after: ReadSide },
+  environment: string | undefined,
+  config: InheritConfig,
+): { reason: string; types: boolean }[] {
   const unchanged = new Set(usesOf(before).map(show));
-  const reasons = new Set<string>();
+  const reasons = new Map<string, boolean>();
   for (const use of usesOf(after)) {
     if (!unchanged.has(show(use))) continue;
     const was = givenBy(use.source, sides.before, environment, config);
     const now = givenBy(use.source, sides.after, environment, config);
-    if (was && now) describeUse(use, was, now).forEach((reason) => reasons.add(reason));
+    if (was && now)
+      describeUse(use, was, now).forEach((reason) =>
+        reasons.set(reason, reasons.get(reason) || use.typed === true),
+      );
   }
-  return [...reasons];
+  return [...reasons].map(([reason, types]) => ({ reason, types }));
 }

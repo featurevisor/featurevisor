@@ -354,7 +354,7 @@ describe("diff: widening a delivered schema", () => {
     const result = diffDefinitions(root, getProjectConfig(root), { from, to });
 
     expect(result.warnings).toEqual([
-      'Schema "address" now accepts values it rejected before: city.maxLength raised from 20 to 50. Target "web" delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.',
+      'Schema "address" now accepts values it rejected before: city.maxLength raised from 20 to 50. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
     ]);
     // The same, as data, for `--fail-on=widening` and `--json`. A schema no target delivers is no contract.
     expect(result.widened).toEqual([
@@ -375,7 +375,7 @@ describe("diff: widening a delivered schema", () => {
     const result = diffDefinitions(root, getProjectConfig(root), { from, to });
 
     expect(result.warnings).toEqual([
-      'Schema "address" now accepts values it rejected before: city.maxLength raised from 20 to 50. Targets "api", "forms" and "web" deliver it to applications, whose code may not expect them. Regenerate their types and release them before this change.',
+      'Schema "address" now accepts values it rejected before: city.maxLength raised from 20 to 50. Targets "api", "forms" and "web" deliver it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
     ]);
   });
 
@@ -452,6 +452,77 @@ describe("diff: widening a delivered schema", () => {
         targets: ["web"],
       },
     ]);
+  });
+
+  test("advises regenerating types only for a change that can change them", () => {
+    write(
+      "featurevisor.config.js",
+      'module.exports = { tags: ["web"], conditionExpressions: true };\n',
+    );
+    const plan = (rest = "") =>
+      `description: Plan\ntags: [web]\ntype: object\nproperties:\n  seats:\n    type: integer\n    maximum:\n      variable: seats\n  tier:\n    type: string\n    enum:\n      variable: tiers\n  name:\n    type: string\n    maxLength: 20\nrequired:\n  - name\n${rest}`;
+    write("schemas/plan.yml", plan());
+    write("variables/seats.yml", "description: Seats\ntype: integer\ndefaultValue: 40\n");
+    write(
+      "variables/tiers.yml",
+      "description: Tiers\ntype: array\nitems:\n  type: string\ndefaultValue:\n  - free\n",
+    );
+    const from = commit();
+    const advice = (change: () => void) => {
+      change();
+      const to = commit();
+      const { warnings } = diffDefinitions(root, getProjectConfig(root), { from, to });
+      git("reset", "-q", "--hard", from);
+      return warnings.map((warning) =>
+        warning.endsWith("Regenerate their types and release them before this change.")
+          ? "regenerate"
+          : warning.endsWith("check what the code does with such values before this change.")
+            ? "check"
+            : warning,
+      );
+    };
+
+    // A number a variable gives, or a length, is a limit no type holds.
+    expect(
+      advice(() =>
+        write("variables/seats.yml", "description: Seats\ntype: integer\ndefaultValue: 60\n"),
+      ),
+    ).toEqual(["check"]);
+    expect(
+      advice(() => write("schemas/plan.yml", plan().replace("maxLength: 20", "maxLength: 40"))),
+    ).toEqual(["check"]);
+    expect(
+      advice(() =>
+        write(
+          "schemas/plan.yml",
+          plan(
+            "mutations:\n  - key: longer\n    conditions: input('seats') > 10\n    mutate:\n      properties.name.maxLength: 40\n",
+          ),
+        ),
+      ),
+    ).toEqual(["check"]);
+    // Choices, a required field and a mutation that adds a choice are in the types.
+    expect(
+      advice(() =>
+        write(
+          "variables/tiers.yml",
+          "description: Tiers\ntype: array\nitems:\n  type: string\ndefaultValue:\n  - free\n  - team\n",
+        ),
+      ),
+    ).toEqual(["regenerate"]);
+    expect(
+      advice(() => write("schemas/plan.yml", plan().replace("required:\n  - name\n", ""))),
+    ).toEqual(["regenerate"]);
+    expect(
+      advice(() =>
+        write(
+          "schemas/plan.yml",
+          plan(
+            "mutations:\n  - key: optional\n    conditions: input('seats') > 10\n    mutate:\n      required:removeValue: name\n",
+          ),
+        ),
+      ),
+    ).toEqual(["regenerate"]);
   });
 
   test("weighs a feature's variable a schema reads", () => {
@@ -566,7 +637,7 @@ describe("diff: widening a delivered schema", () => {
     const result = diffDefinitions(root, getProjectConfig(root), { from, to });
 
     expect(result.warnings).toEqual([
-      'Schema "signUp" now accepts values it rejected before: issues lose "passwordsDiffer", displayName.maxLength raised from 40 to 60 in dev, mutations gain "paying" in production. Target "web" delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.',
+      'Schema "signUp" now accepts values it rejected before: issues lose "passwordsDiffer", displayName.maxLength raised from 40 to 60 in dev, mutations gain "paying" in production. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
     ]);
   });
 
@@ -589,7 +660,7 @@ describe("diff: widening a delivered schema", () => {
     const edited = commit();
 
     expect(diffDefinitions(root, getProjectConfig(root), { from, to: edited }).warnings).toEqual([
-      'Schema "signUp" now accepts values it rejected before: displayName.maxLength raised from 60 to 80 in dev. Target "web" delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.',
+      'Schema "signUp" now accepts values it rejected before: displayName.maxLength raised from 60 to 80 in dev. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
     ]);
 
     write(
@@ -601,7 +672,7 @@ describe("diff: widening a delivered schema", () => {
     expect(
       diffDefinitions(root, getProjectConfig(root), { from: edited, to: moved }).warnings,
     ).toEqual([
-      'Schema "signUp" now accepts values it rejected before: displayName.maxLength raised from 40 to 80 in staging. Target "web" delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.',
+      'Schema "signUp" now accepts values it rejected before: displayName.maxLength raised from 40 to 80 in staging. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
     ]);
   });
 

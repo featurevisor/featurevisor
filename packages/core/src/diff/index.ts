@@ -27,8 +27,9 @@ import { DiffGit, diffError, type DiffSelection, type GitFile } from "./git";
 import { formatFeaturevisorCLIError } from "../error";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import { getTargetSchemaKeys } from "../targeting";
-import { describeReadWidening, type ReadSide } from "./readWidening";
+import { weighReadWidening, type ReadSide } from "./readWidening";
 import {
+  changesTypes,
   describeByEnvironment,
   describeInputWidening,
   describeSchemaWidening,
@@ -131,19 +132,25 @@ function deliveredSchema(
   }
 }
 
-/** How a schema change widens what each environment's datafile delivers. */
+/**
+ * How a schema change widens what each environment's datafile delivers, and
+ * whether a change that widens one can change the types generated from it.
+ */
 function describeDeliveredWidening(
   before: unknown,
   after: unknown,
   config: ProjectConfig,
   sides: { before: Record<string, Schema>; after: Record<string, Schema> },
-) {
-  return describeByEnvironment(config.environments, (environment) =>
-    describeSchemaWidening(
-      deliveredSchema(before, environment, config, sides.before),
-      deliveredSchema(after, environment, config, sides.after),
-    ),
-  );
+): { reasons: string[]; types: boolean } {
+  let types = false;
+  const reasons = describeByEnvironment(config.environments, (environment) => {
+    const was = deliveredSchema(before, environment, config, sides.before);
+    const now = deliveredSchema(after, environment, config, sides.after);
+    const found = describeSchemaWidening(was, now);
+    if (found.length > 0 && changesTypes(was, now)) types = true;
+    return found;
+  });
+  return { reasons, types };
 }
 
 /**
@@ -391,13 +398,18 @@ export function diffDefinitions(
       throw error;
     }
   };
-  const widened: Array<{ key: string; set?: string; reasons: string[] }> = [];
-  /** Adds why a schema widens, to what its own file's change already says. */
-  const widens = (key: string, set: string | undefined, reasons: string[]) => {
+  const widened: Array<{ key: string; set?: string; reasons: string[]; types: boolean }> = [];
+  /**
+   * Adds why a schema widens, to what its own file's change already says, and
+   * whether a reason can change the types generated from it.
+   */
+  const widens = (key: string, set: string | undefined, reasons: string[], types: boolean) => {
     if (!reasons.length) return;
     const known = widened.find((each) => each.key === key && each.set === set);
-    if (known) known.reasons.push(...reasons);
-    else widened.push({ key, set, reasons });
+    if (known) {
+      known.reasons.push(...reasons);
+      known.types ||= types;
+    } else widened.push({ key, set, reasons, types });
   };
   const configOf = (set: string | undefined) =>
     set === undefined ? config : getProjectConfigForSet(config, set);
@@ -482,13 +494,13 @@ export function diffDefinitions(
     }
     if (entity.entity === "schema") changedSchemas.push({ key: entity.key, set: entity.set });
     if (entity.entity === "schema" && kind === "changed") {
-      const reasons = describeDeliveredWidening(
+      const { reasons, types } = describeDeliveredWidening(
         withBuiltConditions("schema", previous, view),
         withBuiltConditions("schema", next, view),
         configOf(entity.set),
         schemasOn(entity.set),
       );
-      widens(entity.key, entity.set, reasons);
+      widens(entity.key, entity.set, reasons, types);
     }
     const change: EntityChange = { ...entity, file, kind, changes, details: [] };
     const subject = subjectOf(entity.entity, next ?? previous);
@@ -541,13 +553,13 @@ export function diffDefinitions(
         ),
       );
       if (!embedsChanged) continue;
-      const reasons = describeDeliveredWidening(
+      const { reasons, types } = describeDeliveredWidening(
         sides.before[key] ?? root,
         root,
         configOf(set),
         sides,
       );
-      widens(key, set, reasons);
+      widens(key, set, reasons, types);
     }
   }
   // A schema whose limits are read from a variable changes with it too.
@@ -580,8 +592,9 @@ export function diffDefinitions(
     for (const [key, root] of Object.entries(schemas.after)) {
       const previous = schemas.before[key];
       if (!previous) continue;
-      const reasons = describeByEnvironment(setConfig.environments, (environment) =>
-        describeReadWidening(
+      let types = false;
+      const reasons = describeByEnvironment(setConfig.environments, (environment) => {
+        const weighed = weighReadWidening(
           [
             deliveredSchema(previous, environment, setConfig, schemas.before),
             deliveredSchema(root, environment, setConfig, schemas.after),
@@ -589,9 +602,11 @@ export function diffDefinitions(
           reads,
           environment,
           setConfig,
-        ),
-      );
-      widens(key, set, reasons);
+        );
+        if (weighed.some((each) => each.types)) types = true;
+        return weighed.map(({ reason }) => reason);
+      });
+      widens(key, set, reasons, types);
     }
   }
   // So does every schema when the project reads what people enter in another way.
@@ -614,7 +629,8 @@ export function diffDefinitions(
           );
           return describeInputWidening(was, now);
         });
-        widens(key, set, reasons);
+        // How a field reads what people enter is in no type.
+        widens(key, set, reasons, false);
       }
     }
   }
@@ -641,7 +657,7 @@ export function diffDefinitions(
       return { schemas, targets };
     };
     const deliveredBySet = new Map<string | undefined, ReturnType<typeof delivered>>();
-    for (const { key, set, reasons } of widened) {
+    for (const { key, set, reasons, types } of widened) {
       if (!deliveredBySet.has(set)) deliveredBySet.set(set, delivered(set));
       const { schemas, targets } = deliveredBySet.get(set)!;
       const keys = Object.keys(schemas);
@@ -651,8 +667,12 @@ export function diffDefinitions(
       const delivering = deliveringKeys.map((target) => `"${target}"`);
       if (!delivering.length) continue;
       result.widened.push({ key, ...(set ? { set } : {}), reasons, targets: deliveringKeys });
+      // A limit, a pattern or an issue is in no generated type, so regenerating would change nothing.
+      const advice = types
+        ? "Regenerate their types and release them before this change."
+        : "Their generated types stay the same, so check what the code does with such values before this change.";
       result.warnings.push(
-        `Schema "${key}"${set ? ` in set "${set}"` : ""} now accepts values it rejected before: ${reasons.join(", ")}. ${delivering.length === 1 ? "Target" : "Targets"} ${listed(delivering)} ${delivering.length === 1 ? "delivers" : "deliver"} it to applications, whose code may not expect them. Regenerate their types and release them before this change.`,
+        `Schema "${key}"${set ? ` in set "${set}"` : ""} now accepts values it rejected before: ${reasons.join(", ")}. ${delivering.length === 1 ? "Target" : "Targets"} ${listed(delivering)} ${delivering.length === 1 ? "delivers" : "deliver"} it to applications, whose code may not expect them. ${advice}`,
       );
     }
   }
