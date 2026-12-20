@@ -246,6 +246,22 @@ assertions:
     });
   });
 
+  test("a path written as text says what it takes", async () => {
+    await expect(
+      run(`schema: signUp
+
+assertions:
+  - description: A path as text
+    environment: production
+    value:
+      accountType: personal
+    expectedConstraints:
+      - path: taxId
+        required: true
+`),
+    ).rejects.toThrow('is a list, such as [address, city], not "taxId"');
+  });
+
   test("lint asks for at least one expectation and one constraint to compare", async () => {
     const result = await run(`schema: signUp
 

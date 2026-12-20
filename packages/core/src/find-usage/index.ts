@@ -656,7 +656,7 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
       ? `${key} ${colorize("(archived)", CLI_COLOR_DIM)}`
       : key;
 
-  /** Lists the schemas whose conditions read what is asked about, with their authors when asked. */
+  /** Lists the schemas that read what is asked about, with their authors when asked. */
   const printSchemas = async (subject: string, schemaKeys: string[]) => {
     if (schemaKeys.length === 0) return;
     console.log(CLI_FORMAT_BOLD, `${subject} is used in these schemas`);
@@ -728,7 +728,7 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
         Array.from(requiredByVariables, (key) => mark("variable", key)),
         false,
       ],
-      ["Conditions in schemas", Array.from(requiredBySchemas), false],
+      ["Schemas", Array.from(requiredBySchemas), false],
       [
         "Conditions in segments",
         Array.from(requiredBySegments, (key) => mark("segment", key)),

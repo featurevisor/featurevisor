@@ -802,7 +802,7 @@ describe("core: find usage CLI options", function () {
         'Segment "dutch" is used in these schemas',
         'Attribute "plan" is used in these schemas',
         'Feature "wideNames" is used in these schemas',
-        "Conditions in schemas: order",
+        "  Schemas: order",
         "  • order",
         "  • unused",
       ])

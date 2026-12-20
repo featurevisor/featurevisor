@@ -65,6 +65,11 @@ function constraintsAt(
   view: { constraints: unknown; field(path: string): { constraints: unknown } },
   path: ReadonlyArray<string | number>,
 ): Record<string, unknown> {
+  // Lint says so too, for a spec run before it.
+  if (!Array.isArray(path))
+    throw new Error(
+      `A \`path\` in expectedConstraints is a list, such as [address, city], not ${JSON.stringify(path)}.`,
+    );
   if (path.length === 0) return (view.constraints as Record<string, unknown>) || {};
   const last = path[path.length - 1];
   if (typeof last === "number") return {};
