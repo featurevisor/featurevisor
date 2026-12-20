@@ -347,7 +347,7 @@ class HookHandle {
   subscribe(listener: () => void) {
     return this.inner.subscribe(listener);
   }
-  fromFormData(data: FormData | URLSearchParams) {
+  fromFormData(data: FormData | URLSearchParams | string | Iterable<readonly [string, string]>) {
     return this.inner.fromFormData(data);
   }
   validateRules(value: unknown, options: ValidateOptions = {}) {

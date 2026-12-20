@@ -29,7 +29,7 @@ import {
   type Validate,
 } from "./engine.js";
 import { valueOf } from "./errors.js";
-import { readFormData } from "./formData.js";
+import { readFormData, type FormInput } from "./formData.js";
 import { nestFormMessages, type MessageLookup } from "./messages.js";
 import {
   assignOwn,
@@ -1405,7 +1405,7 @@ export class SchemaHandleImpl {
     return this.derive("renderAs", (node, resolve) => getRenderAs(node, resolve));
   }
 
-  fromFormData(data: FormData | URLSearchParams): unknown {
+  fromFormData(data: FormInput): unknown {
     // The data says which variant it is, whatever a view's values do.
     const node = this.derive(
       "form",

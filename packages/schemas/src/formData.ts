@@ -195,8 +195,48 @@ function settle(
   return value;
 }
 
+/** What a form posts: `FormData`, `URLSearchParams`, a raw urlencoded body or `[name, value]` pairs in order. */
+export type FormInput = FormData | URLSearchParams | string | Iterable<readonly [string, string]>;
+
+const SHAPES =
+  "fromFormData takes FormData, URLSearchParams, a urlencoded string or [name, value] pairs";
+
 /**
- * Reads `FormData` or `URLSearchParams` by a schema's types: names such as
+ * The entries a form posted, in order. `FormData` and `URLSearchParams` keep
+ * their own, files included, while a raw body and pairs are read by
+ * `URLSearchParams`, so they decode exactly as a browser does.
+ */
+function entriesOf(data: FormInput): Array<[string, FormDataEntryValue]> {
+  const form = data as unknown as {
+    getAll?: unknown;
+    entries?: () => Iterable<[string, FormDataEntryValue]>;
+  };
+  if (
+    data !== null &&
+    typeof data === "object" &&
+    typeof form.getAll === "function" &&
+    typeof form.entries === "function"
+  )
+    return Array.from(form.entries());
+  if (
+    typeof data === "string" ||
+    (data !== null &&
+      typeof data === "object" &&
+      typeof (data as Iterable<unknown>)[Symbol.iterator] === "function")
+  ) {
+    let params: URLSearchParams;
+    try {
+      params = new URLSearchParams(data as string | string[][]);
+    } catch {
+      throw new TypeError(SHAPES);
+    }
+    return Array.from(params.entries());
+  }
+  throw new TypeError(SHAPES);
+}
+
+/**
+ * Reads what a form posts by a schema's types: names such as
  * `address.city` or `items[0].name` nest, a name given several times fills an
  * array field, an empty string is absent, or `null` for a nullable field,
  * numbers and booleans are read from their text, and names the schema does
@@ -204,15 +244,9 @@ function settle(
  * number of entries, and one that would leave the lists more gaps than that
  * number, since no form sends either.
  */
-export function readFormData(
-  node: unknown,
-  data: FormData | URLSearchParams,
-  resolve: Resolve,
-): unknown {
+export function readFormData(node: unknown, data: FormInput, resolve: Resolve): unknown {
   const result: Record<string, unknown> = {};
-  const entries = Array.from(
-    (data as unknown as { entries(): Iterable<[string, FormDataEntryValue]> }).entries(),
-  );
+  const entries = entriesOf(data);
   const room = { gaps: entries.length };
 
   for (const [name, raw] of entries) {

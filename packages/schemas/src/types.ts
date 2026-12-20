@@ -697,8 +697,14 @@ export interface SchemaHandleBase<
   ): Promise<SchemaOption<ChoiceOf<T>, unknown> | undefined>;
   /** What its rules say the field renders as, such as `text` or `select`. A project's own annotation can say otherwise. */
   readonly renderAs: RenderAs | undefined;
-  /** A value read from `FormData` or `URLSearchParams` by the schema's types, for `validate` to check. */
-  fromFormData(data: FormData | URLSearchParams): unknown;
+  /**
+   * A value read from what a form posts by the schema's types, for `validate`
+   * to check: `FormData`, `URLSearchParams`, a raw urlencoded body or
+   * `[name, value]` pairs in order. Anything else throws a `TypeError`.
+   */
+  fromFormData(
+    data: FormData | URLSearchParams | string | Iterable<readonly [string, string]>,
+  ): unknown;
   /** The value `validate` answers with, typed, or a thrown `SchemaError` with the issues. */
   parse(value: unknown, options?: ValidateOptions): Awaitable<TAsync, T>;
   /**

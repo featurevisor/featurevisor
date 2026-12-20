@@ -103,6 +103,48 @@ function expectExactType<T extends true>(value: T): void {
   expect(value).toBe(true);
 }
 
+describe("shapes of form data", () => {
+  const body = "email=a%20b%2Bc&tags=x&tags=y+z&invites.0.admin=on";
+  const expected = { email: "a b+c", tags: ["x", "y z"], invites: [{ admin: true }] };
+
+  test("FormData, URLSearchParams, a raw urlencoded body and pairs in order read alike", () => {
+    const invites = setup().get("invites");
+    const form = new FormData();
+    for (const [name, value] of new URLSearchParams(body)) form.append(name, value);
+
+    expect(invites.fromFormData(form)).toEqual(expected);
+    expect(invites.fromFormData(new URLSearchParams(body))).toEqual(expected);
+    expect(invites.fromFormData(body)).toEqual(expected);
+    expect(
+      invites.fromFormData([
+        ["email", "a b+c"],
+        ["tags", "x"],
+        ["tags", "y z"],
+        ["invites.0.admin", "on"],
+      ]),
+    ).toEqual(expected);
+    // Any iterable of pairs, such as a Map, and a body with the query's leading `?`, as URLSearchParams reads it.
+    expect(invites.fromFormData(new Map([["email", "a"]]))).toEqual({ email: "a" });
+    expect(invites.fromFormData("?email=a")).toEqual({ email: "a" });
+    expect(invites.fromFormData("")).toEqual({});
+    expect(invites.fromFormData([])).toEqual({});
+  });
+
+  test("a raw body decodes exactly as URLSearchParams does", () => {
+    const invites = setup().get("invites");
+    // A plus is a space, a bad escape stays as it is and an incomplete UTF-8 sequence is U+FFFD.
+    expect(invites.fromFormData("email=%zz+%E2%82")).toEqual({ email: "%zz \uFFFD" });
+  });
+
+  test("anything else is a TypeError naming what it takes", () => {
+    const invites = setup().get("invites");
+    const message =
+      "fromFormData takes FormData, URLSearchParams, a urlencoded string or [name, value] pairs";
+    for (const data of [{ email: "a" }, null, undefined, 42, [["email"]], ["email=a"]])
+      expect(() => invites.fromFormData(data as never)).toThrow(new TypeError(message));
+  });
+});
+
 describe("indices in form data", () => {
   test("an index no smaller than the number of entries is left out, so one name never fills millions of rows", () => {
     expect(read("invites", "email=a&invites.5000000.email=x")).toEqual({ email: "a" });
