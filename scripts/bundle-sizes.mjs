@@ -90,7 +90,10 @@ const packages = [
     // again for reading what people enter, `excluded`, `blank`, `trim` and `payload`, and for
     // `reads` and `dependents` following what mutations write, measured at 20,729, and
     // once more for changes to one use of a schema and for variants, measured at 22,123.
-    budget: 24_450,
+    // Raised for validators by type, one place per walk, views that copy only what
+    // changes, answers that always wait when a check can, and actions that fail a
+    // submit, measured at 24,964.
+    budget: 26_200,
     external: ["@featurevisor/sdk"],
   },
   {
@@ -99,8 +102,9 @@ const packages = [
     fileName: "featurevisor-schemas-react",
     // The hooks alone, since applications install @featurevisor/schemas beside them,
     // measured at 2,730 when they moved here from @featurevisor/schemas/react. Raised for
-    // handles that are new when their rules are, measured at 3,020.
-    budget: 3_170,
+    // handles that are new when their rules are, measured at 3,020, and for a view kept
+    // for its input, measured at 3,178.
+    budget: 3_340,
     external: [
       "react",
       "react-dom",
