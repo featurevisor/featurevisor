@@ -157,6 +157,8 @@ interface Located extends MessageLookup {
   readonly input: unknown;
   /** For a field of a view, the view's whole input, whose objects' entries about the field it runs. */
   readonly whole?: Whole;
+  /** For a list's item without a title of its own, the list's. */
+  readonly listTitle?: string;
 }
 
 /** A view's whole input, with a field's value in its place, and where the field sits in it. */
@@ -539,16 +541,19 @@ export class SchemaHandleImpl {
         placeable ? place(view.values, inside, value) : view.values,
         reading,
       );
-    const field = locate(
-      store.resolve,
-      root.node,
-      steps,
-      undefined,
-      view
-        ? { value: values, from: view.from, adjust: adjuster(run.match, true, run.matched) }
-        : this.plainWalk(run.match, true, run.matched),
-    );
+    const walk = view
+      ? { value: values, from: view.from, adjust: adjuster(run.match, true, run.matched) }
+      : this.plainWalk(run.match, true, run.matched);
+    const field = locate(store.resolve, root.node, steps, undefined, walk);
     if (!field) return undefined;
+    // An item without a title of its own takes its list's, the nearest list's where lists nest.
+    let listTitle: string | undefined;
+    for (let end = steps.length - 1; end >= 0 && listTitle === undefined; end--) {
+      const { kind } = steps[end];
+      if (kind !== "index" && kind !== "items") break;
+      const list = locate(store.resolve, root.node, steps.slice(0, end), undefined, walk);
+      listTitle = list && titleOf(list.node, store.resolve);
+    }
     const { node } = field;
     // A path that names one place in a view has been read there. Any other is read alone.
     const placed = placeable && inside.every(({ kind }) => kind === "key" || kind === "index");
@@ -582,6 +587,7 @@ export class SchemaHandleImpl {
       value: read,
       input: this.inRootView() ? values : read,
       whole,
+      listTitle,
     };
   }
 
@@ -923,6 +929,7 @@ export class SchemaHandleImpl {
         mpath: located.mpath,
         scopes: located.scopes,
         around: located.around,
+        listTitle: located.listTitle,
       });
     if (located && !located.excluded && located.whole) entriesAround(located.whole, run);
     // Last, once mutations have named their issues.
@@ -1084,12 +1091,24 @@ export class SchemaHandleImpl {
       from: 0,
       adjust: adjuster(run.match, false, run.matched),
     });
+    const { resolve } = this.shared.store;
+    const last = path[path.length - 1];
+    // An item without a title of its own takes its list's, as the rules' issues do.
+    const listTitle =
+      typeof last === "number"
+        ? titleOf(
+            locate(resolve, located.node, stepsOf(path.slice(0, -1)), located)?.node,
+            resolve,
+          ) ?? (path.length === 1 ? located.listTitle : undefined)
+        : path.length === 0
+          ? located.listTitle
+          : undefined;
     const at: Position = field
       ? {
           path,
           mpath: field.mpath,
           scopes: field.scopes,
-          title: titleOf(field.node, this.shared.store.resolve),
+          title: titleOf(field.node, resolve) ?? listTitle,
         }
       : { path, mpath: [...located.mpath, ...path.map(String)], scopes: located.scopes };
     const own = code === "refineError" ? undefined : owner.message;

@@ -4781,6 +4781,109 @@
       ]
     },
     {
+      "name": "an item without a title of its own takes its list's in its issue's params",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "domains": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z]+$"
+              },
+              "annotations": {
+                "title": "Domains"
+              }
+            },
+            "scopes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "read"
+                ],
+                "annotations": {
+                  "title": "Scope"
+                }
+              },
+              "annotations": {
+                "title": "Scopes"
+              }
+            },
+            "grid": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "annotations": {
+                "title": "Grid"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "domains": [
+          "ok",
+          "Bad"
+        ],
+        "scopes": [
+          "write"
+        ],
+        "grid": [
+          [
+            1,
+            "x"
+          ]
+        ]
+      },
+      "issues": [
+        {
+          "code": "pattern",
+          "path": [
+            "domains",
+            1
+          ],
+          "params": {
+            "pattern": "^[a-z]+$",
+            "title": "Domains"
+          }
+        },
+        {
+          "code": "enum",
+          "path": [
+            "scopes",
+            0
+          ],
+          "params": {
+            "options": [
+              "read"
+            ],
+            "title": "Scope"
+          }
+        },
+        {
+          "code": "type",
+          "path": [
+            "grid",
+            0,
+            1
+          ],
+          "params": {
+            "type": "integer",
+            "received": "string",
+            "title": "Grid"
+          }
+        }
+      ]
+    },
+    {
       "name": "an enum gives its choices' titles when every choice has one",
       "schemas": {
         "subject": {

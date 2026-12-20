@@ -2615,7 +2615,7 @@
           "schema": "subscription"
         },
         {
-          "message": "Value at \"topics.1\" must be one of news, offers.",
+          "message": "Topics must be one of news, offers.",
           "path": [
             "topics",
             1
@@ -2625,7 +2625,8 @@
             "options": [
               "news",
               "offers"
-            ]
+            ],
+            "title": "Topics"
           },
           "schema": "subscription"
         },
@@ -2732,7 +2733,7 @@
             "Newsletter must be yes or no."
           ],
           "topics.1": [
-            "Value at \"topics.1\" must be one of news, offers."
+            "Topics must be one of news, offers."
           ],
           "notify.email": [
             "Value at \"notify.email\" must be a boolean (got number)."

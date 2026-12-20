@@ -26,6 +26,8 @@ export interface MessageLookup {
   readonly scopes: ReadonlyArray<MessageScope>;
   /** The field's `title` annotation, which every issue about the field carries in its params. */
   readonly title?: string;
+  /** For a list's item without a title of its own, the list's, which its issues carry instead. */
+  readonly listTitle?: string;
   /** An issue entry's `message`, the field's own, which the schema's scopes can replace. */
   readonly own?: string;
 }

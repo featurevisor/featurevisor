@@ -4565,6 +4565,64 @@ describe("the default wording of a titled field", () => {
     expect(issue(titled(node), value)).toEqual([message, message]);
   });
 
+  test("an item without a title of its own takes its list's, in the whole value, a field's handle and a check", () => {
+    const schema = {
+      hash: "t1",
+      type: "object",
+      properties: {
+        domains: {
+          type: "array",
+          items: { type: "string", pattern: "^[a-z.]+$" },
+          annotations: { title: "Allowed domains" },
+        },
+        scopes: {
+          type: "array",
+          items: { type: "string", enum: ["read", "write"], annotations: { title: "Scope" } },
+          annotations: { title: "Scopes" },
+        },
+        grid: {
+          type: "array",
+          items: { type: "array", items: { type: "integer" } },
+          annotations: { title: "Grid" },
+        },
+      },
+    };
+    const { s } = setup({}, { ...datafile(), schemas: { form: schema } as never });
+    const issues = s.validate("form", {
+      domains: ["ok", "Bad!"],
+      scopes: ["admin"],
+      grid: [[1, "x"]],
+    }).issues!;
+    expect(
+      issues.map(({ path, params, message }) => [path.join("."), params.title, message]),
+    ).toEqual([
+      ["domains.1", "Allowed domains", "Allowed domains is not in the expected format."],
+      ["scopes.0", "Scope", "Scope must be one of read, write."],
+      ["grid.0.1", "Grid", "Grid must be a whole number."],
+    ]);
+    const handle = s.get("form", {
+      refine: [{ key: "known", path: "domains[]", check: () => false }],
+    });
+    expect(handle.field("domains.1").validate("Bad!").issues![0].params.title).toBe(
+      "Allowed domains",
+    );
+    expect(
+      handle
+        .withInput({ domains: ["Bad!"] })
+        .field("domains.0")
+        .validate("Bad!").issues![0].message,
+    ).toBe("Allowed domains is not in the expected format.");
+    expect(
+      (handle.validate({ domains: ["ok"] }) as SchemaResult<unknown>).issues!.map(
+        ({ params }) => params,
+      ),
+    ).toEqual([{ refine: "known", title: "Allowed domains" }]);
+    expect(handle.field("domains.0").validate("ok").issues![0].params).toEqual({
+      refine: "known",
+      title: "Allowed domains",
+    });
+  });
+
   test("names the path, and what was found, where a field has no title", () => {
     expect(issue({ type: "integer", minimum: 5 }, 1)).toEqual([
       'Value at "field" must be at least 5 (got 1).',

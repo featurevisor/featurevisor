@@ -1320,6 +1320,10 @@ these behaviours sit beside them:
 - An issue names the last mutation that matched and set or changed its rule. One
   that adds a key to `required`, or takes one out, is named for that key alone,
   and the choice of a variant never names one.
+- An issue's params carry the field's `title`. A list's item without a title of
+  its own takes the list's, the nearest list's where lists nest, in a whole
+  value, a field's handle and a check's issue alike. A row's own fields keep
+  their own, or none.
 - An issue no message words has a default one, the same text in every SDK. Where
   the field has a `title`, and the issue is not at the schema's own root, it is
   in the form's words:

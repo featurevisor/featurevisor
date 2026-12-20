@@ -58,6 +58,7 @@ class Place implements Position {
     public scopes: ReadonlyArray<MessageScope>,
     readonly around?: unknown,
     public title?: string,
+    readonly listTitle?: string,
   ) {
     this.depth = depthOf(parent) + 1;
     this.mdepth = mdepthOf(parent) + (mkey === undefined ? 0 : 1);
@@ -324,8 +325,9 @@ export function report(
   run.failed = true;
   if (SHAPE_CODES.indexOf(code) !== -1) (run.shapes || (run.shapes = [])).push(at.path);
   if (run.trial) return;
-  // The field's title, so a message can say `{title} is required`.
-  if (at.title !== undefined) params = { ...params, title: at.title };
+  // The field's title, so a message can say `{title} is required`, or for an item without one its list's.
+  const title = at.title ?? at.listTitle;
+  if (title !== undefined) params = { ...params, title };
   const message = chooseMessage(code, params, at, run.sources, ownMessage);
   run.issues.push({ message, path: at.path, code, params, schema: run.schema });
 }
@@ -762,7 +764,11 @@ function compileArray(node: Node, resolve: Resolve): ValidateTyped {
     }
     const repeated = unique ? repeatedAt(list) : -1;
     if (repeated !== -1) report(run, at, "uniqueItems", { index: repeated });
-    const item = list.length > 0 ? new Place(at, 0, "[]", at.scopes, at.around) : undefined;
+    // An item without a title of its own is about the list, so it takes the list's.
+    const item =
+      list.length > 0
+        ? new Place(at, 0, "[]", at.scopes, at.around, undefined, at.title ?? at.listTitle)
+        : undefined;
     for (let index = 0; index < list.length; index++) {
       item!.move(index, "[]");
       if (items) items(list[index], run, item!);
