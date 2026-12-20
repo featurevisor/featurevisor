@@ -192,7 +192,11 @@ export interface HandleShared {
   readonly store: Store;
   /** The instance's options, one object whose members are read each time a handle validates. */
   readonly options: SchemasOptions;
-  /** Calls back on every datafile the SDK instance accepts, until the instance closes or the returned function is called. */
+  /**
+   * Calls back on every datafile the SDK instance accepts, and every change of
+   * its context or sticky values, until the instance closes or the returned
+   * function is called.
+   */
   readonly listen: (callback: () => void) => () => void;
 }
 
@@ -1306,11 +1310,14 @@ export class SchemaHandleImpl {
     return parseResult(this.key, this.validate(value, options));
   }
 
+  /**
+   * Calls back when the handle's version changes: with a datafile that changes
+   * the schema, and with a change of the context or sticky values its rules read.
+   */
   subscribe(listener: () => void): () => void {
-    const { store } = this.shared;
-    let version = store.version(this.key);
+    let version = this.version;
     return this.shared.listen(() => {
-      const next = store.version(this.key);
+      const next = this.version;
       if (next === version) return;
       version = next;
       listener();

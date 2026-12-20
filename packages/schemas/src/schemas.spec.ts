@@ -4045,6 +4045,35 @@ describe("conveniences", () => {
     expect(calls).toEqual(["signUp", "city", "city"]);
   });
 
+  test("subscribe calls back when the version changes, a context the rules read included", () => {
+    const order = {
+      hash: "o1",
+      type: "object",
+      properties: {
+        deposit: { type: "integer", maximum: { attribute: "depositLimit", ifMissing: "skip" } },
+      },
+    };
+    const { f, s } = setup(undefined, datafile({ order } as never));
+    const handle = s.get("order");
+    const calls: string[] = [];
+    const stop = handle.subscribe(() => calls.push(handle.version));
+    const before = handle.version;
+
+    // An attribute nothing reads changes nothing.
+    f.setContext({ locale: "de" });
+    expect(calls).toEqual([]);
+    f.setContext({ depositLimit: 500 });
+    expect(calls).toEqual([handle.version]);
+    expect(handle.version).not.toBe(before);
+    expect(handle.constraints).toEqual({ deposit: { max: 500, step: 1 } });
+    f.setContext({ depositLimit: 500 });
+    expect(calls).toHaveLength(1);
+
+    stop();
+    f.setContext({ depositLimit: 100 });
+    expect(calls).toHaveLength(1);
+  });
+
   test("formAction answers with issues and what was typed, or runs the action", async () => {
     const { s } = setup(
       undefined,

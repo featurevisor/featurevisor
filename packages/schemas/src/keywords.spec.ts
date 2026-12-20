@@ -310,7 +310,7 @@ describe("keywords that read their value, on a handle", () => {
     ]);
   });
 
-  test("subscribe hears of the datafile alone, whatever context its limits read", () => {
+  test("subscribe hears of the datafile, and of the context its limits read", () => {
     const { f, s } = setup({}, {});
     const content = (revision: string, hash: string) =>
       ({
@@ -325,10 +325,12 @@ describe("keywords that read their value, on a handle", () => {
     s.get("form").subscribe(() => calls++);
 
     f.setContext({ limit: 5 });
-    f.setDatafile(content("3", "a"));
-    expect(calls).toBe(0);
-    f.setDatafile(content("4", "b"));
     expect(calls).toBe(1);
+    f.setContext({ other: 1 });
+    f.setDatafile(content("3", "a"));
+    expect(calls).toBe(1);
+    f.setDatafile(content("4", "b"));
+    expect(calls).toBe(2);
   });
 
   test("reads and dependents follow what mutations write", () => {

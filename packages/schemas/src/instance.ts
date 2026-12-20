@@ -63,7 +63,7 @@ export function createSchemas<
         stop();
       };
     };
-  const listen = listenTo(["datafile_set"]);
+  const listen = listenTo(["datafile_set", ...CONTEXT_EVENTS]);
   const shared: HandleShared = { store, options, listen };
   const plain = new Map<string, SchemaHandleImpl>();
   const withOptions = new WeakMap<object, Map<string, SchemaHandleImpl>>();

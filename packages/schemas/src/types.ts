@@ -786,8 +786,9 @@ export interface SchemaHandleBase<
   /** The value `validate` answers with, typed, or a thrown `SchemaError` with the issues. */
   parse(value: unknown, options?: ValidateOptions<TContext>): Awaitable<TAsync, T>;
   /**
-   * Calls back when a new datafile changes the schema, through a schema it
-   * references too. Returns a function that stops it.
+   * Calls back when `version` changes: when a new datafile changes the schema,
+   * through a schema it references too, and when the context or the sticky
+   * values its rules read change. Returns a function that stops it.
    */
   subscribe(listener: () => void): () => void;
   /**

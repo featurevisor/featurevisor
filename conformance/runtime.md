@@ -1373,7 +1373,9 @@ these behaviours sit beside them:
   write its own. A new datafile that keeps its revision, as tests often set,
   is a new datafile all the same: what the version digests is answered again,
   so a segment, a flag or a variable it changes changes the version, and what
-  a handle describes follows.
+  a handle describes follows. A handle's `subscribe`, where a package has
+  one, calls back when its version changes, so it hears of a context or a
+  sticky value its rules read as well as of a datafile.
 - `reads` has the field that tells variants apart, whose `dependents` are every
   variant's fields.
 - An issue names the last mutation that matched and set or changed its rule. One
