@@ -1098,9 +1098,13 @@ these behaviours sit beside them:
 - A field's handle given no value, `undefined` in JavaScript, reads the field
   as absent. It passes unless the object around the field requires it, and
   then reports `required` with the params validating the whole value gives.
+- A delivered node whose keys, or whose `format`, this release does not read
+  carries a rule from a newer one, so it fails every value closed with a
+  `refineError` issue. Keys under `annotations` and `messages` are never rules.
 - A schema that fails values closed says why with an `error` diagnostic, once
   per datafile revision: a pattern that does not compile
-  (`schema_pattern_unsupported`), a mutation that cannot be applied
+  (`schema_pattern_unsupported`), a keyword or format it does not read
+  (`schema_keyword_unsupported`), a mutation that cannot be applied
   (`schema_mutation_error`), references nested too deep
   (`schema_reference_depth`), and a check in code or an option source's
   lookup that throws or rejects (`schema_check_error`). The last carries
@@ -1112,6 +1116,17 @@ these behaviours sit beside them:
   reports none, only its `schemaNotFound` issue.
 - The application's message translator runs last, once mutations have named
   the issues whose rules they set or changed, so it sees `mutation`.
+- An issue in JSON is `path`, `code`, `message`, `params` and `schema`, with
+  `mutation` where one set the rule, the same in every SDK, so a server can
+  return the issues it found and any client can place them. `path` is a list
+  of keys as text and indexes as numbers, empty for the whole value, `code` is
+  the keyword that failed, and `params` holds JSON values only. A server's own
+  findings take the same shape with codes of their own, which helpers that
+  place issues accept.
+- Validation promises no order of issues. `orderIssues` puts them in the order
+  of the form: those about the whole value first, then by each object's
+  fields in their order, depth first, rows by index, keys the schema does not
+  describe last, and issues at one place in the order they came.
 
 ## SDK implementation sequence
 

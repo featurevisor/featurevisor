@@ -1,6 +1,9 @@
 import { formatPath, hasOwn, setOwn } from "./paths.js";
 import type { SchemaIssue } from "./types.js";
 
+/** What placing an issue needs, so one a server sent, with a code of its own, places as a validation's does. */
+type Placed = Pick<SchemaIssue, "path">;
+
 export interface FlattenedIssues {
   /** Messages about the value as a whole. */
   formErrors: string[];
@@ -12,7 +15,9 @@ export interface FlattenedIssues {
  * Groups issues' messages by field, for showing them next to inputs without a
  * form library. The shape is Zod's `flattenError`'s.
  */
-export function flattenIssues(issues: ReadonlyArray<SchemaIssue>): FlattenedIssues {
+export function flattenIssues(
+  issues: ReadonlyArray<Pick<SchemaIssue, "path" | "message">>,
+): FlattenedIssues {
   const flattened: FlattenedIssues = { formErrors: [], fieldErrors: {} };
   for (const issue of issues) {
     if (issue.path.length === 0) {
@@ -41,14 +46,14 @@ interface Ordered {
  * at one place keep the order they came in. Validation itself promises no
  * order, since each platform walks a value in its own.
  */
-export function orderIssues(issues: ReadonlyArray<SchemaIssue>, handle: Ordered): SchemaIssue[] {
+export function orderIssues<T extends Placed>(issues: ReadonlyArray<T>, handle: Ordered): T[] {
   const names = new Map<Ordered, string[]>();
   const namesOf = (at: Ordered) => {
     let list = names.get(at);
     if (!list) names.set(at, (list = at.fields.map((field) => field.name)));
     return list;
   };
-  const rankOf = (issue: SchemaIssue): number[] => {
+  const rankOf = (issue: Placed): number[] => {
     const rank: number[] = [];
     let at: Ordered | undefined = handle;
     for (const step of issue.path) {

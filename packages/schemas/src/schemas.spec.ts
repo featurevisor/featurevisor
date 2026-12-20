@@ -3536,6 +3536,29 @@ describe("what a handle tells a form", () => {
   });
 });
 
+describe("issues a server sends", () => {
+  test("an issue survives JSON, and places as a validation's own does, beside one with a server's code", () => {
+    const { s } = setup();
+    const handle = s.get("signUp");
+    const { issues } = handle.validate({ email: "nope", displayName: "A", items: [{ name: "" }] });
+    const taken = { path: ["email"], code: "taken", message: "That email is in use", params: {} };
+
+    const received = JSON.parse(JSON.stringify(issues)) as typeof issues;
+    expect(received).toEqual(issues);
+    for (const issue of issues!) {
+      expect(Object.keys(issue).sort()).toEqual(["code", "message", "params", "path", "schema"]);
+    }
+
+    const placed = orderIssues([taken, ...received!], handle);
+    expect(placed.slice(0, 3).map(({ code, path }) => [code, path.join(".")])).toEqual([
+      ["minLength", "displayName"],
+      ["taken", "email"],
+      ["pattern", "email"],
+    ]);
+    expect(flattenIssues([taken]).fieldErrors).toEqual({ email: ["That email is in use"] });
+  });
+});
+
 describe("orderIssues", () => {
   test("orders issues as the form reads, whole value first, fields in order, rows by index", () => {
     const { s } = setup();
