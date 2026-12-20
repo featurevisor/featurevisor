@@ -3,7 +3,7 @@ import { getComparisonReads } from "@featurevisor/expressions";
 import { getReadComparisonIssues } from "./readTypes";
 import type { ReadOther } from "./requiredVariablesSchema";
 import { applyVariableOperations } from "@featurevisor/sdk";
-import { isDefaultRead } from "@featurevisor/schemas/internal";
+import { isDefaultRead, isRead, READ_KEYWORDS } from "@featurevisor/schemas/internal";
 import type { z } from "zod";
 
 import type { AllowedConditions } from "../config";
@@ -144,6 +144,23 @@ function missingPart(target: unknown, operation: VariableMutationOperation): num
       return mayBeNew && addable ? undefined : index;
     }
     current = next;
+  }
+  return undefined;
+}
+
+/** The part of an operation's path that reads its value, when the path goes on inside the read, or undefined. */
+function readReached(target: unknown, path: ReadonlyArray<PathPart>): number | undefined {
+  let node = target;
+  for (let index = 0; index < path.length - 1; index++) {
+    if (schemaPathEnd(path.slice(0, index)) === "node") {
+      if (READ_KEYWORDS.includes(String(path[index])) && isRead(step(node, path[index])))
+        return index;
+      if (path[index] === "annotations" && path[index + 1] === "default")
+        return index + 2 < path.length && isSchemaNode(node) && isDefaultRead(node)
+          ? index + 1
+          : undefined;
+    }
+    node = step(node, path[index]);
   }
   return undefined;
 }
@@ -429,6 +446,14 @@ export function getSchemaMutationFindings(
           path: at,
           message:
             "A mutation cannot change `mutations` or `issues`, which apply when validating as the datafile compiles them. Write them on the node they belong to, where their conditions read its fields.",
+        });
+        return;
+      }
+      const read = readReached(target, operation.path);
+      if (read !== undefined) {
+        findings.push({
+          path: at,
+          message: `\`${readable(operation.path, read)}\` reads its value, and a mutation writes a read whole. Set \`${readable(operation.path, read)}\` to the source it reads instead.`,
         });
         return;
       }

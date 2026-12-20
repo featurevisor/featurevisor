@@ -17,6 +17,12 @@ properties:
       attribute: depositLimit
       ifMissing: skip
 
+  insured:
+    type: integer
+    maximum:
+      variable: orderLimits
+      path: insurance.maximum
+
   country:
     type: string
 

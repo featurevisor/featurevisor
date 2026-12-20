@@ -2,13 +2,14 @@ import type {
   Conditions,
   DatafileSchema,
   Schema,
+  SchemaAnnotations,
   SchemaIssueEntry,
   SchemaMutation,
   VariableMutationOperation,
   VariableMutations,
 } from "@featurevisor/types";
 import { applyVariableOperations } from "@featurevisor/sdk";
-import { pastReference } from "@featurevisor/schemas/internal";
+import { isDefaultRead, pastReference, READ_KEYWORDS } from "@featurevisor/schemas/internal";
 
 import { compileConditions, getConditionReferences } from "../datasource/conditions";
 import {
@@ -26,7 +27,7 @@ import {
   schemaPathEnd,
   writtenSchemaNodes,
 } from "../schemaNodes";
-import { getSchemaReadSources } from "../schemaReads";
+import { compileSchemaRead, getSchemaReadSources, writtenRead } from "../schemaReads";
 import { getSchemaClosure, getSchemaReferences } from "../targeting";
 import type { SchemaInputConfig } from "../config";
 import { resolveForEnvironment, type InheritConfig } from "./environments";
@@ -310,6 +311,14 @@ function flattenSchemaIssues(
   );
 }
 
+/** An entry's params, each read among them as a datafile carries it. */
+function compileParams(params: SchemaIssueEntry["params"]): SchemaIssueEntry["params"] {
+  if (!isSchemaNode(params)) return params;
+  return Object.fromEntries(
+    Object.entries(params).map(([name, param]) => [name, compileSchemaRead(param)]),
+  ) as SchemaIssueEntry["params"];
+}
+
 /** An issue with the fields a datafile carries, in their order, under the given conditions. */
 function compileIssueEntry<C>(
   entry: SchemaIssueEntry,
@@ -319,7 +328,7 @@ function compileIssueEntry<C>(
     key: entry.key,
     conditions,
     ...(entry.path !== undefined ? { path: entry.path } : {}),
-    ...(entry.params !== undefined ? { params: entry.params } : {}),
+    ...(entry.params !== undefined ? { params: compileParams(entry.params) } : {}),
     message: entry.message,
   } as Omit<SchemaIssueEntry, "conditions"> & { conditions: C };
 }
@@ -454,8 +463,9 @@ function writesRemovedKey(
 
 /**
  * A value a mutation writes, with the schema nodes it holds as a datafile
- * carries them and everything else as written, such as a message map or an
- * annotation's `default`, whose keys may be named like maintainer fields.
+ * carries them, a read it writes at a keyword or a `default` too, and
+ * everything else as written, such as a message map, whose keys may be named
+ * like maintainer fields.
  */
 function compileWrittenValue(
   path: VariableMutationOperation["path"],
@@ -463,7 +473,12 @@ function compileWrittenValue(
   options: DatafileSchemaOptions,
 ): unknown {
   const written = writtenSchemaNodes(schemaPathEnd(path), value);
-  if (written.length === 0) return value;
+  if (written.length === 0) {
+    const found = writtenRead(path, value);
+    if (!found) return value;
+    const read = compileSchemaRead(found.read);
+    return found.within.length === 0 ? read : { ...(value as object), [found.within[0]]: read };
+  }
   // The value is a node itself, or a branch appended, unless it holds fields or branches.
   if (written[0].path.length === 0) return stripNode(written[0].node, options);
   const nodes = written.map(({ node, path: [part] }) => [part, stripNode(node, options)] as const);
@@ -533,6 +548,12 @@ function stripNode(node: unknown, options: DatafileSchemaOptions, root = false):
       if (mutations.length > 0 || value.length === 0) result[key] = mutations;
     } else if (key === "issues" && Array.isArray(value))
       result[key] = compileSchemaIssues(value as SchemaIssueEntry[], options);
+    else if (READ_KEYWORDS.includes(key)) result[key] = compileSchemaRead(value);
+    else if (key === "annotations" && isDefaultRead(record))
+      result[key] = {
+        ...(value as object),
+        default: compileSchemaRead((value as SchemaAnnotations).default),
+      };
     else result[key] = value;
   }
   return result;

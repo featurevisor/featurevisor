@@ -152,9 +152,11 @@ const cases = [
     {},
   ],
   ["membership", { accountType: "business", companyName: " A " }, {}],
-  // Limits from a variable, the context and a table, and several on one field, in order.
+  // Limits from a variable, a part of one, the context and a table, and several on one field, in order.
   ["order", { total: 1200, deposit: 100000 }, {}],
   ["order", { total: 1200, deposit: 501 }, { country: "nl", depositLimit: 500 }],
+  ["order", { insured: 5000 }, {}],
+  ["order", { insured: 5001 }, {}],
   ["order", { country: "us", documentKind: "idCard" }, {}],
   ["order", { country: "fr", documentKind: "anything" }, {}],
   ["order", { payment: "giftCard", discount: 11 }, { country: "nl" }],

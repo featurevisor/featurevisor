@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.21.0",
-    "revision": "62QfKfnDTh",
+    "revision": "2WFkJ7iaxK",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -40,6 +40,15 @@
           }
         ],
         "hash": "ypTYaEFHka"
+      },
+      "orderLimits": {
+        "type": "object",
+        "defaultValue": {
+          "insurance": {
+            "maximum": 5000
+          }
+        },
+        "hash": "59YguDSVWs"
       }
     },
     "schemas": {
@@ -460,7 +469,7 @@
         ]
       },
       "order": {
-        "hash": "aDyudMjQEN",
+        "hash": "zVQOjb769n",
         "type": "object",
         "properties": {
           "total": {
@@ -475,6 +484,17 @@
             "maximum": {
               "attribute": "depositLimit",
               "ifMissing": "skip"
+            },
+            "blank": "absent"
+          },
+          "insured": {
+            "type": "integer",
+            "maximum": {
+              "variable": "orderLimits",
+              "path": [
+                "insurance",
+                "maximum"
+              ]
             },
             "blank": "absent"
           },
@@ -1782,6 +1802,35 @@
           "params": {
             "maximum": 500,
             "value": 501
+          },
+          "schema": "order"
+        }
+      ]
+    },
+    {
+      "schema": "order",
+      "value": {
+        "insured": 5000
+      },
+      "context": {},
+      "issues": []
+    },
+    {
+      "schema": "order",
+      "value": {
+        "insured": 5001
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"insured\" must be at most 5000 (got 5001).",
+          "path": [
+            "insured"
+          ],
+          "code": "maximum",
+          "params": {
+            "maximum": 5000,
+            "value": 5001
           },
           "schema": "order"
         }
@@ -3355,6 +3404,7 @@
         "deposit",
         "discount",
         "documentKind",
+        "insured",
         "payment",
         "total"
       ],
@@ -3364,6 +3414,10 @@
           "step": 1
         },
         "deposit": {
+          "step": 1
+        },
+        "insured": {
+          "max": 5000,
           "step": 1
         },
         "country": {},
@@ -3381,7 +3435,7 @@
         "country"
       ],
       "annotations": {},
-      "hash": "aDyudMjQEN",
+      "hash": "zVQOjb769n",
       "dependents": {
         "payment": [
           "discount"
@@ -3404,6 +3458,7 @@
         "deposit",
         "discount",
         "documentKind",
+        "insured",
         "payment",
         "total"
       ],
@@ -3414,6 +3469,10 @@
         },
         "deposit": {
           "max": 500,
+          "step": 1
+        },
+        "insured": {
+          "max": 5000,
           "step": 1
         },
         "country": {},
@@ -3442,7 +3501,7 @@
         "country"
       ],
       "annotations": {},
-      "hash": "aDyudMjQEN",
+      "hash": "zVQOjb769n",
       "dependents": {
         "payment": [
           "discount"
@@ -3490,7 +3549,7 @@
           }
         }
       },
-      "hash": "aDyudMjQEN",
+      "hash": "zVQOjb769n",
       "dependents": {},
       "progress": {
         "required": [],

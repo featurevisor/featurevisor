@@ -2,6 +2,9 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
+import { createSchemas } from "@featurevisor/schemas";
+import { createFeaturevisor } from "@featurevisor/sdk";
+
 import { getCustomDatafile } from "../builder/buildDatafile";
 import { getProjectConfig } from "../config/projectConfig";
 import { Datasource } from "../datasource";
@@ -302,6 +305,61 @@ mutations:
   });
 });
 
+describe("a mutation that reaches a read", () => {
+  const change = (mutate: string) =>
+    lint(
+      form(
+        `total:
+  type: integer
+  minimum:
+    variable: minimumOrderTotal
+  annotations:
+    default:
+      variable: minimumOrderTotal`,
+        `
+mutations:
+  - key: market
+    conditions:
+      - attribute: country
+        operator: equals
+        value: nl
+    mutate:
+      ${mutate}
+`,
+      ),
+    );
+
+  it.each([
+    ["properties.total.minimum.ifMissing: skip", "properties.total.minimum"],
+    [
+      "properties.total.annotations.default.variable: countries",
+      "properties.total.annotations.default",
+    ],
+  ])("cannot change a part of it: %s", async (mutate, read) => {
+    expect((await change(mutate)).errors).toEqual([
+      [
+        `mutations.0.mutate.${mutate.split(":")[0]}`,
+        `\`${read}\` reads its value, and a mutation writes a read whole. Set \`${read}\` to the source it reads instead.`,
+      ],
+    ]);
+  });
+
+  it.each([
+    "properties.total.minimum: { attribute: depositLimit }",
+    "properties.total.minimum: 5",
+    "properties.total.annotations: { title: Total, default: { attribute: depositLimit } }",
+  ])("can write it whole: %s", async (mutate) => {
+    expect(await change(mutate)).toEqual({ errors: [], warnings: [] });
+  });
+
+  it("finds what is wrong with a default in annotations written whole", async () => {
+    const { errors } = await change(
+      "properties.total.annotations: { default: { variable: gone } }",
+    );
+    expect(errors).toEqual([["mutations.0", expect.stringContaining("gone")]]);
+  });
+});
+
 describe("what reads bring along", () => {
   const datafileOf = (files: Record<string, string>) =>
     withProject(files, (deps) =>
@@ -326,6 +384,95 @@ describe("what reads bring along", () => {
       "variables/kinds.yml": project["variables/kinds.yml"].replace("license", "greenCard"),
     });
     expect(changed.schemas.form.hash).not.toBe(datafile.schemas.form.hash);
+  });
+
+  it("writes a path into a variable in parts, wherever a schema reads one", async () => {
+    const limits = { variable: "limits", path: "deposit.max" };
+    const compiled = { variable: "limits", path: ["deposit", "max"] };
+    const datafile = await datafileOf({
+      "variables/limits.yml": `description: Limits
+type: object
+properties:
+  deposit:
+    type: object
+    properties:
+      max:
+        type: integer
+  kinds:
+    type: object
+    additionalProperties:
+      type: array
+      items:
+        type: string
+defaultValue:
+  deposit:
+    max: 500
+  kinds:
+    nl: [passport]
+`,
+      "schemas/form.yml": JSON.stringify({
+        description: "A form",
+        tags: ["web"],
+        type: "object",
+        properties: {
+          deposit: { type: "integer", maximum: limits, annotations: { default: limits } },
+          country: { type: "string" },
+          kind: {
+            type: "string",
+            enum: { lookup: { variable: "limits", path: "kinds" }, key: { input: "country" } },
+          },
+          fee: { type: "integer" },
+        },
+        mutations: [
+          {
+            key: "m",
+            conditions: [{ input: "country", operator: "equals", value: "nl" }],
+            mutate: {
+              "properties.fee.maximum": limits,
+              "properties.fee.annotations": { title: "Fee", default: limits },
+              "properties.tip": { type: "integer", maximum: limits },
+            },
+          },
+        ],
+        issues: [
+          {
+            key: "i",
+            conditions: [{ input: "fee", operator: "greaterThan", valueFrom: limits }],
+            params: { max: limits },
+            message: "At most {max}",
+          },
+        ],
+      }),
+    });
+    const { properties, mutations, issues } = datafile.schemas.form;
+
+    expect(properties.deposit).toMatchObject({
+      maximum: compiled,
+      annotations: { default: compiled },
+    });
+    expect(properties.kind.enum.lookup).toEqual({ variable: "limits", path: ["kinds"] });
+    expect(mutations[0].operations.map(({ value }: any) => value)).toEqual([
+      compiled,
+      { title: "Fee", default: compiled },
+      expect.objectContaining({ maximum: compiled }),
+    ]);
+    expect(issues[0].params).toEqual({ max: compiled });
+
+    const f = createFeaturevisor({ datafile, logLevel: "fatal" });
+    const s = createSchemas(f);
+    expect(s.get("form").withInput({ country: "nl" }).field("fee").annotations).toEqual({
+      title: "Fee",
+      default: 500,
+    });
+    const codes = (value: object) =>
+      (s.validate("form", value).issues || []).map(({ code, path: at }) => [code, at.join(".")]);
+    expect(codes({ deposit: 500, country: "nl", kind: "passport", fee: 500, tip: 1 })).toEqual([]);
+    expect(codes({ deposit: 501, country: "nl", kind: "idCard", fee: 501, tip: 501 })).toEqual([
+      ["maximum", "deposit"],
+      ["enum", "kind"],
+      ["maximum", "fee"],
+      ["maximum", "tip"],
+    ]);
   });
 
   it("counts them as used by the schema", async () => {

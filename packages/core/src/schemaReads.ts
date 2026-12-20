@@ -3,6 +3,7 @@ import { READ_KEYWORDS, isDefaultRead, isRead } from "@featurevisor/schemas/inte
 
 import { mutationEntries, mutationEntryPath } from "./builder/mutationEntries";
 import { compileVariableMutation } from "./builder/variableOverrideProgram";
+import { compileConditionPath } from "./datasource/conditions";
 import {
   forEachSchemaChild,
   isSchemaNode,
@@ -29,6 +30,51 @@ export function sourcesOf(read: unknown): SchemaNode[] {
   if (!isSchemaNode(read)) return [];
   if (!isSchemaNode(read.lookup)) return [read];
   return [...(isSchemaNode(read.lookup.table) ? [] : [read.lookup]), ...sourcesOf(read.key)];
+}
+
+/**
+ * A read as a datafile carries it: each path into a variable in parts, as the
+ * ones conditions read through, and a table written in place as it is.
+ */
+export function compileSchemaRead<T>(read: T): T {
+  if (!isRead(read)) return read;
+  const compiled: SchemaNode = { ...read };
+  if (read.path !== undefined)
+    compiled.path = compileConditionPath(read.path as Parameters<typeof compileConditionPath>[0]);
+  if (isSchemaNode(read.lookup) && !isSchemaNode(read.lookup.table))
+    compiled.lookup = compileSchemaRead(read.lookup);
+  if (isSchemaNode(read.key)) compiled.key = compileSchemaRead(read.key);
+  return compiled as T;
+}
+
+/**
+ * The read a mutation's operation writes: at a keyword, at a `default`, or in
+ * the annotations it writes whole. `within` leads to it from the value.
+ */
+export function writtenRead(
+  path: ReadonlyArray<unknown>,
+  value: unknown,
+): { holder: string; read: SchemaRead; within: string[] } | undefined {
+  const last = path[path.length - 1];
+  const atNode = (parts: number) =>
+    path.length >= parts && schemaPathEnd(path.slice(0, path.length - parts)) === "node";
+  if (typeof last !== "string") return undefined;
+  if (READ_KEYWORDS.includes(last) && atNode(1) && isRead(value))
+    return { holder: last, read: value as unknown as SchemaRead, within: [] };
+  if (last === "annotations" && atNode(1) && isDefaultRead({ annotations: value }))
+    return {
+      holder: "default",
+      read: (value as SchemaNode).default as SchemaRead,
+      within: ["default"],
+    };
+  if (
+    last === "default" &&
+    path[path.length - 2] === "annotations" &&
+    atNode(2) &&
+    isDefaultRead({ annotations: { default: value } })
+  )
+    return { holder: "default", read: value as SchemaRead, within: [] };
+  return undefined;
 }
 
 /** The operations of a mutation, as a file writes them or as a datafile carries them, with where each is. */
@@ -101,18 +147,8 @@ export function forEachSchemaRead(root: unknown, found: (read: FoundRead) => voi
         const end = schemaPathEnd(target);
         for (const written of writtenSchemaNodes(end, value))
           visitNode(written.node, [...here, ...written.path]);
-        const last = target[target.length - 1];
-        if (end !== "outside" || typeof last !== "string" || !isRead(value)) continue;
-        const read = value as unknown as SchemaRead;
-        if (READ_KEYWORDS.includes(last) && schemaPathEnd(target.slice(0, -1)) === "node")
-          found({ holder: last, read, path: here });
-        else if (
-          last === "default" &&
-          target[target.length - 2] === "annotations" &&
-          schemaPathEnd(target.slice(0, -2)) === "node" &&
-          isDefaultRead({ annotations: { default: value } })
-        )
-          found({ holder: "default", read, path: here });
+        const read = writtenRead(target, value);
+        if (read) found({ holder: read.holder, read: read.read, path: [...here, ...read.within] });
       }
       if (Array.isArray(mutation.mutations))
         visitMutations(mutation.mutations, [...at, "mutations"]);

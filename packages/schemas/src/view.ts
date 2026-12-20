@@ -166,7 +166,8 @@ function operationReads({ path, value }: Node): boolean {
   const last = Array.isArray(path) ? path[path.length - 1] : undefined;
   return (
     writesReads(value) ||
-    (isPlainObject(value) && (READ_KEYWORDS.indexOf(last) !== -1 || last === "default"))
+    (isPlainObject(value) && (READ_KEYWORDS.indexOf(last) !== -1 || last === "default")) ||
+    (last === "annotations" && isDefaultRead({ annotations: value }))
   );
 }
 
