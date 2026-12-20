@@ -165,14 +165,14 @@ function keepRow(
 }
 
 /**
- * Settles a value read from a form by its schema. An unchecked box reads as `false`, and a required list with
- * nothing chosen as `[]`, since neither sends anything. That holds at every
- * depth, so an object nothing was sent for holds them too, unless it is one
- * of the objects around it, as in a schema that references itself. An optional
- * one is filled only when that is all it requires, so one that needs a text
- * field stays absent. `above`
- * names those objects: a schema by its hash, which a view's copies keep, and
- * any other object by itself.
+ * Settles a value read from a form by its schema. An unchecked box reads as
+ * `false`, and a required list with nothing chosen as `[]`, since neither
+ * sends anything. That holds at every depth, so a required object nothing was
+ * sent for holds them too, unless it is one of the objects around it, as in a
+ * schema that references itself. An optional object nothing was sent for
+ * stays absent, whatever it requires, as a form that never touched it leaves
+ * it. `above` names those objects: a schema by its hash, which a view's copies
+ * keep, and any other object by itself.
  */
 function settle(
   node: unknown,
@@ -202,19 +202,9 @@ function settle(
     // Only a box reads unticked as false. A yes or no question nobody answered is missing.
     if (getRenderAs(properties[key], resolve) === "boolean") setOwn(value, key, false);
     else if (type === "array" && required.indexOf(key) !== -1) setOwn(value, key, []);
-    else if (type === "object") {
+    else if (type === "object" && required.indexOf(key) !== -1) {
       const filled = settle(properties[key], {}, resolve, inside, true) as Record<string, unknown>;
-      // An optional object is filled only when what it fills in is all it needs, so one with a
-      // required text field nobody sent stays absent rather than failing.
-      const node = resolveNode(properties[key], resolve);
-      const needs = node && nonNullBranch(node, resolve)?.required;
-      if (
-        Object.keys(filled).length > 0 &&
-        (required.indexOf(key) !== -1 ||
-          !Array.isArray(needs) ||
-          needs.every((name) => ownValue(filled, String(name)) !== undefined))
-      )
-        setOwn(value, key, filled);
+      if (Object.keys(filled).length > 0) setOwn(value, key, filled);
     }
   }
   return value;

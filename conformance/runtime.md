@@ -1398,14 +1398,15 @@ these behaviours sit beside them:
     `[]` or a name given again add come after them, in the order posted. Every
     row posted stays, so rows are never more than the names posted.
   - Last, a checkbox nobody ticked is false and a required list with nothing
-    chosen is empty, at every depth, inside an object nothing was sent for too.
-    A checkbox is a field that renders as `boolean`: `type: boolean`, or a
-    choice of one boolean, such as `const: true`. A choice of both `true` and
-    `false` is a yes or no question, which renders as `select`, so one nobody
-    answered stays missing, and its constraints say `required` where its
-    object requires it.
-    An optional object is filled in only when that gives it every key it
-    requires, and never inside itself, where a schema comes back to itself.
+    chosen is empty, at every depth, inside a required object nothing was sent
+    for too. A checkbox is a field that renders as `boolean`: `type: boolean`,
+    or a choice of one boolean, such as `const: true`. A choice of both `true`
+    and `false` is a yes or no question, which renders as `select`, so one
+    nobody answered stays missing, and its constraints say `required` where
+    its object requires it. An optional object nothing was sent for stays
+    absent, whatever it requires, as a form that never touched it leaves it,
+    and a required one is never filled in inside itself, where a schema comes
+    back to itself.
 - Checks in code run after the rules, an option source's lookups first and
   then the refinements, each in the order given. A refinement passes with
   `true` and fails with `false` or `{ params }`, whose params join its issue's

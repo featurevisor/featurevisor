@@ -154,7 +154,6 @@ describe("files in form data", () => {
     data.append("invites.0.email", new File([], ""));
     expect(s.get("prefs").fromFormData(data)).toEqual({
       notifications: { email: false, sms: false },
-      settings: { privacy: { public: false }, topics: [] },
     });
     expect(s.get("invites").fromFormData(data)).toEqual({ invites: [{ admin: false }] });
 
@@ -382,15 +381,62 @@ describe("checkboxes in form data", () => {
     expect(value).toEqual({
       name: "Ada",
       notifications: { email: false, sms: false },
-      // At every depth, with a required list as [], while an optional object that needs a
-      // text field, such as an address with a required city, stays absent.
-      settings: { privacy: { public: false }, topics: [] },
+      // An optional object nothing was posted for stays absent, whatever it requires.
     });
     expect(s.get("prefs").validate(value)).toEqual({ value });
+    // One something was posted for is read at every depth, a required list as [].
+    expect(read("prefs", "settings.privacy.public=on").settings).toEqual({
+      privacy: { public: true },
+      topics: [],
+    });
 
     expect(read("prefs", "notifications.sms=on").notifications).toEqual({
       email: false,
       sms: true,
+    });
+  });
+
+  test("an optional object nothing was posted for is never filled in, whatever it requires", () => {
+    const s = setup({
+      cart: {
+        hash: "c1",
+        type: "object",
+        properties: {
+          note: { type: "string" },
+          delivery: {
+            type: "object",
+            properties: { slots: { type: "array", minItems: 1, items: { type: "string" } } },
+            required: ["slots"],
+          },
+          marketing: {
+            type: "object",
+            properties: { consent: { const: true }, channel: { type: "string" } },
+          },
+          gift: { schema: "gift" },
+          maybe: { oneOf: [{ schema: "gift" }, { const: null }] },
+        },
+      } as DatafileSchema,
+      gift: {
+        hash: "g1",
+        type: "object",
+        properties: { wrap: { type: "boolean" } },
+      } as DatafileSchema,
+    });
+    const cart = s.get("cart");
+
+    const read = cart.fromFormData("note=Hi");
+    expect(read).toEqual({ note: "Hi" });
+    expect(cart.validate(read)).toEqual({ value: read });
+    // A group someone touched is read whole, so an unticked box it requires to be ticked fails.
+    const touched = cart.fromFormData("note=Hi&marketing.channel=email&gift.wrap=on");
+    expect(touched).toEqual({
+      note: "Hi",
+      marketing: { consent: false, channel: "email" },
+      gift: { wrap: true },
+    });
+    expect(cart.validate(touched).issues![0]).toMatchObject({
+      code: "const",
+      path: ["marketing", "consent"],
     });
   });
 
