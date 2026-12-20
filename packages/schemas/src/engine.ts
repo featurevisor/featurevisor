@@ -976,16 +976,30 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
   };
 }
 
+/** Conditions as a tree, since datafiles can carry them as JSON text, as features' are. */
+function conditionTree(conditions: unknown): unknown {
+  if (typeof conditions !== "string" || !/^[{["]/.test(conditions)) return conditions;
+  try {
+    return JSON.parse(conditions);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether conditions read anything but the value validated: a segment, an attribute, a variable or a feature. */
+export function readsOutside(conditions: unknown): boolean {
+  const tree = conditionTree(conditions);
+  if (Array.isArray(tree)) return tree.some(readsOutside);
+  if (!isPlainObject(tree)) return typeof tree === "string" && tree !== "*";
+  const groups = ["and", "or", "not"].filter((group) => hasOwn(tree, group));
+  if (groups.length > 0) return groups.some((group) => readsOutside(tree[group]));
+  const { input, valueFrom } = tree;
+  return input === undefined || (isPlainObject(valueFrom) && valueFrom.input === undefined);
+}
+
 /** Calls back with the input paths conditions read, in `input` and `valueFrom`, through every group. */
 export function inputsOf(conditions: unknown, found: (path: string) => void): void {
-  // Datafiles can carry conditions as JSON text, as features' are.
-  if (typeof conditions === "string" && /^[{["]/.test(conditions)) {
-    try {
-      conditions = JSON.parse(conditions);
-    } catch {
-      return;
-    }
-  }
+  conditions = conditionTree(conditions);
   if (Array.isArray(conditions)) conditions.forEach((item) => inputsOf(item, found));
   if (!isPlainObject(conditions)) return;
   const { input, valueFrom } = conditions;
@@ -1100,6 +1114,20 @@ const KNOWN_KEYS: ReadonlyArray<string> = [
   "hash",
 ];
 
+/** The keywords that hold a list, so anything else in one is from a newer release, such as a read. */
+const LIST_KEYWORDS: ReadonlyArray<string> = ["required", "oneOf", "mutations", "issues"];
+
+/** Whether a keyword that holds a list, or `dependentRequired`, whose fields each do, holds anything else. */
+function unlistedKeyword(node: Record<string, unknown>): string | undefined {
+  for (const keyword of LIST_KEYWORDS)
+    if (node[keyword] !== undefined && !Array.isArray(node[keyword])) return keyword;
+  const dependent = node.dependentRequired;
+  if (dependent === undefined) return undefined;
+  if (!isPlainObject(dependent)) return "dependentRequired";
+  const other = Object.keys(dependent).filter((key) => !Array.isArray(dependent[key]));
+  return other.length > 0 ? `dependentRequired.${other[0]}` : undefined;
+}
+
 /**
  * What a node holds that this release cannot read, a key or a `format`, or
  * undefined. Keys under `annotations` and `messages` are not keywords, so
@@ -1113,7 +1141,7 @@ function unsupportedKeyword(
       return { code: "schema_keyword_unsupported", schema: "", keyword: key };
     }
   }
-  const read = unsupportedRead(node);
+  const read = unlistedKeyword(node) || unsupportedRead(node);
   if (read !== undefined) return { code: "schema_keyword_unsupported", schema: "", keyword: read };
   if (hasOwn(node, "format") && FORMAT_NAMES.indexOf(node.format) === -1) {
     return {
@@ -1154,8 +1182,7 @@ export function compileNode(node: unknown, resolve: Resolve): Validate {
   if (!messages && title === undefined) return rules;
   return (value, run, at) =>
     rules(value, run, {
-      path: at.path,
-      mpath: at.mpath,
+      ...at,
       scopes: messages ? [...at.scopes, { messages, base: at.mpath.length }] : at.scopes,
       // A reference's own title wins over the title of the schema it references.
       title: at.title ?? title,

@@ -21,7 +21,7 @@ import type { MessageLookup, MessageScope } from "./messages.js";
 import type { SchemaEvaluation, SchemaEvaluationDetails, SchemaEvaluationReason } from "./types.js";
 import { hasOwn, type PathStep } from "./paths.js";
 import type { Reader } from "./keywords.js";
-import { readsValues, type Adjust } from "./view.js";
+import { followsContext, readsValues, type Adjust } from "./view.js";
 
 /** What every schemas instance on one SDK instance shares: its module API and compiled schemas. */
 export interface Store {
@@ -36,11 +36,10 @@ export interface Store {
   keys(): string[];
   /** Whether a schema's keywords read values, at any node and through references, so its description follows the context. */
   readsValues(key: string): boolean;
-  /**
-   * What changes when the schema does, through the schemas it references too,
-   * since its hash covers them, and with the context when its keywords read it.
-   */
+  /** What changes when the schema does, through the schemas it references too, since its hash covers them. */
   version(key: string): unknown;
+  /** The same, and with the context for a schema whose rules read it, for what renders with the schema. */
+  contextualVersion(key: string): unknown;
   /**
    * A number that changes when the SDK instance's context or sticky values do,
    * which a view's conditions read. It counts from its first call.
@@ -165,6 +164,7 @@ export function getStore(f: Featurevisor): Store {
   const reported = new Set<string>();
   const patterns = new Map<string, RegExp | null>();
   const readers = new Map<string, boolean>();
+  const followers = new Map<string, boolean>();
   let revision: string | undefined;
   const fresh = () => {
     if (api.getRevision() === revision) return;
@@ -172,6 +172,7 @@ export function getStore(f: Featurevisor): Store {
     reported.clear();
     patterns.clear();
     readers.clear();
+    followers.clear();
   };
   type Diagnostic = Parameters<FeaturevisorModuleApi["reportDiagnostic"]>[0];
   const once = (id: string, diagnostic: Diagnostic) => {
@@ -277,10 +278,15 @@ export function getStore(f: Featurevisor): Store {
     },
     version(key) {
       const node = entry(key);
-      const version = node ? (node.hash ?? node) : undefined;
-      return typeof version === "string" && store.readsValues(key)
-        ? `${version} ${store.contextVersion()}`
-        : version;
+      return node ? (node.hash ?? node) : undefined;
+    },
+    contextualVersion(key) {
+      const version = store.version(key);
+      if (typeof version !== "string") return version;
+      let follows = followers.get(key);
+      if (follows === undefined)
+        followers.set(key, (follows = followsContext(entry(key), resolve)));
+      return follows ? `${version} ${store.contextVersion()}` : version;
     },
     contextVersion() {
       // Listening from the first view on, so an instance without one never makes the SDK work out what changed.

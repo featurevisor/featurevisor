@@ -473,8 +473,9 @@ export function useSchema(
 
   const handle = React.useMemo(() => {
     const internals = getInternals(schemas);
-    const inner = internals.createHandle(key, () => latest.current, createAnswerKeeper());
-    return new HookHandle(inner, () => latestScope.current);
+    const around = () => latestScope.current;
+    const inner = internals.createHandle(key, () => latest.current, createAnswerKeeper(), around);
+    return new HookHandle(inner, around);
   }, [schemas, key]);
 
   useSchemaVersion(schemas, key);

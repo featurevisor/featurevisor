@@ -1,0 +1,61 @@
+description: A delivery, whose mutations write what other fields then depend on
+
+tags:
+  - web
+
+type: object
+
+properties:
+  country:
+    type: string
+  express:
+    type: boolean
+  document:
+    type: string
+    annotations:
+      title: Document
+  street:
+    type: string
+  city:
+    type: string
+  insured:
+    type: boolean
+
+required:
+  - city
+
+mutations:
+  - key: express
+    conditions:
+      - input: express
+        operator: equals
+        value: true
+    mutate:
+      properties.document.enum:
+        lookup:
+          variable: documentKinds
+        key:
+          input: country
+        ifMissing: skip
+      dependentRequired:
+        street:
+          - document
+  - key: pickup
+    conditions:
+      - input: insured
+        operator: equals
+        value: false
+    mutate:
+      required: []
+
+issues:
+  - key: insuredDocument
+    conditions:
+      - input: insured
+        operator: equals
+        value: true
+      - input: document
+        operator: equals
+        value: passport
+    path: insured
+    message: A passport needs no insurance

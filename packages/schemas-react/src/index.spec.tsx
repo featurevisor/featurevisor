@@ -1180,6 +1180,115 @@ describe("keywords that read the context", () => {
     expect(max).toBe(500);
     expect(renders).toEqual({ checkout: 2, coupon: 1 });
   });
+
+  test("a form follows the context its mutations and issues read, and no other schema's does", () => {
+    const when = (conditions: unknown) => ({
+      type: "object",
+      properties: { deposit: { type: "integer" } },
+      mutations: [
+        {
+          key: "m",
+          conditions,
+          operations: [{ op: "set", path: ["properties", "deposit", "maximum"], value: 5 }],
+        },
+      ],
+    });
+    const paid = { attribute: "plan", operator: "equals", value: "paid" };
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: { paid: { conditions: [paid] } },
+        features: {},
+        schemas: {
+          attribute: { hash: "1", ...when([paid]) },
+          segment: { hash: "2", ...when(JSON.stringify({ and: ["paid"] })) },
+          nested: { hash: "3", type: "object", properties: { terms: { schema: "attribute" } } },
+          issue: {
+            hash: "4",
+            type: "object",
+            properties: { deposit: { type: "integer" } },
+            issues: [
+              {
+                key: "i",
+                conditions: [
+                  { input: "deposit", operator: "greaterThan", valueFrom: { attribute: "limit" } },
+                ],
+                message: "No",
+              },
+            ],
+          },
+          input: {
+            hash: "5",
+            ...when([{ input: "deposit", operator: "equals", valueFrom: { input: "other" } }, "*"]),
+          },
+        },
+      } as never,
+    });
+    const renders: Record<string, number> = {};
+    let max: unknown;
+    const Form = ({ name }: { name: string }) => {
+      renders[name] = (renders[name] || 0) + 1;
+      const view = (useSchema(name) as any).withInput({});
+      if (name === "segment") max = view.field("deposit").constraints.max;
+      return null;
+    };
+    render(
+      <FeaturevisorProvider instance={f}>
+        {["attribute", "segment", "nested", "issue", "input"].map((name) => (
+          <Form key={name} name={name} />
+        ))}
+      </FeaturevisorProvider>,
+    );
+    expect(max).toBeUndefined();
+
+    act(() => f.setContext({ plan: "paid" }));
+    expect(max).toBe(5);
+    expect(renders).toEqual({ attribute: 2, segment: 2, nested: 2, issue: 2, input: 1 });
+  });
+
+  test("a limit shown reads the scope's context, as validating does, in a view and outside one", () => {
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: {},
+        schemas: {
+          checkout: {
+            hash: "c1",
+            type: "object",
+            properties: { deposit: { type: "integer", maximum: { attribute: "depositLimit" } } },
+          },
+        },
+      } as never,
+      context: { depositLimit: 100 },
+    });
+    let seen: unknown[] = [];
+    const Checkout = () => {
+      const checkout = useSchema("checkout") as any;
+      const max = (handle: any) => handle.constraints.max;
+      seen = [
+        max(checkout.field("deposit")),
+        max(checkout.fields[0]),
+        max(checkout.withInput({}).field("deposit")),
+        checkout.isValid({ deposit: 400 }),
+      ];
+      return null;
+    };
+    const at = (depositLimit: number) => (
+      <FeaturevisorProvider instance={f}>
+        <FeaturevisorScope context={{ depositLimit }}>
+          <Checkout />
+        </FeaturevisorScope>
+      </FeaturevisorProvider>
+    );
+    const { rerender } = render(at(500));
+    expect(seen).toEqual([500, 500, 500, true]);
+
+    rerender(at(300));
+    expect(seen).toEqual([300, 300, 300, false]);
+  });
 });
 
 describe("peer dependencies", () => {

@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.21.0",
-    "revision": "jaWvNYlze5",
+    "revision": "JABk6rGkk5",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -193,6 +193,93 @@
                 "value": "customsDescription"
               }
             ]
+          }
+        ]
+      },
+      "delivery": {
+        "hash": "EHjax1N1fe",
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": "string"
+          },
+          "express": {
+            "type": "boolean"
+          },
+          "document": {
+            "type": "string",
+            "annotations": {
+              "title": "Document"
+            }
+          },
+          "street": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "insured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "city"
+        ],
+        "mutations": [
+          {
+            "key": "express",
+            "conditions": "[{\"input\":\"express\",\"operator\":\"equals\",\"value\":true}]",
+            "operations": [
+              {
+                "op": "set",
+                "path": [
+                  "properties",
+                  "document",
+                  "enum"
+                ],
+                "value": {
+                  "lookup": {
+                    "variable": "documentKinds"
+                  },
+                  "key": {
+                    "input": "country"
+                  },
+                  "ifMissing": "skip"
+                }
+              },
+              {
+                "op": "set",
+                "path": [
+                  "dependentRequired"
+                ],
+                "value": {
+                  "street": [
+                    "document"
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "key": "pickup",
+            "conditions": "[{\"input\":\"insured\",\"operator\":\"equals\",\"value\":false}]",
+            "operations": [
+              {
+                "op": "set",
+                "path": [
+                  "required"
+                ],
+                "value": []
+              }
+            ]
+          }
+        ],
+        "issues": [
+          {
+            "key": "insuredDocument",
+            "conditions": "[{\"input\":\"insured\",\"operator\":\"equals\",\"value\":true},{\"input\":\"document\",\"operator\":\"equals\",\"value\":\"passport\"}]",
+            "path": "insured",
+            "message": "A passport needs no insurance"
           }
         ]
       },
@@ -702,6 +789,79 @@
       "context": {
         "plan": "paid"
       },
+      "issues": []
+    },
+    {
+      "schema": "delivery",
+      "value": {
+        "country": "nl",
+        "express": true,
+        "document": "driversLicense",
+        "city": "Delft"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"document\" must be one of passport, idCard.",
+          "path": [
+            "document"
+          ],
+          "code": "enum",
+          "params": {
+            "options": [
+              "passport",
+              "idCard"
+            ],
+            "title": "Document"
+          },
+          "schema": "delivery",
+          "mutation": "express"
+        }
+      ]
+    },
+    {
+      "schema": "delivery",
+      "value": {
+        "country": "nl",
+        "express": true,
+        "document": "idCard",
+        "city": "Delft"
+      },
+      "context": {},
+      "issues": []
+    },
+    {
+      "schema": "delivery",
+      "value": {
+        "country": "nl",
+        "express": true,
+        "street": "Markt",
+        "city": "Delft"
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"document\" is required.",
+          "path": [
+            "document"
+          ],
+          "code": "required",
+          "params": {
+            "key": "document",
+            "dependentOn": "street",
+            "title": "Document"
+          },
+          "schema": "delivery",
+          "mutation": "express"
+        }
+      ]
+    },
+    {
+      "schema": "delivery",
+      "value": {
+        "insured": false
+      },
+      "context": {},
       "issues": []
     },
     {
@@ -1565,6 +1725,135 @@
       "progress": {
         "required": [],
         "missing": []
+      }
+    },
+    "delivery": {
+      "path": "",
+      "fieldKeys": [
+        "city",
+        "country",
+        "document",
+        "express",
+        "insured",
+        "street"
+      ],
+      "constraints": {
+        "country": {},
+        "express": {},
+        "document": {},
+        "street": {},
+        "city": {
+          "required": true
+        },
+        "insured": {}
+      },
+      "options": {},
+      "renderAs": "object",
+      "reads": [
+        "express",
+        "insured",
+        "document",
+        "country",
+        "street"
+      ],
+      "annotations": {},
+      "hash": "EHjax1N1fe",
+      "dependents": {
+        "express": [
+          "document",
+          "insured"
+        ],
+        "insured": [
+          "city"
+        ],
+        "document": [
+          "insured"
+        ],
+        "country": [
+          "document",
+          "insured"
+        ],
+        "street": [
+          "document",
+          "insured"
+        ]
+      },
+      "progress": {
+        "required": [
+          "city"
+        ],
+        "missing": [
+          "city"
+        ]
+      }
+    },
+    "deliveryExpress": {
+      "path": "",
+      "fieldKeys": [
+        "city",
+        "country",
+        "document",
+        "express",
+        "insured",
+        "street"
+      ],
+      "constraints": {
+        "country": {},
+        "express": {},
+        "document": {},
+        "street": {},
+        "city": {
+          "required": true
+        },
+        "insured": {}
+      },
+      "options": {
+        "document": [
+          {
+            "value": "passport"
+          },
+          {
+            "value": "idCard"
+          }
+        ]
+      },
+      "renderAs": "object",
+      "reads": [
+        "express",
+        "insured",
+        "document",
+        "country",
+        "street"
+      ],
+      "annotations": {},
+      "hash": "EHjax1N1fe",
+      "dependents": {
+        "express": [
+          "document",
+          "insured"
+        ],
+        "insured": [
+          "city"
+        ],
+        "document": [
+          "insured"
+        ],
+        "country": [
+          "document",
+          "insured"
+        ],
+        "street": [
+          "document",
+          "insured"
+        ]
+      },
+      "progress": {
+        "required": [
+          "city"
+        ],
+        "missing": [
+          "city"
+        ]
       }
     },
     "booking": {

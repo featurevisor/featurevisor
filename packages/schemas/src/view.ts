@@ -1,6 +1,7 @@
 import {
   childOf,
   inputsOf,
+  readsOutside,
   isPlainObject,
   matchingMutations,
   mutatedRules,
@@ -144,29 +145,66 @@ function operationReads({ op, path, value }: Node): boolean {
   );
 }
 
+/** Whether a test holds for a node or any under it, at any depth and through references. */
+function someNode(
+  node: unknown,
+  resolve: Resolve,
+  test: (node: Node) => boolean,
+  seen: string[] = [],
+): boolean {
+  if (!isPlainObject(node)) return false;
+  if (test(node)) return true;
+  const key = node.schema;
+  if (typeof key === "string" && seen.indexOf(key) === -1) {
+    seen.push(key);
+    if (someNode(resolve.node(key), resolve, test, seen)) return true;
+  }
+  let found = false;
+  mapChildren(node, (child) => {
+    found = found || someNode(child, resolve, test, seen);
+    return child;
+  });
+  return found;
+}
+
+/** Whether a node's own keywords or `default` are read, or can be once one of its mutations matches. */
+function holdsReads(node: Node): boolean {
+  return (
+    readKeywords(node).length > 0 ||
+    isDefaultRead(node) ||
+    (Array.isArray(node.mutations) &&
+      (node.mutations as { operations?: Node[] }[]).some(
+        ({ operations }) => Array.isArray(operations) && operations.some(operationReads),
+      ))
+  );
+}
+
 /**
  * Whether any keyword of a node, at any depth and through references, or any
  * `default` beside them, is read rather than written, or can be once a mutation
  * matches, so what describes the node depends on the context.
  */
-export function readsValues(node: unknown, resolve: Resolve, seen: string[] = []): boolean {
-  if (!isPlainObject(node)) return false;
-  if (readKeywords(node).length > 0 || isDefaultRead(node)) return true;
-  if (Array.isArray(node.mutations)) {
-    for (const { operations } of node.mutations as { operations?: Node[] }[])
-      if (Array.isArray(operations) && operations.some(operationReads)) return true;
-  }
-  const key = node.schema;
-  if (typeof key === "string" && seen.indexOf(key) === -1) {
-    seen.push(key);
-    if (readsValues(resolve.node(key), resolve, seen)) return true;
-  }
-  let found = false;
-  mapChildren(node, (child) => {
-    found = found || readsValues(child, resolve, seen);
-    return child;
-  });
-  return found;
+export function readsValues(node: unknown, resolve: Resolve): boolean {
+  return someNode(node, resolve, holdsReads);
+}
+
+/**
+ * Whether a node's answers follow the context, at any depth and through
+ * references: through what its keywords read, or through a condition of its
+ * mutations or issues that reads more than the value validated.
+ */
+export function followsContext(node: unknown, resolve: Resolve): boolean {
+  return someNode(
+    node,
+    resolve,
+    (each) =>
+      holdsReads(each) ||
+      [each.mutations, each.issues].some(
+        (list) =>
+          Array.isArray(list) &&
+          list.some((entry) => isPlainObject(entry) && readsOutside(entry.conditions)),
+      ),
+  );
 }
 
 /** A copy of values with a value at a path, so the fields around it read as they will. `[]` and `*` name no one place. */
@@ -210,6 +248,9 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
           if (reads.indexOf(join(path)) === -1) reads.push(join(path));
         });
     }
+    // What a mutation writes reads once it matches, as what the node holds does.
+    for (const { written } of writesOf(current))
+      visit(written.part, placed(at, written.at), seen, ownerOf(at, written, owner));
     // A key that brings others is read, to know whether they are required.
     if (isPlainObject(current.dependentRequired)) {
       for (const trigger of Object.keys(current.dependentRequired))
@@ -236,46 +277,109 @@ function joinRead(at: string, path: string): string {
   return at ? `${at}.${path}` : path;
 }
 
-/** The names a value lists, a string or strings, for a change to `required`. */
+/** A path relative to a node, which may be the node's own or start at its items, joined to the node's. */
+function placed(at: string, path: string): string {
+  if (!path) return at;
+  return path.charAt(0) === "[" ? at + path : joinRead(at, path);
+}
+
+/** The part of a node that a mutation's operation writes. */
+interface Written {
+  /** The field it writes into, relative to the mutation's node, or an empty path for that node. */
+  at: string;
+  /** The object that field sits in, when it is not the mutation's node itself. */
+  owner?: string;
+  /** What the field's node holds where nothing matches. */
+  before: unknown;
+  /** The path left inside the field's node: empty when the whole node is written. */
+  rest: unknown[];
+  /** The field's node as the operation writes it, with nothing but what it writes. */
+  part: unknown;
+}
+
+/** Follows an operation's path through `properties` and `items` to the field it writes into. */
+function writtenBy(operation: Node, node: Node): Written {
+  const path = operation.path as unknown[];
+  let at = "";
+  let owner: string | undefined;
+  let before: unknown = node;
+  let index = 0;
+  while (index < path.length) {
+    const next = path[index + 1];
+    if (path[index] === "properties" && typeof next === "string") {
+      owner = at;
+      at = placed(at, next);
+      before = childOf(childOf(before, "properties"), next);
+      index += 2;
+    } else if (path[index] === "items") {
+      at = `${at}[]`;
+      before = childOf(before, "items");
+      index += 1;
+    } else break;
+  }
+  const rest = path.slice(index);
+  let part = operation.value;
+  for (let step = rest.length - 1; step >= 0; step--) {
+    const key = rest[step];
+    const inside = part;
+    if (typeof key === "string") setOwn((part = {}) as Node, key, inside);
+    else part = [inside];
+  }
+  return { at, owner, before, rest, part };
+}
+
+/** Every operation of a node's mutations, with its mutation and what it writes. */
+function writesOf(node: Node): { mutation: Node; operation: Node; written: Written }[] {
+  const writes: { mutation: Node; operation: Node; written: Written }[] = [];
+  if (!Array.isArray(node.mutations)) return writes;
+  for (const mutation of node.mutations) {
+    if (!isPlainObject(mutation) || !Array.isArray(mutation.operations)) continue;
+    for (const operation of mutation.operations)
+      if (isPlainObject(operation) && Array.isArray(operation.path))
+        writes.push({ mutation, operation, written: writtenBy(operation, node) });
+  }
+  return writes;
+}
+
+/** The object around the field an operation writes into, whose fields a lookup there reads. */
+function ownerOf(at: string, written: Written, owner?: string): string | undefined {
+  return written.owner === undefined ? owner : placed(at, written.owner);
+}
+
+/** The names a value lists, a string, strings, or the lists of a map, for a change to what is required. */
 function namesIn(value: unknown, into: string[]): void {
   if (typeof value === "string") {
     if (into.indexOf(value) === -1) into.push(value);
   } else if (Array.isArray(value)) value.forEach((item) => namesIn(item, into));
+  else if (isPlainObject(value)) Object.keys(value).forEach((key) => namesIn(value[key], into));
 }
+
+/** The keywords that list an object's fields, so a change to one changes those fields rather than the object. */
+const LISTS_FIELDS: ReadonlyArray<unknown> = ["required", "dependentRequired"];
 
 /**
  * The fields, relative to a node, that one of its mutation's operations
- * changes: the field its path reaches through `properties` and `items`, or
- * every field a change to that object's `required` names, those a list that
- * is set replaces included. A change to `messages` changes no rule.
+ * changes: the field it writes into, or for a change to what that object
+ * requires, every field it names. One that sets or removes a whole list changes
+ * every field the list can hold too, whether the node or another mutation put
+ * it there. A change to `messages` changes no rule.
  */
-function changedFields(operation: Node, node: Node): string[] {
-  const path = operation.path as unknown[];
-  let at = "";
-  let object: unknown = node;
-  let index = 0;
-  while (index < path.length) {
-    const part = path[index];
-    const next = path[index + 1];
-    if (part === "properties" && typeof next === "string") {
-      at = joinRead(at, next);
-      object = childOf(childOf(object, "properties"), next);
-      index += 2;
-    } else if (part === "items") {
-      at = `${at}[]`;
-      object = childOf(object, "items");
-      index += 1;
-    } else break;
-  }
-  if (path[index] === "required") {
+function changedFields(
+  { op, value }: Node,
+  { at, before, rest }: Written,
+  listed: (at: string, keyword: string) => unknown[],
+): string[] {
+  const keyword = rest[0] as string;
+  if (LISTS_FIELDS.indexOf(keyword) !== -1) {
     const names: string[] = [];
-    namesIn(operation.value, names);
-    // A list set in place of another changes what it drops too.
-    if (index === path.length - 1 && operation.op === "set")
-      namesIn(childOf(object, "required"), names);
-    return names.map((name) => joinRead(at, name));
+    namesIn(value, names);
+    if (op === "set" || op === "remove") {
+      namesIn(childOf(before, keyword), names);
+      listed(at, keyword).forEach((other) => namesIn(other, names));
+    }
+    return names.map((name) => placed(at, name));
   }
-  return at && index > 0 ? [at] : [];
+  return at ? [at] : [];
 }
 
 /**
@@ -284,10 +388,12 @@ function changedFields(operation: Node, node: Node): string[] {
  * depth and through references, the fields that mutation changes and the
  * field that entry reports at, whether its conditions match now or not, as
  * `readsOf` writes paths. An entry's `params` read too, since its message
- * words what they read.
+ * words what they read. An entry also waits while a field it reads is
+ * malformed, so what can change that field's rules changes the entry's answer.
  */
 export function dependentsOf(node: unknown, resolve: Resolve): Map<string, string[]> {
   const index = new Map<string, string[]>();
+  const entries: { reads: string[]; target: string }[] = [];
   const add = (read: string, target: string) => {
     if (!target || target === read) return;
     const list = index.get(read);
@@ -300,25 +406,18 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     if (owner !== undefined)
       for (const keyword of readKeywords(current))
         inputsOfSource(current[keyword], (path) => add(joinRead(owner, path), at));
-    if (Array.isArray(current.mutations)) {
-      for (const mutation of current.mutations) {
-        if (!isPlainObject(mutation) || !Array.isArray(mutation.operations)) continue;
-        const reads: string[] = [];
-        inputsOf(mutation.conditions, (path) => reads.push(join(path)));
-        const targets: string[] = [];
-        for (const operation of mutation.operations) {
-          if (isPlainObject(operation) && Array.isArray(operation.path))
-            for (const field of changedFields(operation, current)) {
-              targets.push(join(field));
-              // A keyword it writes can look its value up by another field beside this one.
-              const { path, value } = operation;
-              if (READ_KEYWORDS.indexOf(path[path.length - 1] as string) === -1) continue;
-              const parent = field.replace(/\[\]$/, "").replace(/(^|\.)[^.]*$/, "");
-              inputsOfSource(value, (read) => add(join(joinRead(parent, read)), join(field)));
-            }
-        }
-        for (const read of reads) for (const target of targets) add(read, target);
-      }
+    const writes = writesOf(current);
+    const listed = (field: string, keyword: string) =>
+      writes
+        .filter(({ written }) => written.at === field && written.rest[0] === keyword)
+        .map(({ operation }) => operation.value);
+    for (const { mutation, operation, written } of writes) {
+      const fields = changedFields(operation, written, listed);
+      inputsOf(mutation.conditions, (path) =>
+        fields.forEach((field) => add(join(path), placed(at, field))),
+      );
+      // What it writes reads once the mutation matches, as what the node holds does.
+      visit(written.part, placed(at, written.at), seen, ownerOf(at, written, owner));
     }
     if (Array.isArray(current.issues)) {
       for (const entry of current.issues) {
@@ -333,7 +432,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
             inputsOfSource(param, (path) => reads.push(join(path)));
           }
         }
-        for (const read of reads) add(read, target);
+        entries.push({ reads, target });
       }
     }
     if (isPlainObject(current.dependentRequired)) {
@@ -356,6 +455,13 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     );
   };
   visit(node, "", []);
+  // Entries judge no shape themselves, so one pass over what the rest can change is enough.
+  const shaped = Array.from(index.entries());
+  for (const { reads, target } of entries) {
+    for (const read of reads) add(read, target);
+    for (const [changed, fields] of shaped)
+      if (fields.some((field) => reads.indexOf(field) !== -1)) add(changed, target);
+  }
   return index;
 }
 

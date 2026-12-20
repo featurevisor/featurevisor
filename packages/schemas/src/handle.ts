@@ -353,6 +353,7 @@ export class SchemaHandleImpl {
     entry: unknown;
     revision: string;
     context?: number;
+    scope?: Context;
     described?: { node: unknown; required?: boolean };
     made: Map<string, unknown>;
   };
@@ -364,6 +365,8 @@ export class SchemaHandleImpl {
     steps: PathStep[] = [],
     private readonly wrapCheck?: CheckWrapper,
     private readonly view?: View,
+    /** The context around a hook's handle, for what its keywords read outside a view, which holds its own. */
+    private readonly scope?: () => Context | undefined,
   ) {
     this.key = key;
     this.steps = steps;
@@ -427,8 +430,8 @@ export class SchemaHandleImpl {
     if (!view) {
       const field = locate(store.resolve, root.node, this.steps);
       if (!field || !reads) return field;
-      // What its keywords read follows the instance's context, with no mutation applied.
-      return store.read(this.key, undefined, (scope) => ({
+      // What its keywords read follows the context around it, with no mutation applied.
+      return store.read(this.key, this.scope && this.scope(), (scope) => ({
         node: resolveTree(
           field.node,
           undefined,
@@ -479,12 +482,20 @@ export class SchemaHandleImpl {
     const revision = store.api.getRevision();
     const reads = store.readsValues(this.key);
     const context = this.view || reads ? store.contextVersion() : undefined;
+    const scope = reads && !this.view && this.scope ? this.scope() : undefined;
     let memo = this.memo;
-    if (!memo || memo.entry !== entry || memo.revision !== revision || memo.context !== context)
+    if (
+      !memo ||
+      memo.entry !== entry ||
+      memo.revision !== revision ||
+      memo.context !== context ||
+      memo.scope !== scope
+    )
       memo = this.memo = {
         entry,
         revision,
         context,
+        scope,
         described: this.describe(this.view, reads),
         made: new Map(),
       };
@@ -836,6 +847,7 @@ export class SchemaHandleImpl {
         [...this.steps, ...steps()],
         this.wrapCheck,
         this.view,
+        this.scope,
       );
       this.handles.set(id, field);
     }

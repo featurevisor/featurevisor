@@ -95,6 +95,21 @@ export function isDefaultRead(node: Node): boolean {
   );
 }
 
+/** What a source outside the schema is named by. */
+const SOURCE_FIELDS: ReadonlyArray<string> = ["attribute", "variable", "feature", "path"];
+
+/**
+ * What a lookup's table or key holds that this release does not know, or
+ * undefined: a source, or the one thing only it can be, a `table` or an `input`.
+ */
+function unsupportedPart(part: unknown, own: string): string | undefined {
+  if (!isMap(part)) return "";
+  const keys = Object.keys(part);
+  const unknown = keys.filter((key) => key !== own && SOURCE_FIELDS.indexOf(key) === -1);
+  if (unknown.length > 0) return `.${unknown[0]}`;
+  return ["attribute", "variable", own].some((key) => hasOwn(part, key)) ? undefined : "";
+}
+
 /**
  * The part of a node's reads this release does not know, as a keyword's path,
  * such as `maximum.sum`, or undefined. A source, or a way to treat a missing
@@ -110,8 +125,12 @@ export function unsupportedRead(node: Node): string | undefined {
     for (const each of candidates) {
       const unknown = Object.keys(each).filter((key) => SOURCE_KEYS.indexOf(key) === -1);
       if (unknown.length > 0) return `${keyword}.${unknown[0]}`;
-      if (!hasOwn(each, "attribute") && !hasOwn(each, "variable") && !isMap(each.lookup))
-        return keyword;
+      if (hasOwn(each, "lookup")) {
+        const table = unsupportedPart(each.lookup, "table");
+        if (table !== undefined) return `${keyword}.lookup${table}`;
+        const key = unsupportedPart(each.key, "input");
+        if (key !== undefined) return `${keyword}.key${key}`;
+      } else if (!hasOwn(each, "attribute") && !hasOwn(each, "variable")) return keyword;
       const { ifMissing } = each;
       if (
         ifMissing !== undefined &&

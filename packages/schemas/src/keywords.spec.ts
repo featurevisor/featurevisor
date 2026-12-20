@@ -233,6 +233,205 @@ describe("keywords that read their value, on a handle", () => {
     });
   });
 
+  describe("a lookup beside a title or messages", () => {
+    const table = { nl: ["passport", "idCard"], us: ["passport"] };
+    const form = (kind: object, root: object = {}): DatafileSchema =>
+      ({
+        hash: "t1",
+        type: "object",
+        properties: {
+          country: { type: "string" },
+          kind: {
+            type: "string",
+            enum: { lookup: { table }, key: { input: "country" }, ifMissing: "skip" },
+            ...kind,
+          },
+        },
+        ...root,
+      }) as never;
+
+    test.each([
+      ["a title", form({ annotations: { title: "Document" } })],
+      ["messages", form({ messages: { enum: "Not here" } })],
+      ["a title and messages around it", form({}, { annotations: { title: "Person" } })],
+    ])("reads the fields around it with %s", (_name, schema) => {
+      const { s } = setup({ form: schema });
+      expect(s.isValid("form", { country: "nl", kind: "idCard" })).toBe(true);
+      expect(s.validate("form", { country: "us", kind: "idCard" }).issues).toMatchObject([
+        { code: "enum", path: ["kind"] },
+      ]);
+      const view = s.get("form").withInput({ country: "us" }).field("kind");
+      expect(view.options).toMatchObject([{ value: "passport" }]);
+      expect(view.isValid("idCard")).toBe(false);
+    });
+  });
+
+  test.each<[string, Record<string, unknown>, string]>([
+    [
+      "a lookup's table",
+      { enum: { lookup: { remote: "k" }, key: { input: "a" } } },
+      "enum.lookup.remote",
+    ],
+    [
+      "a lookup's key",
+      { enum: { lookup: { variable: "k" }, key: { cookie: "a" } } },
+      "enum.key.cookie",
+    ],
+    ["a lookup without a key", { enum: { lookup: { variable: "k" } } }, "enum.key"],
+    ["an empty table", { maxLength: { lookup: {}, key: { input: "a" } } }, "maxLength.lookup"],
+    ["required", { type: "object", required: { variable: "k" } }, "required"],
+    [
+      "dependentRequired",
+      { type: "object", dependentRequired: { variable: "k" } },
+      "dependentRequired.variable",
+    ],
+    [
+      "a list of dependentRequired",
+      { type: "object", dependentRequired: { a: { variable: "k" } } },
+      "dependentRequired.a",
+    ],
+    ["oneOf", { type: undefined, oneOf: { variable: "k" } }, "oneOf"],
+    ["issues", { type: "object", issues: { key: "k" } }, "issues"],
+  ])("%s it cannot read fails closed, though ifMissing says skip", (_name, node, keyword) => {
+    const read = (node as { enum?: object }).enum;
+    const schema = {
+      hash: "n1",
+      type: "string",
+      ...node,
+      ...(read ? { enum: { ...read, ifMissing: "skip" } } : {}),
+    };
+    const { s, diagnostics } = setup({ form: schema as never });
+
+    expect(s.validate("form", node.type === "object" ? { a: "x" } : "x").issues).toMatchObject([
+      { code: "refineError", path: [] },
+    ]);
+    expect(diagnostics.filter(({ level }) => level === "error")).toMatchObject([
+      { code: "schema_keyword_unsupported", details: { keyword } },
+    ]);
+  });
+
+  test("subscribe hears of the datafile alone, whatever context its limits read", () => {
+    const { f, s } = setup({}, {});
+    const content = (revision: string, hash: string) =>
+      ({
+        schemaVersion: "4",
+        revision,
+        segments: {},
+        features: {},
+        schemas: { form: { hash, type: "integer", maximum: { attribute: "limit" } } },
+      }) as never;
+    f.setDatafile(content("2", "a"));
+    let calls = 0;
+    s.get("form").subscribe(() => calls++);
+
+    f.setContext({ limit: 5 });
+    f.setDatafile(content("3", "a"));
+    expect(calls).toBe(0);
+    f.setDatafile(content("4", "b"));
+    expect(calls).toBe(1);
+  });
+
+  test("reads and dependents follow what mutations write", () => {
+    const kinds = { lookup: { variable: "documentKinds" }, key: { input: "country" } };
+    const when = [{ input: "express", operator: "equals", value: true }];
+    const { s } = setup({
+      form: {
+        hash: "d1",
+        type: "object",
+        properties: {
+          country: { type: "string" },
+          express: { type: "boolean" },
+          kind: { type: "string" },
+          other: { type: "string" },
+          street: { type: "string" },
+          city: { type: "string" },
+          rows: {
+            type: "array",
+            items: { type: "object", properties: { a: { type: "string" }, b: { type: "string" } } },
+          },
+        },
+        required: ["city"],
+        dependentRequired: { street: ["city"] },
+        mutations: [
+          {
+            key: "keyword",
+            conditions: when,
+            operations: [{ op: "set", path: ["properties", "kind", "enum"], value: kinds }],
+          },
+          {
+            key: "field",
+            conditions: when,
+            operations: [
+              { op: "set", path: ["properties", "other"], value: { type: "string", enum: kinds } },
+            ],
+          },
+          {
+            key: "brings",
+            conditions: when,
+            operations: [{ op: "append", path: ["dependentRequired", "street"], value: ["kind"] }],
+          },
+          {
+            key: "row",
+            conditions: when,
+            operations: [
+              {
+                op: "tighten",
+                path: ["properties", "rows", "items", "properties", "b", "maxLength"],
+                value: { lookup: { table: { x: 1 } }, key: { input: "a" } },
+              },
+            ],
+          },
+          {
+            key: "drops",
+            conditions: [{ input: "kind", operator: "exists" }],
+            operations: [{ op: "remove", path: ["required"] }],
+          },
+        ],
+      } as never,
+    });
+    const handle = s.get("form");
+
+    expect([...handle.reads].sort()).toEqual(["country", "express", "kind", "rows[].a", "street"]);
+    expect([...handle.dependents("country")].sort()).toEqual(["kind", "other"]);
+    expect([...handle.dependents("express")].sort()).toEqual(["kind", "other", "rows[].b"]);
+    expect([...handle.dependents("street")].sort()).toEqual(["city", "kind"]);
+    expect(handle.dependents("rows.1.a")).toEqual(["rows.1.b"]);
+    expect(handle.dependents("kind")).toEqual(["city"]);
+  });
+
+  test("an entry depends on what can make a field it reads malformed, since it waits for that field", () => {
+    const { s } = setup({
+      form: {
+        hash: "w1",
+        type: "object",
+        properties: {
+          country: { type: "string" },
+          kind: {
+            type: "string",
+            enum: { lookup: { variable: "documentKinds" }, key: { input: "country" } },
+          },
+          note: { type: "string" },
+        },
+        issues: [
+          {
+            key: "idCard",
+            conditions: [{ input: "kind", operator: "equals", value: "idCard" }],
+            path: "note",
+            message: "No",
+          },
+        ],
+      } as never,
+    });
+    const codes = (country: string) =>
+      s
+        .validate("form", { country, kind: "idCard" })
+        .issues!.map(({ code, path }) => [code, path[0]]);
+
+    expect(codes("nl")).toEqual([["refine", "note"]]);
+    expect(codes("us")).toEqual([["enum", "kind"]]);
+    expect([...s.get("form").dependents("country")].sort()).toEqual(["kind", "note"]);
+  });
+
   test("a variable that reads itself fails the whole value closed, as it does in a condition", () => {
     const { s, diagnostics } = setup({
       checkout: {

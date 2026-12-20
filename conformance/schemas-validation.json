@@ -13431,6 +13431,475 @@
           }
         }
       ]
+    },
+    {
+      "name": "a lookup on a field with a title reads the fields around it",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "table": {
+                    "nl": [
+                      "passport",
+                      "idCard"
+                    ],
+                    "us": [
+                      "passport"
+                    ]
+                  }
+                },
+                "key": {
+                  "input": "country"
+                }
+              },
+              "annotations": {
+                "title": "Document"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "us",
+        "kind": "idCard"
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "kind"
+          ],
+          "params": {
+            "options": [
+              "passport"
+            ],
+            "title": "Document"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a lookup on a field with a title and ifMissing skip still refuses",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "table": {
+                    "nl": [
+                      "passport",
+                      "idCard"
+                    ],
+                    "us": [
+                      "passport"
+                    ]
+                  }
+                },
+                "key": {
+                  "input": "country"
+                },
+                "ifMissing": "skip"
+              },
+              "annotations": {
+                "title": "Document"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "us",
+        "kind": "idCard"
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "kind"
+          ],
+          "params": {
+            "options": [
+              "passport"
+            ],
+            "title": "Document"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a lookup on a field with a title passes what its entry holds",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "table": {
+                    "nl": [
+                      "passport",
+                      "idCard"
+                    ],
+                    "us": [
+                      "passport"
+                    ]
+                  }
+                },
+                "key": {
+                  "input": "country"
+                }
+              },
+              "annotations": {
+                "title": "Document"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "nl",
+        "kind": "idCard"
+      },
+      "issues": []
+    },
+    {
+      "name": "a lookup on a field with messages of its own reads the fields around it",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "table": {
+                    "nl": [
+                      "passport",
+                      "idCard"
+                    ],
+                    "us": [
+                      "passport"
+                    ]
+                  }
+                },
+                "key": {
+                  "input": "country"
+                }
+              },
+              "messages": {
+                "enum": "Not here"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "us",
+        "kind": "idCard"
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "kind"
+          ],
+          "params": {
+            "options": [
+              "passport"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a lookup on a titled field of a titled row reads its own row",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "people": {
+              "type": "array",
+              "annotations": {
+                "title": "People"
+              },
+              "items": {
+                "type": "object",
+                "properties": {
+                  "country": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": {
+                      "lookup": {
+                        "table": {
+                          "nl": [
+                            "passport",
+                            "idCard"
+                          ],
+                          "us": [
+                            "passport"
+                          ]
+                        }
+                      },
+                      "key": {
+                        "input": "country"
+                      }
+                    },
+                    "annotations": {
+                      "title": "Document"
+                    }
+                  }
+                },
+                "annotations": {
+                  "title": "Person"
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "people": [
+          {
+            "country": "nl",
+            "kind": "idCard"
+          },
+          {
+            "country": "us",
+            "kind": "idCard"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "enum",
+          "path": [
+            "people",
+            1,
+            "kind"
+          ],
+          "params": {
+            "options": [
+              "passport"
+            ],
+            "title": "Document"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a lookup's table from a newer release fails closed, whatever ifMissing says",
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "remote": "kinds"
+                },
+                "key": {
+                  "input": "country"
+                },
+                "ifMissing": "skip"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "nl",
+        "kind": "a"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "kind"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "a lookup's key from a newer release fails closed, whatever ifMissing says",
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": {
+                "lookup": {
+                  "table": {
+                    "nl": [
+                      "passport",
+                      "idCard"
+                    ],
+                    "us": [
+                      "passport"
+                    ]
+                  }
+                },
+                "key": {
+                  "cookie": "country"
+                },
+                "ifMissing": "skip"
+              }
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "nl",
+        "kind": "a"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "kind"
+          ],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "required given as a map, from a newer release, fails the value closed",
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            }
+          },
+          "required": {
+            "variable": "mustHave"
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "nl"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "dependentRequired listing from a map, from a newer release, fails the value closed",
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "country": {
+              "variable": "brings"
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "nl"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "oneOf given as a map, from a newer release, fails the value closed",
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ],
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "oneOf": {
+            "variable": "shapes"
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "country": "nl"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ]
     }
   ]
 }

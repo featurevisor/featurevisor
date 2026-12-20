@@ -1155,8 +1155,10 @@ these behaviours sit beside them:
   object, and an entry's `params` too. Without a value, each is left out.
 - A delivered node whose keys, or whose `format`, this release does not read
   carries a rule from a newer one, so it fails every value closed with a
-  `refineError` issue. So does a source, or an `ifMissing`, it does not know,
-  and a map in a keyword that reads nothing. Keys under `annotations` and
+  `refineError` issue. So does a source, or an `ifMissing`, it does not know, a
+  lookup's table and key included, whatever its `ifMissing` says, a map in a
+  keyword that reads nothing, and anything but a list in `required`, `oneOf`,
+  `mutations`, `issues` or an entry of `dependentRequired`. Keys under `annotations` and
   `messages` are never rules.
 - A schema that fails values closed says why with an `error` diagnostic, once
   per datafile revision: a pattern that does not compile
@@ -1181,6 +1183,16 @@ these behaviours sit beside them:
   the keyword that failed, and `params` holds JSON values only. A server's own
   findings take the same shape with codes of their own, which helpers that
   place issues accept.
+- `reads` are the fields, relative to a node, that its rules read beside the
+  one they judge: those its mutations' and issues' conditions name, those a
+  lookup's key names, and those that bring others through `dependentRequired`,
+  in what the node holds and in what its mutations write, whether they match
+  now or not. `dependents` of a field are those to validate again when it
+  changes: the fields a mutation that reads it changes, every field a list of
+  `required` or `dependentRequired` can hold when a mutation sets or removes it,
+  the fields that look their value up by it or that it brings, where an entry
+  that reads it reports, and where an entry that reads any of those reports,
+  since an entry waits while what it reads is malformed.
 - Validation promises no order of issues. `orderIssues` puts them in the order
   of the form: those about the whole value first, then by each object's
   fields in their order, depth first, rows by index, keys the schema does not

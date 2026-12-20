@@ -95,6 +95,10 @@ describe("schemas on a datafile the CLI built", () => {
       checkout: describeHandle(s.get("checkout")),
       register: describeHandle(s.get("register")),
       profile: describeHandle(s.get("profile")),
+      delivery: describeHandle(s.get("delivery")),
+      deliveryExpress: describeHandle(
+        s.get("delivery").withInput({ country: "nl", express: true }),
+      ),
       booking: describeHandle(booking),
       bookingStreet: describeHandle(bookingStreet),
       bookingStreetCity: describeHandle(bookingStreet.field("city")),

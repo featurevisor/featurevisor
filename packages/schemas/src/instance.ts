@@ -12,6 +12,7 @@ export interface SchemasInternals {
     key: string,
     getOptions: () => HandleOptions<any, any> | undefined,
     wrapCheck?: CheckWrapper,
+    scope?: () => Context | undefined,
   ): SchemaHandleImpl;
   /**
    * Calls back on every datafile the SDK instance accepts, and on every change
@@ -21,7 +22,7 @@ export interface SchemasInternals {
   subscribe(callback: () => void): () => void;
   /**
    * What a datafile holds for a key, which changes when the schema does, and
-   * with the context for a schema whose keywords read their values.
+   * with the context for a schema whose keywords or conditions read it.
    */
   version(key: string): unknown;
 }
@@ -72,10 +73,10 @@ export function createSchemas<
   };
 
   const internals: SchemasInternals = {
-    createHandle: (key, getOptions, wrapCheck) =>
-      new SchemaHandleImpl(shared, key, getOptions, [], wrapCheck),
+    createHandle: (key, getOptions, wrapCheck, scope) =>
+      new SchemaHandleImpl(shared, key, getOptions, [], wrapCheck, undefined, scope),
     subscribe: listenTo(["datafile_set", ...CONTEXT_EVENTS]),
-    version: (key) => store.version(key),
+    version: (key) => store.contextualVersion(key),
   };
 
   const schemas = {

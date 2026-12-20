@@ -51,6 +51,10 @@ const cases = [
   ["checkout", { billingCountry: "nl", shippingCountry: "de" }, { plan: "paid" }],
   ["checkout", { billingCountry: "nl", shippingCountry: "de" }, { plan: "free" }],
   ["checkout", { billingCountry: "nl", shippingCountry: "nl" }, { plan: "paid" }],
+  ["delivery", { country: "nl", express: true, document: "driversLicense", city: "Delft" }, {}],
+  ["delivery", { country: "nl", express: true, document: "idCard", city: "Delft" }, {}],
+  ["delivery", { country: "nl", express: true, street: "Markt", city: "Delft" }, {}],
+  ["delivery", { insured: false }, {}],
   // One schema referenced twice: each use is validated in its own place.
   [
     "checkout",
@@ -175,6 +179,8 @@ const members = {
   register: describe(s.get("register")),
   // Fields no order lists come in name order by code point: a UTF-16 sort would put the emoji first.
   profile: describe(s.get("profile")),
+  delivery: describe(s.get("delivery")),
+  deliveryExpress: describe(s.get("delivery").withInput({ country: "nl", express: true })),
   booking: describe(booking),
   bookingStreet: describe(bookingStreet),
   bookingStreetCity: describe(bookingStreet.field("city")),
