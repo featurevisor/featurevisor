@@ -52,11 +52,6 @@ function getUndeliveredSchemaMessage(
 }
 
 /**
- * Runs a schema's spec: each assertion validates its value with
- * `@featurevisor/schemas`, against the datafile its environment, and target
- * when given, build, under its context, so a test proves what applications see.
- */
-/**
  * A field's constraints as a form reads them from a view: the object holding
  * it lists them by key, so a row's field reads its row's, and the value
  * itself has its own.
@@ -80,6 +75,12 @@ function constraintsAt(
   return found && typeof found === "object" ? (found as Record<string, unknown>) : {};
 }
 
+/**
+ * Runs a schema's spec: each assertion validates its value with
+ * `@featurevisor/schemas`, against the datafile its environment, and target
+ * when given, build, under its context and sticky
+ * values, so a test proves what applications see.
+ */
 export async function testSchema(
   datasource: Datasource,
   test: TestSchema,
@@ -139,6 +140,8 @@ export async function testSchema(
       const f = createFeaturevisor({
         datafile,
         context: assertion.context || {},
+        stickyFeatures: assertion.stickyFeatures,
+        stickyVariables: assertion.stickyVariables,
         logLevel: "fatal",
       });
       const s = createSchemas(f);

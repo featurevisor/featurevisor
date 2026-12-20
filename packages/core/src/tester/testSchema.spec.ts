@@ -198,6 +198,7 @@ assertions:
     environment: production
     matrix:
       accountType: [personal, business]
+      shortest: [2]
     value:
       accountType: \${{ accountType }}
     expectedConstraints:
@@ -205,7 +206,7 @@ assertions:
         required: true
       - path: [displayName]
         required: true
-        minLength: 2
+        minLength: \${{ shortest }}
 
   - description: A business needs a tax ID
     environment: production
@@ -244,6 +245,95 @@ assertions:
         'The constraints differ from expectedConstraints:\n       ["taxId"] required: expected true, found false',
       ],
     });
+  });
+
+  test("sticky values say what a flag and a variable the schema reads answer", async () => {
+    const files = {
+      "attributes/userId.yml": "description: User\ntype: string\n",
+      "features/strictNames.yml": `description: Longer names
+tags: [web]
+bucketBy: userId
+rules:
+  dev:
+    - key: everyone
+      conditions: "*"
+      percentage: 0
+  production:
+    - key: everyone
+      conditions: "*"
+      percentage: 0
+`,
+      "variables/longestName.yml": "description: Longest\ntype: integer\ndefaultValue: 5\n",
+      "schemas/team.yml": `description: A team
+type: object
+properties:
+  name:
+    type: string
+    maxLength:
+      variable: longestName
+mutations:
+  - key: strict
+    conditions:
+      feature: strictNames
+    mutate:
+      properties.name.minLength: 4
+`,
+    };
+    const result = await run(
+      `schema: team
+
+assertions:
+  - description: Nothing is switched on
+    environment: production
+    value: { name: Ada }
+    expectedToBeValid: true
+
+  - description: The stricter rule, once it is on
+    environment: production
+    stickyFeatures:
+      strictNames:
+        enabled: true
+    value: { name: Ada }
+    expectedIssues:
+      - path: [name]
+        code: minLength
+        mutation: strict
+
+  - description: A limit of \${{ limit }}
+    environment: production
+    matrix:
+      limit: [2, 1]
+    stickyVariables:
+      longestName: \${{ limit }}
+    value: { name: Ada }
+    expectedIssues:
+      - path: [name]
+        code: maxLength
+`,
+      files,
+    );
+    expect(result.lint).toEqual([]);
+    expect(result.assertions).toEqual(Array(4).fill({ passed: true, errors: [] }));
+
+    const wrong = await run(
+      `schema: team
+
+assertions:
+  - environment: production
+    stickyFeatures: { strictName: { enabled: true } }
+    stickyVariables: { longest: 2 }
+    value: { name: Ada }
+    expectedToBeValid: true
+`,
+      files,
+    );
+    expect(wrong.lint).toEqual([
+      [
+        "assertions.0.stickyFeatures.strictName",
+        'Unknown feature "strictName". Did you mean "strictNames"?',
+      ],
+      ["assertions.0.stickyVariables.longest", 'Unknown variable "longest"'],
+    ]);
   });
 
   test("a path written as text says what it takes", async () => {
@@ -433,7 +523,10 @@ assertions:
         ["schema", 'Unknown schema "singUp". Did you mean "signUp"?'],
         ["assertions.0.environment", expect.stringContaining("Add environment.")],
         ["assertions.1.value", "Add the `value` to validate."],
-        ["assertions.1.expectedIssues", "A value expected to be valid has no issues to expect."],
+        [
+          "assertions.1.expectedIssues",
+          "`expectedToBeValid: true` leaves no issue to expect. Remove one of the two.",
+        ],
         [
           "assertions.2.expectedToBeValid",
           "Add `expectedToBeValid`, `expectedIssues` or `expectedConstraints`.",

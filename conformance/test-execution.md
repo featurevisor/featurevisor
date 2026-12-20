@@ -190,18 +190,29 @@ rejection, never a message that echoes the command line. A runner that lists
 schema specs but cannot load its schemas package fails each schema case saying
 what is missing. A schema spec's owner is `schema`, and its
 `_test.entityType` is `schema`. Each assertion has an optional `environment`,
-`target` and `context`, the `value` to validate, and `expectedToBeValid`,
-`expectedIssues` or both, with `_case` as other assertions have.
+`target`, `context`, `stickyFeatures` and `stickyVariables`, the `value` to
+validate, and one or more of `expectedToBeValid`, `expectedIssues` and
+`expectedConstraints`, with `_case` as other assertions have.
 
 Select the datafile of the assertion's environment and Target as for feature
 assertions, and fail the case when it is missing. A datafile without the schema
 in its `schemas` section fails the case with `Target "<target>" does not
 deliver schema "<schema>"`. Otherwise create an SDK instance from that datafile
-with the assertion's context, a schemas instance on it, and validate the value.
+with the assertion's context and sticky values, a schemas instance on it, and
+validate the value.
 `expectedToBeValid` compares with whether the value has no issues. Each expected
 issue pairs with one issue found that has every field it gives: the `path`
 exactly, `code`, `mutation`, `message`, and each of its `params` by JSON
-equality. Every issue found must be expected. Report the spec with `type:
+equality. Every issue found must be expected. `expectedConstraints` lists fields by `path`, each with
+the constraints to compare with what the schema's handle says of that field once
+`withInput` has the value, rows by index and an empty path for the value itself:
+`required`, `minLength`, `maxLength`, `min`, `max`, `step` and `multiple`. Only
+those it names are compared, numbers by value, and `required: false` matches a
+field nothing requires. Fail once for them all, with `The constraints differ from
+expectedConstraints:` and a line for each that differs, indented by seven spaces
+as the issues' lines are: the path as JSON, the name, then `expected` and `found`,
+such as `["taxId"] required: expected true, found false`, with `undefined` for
+one the field does not have. Report the spec with `type:
 "schema"`, and each failed comparison as an error of type `schema`. Schema specs
 select no features or variables for coverage.
 

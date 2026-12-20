@@ -283,10 +283,13 @@ export function applyCombinationToSchemaAssertion(
       "description",
       "environment",
       "target",
+      "stickyFeatures",
+      "stickyVariables",
       "context",
       "value",
       "expectedToBeValid",
       "expectedIssues",
+      "expectedConstraints",
     ],
     combination,
   );

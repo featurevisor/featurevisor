@@ -986,6 +986,8 @@ export function getTestAuthoringShapes(
                 (value) => value.indexOf("${{") === 0 || availableTargetKeys.includes(value),
                 (value) => `Unknown target "${value}"`,
               ).optional(),
+              stickyFeatures: stickyFeaturesZodSchema.optional(),
+              stickyVariables: stickyVariablesZodSchema.optional(),
               context: z.record(z.string(), z.unknown()).optional(),
               value: z.unknown().optional(),
               expectedToBeValid: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
@@ -1021,6 +1023,12 @@ export function getTestAuthoringShapes(
                 "environment",
                 ctx,
               );
+              validateStickyFeatureMatrixValues(
+                assertion.stickyFeatures,
+                assertion.matrix,
+                ["stickyFeatures"],
+                ctx,
+              );
               if (!Object.prototype.hasOwnProperty.call(assertion, "value")) {
                 ctx.addIssue({
                   code: "custom",
@@ -1043,7 +1051,8 @@ export function getTestAuthoringShapes(
                 ctx.addIssue({
                   code: "custom",
                   path: ["expectedIssues"],
-                  message: "A value expected to be valid has no issues to expect.",
+                  message:
+                    "`expectedToBeValid: true` leaves no issue to expect. Remove one of the two.",
                 });
               }
             }),

@@ -372,6 +372,10 @@ export interface SchemaAssertion {
   environment?: EnvironmentKey;
   /** A target whose datafile delivers the schema. */
   target?: TargetKey;
+  /** Results the schema's conditions read in place of a feature's own, such as a flag a stricter rule waits for. */
+  stickyFeatures?: StickyFeatures;
+  /** Values its conditions and limits read in place of a global variable's own, such as a kill switch turned off. */
+  stickyVariables?: StickyVariables;
   /** The context a schema's conditions read. */
   context?: Context;
   /** The value validated. */
