@@ -412,6 +412,8 @@ function generateSchemasFileContent(
       `import { createSchemas as createSchemasBase, type SchemasOptions } from ${JSON.stringify(options.importSchemasPath)};`,
       `import type { Featurevisor } from ${JSON.stringify(options.importSdkPath)};`,
       "",
+      'import type { Context } from "./context.js";',
+      "",
     );
   }
   for (const key of schemaKeys) {
@@ -466,9 +468,9 @@ function generateSchemasFileContent(
   if (options.createSchemas) {
     lines.push(
       "",
-      "/** createSchemas from @featurevisor/schemas, with keys, values, annotations and options typed. */",
+      "/** createSchemas from @featurevisor/schemas, with keys, values, annotations, options and the context typed. */",
       "export function createSchemas(f: Featurevisor, options?: SchemasOptions) {",
-      "  return createSchemasBase<SchemaTypes, SchemaVocabularies>(f, options);",
+      "  return createSchemasBase<SchemaTypes, SchemaVocabularies, Context>(f, options);",
       "}",
     );
   }
@@ -577,44 +579,51 @@ import {
   type ValidationResult,
 } from ${JSON.stringify(importSchemasReactPath)};
 import type {
+  CheckAnswer,
+  CheckResult,
   HandleOptions,
-  IsAsync,
   SchemaHandle,
   Schemas,
   SearchOnlyOptions,
 } from ${JSON.stringify(importSchemasPath)};
 
+import type { Context } from "./context.js";
 import type { SchemaTypes, SchemaVocabularies } from "./schemas.js";
 
 export { useSearch, type SearchHookOptions, type SearchState } from ${JSON.stringify(importSchemasReactPath)};
 
-/** useSchema from @featurevisor/schemas-react, with keys, values, annotations and options typed. */
-export function useSchema<
-  K extends keyof SchemaTypes & string,
-  TResult extends boolean | Promise<boolean> = boolean,
->(
+/**
+ * useSchema from @featurevisor/schemas-react, with keys, values, annotations, options and the
+ * context typed. Checks that all answer at once, and option sources that only search, keep the
+ * handle synchronous in its types, as s.get does.
+ */
+export function useSchema<K extends keyof SchemaTypes & string>(
   key: K,
-  options?: SearchOnlyOptions<SchemaTypes[K], TResult>,
-): SchemaHandle<SchemaTypes[K], IsAsync<TResult>, SchemaVocabularies[K]>;
-/** A lookup can answer later, so a handle with one validates asynchronously in its types. */
-export function useSchema<
-  K extends keyof SchemaTypes & string,
-  TResult extends boolean | Promise<boolean> = boolean,
->(
+  options?: SearchOnlyOptions<SchemaTypes[K], CheckAnswer>,
+): SchemaHandle<SchemaTypes[K], false, SchemaVocabularies[K], Context>;
+/**
+ * A check that can answer later, or a lookup, makes the handle validate asynchronously in its
+ * types, and a handle can hold checks that answer at once beside those that answer later.
+ */
+export function useSchema<K extends keyof SchemaTypes & string>(
   key: K,
-  options: HandleOptions<SchemaTypes[K], TResult>,
-): SchemaHandle<SchemaTypes[K], true, SchemaVocabularies[K]>;
+  options: HandleOptions<SchemaTypes[K], CheckResult>,
+): SchemaHandle<SchemaTypes[K], true, SchemaVocabularies[K], Context>;
 export function useSchema(
   key: keyof SchemaTypes & string,
-  options?: HandleOptions<unknown>,
+  options?: HandleOptions<unknown, CheckResult>,
 ): SchemaHandle<unknown, boolean, unknown> {
   // Typed by this wrapper's own signatures, which the base hook cannot relate for an open K.
   return useSchemaBase(key, options as never) as never;
 }
 
-/** useSchemas from @featurevisor/schemas-react, with keys, values, annotations and options typed. */
-export function useSchemas(): Schemas<SchemaTypes, SchemaVocabularies> {
-  return useSchemasBase<SchemaTypes, SchemaVocabularies>();
+/** useSchemas from @featurevisor/schemas-react, with keys, values, annotations, options and the context typed. */
+export function useSchemas(): Schemas<SchemaTypes, SchemaVocabularies, Context> {
+  return useSchemasBase<SchemaTypes, SchemaVocabularies>() as Schemas<
+    SchemaTypes,
+    SchemaVocabularies,
+    Context
+  >;
 }
 
 /** useValidation from @featurevisor/schemas-react, with keys and values typed, for a schema's key or any handle, such as a field's. */
