@@ -26,7 +26,7 @@ import { compareNames, hasOwn, type PathStep } from "./paths.js";
 import type { Reader } from "./keywords.js";
 import { nullableOf } from "./derived.js";
 import { readsInput } from "./reading.js";
-import { variantFor, variantWith } from "./variants.js";
+import { isUnchosen, variantFor, variantWith } from "./variants.js";
 import {
   alwaysChanges,
   contextMutates,
@@ -219,6 +219,9 @@ function digest(text: string): string {
   return (hash >>> 0).toString(36);
 }
 
+/** The value of an open object that allows any value, `additionalProperties: true`, which no rule judges. */
+const ANY_VALUE = Object.freeze({});
+
 /** The store for an SDK instance, created and registered on first use. */
 export function getStore(f: Featurevisor): Store {
   const existing = stores.get(f);
@@ -228,6 +231,8 @@ export function getStore(f: Featurevisor): Store {
   // Kept per store, never for the module, since two SDK instances can share node
   // objects while their references resolve to different schemas.
   const compiled = new WeakMap<object, Validate>();
+  // Any value of an open object that allows any is valid, whatever its type.
+  compiled.set(ANY_VALUE, () => {});
   // What was reported, and patterns compiled, for the datafile of `revision`, dropped for a new one.
   const MAX_REPORTED = 1024;
   const reported = new Set<string>();
@@ -502,6 +507,17 @@ export interface Walk {
 /** The items of an array without `items`, which are strings, as one object, so its validator is kept. */
 const STRING_ITEMS = Object.freeze({ type: "string" });
 
+/**
+ * The node of an open object's values: its `additionalProperties` schema, or
+ * any value where it is `true`, though not in variants no value has chosen,
+ * whose `true` only says nobody can tell an extra key yet.
+ */
+function valuesNode(node: Record<string, unknown>): unknown {
+  const { additionalProperties } = node;
+  if (isNode(additionalProperties)) return additionalProperties;
+  return additionalProperties === true && !isUnchosen(node) ? ANY_VALUE : undefined;
+}
+
 /** Whether an object lists a field. */
 const hasField = (node: Record<string, unknown>, key: string): boolean =>
   isNode(node.properties) && hasOwn(node.properties, key);
@@ -585,6 +601,7 @@ export function locate(
         required = keys.has(step.key);
         dependentOn = keys.get(step.key);
       }
+      const values = valuesNode(resolved);
       if (isNode(properties) && hasOwn(properties, step.key)) {
         node = properties[step.key];
         // A view that starts at a field has no input for what is around it, so only what is
@@ -592,8 +609,8 @@ export function locate(
         excluded =
           excluded || (childOf(node, "excluded") === true && (!walk || index >= walk.from));
         mpath.push(step.key);
-      } else if (isNode(resolved.additionalProperties)) {
-        node = resolved.additionalProperties;
+      } else if (values) {
+        node = values;
         mpath.push("*");
       } else return undefined;
       if (inView) {
@@ -604,8 +621,9 @@ export function locate(
     }
 
     if (step.kind === "values") {
-      if (!isNode(resolved.additionalProperties)) return undefined;
-      node = resolved.additionalProperties;
+      const values = valuesNode(resolved);
+      if (!values) return undefined;
+      node = values;
       mpath.push("*");
       // `*` names no one value.
       open = true;

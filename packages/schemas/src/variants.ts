@@ -201,10 +201,24 @@ export function variantWith(node: Node, key: string, resolve: Resolve): Node | u
   return settledAt(node, entry, index, resolve);
 }
 
+/** The nodes of variants no value has chosen yet, which take any key only until one is chosen. */
+const unchosen = new WeakSet<object>();
+
 function settledAt(node: Node, entry: Known, index: number, resolve: Resolve): Node {
   let settled = entry.settled.get(index);
-  if (!settled) entry.settled.set(index, (settled = settle(node, entry.found!, index, resolve)));
+  if (!settled) {
+    entry.settled.set(index, (settled = settle(node, entry.found!, index, resolve)));
+    if (index === -1) unchosen.add(settled);
+  }
   return settled;
+}
+
+/**
+ * Whether a node is a variant no value has chosen, whose `additionalProperties`
+ * says only that nobody can tell an extra key yet, not that any key is a field.
+ */
+export function isUnchosen(node: object): boolean {
+  return unchosen.has(node);
 }
 
 /** Each variant as one object, with its own constant, for what describes every one, such as types. */

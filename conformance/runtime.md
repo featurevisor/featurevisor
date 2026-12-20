@@ -1202,6 +1202,11 @@ these behaviours sit beside them:
   by its own key in `messages`, and its value's rules by `"*"`, alike when the
   whole value is validated and when a field's handle validates the key, and a
   form's messages, in the same shape, win over the schema's.
+- A key of an open object that allows any value, `additionalProperties:
+  true`, is a field no rule judges: `field` gives its handle, which takes any
+  value and has no constraints, and form data reads its text as it is. Before
+  a value chooses one of a node's variants, any key is allowed, but only the
+  keys the variants have are fields.
 - A list's constraints are `multiple: true`, with its `minItems` and
   `maxItems` as numbers where it has them, read ones included, so a form can
   stop adding rows at the limit and count them.

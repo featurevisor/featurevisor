@@ -5126,3 +5126,47 @@ describe("the instance's own validate", () => {
     });
   });
 });
+
+describe("an open object that allows any value", () => {
+  const open = {
+    hash: "o1",
+    type: "object",
+    properties: {
+      name: { type: "string" },
+      extra: { type: "object", additionalProperties: true },
+      payment: {
+        type: "object",
+        oneOf: [
+          {
+            type: "object",
+            properties: { method: { const: "card" }, token: { type: "string" } },
+          },
+          {
+            type: "object",
+            properties: { method: { const: "bank" }, iban: { type: "string" } },
+          },
+        ],
+      },
+    },
+  } as unknown as DatafileSchema;
+
+  test("its keys are fields of any value, read from form data as text", () => {
+    const { s } = setup(undefined, datafile({ open }));
+    const handle = s.get("open");
+
+    const field = handle.field("extra.colour");
+    expect(field.validate("red")).toEqual({ value: "red" });
+    expect(field.validate({ any: [1] })).toEqual({ value: { any: [1] } });
+    expect(field.constraints).toEqual({});
+    expect(handle.field("extra.*").validate(5)).toEqual({ value: 5 });
+    expect(handle.fromFormData("name=Ada&extra.colour=red&extra.size=5&extra.a.b=1")).toEqual({
+      name: "Ada",
+      extra: { colour: "red", size: "5" },
+    });
+    // Before a variant is chosen any key is allowed, but no name the variants lack is read.
+    expect(handle.fromFormData("payment.other=x&payment.iban=NL1")).toEqual({
+      payment: { iban: "NL1" },
+    });
+    expect(handle.field("payment.other").validate("x").issues![0].code).toBe("schemaNotFound");
+  });
+});
