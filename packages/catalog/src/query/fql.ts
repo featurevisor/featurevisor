@@ -617,7 +617,7 @@ export interface FqlProject {
   features?: Record<string, string[]>;
   variables?: string[];
   attributes?: string[];
-  /** Attributes whose values are timestamps (`format: date-time`), compared only with a time */
+  /** Attributes whose values are timestamps (`format: date-time`), which take a time and a timezone */
   timestamps?: string[];
 }
 
@@ -793,16 +793,16 @@ function parseWhere(
     const leaf = conditions as Record<string, unknown>;
     if (typeof leaf.attribute === "string") {
       nameOf(leaf.attribute);
-      // A date compares as conditions compare it, so it needs a time and a timezone. Without
-      // them it would match nothing, and the table would come back empty without a word.
+      // A date compares as conditions compare it, so it is a day or a time with a timezone. Any
+      // other text would match nothing, and the table would come back empty without a word.
       if (
         (leaf.operator === "before" || leaf.operator === "after") &&
         typeof leaf.value === "string" &&
-        getPortableTimestamp(leaf.value) === null
+        getPortableTimestamp(leaf.value, true) === null
       ) {
         const at = text.indexOf(`'${leaf.value}'`);
         throw new Failure(
-          `A date takes a time and a timezone, as conditions write it, such as '${timestampFor(leaf.value)}'.`,
+          `A date is a day, such as '2027-01-01', or a time with a timezone, such as '2027-01-01T00:00:00Z'.`,
           offset + Math.max(0, at),
           at < 0 ? undefined : offset + at + leaf.value.length + 2,
         );
@@ -886,9 +886,9 @@ export function parseFql(
     errors.push({ message, ...located(source, tokens, offset, end) });
 
   /**
-   * Refuses a value a timestamp attribute could not compare, underlined where it is written after
-   * `from`. The SDK compares a timestamp only with a time and a timezone, so a date alone would
-   * match no condition, and every answer would be wrong without a word.
+   * Refuses a value a timestamp attribute does not take, underlined where it is written after
+   * `from`. Its `format: date-time` asks for a time and a timezone, as lint does of a context in a
+   * spec, so an answer is never about a value no application sends.
    */
   const timestamps = new Set(project.timestamps || []);
   const timestamp = (attribute: string, value: unknown, from: number) => {
