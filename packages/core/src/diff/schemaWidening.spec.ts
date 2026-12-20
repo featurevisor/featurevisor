@@ -145,6 +145,75 @@ describe("describeSchemaWidening", () => {
     ]);
   });
 
+  test("a value that matched two branches, which `oneOf` refuses, can match one once either takes less", () => {
+    const skip = { const: "skip" };
+    const text = { type: "string" };
+    const whole = { type: "integer" };
+    const reason = "oneOf can match one branch where it matched several";
+    const ask = (before: unknown[], after: unknown[]) =>
+      describeSchemaWidening({ oneOf: before }, { oneOf: after });
+
+    expect(ask([text, skip, whole], [text, whole])).toEqual([reason]);
+    expect(
+      ask([text, { type: "string", enum: ["a", "b"] }], [text, { type: "string", enum: ["a"] }]),
+    ).toEqual([reason]);
+    expect(describeSchemaWidening({ oneOf: [text, skip] }, text)).toEqual([reason]);
+    expect(ask([whole, { type: "number" }], [{ type: "integer", maximum: 5 }, { type: "number" }]))
+      // Two numbers could be one value, and two patterns one text.
+      .toEqual([reason]);
+    // Two of the same match nothing between them, so one fewer lets everything through.
+    expect(ask([text, text], [text])).toEqual([reason]);
+
+    // In another order, or with a branch more that meets neither, nothing is lost.
+    expect(ask([text, skip, whole], [whole, skip, text])).toEqual([]);
+    expect(ask([text, whole, { const: null }], [text])).toEqual([]);
+    expect(ask([{ const: 1 }, { const: 2 }, { enum: ["a"] }], [{ const: 2 }])).toEqual([]);
+    expect(ask([{ oneOf: [{ const: 1 }, { const: 2 }] }, text], [text])).toEqual([]);
+    // A reference and the `null` that makes it nullable never meet.
+    expect(ask([{ schema: "address" }, { const: null }], [{ schema: "address" }])).toEqual([]);
+  });
+
+  test("tells variants apart by the type of their constant as well", () => {
+    const variants = (one: number, text: number) => ({
+      oneOf: [
+        [1, one],
+        ["1", text],
+      ].map(([kind, maximum]) => ({
+        type: "object",
+        required: ["kind"],
+        properties: { kind: { const: kind }, n: { type: "integer", maximum } },
+      })),
+    });
+
+    expect(describeSchemaWidening(variants(1, 9), variants(8, 9))).toEqual([
+      "oneOf[1].n.maximum raised from 1 to 8",
+    ]);
+    expect(describeSchemaWidening(variants(9, 1), variants(9, 8))).toEqual([
+      'oneOf["1"].n.maximum raised from 1 to 8',
+    ]);
+    expect(describeSchemaWidening(variants(9, 9), variants(1, 1))).toEqual([]);
+  });
+
+  test("weighs what a lookup reads apart from what it does without a value", () => {
+    const limit = (a: number, ifMissing?: unknown) => ({
+      type: "integer",
+      maximum: {
+        lookup: { table: { a } },
+        key: { input: "key" },
+        ...(ifMissing ? { ifMissing } : {}),
+      },
+    });
+
+    expect(describeSchemaWidening(limit(1, "skip"), limit(3))).toEqual([
+      "maximum looks up another value",
+    ]);
+    expect(describeSchemaWidening(limit(1), limit(3, "skip"))).toEqual([
+      "maximum looks up another value",
+      "maximum is skipped when a table is missing",
+    ]);
+    expect(describeSchemaWidening(limit(1, "skip"), limit(1))).toEqual([]);
+  });
+
   test("a schema that becomes nullable gains a branch", () => {
     expect(
       describeSchemaWidening(
@@ -262,6 +331,37 @@ describe("mutations and issues", () => {
     ).toEqual(['address.issues lose "passwordsDiffer"']);
   });
 
+  test("mutations in another order can leave a looser one the last word", () => {
+    const limit = (key: string, value: number, more = {}) => ({
+      key,
+      conditions: [{ input: key, operator: "exists" }],
+      operations: [{ op: "set", path: ["properties", "discount", "maximum"], value }],
+      ...more,
+    });
+    const order = (...mutations: unknown[]) => ({ type: "object", properties: {}, mutations });
+    const [germany, gift] = [limit("germany", 20), limit("giftCards", 10)];
+    const reason = "mutations apply in another order";
+
+    expect(describeSchemaWidening(order(germany, gift), order(gift, germany))).toEqual([reason]);
+    expect(
+      describeSchemaWidening(
+        { type: "object", properties: { line: order(germany, gift) } },
+        { type: "object", properties: { line: order(gift, germany) } },
+      ),
+    ).toEqual([`line.${reason}`]);
+    // One that comes or goes says so itself, and leaves the others in their order.
+    expect(
+      describeSchemaWidening(order(germany, gift), order(germany, limit("nl", 5), gift)),
+    ).toEqual(['mutations gain "nl"']);
+    expect(describeSchemaWidening(order(germany, gift), order(gift))).toEqual([
+      'mutations lose "germany"',
+    ]);
+    // Every issue that matches is reported, so their order decides nothing.
+    const issues = (...list: unknown[]) => ({ type: "object", properties: {}, issues: list });
+    const other = { ...differ, key: "another" };
+    expect(describeSchemaWidening(issues(differ, other), issues(other, differ))).toEqual([]);
+  });
+
   test("an issue added and new wording narrow or change nothing", () => {
     const before = { type: "object", properties: {}, mutations: [paying], issues: [differ] };
 
@@ -354,7 +454,7 @@ describe("diff: widening a delivered schema", () => {
     const result = diffDefinitions(root, getProjectConfig(root), { from, to });
 
     expect(result.warnings).toEqual([
-      'Schema "address" now accepts values it rejected before: city.maxLength raised from 20 to 50. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
+      'Schema "address" may now accept values it rejected before: city.maxLength raised from 20 to 50. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
     ]);
     // The same, as data, for `--fail-on=widening` and `--json`. A schema no target delivers is no contract.
     expect(result.widened).toEqual([
@@ -375,7 +475,49 @@ describe("diff: widening a delivered schema", () => {
     const result = diffDefinitions(root, getProjectConfig(root), { from, to });
 
     expect(result.warnings).toEqual([
-      'Schema "address" now accepts values it rejected before: city.maxLength raised from 20 to 50. Targets "api", "forms" and "web" deliver it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
+      'Schema "address" may now accept values it rejected before: city.maxLength raised from 20 to 50. Targets "api", "forms" and "web" deliver it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
+    ]);
+  });
+
+  test("warns where mutations change places in one environment, and where an override that changes a value is gone", () => {
+    const discount = (staging: string[]) => {
+      const mutation = (key: string, value: number) =>
+        `    - key: ${key}\n      conditions:\n        - input: ${key}\n          operator: exists\n      mutate:\n        properties.discount.maximum: ${value}\n`;
+      const limits: Record<string, string> = {
+        country: mutation("country", 20),
+        payWith: mutation("payWith", 10),
+      };
+      return `description: Discount\ntags: [web]\ntype: object\nproperties:\n  country: { type: string }\n  payWith: { type: string }\n  discount: { type: integer, maximum: 30 }\n  gift: { type: integer, maximum: { variable: caps, path: gift } }\nmutations:\n  staging:\n${staging.map((key) => limits[key]).join("")}  production:\n${limits.country}${limits.payWith}`;
+    };
+    const caps = (overrides: string) =>
+      `description: Caps\ntags: [web]\ntype: object\nproperties:\n  gift: { type: integer }\ndefaultValue: { gift: 20 }\n${overrides}`;
+    write(
+      "featurevisor.config.js",
+      'module.exports = { tags: ["web"], environments: ["staging", "production"] };\n',
+    );
+    write("schemas/discount.yml", discount(["country", "payWith"]));
+    write(
+      "variables/caps.yml",
+      caps(
+        "overrides:\n  staging:\n    - key: all\n      conditions: '*'\n      mutate: { gift: 10 }\n  production: []\n",
+      ),
+    );
+    const from = commit();
+    write("schemas/discount.yml", discount(["payWith", "country"]));
+    write("variables/caps.yml", caps("overrides:\n  staging: []\n  production: []\n"));
+    const to = commit();
+
+    const result = diffDefinitions(root, getProjectConfig(root), { from, to });
+
+    expect(result.widened).toEqual([
+      {
+        key: "discount",
+        reasons: [
+          "mutations apply in another order in staging",
+          'gift.maximum reads variable "caps", which changed in staging',
+        ],
+        targets: ["web"],
+      },
     ]);
   });
 
@@ -637,7 +779,7 @@ describe("diff: widening a delivered schema", () => {
     const result = diffDefinitions(root, getProjectConfig(root), { from, to });
 
     expect(result.warnings).toEqual([
-      'Schema "signUp" now accepts values it rejected before: issues lose "passwordsDiffer", displayName.maxLength raised from 40 to 60 in dev, mutations gain "paying" in production. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
+      'Schema "signUp" may now accept values it rejected before: issues lose "passwordsDiffer", displayName.maxLength raised from 40 to 60 in dev, mutations gain "paying" in production. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
     ]);
   });
 
@@ -660,7 +802,7 @@ describe("diff: widening a delivered schema", () => {
     const edited = commit();
 
     expect(diffDefinitions(root, getProjectConfig(root), { from, to: edited }).warnings).toEqual([
-      'Schema "signUp" now accepts values it rejected before: displayName.maxLength raised from 60 to 80 in dev. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
+      'Schema "signUp" may now accept values it rejected before: displayName.maxLength raised from 60 to 80 in dev. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
     ]);
 
     write(
@@ -672,7 +814,7 @@ describe("diff: widening a delivered schema", () => {
     expect(
       diffDefinitions(root, getProjectConfig(root), { from: edited, to: moved }).warnings,
     ).toEqual([
-      'Schema "signUp" now accepts values it rejected before: displayName.maxLength raised from 40 to 80 in staging. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
+      'Schema "signUp" may now accept values it rejected before: displayName.maxLength raised from 40 to 80 in staging. Target "web" delivers it to applications, whose code may not expect them. Their generated types stay the same, so check what the code does with such values before this change.',
     ]);
   });
 

@@ -634,8 +634,9 @@ export function diffDefinitions(
       }
     }
   }
-  // A delivered schema is a contract with the applications that load it. Values its old
-  // version rejected now pass, which code compiled against its old types may not expect.
+  // A delivered schema is a contract with the applications that load it. Values its old version
+  // rejected may now pass, which code compiled against its old types may not expect. Some reasons
+  // are changes nobody can weigh from the definitions, such as another pattern.
   if (widened.length) {
     const delivered = (set: string | undefined) => {
       const schemas: Record<string, Schema> = {};
@@ -672,7 +673,7 @@ export function diffDefinitions(
         ? "Regenerate their types and release them before this change."
         : "Their generated types stay the same, so check what the code does with such values before this change.";
       result.warnings.push(
-        `Schema "${key}"${set ? ` in set "${set}"` : ""} now accepts values it rejected before: ${reasons.join(", ")}. ${delivering.length === 1 ? "Target" : "Targets"} ${listed(delivering)} ${delivering.length === 1 ? "delivers" : "deliver"} it to applications, whose code may not expect them. ${advice}`,
+        `Schema "${key}"${set ? ` in set "${set}"` : ""} may now accept values it rejected before: ${reasons.join(", ")}. ${delivering.length === 1 ? "Target" : "Targets"} ${listed(delivering)} ${delivering.length === 1 ? "delivers" : "deliver"} it to applications, whose code may not expect them. ${advice}`,
       );
     }
   }

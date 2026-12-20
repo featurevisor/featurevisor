@@ -269,6 +269,40 @@ describe("a variable an issue or a mutation reads", () => {
     ]);
   });
 
+  test("an override that changes a part of the value, gone, added or among others", () => {
+    const mutating = (key: string, gift: number, more = {}) => ({
+      key,
+      conditions: [{ attribute: "country", operator: "equals", value: key }],
+      mutate: { gift },
+      ...more,
+    });
+    const discount = { type: "object", properties: { discount: order.properties.discount } };
+    const caps = (...overrides: unknown[]) => ({ caps: value({ gift: 20 }, overrides) });
+    const changed = ['discount.maximum reads variable "caps", which changed'];
+    const [nl, de] = [mutating("nl", 10), mutating("de", 15)];
+
+    expect(widening(discount, caps(nl), caps())).toEqual(changed);
+    expect(widening(discount, caps(), caps(nl))).toEqual(changed);
+    expect(widening(discount, caps(nl, de), caps(nl))).toEqual(changed);
+    expect(widening(discount, caps(nl, de), caps(de))).toEqual(changed);
+    expect(widening(discount, caps(mutating("nl", 10, { overrides: [de] })), caps(nl))).toEqual(
+      changed,
+    );
+    expect(widening(discount, caps(nl, de), caps(nl, de))).toEqual([]);
+
+    // A composition with a part fewer.
+    const composed = (...parts: string[]) => ({
+      caps: {
+        defaultValue: { gift: 20 },
+        compose: Object.fromEntries(parts.map((part) => [part, { variable: part }])),
+      },
+      one: value({ gift: 1 }),
+      two: value({ gift: 2 }),
+    });
+    expect(widening(discount, composed("one", "two"), composed("one"))).toEqual(changed);
+    expect(widening(discount, composed("one"), composed("one", "two"))).toEqual(changed);
+  });
+
   test("says nothing of a read the schema changed as well, which its own change says", () => {
     const side = (cap: number) => ({
       variable: () => value({ gift: cap, other: cap }),

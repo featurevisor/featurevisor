@@ -108,7 +108,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
       type: "string",
       choices: ["widening"],
       description:
-        "exit with 1 when a schema a target delivers now accepts values it rejected before, after printing every change",
+        "exit with 1 when a schema a target delivers may accept values it rejected before, after printing every change",
     },
   },
   query: {

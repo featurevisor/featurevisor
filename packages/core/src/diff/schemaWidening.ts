@@ -62,20 +62,22 @@ function describeRead(was: unknown, now: unknown, at: string): string[] {
   if (now === undefined) return [`${at} ${readWords(was)} removed`];
   if (readWords(was) !== readWords(now))
     return [`${at} changed from ${readWords(was)} to ${readWords(now)}`];
-  const missing = (value: unknown) => {
-    const rule = isSchemaNode(value) ? value.ifMissing : undefined;
-    return isSchemaNode(rule)
+  const [before, after] = [was, now].map((value) => {
+    const { ifMissing: rule, ...source } = isSchemaNode(value) ? value : ({} as Node);
+    const missing = isSchemaNode(rule)
       ? `uses ${show(rule.value)}`
       : rule === "skip"
         ? "is skipped"
         : "fails";
-  };
-  if (missing(was) !== missing(now))
-    // Failing every value lets nothing through, so a change to it only narrows.
-    return missing(now) === "fails"
-      ? []
-      : [`${at} ${missing(now)} when ${readWords(now)} is missing`];
-  return [`${at} looks up another value`];
+    return { source: show(source), missing };
+  });
+  const reasons: string[] = [];
+  // What it reads is weighed apart from what a missing value does, since one can change with the other.
+  if (before.source !== after.source) reasons.push(`${at} looks up another value`);
+  // Failing every value lets nothing through, so a change to it only narrows.
+  if (before.missing !== after.missing && after.missing !== "fails")
+    reasons.push(`${at} ${after.missing} when ${readWords(now)} is missing`);
+  return reasons;
 }
 
 const STRINGS = { type: "string" };
@@ -188,6 +190,68 @@ function describeBranchWidening(
   return closest ?? [gained];
 }
 
+/** The values a schema lists, as its `const` or `enum`, or undefined for one that lists none. */
+function listedValues(node: Node): unknown[] | undefined {
+  if ("const" in node) return [node.const];
+  return Array.isArray(node.enum) ? node.enum : undefined;
+}
+
+/** Whether a value is of a schema's type, so it could match. */
+function isOfType(value: unknown, type: unknown): boolean {
+  if (type === "integer") return Number.isInteger(value);
+  if (type === "array") return Array.isArray(value);
+  if (type === "object") return isSchemaNode(value);
+  return typeof value === type;
+}
+
+/**
+ * Whether no value can match both of two branches, by the types and the values
+ * they list. Anything else, such as two patterns, could meet, so it counts as
+ * an overlap.
+ */
+function neverMeet(one: unknown, other: unknown): boolean {
+  if (!isSchemaNode(one) || !isSchemaNode(other)) return false;
+  for (const [each, beside] of [
+    [one, other],
+    [other, one],
+  ])
+    if (Array.isArray(each.oneOf)) return each.oneOf.every((branch) => neverMeet(branch, beside));
+  const values = [listedValues(one), listedValues(other)];
+  if (values[0] && values[1]) {
+    const known = new Set(values[0].map(show));
+    return !values[1].some((value) => known.has(show(value)));
+  }
+  const listed = values[0] || values[1];
+  const beside = values[0] ? other : one;
+  if (listed)
+    // What a reference leads to is not known here, so it could meet anything but the `null`
+    // written beside it to make it nullable.
+    return typeof beside.type === "string"
+      ? !listed.some((value) => isOfType(value, beside.type))
+      : listed.every((value) => value === null);
+  const types = [one.type, other.type];
+  if (types.some((type) => typeof type !== "string") || types[0] === types[1]) return false;
+  return !types.every((type) => type === "integer" || type === "number");
+}
+
+/**
+ * Whether a value that matched several branches, which `oneOf` refuses, could
+ * now match one: two that could both match a value before, one of which takes
+ * less now or is gone.
+ */
+function losesOverlap(before: unknown[], after: unknown[], path: string[]): boolean {
+  const overlapping = before.filter((branch, index) =>
+    before.some((other, at) => at !== index && !neverMeet(branch, other)),
+  );
+  const left = [...after];
+  return overlapping.some((branch) => {
+    const kept = left.findIndex((each) => !describeSchemaWidening(each, branch, path).length);
+    if (kept < 0) return true;
+    left.splice(kept, 1);
+    return false;
+  });
+}
+
 /** A node's entries in a list of mutations or issues, by key, as a datafile carries them. */
 function entriesByKey(list: unknown): Map<string, string> {
   const entries = new Map<string, string>();
@@ -205,8 +269,8 @@ function entriesByKey(list: unknown): Map<string, string> {
 }
 
 /**
- * Mutations a change adds, changes or removes, and issues it removes or
- * changes, which can each let values through under their conditions and
+ * Mutations a change adds, changes, reorders or removes, and issues it removes
+ * or changes, which can each let values through under their conditions and
  * cannot be weighed. A mutation removed may have been one that narrowed. A
  * node carries them as a datafile does, with the mutations that always apply
  * already applied to its rules, which are weighed with them.
@@ -223,6 +287,13 @@ function describeEntryChanges(before: Node, after: Node, path: string[]): string
   for (const key of wasMutations.keys()) {
     if (!nowMutations.has(key)) reasons.push(`${label(path, "mutations")} lose ${show(key)}`);
   }
+  // The last mutation to match has the last word, so the order of those that stay decides too.
+  const [wasOrder, nowOrder] = [
+    [...wasMutations.keys()].filter((key) => nowMutations.has(key)),
+    [...nowMutations.keys()].filter((key) => wasMutations.has(key)),
+  ];
+  if (show(wasOrder) !== show(nowOrder))
+    reasons.push(`${label(path, "mutations")} apply in another order`);
   const nowIssues = entriesByKey(after.issues);
   for (const [key, issue] of entriesByKey(before.issues)) {
     if (!nowIssues.has(key)) reasons.push(`${label(path, "issues")} lose ${show(key)}`);
@@ -233,11 +304,18 @@ function describeEntryChanges(before: Node, after: Node, path: string[]): string
 }
 
 /** A node's variants by the constant each gives the field that tells them apart, as one object each. */
-function variantsByValue(node: Node): Map<string, unknown> | undefined {
+function variantsByValue(node: Node): Map<unknown, unknown> | undefined {
   const variants = variantsOf(node, {});
   if (!variants) return undefined;
   const objects = branchesOf(node, {});
-  return new Map(variants.branches.map(({ value }, index) => [String(value), objects[index]]));
+  return new Map(variants.branches.map(({ value }, index) => [value, objects[index]]));
+}
+
+/** A variant's constant as a reason names it: a word as it is, and a text that reads as another type in quotes. */
+function variantName(value: unknown): string {
+  return typeof value === "string" && /^(-?[\d.]+|true|false)$/.test(value)
+    ? show(value)
+    : String(value);
 }
 
 /**
@@ -280,8 +358,9 @@ export function describeSchemaWidening(
   if (wasVariants && nowVariants) {
     for (const [value, variant] of nowVariants) {
       const was = wasVariants.get(value);
-      if (was) reasons.push(...describeSchemaWidening(was, variant, [...path, `oneOf[${value}]`]));
-      else reasons.push(`${label(path, "oneOf")} gains the variant ${value}`);
+      const name = variantName(value);
+      if (was) reasons.push(...describeSchemaWidening(was, variant, [...path, `oneOf[${name}]`]));
+      else reasons.push(`${label(path, "oneOf")} gains the variant ${name}`);
     }
     return reasons;
   }
@@ -291,13 +370,18 @@ export function describeSchemaWidening(
   if (beforeBranches || afterBranches) {
     // A schema without `oneOf` is one branch, so adding or removing `oneOf` compares branches.
     const was = beforeBranches ?? [before];
+    if (!wasVariants && losesOverlap(was, afterBranches ?? [after], path))
+      reasons.push(`${label(path, "oneOf")} can match one branch where it matched several`);
     if (!afterBranches) {
-      return describeBranchWidening(
-        was,
-        after,
-        path,
-        `${label(path)} takes a kind of value none of its branches took`,
+      reasons.push(
+        ...describeBranchWidening(
+          was,
+          after,
+          path,
+          `${label(path)} takes a kind of value none of its branches took`,
+        ),
       );
+      return reasons;
     }
     afterBranches.forEach((branch, index) =>
       reasons.push(

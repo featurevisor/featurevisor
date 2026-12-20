@@ -278,12 +278,12 @@ function describeUse(use: Use, before: Given[], after: Given[]): string[] {
   const same = shape(before) === shape(after);
   if (same && before.every((given, index) => show(part(given)) === show(part(after[index]))))
     return [];
-  // Who gets which value changed, or one that is made from another did. One made from a value
-  // that only got stricter is no looser, so those that stayed the same need no weighing.
-  const remade = before.some(
-    (given, index) => given.partly && show(given.value) !== show(after[index].value),
-  );
-  if (!same || !use.limit || remade) return [say("which changed")];
+  // Who gets which value changed, so no value before is the one after it in the same place.
+  if (!same || !use.limit) return [say("which changed")];
+  // One that is made from another changed. One made from a value that only got stricter is no
+  // looser, so those that stayed the same need no weighing.
+  if (before.some((given, index) => given.partly && show(given.value) !== show(after[index].value)))
+    return [say("which changed")];
 
   const changes: string[] = [];
   before.forEach((given, index) => {
