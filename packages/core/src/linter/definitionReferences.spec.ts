@@ -47,6 +47,47 @@ describe("archived references", () => {
     ]);
   });
 
+  it("finds what a schema's conditions, keywords, mutations and messages read", () => {
+    const lookup = { lookup: { variable: "oldLimit" }, key: { attribute: "oldPlan" } };
+    expect(
+      paths("schema", {
+        type: "object",
+        properties: {
+          total: { type: "integer", minimum: { variable: "oldLimit" } },
+          kind: { type: "string", enum: lookup },
+          tier: { type: "string", annotations: { default: { attribute: "account.tier" } } },
+          country: { type: "string", maxLength: { variable: "supportEmail" } },
+        },
+        mutations: [
+          {
+            key: "a",
+            conditions: "blocked",
+            mutate: { "properties.total.maximum:tighten": { variable: "oldLimit" } },
+          },
+        ],
+        issues: [
+          {
+            key: "b",
+            conditions: [
+              { input: "total", operator: "equals", valueFrom: { variable: "oldLimit" } },
+            ],
+            params: { limit: { variable: "oldLimit" }, own: { input: "total" }, text: "oldLimit" },
+            message: "No",
+          },
+        ],
+      }),
+    ).toEqual([
+      ["mutations", 0, "conditions"],
+      ["issues", 0, "conditions", 0, "valueFrom", "variable"],
+      ["properties", "total", "minimum", "variable"],
+      ["properties", "kind", "enum", "lookup", "variable"],
+      ["properties", "kind", "enum", "key", "attribute"],
+      ["properties", "tier", "annotations", "default", "attribute"],
+      ["mutations", 0, "mutate", "properties.total.maximum:tighten", "variable"],
+      ["issues", 0, "params", "limit", "variable"],
+    ]);
+  });
+
   it("finds reads on the other side of a comparison, under valueFrom", () => {
     expect(
       paths("segment", {

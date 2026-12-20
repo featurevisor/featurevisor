@@ -1053,7 +1053,7 @@ export async function lintProject(
   }
 
   async function reportDeprecatedReferences(
-    entityType: "segment" | "feature" | "variable",
+    entityType: "segment" | "feature" | "variable" | "schema",
     key: string,
     fullPath: string,
     definition: unknown,
@@ -1653,6 +1653,8 @@ export async function lintProject(
             });
           }
         }
+        await reportArchivedReferences("schema", key, fullPath, parsed);
+        await reportDeprecatedReferences("schema", key, fullPath, parsed);
         await reportDeadlines("schema", key, fullPath, parsed);
         await reportConditionKinds("schema", key, fullPath, parsed);
       } catch (error) {
