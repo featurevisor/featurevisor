@@ -445,7 +445,7 @@ SELECT key, owner, metadata.jira AS ticket, deadlineType AS 'due for', deadline,
 ORDER BY deadline
 ```
 
-A date needs a time and a timezone, as conditions write it. `'2027-01-01'` alone is an error that says so, since it would match nothing. The same holds for a `format: date-time` attribute's values in CONTEXT and FOR EACH, such as `FOR EACH date ['2026-11-27T12:00:00Z']`.
+A date in `WHERE` is a day, such as `'2027-01-01'`, which is midnight UTC, or a time with a timezone. Any other text is an error that says what to write. In `CONTEXT` and `FOR EACH`, an attribute with `format: date-time` takes only a time with a timezone.
 
 **Why each user gets their variation, forced or allocated**
 

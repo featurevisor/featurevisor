@@ -30,14 +30,14 @@ Projects name identities differently (`userId`, `accountId`, `deviceId`, `visito
 
 The types follow JSON Schema.
 
-| Type      | Holds                                                         |
-| --------- | ------------------------------------------------------------- |
-| `boolean` | `true` or `false`                                             |
-| `string`  | text, optionally with `format: date-time` or `format: semver` |
-| `integer` | whole numbers                                                 |
-| `number`  | whole numbers and decimals                                    |
-| `array`   | strings only, optionally constrained with `items`             |
-| `object`  | a flat object: properties cannot be objects                   |
+| Type      | Holds                                             |
+| --------- | ------------------------------------------------- |
+| `boolean` | `true` or `false`                                 |
+| `string`  | text, optionally with a [format](#formats)        |
+| `integer` | whole numbers                                     |
+| `number`  | whole numbers and decimals                        |
+| `array`   | strings only, optionally constrained with `items` |
+| `object`  | a flat object: properties cannot be objects       |
 
 ```yaml
 description: Signup time
@@ -103,9 +103,11 @@ oneOf:
 
 ## Formats
 
-Only `date-time` and `semver` exist. Any other format is a lint error.
+`date-time`, `date`, `semver`, `email`, `uri` and `uuid` exist. Any other format is a lint error.
 
 - **`date-time`**: conditions may use only `before`, `after`, `exists`, `notExists`, `isNull` and `notNull`. `enum` and `const` values must be valid timestamps. Generated TypeScript allows `Date | string`. To compare a timestamp as text too, for example with `equals`, declare a plain `string` without a format. Do not combine both in `oneOf`: a valid timestamp matches both branches, and `oneOf` needs exactly one.
+- **`date`**: a day such as `2026-12-17`, with the operators `date-time` takes. Beside a timestamp it reads as midnight UTC, so compare a day with a day.
+- **`email`**, **`uri`**, **`uuid`**: text of that shape, with every string operator. Lint checks the values conditions compare with.
 - **`semver`**: lint checks `enum`, `const` and every `semver*` condition value, and rejects versions the operators could never compare. Quote versions in YAML so `5.5` stays a string.
 
 ## Constraints

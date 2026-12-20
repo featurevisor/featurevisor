@@ -295,26 +295,83 @@ mutations:
 - The segments, flags and global variables a schema's conditions read come along into the datafile, as a feature's dependencies do.
 - Lint checks each operator and value against the field it compares, as it does for attributes, so `input('age') startsWith 'x'` on an integer fails.
 - An issue a mutation set the rule of names it in `issue.mutation`, such as `business` for a missing `taxId`.
-- A mutation reaches annotations too, so `title`, `hidden`, `order` or a vocabulary's own names can change for some values or users, such as showing a VAT number once a business account is chosen. Validation never reads them.
+- A mutation reaches annotations too, so `title`, `order` or a vocabulary's own names can change for some values or users, such as a notice beside a field. To show or leave out a field, use [`excluded`](#what-people-enter). Validation never reads them.
 - A handle's `constraints`, `options`, `renderAs`, `annotations` and `fields` describe the base rules. `handle.withInput(values)` gives the same members for a form's values, with every matching mutation applied at each node for that node's part of the values, so `signUp.withInput(form.watch()).constraints.taxId.required` turns true once a business account is chosen. Its field handles validate as they would inside those values, checks and lookups that read other fields included. A view's `constraints`, `options` and `annotations` follow context changes on the SDK instance, such as `f.setContext({ plan: 'paid' })`. `withInput(values, { context })` suits a server rendering for a request.
 - `reads` lists the fields a handle's mutations and issues read, such as `["accountType", "address.country"]`, for a form to watch or validate again. A row's field reads as `invites[].admin`, for every row, where form libraries name each row by its index.
 - Generated types are the base with whatever a mutation widens: an `enum` value a mutation adds joins the union, and a field a mutation requires or stops requiring is optional.
+
+## What people enter
+
+A schema reads a value before any rule, condition, check or option source sees it:
+
+- **Empty is missing.** A field with empty text, only spaces, `null` or `NaN` counts as missing, so never turn `''` into `undefined` yourself. `0`, `false` and a list's items are values. `blank: value` on a field, such as a password, reads it as written, and so does a field whose rules list `null` or `''`. `schemaInput` in the configuration sets `blank` and `trim` for a project.
+- **`trim: true`** on a string reads it without white space around it.
+- **`excluded: true`** on a field in `properties`, beside a `schema` reference too, leaves it out: never required or checked, and missing to every other rule. A mutation includes it, with `properties.taxId.excluded: false`. Prefer it to a `hidden` annotation. An excluded field may stay in `required`. Lint refuses an exclusion that depends on the field's own value (`schema_exclusion_loop`) and warns of one nothing includes (`schema_field_never_applies`).
+- **`payload`** on a `withInput` view is the value to send or store: no excluded or empty field, text trimmed. `validate` and `parse` return the value as given, and nothing checked an excluded field in it, so a server stores `handle.withInput(value, { context }).payload`. `formAction` passes it to the action.
+
+A variable's value is linted as written, without any of this.
+
+## Limits from elsewhere
+
+A bound, a length, a count or an `enum` can read its value:
+
+```yaml
+properties:
+  total:
+    type: integer
+    minimum:
+      variable: minimumOrderTotal
+  deposit:
+    type: integer
+    maximum:
+      attribute: depositLimit
+      ifMissing: skip
+  documentKind:
+    type: string
+    enum:
+      lookup:
+        variable: documentKinds
+      key:
+        input: country
+      ifMissing:
+        value:
+          - passport
+```
+
+- `variable` takes an optional `path`, and `feature` for a feature's variable. `lookup` names a `variable` or a literal `table`, and `key` an `input` or an `attribute`.
+- `ifMissing` is `fail` by default, refusing every value with `refineError`, `skip` to wait, or `{ value: ... }`. Use `skip` or a value for a limit the application fetches late.
+- In a mutation, `properties.discount.maximum:tighten: 10` keeps the stricter of the limit there and the one given, in any order. Write caps that can overlap this way. The issue names the mutation whose limit won.
+- `params` on an `issues` entry gives its message values, literal or read from an `attribute`, `variable` or `input`. An entry's `path` can be a list of fields, reporting at each.
+
+## Objects told apart by one field
+
+A `oneOf` of objects with a `const` of their own in one shared field validates by the branch the value names, so issues are about that branch alone. Fields beside the `oneOf` go with every branch. A missing choice reports `required` at that field and an unknown one `enum`. Handles offer the field as a choice, titled by each branch's `title`, and a view shows the fields of the branch chosen. Generated types are a union by it. `properties` beside branches that nothing tells apart fail lint.
+
+## One use of a schema
+
+A mutation's path can go on past a `schema` reference, such as `properties.guests.items.required:removeValue: birthDate`, and changes that use alone, after the referenced schema's own mutations. With `conditions: "*"` it always applies.
+
+## Native SDKs
+
+Only `@featurevisor/schemas` reads the sections above for now, with `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `dependentRequired` and the formats `date`, `email`, `uri` and `uuid`. A native SDK ignores most of them, so keep them out of the targets its applications load with `engines: { featurevisor: ">=4.21" }`, which lint then enforces.
 
 ## Forms, servers and React
 
 - `formAction(handle, fn, { context, omit })` turns a handle into a server action that reads form data, validates it and answers with the issues by field, or runs `fn` with the value. The action takes `(previous, formData)`, as `useActionState` passes them, or `formData` alone, as a plain `<form action>` passes it. `initialFormState` is the state before the first submit, and `omit` keeps fields such as a password out of what a failed submit sends back.
 - `fromFormData` reads `true` for `on` or `true` and `false` for `false`, other text staying text. Unchecked boxes read as `false`, and required lists with nothing chosen as `[]`, at every depth, inside objects no input names too, though an optional object is filled in only when that is all it requires. An entry whose index is not below the number of entries read is dropped, so one field cannot build a huge list.
 - A tRPC or Hono router validates with the instance's context. Once rules read who is asking, such as a `plan`, validate in the handler with the request's context instead.
-- `@featurevisor/schemas-react`, a package of its own, has `useSchema(key, options)`, which renders again when a new datafile changes the schema or what its conditions read, never on a context change alone, `useValidation(keyOrHandle, value, options)`, `useSearch(handle, query, { debounce, minLength })` for an option source's suggestions as `{ options, searching, error }`, and an optional `SchemasProvider`. Under a `FeaturevisorProvider` they need nothing more, and inside a `FeaturevisorScope` they validate with the scope's context ([sdk-react.md](sdk-react.md)).
+- `@featurevisor/schemas-react`, a package of its own, has `useSchema(key, options)`, which renders again when a new datafile changes the schema or what its conditions read, and when the context changes if its rules read it, `useValidation(keyOrHandle, value, options)`, `useSearch(handle, query, { debounce, minLength })` for an option source's suggestions as `{ options, searching, error }`, and an optional `SchemasProvider`. Under a `FeaturevisorProvider` they need nothing more, and inside a `FeaturevisorScope` they validate with the scope's context ([sdk-react.md](sdk-react.md)).
 - One `useSchema` handle with checks serves one stream of values, letting the latest validation win, so validate a batch with `useSchemas().get(key, options)`. `useSchemas()` is the instance itself and ignores `FeaturevisorScope`, so pass it `useScopeContext()` when the scope matters. The handle stays the same object across datafiles, so a field component wrapped in `memo` that takes only the handle keeps its old rules: pass the field from `withInput`, or call `useSchema` inside it.
 
 ## Rendering a form
 
-- **One component per field.** Render `fields` in order and switch on the project's `input` annotation, falling back to `renderAs`: a select for `select` with `options`, a checkbox for `boolean`, an input for the rest. Spread `constraints` onto the input for `required`, `minLength` and the rest, and skip fields whose `hidden` annotation is true.
+- **One component per field.** Render `fields` in order and switch on the project's `input` annotation, falling back to `renderAs`: a select for `select` with `options`, a checkbox for `boolean`, an input for the rest. Spread `constraints` onto the input for `required`, `minLength` and the rest, and skip fields whose handle says `excluded`. `renderAs` is `date` for `format: date`.
 - **Two handles.** Keep the stable handle from `useSchema` for validation and form libraries, and take `withInput(values)` of it while rendering, so mutations show and hide fields as people type. A handle from `withInput` is a new object on every call, so never give it to a resolver.
 - **Plain React.** Read values with `fromFormData(new FormData(form))` on change, and submit to a `formAction` server action, which works before JavaScript loads.
-- **React Hook Form.** `useForm({ resolver: standardSchemaResolver(schema) })` from `@hookform/resolvers/standard-schema`, then `useWatch({ control: form.control, name: schema.reads.map((path) => path.split('[]')[0]) })` so the form renders again only when a field the rules read changes, or the whole list for a row's field, and `schema.withInput(form.getValues())` for rendering. Register a field `reads` names with `deps` of every field, matching a row's `invites.0.admin` as `invites[].admin`, so a changed choice validates the rest at once after a submit. Turn an empty input into `undefined` so `required` reports.
+- **React Hook Form.** `useForm({ resolver: standardSchemaResolver(schema) })` from `@hookform/resolvers/standard-schema`, then `useWatch({ control: form.control, name: schema.reads.map((path) => path.split('[]')[0]) })` so the form renders again only when a field the rules read changes, or the whole list for a row's field, and `schema.withInput(form.getValues())` for rendering. Register each field with `deps: schema.dependents(field.path)`, so a changed choice validates the fields that depend on it, a row's own included, and submit `schema.withInput(values).payload`. No `setValueAs` is needed, and `valueAsNumber` is fine, since `NaN` counts as missing.
 - **TanStack Form.** `validationLogic: revalidateLogic()` with `validators: { onDynamic: schema }`, or `onDynamicAsync` for a handle with checks in code, since its synchronous slots reject an async validator. `useSelector(form.store, (state) => state.values)` gives the values to render with. It names a row's field `invites[0].email`, where a handle's path is `invites.0.email`.
+- **Validate again** in an effect when the handle's `version` changes. It does with a datafile that changes the schema, and with the context or sticky values its rules read, such as a limit fetched after someone typed.
+- **Progress and summaries.** `progress` gives the fields `required` now and those `missing`. `orderIssues(issues, handle)` sorts issues in the order people read the form, and takes a server's issues too.
 - **Lists.** Render a row's fields from `list.field(String(index)).fields`, where `list` is the list's handle in the `withInput` view, so each row's own mutations show in its constraints.
 - **Checked as people type.** `useValidation(schema.withInput(values).field('displayName'), value, { debounce })` runs checks in code and lookups after the pause, keeps each answer, and runs the schema's rules at once.
 
