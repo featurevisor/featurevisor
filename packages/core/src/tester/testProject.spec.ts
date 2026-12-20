@@ -295,10 +295,12 @@ describe("core: specs lint refuses", () => {
         );
         expect(refused._test.refusal).toEqual([typo, matrix]);
         expect(
-          refused.assertions.map((assertion: { _case: { refusal?: unknown } }) => [
-            assertion._case.assertionIndex,
-            assertion._case.refusal,
-          ]),
+          refused.assertions.map(
+            (assertion: { _case: { assertionIndex: number; refusal?: unknown } }) => [
+              assertion._case.assertionIndex,
+              assertion._case.refusal,
+            ],
+          ),
         ).toEqual([
           [0, [typo]],
           [
