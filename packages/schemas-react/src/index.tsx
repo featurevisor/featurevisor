@@ -42,13 +42,53 @@ type Uninferred<T> = [T][T extends unknown ? 0 : never];
 
 const SchemasContext = React.createContext<Schemas<any, any> | undefined>(undefined);
 
-/** What words issues for the instance a provider creates: a new object when its messages or translate change. */
-interface Words {
+/** What words issues: messages per issue code, and a translating function. */
+interface Wording {
   readonly messages?: CodeMessages;
   readonly translate?: SchemasOptions["translate"];
 }
 
+/**
+ * The wording an instance a provider creates reads: the committed render's,
+ * or a hook's own while it validates, so a render React has not committed
+ * never words what is on screen, and a hook words with its own render's.
+ */
+interface WordingCell {
+  committed: Wording;
+  rendering?: Wording;
+}
+
+/** A provider's wording: a new object when its messages or translate change. */
+interface Words extends Wording {
+  readonly cell: WordingCell;
+}
+
 const WordsContext = React.createContext<Words | undefined>(undefined);
+
+/** Runs `work` with the provider's instance reading this wording, as a hook's render or effect has it. */
+function speak<T>(words: Words | undefined, wording: Wording | undefined, work: () => T): T {
+  if (!words) return work();
+  const { cell } = words;
+  const before = cell.rendering;
+  cell.rendering = wording;
+  try {
+    return work();
+  } finally {
+    cell.rendering = before;
+  }
+}
+
+/**
+ * Runs an effect in the commit, before layout effects and any effect of the
+ * components below, so what they read is what React committed.
+ */
+const useCommitEffect: typeof React.useEffect =
+  (React as Partial<typeof React>).useInsertionEffect ||
+  (typeof document === "undefined" ? React.useEffect : React.useLayoutEffect);
+
+/** Runs an effect once the DOM is committed, before the browser paints. */
+const useLayoutEffect: typeof React.useEffect =
+  typeof document === "undefined" ? React.useEffect : React.useLayoutEffect;
 
 /** Whether two sets of messages hold the same message for each code. */
 function sameMessages(one: CodeMessages | undefined, other: CodeMessages | undefined): boolean {
@@ -81,14 +121,15 @@ function fallbackFor(f: Featurevisor): Schemas<any, any> {
 export type SchemasProviderProps =
   | {
       /**
-       * Messages per issue code, for the instance this provider creates. The latest are used,
-       * and other messages word the issues `useValidation` shows again.
+       * Messages per issue code, for the instance this provider creates. Validation reads
+       * those of the last render React committed, and `useValidation` its own render's, so
+       * other messages word the issues it shows again.
        */
       messages?: CodeMessages;
       /**
-       * The translating function, for the instance this provider creates. The latest is used,
-       * and another function words the issues `useValidation` shows again, such as after a
-       * language switch.
+       * The translating function, for the instance this provider creates. Validation reads
+       * the one of the last render React committed, and `useValidation` its own render's, so
+       * another function words the issues it shows again, such as after a language switch.
        */
       translate?: SchemasOptions["translate"];
       schemas?: undefined;
@@ -108,32 +149,40 @@ export type SchemasProviderProps =
  */
 export function SchemasProvider(props: SchemasProviderProps): React.ReactElement {
   const sdk = useSdk();
-  const latest = React.useRef(props);
-  latest.current = props;
+  const { messages, translate } = props;
+  // Messages written inline are the same words while they hold the same messages.
+  const [kept, keep] = React.useState<Words>(() => ({
+    messages,
+    translate,
+    cell: { committed: { messages, translate } },
+  }));
+  let words = kept;
+  if (kept.translate !== translate || !sameMessages(kept.messages, messages)) {
+    words = { messages, translate, cell: kept.cell };
+    keep(words);
+  }
+  const { cell } = words;
+  useCommitEffect(() => {
+    cell.committed = words;
+  });
 
   const schemas = React.useMemo(() => {
     if (props.schemas) return props.schemas;
     if (!sdk) return undefined;
-    // Read on every validation, so a language switch takes effect at the next one.
+    // Read on every validation: the committed render's words, or a hook's while it validates.
     return createSchemas(sdk, {
       get messages() {
-        return latest.current.messages;
+        return (cell.rendering || cell.committed).messages;
       },
       get translate() {
-        return latest.current.translate;
+        return (cell.rendering || cell.committed).translate;
       },
     });
-  }, [props.schemas, sdk]);
-
-  // Messages written inline are the same words while they hold the same messages.
-  const words = React.useRef<Words>({});
-  const { messages, translate } = props;
-  if (words.current.translate !== translate || !sameMessages(words.current.messages, messages))
-    words.current = { messages, translate };
+  }, [props.schemas, sdk, cell]);
 
   return (
     <SchemasContext.Provider value={schemas}>
-      <WordsContext.Provider value={props.schemas ? undefined : words.current}>
+      <WordsContext.Provider value={props.schemas ? undefined : words}>
         {props.children}
       </WordsContext.Provider>
     </SchemasContext.Provider>
@@ -160,30 +209,38 @@ export function useSchemas<
 
 const { useSyncExternalStore } = React as Partial<typeof React>;
 
-/** What the datafile holds for a key, read again when a datafile is set, or a context the schema reads. */
-function useSchemaVersion(schemas: Schemas<any, any>, key: string): unknown {
-  const internals = getInternals(schemas);
-  const read = () => internals.version(key);
-  // The instance's own listener, the same function for its whole life.
-  const { subscribe } = internals;
-
+/**
+ * What a store holds, read while rendering, and rendered again when it
+ * changes. `subscribe` keeps its identity while the store is the same, and
+ * `read` reads what `of` names.
+ */
+function useStore<T>(
+  subscribe: (listener: () => void) => () => void,
+  read: () => T,
+  of: unknown,
+): T {
   if (useSyncExternalStore) return useSyncExternalStore(subscribe, read, read);
 
-  // React 16.8 and 17 read while rendering and listen in an effect.
+  // React 16.8 and 17 read while rendering and listen in an effect, which knows what was rendered.
   const [, refresh] = React.useReducer((count: number) => count + 1, 0);
-  const version = read();
-  const latest = React.useRef(version);
-  latest.current = version;
+  const value = read();
   React.useEffect(() => {
     const update = () => {
-      if (read() !== latest.current) refresh();
+      if (!Object.is(read(), value)) refresh();
     };
     const stop = subscribe(update);
     // What changed between rendering and listening.
     update();
     return stop;
-  }, [subscribe, key]);
-  return version;
+  }, [subscribe, of, value]);
+  return value;
+}
+
+/** What the datafile holds for a key, read again when a datafile is set, or a context the schema reads. */
+function useSchemaVersion(schemas: Schemas<any, any>, key: string): unknown {
+  const internals = getInternals(schemas);
+  // The instance's own listener, the same function for its whole life.
+  return useStore(internals.subscribe, () => internals.version(key), key);
 }
 
 function valueKey(value: unknown): string {
@@ -198,18 +255,6 @@ function valueKey(value: unknown): string {
  * A hook's context: the one given merged over the enclosing scopes', as the
  * flag hooks merge theirs. Keys are defined, so `__proto__` stays a key.
  */
-/** Whether two contexts hold the same attributes, each the same value. */
-function sameContext(first: Context | undefined, second: Context | undefined): boolean {
-  if (first === second) return true;
-  if (!first || !second) return false;
-  const keys = Object.keys(first);
-  if (keys.length !== Object.keys(second).length) return false;
-  return keys.every(
-    (key) =>
-      Object.prototype.hasOwnProperty.call(second, key) && Object.is(first[key], second[key]),
-  );
-}
-
 function withScope(scope: Context | undefined, context: Context | undefined): Context | undefined {
   return scope ? assignOwn({}, scope, context) : context;
 }
@@ -361,8 +406,122 @@ interface Flight {
   readonly settleWith: (result: SchemaResult<unknown> | Promise<SchemaResult<unknown>>) => void;
 }
 
-/** The validation in flight for each of a component's handles, kept when new rules make the handles anew. */
-type Flights = WeakMap<object, Flight>;
+/**
+ * The validation in flight for each of a component's handles: by path for
+ * the hook's handles and their fields, which new rules make anew, and by
+ * handle for a view's kept fields.
+ */
+interface Flights {
+  get(key: any): Flight | undefined;
+  set(key: any, flight: Flight): unknown;
+  delete(key: any): boolean;
+}
+
+/**
+ * What lasts for a component's `useSchema`: its checks' answers, the
+ * validations in flight, and what its committed render gave, which its
+ * handles validate with, so a render React has not committed never reaches a
+ * check or a message.
+ */
+interface Lasting {
+  readonly schemas: Schemas<any, any>;
+  readonly key: string;
+  readonly committed: {
+    options: HandleOptions<any, any> | undefined;
+    scope: Context | undefined;
+    /** The number of the hook's handle that render gave. */
+    handle: number;
+  };
+  readonly options: () => HandleOptions<any, any> | undefined;
+  readonly keeper: AnswerKeeper;
+  readonly flights: Flights;
+  /** What the committed options say that rendering reads, which renders the hooks again when it changes. */
+  shape: string;
+  /** Counts the changes the hooks of the component render again for. */
+  changes: number;
+  readonly listeners: Set<() => void>;
+  readonly subscribe: (listener: () => void) => () => void;
+  notify(): void;
+}
+
+function createLasting(
+  schemas: Schemas<any, any>,
+  key: string,
+  options: HandleOptions<any, any> | undefined,
+  scope: Context | undefined,
+): Lasting {
+  const committed = { options, scope, handle: 0 };
+  const listeners = new Set<() => void>();
+  const lasting: Lasting = {
+    schemas,
+    key,
+    committed,
+    options: () => committed.options,
+    keeper: createAnswerKeeper(),
+    flights: new Map(),
+    shape: shapeOf(options),
+    changes: 0,
+    listeners,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    notify() {
+      lasting.changes++;
+      listeners.forEach((listener) => listener());
+    },
+  };
+  return lasting;
+}
+
+/** A function's number, the same while it is the same function, for telling messages apart. */
+const functionIds = new WeakMap<object, number>();
+let lastFunctionId = 0;
+
+/**
+ * What options say that rendering reads: the checks and sources, by what
+ * they are and what they read, and the form's messages. A check's own
+ * function is read when it runs, so a new one each render changes nothing.
+ */
+function shapeOf(options: HandleOptions<any, any> | undefined): string {
+  if (!options) return "";
+  const refine = (options.refine || []).map((each) => [
+    each.key,
+    each.path,
+    each.reads,
+    each.message,
+  ]);
+  const sources = (options.optionSources || []).map((each) => [
+    each.key,
+    each.path,
+    each.reads,
+    typeof each.search,
+    typeof each.lookup,
+  ]);
+  try {
+    return JSON.stringify([refine, sources, options.messages], (_key, value) => {
+      if (typeof value !== "function") return value;
+      let id = functionIds.get(value);
+      if (id === undefined) functionIds.set(value, (id = ++lastFunctionId));
+      return `\u0000${id}`;
+    });
+  } catch {
+    return String(++lastFunctionId);
+  }
+}
+
+/** What a hook's render validates with, which its effects use too, never a later render's. */
+interface At {
+  /** The enclosing scopes' context in that render. */
+  readonly scope: Context | undefined;
+  /** For a view's kept field, the inner handle of the view that render gave it. */
+  readonly inner?: SchemaHandleImpl;
+}
+
+/** An option only this package's hooks give, so a handle validates as their render saw it. */
+const AT = Symbol("at render");
+
+type AtOptions = { [AT]?: At };
 
 /**
  * What a hook's views share while nothing that describes their fields
@@ -431,12 +590,43 @@ function sameItems(one: ReadonlyArray<unknown>, other: ReadonlyArray<unknown>): 
   return one.length === other.length && one.every((item, index) => item === other[index]);
 }
 
-const NO_SCOPE = () => undefined;
+/**
+ * Sets a context's key to undefined, for a key a view's inner handle holds
+ * from a scope that has since dropped it.
+ */
+function dropKey(context: Context, key: string): void {
+  Object.defineProperty(context, key, {
+    value: undefined,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
+/** Counts the hook handles made, so a handle knows whether a committed render gave it. */
+let handlesMade = 0;
+
+/** Where a hook's handle, and every handle from it, came from: its number and its render's scope. */
+interface Born {
+  readonly number: number;
+  readonly scope: Context | undefined;
+}
+
+/** In a view: the context given to `withInput`, and the context its inner handle holds, the scope's under it. */
+interface ViewContext {
+  readonly given: Context | undefined;
+  readonly holds: Context | undefined;
+}
 
 /**
  * A component's handle: the instance's, with the latest validation winning. A
  * newer validation aborts the older one's checks, and the older one settles
  * with the newer one's result, so a slow answer never lands after a newer one.
+ *
+ * What it describes reads the scope of the render that made it, which says
+ * what the rules read. What it hands to application code, a check, a source or
+ * a message, has the scope of the committed render, or of the hook's render
+ * that asks.
  */
 class HookHandle {
   private readonly handles = new Map<SchemaHandleImpl, HookHandle>();
@@ -444,7 +634,7 @@ class HookHandle {
   /** The last view, kept while the input, the context and the rules are the same, so its field handles are too. */
   private lastView?: {
     input: unknown;
-    context: Context | undefined;
+    given: string;
     version: string;
     view: HookHandle;
     family?: Family;
@@ -461,18 +651,63 @@ class HookHandle {
   constructor(
     /** A kept field's is the latest view's, which says the same of the field. */
     public inner: SchemaHandleImpl,
-    /** The enclosing scopes' context where the hook was called, read when validating. */
-    private readonly scope: () => Context | undefined,
-    /** The component's kept answers, which its views and fields share. */
-    readonly keeper: AnswerKeeper,
-    private readonly flights: Flights = new WeakMap(),
+    readonly lasting: Lasting,
+    /** The hook's handle this one came from. */
+    readonly born: Born,
+    /** Outside a view: the enclosing scopes' context of the render that made the hook's handle. */
+    private readonly captured: Context | undefined,
+    /** In a view, and its fields: the context given to it, and what its inner handle holds. */
+    private readonly view?: ViewContext,
     /** In a hook's view: the family that keeps its fields' handles, and the value this handle was made for. */
     private readonly family?: Family,
     private readonly own?: unknown,
-    /** For the hook's own handle: its checks and sources, whose reads its views follow. */
-    private readonly getOptions?: () => HandleOptions<any, any> | undefined,
+    /** Whether this is the hook's own handle, whose views keep their fields' handles. */
+    private readonly isRoot = false,
   ) {
     this["~standard"] = standardProps(this);
+  }
+
+  /** The hook's own handle, describing with the scope of the render that made it. */
+  static root(lasting: Lasting, scope: Context | undefined): HookHandle {
+    const inner = getInternals(lasting.schemas).createHandle(
+      lasting.key,
+      lasting.options,
+      lasting.keeper.wrap,
+      () => scope,
+    );
+    const born = { number: ++handlesMade, scope };
+    return new HookHandle(inner, lasting, born, scope, undefined, undefined, undefined, true);
+  }
+
+  get keeper(): AnswerKeeper {
+    return this.lasting.keeper;
+  }
+
+  /**
+   * The context handed to application code: the scope's, under a view's own,
+   * under one given to the call. A key a view's inner handle holds from a
+   * scope that has since dropped it is dropped too.
+   */
+  private contextFor(scope: Context | undefined, given: Context | undefined): Context | undefined {
+    const { view } = this;
+    if (!view) return withScope(scope, given);
+    const context: Context = assignOwn({}, scope, view.given, given);
+    if (view.holds)
+      for (const key of Object.keys(view.holds))
+        if (!Object.prototype.hasOwnProperty.call(context, key)) dropKey(context, key);
+    return context;
+  }
+
+  /**
+   * The scope a call hands on: its hook's render's, or else the committed
+   * render's, or for a handle a render made that React has not committed yet,
+   * that render's, as what it describes reads.
+   */
+  private scopeOf(options: AtOptions): Context | undefined {
+    const at = options[AT];
+    if (at) return at.scope;
+    const { committed } = this.lasting;
+    return this.born.number > committed.handle ? this.born.scope : committed.scope;
   }
 
   /** What the inner handle says, the first time for a field of a family, which says the same while it is kept. */
@@ -530,17 +765,20 @@ class HookHandle {
     if (!this.searcher || this.searcher.inner !== inner) {
       this.searcher = {
         inner,
-        run: (query: string, options: SearchOptions = {}) =>
-          inner(query, { ...options, context: withScope(this.scope(), options.context) }),
+        run: (query: string, options: SearchOptions & AtOptions = {}) =>
+          inner(query, {
+            signal: options.signal,
+            context: this.contextFor(this.scopeOf(options), options.context),
+          }),
       };
     }
     return this.searcher.run;
   }
 
-  lookup(value: unknown, options: SearchOptions = {}) {
+  lookup(value: unknown, options: SearchOptions & AtOptions = {}) {
     return this.inner.lookup(value, {
-      ...options,
-      context: withScope(this.scope(), options.context),
+      signal: options.signal,
+      context: this.contextFor(this.scopeOf(options), options.context),
     });
   }
 
@@ -561,13 +799,14 @@ class HookHandle {
   ) {
     return this.inner.fromFormData(data, {
       ...options,
-      context: withScope(this.scope(), options.context),
+      context: this.contextFor(this.scopeOf({}), options.context),
     });
   }
-  validateRules(value: unknown, options: ValidateOptions = {}) {
-    return this.inner.validateRules(value, {
-      ...options,
-      context: withScope(this.scope(), options.context),
+  validateRules(value: unknown, options: ValidateOptions & AtOptions = {}) {
+    const at = options[AT];
+    return ((at && at.inner) || this.inner).validateRules(value, {
+      signal: options.signal,
+      context: this.contextFor(this.scopeOf(options), options.context),
     });
   }
   hasChecks() {
@@ -576,7 +815,7 @@ class HookHandle {
 
   field(path: string): HookHandle {
     const inner = this.inner.field(path);
-    if (this.family && PLAIN_PATH.test(path))
+    if (this.family && typeof path === "string" && PLAIN_PATH.test(path))
       return this.member(inner, path.split(".").reduce(ownValue, this.own));
     return this.wrap(inner);
   }
@@ -619,27 +858,37 @@ class HookHandle {
    * so a memoized field component renders again only when what it shows can.
    */
   withInput(input: unknown, options: { context?: Context } = {}): HookHandle {
-    const context = withScope(this.scope(), options.context);
-    const version = this.inner.version;
-    const last = this.lastView;
-    const same = !!last && last.version === version && sameContext(last.context, context);
     // Options with another key go on to the inner handle, which refuses them.
-    const plain = Object.keys(options).every((key) => key === "context");
-    if (same && plain && last!.input === input) return last!.view;
-    const inner = this.inner.withInput(input, { ...options, context });
+    if (!Object.keys(options).every((key) => key === "context"))
+      return this.wrap(this.inner.withInput(input, options));
+    const version = this.inner.version;
+    const given = this.view
+      ? this.view.given || options.context
+        ? assignOwn({}, this.view.given, options.context)
+        : undefined
+      : options.context;
+    const givenKey = valueKey(given);
+    const last = this.lastView;
+    const same = !!last && last.version === version && last.given === givenKey;
+    if (same && last!.input === input) return last!.view;
+    const holds = this.view
+      ? this.view.holds || options.context
+        ? assignOwn({}, this.view.holds, options.context)
+        : undefined
+      : withScope(this.captured, options.context);
+    const inner = this.inner.withInput(input, { context: this.view ? options.context : holds });
     // The hook's own handle keeps its views' field handles while nothing that describes them changes.
     let family: Family | undefined;
-    if (this.getOptions) {
+    if (this.isRoot) {
       const described = this.describedBy(input);
       family =
         same && last!.family && last!.family.described === described
           ? last!.family
           : { described, fields: new Map(), flights: new WeakMap() };
     }
-    const view = family
-      ? new HookHandle(inner, NO_SCOPE, this.keeper, family.flights, family, input)
-      : new HookHandle(inner, NO_SCOPE, this.keeper);
-    this.lastView = { input, context, version, view, family };
+    const context = { given, holds };
+    const view = new HookHandle(inner, this.lasting, this.born, undefined, context, family, input);
+    this.lastView = { input, given: givenKey, version, view, family };
     return view;
   }
 
@@ -654,7 +903,7 @@ class HookHandle {
     const { reads } = this.inner;
     if (!this.conditionReads || this.conditionReads.reads !== reads)
       this.conditionReads = { reads, owner: { key: "", reads } };
-    const options = this.getOptions!() || {};
+    const options = this.lasting.options() || {};
     const owners: Array<{ key: string; reads?: ReadonlyArray<string> }> = [
       this.conditionReads.owner,
       ...(options.refine || []),
@@ -676,7 +925,7 @@ class HookHandle {
   startingValues(saved?: unknown, options: { context?: Context } = {}) {
     return this.inner.startingValues(saved, {
       ...options,
-      context: withScope(this.scope(), options.context),
+      context: this.contextFor(this.scopeOf({}), options.context),
     });
   }
 
@@ -693,7 +942,15 @@ class HookHandle {
       kept.handle.inner = inner;
       return kept.handle;
     }
-    const handle = new HookHandle(inner, this.scope, this.keeper, family.flights, family, value);
+    const handle = new HookHandle(
+      inner,
+      this.lasting,
+      this.born,
+      undefined,
+      this.view,
+      family,
+      value,
+    );
     if (family.fields.size >= MAX_FAMILY_FIELDS) family.fields.clear();
     family.fields.set(inner.path, { value, handle });
     return handle;
@@ -703,13 +960,21 @@ class HookHandle {
   private wrap(inner: SchemaHandleImpl): HookHandle {
     let field = this.handles.get(inner);
     if (!field) {
-      field = new HookHandle(inner, this.scope, this.keeper, this.flights);
+      field = new HookHandle(inner, this.lasting, this.born, this.captured, this.view);
       this.handles.set(inner, field);
     }
     return field;
   }
 
-  validate(value: unknown, options: ValidateOptions = {}) {
+  /** Issues an application words itself, worded as validation words its own, with the scope this render has. */
+  wordIssues(issues: ReadonlyArray<SchemaIssue>, at: At): SchemaIssue[] {
+    return ((at && at.inner) || this.inner).wordIssues(
+      issues,
+      this.contextFor(at.scope, undefined),
+    );
+  }
+
+  validate(value: unknown, options: ValidateOptions & AtOptions = {}) {
     const controller = new AbortController();
     const outer = options.signal;
     const forward = () => controller.abort(outer!.reason);
@@ -719,9 +984,12 @@ class HookHandle {
     }
     const release = () => outer && outer.removeEventListener("abort", forward);
 
-    const { flights, inner } = this;
-    // A kept field's inner handle changes from view to view, so its flight is its own.
-    const flight = this.family ? this : inner;
+    const at = options[AT];
+    const inner = (at && at.inner) || this.inner;
+    // A kept field's inner handle changes from view to view, so its flight is its own. Every
+    // other handle's is its path's, which new rules keep.
+    const flights = this.family ? this.family.flights : this.lasting.flights;
+    const flight = this.family ? this : inner.path;
     const previous = flights.get(flight);
     flights.delete(flight);
     // Called once this validation has joined the checks they share, so none is asked twice.
@@ -732,8 +1000,8 @@ class HookHandle {
     };
     let result: SchemaResult<unknown> | Promise<SchemaResult<unknown>>;
     try {
-      result = this.inner.validate(value, {
-        context: withScope(this.scope(), options.context),
+      result = inner.validate(value, {
+        context: this.contextFor(this.scopeOf(options), options.context),
         signal: controller.signal,
       });
     } catch (error) {
@@ -765,6 +1033,7 @@ class HookHandle {
           // A newer validation settles this one through settleWith.
           if (error === SUPERSEDED) return;
           release();
+          if (flights.get(flight)?.controller === controller) flights.delete(flight);
           reject(error);
         },
       );
@@ -784,12 +1053,15 @@ class HookHandle {
   }
 }
 
+const NO_OPTIONS = () => undefined;
+
 /**
  * The handle for a schema, which renders the component again when the
  * datafile changes the schema. It is a new object when the schema's rules, or
  * the context they read, change, and the same one until then, so it works in
  * dependencies, in `memo` and under the React Compiler, as any value does.
- * Options can be written inline, since it reads the latest when it validates.
+ * Options can be written inline: it validates with those of the last render
+ * React committed, and renders again when their checks or messages change.
  * It validates with the context of any FeaturevisorScope around it, under a
  * context given to `validate`. Checks in code keep their answers, share calls
  * and let the latest validation win, for the component's life.
@@ -812,49 +1084,32 @@ export function useSchema(
   options?: HandleOptions<unknown, CheckResult>,
 ): SchemaHandle<unknown, boolean, unknown> {
   const schemas = useSchemas();
-  const latest = React.useRef(options);
-  latest.current = options;
   const scope = useScopeContext();
-  const latestScope = React.useRef(scope);
-  latestScope.current = scope;
-
-  const internals = getInternals(schemas);
-  // What lasts for the component: the schema's own handle, its checks' answers and those in flight.
-  const lasting = React.useMemo(() => {
-    const around = () => latestScope.current;
-    const keeper = createAnswerKeeper();
-    const inner = getInternals(schemas).createHandle(
-      key,
-      () => latest.current,
-      keeper.wrap,
-      around,
-    );
-    return {
-      inner,
-      around,
-      keeper,
-      options: () => latest.current,
-      flights: new WeakMap() as Flights,
-    };
-  }, [schemas, key]);
+  // What lasts for the component: its checks' answers, those in flight, and what it committed.
+  const lasting = React.useMemo(() => createLasting(schemas, key, options, scope), [schemas, key]);
+  // Rendering reads the committed options, so a change in what it reads renders again once committed.
+  const shape = shapeOf(options);
+  useLayoutEffect(() => {
+    if (lasting.shape === shape) return;
+    lasting.shape = shape;
+    lasting.notify();
+  });
+  useStore(lasting.subscribe, () => lasting.changes, lasting);
 
   const version = useSchemaVersion(schemas, key);
-  // What the rules read in the scope's context, as a digest, so another scope's context the rules
-  // do not read keeps the handle. The scope is the latest by now, so it is read here.
-  const around = scope && internals.followsContext(key) ? lasting.inner.version : "";
-  const handle = React.useMemo(
-    () =>
-      new HookHandle(
-        lasting.inner,
-        lasting.around,
-        lasting.keeper,
-        lasting.flights,
-        undefined,
-        undefined,
-        lasting.options,
-      ),
-    [lasting, version, around],
-  );
+  // What the rules read in this render's scope, as a digest, so another scope's context the rules
+  // do not read keeps the handle.
+  const internals = getInternals(schemas);
+  const around =
+    scope && internals.followsContext(key)
+      ? internals.createHandle(key, NO_OPTIONS, undefined, () => scope).version
+      : "";
+  const handle = React.useMemo(() => HookHandle.root(lasting, scope), [lasting, version, around]);
+  useCommitEffect(() => {
+    lasting.committed.options = options;
+    lasting.committed.scope = scope;
+    lasting.committed.handle = handle.born.number;
+  });
   return handle as unknown as SchemaHandle<unknown, boolean, unknown>;
 }
 
@@ -987,23 +1242,29 @@ export function useValidation<T = unknown>(
   ) as unknown as RulesHandle;
   const version = useSchemaVersion(schemas, handle.key);
   const scope = useScopeContext();
+  const words = React.useContext(WordsContext);
+  const hook = handle instanceof HookHandle ? handle : undefined;
+  // A hook's handle renders again once options it reads are committed.
+  useStore(
+    hook ? hook.lasting.subscribe : noChanges,
+    hook ? () => hook.lasting.changes : none,
+    hook,
+  );
+  // What this render validates with, which its effects use too, never a later render's.
+  const at: At | undefined = hook ? { scope, inner: hook.inner } : undefined;
+  const validate = (rules: boolean) =>
+    speak(words, words, () => {
+      const given = at ? { [AT]: at } : { context: scopeFor(handle, scope) };
+      return rules ? handle.validateRules(value, given) : handle.validate(value, given);
+    });
 
   // Rules are worked out on every render, so the result holds the value as they read it now.
-  const rules = handle.validateRules(value, { context: scopeFor(handle, scope) });
+  const rules = validate(true) as SchemaResult<unknown>;
   const needsChecks = handle.hasChecks();
 
   const [checked, setChecked] = React.useState<Checked | undefined>();
   // The validation whose checks are running, where the rules fail elsewhere.
   const [running, setRunning] = React.useState<string | undefined>();
-  const latestValue = React.useRef(value);
-  latestValue.current = value;
-  const latestHandle = React.useRef(handle);
-  latestHandle.current = handle;
-  const latestRules = React.useRef(rules);
-  latestRules.current = rules;
-  const words = React.useContext(WordsContext);
-  const latestWords = React.useRef(words);
-  latestWords.current = words;
   // Checks run again when the value, the datafile, the scope's context, the field, or a value
   // its checks' `reads` name in the view changes, and never for another field typed in. A
   // handle from `withInput` is a new object on every render, so the handle itself never keys them.
@@ -1013,14 +1274,9 @@ export function useValidation<T = unknown>(
     : "";
   const forKey = needsChecks ? `${valueKey(value)}\u0000${around}` : "";
 
-  /** Validates the latest value, and keeps what its checks say, unless `isActive` says it is stale. */
+  /** Validates this render's value, and keeps what its checks say, unless `isActive` says it is stale. */
   const check = (isActive: () => boolean, onRunning?: () => void) => {
-    // The scope is current here, since a new scope's context changes forKey.
-    const current = latestHandle.current;
-    const checking = latestValue.current;
-    const ruled = latestRules.current;
-    const worded = latestWords.current;
-    const keeper = current instanceof HookHandle ? current.keeper : undefined;
+    const keeper = hook ? hook.keeper : undefined;
     const waited = keeper ? keeper.waited : 0;
     // An error wording an issue, such as in a check's message or a translate, reaches the
     // nearest error boundary, as one in a rule's does while rendering.
@@ -1032,7 +1288,7 @@ export function useValidation<T = unknown>(
     };
     let outcome: SchemaResult<unknown> | Promise<SchemaResult<unknown>>;
     try {
-      outcome = current.validate(checking, { context: scopeFor(current, scope) });
+      outcome = validate(false);
     } catch (error) {
       fail(error);
       return;
@@ -1041,13 +1297,7 @@ export function useValidation<T = unknown>(
     if (onRunning && isPromise(outcome) && (!keeper || keeper.waited !== waited)) onRunning();
     Promise.resolve(outcome).then((result) => {
       if (isActive())
-        setChecked({
-          for: forKey,
-          around,
-          value: checking,
-          issues: checksOf(result, ruled),
-          words: worded,
-        });
+        setChecked({ for: forKey, around, value, issues: checksOf(result, rules), words });
       // A validation a newer one made stale settles with the newer one's result, or fails with
       // its error, which that one shows.
     }, fail);
@@ -1092,24 +1342,16 @@ export function useValidation<T = unknown>(
   // The rules' issues come first, then the checks', as `validate` gives them.
   const issues = checks.length > 0 ? [...(rules.issues || []), ...checks] : rules.issues;
   const validating = needsChecks && !settled && (!rules.issues || running === forKey);
-  const result = (
-    issues ? { issues, validating } : { ...rules, validating }
-  ) as ValidationResult<T>;
   // The same answer is the same object, so an effect can depend on it or on its issues.
-  const last = React.useRef(result);
-  if (!sameAnswer(last.current, result)) last.current = result;
-  return last.current;
-}
-
-/** Whether two results say the same of the same value. */
-function sameAnswer(one: ValidationResult<unknown>, other: ValidationResult<unknown>): boolean {
-  return (
-    one === other ||
-    (one.validating === other.validating &&
-      (one as { value?: unknown }).value === (other as { value?: unknown }).value &&
-      valueKey(one.issues) === valueKey(other.issues))
+  const ruled = (rules as { value?: unknown }).value;
+  return React.useMemo(
+    () => (issues ? { issues, validating } : { ...rules, validating }) as ValidationResult<T>,
+    [validating, issues ? undefined : ruled, issues ? valueKey(issues) : ""],
   );
 }
+
+const noChanges = () => () => {};
+const none = () => 0;
 
 export interface SearchHookOptions {
   /** Milliseconds to wait after the query changes before searching. */
@@ -1145,11 +1387,16 @@ export function useSearch<T>(
   // A controlled input's value can start undefined, before anything is typed.
   const text = query ?? "";
   const handle = field as unknown as SearchHandle;
-  const latest = React.useRef(handle);
-  latest.current = handle;
   const scope = useScopeContext();
   // A new datafile can change the field the source answers for, so it searches again.
   const version = useSchemaVersion(useSchemas(), handle.key);
+  const hook = handle instanceof HookHandle ? handle : undefined;
+  // A hook's handle renders again once options it reads are committed.
+  useStore(
+    hook ? hook.lasting.subscribe : noChanges,
+    hook ? () => hook.lasting.changes : none,
+    hook,
+  );
   const dependencies = handle.searchDependencies();
   const active = dependencies !== undefined && text.length >= (options.minLength || 0);
   const forKey = valueKey([dependencies, text, scope, String(version)]);
@@ -1163,10 +1410,12 @@ export function useSearch<T>(
   React.useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
+    // This render's handle and scope, never a later render's.
+    const search = handle.search;
+    const given = hook ? { [AT]: { scope } } : { context: scopeFor(handle, scope) };
     const timer = setTimeout(() => {
-      const search = latest.current.search;
       if (!search) return;
-      search(text, { signal: controller.signal, context: scopeFor(latest.current, scope) }).then(
+      search(text, { signal: controller.signal, ...given }).then(
         (options) => setState({ for: forKey, options, error: undefined }),
         (error) => {
           // A newer query aborted it, and settles on its own.

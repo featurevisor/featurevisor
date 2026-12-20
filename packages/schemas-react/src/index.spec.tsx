@@ -1339,10 +1339,7 @@ describe("useValidation", () => {
 });
 
 describe("errors while checking", () => {
-  class Boundary extends React.Component<
-    { children: React.ReactNode },
-    { error?: Error }
-  > {
+  class Boundary extends React.Component<{ children: React.ReactNode }, { error?: Error }> {
     state: { error?: Error } = {};
     static getDerivedStateFromError(error: Error) {
       return { error };
@@ -1356,7 +1353,9 @@ describe("errors while checking", () => {
 
   test("a message that throws for a check's issue reaches the nearest error boundary, as a rule's does", async () => {
     const f = sdk();
-    const refine = [{ key: "free", path: "username", check: async (name: string) => name !== "grace" }];
+    const refine = [
+      { key: "free", path: "username", check: async (name: string) => name !== "grace" },
+    ];
     const messages = {
       username: {
         refine: () => {
@@ -1385,7 +1384,9 @@ describe("errors while checking", () => {
 
   test("a translate that throws for a check's issue reaches the error boundary too", async () => {
     const f = sdk();
-    const refine = [{ key: "free", path: "username", check: async (name: string) => name !== "grace" }];
+    const refine = [
+      { key: "free", path: "username", check: async (name: string) => name !== "grace" },
+    ];
     const translate = (issue: { code: string }) => {
       if (issue.code === "refine") throw new Error("no words for refine");
       return undefined;
@@ -1429,7 +1430,9 @@ describe("errors while checking", () => {
       return null;
     }
     render(
-      <FeaturevisorProvider instance={createFeaturevisor({ datafile: datafile(), logLevel: "fatal" })}>
+      <FeaturevisorProvider
+        instance={createFeaturevisor({ datafile: datafile(), logLevel: "fatal" })}
+      >
         <NameField />
       </FeaturevisorProvider>,
     );
@@ -1883,6 +1886,240 @@ describe("option sources in React", () => {
     });
     expect(await handle.validate({ city: "Amsterdam" })).toEqual({ value: { city: "Amsterdam" } });
     expect(calls).toEqual(["Atlantis", "Amsterdam"]);
+  });
+});
+
+describe("concurrent rendering", () => {
+  // Real roots and timers, so a transition can suspend while effects run.
+  let root: ReturnType<typeof import("react-dom/client").createRoot> | undefined;
+  beforeEach(() => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = false;
+  });
+  afterEach(() => {
+    root?.unmount();
+    root = undefined;
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  });
+  function mount(element: React.ReactElement) {
+    const host = document.createElement("div");
+    root = require("react-dom/client").createRoot(host);
+    root!.render(element);
+    return host;
+  }
+  /** Suspends while `gate.pending` is set and its value is the one asked for. */
+  const gate: { pending?: Promise<void>; release?: () => void; when?: unknown } = {};
+  function Gate({ value }: { value: unknown }) {
+    if (gate.pending && value === gate.when) (React as any).use(gate.pending);
+    return null;
+  }
+  function hold(when: unknown) {
+    gate.when = when;
+    gate.pending = new Promise((resolve) => (gate.release = resolve));
+  }
+  function letGo() {
+    const release = gate.release;
+    gate.pending = undefined;
+    release?.();
+  }
+
+  test("a suspended transition's value is never checked for the value on screen", async () => {
+    const f = sdk();
+    const asked: string[] = [];
+    const refine = [
+      {
+        key: "free",
+        path: "username",
+        check: async (name: string) => {
+          asked.push(name);
+          await wait(5);
+          return name !== "grace";
+        },
+        message: "That name is taken",
+      },
+    ];
+    const shown: string[] = [];
+    let type: (value: string) => void = () => {};
+    function NameField() {
+      const [value, setValue] = React.useState("grace");
+      type = setValue;
+      const signUp = useSchema("signUp", { refine });
+      const result = useValidation(signUp.field("username"), value, { debounce: 30 });
+      const text = `${value}=${result.validating ? "checking" : (result.issues?.[0].message ?? "ok")}`;
+      React.useEffect(() => void shown.push(text));
+      return (
+        <>
+          {text}
+          <Gate value={value} />
+        </>
+      );
+    }
+    const host = mount(
+      <FeaturevisorProvider instance={f}>
+        <React.Suspense fallback="loading">
+          <NameField />
+        </React.Suspense>
+      </FeaturevisorProvider>,
+    );
+    await wait(5);
+    expect(host.textContent).toBe("grace=checking");
+
+    // While grace waits for its pause, a transition moves to a free name and suspends.
+    hold("ada_lovelace");
+    React.startTransition(() => type("ada_lovelace"));
+    await wait(80);
+    expect(shown).not.toContain("grace=ok");
+    expect(host.textContent).toBe("grace=That name is taken");
+    expect(asked).toEqual(["grace"]);
+
+    letGo();
+    await wait(80);
+    expect(host.textContent).toBe("ada_lovelace=ok");
+  });
+
+  test("a committed form never validates with a scope a suspended transition rendered", async () => {
+    const f = createFeaturevisor({
+      datafile: datafile({ signUp }),
+      logLevel: "fatal",
+      context: { userId: "user-1" },
+    });
+    const plans: unknown[] = [];
+    const refine = [
+      {
+        key: "plan",
+        path: "username",
+        check: async (_name: string, { context }: { context: any }) => {
+          plans.push(context.plan);
+          return true;
+        },
+      },
+    ];
+    let handle: any;
+    function Form() {
+      handle = useSchema("signUp", { refine });
+      useValidation(handle.field("username"), "ada", { debounce: 20 });
+      return null;
+    }
+    let choose: (plan: string) => void = () => {};
+    function Page() {
+      const [plan, setPlan] = React.useState("paid");
+      choose = setPlan;
+      return (
+        <FeaturevisorScope context={{ plan }}>
+          <Form />
+          <Gate value={plan} />
+        </FeaturevisorScope>
+      );
+    }
+    mount(
+      <FeaturevisorProvider instance={f}>
+        <React.Suspense fallback="loading">
+          <Page />
+        </React.Suspense>
+      </FeaturevisorProvider>,
+    );
+    await wait(5);
+    hold("free");
+    React.startTransition(() => choose("free"));
+    await wait(60);
+    // A submit while the transition waits validates with what is on screen.
+    await handle.validate({ username: "ada2" });
+    expect(plans).toEqual(["paid", "paid"]);
+    letGo();
+    await wait(60);
+  });
+
+  test("a submit while a transition waits uses the committed options and words", async () => {
+    const f = sdk();
+    let handle: any;
+    function Form({ locale }: { locale: string }) {
+      handle = useSchema("signUp", {
+        messages: { username: { minLength: locale === "nl" ? "Te kort" : "Too short" } },
+      });
+      return <Gate value={locale} />;
+    }
+    let choose: (locale: string) => void = () => {};
+    function Page() {
+      const [locale, setLocale] = React.useState("en");
+      choose = setLocale;
+      return (
+        <SchemasProvider translate={(issue) => `${locale}: ${issue.message}`}>
+          <Form locale={locale} />
+        </SchemasProvider>
+      );
+    }
+    mount(
+      <FeaturevisorProvider instance={f}>
+        <React.Suspense fallback="loading">
+          <Page />
+        </React.Suspense>
+      </FeaturevisorProvider>,
+    );
+    await wait(5);
+    hold("nl");
+    React.startTransition(() => choose("nl"));
+    await wait(30);
+    expect(handle.validate({ username: "ab" }).issues[0].message).toBe("en: Too short");
+    letGo();
+    await wait(30);
+    expect(handle.validate({ username: "ab" }).issues[0].message).toBe("nl: Te kort");
+  });
+
+  test("a kept field checks with the input on screen, not a suspended transition's", async () => {
+    const person: DatafileSchema = {
+      hash: "p1",
+      type: "object",
+      properties: { firstName: { type: "string" }, lastName: { type: "string" } },
+    };
+    const f = createFeaturevisor({ datafile: datafile({ person }), logLevel: "fatal" });
+    const read: string[] = [];
+    const refine = [
+      {
+        key: "notTheName",
+        path: "lastName",
+        check: async (lastName: string, { input }: { input: any }) => {
+          read.push(input.firstName);
+          return lastName !== input.firstName;
+        },
+      },
+    ];
+    const LastName = React.memo(function LastName(props: { field: any; value: string }) {
+      useValidation(props.field, props.value, { debounce: 30 });
+      return null;
+    });
+    let type: (firstName: string) => void = () => {};
+    let renderLastName: (value: string) => void = () => {};
+    function Form() {
+      const [firstName, setFirstName] = React.useState("Ada");
+      const [lastName, setLastName] = React.useState("Lovelace");
+      type = setFirstName;
+      renderLastName = setLastName;
+      const view = useSchema("person", { refine }).withInput({ firstName, lastName });
+      return (
+        <>
+          <LastName field={view.field("lastName")} value={lastName} />
+          <Gate value={firstName} />
+        </>
+      );
+    }
+    mount(
+      <FeaturevisorProvider instance={f}>
+        <React.Suspense fallback="loading">
+          <Form />
+        </React.Suspense>
+      </FeaturevisorProvider>,
+    );
+    await wait(50);
+    expect(read).toEqual(["Ada"]);
+
+    // The last name changes, and while its pause runs, a transition renders another first name.
+    renderLastName("Byron");
+    await wait(5);
+    hold("Grace");
+    React.startTransition(() => type("Grace"));
+    await wait(60);
+    expect(read).toEqual(["Ada", "Ada"]);
+    letGo();
+    await wait(30);
   });
 });
 
