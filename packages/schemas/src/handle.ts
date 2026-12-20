@@ -476,7 +476,7 @@ export class SchemaHandleImpl {
   /** How a handle outside a view walks: with the mutations that always apply, for a schema that has any. */
   private plainWalk(): Walk | undefined {
     return this.shared.store.alwaysChanges(this.key)
-      ? { value: undefined, from: 0, adjust: always }
+      ? { value: undefined, from: 0, adjust: always, open: true }
       : undefined;
   }
 
@@ -493,9 +493,10 @@ export class SchemaHandleImpl {
 
   /**
    * The node this handle describes, in a view with the matching mutations
-   * applied at every depth, and whether the object it sits in requires it.
+   * applied at every depth, and whether the object it sits in requires it. With
+   * `open`, it keeps every variant, whichever one the view's values say.
    */
-  private describe(view?: View, reads = false): Described | undefined {
+  private describe(view?: View, reads = false, open = false): Described | undefined {
     const { store } = this.shared;
     const root = store.resolve(this.key);
     if (!root) return undefined;
@@ -505,7 +506,15 @@ export class SchemaHandleImpl {
       if (!field || !(reads || walk)) return field;
       const { node, required, excluded } = field;
       const described = (read?: Reader) => ({
-        node: resolveTree(node, undefined, walk ? walk.adjust : unchanged, store.resolve, read),
+        node: resolveTree(
+          node,
+          undefined,
+          walk ? walk.adjust : unchanged,
+          store.resolve,
+          read,
+          undefined,
+          true,
+        ),
         required,
         excluded,
       });
@@ -533,6 +542,7 @@ export class SchemaHandleImpl {
               store.resolve,
               reads ? scope.read || NOTHING_READ : undefined,
               field.around,
+              open || field.open,
             ),
             required: field.required,
             excluded: field.excluded,
@@ -1214,7 +1224,11 @@ export class SchemaHandleImpl {
   }
 
   fromFormData(data: FormData | URLSearchParams): unknown {
-    const node = this.derive("node", (described) => described);
+    // The data says which variant it is, whatever a view's values do.
+    const node = this.derive("form", () => {
+      const described = this.describe(this.view, this.shared.store.readsValues(this.key), true);
+      return described && described.node;
+    });
     return readFormData(node, data, this.shared.store.resolve);
   }
 }

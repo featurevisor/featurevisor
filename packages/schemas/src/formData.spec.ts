@@ -192,6 +192,96 @@ describe("checkboxes in form data", () => {
   });
 });
 
+describe("variants in form data", () => {
+  const payment = {
+    type: "object",
+    properties: { reference: { type: "string" } },
+    oneOf: [
+      {
+        type: "object",
+        properties: { method: { const: "card" }, cardToken: { type: "string" } },
+        required: ["method", "cardToken"],
+      },
+      {
+        type: "object",
+        properties: {
+          method: { const: "bank" },
+          iban: { type: "string", minLength: 4 },
+          days: { type: "integer" },
+          urgent: { type: "boolean" },
+        },
+        required: ["method", "iban"],
+      },
+    ],
+  };
+  const order = (extra: object): DatafileSchema =>
+    ({
+      hash: JSON.stringify(extra),
+      type: "object",
+      properties: {
+        total: { type: "integer", ...("total" in extra ? (extra as any).total : {}) },
+        payment,
+        refunds: { type: "array", items: payment },
+      },
+      ...("mutations" in extra ? { mutations: (extra as any).mutations } : {}),
+    }) as unknown as DatafileSchema;
+  const always = {
+    key: "always",
+    conditions: "*",
+    operations: [{ op: "set", path: ["properties", "total", "minimum"], value: 1 }],
+  };
+
+  // A rule read from elsewhere, or a mutation that always applies, describes the schema for no value.
+  test.each([
+    ["as written", {}],
+    ["with a limit it reads", { total: { minimum: { attribute: "least", ifMissing: "skip" } } }],
+    ["with a mutation that always applies", { mutations: [always] }],
+  ])("the fields of the one chosen are read, %s", async (_name, extra) => {
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: {},
+        schemas: { order: order(extra) },
+      } as unknown as DatafileContent,
+      logLevel: "fatal",
+    });
+    const handle = createSchemas(f).get("order") as any;
+    const data = () =>
+      new URLSearchParams(
+        "total=5&payment.method=bank&payment.iban=NL91&payment.days=3&payment.cardToken=old" +
+          "&refunds.0.method=card&refunds.0.cardToken=tok",
+      );
+    const read = {
+      total: 5,
+      payment: { method: "bank", iban: "NL91", days: 3, cardToken: "old", urgent: false },
+      refunds: [{ method: "card", cardToken: "tok" }],
+    };
+
+    expect(handle.fromFormData(data())).toEqual(read);
+    // The data says which one, whatever the view's values do.
+    expect(handle.withInput({ payment: { method: "card" } }).fromFormData(data())).toEqual(read);
+
+    const saved: any[] = [];
+    const state = await formAction(handle, (value) => void saved.push(value))(
+      initialFormState,
+      data(),
+    );
+    expect(state.ok).toBe(true);
+    expect(saved[0].payment).toEqual({ method: "bank", iban: "NL91", days: 3, urgent: false });
+
+    // A field outside any value is judged, in every row alike too. In a form that chose another, it is not there.
+    const codes = (field: any) => (field.validate("x").issues || []).map(({ code }: any) => code);
+    expect(codes(handle.field("payment.iban"))).toEqual(["minLength"]);
+    expect(codes(handle.field("refunds[].iban"))).toEqual(["minLength"]);
+    const view = handle.withInput({ payment: { method: "card" }, refunds: [{ method: "card" }] });
+    expect(codes(view.field("refunds[].iban"))).toEqual(["minLength"]);
+    expect(codes(view.field("payment.iban"))).toEqual([]);
+    expect(codes(view.field("refunds.0.iban"))).toEqual([]);
+  });
+});
+
 describe("formAction calls", () => {
   test("it takes the form data alone, as a form's action passes it, or after the previous state", async () => {
     const s = setup();

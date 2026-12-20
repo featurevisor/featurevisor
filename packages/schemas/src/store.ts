@@ -381,6 +381,8 @@ export interface FieldLocation {
   readonly around?: unknown;
   /** Whether the field, or one it sits in, is excluded. */
   readonly excluded: boolean;
+  /** Whether the path names no one value, outside a view or past `[]` or `*`, so any variant can be there. */
+  readonly open: boolean;
 }
 
 /** How a view walks: its values, from which step they apply, and what applies a node's matching mutations. */
@@ -388,6 +390,8 @@ export interface Walk {
   readonly value: unknown;
   readonly from: number;
   readonly adjust: Adjust;
+  /** Whether it has no values, and only applies the mutations that always do. */
+  readonly open?: boolean;
 }
 
 /** The items of an array without `items`, which are strings, as one object, so its validator is kept. */
@@ -417,6 +421,7 @@ export function locate(
   let dependentOn: string | undefined;
   let around: unknown;
   let excluded = false;
+  let open = !walk || Boolean(walk.open);
   const mpath = [...start.mpath];
   const scopes = [...start.scopes];
 
@@ -440,7 +445,7 @@ export function locate(
         // In a view, a field of a variant the value does not say it is does not apply.
         if (other && hasField(other, step.key)) {
           variant = other;
-          excluded = excluded || Boolean(inView);
+          excluded = excluded || Boolean(inView && !open);
         }
       }
       // An object that can be null has the fields of its other branch.
@@ -486,6 +491,7 @@ export function locate(
       node = resolved.additionalProperties;
       mpath.push("*");
       // `*` names no one value.
+      open = true;
       if (inView) {
         around = value;
         value = undefined;
@@ -497,9 +503,10 @@ export function locate(
     if (resolved.type !== "array") return undefined;
     node = resolved.items === undefined ? STRING_ITEMS : resolved.items;
     mpath.push("[]");
+    open = open || step.kind === "items";
     if (inView)
       value = step.kind === "index" && Array.isArray(value) ? value[step.index] : undefined;
   }
 
-  return { node, mpath, scopes, value, required, dependentOn, around, excluded };
+  return { node, mpath, scopes, value, required, dependentOn, around, excluded, open };
 }

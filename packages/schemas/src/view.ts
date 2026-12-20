@@ -94,7 +94,8 @@ function mapChildren(node: Node, map: (child: unknown, key?: string, many?: stri
  * node for the value there, and what its keywords read in their place.
  * References are inlined, so each use of a schema, such as a billing and a
  * shipping address, resolves for its own value. Items and the values of an
- * open object resolve for no value, since each is its own.
+ * open object resolve for no value, since each is its own, and keep every
+ * variant to choose from, as a node does outside a view.
  */
 export function resolveTree(
   node: unknown,
@@ -105,6 +106,8 @@ export function resolveTree(
   read?: Reader,
   /** The object the node's value sits in, whose fields a lookup's key can read. */
   around?: unknown,
+  /** Whether the node stands for no one value. */
+  open = false,
   seen: string[] = [],
 ): unknown {
   const adjusted = adjust(node, value);
@@ -114,8 +117,8 @@ export function resolveTree(
       ? describeKeywords(adjusted, read, around, sameJson)
       : adjusted;
   const key = current.schema;
-  const variant = typeof key === "string" ? undefined : variantFor(current, value, resolve);
-  if (variant) return resolveTree(variant, value, adjust, resolve, read, around, seen);
+  const variant = open || typeof key === "string" ? undefined : variantFor(current, value, resolve);
+  if (variant) return resolveTree(variant, value, adjust, resolve, read, around, open, seen);
   if (typeof key !== "string") {
     // What the value's own keys bring is required of it as any key is.
     if (isPlainObject(current.dependentRequired))
@@ -131,13 +134,17 @@ export function resolveTree(
         read,
         // A field's and an open value's is this object. An item's is the one around its list.
         name !== undefined || many === "*" ? value : around,
+        open || many !== undefined,
         seen,
       ),
     );
   }
   const target = seen.indexOf(key) === -1 ? referenceOf(current, resolve) : undefined;
   if (!target) return current;
-  const inner = resolveTree(target, value, adjust, resolve, read, around, [...seen, key]) as Node;
+  const inner = resolveTree(target, value, adjust, resolve, read, around, open, [
+    ...seen,
+    key,
+  ]) as Node;
   // The reference's own annotations win over the referenced schema's, as they do outside a view.
   return assignOwn({}, inner, {
     annotations: assignOwn({}, inner.annotations, current.annotations),

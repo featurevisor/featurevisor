@@ -384,6 +384,15 @@ function onlyReading(schema: any): any {
   ]);
 }
 
+/** A value as a form posts it, each field by its path. */
+function dataOf(value: unknown, path = "", data = new URLSearchParams()): URLSearchParams {
+  if (value && typeof value === "object")
+    for (const [key, each] of Object.entries(value))
+      dataOf(each, path ? `${path}.${key}` : key, data);
+  else if (path) data.append(path, String(value ?? ""));
+  return data;
+}
+
 /** The fields excluded in a view, by path, without the ones inside them. */
 const excludedIn = (view: any): string[] =>
   view.fields.flatMap((field: any) => (field.excluded ? [field.path] : excludedIn(field)));
@@ -590,6 +599,38 @@ describe("what a form shows agrees with what validating says", () => {
         );
         same(shown(handle.withInput(changed)), shown(handle.withInput(value)));
       }
+    },
+  );
+
+  each(
+    "a mutation that always applies and changes nothing changes nothing",
+    ({ schema, handle, value, same }) => {
+      const { form, shared } = schema;
+      const idle = {
+        key: "idle",
+        conditions: "*",
+        operations: [{ op: "set", path: ["annotations", "note"], value: "x" }],
+      };
+      const other = handleOf({
+        form: { ...form, mutations: [...(form.mutations || []), idle] },
+        shared,
+      });
+      const shown = (field: any): unknown => [
+        field.path,
+        field.renderAs,
+        field.constraints,
+        field.options,
+        field.excluded,
+        field.fields.map(shown),
+      ];
+      same(shown(other), shown(handle));
+      const data = dataOf(value);
+      same(other.fromFormData(data), handle.fromFormData(data));
+      for (const { path } of fieldsIn(schema, value))
+        same(
+          told(issuesOf(other.field(path), get(value, path))),
+          told(issuesOf(handle.field(path), get(value, path))),
+        );
     },
   );
 
