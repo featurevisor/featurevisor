@@ -36,6 +36,7 @@ import {
   type SchemaLintView,
 } from "./schemaEmbed";
 import { getSchemaExclusionFindings } from "./schemaReading";
+import { getSchemaRuleFindings } from "./schemaRules";
 import { getEmbeddedSchemaKey } from "../builder/schemas";
 import { getSchemaMessages } from "../schemaMessages";
 import { hasEmbed } from "../schemaNodes";
@@ -1546,11 +1547,17 @@ export async function lintProject(
               view.schemasByKey,
               Array.isArray(projectConfig.environments) ? projectConfig.environments : undefined,
             );
+            // Rules that do nothing, and those no value can meet, in the file as it is written.
+            const ruleFindings = getSchemaRuleFindings(
+              parsed,
+              view.schemasByKey,
+              loop ? undefined : key,
+            );
+            const ofRules = [...ruleFindings, ...mutationFindings, ...exclusionFindings];
             return {
               errors: [
                 ...annotationFindings.errors,
-                ...mutationFindings.filter((finding) => !finding.warning),
-                ...exclusionFindings.filter((finding) => !finding.warning),
+                ...ofRules.filter((finding) => !finding.warning),
               ] as Finding[],
               loops: loop
                 ? [
@@ -1561,9 +1568,7 @@ export async function lintProject(
                     },
                   ]
                 : [],
-              mutationWarnings: [...mutationFindings, ...exclusionFindings].filter(
-                (finding) => finding.warning,
-              ),
+              mutationWarnings: ofRules.filter((finding) => finding.warning),
               annotationWarnings: annotationFindings.warnings,
               messageWarnings: getMessageWarnings(parsed, view.schemasByKey),
             };

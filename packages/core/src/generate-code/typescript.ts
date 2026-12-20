@@ -105,7 +105,11 @@ function buildObjectTypeFromSchema(
       schemaTypeNames,
       position,
     );
-    const indexType = [additionalType, propUnion].filter(Boolean).join(" | ");
+    // TypeScript asks that each property fits the index, so one that can be missing needs it to be, too.
+    const optional = Object.keys(props).some((key) => !(schema.required || []).includes(key));
+    const indexType = [additionalType, propUnion, optional ? "undefined" : ""]
+      .filter(Boolean)
+      .join(" | ");
     return `{ ${propEntries.join("; ")}; [key: string]: ${indexType} }`;
   }
 
@@ -272,6 +276,28 @@ function getPascalCase(str) {
   return pascalCased;
 }
 
+/**
+ * The type each key generates, such as `SignUpSchema` for `signUp`. A name
+ * cannot start with a digit, and two keys cannot share one, since only the
+ * last would have a type and code would read the wrong one.
+ */
+function getTypeNames(keys: string[], suffix: "Schema" | "Attribute"): Record<string, string> {
+  const names: Record<string, string> = {};
+  const keyByName = new Map<string, string>();
+  for (const key of keys) {
+    const name = `${getPascalCase(key).replace(/^(?=\d)/, "_")}${suffix}`;
+    const other = keyByName.get(name);
+    if (other !== undefined)
+      throw new FeaturevisorCLIError(
+        `${suffix}s "${other}" and "${key}" would both generate the type ${name}. Rename one of them.`,
+        { code: "generated_type_conflict", details: { type: name, keys: [other, key] } },
+      );
+    keyByName.set(name, key);
+    names[key] = name;
+  }
+  return names;
+}
+
 function getRelativePath(from, to) {
   const relativePath = path.relative(from, to);
 
@@ -353,10 +379,7 @@ function generateSchemasFileContent(
     importSchemasPath: string;
   },
 ): string {
-  const schemaTypeNames: Record<string, string> = {};
-  for (const k of schemaKeys) {
-    schemaTypeNames[k] = getPascalCase(k) + "Schema";
-  }
+  const schemaTypeNames = getTypeNames(schemaKeys, "Schema");
   const lines: string[] = [];
   if (options.createSchemas) {
     lines.push(
@@ -579,6 +602,7 @@ export function useValidation(
 function generateAttributesFileContent(
   attributes: Array<Attribute & { key: string; typescriptType: string }>,
   schemaTypeNames: Record<string, string>,
+  attributeTypeNames: Record<string, string>,
 ): string {
   const schemaTypesUsed = new Set<string>();
 
@@ -591,10 +615,9 @@ function generateAttributesFileContent(
   }
 
   const importLine = formatTypeImport(Array.from(schemaTypesUsed).sort(), "./schemas.js");
-  const lines = attributes.map((attribute) => {
-    const typeName = `${getPascalCase(attribute.key)}Attribute`;
-    return `export type ${typeName} = ${attribute.typescriptType};`;
-  });
+  const lines = attributes.map(
+    ({ key, typescriptType }) => `export type ${attributeTypeNames[key]} = ${typescriptType};`,
+  );
 
   return `${importLine}${lines.join("\n")}\n`;
 }
@@ -733,10 +756,7 @@ export async function generateTypeScriptCodeForProject(
     );
   }
 
-  const schemaTypeNames: Record<string, string> = {};
-  for (const k of schemaKeys) {
-    schemaTypeNames[k] = getPascalCase(k) + "Schema";
-  }
+  const schemaTypeNames = getTypeNames(schemaKeys, "Schema");
 
   // instance
   const instanceFilePath = path.join(outputPath, "instance.ts");
@@ -745,7 +765,6 @@ export async function generateTypeScriptCodeForProject(
 
   // attributes
   const attributes: (Attribute & { typescriptType: string })[] = [];
-  const attributeTypeNames: Record<string, string> = {};
 
   for (const attributeKey of attributeFiles) {
     const parsedAttribute = await datasource.readAttribute(attributeKey);
@@ -766,12 +785,16 @@ export async function generateTypeScriptCodeForProject(
       key: attributeKey,
       typescriptType,
     });
-    attributeTypeNames[attributeKey] = `${getPascalCase(attributeKey)}Attribute`;
   }
 
+  const attributeTypeNames = getTypeNames(
+    attributes.map(({ key }) => key),
+    "Attribute",
+  );
   const attributesFileContent = generateAttributesFileContent(
     attributes as Array<Attribute & { key: string; typescriptType: string }>,
     hasSchemasFile ? schemaTypeNames : {},
+    attributeTypeNames,
   );
   const attributesFilePath = path.join(outputPath, "attributes.ts");
   // A project without attributes still gets a module, which `index.ts` exports from.

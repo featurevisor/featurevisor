@@ -1,0 +1,187 @@
+import type { Schema } from "@featurevisor/types";
+
+import { forEachSchemaChild, isSchemaNode, type SchemaNode } from "../schemaNodes";
+
+type Path = (string | number)[];
+
+export interface RuleFinding {
+  path: Path;
+  message: string;
+  code?: string;
+  warning?: boolean;
+}
+
+/**
+ * The types each rule reads a value of. `@featurevisor/schemas` reads only the
+ * rules of a node's own type, so one beside another type does nothing. The rest
+ * of the keywords that go with a type, such as `exclusiveMinimum`, are newer
+ * and an error there.
+ */
+const RULE_TYPES: Readonly<Record<string, readonly string[]>> = {
+  minLength: ["string"],
+  maxLength: ["string"],
+  pattern: ["string"],
+  minimum: ["integer", "number"],
+  maximum: ["integer", "number"],
+  items: ["array"],
+  minItems: ["array"],
+  maxItems: ["array"],
+  uniqueItems: ["array"],
+  properties: ["object"],
+  required: ["object"],
+  additionalProperties: ["object"],
+};
+
+/** What an `enum` without a value says, which several mutations can leave between them. */
+export const NO_CHOICE = "`enum` lists no value, so nothing passes.";
+
+const list = (types: readonly string[]) => types.map((type) => `\`type: ${type}\``).join(" or ");
+const show = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+
+/** What a branch says of a value, without what it says about it, as text to compare. */
+function rulesText(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(rulesText).join()}]`;
+  if (!isSchemaNode(value)) return JSON.stringify(value) ?? "undefined";
+  const keys = Object.keys(value)
+    .filter((key) => !["description", "annotations", "messages"].includes(key))
+    .sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${rulesText(value[key])}`).join()}}`;
+}
+
+/** Whether a branch takes every whole number, beside one that takes nothing else. */
+function takesWhatIntegersAre(branch: unknown, other: unknown): boolean {
+  return (
+    isSchemaNode(branch) &&
+    isSchemaNode(other) &&
+    other.type === "integer" &&
+    rulesText(branch) === rulesText({ type: "number" })
+  );
+}
+
+/** A text choice or constant that `trim` leaves nothing to match, since it has white space around it. */
+function untrimmed(node: SchemaNode): [unknown, Path][] {
+  if (node.trim !== true) return [];
+  const literals: [unknown, Path][] = [
+    ...(Array.isArray(node.enum) ? node.enum : []).map(
+      (value, index) => [value, ["enum", index]] as [unknown, Path],
+    ),
+    ...(node.const === undefined ? [] : ([[node.const, ["const"]]] as [unknown, Path][])),
+  ];
+  return literals.filter(([value]) => typeof value === "string" && value !== value.trim());
+}
+
+/**
+ * Where a schema asks a value to hold itself without end, through keys it
+ * requires, lists that cannot be empty and references, so no value is finite
+ * enough to pass. A `oneOf` lets it stop unless every branch goes on.
+ */
+function findEndlessRule(
+  node: unknown,
+  schemasByKey: Record<string, Schema>,
+  through: readonly string[],
+  path: Path = [],
+): { path: Path; key: string } | undefined {
+  if (!isSchemaNode(node)) return undefined;
+  if (typeof node.schema === "string") {
+    const key = node.schema;
+    // One that comes back without starting here is that other schema's own to report.
+    if (through.includes(key)) return key === through[0] ? { path, key } : undefined;
+    const found = findEndlessRule(schemasByKey[key], schemasByKey, [...through, key]);
+    return found && { path, key: found.key };
+  }
+  if (Array.isArray(node.oneOf)) {
+    const found = node.oneOf.map((branch, index) =>
+      findEndlessRule(branch, schemasByKey, through, [...path, "oneOf", index]),
+    );
+    return found.length > 0 && found.every(Boolean) ? found[0] : undefined;
+  }
+  if (node.type === "array" && typeof node.minItems === "number" && node.minItems > 0)
+    return findEndlessRule(node.items, schemasByKey, through, [...path, "items"]);
+  if (!isSchemaNode(node.properties) || !Array.isArray(node.required)) return undefined;
+  for (const key of node.required) {
+    const field = typeof key === "string" ? node.properties[key] : undefined;
+    if (isSchemaNode(field) && field.excluded === true) continue;
+    const found = findEndlessRule(field, schemasByKey, through, [...path, "properties", key]);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * Rules of a schema that pass every other check and still do nothing, which
+ * are warnings, or that no value can meet, which are errors. `key` is the
+ * schema's own, to find one that asks for itself without end, unless its
+ * references loop at one value, which is said already.
+ */
+export function getSchemaRuleFindings(
+  root: unknown,
+  schemasByKey: Record<string, Schema>,
+  key?: string,
+): RuleFinding[] {
+  const findings: RuleFinding[] = [];
+  const idle = (path: Path, message: string) =>
+    findings.push({ path, message, code: "rule_without_effect", warning: true });
+
+  const visit = (node: unknown, path: Path) => {
+    if (!isSchemaNode(node)) return;
+    const { type } = node;
+    if (typeof type === "string")
+      for (const [rule, types] of Object.entries(RULE_TYPES))
+        if (node[rule] !== undefined && !types.includes(type))
+          idle([...path, rule], `\`${rule}\` goes with ${list(types)}, so it does nothing here.`);
+
+    if (node.const !== undefined && node.enum !== undefined)
+      idle([...path, "enum"], "`const` allows one value, so `enum` beside it does nothing.");
+
+    for (const rule of ["required", "enum"]) {
+      const listed = node[rule];
+      if (!Array.isArray(listed)) continue;
+      const texts = listed.map(rulesText);
+      listed.forEach((value, index) => {
+        if (texts.indexOf(texts[index]) !== index)
+          idle([...path, rule, index], `\`${show(value)}\` is listed twice.`);
+      });
+    }
+    if (Array.isArray(node.enum) && node.enum.length === 0)
+      findings.push({
+        path: [...path, "enum"],
+        message: NO_CHOICE,
+      });
+
+    for (const [value, at] of untrimmed(node))
+      findings.push({
+        path: [...path, ...at],
+        message: `\`trim\` reads text without the white space around it, so ${JSON.stringify(value)} never matches. Write it without.`,
+      });
+
+    if (Array.isArray(node.oneOf)) {
+      const branches = node.oneOf;
+      const texts = branches.map(rulesText);
+      branches.forEach((branch, index) => {
+        const same = texts.indexOf(texts[index]);
+        // Two choices of one constant are said to be so already.
+        if (same !== index && !(isSchemaNode(branch) && branch.const !== undefined))
+          findings.push({
+            path: [...path, "oneOf", index],
+            message: `This branch takes the same values as branch ${same + 1}. \`oneOf\` takes a value that matches exactly one branch, so neither ever passes.`,
+          });
+        if (branches.some((other) => takesWhatIntegersAre(branch, other)))
+          findings.push({
+            path: [...path, "oneOf", index],
+            message:
+              "This branch takes every number, and another takes integers, so an integer matches both. `oneOf` takes a value that matches exactly one branch. Use `type: number` alone.",
+          });
+      });
+    }
+    forEachSchemaChild(node, (child, parts) => visit(child, [...path, ...parts]));
+  };
+  visit(root, []);
+
+  const endless = key === undefined ? undefined : findEndlessRule(root, schemasByKey, [key]);
+  if (endless)
+    findings.push({
+      path: endless.path,
+      message: `Nothing passes this: each value must hold another of schema "${endless.key}", and so on without end. Leave it out of \`required\`, or let its list be empty.`,
+    });
+  return findings;
+}

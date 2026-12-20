@@ -256,8 +256,7 @@ defaultValue:
       "form schema",
       "broken mutations.qa",
       "broken mutations.dev.0.mutate.properties.nam.minLength",
-      // A maxLength below minLength fails twice, once for each bound.
-      "broken mutations.staging.0",
+      // A maxLength below minLength, which two checks find, is said once.
       "broken mutations.staging.0",
       "broken mutations.production.0.conditions.input",
       "broken mutations.production.0.mutate.properties.age.type",
@@ -268,7 +267,7 @@ defaultValue:
     expect(messages).toEqual(
       expect.arrayContaining([
         'Unknown environment "qa". Environments: dev, staging, production.',
-        "`properties.nam.minLength` reaches nothing: `properties.nam` is not there. A mutation changes what exists, and creates no objects on the way.",
+        '`properties.nam.minLength` reaches nothing: `properties.nam` is not there. Did you mean "name"? A mutation changes what exists, and creates no objects on the way.',
         "`input('agee')` names no field of this node, whose fields are name, age. Paths are relative to the node a mutation or an issue sits on.",
         expect.stringContaining("A mutation cannot change a `type`"),
         'Mutation key "older" is used twice in this node.',
@@ -2002,7 +2001,7 @@ issues:
       ],
       [
         "mutations.production.0.mutations.1.mutate.properties.nickame.maxLength",
-        "`properties.nickame.maxLength` reaches nothing: `properties.nickame` is not there. A mutation changes what exists, and creates no objects on the way.",
+        '`properties.nickame.maxLength` reaches nothing: `properties.nickame` is not there. Did you mean "nickname"? A mutation changes what exists, and creates no objects on the way.',
       ],
       [
         "mutations.production.0.mutations.2.mutate",

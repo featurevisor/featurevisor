@@ -1714,7 +1714,8 @@ describe("generate-code/typescript for a project with schemas only", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("compiles with tsc, though no feature or global variable gives getVariable a key", async () => {
+  /** Generates the project's code, and returns where it is. */
+  async function generate() {
     const outputPath = path.join(root, "generated");
     fs.mkdirSync(outputPath, { recursive: true });
     const projectConfig = getProjectConfig(root);
@@ -1729,7 +1730,42 @@ describe("generate-code/typescript for a project with schemas only", () => {
     } finally {
       log.mockRestore();
     }
+    return outputPath;
+  }
 
+  const addSchema = (key: string, body: string) =>
+    fs.writeFileSync(
+      path.join(root, `schemas/${key}.yml`),
+      `description: ${key}\ntags: [web]\n${body}`,
+    );
+
+  it("compiles a key that starts with a digit, and an object that takes other keys beside its own", async () => {
+    addSchema(
+      "2fa",
+      `type: object
+properties:
+  code: { type: string }
+  digits: { type: integer }
+required: [code]
+additionalProperties: { type: boolean }
+`,
+    );
+    const outputPath = await generate();
+    expect(fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8")).toContain(
+      "export type _2faSchema = { code: string; digits?: number; [key: string]: boolean | string | number | undefined };",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
+  it("fails when two keys would share a type, rather than typing one as the other", async () => {
+    addSchema("sign_up", "type: string\n");
+    await expect(generate()).rejects.toThrow(
+      'Schemas "signUp" and "sign_up" would both generate the type SignUpSchema. Rename one of them.',
+    );
+  });
+
+  it("compiles with tsc, though no feature or global variable gives getVariable a key", async () => {
+    const outputPath = await generate();
     expect(fs.readFileSync(path.join(outputPath, "functions.ts"), "utf8")).toContain(
       "  featureKeyOrVariableKey: string,",
     );

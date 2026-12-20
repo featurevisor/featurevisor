@@ -24,12 +24,15 @@ import {
 } from "../schemaNodes";
 import { forEachSchemaRead } from "../schemaReads";
 import { getInputLeafIssues } from "./conditionSchema";
+import { suggestKey } from "./diagnostics";
 import { getMessagePlaceholders } from "./messagePlaceholders";
+import { getMessageWarnings } from "./messageWarnings";
 import { valueMatchesSchema } from "./featureSchema";
 import { findReservedSchemaNames } from "./reservedNames";
 import { getSchemaAnnotationFindings, showChoice } from "./schemaAnnotations";
 import { containsEmbed } from "./schemaEmbed";
 import { changesReading } from "./schemaReading";
+import { getSchemaRuleFindings, NO_CHOICE } from "./schemaRules";
 import { getSchemaReadFindings } from "./schemaReads";
 
 type Node = SchemaNode;
@@ -146,6 +149,19 @@ function missingPart(target: unknown, operation: VariableMutationOperation): num
     current = next;
   }
   return undefined;
+}
+
+/** What to write instead of a path whose part at an index is not there, where lint can tell. */
+function missingHint(target: unknown, { op, path }: VariableMutationOperation, index: number) {
+  const part = path[index];
+  const owner = path.slice(0, index).reduce<unknown>(step, target);
+  if (Array.isArray(owner) && typeof part === "string" && /^\d+$/.test(part))
+    return ` An item of a list is named by its index in brackets, such as \`${readable([...path.slice(0, index), Number(part)], index)}\`.`;
+  if (index === path.length - 1 && /append|prepend/i.test(op) && typeof part === "string")
+    return ` Write \`${part}: []\` there first, for the mutation to add to.`;
+  return isSchemaNode(owner) && typeof part === "string"
+    ? suggestKey(part, Object.keys(owner), { transpositions: true })
+    : "";
 }
 
 /** The part of an operation's path that reads its value, when the path goes on inside the read, or undefined. */
@@ -461,7 +477,7 @@ export function getSchemaMutationFindings(
       if (missing !== undefined) {
         findings.push({
           path: at,
-          message: `\`${notation}\` reaches nothing: \`${readable(operation.path, missing)}\` is not there. A mutation changes what exists, and creates no objects on the way.`,
+          message: `\`${notation}\` reaches nothing: \`${readable(operation.path, missing)}\` is not there.${missingHint(target, operation, missing)} A mutation changes what exists, and creates no objects on the way.`,
         });
         return;
       }
@@ -525,6 +541,8 @@ export function getSchemaMutationFindings(
   );
   // What the schema reads as written, reported where it is, and then once for what mutations write.
   const reportedReads = new Set<string>();
+  const reportedMessages = new Set(getMessageWarnings(root, schemasByKey).map(findingKey));
+  const reportedRules = new Set(getSchemaRuleFindings(root, schemasByKey).map(findingKey));
   for (const finding of getSchemaReadFindings(root, schemasByKey, options.readOther)) {
     reportedReads.add(findingKey(finding));
     findings.push(finding);
@@ -546,7 +564,7 @@ export function getSchemaMutationFindings(
   };
 
   /** Reports a resolved or mutated schema's issues under the entry that made it, and whether it passed. */
-  const validate = (schema: unknown, path: Path, what: string): boolean => {
+  const validate = (schema: unknown, path: Path, what: string, together = false): boolean => {
     for (const reserved of findReservedSchemaNames(schema)) {
       if (reportedNames.has(findingKey(reserved))) continue;
       reportedNames.add(findingKey(reserved));
@@ -558,6 +576,19 @@ export function getSchemaMutationFindings(
     }
     const result = schemaZodSchema.safeParse(schema);
     if (result.success) {
+      // A mutation can write a rule that does nothing, or leave one nothing passes.
+      for (const finding of getSchemaRuleFindings(schema, schemasByKey)) {
+        if (reportedRules.has(findingKey(finding))) continue;
+        reportedRules.add(findingKey(finding));
+        // Mutations that each take choices away need not match together, so that list alone can be empty.
+        if (together && finding.message === NO_CHOICE) continue;
+        const where = readable(finding.path, finding.path.length) || "the root";
+        findings.push({
+          ...finding,
+          path,
+          message: `${what}${finding.warning ? ":" : ", the schema fails:"} ${finding.message} (at ${where})`,
+        });
+      }
       // A mutation can set a default, or change the rules a default must pass.
       for (const at of failingDefaults(schema, [], schemasByKey)) {
         // By the parts of the path, since a field's name can hold a dot.
@@ -576,6 +607,17 @@ export function getSchemaMutationFindings(
           path,
           message: `${what}: ${finding.message} (at ${readable(finding.path, finding.path.length)})`,
           ...(finding.code ? { code: finding.code } : {}),
+        });
+      }
+      // A mutation can word an issue that an enclosing object's messages already word.
+      for (const finding of getMessageWarnings(schema, schemasByKey)) {
+        if (reportedMessages.has(findingKey(finding))) continue;
+        reportedMessages.add(findingKey(finding));
+        findings.push({
+          path,
+          message: `${what}: ${finding.message} (at ${readable(finding.path, finding.path.length)})`,
+          code: finding.code,
+          warning: true,
         });
       }
       // A mutation can write annotations, or change what they are checked against.
@@ -602,12 +644,12 @@ export function getSchemaMutationFindings(
       }
       return true;
     }
-    for (const issue of result.error.issues) {
-      findings.push({
-        path,
-        message: `${what}, the schema fails: ${issue.message} (at ${issue.path.join(".") || "the root"})`,
-      });
-    }
+    // Two checks can find one thing, such as a lower bound above the upper one.
+    const messages = result.error.issues.map(
+      (issue) =>
+        `${what}, the schema fails: ${issue.message} (at ${issue.path.join(".") || "the root"})`,
+    );
+    for (const message of new Set(messages)) findings.push({ path, message });
     return false;
   };
 
@@ -867,7 +909,7 @@ export function getSchemaMutationFindings(
           message: `With every mutation applied, \`${applied.failed.notation}\` of mutation "${owner.key}" cannot apply, since ${applied.reason}.`,
         });
       } else {
-        validate(withNode(root, path, applied.value), at, "With every mutation applied");
+        validate(withNode(root, path, applied.value), at, "With every mutation applied", true);
       }
     }
   };
