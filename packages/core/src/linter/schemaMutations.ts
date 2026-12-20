@@ -26,7 +26,7 @@ import { forEachSchemaRead } from "../schemaReads";
 import { getInputLeafIssues } from "./conditionSchema";
 import { suggestKey } from "./diagnostics";
 import { getMessagePlaceholders } from "./messagePlaceholders";
-import { getMessageWarnings } from "./messageWarnings";
+import { getMessageWarnings, hasTitle, UNTITLED_MESSAGE } from "./messageWarnings";
 import { valueMatchesSchema } from "./featureSchema";
 import { findReservedSchemaNames } from "./reservedNames";
 import { getSchemaAnnotationFindings, showChoice } from "./schemaAnnotations";
@@ -842,13 +842,30 @@ export function getSchemaMutationFindings(
         if (typeof entry.message === "string") {
           // Every issue carries `refine` and `title`, and an entry's issue its own params too.
           const names = ["refine", "title", ...Object.keys(params || {})];
-          for (const placeholder of getMessagePlaceholders(entry.message)) {
+          const placeholders = getMessagePlaceholders(entry.message);
+          for (const placeholder of placeholders) {
             if (names.includes(placeholder)) continue;
             findings.push({
               path: [...here, "message"],
               message: `Placeholder "{${placeholder}}" is neither a param of this issue nor one every issue carries. Use ${names.map((name) => `{${name}}`).join(", ")}, add it to \`params\`, or write {{ and }} for literal braces.`,
             });
           }
+          // `{title}` is the title of the field the issue sits at, or of the node without a path.
+          const targets = Array.isArray(paths)
+            ? paths.map((fieldPath) =>
+                typeof fieldPath === "string" ? fieldAt(node, fieldPath, schemasByKey) : undefined,
+              )
+            : [node];
+          if (
+            placeholders.includes("title") &&
+            targets.some((target) => target && !hasTitle(target, schemasByKey))
+          )
+            findings.push({
+              path: [...here, "message"],
+              message: UNTITLED_MESSAGE,
+              code: "message_without_title",
+              warning: true,
+            });
         }
         visitEntries(nested, [...here, "issues"], reads);
       });

@@ -1,5 +1,7 @@
 import type { Schema } from "@featurevisor/types";
 
+import { getMessagePlaceholders } from "./messagePlaceholders";
+import { SCHEMA_ISSUE_PARAMS } from "./schema";
 import {
   forEachSchemaChild,
   hasOwn,
@@ -14,8 +16,27 @@ type Path = (string | number)[];
 
 export interface MessageWarning {
   path: Path;
-  code: "message_never_shown" | "message_worded_twice";
+  code: "message_never_shown" | "message_worded_twice" | "message_without_title";
   message: string;
+}
+
+/** What lint says of a message with `{title}` where no title can fill it. */
+export const UNTITLED_MESSAGE =
+  "`{title}` is the field's `title` annotation, and this field has none, so the message leaves it empty. Give the field a title, or word the message without it.";
+
+/** Whether a node has a `title` annotation, its own or, through a reference, the schema's. */
+export function hasTitle(
+  node: unknown,
+  schemas: Record<string, Schema>,
+  seen: string[] = [],
+): boolean {
+  if (!isSchemaNode(node)) return false;
+  const annotations = isSchemaNode(node.annotations) ? node.annotations : undefined;
+  if (annotations && typeof annotations.title === "string" && annotations.title.trim() !== "")
+    return true;
+  const key = node.schema;
+  if (typeof key !== "string" || seen.includes(key)) return false;
+  return hasTitle(schemas[key], schemas, [...seen, key]);
 }
 
 /** Codes that need a value of one type, so a message for them on a field of another never shows. */
@@ -78,26 +99,35 @@ function nodeTypes(node: Node | undefined, schemas: Record<string, Schema>): str
   return undefined;
 }
 
-/** The node a field of `node` is, through references and type selected `oneOf` branches. */
-function field(
+/** The node a field of `node` is as written, its own annotations included, through `oneOf` branches. */
+function writtenField(
   node: Node | undefined,
   key: string,
   schemas: Record<string, Schema>,
-): Node | undefined {
+): unknown {
   if (!node) return undefined;
   const branches = Array.isArray(node.oneOf)
     ? node.oneOf.map((branch) => resolveSchemaNode(branch, schemas))
     : [node];
   for (const branch of branches) {
     if (!branch) continue;
-    if (key === "[]" && branch.type === "array") return resolveSchemaNode(branch.items, schemas);
+    if (key === "[]" && branch.type === "array") return branch.items;
     if (key === "*" && isSchemaNode(branch.additionalProperties))
-      return resolveSchemaNode(branch.additionalProperties, schemas);
+      return branch.additionalProperties;
     if (isSchemaNode(branch.properties) && hasOwn(branch.properties, key)) {
-      return resolveSchemaNode(branch.properties[key], schemas);
+      return branch.properties[key];
     }
   }
   return undefined;
+}
+
+/** The node a field of `node` is, through references and type selected `oneOf` branches. */
+function field(
+  node: Node | undefined,
+  key: string,
+  schemas: Record<string, Schema>,
+): Node | undefined {
+  return resolveSchemaNode(writtenField(node, key, schemas), schemas);
 }
 
 function neverShown(
@@ -136,7 +166,8 @@ export function getMessageWarnings(
   const warnings: MessageWarning[] = [];
   type Enclosing = { messages: Node; fieldPath: string[] };
 
-  const checkMap = (owner: Node | undefined, messages: Node, path: Path) => {
+  /** `written` is the node as written, whose own title an issue at it carries, beside the schema it references. */
+  const checkMap = (owner: Node | undefined, written: unknown, messages: Node, path: Path) => {
     for (const [key, value] of Object.entries(messages)) {
       if (typeof value === "string") {
         const reason = neverShown(key, owner, schemas);
@@ -146,9 +177,23 @@ export function getMessageWarnings(
             code: "message_never_shown",
             message: `This message never shows: ${reason}.`,
           });
+        } else if (
+          owner &&
+          SCHEMA_ISSUE_PARAMS[key]?.includes("title") &&
+          getMessagePlaceholders(value).includes("title") &&
+          !hasTitle(written, schemas)
+        ) {
+          warnings.push({
+            path: [...path, key],
+            code: "message_without_title",
+            message: UNTITLED_MESSAGE,
+          });
         }
       } else if (isSchemaNode(value)) {
-        checkMap(field(owner, key, schemas), value, [...path, key]);
+        checkMap(field(owner, key, schemas), writtenField(owner, key, schemas), value, [
+          ...path,
+          key,
+        ]);
       }
     }
   };
@@ -164,7 +209,7 @@ export function getMessageWarnings(
     const messages = isSchemaNode(node.messages) ? node.messages : undefined;
 
     if (messages) {
-      checkMap(resolveSchemaNode(node, schemas), messages, [...path, "messages"]);
+      checkMap(resolveSchemaNode(node, schemas), node, messages, [...path, "messages"]);
       for (const [code, value] of Object.entries(messages)) {
         if (typeof value !== "string") continue;
         if (inUnselectableBranch) {

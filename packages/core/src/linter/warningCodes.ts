@@ -16,6 +16,7 @@ export const LINT_WARNING_CODES = [
   "expression_negation_intent",
   "expression_semver_text",
   "message_never_shown",
+  "message_without_title",
   "message_worded_twice",
   "mixed_list",
   "mutation_order_changed",

@@ -629,6 +629,93 @@ messages:
     ]);
   });
 
+  test("warns about {title} in a message where no title fills it", async () => {
+    const warnings = await lintWarnings({
+      "schemas/address.yml": `description: An address
+
+type: object
+
+annotations:
+  title: Address
+
+properties:
+  city:
+    type: string
+
+required: [city]
+`,
+      "schemas/order.yml": `description: An order
+
+type: object
+
+properties:
+  quantity:
+    type: integer
+    minimum: 1
+    messages:
+      minimum: "{title} starts at {minimum}"
+  note:
+    type: string
+    maxLength: 10
+    annotations:
+      title: Note
+    messages:
+      maxLength: "{title} is too long"
+  billing:
+    schema: address
+    messages:
+      required: "{title} is needed"
+  shipping:
+    schema: address
+  labels:
+    type: object
+    additionalProperties:
+      type: string
+      minLength: 2
+
+required: [billing]
+
+messages:
+  note:
+    minLength: "{title} is too short"
+  shipping:
+    required: "{title} please"
+  labels:
+    "*":
+      minLength: "{title} needs two letters"
+
+issues:
+  - key: noteHoldsQuantity
+    conditions:
+      input: note
+      operator: equals
+      value: "1"
+    path: note
+    message: "{title} is not a quantity"
+  - key: quantityTooHigh
+    conditions:
+      input: quantity
+      operator: greaterThan
+      value: 99
+    path: quantity
+    message: "{title} is too high"
+  - key: emptyOrder
+    conditions:
+      input: quantity
+      operator: notExists
+    message: "{title} has nothing in it"
+`,
+    });
+
+    // A title of its own, or of the schema a field references, fills it. None at all leaves it empty.
+    expect(warnings).toEqual([
+      { code: "message_without_title", at: "issues.1.message" },
+      { code: "message_without_title", at: "issues.2.message" },
+      { code: "message_without_title", at: "messages.labels.*.minLength" },
+      { code: "message_without_title", at: "properties.quantity.messages.minimum" },
+    ]);
+  });
+
   test("annotations that fit their vocabularies lint clean", async () => {
     const warnings = await lintWarnings({
       "schemas/formAnnotations.yml": `description: What our forms say about a field
