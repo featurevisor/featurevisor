@@ -819,7 +819,7 @@ export function refineSchemaMessages(
               ? '"[]" holds the messages of an array\'s items, and this node is not an array.'
               : key === "*"
                 ? '"*" holds the messages of the values `additionalProperties` allows, and this node allows none.'
-                : `Unknown field "${key}" in messages. A map in \`messages\` is a field of the node, such as one of its \`properties\`, "[]" for an array's items or "*" for an open object's values.`,
+                : `Unknown field "${key}" in messages. A map in \`messages\` is a field of the node, such as one of its \`properties\`, a key an open object requires, "[]" for an array's items or "*" for an open object's values.`,
           path: [...path, key],
         });
         continue;

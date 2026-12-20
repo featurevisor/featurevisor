@@ -217,7 +217,10 @@ ${messages}`;
     ]);
     // A key it does not require has no messages of its own.
     expect(await lintMessages(`  fr:\n    required: French\n`)).toEqual([
-      ["messages.fr", expect.stringContaining('Unknown field "fr" in messages')],
+      [
+        "messages.fr",
+        'Unknown field "fr" in messages. A map in `messages` is a field of the node, such as one of its `properties`, a key an open object requires, "[]" for an array\'s items or "*" for an open object\'s values.',
+      ],
     ]);
   });
 
