@@ -115,6 +115,92 @@ describe("useSchema", () => {
     expect((result as { issues: { message: string }[] }).issues[0].message).toBe("second");
   });
 
+  test("gives a new handle when its rules change, and the same one until then", () => {
+    const limited: DatafileSchema = {
+      hash: "l1",
+      type: "object",
+      properties: { deposit: { type: "integer", maximum: { attribute: "limit" } as never } },
+    };
+    const f = createFeaturevisor({
+      datafile: datafile({ signUp, limited }) as never,
+      context: { limit: 5 },
+    });
+    const seen: Record<string, unknown[]> = { signUp: [], limited: [] };
+    const fieldsSeen = new Set<unknown>();
+    function Form({ name }: { name: string }) {
+      const handle = useSchema(name);
+      seen[name].push(handle);
+      if (name === "signUp") fieldsSeen.add(handle.field("username"));
+      return null;
+    }
+    let setScope: (context: Record<string, number>) => void = () => {};
+    function Page() {
+      const [scope, setter] = React.useState<Record<string, number>>({ other: 1 });
+      setScope = setter;
+      return (
+        <FeaturevisorScope context={scope}>
+          <Form name="signUp" />
+          <Form name="limited" />
+        </FeaturevisorScope>
+      );
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <Page />
+      </FeaturevisorProvider>,
+    );
+    const distinct = () => [new Set(seen.signUp).size, new Set(seen.limited).size];
+    expect(distinct()).toEqual([1, 1]);
+
+    // Only the schema whose rules read the context follows it, the scope's as the instance's.
+    act(() => f.setContext({ limit: 6 }));
+    expect(distinct()).toEqual([1, 2]);
+    act(() => setScope({ limit: 7 }));
+    expect(distinct()).toEqual([1, 3]);
+    expect((seen.limited[seen.limited.length - 1] as any).field("deposit").constraints.max).toBe(7);
+
+    act(
+      () =>
+        void f.setDatafile(datafile({ signUp: { ...signUp, hash: "s2" }, limited }, "2") as never),
+    );
+    expect(distinct()).toEqual([2, 3]);
+    // A field's handle is as new as its schema's, so a field given to `memo` follows too.
+    expect(fieldsSeen.size).toBe(2);
+    // One kept from before still validates, with the rules as they are now.
+    expect((seen.limited[0] as any).validate({ deposit: 8 }).issues[0].params.maximum).toBe(7);
+  });
+
+  test("a validation waiting when the rules change settles with the next one's result", async () => {
+    const f = sdk();
+    const answers: Array<(free: boolean) => void> = [];
+    const refine = [
+      {
+        key: "free",
+        path: "username",
+        check: () => new Promise<boolean>((resolve) => answers.push(resolve)),
+      },
+    ];
+    let current: any;
+    function Form() {
+      current = useSchema("signUp", { refine });
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
+    const before = current;
+    const first = before.validate({ username: "adalovelace", country: "GB" });
+    act(() => void f.setDatafile(datafile({ signUp: { ...signUp, hash: "s2" }, coupon }, "2")));
+    expect(current).not.toBe(before);
+
+    const second = current.validate({ username: "gracehopper", country: "GB" });
+    answers[answers.length - 1](false);
+    expect((await first).issues).toHaveLength(1);
+    expect(await first).toEqual(await second);
+  });
+
   test("SchemasProvider's messages apply, and an instance can be passed in", () => {
     const f = sdk();
     let message = "";
@@ -648,6 +734,35 @@ describe("useValidation", () => {
     expect(latest.validating).toBe(false);
     act(() => setCode("ABCD1234"));
     expect(latest).toEqual({ value: "ABCD1234", validating: false });
+  });
+
+  test("gives the same result and issues until they change, so an effect can depend on them", () => {
+    const f = sdk();
+    const results: any[] = [];
+    let again: () => void = () => {};
+    let setName: (name: string) => void = () => {};
+    function Field() {
+      const [name, setter] = React.useState("a");
+      setName = setter;
+      again = React.useReducer((count: number) => count + 1, 0)[1];
+      results.push(useValidation(useSchema("signUp").field("username"), name));
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <Field />
+      </FeaturevisorProvider>,
+    );
+    act(() => again());
+    expect(results).toHaveLength(2);
+    expect(results[1]).toBe(results[0]);
+
+    act(() => setName("b"));
+    // Another value with the same issue is told apart by its issue's params alone, and they are equal.
+    expect(results[2].issues).toEqual(results[0].issues);
+    act(() => setName("adalovelace"));
+    expect(results[3]).not.toBe(results[2]);
+    expect(results[3].issues).toBeUndefined();
   });
 
   test("rules answer at once, and checks in code wait for the pause", async () => {

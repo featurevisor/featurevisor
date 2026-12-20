@@ -220,16 +220,21 @@ function createAnswerKeeper(): CheckWrapper {
 
 const SUPERSEDED = Symbol("superseded by a newer validation");
 
+/** A validation still waiting on its checks, for a newer one to settle. */
+interface Flight {
+  readonly controller: AbortController;
+  readonly settleWith: (result: SchemaResult<unknown> | Promise<SchemaResult<unknown>>) => void;
+}
+
+/** The validation in flight for each of a component's handles, kept when new rules make the handles anew. */
+type Flights = WeakMap<SchemaHandleImpl, Flight>;
+
 /**
  * A component's handle: the instance's, with the latest validation winning. A
  * newer validation aborts the older one's checks, and the older one settles
  * with the newer one's result, so a slow answer never lands after a newer one.
  */
 class HookHandle {
-  private current?: {
-    controller: AbortController;
-    settleWith: (result: SchemaResult<unknown> | Promise<SchemaResult<unknown>>) => void;
-  };
   private readonly handles = new Map<SchemaHandleImpl, HookHandle>();
   private listed?: { keys: ReadonlyArray<string>; fields: HookHandle[] };
   readonly "~standard": SchemaHandleImpl["~standard"];
@@ -238,6 +243,7 @@ class HookHandle {
     readonly inner: SchemaHandleImpl,
     /** The enclosing scopes' context where the hook was called, read when validating. */
     private readonly scope: () => Context | undefined,
+    private readonly flights: Flights = new WeakMap(),
   ) {
     this["~standard"] = standardProps(this);
   }
@@ -371,7 +377,7 @@ class HookHandle {
   private wrap(inner: SchemaHandleImpl): HookHandle {
     let field = this.handles.get(inner);
     if (!field) {
-      field = new HookHandle(inner, this.scope);
+      field = new HookHandle(inner, this.scope, this.flights);
       this.handles.set(inner, field);
     }
     return field;
@@ -387,8 +393,9 @@ class HookHandle {
     }
     const release = () => outer && outer.removeEventListener("abort", forward);
 
-    const previous = this.current;
-    this.current = undefined;
+    const { flights, inner } = this;
+    const previous = flights.get(inner);
+    flights.delete(inner);
     // Called once this validation has joined the checks they share, so none is asked twice.
     const supersede = (next: SchemaResult<unknown> | Promise<SchemaResult<unknown>>) => {
       if (!previous) return;
@@ -423,7 +430,7 @@ class HookHandle {
       result.then(
         (answer) => {
           release();
-          if (this.current && this.current.controller === controller) this.current = undefined;
+          if (flights.get(inner)?.controller === controller) flights.delete(inner);
           resolve(answer);
         },
         (error) => {
@@ -434,7 +441,7 @@ class HookHandle {
         },
       );
     });
-    this.current = { controller, settleWith };
+    flights.set(inner, { controller, settleWith });
     // The older validation settles as this one does, which a newer one settles in turn.
     supersede(settled);
     return settled;
@@ -451,11 +458,13 @@ class HookHandle {
 
 /**
  * The handle for a schema, which renders the component again when the
- * datafile changes the schema. Options can be written inline: the hook keeps
- * one handle per key for the component and reads the latest options when it
- * validates. It validates with the context of any FeaturevisorScope around
- * it, under a context given to `validate`. Checks in code keep their answers,
- * share calls and let the latest validation win.
+ * datafile changes the schema. It is a new object when the schema's rules, or
+ * the context they read, change, and the same one until then, so it works in
+ * dependencies, in `memo` and under the React Compiler, as any value does.
+ * Options can be written inline, since it reads the latest when it validates.
+ * It validates with the context of any FeaturevisorScope around it, under a
+ * context given to `validate`. Checks in code keep their answers, share calls
+ * and let the latest validation win, for the component's life.
  */
 export function useSchema<
   T = unknown,
@@ -485,14 +494,25 @@ export function useSchema(
   const latestScope = React.useRef(scope);
   latestScope.current = scope;
 
-  const handle = React.useMemo(() => {
-    const internals = getInternals(schemas);
+  const internals = getInternals(schemas);
+  // What lasts for the component: the schema's own handle, its checks' answers and those in flight.
+  const lasting = React.useMemo(() => {
     const around = () => latestScope.current;
-    const inner = internals.createHandle(key, () => latest.current, createAnswerKeeper(), around);
-    return new HookHandle(inner, around);
+    const inner = getInternals(schemas).createHandle(
+      key,
+      () => latest.current,
+      createAnswerKeeper(),
+      around,
+    );
+    return { inner, around, flights: new WeakMap() as Flights };
   }, [schemas, key]);
 
-  useSchemaVersion(schemas, key);
+  const version = useSchemaVersion(schemas, key);
+  const around = scope && internals.followsContext(key) ? valueKey(scope) : "";
+  const handle = React.useMemo(
+    () => new HookHandle(lasting.inner, lasting.around, lasting.flights),
+    [lasting, version, around],
+  );
   return handle as unknown as SchemaHandle<unknown, boolean, unknown>;
 }
 
@@ -581,10 +601,25 @@ export function useValidation<T = unknown>(
     };
   }, [forKey, needsChecks, options.debounce]);
 
-  if (!needsChecks) return { ...rules, validating: false } as ValidationResult<T>;
-  if (checked && checked.for === forKey)
-    return { ...checked.result, validating: false } as ValidationResult<T>;
-  return { ...rules, validating: true } as ValidationResult<T>;
+  const settled = checked && checked.for === forKey ? checked.result : undefined;
+  const result = {
+    ...((needsChecks && settled) || rules),
+    validating: needsChecks && !settled,
+  } as ValidationResult<T>;
+  // The same answer is the same object, so an effect can depend on it or on its issues.
+  const last = React.useRef(result);
+  if (!sameAnswer(last.current, result)) last.current = result;
+  return last.current;
+}
+
+/** Whether two results say the same of the same value. */
+function sameAnswer(one: ValidationResult<unknown>, other: ValidationResult<unknown>): boolean {
+  return (
+    one === other ||
+    (one.validating === other.validating &&
+      (one as { value?: unknown }).value === (other as { value?: unknown }).value &&
+      valueKey(one.issues) === valueKey(other.issues))
+  );
 }
 
 export interface SearchHookOptions {
