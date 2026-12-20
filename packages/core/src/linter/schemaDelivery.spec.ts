@@ -902,6 +902,64 @@ mutations:
     ]);
   });
 
+  test("readOnly and deprecated are true or false, without a vocabulary or beside one", async () => {
+    const schema = (vocabulary: string, phone: string) => `description: A sign up form
+
+tags:
+  - web
+
+type: object
+${vocabulary}
+properties:
+  locked:
+    type: boolean
+  email:
+    type: string
+    annotations:
+      readOnly: false
+  phone:
+    type: string
+    annotations:
+${phone}
+
+mutations:
+  - key: lock
+    conditions:
+      input: locked
+      operator: equals
+      value: true
+    mutate:
+      properties.email.annotations.readOnly: true
+`;
+
+    expect(
+      await lint({
+        "schemas/signUp.yml": schema("", "      readOnly: true\n      deprecated: true"),
+      }),
+    ).toEqual([]);
+
+    // A project that declared them before they were built in, as booleans, changes nothing.
+    const declared = `
+annotationsSchema:
+  type: object
+  properties:
+    readOnly:
+      type: boolean
+    deprecated:
+      type: string
+`;
+    const errors = await lint({
+      "schemas/signUp.yml": schema(declared, "      readOnly: 'yes'"),
+    });
+    expect(errors.map(({ at, message }) => [at.join("."), message])).toEqual([
+      [
+        "annotationsSchema.properties.deprecated",
+        "`deprecated` is built in as true or false, so `annotationsSchema` can declare it as a boolean only. Give anything else another name.",
+      ],
+      ["properties.phone.annotations.readOnly", "`readOnly` must be true or false."],
+    ]);
+  });
+
   test("annotations a mutation writes or leaves are checked as authored ones are, each once", async () => {
     const root = createProject({
       "schemas/signUp.yml": `description: A sign up form

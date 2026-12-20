@@ -26,11 +26,18 @@ export interface AnnotationFindings {
   warnings: AnnotationFinding[];
 }
 
-/** Annotations Featurevisor uses itself, which no vocabulary can declare. */
+/**
+ * JSON Schema's own words for a field that is shown and not changed, and one on
+ * its way out, each true or false. Projects named them in vocabularies before
+ * they were built in, so one that declares them as booleans still may.
+ */
+const FIELD_FLAGS: readonly string[] = ["readOnly", "deprecated"];
+/** Annotations Featurevisor uses itself, which no vocabulary can declare, apart from the flags. */
 export const FIELD_BUILT_INS: readonly string[] = [
   "title",
   "default",
   "examples",
+  ...FIELD_FLAGS,
   "order",
   "options",
 ];
@@ -112,6 +119,8 @@ export function getSchemaAnnotationFindings(
     const properties = isSchemaNode(resolved.properties) ? resolved.properties : {};
     for (const name of reserved) {
       if (!hasOwn(properties, name)) continue;
+      const flag = field === "annotationsSchema" && FIELD_FLAGS.includes(name);
+      if (flag && resolveSchemaNode(properties[name], schemas)?.type === "boolean") continue;
       errors.push({
         // A vocabulary written inline is reported where the name is, and a referenced one at the reference.
         path:
@@ -121,7 +130,9 @@ export function getSchemaAnnotationFindings(
         message:
           name === "value"
             ? "`value` holds each choice's own value, so `optionSchema` cannot declare it."
-            : `\`${name}\` is built in, so \`${field}\` cannot declare it.`,
+            : flag
+              ? `\`${name}\` is built in as true or false, so \`${field}\` can declare it as a boolean only. Give anything else another name.`
+              : `\`${name}\` is built in, so \`${field}\` cannot declare it.`,
       });
     }
     return resolved;
@@ -161,6 +172,10 @@ export function getSchemaAnnotationFindings(
       });
     }
   };
+
+  /** Whether a vocabulary has rules of its own for a name. */
+  const declares = (vocab: Node | undefined, name: string) =>
+    isSchemaNode(vocab?.properties) && hasOwn(vocab.properties, name);
 
   const checkTitle = (value: unknown, path: Path) => {
     if (typeof value !== "string" || value.trim() === "") {
@@ -319,7 +334,13 @@ export function getSchemaAnnotationFindings(
       if (name === "title") checkTitle(value, at);
       else if (name === "default") checkDefault(node, value, at);
       else if (name === "examples") checkExamples(node, value, at);
-      else if (name === "order") checkOrder(node, value, at);
+      else if (FIELD_FLAGS.includes(name)) {
+        if (typeof value !== "boolean") {
+          errors.push({ path: at, message: `\`${name}\` must be true or false.` });
+        } else if (declares(fieldVocabulary, name)) {
+          checkNamed(fieldVocabulary, "annotationsSchema", name, value, at);
+        }
+      } else if (name === "order") checkOrder(node, value, at);
       else if (name === "options") checkOptions(node, value, at, optionVocabulary);
       else checkNamed(fieldVocabulary, "annotationsSchema", name, value, at);
     }

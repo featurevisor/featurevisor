@@ -493,6 +493,13 @@ export type BuiltInAnnotations = {
   readonly default?: unknown;
   /** Values the field could hold, each checked by lint against its own rules. */
   readonly examples?: ReadonlyArray<unknown>;
+  /**
+   * The field is shown and not changed here, as JSON Schema means it, such as
+   * once a mutation locks a record. Its value still validates.
+   */
+  readonly readOnly?: boolean;
+  /** The field is on its way out, so nothing new should fill it in. */
+  readonly deprecated?: boolean;
   /** The order of an object's fields, which `fields` follows. */
   readonly order?: ReadonlyArray<string>;
   /** Beside an `enum`, what each choice carries, keyed by its value. `options` on a handle reads it. */
