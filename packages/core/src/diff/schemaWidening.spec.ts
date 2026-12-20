@@ -290,7 +290,7 @@ describe("mutations and issues", () => {
 
     expect(
       describeByEnvironment(["dev", "staging", "production"], (environment) =>
-        describeSchemaWidening(...(environment ? by[environment] : [short, long])),
+        describeSchemaWidening(...by[environment!]),
       ),
     ).toEqual(["maxLength raised from 40 to 60 in dev and staging"]);
     const raised = () => describeSchemaWidening(short, long);
