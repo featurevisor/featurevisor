@@ -1423,6 +1423,12 @@ these behaviours sit beside them:
     absent, whatever it requires, as a form that never touched it leaves it,
     and a required one is never filled in inside itself, where a schema comes
     back to itself.
+- A form action, where a package has one, takes what `fromFormData` takes, a
+  raw body and pairs included, and hands them on as the form data they
+  decode to. The issues its function answers with are worded as validation's
+  are: their params carry the title of the field at their path, a list's item
+  without one taking the nearest list's, their `{placeholders}` are filled
+  from those params, and the translator words them last.
 - Checks in code run after the rules, an option source's lookups first and
   then the refinements, each in the order given. A refinement passes with
   `true` and fails with `false` or `{ params }`, whose params join its issue's

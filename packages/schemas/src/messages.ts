@@ -110,7 +110,7 @@ function formatParam(value: unknown): string {
 }
 
 /** Fills `{name}` from params. Lists are joined with commas, and `{{` and `}}` write literal braces. */
-function fillTemplate(template: string, params: Readonly<Record<string, unknown>>): string {
+export function fillTemplate(template: string, params: Readonly<Record<string, unknown>>): string {
   return template.replace(/\{\{|\}\}|\{([^{}]*)\}/g, (match, name: string | undefined) => {
     if (match === "{{") return "{";
     if (match === "}}") return "}";

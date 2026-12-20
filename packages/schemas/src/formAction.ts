@@ -2,6 +2,7 @@ import type { Context } from "@featurevisor/types";
 
 import { isPlainObject } from "./engine.js";
 import { flattenIssues, type FlattenedIssues } from "./flatten.js";
+import { entriesOf, type FormInput } from "./formData.js";
 import { expand } from "./handle.js";
 import { assignOwn, parsePath } from "./paths.js";
 import type { FieldPath, PathKey, SchemaHandle, SchemaIssue, SchemaSuccess } from "./types.js";
@@ -29,9 +30,10 @@ type ResultOf<TResult> = TResult extends object ? Omit<TResult, "issues"> : obje
 
 /**
  * Issues an action answers with, such as for an email that is taken, which fail
- * the submit as validation does. Each is worded last through the instance's
- * `translate`, as validation's issues are, so its message can be a key that
- * its params fill.
+ * the submit as validation does. Each is worded as validation's issues are:
+ * its params carry the field's `title`, its `{placeholders}` are filled from
+ * them, and it is worded last through the instance's `translate`, so its
+ * message can be a key that its params fill.
  */
 export interface FormActionIssues {
   readonly issues: ReadonlyArray<{
@@ -42,14 +44,15 @@ export interface FormActionIssues {
   }>;
 }
 
-/** A form action: what `useActionState` and a form's `action` call. */
+/**
+ * A form action: what `useActionState` and a form's `action` call. It takes
+ * what `fromFormData` takes: `FormData`, `URLSearchParams`, a raw urlencoded
+ * body or `[name, value]` pairs in order.
+ */
 export interface FormAction<TResult extends object = object> {
   /** As a form's `action` calls it, which ignores what it answers. */
-  (formData: FormData | URLSearchParams): Promise<void>;
-  (
-    previousState: FormActionState<TResult>,
-    formData: FormData | URLSearchParams,
-  ): Promise<FormActionState<TResult>>;
+  (formData: FormInput): Promise<void>;
+  (previousState: FormActionState<TResult>, formData: FormInput): Promise<FormActionState<TResult>>;
   /** The state a form starts from, typed by what the action answers: `useActionState(action, action.initialState)`. */
   readonly initialState: FormActionState<TResult>;
 }
@@ -57,8 +60,9 @@ export interface FormAction<TResult extends object = object> {
 export interface FormActionOptions<T> {
   /**
    * The context to validate with, merged over the instance's, such as the
-   * request's language for messages. A function gets the form data and can
-   * return a promise, for reading the request's headers.
+   * request's language for messages. A function gets the form data, a raw
+   * body or pairs as `URLSearchParams`, and can return a promise, for reading
+   * the request's headers.
    */
   readonly context?:
     | Context
@@ -81,11 +85,32 @@ function omitField(values: Record<string, unknown>, path: string): void {
 
 /** What the action gets besides the value, which has passed validation. */
 export interface FormActionInfo<TState> {
+  /** What the form posted, a raw body or pairs as `URLSearchParams`. */
   readonly formData: FormData | URLSearchParams;
   /** The context the request was validated with, from the `context` option, or undefined without one. */
   readonly context: Context | undefined;
   /** The state the last submit left, or `initialFormState` when a form's `action` gives none. */
   readonly previousState: TState;
+}
+
+const SHAPES =
+  "formAction takes FormData, URLSearchParams, a urlencoded string or [name, value] pairs";
+
+/** What a form posted as `FormData` or `URLSearchParams`, a raw body and pairs read as a browser reads them. */
+function formDataOf(input: unknown): FormData | URLSearchParams {
+  const form = input as { getAll?: unknown; entries?: unknown };
+  if (
+    input !== null &&
+    typeof input === "object" &&
+    typeof form.getAll === "function" &&
+    typeof form.entries === "function"
+  )
+    return input as FormData | URLSearchParams;
+  try {
+    return new URLSearchParams(entriesOf(input as FormInput) as string[][]);
+  } catch {
+    throw new TypeError(SHAPES);
+  }
 }
 
 /**
@@ -136,10 +161,10 @@ export function formAction<T, TResult extends object | void = void>(
     };
   };
   // Typed by FormAction, as a form's `action` uses nothing the function answers.
-  const run = async (first: unknown, second?: FormData | URLSearchParams): Promise<any> => {
-    // A form's `action` passes the form data alone.
-    const alone = !second && typeof (first as FormData).getAll === "function";
-    const formData = (alone ? first : second) as FormData | URLSearchParams;
+  const run = async (first: unknown, second?: FormInput): Promise<any> => {
+    // A form's `action` passes the form data alone, in any shape fromFormData takes.
+    const alone = second === undefined;
+    const formData = formDataOf(alone ? first : second);
     const previousState = (alone ? initialFormState : first) as FormActionState;
     const given = options.context;
     const context = typeof given === "function" ? await given(formData) : given;
@@ -154,10 +179,16 @@ export function formAction<T, TResult extends object | void = void>(
     if (Array.isArray(issues) && issues.length > 0) {
       // Worded as validation's are, where the handle can say how.
       const wording = handle as unknown as {
-        wordIssues?: (issues: FormActionIssues["issues"], context?: Context) => SchemaIssue[];
+        wordIssues?: (
+          issues: FormActionIssues["issues"],
+          context?: Context,
+          value?: unknown,
+        ) => SchemaIssue[];
       };
       const worded =
-        typeof wording.wordIssues === "function" ? wording.wordIssues(issues, context) : issues;
+        typeof wording.wordIssues === "function"
+          ? wording.wordIssues(issues, context, value)
+          : issues;
       return failed(worded, read, own);
     }
     const rest: Record<string, unknown> = own ? assignOwn({}, own) : {};

@@ -37,7 +37,7 @@ import {
   type FormReading,
   type RowPlaces,
 } from "./formData.js";
-import { nestFormMessages, type MessageLookup } from "./messages.js";
+import { fillTemplate, nestFormMessages, type MessageLookup } from "./messages.js";
 import {
   assignOwn,
   formatPath,
@@ -1135,20 +1135,48 @@ export class SchemaHandleImpl {
       readonly params?: Readonly<Record<string, unknown>>;
     }>,
     context?: Context,
+    /** The value the issues are about, whose mutations can bring the fields they name. */
+    value?: unknown,
   ): SchemaIssue[] {
     return this.evaluated(context, (run) =>
       given.map((own) => {
+        const params: Record<string, unknown> = assignOwn({}, own.params);
+        // The field's title, as validation's issues carry it, and its placeholders filled in.
+        const title = this.titleAt(own.path, value, run);
+        if (title !== undefined) params.title = title;
         const issue = {
-          message: own.message,
+          message: fillTemplate(own.message, params),
           path: own.path.slice(),
           code: (own.code ?? "custom") as SchemaIssue["code"],
-          params: assignOwn({}, own.params),
+          params,
           schema: this.key,
         } as SchemaIssue;
         const said = run.translate ? run.translate(issue, run.sources.info) : undefined;
         return typeof said === "string" ? { ...issue, message: said } : issue;
       }),
     );
+  }
+
+  /**
+   * The title of the field at a path relative to this handle, under the
+   * mutations the value matches, or for a list's item without one, the
+   * nearest list's, as validation's issues take it.
+   */
+  private titleAt(path: ReadonlyArray<PathKey>, value: unknown, run: Run): string | undefined {
+    const { resolve } = this.shared.store;
+    const root = resolve(this.key);
+    if (!root) return undefined;
+    const steps = [...this.steps, ...stepsOf(path)];
+    const walk = { value, from: this.steps.length, adjust: adjuster(run.match) };
+    for (let end = steps.length; end >= 0; end--) {
+      const field = locate(resolve, root.node, steps.slice(0, end), undefined, walk);
+      const title = field && titleOf(field.node, resolve);
+      if (title !== undefined) return title;
+      // Only a list's item takes its list's title.
+      const step = steps[end - 1];
+      if (!step || step.kind !== "index") return undefined;
+    }
+    return undefined;
   }
 
   /** The schema's own rules on a whole input, untranslated, for knowing which fields have issues. */

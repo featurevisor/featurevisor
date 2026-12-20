@@ -909,14 +909,22 @@ describe("formAction calls", () => {
     expectExactType<
       IsExact<
         Parameters<typeof action>,
-        [FormActionState<{ saved: string | undefined }>, FormData | URLSearchParams]
+        [
+          FormActionState<{ saved: string | undefined }>,
+          FormData | URLSearchParams | string | Iterable<readonly [string, string]>,
+        ]
       >
     >(true);
     void asFormAction;
     // Type checked only, since a hook runs in a component.
     const inComponent = () => {
       const [state, dispatch] = React.useActionState(action, initialFormState);
-      expectExactType<IsExact<Parameters<typeof dispatch>, [FormData | URLSearchParams]>>(true);
+      expectExactType<
+        IsExact<
+          Parameters<typeof dispatch>,
+          [FormData | URLSearchParams | string | Iterable<readonly [string, string]>]
+        >
+      >(true);
       return [state.ok, dispatch];
     };
     void inComponent;
@@ -972,6 +980,63 @@ describe("formAction calls", () => {
     // Without a translation the key stays as it is.
     expect(await action(new URLSearchParams("name=Ada&locale=de"))).toMatchObject({
       errors: { fieldErrors: { name: ["prefs.name.taken"] } },
+    });
+  });
+
+  test("it takes every shape fromFormData takes, and hands it on as URLSearchParams", async () => {
+    const s = setup();
+    const seen: unknown[] = [];
+    const action = formAction(
+      s.get("prefs"),
+      (value, { formData, context }) => {
+        seen.push([formData instanceof URLSearchParams, formData.get("name"), context]);
+        return { saved: (value as { name?: string }).name };
+      },
+      { context: (formData) => ({ locale: formData.get("locale") as string }) },
+    );
+
+    expect(await action("name=Ada&locale=nl")).toMatchObject({ ok: true, saved: "Ada" });
+    expect(
+      await action(initialFormState, [
+        ["name", "Grace"],
+        ["locale", "en"],
+      ]),
+    ).toMatchObject({ ok: true, saved: "Grace" });
+    expect(seen).toEqual([
+      [true, "Ada", { locale: "nl" }],
+      [true, "Grace", { locale: "en" }],
+    ]);
+    await expect(action(5 as never)).rejects.toThrow(
+      "formAction takes FormData, URLSearchParams, a urlencoded string or [name, value] pairs",
+    );
+  });
+
+  test("an action's own issues fill their placeholders and carry the field's title, as validation's do", async () => {
+    const titled = {
+      ...prefs,
+      properties: {
+        ...prefs.properties,
+        name: { type: "string", annotations: { title: "Display name" } },
+        tags: { type: "array", items: { type: "string" }, annotations: { title: "Tags" } },
+      },
+    } as DatafileSchema;
+    const s = setup({ prefs: titled, address });
+    const action = formAction(s.get("prefs"), (value) => ({
+      issues: [
+        { path: ["name"], message: "{title} {name} is taken", params: { name: (value as any).name } },
+        { path: ["tags", 0], message: "{title}: {tag} is not allowed", params: { tag: "x" } },
+        { path: [], message: "Try {when}", params: { when: "later" } },
+        { path: ["name"], message: "{{literal}} {missing}" },
+      ],
+    }));
+
+    const state = await action(initialFormState, new URLSearchParams("name=Ada&tags=x"));
+    expect(state.errors).toEqual({
+      formErrors: ["Try later"],
+      fieldErrors: {
+        name: ["Display name Ada is taken", "{literal} "],
+        "tags.0": ["Tags: x is not allowed"],
+      },
     });
   });
 
