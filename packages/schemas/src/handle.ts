@@ -53,7 +53,20 @@ import type {
   ValidateOptions,
   ViewOptions,
 } from "./types.js";
-import { adjuster, place, readsOf, resolveTree } from "./view.js";
+import {
+  adjuster,
+  canonicalRead,
+  dependentsOf,
+  placeIndexes,
+  place,
+  progressOf,
+  readsOf,
+  resolveTree,
+  type Progress,
+} from "./view.js";
+
+/** What a missing schema has left to fill: nothing it can name. */
+const NO_PROGRESS: Progress = Object.freeze({ required: EMPTY_LIST, missing: EMPTY_LIST });
 
 /** What a check runs for: a refinement, or an option source's lookup. */
 export type CheckOwner = Refinement | OptionSource;
@@ -818,6 +831,63 @@ export class SchemaHandleImpl {
         const base = this.describe();
         return Object.freeze(readsOf(base && base.node, resolve));
       }) || EMPTY_LIST
+    );
+  }
+
+  /**
+   * The hash the build wrote for the schema, which names the rules that
+   * answer, or undefined when the datafile has no such schema. A field's
+   * handle gives its schema's.
+   */
+  get hash(): string | undefined {
+    const entry = this.shared.store.entry(this.key);
+    return entry ? entry.hash : undefined;
+  }
+
+  /**
+   * The fields, relative to this handle, whose rules read the field at `path`,
+   * so a form validates them again when it changes: where a mutation's or an
+   * issue entry's conditions read it, the fields that mutation changes and the
+   * field that entry reports at, matching now or not. A row's path, such as
+   * `items.2.room`, gives that row's fields, `items.2.price`.
+   */
+  dependents(path: string): ReadonlyArray<string> {
+    const index = this.derive("dependents", (_node, resolve) => {
+      const base = this.describe();
+      return dependentsOf(base && base.node, resolve);
+    });
+    const { path: read, indexes } = canonicalRead(parsePath(path));
+    const found = index && index.get(read);
+    if (!found) return EMPTY_LIST;
+    return Object.freeze(found.map((dependent) => placeIndexes(dependent, read, indexes)));
+  }
+
+  /**
+   * Every field required now, relative to this handle, under the mutations
+   * that match its input and context, inside the objects and rows the input
+   * holds, by dots with each row's index, and those of them without a value.
+   * It describes, and validates nothing. Without an input, the fields the
+   * value itself requires, all missing.
+   */
+  get progress(): Progress {
+    return (
+      this.derive("progress", () => {
+        const { store } = this.shared;
+        const root = store.resolve(this.key);
+        if (!root) return NO_PROGRESS;
+        const view = this.view;
+        return store.read(this.key, view && view.context, (scope) => {
+          const adjust = adjuster(scope.match);
+          const walk = view ? { value: view.values, from: view.from, adjust } : undefined;
+          const field = locate(store.resolve, root.node, this.steps, undefined, walk);
+          if (!field) return NO_PROGRESS;
+          const result = progressOf(field.node, view ? field.value : {}, adjust, store.resolve);
+          return Object.freeze({
+            required: Object.freeze(result.required),
+            missing: Object.freeze(result.missing),
+          });
+        });
+      }) || NO_PROGRESS
     );
   }
 

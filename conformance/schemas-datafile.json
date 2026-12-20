@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "datafile": {
     "schemaVersion": "4",
-    "featurevisorVersion": "4.13.0",
+    "featurevisorVersion": "4.21.0",
     "revision": "IvtVCaCgSZ",
     "segments": {
       "netherlands": {
@@ -674,6 +674,23 @@
           "taxId",
           "newsletter"
         ]
+      },
+      "hash": "bKMCwKxTvT",
+      "dependents": {
+        "accountType": [
+          "taxId",
+          "newsletter"
+        ]
+      },
+      "progress": {
+        "required": [
+          "accountType",
+          "displayName"
+        ],
+        "missing": [
+          "accountType",
+          "displayName"
+        ]
       }
     },
     "accountType": {
@@ -705,6 +722,12 @@
             "title": "Business"
           }
         }
+      },
+      "hash": "bKMCwKxTvT",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
       }
     },
     "displayName": {
@@ -724,6 +747,12 @@
           "Ada",
           "Grace Hopper"
         ]
+      },
+      "hash": "bKMCwKxTvT",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
       }
     },
     "taxId": {
@@ -735,6 +764,12 @@
       "reads": [],
       "annotations": {
         "title": "VAT number"
+      },
+      "hash": "bKMCwKxTvT",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
       }
     },
     "businessTaxId": {
@@ -748,6 +783,12 @@
       "reads": [],
       "annotations": {
         "title": "VAT number"
+      },
+      "hash": "bKMCwKxTvT",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
       }
     },
     "newsletter": {
@@ -760,6 +801,12 @@
       "annotations": {
         "title": "Send me product news",
         "default": true
+      },
+      "hash": "bKMCwKxTvT",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
       }
     },
     "businessNewsletter": {
@@ -772,6 +819,12 @@
       "annotations": {
         "title": "Send me product news",
         "default": false
+      },
+      "hash": "bKMCwKxTvT",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
       }
     },
     "business": {
@@ -819,6 +872,24 @@
           "displayName",
           "taxId",
           "newsletter"
+        ]
+      },
+      "hash": "bKMCwKxTvT",
+      "dependents": {
+        "accountType": [
+          "taxId",
+          "newsletter"
+        ]
+      },
+      "progress": {
+        "required": [
+          "accountType",
+          "displayName",
+          "taxId"
+        ],
+        "missing": [
+          "displayName",
+          "taxId"
         ]
       }
     },
@@ -877,7 +948,24 @@
         "shippingCountry",
         "billingCountry"
       ],
-      "annotations": {}
+      "annotations": {},
+      "hash": "CrZt1Can24",
+      "dependents": {
+        "shippingCountry": [
+          "customsDescription"
+        ],
+        "billingCountry": [
+          "customsDescription"
+        ]
+      },
+      "progress": {
+        "required": [
+          "billingCountry"
+        ],
+        "missing": [
+          "billingCountry"
+        ]
+      }
     },
     "register": {
       "path": "",
@@ -904,7 +992,26 @@
         "shippingCountry",
         "billingCountry"
       ],
-      "annotations": {}
+      "annotations": {},
+      "hash": "FxQEbFSCyQ",
+      "dependents": {
+        "confirmPassword": [],
+        "password": [
+          "confirmPassword"
+        ],
+        "shippingCountry": [],
+        "billingCountry": [
+          "shippingCountry"
+        ]
+      },
+      "progress": {
+        "required": [
+          "password"
+        ],
+        "missing": [
+          "password"
+        ]
+      }
     },
     "profile": {
       "path": "",
@@ -925,7 +1032,13 @@
       "options": {},
       "renderAs": "object",
       "reads": [],
-      "annotations": {}
+      "annotations": {},
+      "hash": "Diqw68LeIn",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
+      }
     }
   }
 }

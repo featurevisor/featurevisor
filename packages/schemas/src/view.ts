@@ -138,3 +138,204 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
   visit(node, "", []);
   return reads;
 }
+
+/** A field path joined as `readsOf` writes them: dots between keys, and `[]` after a list. */
+function joinRead(at: string, path: string): string {
+  return at ? `${at}.${path}` : path;
+}
+
+/** The names a value lists, a string or strings, for a change to `required`. */
+function namesIn(value: unknown, into: string[]): void {
+  if (typeof value === "string") {
+    if (into.indexOf(value) === -1) into.push(value);
+  } else if (Array.isArray(value)) value.forEach((item) => namesIn(item, into));
+}
+
+/**
+ * The fields, relative to a node, that one of its mutation's operations
+ * changes: the field its path reaches through `properties` and `items`, or
+ * every field a change to that object's `required` names, those a list that
+ * is set replaces included. A change to `messages` changes no rule.
+ */
+function changedFields(operation: Node, node: Node): string[] {
+  const path = operation.path as unknown[];
+  let at = "";
+  let object: unknown = node;
+  let index = 0;
+  while (index < path.length) {
+    const part = path[index];
+    const next = path[index + 1];
+    if (part === "properties" && typeof next === "string") {
+      at = joinRead(at, next);
+      object = childOf(childOf(object, "properties"), next);
+      index += 2;
+    } else if (part === "items") {
+      at = `${at}[]`;
+      object = childOf(object, "items");
+      index += 1;
+    } else break;
+  }
+  if (path[index] === "required") {
+    const names: string[] = [];
+    namesIn(operation.value, names);
+    // A list set in place of another changes what it drops too.
+    if (index === path.length - 1 && operation.op === "set")
+      namesIn(childOf(object, "required"), names);
+    return names.map((name) => joinRead(at, name));
+  }
+  return at && index > 0 ? [at] : [];
+}
+
+/**
+ * Which fields, relative to a node, to validate again when another changes:
+ * for each field the conditions of a mutation or an issue entry read, at any
+ * depth and through references, the fields that mutation changes and the
+ * field that entry reports at, whether its conditions match now or not, as
+ * `readsOf` writes paths. An entry's `params` read too, since its message
+ * words what they read.
+ */
+export function dependentsOf(node: unknown, resolve: Resolve): Map<string, string[]> {
+  const index = new Map<string, string[]>();
+  const add = (read: string, target: string) => {
+    if (!target || target === read) return;
+    const list = index.get(read);
+    if (!list) index.set(read, [target]);
+    else if (list.indexOf(target) === -1) list.push(target);
+  };
+  const visit = (current: unknown, at: string, seen: string[]): void => {
+    if (!isPlainObject(current)) return;
+    const join = (path: string) => joinRead(at, path);
+    if (Array.isArray(current.mutations)) {
+      for (const mutation of current.mutations) {
+        if (!isPlainObject(mutation) || !Array.isArray(mutation.operations)) continue;
+        const reads: string[] = [];
+        inputsOf(mutation.conditions, (path) => reads.push(join(path)));
+        const targets: string[] = [];
+        for (const operation of mutation.operations) {
+          if (isPlainObject(operation) && Array.isArray(operation.path))
+            for (const field of changedFields(operation, current)) targets.push(join(field));
+        }
+        for (const read of reads) for (const target of targets) add(read, target);
+      }
+    }
+    if (Array.isArray(current.issues)) {
+      for (const entry of current.issues) {
+        if (!isPlainObject(entry)) continue;
+        const target = typeof entry.path === "string" ? join(entry.path) : at;
+        const reads: string[] = [];
+        inputsOf(entry.conditions, (path) => reads.push(join(path)));
+        const params = entry.params;
+        if (isPlainObject(params)) {
+          for (const name of Object.keys(params)) {
+            const param = params[name];
+            if (isPlainObject(param) && typeof param.input === "string")
+              reads.push(join(param.input));
+          }
+        }
+        for (const read of reads) add(read, target);
+      }
+    }
+    const key = current.schema;
+    if (typeof key === "string" && seen.indexOf(key) === -1)
+      visit(resolve.node(key), at, [...seen, key]);
+    mapChildren(current, (child, name, many) =>
+      visit(child, name ? join(name) : many === "[]" ? `${at}[]` : many ? join(many) : at, seen),
+    );
+  };
+  visit(node, "", []);
+  return index;
+}
+
+/** A path as `readsOf` writes it, with `[]` for every index, and the indexes it held in order. */
+export function canonicalRead(steps: ReadonlyArray<PathStep>): { path: string; indexes: number[] } {
+  let path = "";
+  const indexes: number[] = [];
+  for (const step of steps) {
+    if (step.kind === "key") path = joinRead(path, step.key);
+    else if (step.kind === "values") path = joinRead(path, "*");
+    else {
+      path = `${path}[]`;
+      if (step.kind === "index") indexes.push(step.index);
+    }
+  }
+  return { path, indexes };
+}
+
+/**
+ * A dependent's path for a form library, with the indexes of the field that
+ * changed where the two share a list, so a row's dependents are that row's:
+ * `items[].price` for `items.2.room` is `items.2.price`. A list they do not
+ * share keeps `[]`.
+ */
+export function placeIndexes(dependent: string, changed: string, indexes: number[]): string {
+  const parts = dependent.split("[]");
+  const changedParts = changed.split("[]");
+  let out = parts[0];
+  for (let list = 1; list < parts.length; list++) {
+    // The same list in both, reached by the same fields, and an index the change names.
+    const shared =
+      list - 1 < indexes.length &&
+      parts.slice(0, list).join("[]") === changedParts.slice(0, list).join("[]");
+    if (!shared) return `${out}[]${parts.slice(list).join("[]")}`;
+    out = `${out ? `${out}.` : ""}${indexes[list - 1]}${parts[list]}`;
+  }
+  return out;
+}
+
+/** What a form has yet to fill: every field required now, and those of them without a value. */
+export interface Progress {
+  readonly required: ReadonlyArray<string>;
+  readonly missing: ReadonlyArray<string>;
+}
+
+/**
+ * The fields required now in a value, by dots with each row's index, with
+ * each node's matching mutations applied for the value at it, inside the
+ * objects and rows the value holds, and those of them without a value. A
+ * field with `undefined` is absent, as validation reads it.
+ */
+export function progressOf(
+  node: unknown,
+  value: unknown,
+  adjust: Adjust,
+  resolve: Resolve,
+): Progress {
+  const required: string[] = [];
+  const missing: string[] = [];
+  const visit = (current: unknown, at: string, value: unknown, seen: string[]): void => {
+    let resolved = adjust(current, value);
+    const followed: string[] = [...seen];
+    while (isPlainObject(resolved) && typeof resolved.schema === "string") {
+      const key = resolved.schema;
+      if (followed.indexOf(key) !== -1) return;
+      followed.push(key);
+      resolved = adjust(resolve.node(key), value);
+    }
+    if (!isPlainObject(resolved)) return;
+    if (Array.isArray(value)) {
+      if (resolved.items === undefined) return;
+      value.forEach((item, index) =>
+        visit(resolved && (resolved as Node).items, joinRead(at, String(index)), item, followed),
+      );
+      return;
+    }
+    if (!isPlainObject(value)) return;
+    const properties = isPlainObject(resolved.properties) ? resolved.properties : undefined;
+    if (Array.isArray(resolved.required)) {
+      for (const name of resolved.required) {
+        if (typeof name !== "string") continue;
+        const path = joinRead(at, name);
+        required.push(path);
+        if (childOf(value, name) === undefined) missing.push(path);
+      }
+    }
+    if (properties) {
+      for (const name of Object.keys(properties)) {
+        const child = childOf(value, name);
+        if (child !== undefined) visit(properties[name], joinRead(at, name), child, followed);
+      }
+    }
+  };
+  visit(node, "", value, []);
+  return { required, missing };
+}

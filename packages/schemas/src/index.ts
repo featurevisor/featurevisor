@@ -36,6 +36,7 @@ export type {
   SchemaIssue,
   SchemaKey,
   SchemaOption,
+  SchemaProgress,
   SchemaEvaluation,
   SchemaEvaluationDetails,
   SchemaEvaluationReason,

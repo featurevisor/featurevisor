@@ -3366,3 +3366,156 @@ describe("conveniences", () => {
     expect(dutch.errors.fieldErrors).toEqual({ age: ["Te jong"] });
   });
 });
+
+describe("what a handle tells a form", () => {
+  const account = {
+    hash: "acc1",
+    type: "object",
+    properties: {
+      accountType: { type: "string", enum: ["personal", "business"] },
+      taxId: { type: "string" },
+      price: { type: "integer" },
+      deposit: { type: "integer" },
+      email: { type: "string" },
+      phone: { type: "string" },
+      address: { schema: "address" },
+      guests: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            kind: { type: "string" },
+            email: { type: "string" },
+            age: { type: "integer" },
+          },
+          required: ["kind"],
+          mutations: [
+            {
+              key: "adultEmail",
+              conditions: [{ input: "kind", operator: "equals", value: "adult" }],
+              operations: [{ op: "appendUnique", path: ["required"], value: "email" }],
+            },
+          ],
+        },
+      },
+    },
+    required: ["accountType"],
+    mutations: [
+      {
+        key: "business",
+        conditions: [{ input: "accountType", operator: "equals", value: "business" }],
+        operations: [
+          { op: "appendUnique", path: ["required"], value: "taxId" },
+          { op: "set", path: ["properties", "taxId", "minLength"], value: 8 },
+        ],
+      },
+    ],
+    issues: [
+      {
+        key: "depositAbovePrice",
+        conditions: [
+          { input: "deposit", operator: "greaterThanOrEquals", valueFrom: { input: "price" } },
+        ],
+        path: "deposit",
+        message: "The deposit must be below the price",
+      },
+      {
+        key: "contactMissing",
+        conditions: [
+          { input: "email", operator: "notExists" },
+          { input: "phone", operator: "notExists" },
+        ],
+        path: "email",
+        message: "Give a phone number or an email",
+      },
+      {
+        key: "contactMissing",
+        conditions: [
+          { input: "email", operator: "notExists" },
+          { input: "phone", operator: "notExists" },
+        ],
+        path: "phone",
+        message: "Give a phone number or an email",
+      },
+    ],
+  } as unknown as DatafileSchema;
+  const data = () => datafile({ account, address });
+
+  test("hash is the schema's, for a field's handle too, and undefined without the schema", () => {
+    const { s } = setup(undefined, data());
+
+    expect(s.get("account").hash).toBe("acc1");
+    expect(s.get("account").field("guests").hash).toBe("acc1");
+    expect(s.get("account").withInput({}).hash).toBe("acc1");
+    expect(s.get("missing").hash).toBeUndefined();
+  });
+
+  test("dependents are the fields whose rules read a field, matching now or not", () => {
+    const { s } = setup(undefined, data());
+    const handle = s.get("account");
+
+    expect(handle.dependents("accountType")).toEqual(["taxId"]);
+    expect(handle.dependents("price")).toEqual(["deposit"]);
+    expect(handle.dependents("deposit")).toEqual([]);
+    expect(handle.dependents("email")).toEqual(["phone"]);
+    expect(handle.dependents("phone")).toEqual(["email"]);
+    expect(handle.dependents("nothing")).toEqual([]);
+  });
+
+  test("a row's dependents are that row's fields, in any path form", () => {
+    const { s } = setup(undefined, data());
+    const handle = s.get("account");
+
+    expect(handle.dependents("guests[].kind")).toEqual(["guests[].email"]);
+    expect(handle.dependents("guests.2.kind")).toEqual(["guests.2.email"]);
+    expect(handle.dependents("guests[2].kind")).toEqual(["guests.2.email"]);
+    expect(handle.field("guests").dependents("[].kind")).toEqual(["[].email"]);
+    expect(handle.field("guests.1").dependents("kind")).toEqual(["email"]);
+  });
+
+  test("progress lists the fields required now and those without a value, rows by index", () => {
+    const { s } = setup(undefined, data());
+    const view = s.get("account").withInput({
+      accountType: "business",
+      guests: [{ kind: "adult" }, { kind: "child" }, {}],
+      address: { zip: "1011" },
+    });
+
+    expect(view.progress).toEqual({
+      required: [
+        "accountType",
+        "taxId",
+        "address.city",
+        "guests.0.kind",
+        "guests.0.email",
+        "guests.1.kind",
+        "guests.2.kind",
+      ],
+      missing: ["taxId", "address.city", "guests.0.email", "guests.2.kind"],
+    });
+    // A view keeps its answer, and describing validates nothing.
+    expect(view.progress).toBe(view.progress);
+  });
+
+  test("progress follows the mutations that match, and a field's handle is relative to it", () => {
+    const { s } = setup(undefined, data());
+    const personal = s.get("account").withInput({ accountType: "personal" });
+
+    expect(personal.progress).toEqual({ required: ["accountType"], missing: [] });
+    expect(
+      s
+        .get("account")
+        .withInput({ guests: [{ kind: "adult" }] })
+        .field("guests").progress,
+    ).toEqual({
+      required: ["0.kind", "0.email"],
+      missing: ["0.email"],
+    });
+    // Without an input, what the value itself requires, all missing.
+    expect(s.get("account").progress).toEqual({
+      required: ["accountType"],
+      missing: ["accountType"],
+    });
+    expect(s.get("missing").progress).toEqual({ required: [], missing: [] });
+  });
+});

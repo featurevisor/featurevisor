@@ -378,6 +378,15 @@ export interface ViewOptions {
   context?: Context;
 }
 
+/**
+ * What a form has yet to fill: every field required now, by dots with each
+ * row's index, such as `guests.1.email`, and those of them without a value.
+ */
+export interface SchemaProgress {
+  readonly required: ReadonlyArray<string>;
+  readonly missing: ReadonlyArray<string>;
+}
+
 /** The HTML validation attributes a field's rules imply. */
 export interface FieldConstraints {
   required?: boolean;
@@ -645,6 +654,22 @@ export interface SchemaHandleBase<
    * watch or validate again when they change.
    */
   readonly reads: ReadonlyArray<string>;
+  /**
+   * The fields, relative to this handle, whose rules read the field at `path`,
+   * matching now or not, so a form validates them again when it changes, such
+   * as `taxId` for `accountType`. A row's path gives that row's fields:
+   * `items.2.price` for `items.2.room`.
+   */
+  dependents(path: string): ReadonlyArray<string>;
+  /**
+   * Every field required now, under the mutations that match the input and
+   * context, inside the objects and rows the input holds, and those of them
+   * without a value, for "7 of 12 filled" and a list of what is missing. It
+   * validates nothing.
+   */
+  readonly progress: SchemaProgress;
+  /** The hash the build wrote for the schema, or undefined when the datafile has no such schema. */
+  readonly hash: string | undefined;
 }
 
 /** A handle whose checks, if any, answer at once. */

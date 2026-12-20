@@ -325,6 +325,18 @@ class HookHandle {
     return this.inner.reads;
   }
 
+  dependents(path: string) {
+    return this.inner.dependents(path);
+  }
+
+  get progress() {
+    return this.inner.progress;
+  }
+
+  get hash() {
+    return this.inner.hash;
+  }
+
   /** A view with the enclosing scopes' context, under one given here, so its own handles add no scope again. */
   withInput(input: unknown, options: { context?: Context } = {}): HookHandle {
     const view = this.inner.withInput(input, { context: withScope(this.scope(), options.context) });

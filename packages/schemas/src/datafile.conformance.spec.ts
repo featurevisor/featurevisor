@@ -38,6 +38,11 @@ function describeHandle(handle: SchemaHandle<unknown>) {
     renderAs: handle.renderAs === undefined ? null : handle.renderAs,
     reads: plain(handle.reads),
     annotations: plain(handle.annotations),
+    hash: handle.hash === undefined ? null : handle.hash,
+    dependents: Object.fromEntries(
+      handle.reads.map((read) => [read, plain(handle.dependents(read))]),
+    ),
+    progress: plain(handle.progress),
   };
 }
 
