@@ -648,6 +648,44 @@ describe("the hook's handle", () => {
     expect(calls).toEqual(["changed"]);
   });
 
+  test("reads form data under the mutations of the scope's context, under one given, and refuses options it does not take", () => {
+    const order = {
+      hash: "o1",
+      type: "object",
+      properties: { quantity: { type: "integer" } },
+      mutations: [
+        {
+          key: "gifts",
+          conditions: [{ attribute: "plan", operator: "equals", value: "paid" }],
+          operations: [{ op: "set", path: ["properties", "giftWrap"], value: { type: "boolean" } }],
+        },
+      ],
+    } as unknown as DatafileSchema;
+    const f = createFeaturevisor({ datafile: datafile({ order }), logLevel: "fatal" });
+    let handle: any;
+    function Form() {
+      handle = useSchema("order");
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <FeaturevisorScope context={{ plan: "paid" }}>
+          <Form />
+        </FeaturevisorScope>
+      </FeaturevisorProvider>,
+    );
+
+    const posted = "quantity=2&giftWrap=on";
+    expect(handle.fromFormData(posted)).toEqual({ quantity: 2, giftWrap: true });
+    expect(handle.fromFormData(posted, { context: { plan: "free" } })).toEqual({ quantity: 2 });
+    // A context given in place of `{ context }` would turn rules off unseen, so it is refused.
+    expect(() => handle.fromFormData(posted, { plan: "free" })).toThrow(TypeError);
+    const values = {};
+    handle.withInput(values);
+    expect(() => handle.withInput(values, { plan: "free" })).toThrow(TypeError);
+    expect(() => handle.startingValues(undefined, { plan: "free" })).toThrow(TypeError);
+  });
+
   test("gives starting values with the scope's context, under one given", () => {
     const team: DatafileSchema = {
       hash: "v1",

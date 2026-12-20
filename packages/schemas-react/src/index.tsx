@@ -518,8 +518,15 @@ class HookHandle {
   subscribe(listener: () => void) {
     return this.inner.subscribe(listener);
   }
-  fromFormData(data: FormData | URLSearchParams | string | Iterable<readonly [string, string]>) {
-    return this.inner.fromFormData(data);
+  /** Read under the mutations of the enclosing scopes' context, under one given here. */
+  fromFormData(
+    data: FormData | URLSearchParams | string | Iterable<readonly [string, string]>,
+    options: { context?: Context } = {},
+  ) {
+    return this.inner.fromFormData(data, {
+      ...options,
+      context: withScope(this.scope(), options.context),
+    });
   }
   validateRules(value: unknown, options: ValidateOptions = {}) {
     return this.inner.validateRules(value, {
@@ -581,8 +588,10 @@ class HookHandle {
     const version = this.inner.version;
     const last = this.lastView;
     const same = !!last && last.version === version && sameContext(last.context, context);
-    if (same && last!.input === input) return last!.view;
-    const inner = this.inner.withInput(input, { context });
+    // Options with another key go on to the inner handle, which refuses them.
+    const plain = Object.keys(options).every((key) => key === "context");
+    if (same && plain && last!.input === input) return last!.view;
+    const inner = this.inner.withInput(input, { ...options, context });
     // The hook's own handle keeps its views' field handles while nothing that describes them changes.
     let family: Family | undefined;
     if (this.getOptions) {
@@ -622,6 +631,7 @@ class HookHandle {
 
   startingValues(saved?: unknown, options: { context?: Context } = {}) {
     return this.inner.startingValues(saved, {
+      ...options,
       context: withScope(this.scope(), options.context),
     });
   }
