@@ -1445,7 +1445,10 @@ these behaviours sit beside them:
   without one taking the nearest list's, their `{placeholders}` are filled
   from those params, and the translator words them last.
 - Checks in code run after the rules, an option source's lookups first and
-  then the refinements, each in the order given. A refinement passes with
+  then the refinements, each in the order given. A check runs only for a
+  field the value's rules have now, under the mutations that match, so none
+  runs for a field of a variant the context does not offer, as none runs
+  behind a rule issue. A refinement passes with
   `true` and fails with `false` or `{ params }`, whose params join its issue's
   and fill its message, never over `refine` or `title`. The checks that reach
   one place run in that order and stop at the first that fails, waiting for one

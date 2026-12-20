@@ -5260,3 +5260,90 @@ describe("keys a path would read otherwise", () => {
     expect(Object.keys(handle.field("odd").constraints as object)).toContain('["a.b"]');
   });
 });
+
+describe("checks in a variant the context does not offer", () => {
+  const order = {
+    hash: "v1",
+    type: "object",
+    properties: {
+      payment: {
+        type: "object",
+        oneOf: [
+          {
+            type: "object",
+            properties: { method: { const: "card" }, token: { type: "string" } },
+            required: ["method"],
+          },
+          {
+            type: "object",
+            properties: { method: { const: "paypal" } },
+            required: ["method"],
+          },
+        ],
+      },
+    },
+    mutations: [
+      {
+        key: "invoice",
+        conditions: [{ attribute: "accountType", operator: "equals", value: "business" }],
+        operations: [
+          {
+            op: "append",
+            path: ["properties", "payment", "oneOf"],
+            value: {
+              type: "object",
+              properties: {
+                method: { const: "invoice" },
+                vatNumber: { type: "string" },
+                company: { type: "string" },
+              },
+              required: ["method", "vatNumber"],
+            },
+          },
+        ],
+      },
+    ],
+  } as unknown as DatafileSchema;
+
+  test("do not run, as they do not run behind a rule issue", async () => {
+    const { s } = setup(undefined, datafile({ order }));
+    const calls: string[] = [];
+    const handle = s.get("order", {
+      refine: [
+        {
+          key: "vatValid",
+          path: "payment.vatNumber",
+          check: async (vat) => {
+            calls.push(`vat ${vat}`);
+            return false;
+          },
+          message: "This VAT number is not registered",
+        },
+      ],
+      optionSources: [
+        {
+          key: "companies",
+          path: "payment.company",
+          lookup: async (company) => {
+            calls.push(`company ${company}`);
+            return undefined;
+          },
+        },
+      ],
+    });
+    const invoice = { payment: { method: "invoice", vatNumber: "NL1", company: "Acme" } };
+
+    const guest = await handle.validate(invoice);
+    expect(guest.issues!.map(({ code, path }) => [code, path.join(".")])).toEqual([
+      ["enum", "payment.method"],
+    ]);
+    expect(calls).toEqual([]);
+
+    const business = await handle.validate(invoice, { context: { accountType: "business" } });
+    expect(business.issues!.map(({ code, path }) => [code, path.join(".")])).toEqual([
+      ["enum", "payment.company"],
+      ["refine", "payment.vatNumber"],
+    ]);
+    expect(calls.sort()).toEqual(["company Acme", "vat NL1"]);
+  });
+});

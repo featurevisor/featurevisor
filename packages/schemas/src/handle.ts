@@ -1035,6 +1035,16 @@ export class SchemaHandleImpl {
       key: string;
     }> = [];
 
+    // A check runs only for a field the value's rules have now, so none runs in a variant the
+    // context does not offer, as none runs behind a rule issue.
+    const { resolve } = this.shared.store;
+    const walk = { value: located.value, from: 0, adjust: adjuster(run.match, false, run.matched) };
+    const applies = (path: PathKey[]) => {
+      if (path.length === 0) return true;
+      const field = locate(resolve, located.node, stepsOf(path), located, walk);
+      return !!field && !field.excluded;
+    };
+
     for (const { owner, kind, steps, reads } of checks) {
       const own = (
         kind === "refine" ? (owner as Refinement).check : (owner as OptionSource).lookup!
@@ -1046,6 +1056,7 @@ export class SchemaHandleImpl {
       // A check sees what the rules do, so none runs for a field that is excluded or blank.
       for (const target of located.excluded ? [] : expand(located.value, steps)) {
         if (ruleIssues.some((issue) => isAtOrInside(issue.path, target.path))) continue;
+        if (!applies(target.path)) continue;
 
         const slot: SchemaIssue[] = [];
         slots.push(slot);
