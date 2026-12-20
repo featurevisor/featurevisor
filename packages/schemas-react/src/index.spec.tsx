@@ -1060,6 +1060,101 @@ describe("useValidation", () => {
   });
 });
 
+describe("useValidation on a whole form", () => {
+  const booking: DatafileSchema = {
+    hash: "b1",
+    type: "object",
+    properties: {
+      promoCode: { type: "string", pattern: "^[A-Z0-9]+$" },
+      guests: { type: "integer", minimum: 1 },
+      acceptHouseRules: { type: "boolean" },
+    },
+    required: ["acceptHouseRules"],
+  };
+  const paths = (result: any) => (result.issues || []).map((issue: any) => issue.path.join("."));
+
+  function mount(initial: Record<string, unknown>) {
+    const f = createFeaturevisor({ datafile: datafile({ booking }), logLevel: "fatal" });
+    const asked: string[] = [];
+    const seen: { handle?: any; latest?: any; results: any[] } = { results: [] };
+    function Form({ values }: { values: Record<string, unknown> }) {
+      const schema = useSchema("booking", {
+        refine: [
+          {
+            key: "promoValid",
+            path: "promoCode",
+            check: async (code: string) => {
+              asked.push(code);
+              await wait(10);
+              return code === "GOOD";
+            },
+          },
+        ],
+      });
+      seen.handle = schema;
+      seen.latest = useValidation(schema, values);
+      seen.results.push(seen.latest);
+      return null;
+    }
+    const tree = (values: Record<string, unknown>) => (
+      <FeaturevisorProvider instance={f}>
+        <Form values={values} />
+      </FeaturevisorProvider>
+    );
+    const view = render(tree(initial));
+    return {
+      asked,
+      seen,
+      rerender: (values: Record<string, unknown>) => view.rerender(tree(values)),
+    };
+  }
+
+  test("runs every check whose own field is clean while other rules fail, as validate does", async () => {
+    const values = { promoCode: "WINTER99", guests: 2 };
+    const { asked, seen } = mount(values);
+
+    // The rules answer at once, and nothing waits until a check runs.
+    expect(paths(seen.latest)).toEqual(["acceptHouseRules"]);
+    expect(seen.latest.validating).toBe(false);
+    await act(() => wait(2));
+    expect(seen.latest.validating).toBe(true);
+    await act(() => wait(20));
+    expect(seen.latest.validating).toBe(false);
+    expect(paths(seen.latest)).toEqual(["acceptHouseRules", "promoCode"]);
+
+    const direct = await seen.handle.validate(values);
+    expect(seen.latest.issues).toEqual(direct.issues);
+    expect(asked).toEqual(["WINTER99"]);
+  });
+
+  test("a field whose own rules fail asks nothing and never says it is checking", async () => {
+    const { asked, seen } = mount({ promoCode: "winter 99", guests: 2 });
+
+    await act(() => wait(20));
+    expect(seen.results.every((result) => result.validating === false)).toBe(true);
+    expect(paths(seen.latest)).toEqual(["acceptHouseRules", "promoCode"]);
+    expect(asked).toEqual([]);
+  });
+
+  test("a check's issue stays while another field is typed in, until it is checked again", async () => {
+    const { asked, seen, rerender } = mount({ promoCode: "WINTER99", guests: 2 });
+    await act(() => wait(20));
+    expect(paths(seen.latest)).toEqual(["acceptHouseRules", "promoCode"]);
+
+    rerender({ promoCode: "WINTER99", guests: 3 });
+    expect(paths(seen.latest)).toEqual(["acceptHouseRules", "promoCode"]);
+    await act(() => wait(20));
+    expect(paths(seen.latest)).toEqual(["acceptHouseRules", "promoCode"]);
+
+    // A new code drops the old code's issue while the new one is checked.
+    rerender({ promoCode: "GOOD", guests: 3 });
+    expect(paths(seen.latest)).toEqual(["acceptHouseRules"]);
+    await act(() => wait(20));
+    expect(paths(seen.latest)).toEqual(["acceptHouseRules"]);
+    expect(asked).toEqual(["WINTER99", "GOOD"]);
+  });
+});
+
 describe("option sources in React", () => {
   const profile: DatafileSchema = {
     hash: "p1",

@@ -26,6 +26,7 @@ import type {
   HandleOptions,
   IsAsync,
   SchemaHandle,
+  SchemaIssue,
   SchemaOption,
   SchemaResult,
   Schemas,
@@ -663,7 +664,10 @@ export interface ValidationOptions {
   debounce?: number;
 }
 
-/** A result, and whether a check in code is still running, which it is only once the rules pass. */
+/**
+ * A result, and whether checks in code are due: waiting for the pause or
+ * running once the rules pass, and running where the rules fail elsewhere.
+ */
 export type ValidationResult<T> = SchemaResult<T> & { readonly validating: boolean };
 
 /** What the hook needs from a handle to validate. */
@@ -683,12 +687,80 @@ function scopeFor(handle: unknown, scope: Context | undefined): Context | undefi
     : scope;
 }
 
+type Issues = ReadonlyArray<SchemaIssue>;
+
+const NO_ISSUES: Issues = [];
+
+/** What checks in code said of a value: their issues alone, beside the rules'. */
+interface Checked {
+  /** The value, the datafile, the scope's context and what the checks read, as one text. */
+  readonly for: string;
+  /** All of it but the value, for knowing which issues still hold for another value. */
+  readonly around: string;
+  readonly value: unknown;
+  readonly issues: Issues;
+}
+
+/** An issue's place and reason, without its wording, which can change with the language. */
+function issueKey(issue: SchemaIssue): string {
+  return valueKey([issue.path, issue.code, issue.params]);
+}
+
+/** The issues of a validation that its rules did not report: those of checks in code. */
+function checksOf(result: SchemaResult<unknown>, rules: SchemaResult<unknown>): Issues {
+  if (!result.issues) return NO_ISSUES;
+  const counts: Record<string, number> = {};
+  for (const issue of rules.issues || []) {
+    const key = issueKey(issue);
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  return result.issues.filter((issue) => {
+    const key = issueKey(issue);
+    if (!counts[key]) return true;
+    counts[key]--;
+    return false;
+  });
+}
+
+/** Whether a path starts with another, so an issue sits at or inside a place. */
+function isAtOrInside(path: ReadonlyArray<unknown>, place: ReadonlyArray<unknown>): boolean {
+  return place.length <= path.length && place.every((part, index) => path[index] === part);
+}
+
+/** The value at a path, through own keys only. */
+function valueAt(value: unknown, path: ReadonlyArray<unknown>): unknown {
+  let current = value;
+  for (const part of path) {
+    if (!current || typeof current !== "object") return undefined;
+    if (!Object.prototype.hasOwnProperty.call(current, part as PropertyKey)) return undefined;
+    current = (current as Record<PropertyKey, unknown>)[part as PropertyKey];
+  }
+  return current;
+}
+
 /**
- * Validates a value while rendering, for a field checked as the user types. The
- * first argument is a schema's key or a handle, such as `signUp.field("username")`.
- * It validates with the context of any FeaturevisorScope around it, and a view
- * with the context it was given. Checks in code wait for `debounce`, and the
- * result says when they run.
+ * The issues checks gave an earlier value that still hold while this one is
+ * checked: nothing they read has changed, nor the value at their place, and no
+ * rule fails there now. So typing in one field keeps another field's issue.
+ */
+function stillHeld(checked: Checked, around: string, value: unknown, rules: SchemaResult<unknown>) {
+  if (checked.around !== around || checked.issues.length === 0) return NO_ISSUES;
+  const held = checked.issues.filter((issue) => {
+    const before = valueAt(checked.value, issue.path);
+    const now = valueAt(value, issue.path);
+    if (!Object.is(before, now) && valueKey(before) !== valueKey(now)) return false;
+    return !(rules.issues || []).some((rule) => isAtOrInside(rule.path, issue.path));
+  });
+  return held.length === checked.issues.length ? checked.issues : held;
+}
+
+/**
+ * Validates a value while rendering, for a field checked as the user types, or
+ * a whole form. The first argument is a schema's key or a handle, such as
+ * `signUp.field("username")`. It validates with the context of any
+ * FeaturevisorScope around it, and a view with the context it was given. Rules
+ * answer at once. Checks in code wait for `debounce`, and run where the rules
+ * found nothing, as `validate` does, and the result says when they run.
  */
 export function useValidation<T = unknown>(
   keyOrHandle: string | SchemaHandle<T, boolean, any>,
@@ -705,22 +777,25 @@ export function useValidation<T = unknown>(
 
   // Rules are worked out on every render, so the result holds the value as they read it now.
   const rules = handle.validateRules(value, { context: scopeFor(handle, scope) });
-  const needsChecks = !rules.issues && handle.hasChecks();
+  const needsChecks = handle.hasChecks();
 
-  const [checked, setChecked] = React.useState<
-    { for: string; result: SchemaResult<unknown> } | undefined
-  >();
+  const [checked, setChecked] = React.useState<Checked | undefined>();
+  // The validation whose checks are running, where the rules fail elsewhere.
+  const [running, setRunning] = React.useState<string | undefined>();
   const latestValue = React.useRef(value);
   latestValue.current = value;
   const latestHandle = React.useRef(handle);
   latestHandle.current = handle;
+  const latestRules = React.useRef(rules);
+  latestRules.current = rules;
   // Checks run again when the value, the datafile, the scope's context, the field, or a value
   // its checks' `reads` name in the view changes, and never for another field typed in. A
   // handle from `withInput` is a new object on every render, so the handle itself never keys them.
   // A field without checks keys nothing, so a large form's values are not written out per render.
-  const forKey = needsChecks
-    ? `${valueKey(value)}\u0000${String(version)}\u0000${valueKey(scope)}\u0000${valueKey(handle.checkDependencies())}`
+  const around = needsChecks
+    ? `${String(version)}\u0000${valueKey(scope)}\u0000${valueKey(handle.checkDependencies())}`
     : "";
+  const forKey = needsChecks ? `${valueKey(value)}\u0000${around}` : "";
 
   React.useEffect(() => {
     if (!needsChecks) return;
@@ -728,10 +803,17 @@ export function useValidation<T = unknown>(
     const timer = setTimeout(() => {
       // The scope is current here, since a new scope's context changes forKey.
       const current = latestHandle.current;
-      const outcome = current.validate(latestValue.current, { context: scopeFor(current, scope) });
+      const checking = latestValue.current;
+      const ruled = latestRules.current;
+      const keeper = current instanceof HookHandle ? current.keeper : undefined;
+      const waited = keeper ? keeper.waited : 0;
+      const outcome = current.validate(checking, { context: scopeFor(current, scope) });
+      // Running once it waits for a check: one the component's answers wait on, or any later answer.
+      if (isPromise(outcome) && (!keeper || keeper.waited !== waited)) setRunning(forKey);
       Promise.resolve(outcome).then(
         (result) => {
-          if (active) setChecked({ for: forKey, result });
+          if (active)
+            setChecked({ for: forKey, around, value: checking, issues: checksOf(result, ruled) });
         },
         () => {
           // A newer validation, or an aborted one, settles elsewhere.
@@ -744,11 +826,19 @@ export function useValidation<T = unknown>(
     };
   }, [forKey, needsChecks, options.debounce]);
 
-  const settled = checked && checked.for === forKey ? checked.result : undefined;
-  const result = {
-    ...((needsChecks && settled) || rules),
-    validating: needsChecks && !settled,
-  } as ValidationResult<T>;
+  const settled = needsChecks && checked !== undefined && checked.for === forKey;
+  const checks =
+    !needsChecks || !checked
+      ? NO_ISSUES
+      : settled
+        ? checked.issues
+        : stillHeld(checked, around, value, rules);
+  // The rules' issues come first, then the checks', as `validate` gives them.
+  const issues = checks.length > 0 ? [...(rules.issues || []), ...checks] : rules.issues;
+  const validating = needsChecks && !settled && (!rules.issues || running === forKey);
+  const result = (
+    issues ? { issues, validating } : { ...rules, validating }
+  ) as ValidationResult<T>;
   // The same answer is the same object, so an effect can depend on it or on its issues.
   const last = React.useRef(result);
   if (!sameAnswer(last.current, result)) last.current = result;
