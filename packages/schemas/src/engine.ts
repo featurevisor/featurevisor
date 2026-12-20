@@ -1146,9 +1146,11 @@ function ruleOf(
       return Array.isArray(keys) && keys.indexOf(key) !== -1;
     };
     const node = isNode(current) ? current : {};
-    // Which variant it is, is always asked for, and a variant can ask for its own fields.
-    if (variantsOf(node, resolve)?.key === key) at.push("oneOf");
-    else if (!asks(node) && branchWith(node, asks)) at.push("oneOf", ANY_BRANCH, ...list);
+    // Which variant it is, is always asked for while there are variants, so only a change to
+    // which branches there are is about it, never one inside a branch. A variant can ask for
+    // its own fields.
+    if (variantsOf(node, resolve)?.key === key) return [[...at, "oneOf", ANY_BRANCH], false];
+    if (!asks(node) && branchWith(node, asks)) at.push("oneOf", ANY_BRANCH, ...list);
     else at.push(...list);
   } else if (code === "additionalProperties") at.push("properties", path[path.length - 1]);
   // A list of consts reports `enum` for itself, so its rule is its `oneOf`, branches and all.
@@ -1168,6 +1170,8 @@ function asksFor(
   { code, params }: Pick<SchemaIssue, "code" | "params">,
 ): boolean {
   if (code !== "required") return true;
+  // A change to which branches there are is about the field that tells them apart, whatever it does.
+  if (rule[rule.length - 1] === ANY_BRANCH) return true;
   if (own) return own.indexOf(params.dependentOn ?? params.key) !== -1;
   return path.length < rule.length || op === "set" || value === params.key;
 }

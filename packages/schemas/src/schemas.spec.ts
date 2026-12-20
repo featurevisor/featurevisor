@@ -5564,3 +5564,60 @@ describe("an open object's value issue", () => {
     });
   });
 });
+
+describe("the mutation a discriminator's issue names", () => {
+  const variant = (kind: string, extra: object = {}) => ({
+    type: "object",
+    properties: { kind: { type: "string", const: kind }, ...extra },
+    required: ["kind"],
+  });
+  const attribution = (mutations: object[]) =>
+    ({
+      hash: JSON.stringify(mutations),
+      type: "object",
+      properties: { kind: { type: "string" } },
+      oneOf: [
+        variant("a", { months: { type: "integer", maximum: 6 } }),
+        variant("b"),
+        variant("e"),
+      ],
+      required: ["kind"],
+      mutations,
+    }) as never;
+  const named = (mutations: object[], value: object = {}) => {
+    const { s } = setup(undefined, datafile({ attribution: attribution(mutations) }));
+    return s
+      .validate("attribution", value)
+      .issues!.map(({ code, path, mutation }) => [code, path.join("."), mutation]);
+  };
+  const always = (op: string, path: unknown[], value?: unknown) => ({
+    key: "changed",
+    conditions: "*",
+    operations: [{ op, path, ...(value === undefined ? {} : { value }) }],
+  });
+
+  test("is only one that changed which variants there are", () => {
+    // Changing what is inside a branch changes nothing a missing discriminator is about.
+    expect(named([always("set", ["oneOf", 0, "properties", "months", "maximum"], 2)])).toEqual([
+      ["required", "kind", undefined],
+    ]);
+    expect(named([always("set", ["oneOf", 1, "properties", "note"], { type: "string" })])).toEqual(
+      [["required", "kind", undefined]],
+    );
+    // Adding, removing or replacing a branch changes which variants there are.
+    expect(named([always("append", ["oneOf"], variant("c"))])).toEqual([
+      ["required", "kind", "changed"],
+    ]);
+    expect(named([always("remove", ["oneOf", 1])])).toEqual([["required", "kind", "changed"]]);
+    expect(named([always("set", ["oneOf", 1], variant("d"))])).toEqual([
+      ["required", "kind", "changed"],
+    ]);
+    // A rule inside a branch the value chose still names what changed it.
+    expect(
+      named([always("set", ["oneOf", 0, "properties", "months", "maximum"], 2)], {
+        kind: "a",
+        months: 3,
+      }),
+    ).toEqual([["maximum", "months", "changed"]]);
+  });
+});

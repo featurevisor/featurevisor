@@ -1382,7 +1382,10 @@ these behaviours sit beside them:
   variant's fields.
 - An issue names the last mutation that matched and set or changed its rule. One
   that adds a key to `required`, or takes one out, is named for that key alone,
-  and the choice of a variant never names one. The rule of a list of consts'
+  and the choice of a variant never names one. A missing field that tells
+  variants apart names only a mutation that changes which branches there are,
+  by writing the `oneOf` or one of its branches whole, never one that changes
+  something inside a branch. The rule of a list of consts'
   `enum` issue is its `oneOf`, so a mutation that changes, adds or removes a
   branch is named.
 - An issue's params carry the field's `title`. A list's item without a title of
