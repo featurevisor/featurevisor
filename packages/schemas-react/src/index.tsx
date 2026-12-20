@@ -21,10 +21,11 @@ import {
   type SchemaHandleImpl,
 } from "@featurevisor/schemas/internal";
 import type {
+  CheckAnswer,
+  CheckResult,
   ChoiceOf,
   CodeMessages,
   HandleOptions,
-  IsAsync,
   SchemaHandle,
   SchemaIssue,
   SchemaOption,
@@ -739,26 +740,22 @@ class HookHandle {
  * context given to `validate`. Checks in code keep their answers, share calls
  * and let the latest validation win, for the component's life.
  */
-export function useSchema<
-  T = unknown,
-  V = unknown,
-  TResult extends boolean | Promise<boolean> = boolean,
->(
+export function useSchema<T = unknown, V = unknown>(
   key: string,
-  options?: SearchOnlyOptions<Uninferred<T>, TResult>,
-): SchemaHandle<T, IsAsync<TResult>, V>;
+  options?: SearchOnlyOptions<Uninferred<T>, CheckAnswer>,
+): SchemaHandle<T, false, V>;
 /**
- * A lookup can answer later, so a handle with one validates asynchronously in
- * its types, as does a handle typed by hand with a check that can, since its
- * checks' results are then not inferred.
+ * A check that can answer later, or a lookup, makes the handle validate
+ * asynchronously in its types, as `s.get` does, and a handle can hold checks
+ * that answer at once beside those that answer later.
  */
 export function useSchema<T = unknown, V = unknown>(
   key: string,
-  options: HandleOptions<Uninferred<T>>,
+  options: HandleOptions<Uninferred<T>, CheckResult>,
 ): SchemaHandle<T, true, V>;
 export function useSchema(
   key: string,
-  options?: HandleOptions<unknown, boolean | Promise<boolean>>,
+  options?: HandleOptions<unknown, CheckResult>,
 ): SchemaHandle<unknown, boolean, unknown> {
   const schemas = useSchemas();
   const latest = React.useRef(options);

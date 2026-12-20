@@ -1801,7 +1801,31 @@ describe("types", () => {
         optionSources: [{ key: "countries", path: "country", lookup: () => true }],
       });
       expectExactType<IsExact<typeof looking, SchemaHandle<unknown, true>>>(true);
-      void [typed, quick, described, inferred, plain, looking];
+      // A check can fail with params, at once or later, and one handle can hold both kinds.
+      const withParams = useSchema<SignUp>("signUp", {
+        refine: [
+          {
+            key: "free",
+            path: "username",
+            check: async (name) => (name === "taken" ? { params: { name } } : true),
+          },
+        ],
+      });
+      expectExactType<IsExact<typeof withParams, SchemaHandle<SignUp, true>>>(true);
+      const quickParams = useSchema<SignUp>("signUp", {
+        refine: [
+          { key: "long", path: "username", check: (name) => name.length > 2 || { params: {} } },
+        ],
+      });
+      expectExactType<IsExact<typeof quickParams, SchemaHandle<SignUp>>>(true);
+      const mixed = useSchema<SignUp>("signUp", {
+        refine: [
+          { key: "long", path: "username", check: (name) => name.length > 2 },
+          { key: "free", path: "username", check: async (name) => name !== "taken" },
+        ],
+      });
+      expectExactType<IsExact<typeof mixed, SchemaHandle<SignUp, true>>>(true);
+      void [typed, quick, described, inferred, plain, looking, withParams, quickParams, mixed];
       return null;
     }
     render(
