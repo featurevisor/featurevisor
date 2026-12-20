@@ -100,8 +100,18 @@ function datafileKeys(node: Record<string, unknown>): string[] {
   ];
 }
 
+/**
+ * Annotations a datafile keeps when it leaves the rest out, since a server
+ * relies on them: `readOnly` locks a field, and `order` lists issues in the
+ * order the form shows its fields.
+ */
+const KEPT_ANNOTATIONS = ["readOnly", "order"];
+
 export interface DatafileSchemaOptions {
-  /** False leaves `annotations` out at every depth, for a target that only serves a backend. */
+  /**
+   * False leaves `annotations` out at every depth, for a target that only
+   * serves a backend, all but `readOnly` and `order`.
+   */
   annotations?: boolean;
   /** Writes mutations' conditions as JSON text, as features' are with the project's `stringify`. */
   stringify?: boolean;
@@ -433,32 +443,48 @@ export function getSchemaDependencyRoots(schema: unknown): string[] {
   return roots;
 }
 
-/** The keys a datafile leaves out of a node: the root's own as well at the root, and annotations when off. */
-function removedKeys(options: DatafileSchemaOptions, root: boolean): string[] {
-  return [
-    ...MAINTAINER_FIELDS,
-    ...(root ? ROOT_ONLY_FIELDS : []),
-    ...(options.annotations === false ? ["annotations"] : []),
-  ];
+/** The keys a datafile leaves out of a node: the root's own as well at the root. */
+function removedKeys(root: boolean): string[] {
+  return [...MAINTAINER_FIELDS, ...(root ? ROOT_ONLY_FIELDS : [])];
+}
+
+/** A node's annotations as a datafile without them carries them: `readOnly` and `order` alone. */
+function keptAnnotations(annotations: unknown): Record<string, unknown> {
+  const kept: Record<string, unknown> = {};
+  if (!isSchemaNode(annotations)) return kept;
+  for (const key of KEPT_ANNOTATIONS) if (key in annotations) kept[key] = annotations[key];
+  return kept;
 }
 
 /**
  * Whether an operation's path goes through a key the datafile leaves out of
- * the node it reaches, so applying it would deliver what was left out. A
- * field, a message or an annotation of that name is no such key. A root's own
- * keys count only at the root itself.
+ * the node it reaches, so applying it would deliver what was left out: a
+ * maintainer's field, a root's own key at the root itself, or with
+ * annotations off, an annotation other than `readOnly` and `order`. A field,
+ * a message or an annotation named like one of these is no such key.
  */
 function writesRemovedKey(
   path: VariableMutationOperation["path"],
   options: DatafileSchemaOptions,
   root: boolean,
 ): boolean {
-  return path.some(
-    (part, index) =>
-      typeof part === "string" &&
-      removedKeys(options, root && index === 0).includes(part) &&
-      schemaPathEnd(path.slice(0, index)) === "node",
-  );
+  return path.some((part, index) => {
+    if (typeof part !== "string" || schemaPathEnd(path.slice(0, index)) !== "node") return false;
+    if (removedKeys(root && index === 0).includes(part)) return true;
+    // Writing a node's annotations whole stays, and writes only what a datafile keeps of them.
+    const annotation = path[index + 1];
+    return (
+      part === "annotations" &&
+      options.annotations === false &&
+      annotation !== undefined &&
+      !KEPT_ANNOTATIONS.includes(String(annotation))
+    );
+  });
+}
+
+/** Whether an operation writes a node's `annotations` whole, which a datafile without them trims. */
+function writesAnnotations(path: VariableMutationOperation["path"]): boolean {
+  return path[path.length - 1] === "annotations" && schemaPathEnd(path.slice(0, -1)) === "node";
 }
 
 /**
@@ -488,8 +514,8 @@ function compileWrittenValue(
 /**
  * Mutations compiled, as variable overrides are, so applications apply
  * operations and parse no notation. Operations that write a key the datafile
- * leaves out of a node, such as a `description`, or annotations when they are
- * off, are left out, and a mutation left with none is left out with them.
+ * leaves out of a node, such as a `description`, or an annotation when they
+ * are off, are left out, and a mutation left with none is left out with them.
  */
 function compileSchemaMutations(
   mutations: SchemaMutation[],
@@ -501,9 +527,14 @@ function compileSchemaMutations(
     const operations = compiled
       .filter((operation) => !writesRemovedKey(operation.path, options, root))
       .map((operation) =>
-        "value" in operation
-          ? { ...operation, value: compileWrittenValue(operation.path, operation.value, options) }
-          : operation,
+        !("value" in operation)
+          ? operation
+          : options.annotations === false && writesAnnotations(operation.path)
+            ? { ...operation, value: keptAnnotations(operation.value) }
+            : {
+                ...operation,
+                value: compileWrittenValue(operation.path, operation.value, options),
+              },
       );
     if (operations.length === 0 && compiled.length > 0) return [];
     return [
@@ -530,19 +561,26 @@ function compileSchemaIssues(entries: SchemaIssueEntry[], options: DatafileSchem
   });
 }
 
-/** A node as a datafile carries it, without the keys `removedKeys` names, at any depth. */
+/**
+ * A node as a datafile carries it, without the keys `removedKeys` names, and
+ * with annotations off, with only the annotations `keptAnnotations` keeps, at
+ * any depth.
+ */
 function stripNode(node: unknown, options: DatafileSchemaOptions, root = false): unknown {
   if (Array.isArray(node)) return node.map((item) => stripNode(item, options));
   if (!isSchemaNode(node)) return node;
   const record = mapSchemaChildren(applyAlwaysMutations(flattenSchemaEntries(node)), (child) =>
     stripNode(child, options),
   );
-  const removed = removedKeys(options, root);
+  const removed = removedKeys(root);
   const result: Record<string, unknown> = {};
   for (const key of datafileKeys(record)) {
     const value = record[key];
     if (removed.includes(key)) continue;
-    if (key === "mutations" && Array.isArray(value)) {
+    if (key === "annotations" && options.annotations === false) {
+      const kept = keptAnnotations(value);
+      if (Object.keys(kept).length > 0) result[key] = kept;
+    } else if (key === "mutations" && Array.isArray(value)) {
       const mutations = compileSchemaMutations(value as SchemaMutation[], options, root);
       // Mutations that wrote only annotations leave nothing to apply.
       if (mutations.length > 0 || value.length === 0) result[key] = mutations;

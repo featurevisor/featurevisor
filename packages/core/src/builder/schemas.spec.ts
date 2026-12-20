@@ -90,7 +90,7 @@ describe("the schemas section", () => {
     });
   });
 
-  test("carries annotations as written, never the vocabularies, and leaves annotations out when asked", () => {
+  test("carries annotations as written, never the vocabularies, and leaves annotations out when asked, all but readOnly and order", () => {
     const annotated: Schema = {
       description: "A plan",
       annotationsSchema: { schema: "formAnnotations" },
@@ -142,6 +142,7 @@ describe("the schemas section", () => {
         plan: { type: "string", enum: ["free", "pro"] },
         tier: { oneOf: [{ const: 1 }, { const: 2 }] },
       },
+      annotations: { order: ["tier", "plan"] },
     });
 
     // A change of wording changes the hash, so datafile_set names the schema.
@@ -723,6 +724,84 @@ describe("what mutations write, as a datafile carries it", () => {
     expect(
       "mutations" in toDatafileSchema({ ...form, mutations: [wording] }, { annotations: false }),
     ).toBe(false);
+  });
+
+  test("without annotations, readOnly and order stay, and so do the operations that write them", () => {
+    const form: Schema = {
+      type: "object",
+      properties: {
+        firstName: {
+          type: "string",
+          annotations: { title: "First name", readOnly: true, placeholder: "Ada" },
+        },
+        address: {
+          type: "object",
+          properties: { city: { type: "string" }, street: { type: "string" } },
+          annotations: { title: "Address", order: ["street", "city"] },
+        },
+        notes: { type: "string", annotations: { title: "Notes" } },
+        tier: {
+          oneOf: [
+            { const: 1, annotations: { title: "One", readOnly: true } },
+            { const: 2, annotations: { title: "Two" } },
+          ],
+        },
+      },
+      annotations: { title: "Hire", order: ["firstName", "address", "notes", "tier"] },
+      mutations: [
+        {
+          key: "review",
+          conditions: always,
+          mutate: {
+            "properties.notes.annotations.readOnly": true,
+            "properties.notes.annotations.title": "Reviewer notes",
+            "annotations.order:append": "extra",
+            "properties.extra": {
+              type: "string",
+              annotations: { title: "Extra", readOnly: true },
+            },
+            "properties.firstName.annotations": { title: "Name", placeholder: "Grace" },
+          },
+        },
+        {
+          key: "wording",
+          conditions: always,
+          mutate: { "annotations.title": "Review a hire" },
+        },
+      ],
+    };
+
+    expect(toDatafileSchema(form, { annotations: false })).toEqual({
+      type: "object",
+      properties: {
+        firstName: { type: "string", annotations: { readOnly: true } },
+        address: {
+          type: "object",
+          properties: { city: { type: "string" }, street: { type: "string" } },
+          annotations: { order: ["street", "city"] },
+        },
+        notes: { type: "string" },
+        tier: { oneOf: [{ const: 1, annotations: { readOnly: true } }, { const: 2 }] },
+      },
+      annotations: { order: ["firstName", "address", "notes", "tier"] },
+      mutations: [
+        {
+          key: "review",
+          conditions: always,
+          operations: [
+            { op: "set", path: ["properties", "notes", "annotations", "readOnly"], value: true },
+            { op: "append", path: ["annotations", "order"], value: "extra" },
+            {
+              op: "set",
+              path: ["properties", "extra"],
+              value: { type: "string", annotations: { readOnly: true } },
+            },
+            // Writing a node's annotations whole takes its lock and order away, as in full.
+            { op: "set", path: ["properties", "firstName", "annotations"], value: {} },
+          ],
+        },
+      ],
+    });
   });
 });
 
