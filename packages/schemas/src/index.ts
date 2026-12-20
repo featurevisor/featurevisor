@@ -3,7 +3,13 @@ export { flattenIssues, orderIssues } from "./flatten.js";
 export type { FlattenedIssues } from "./flatten.js";
 export { SchemaError } from "./errors.js";
 export { formAction, initialFormState } from "./formAction.js";
-export type { FormActionInfo, FormActionOptions, FormActionState } from "./formAction.js";
+export type {
+  FormAction,
+  FormActionInfo,
+  FormActionIssues,
+  FormActionOptions,
+  FormActionState,
+} from "./formAction.js";
 export type { StandardSchemaV1 } from "./standard.js";
 export type {
   AnnotationsOf,
@@ -32,8 +38,6 @@ export type {
   SchemaHandle,
   SchemaHandleBase,
   StartingValues,
-  SyncSchemaHandle,
-  AsyncSchemaHandle,
   SchemaIssue,
   SchemaKey,
   SchemaOption,

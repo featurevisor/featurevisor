@@ -189,7 +189,12 @@ export function getStore(f: Featurevisor): Store {
     let byKey = facts.get(name);
     if (!byKey) facts.set(name, (byKey = new Map()));
     let found = byKey.get(key);
-    if (found === undefined) byKey.set(key, (found = work(entry(key), resolve)));
+    if (found === undefined) {
+      const node = entry(key);
+      found = work(node, resolve);
+      // A key the datafile lacks keeps nothing, so keys a request names cannot grow it.
+      if (node !== undefined) byKey.set(key, found);
+    }
     return found;
   };
   let revision: string | undefined;

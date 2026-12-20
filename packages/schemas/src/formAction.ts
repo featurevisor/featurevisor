@@ -3,7 +3,7 @@ import type { Context } from "@featurevisor/types";
 import { isPlainObject } from "./engine.js";
 import { flattenIssues, type FlattenedIssues } from "./flatten.js";
 import { expand } from "./handle.js";
-import { parsePath } from "./paths.js";
+import { assignOwn, parsePath } from "./paths.js";
 import type { FieldPath, PathKey, SchemaHandle, SchemaSuccess } from "./types.js";
 
 /** What a form action answers, and what `useActionState` holds between submits. */
@@ -25,7 +25,27 @@ export const initialFormState: FormActionState = Object.freeze({
   }),
 });
 
-type ResultOf<TResult> = TResult extends object ? TResult : object;
+type ResultOf<TResult> = TResult extends object ? Omit<TResult, "issues"> : object;
+
+/** Issues an action answers with, such as for an email that is taken, which fail the submit as validation does. */
+export interface FormActionIssues {
+  readonly issues: ReadonlyArray<{
+    readonly path: ReadonlyArray<PathKey>;
+    readonly message: string;
+  }>;
+}
+
+/** A form action: what `useActionState` and a form's `action` call. */
+export interface FormAction<TResult extends object = object> {
+  /** As a form's `action` calls it, which ignores what it answers. */
+  (formData: FormData | URLSearchParams): Promise<void>;
+  (
+    previousState: FormActionState<TResult>,
+    formData: FormData | URLSearchParams,
+  ): Promise<FormActionState<TResult>>;
+  /** The state a form starts from, typed by what the action answers: `useActionState(action, action.initialState)`. */
+  readonly initialState: FormActionState<TResult>;
+}
 
 export interface FormActionOptions<T> {
   /**
@@ -75,6 +95,8 @@ function withoutFiles(value: unknown): unknown {
  * A server action, or a router action, from a handle: it reads the form data
  * by the schema's types, validates it, and answers with the issues by field,
  * or runs `action` with the value as checked and answers with what it returns merged in.
+ * An action that answers `{ issues }`, each with a `path` and a `message`, fails
+ * the submit as validation does, such as for an email that is taken.
  * `useActionState` calls it with the previous state and the form data, and a
  * form's `action` with the form data alone.
  *
@@ -82,23 +104,30 @@ function withoutFiles(value: unknown): unknown {
  * const signUp = formAction(s.get("signUp"), (value) => createAccount(value), {
  *   omit: ["password"],
  * })
- * const [state, action] = useActionState(signUp, initialFormState)
+ * const [state, action] = useActionState(signUp, signUp.initialState)
  * ```
  */
 export function formAction<T, TResult extends object | void = void>(
   handle: SchemaHandle<T, boolean, any>,
   action: (value: T, info: FormActionInfo<FormActionState>) => TResult | Promise<TResult>,
   options: FormActionOptions<T> = {},
-): {
-  /** As a form's `action` calls it, which ignores what it answers. */
-  (formData: FormData | URLSearchParams): Promise<void>;
-  (
-    previousState: FormActionState<ResultOf<TResult>>,
-    formData: FormData | URLSearchParams,
-  ): Promise<FormActionState<ResultOf<TResult>>>;
-} {
-  // Typed by the signatures above, as a form's `action` uses nothing the function answers.
-  return async (first: unknown, second?: FormData | URLSearchParams): Promise<any> => {
+): FormAction<ResultOf<TResult>> {
+  /** The state of a failed submit: its issues by field, and what it held, without files or omitted fields. */
+  const failed = (issues: FormActionIssues["issues"], read: unknown, answer?: object) => {
+    const copy = withoutFiles(read);
+    const values = isPlainObject(copy) ? copy : undefined;
+    if (values) for (const path of options.omit || []) omitField(values, path);
+    const rest: Record<string, unknown> = answer ? assignOwn({}, answer) : {};
+    delete rest.issues;
+    return {
+      ...rest,
+      ok: false,
+      errors: flattenIssues(issues),
+      ...(values ? { values } : {}),
+    };
+  };
+  // Typed by FormAction, as a form's `action` uses nothing the function answers.
+  const run = async (first: unknown, second?: FormData | URLSearchParams): Promise<any> => {
     // A form's `action` passes the form data alone.
     const alone = !second && typeof (first as FormData).getAll === "function";
     const formData = (alone ? first : second) as FormData | URLSearchParams;
@@ -107,23 +136,18 @@ export function formAction<T, TResult extends object | void = void>(
     const context = typeof given === "function" ? await given(formData) : given;
     const read = handle.fromFormData(formData);
     const result = await handle.validate(read, { context });
-    if (result.issues) {
-      const copy = withoutFiles(read);
-      const values = isPlainObject(copy) ? copy : undefined;
-      if (values) for (const path of options.omit || []) omitField(values, path);
-      return {
-        ok: false,
-        errors: flattenIssues(result.issues),
-        ...(values ? { values } : {}),
-      } as unknown as FormActionState<ResultOf<TResult>>;
-    }
+    if (result.issues) return failed(result.issues, read);
     // Without a field that does not apply, since nothing checked one a request sent.
     const { value } = result as SchemaSuccess<T>;
     const answer = await action(value, { formData, previousState });
-    return {
-      ...(answer && typeof answer === "object" ? answer : {}),
-      ok: true,
-      errors: { formErrors: [], fieldErrors: {} },
-    } as unknown as FormActionState<ResultOf<TResult>>;
+    const own = answer && typeof answer === "object" ? (answer as object) : undefined;
+    const issues = own && (own as Partial<FormActionIssues>).issues;
+    if (Array.isArray(issues) && issues.length > 0) return failed(issues, read, own);
+    const rest: Record<string, unknown> = own ? assignOwn({}, own) : {};
+    if (own && Array.isArray(issues)) delete rest.issues;
+    return { ...rest, ok: true, errors: { formErrors: [], fieldErrors: {} } };
   };
+  return Object.assign(run, { initialState: initialFormState }) as unknown as FormAction<
+    ResultOf<TResult>
+  >;
 }

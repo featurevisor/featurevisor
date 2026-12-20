@@ -358,4 +358,42 @@ describe("formAction calls", () => {
     };
     void inComponent;
   });
+
+  test("an action fails the submit with issues of its own, and its initial state is typed by its answer", async () => {
+    const s = setup();
+    const action = formAction(
+      s.get("prefs"),
+      (value) =>
+        (value as { name?: string }).name === "Ada"
+          ? { issues: [{ path: ["name"], message: "That name is taken" }], retry: false }
+          : { accountId: 7 },
+      { omit: ["notifications"] as never },
+    );
+
+    const taken = await action(action.initialState, new URLSearchParams("name=Ada"));
+    expect(taken).toMatchObject({
+      ok: false,
+      retry: false,
+      errors: { formErrors: [], fieldErrors: { name: ["That name is taken"] } },
+      values: { name: "Ada" },
+    });
+    expect("issues" in taken).toBe(false);
+    expect("notifications" in (taken.values as object)).toBe(false);
+    expect(await action(action.initialState, new URLSearchParams("name=Grace"))).toEqual({
+      ok: true,
+      accountId: 7,
+      errors: { formErrors: [], fieldErrors: {} },
+    });
+    expect(action.initialState).toBe(initialFormState);
+
+    // useActionState keeps what the action answers, with no issues in the state.
+    const inComponent = () => {
+      const [state] = React.useActionState(action, action.initialState);
+      const id: number | undefined = state.accountId;
+      // @ts-expect-error issues fail the submit and never reach the state
+      void state.issues;
+      return id;
+    };
+    void inComponent;
+  });
 });

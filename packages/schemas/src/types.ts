@@ -435,7 +435,8 @@ export type StartingValues<T> = unknown extends T
       ? { -readonly [K in keyof T]?: StartingValues<T[K]> }
       : T;
 
-type Awaitable<TAsync extends boolean, T> = TAsync extends true ? T | Promise<T> : T;
+/** What a handle answers: at once, or always a promise for a handle with a check that can wait. */
+type Awaitable<TAsync extends boolean, T> = TAsync extends true ? Promise<T> : T;
 
 /**
  * An object's constraints are by field path, and any other value's are its own,
@@ -646,6 +647,12 @@ export interface SchemaHandleBase<
    */
   validate(value: unknown, options?: ValidateOptions): Awaitable<TAsync, SchemaResult<T>>;
   /**
+   * Whether `value` passes, as `validate` judges it. Not a type guard, since
+   * what passes is the value as the rules read it, which can differ from the
+   * one given: use what `validate` or `parse` answers with as the value.
+   */
+  isValid(value: unknown, options?: ValidateOptions): Awaitable<TAsync, boolean>;
+  /**
    * The handle for one field, such as `field("displayName")`, `field("items.0")` or
    * `field("items[].name")`, typed by the field with a typed schema.
    */
@@ -743,7 +750,7 @@ export interface SchemaHandleBase<
    * as for a draft. Nothing else changes, and the input itself never does. What
    * `validate` answers with is this, judged too. Undefined outside a view.
    */
-  readonly payload: T;
+  readonly payload: T | undefined;
   /**
    * Text that changes whenever the same value could validate otherwise: with a
    * datafile that changes the schema, and with the context or the sticky values
@@ -755,16 +762,6 @@ export interface SchemaHandleBase<
   readonly hash: string | undefined;
 }
 
-/** A handle whose checks, if any, answer at once. */
-export interface SyncSchemaHandle<T = unknown, V = unknown> extends SchemaHandleBase<T, false, V> {
-  isValid(value: unknown, options?: ValidateOptions): value is T;
-}
-
-/** A handle with a check in code that can return a promise, so validation may need awaiting. */
-export interface AsyncSchemaHandle<T = unknown, V = unknown> extends SchemaHandleBase<T, true, V> {
-  isValid(value: unknown, options?: ValidateOptions): boolean | Promise<boolean>;
-}
-
 /**
  * A schema as a Standard Schema, and what forms need from it. It reads the
  * current datafile whenever it is used, so one handle kept for the life of an
@@ -774,7 +771,7 @@ export type SchemaHandle<
   T = unknown,
   TAsync extends boolean = false,
   V = unknown,
-> = TAsync extends true ? AsyncSchemaHandle<T, V> : SyncSchemaHandle<T, V>;
+> = SchemaHandleBase<T, TAsync, V>;
 
 /** A schema's vocabularies by its key, or unknown when generated code does not say. */
 export type VocabularyOf<TVocabularies, K> = K extends keyof TVocabularies
@@ -813,11 +810,7 @@ export interface Schemas<
     value: unknown,
     context?: Context,
   ): SchemaResult<TSchemas[K]>;
-  isValid<K extends keyof TSchemas & string>(
-    key: K,
-    value: unknown,
-    context?: Context,
-  ): value is TSchemas[K];
+  isValid<K extends keyof TSchemas & string>(key: K, value: unknown, context?: Context): boolean;
   /** The value `validate` answers with, typed, or a thrown `SchemaError` with the issues. */
   parse<K extends keyof TSchemas & string>(key: K, value: unknown, context?: Context): TSchemas[K];
   /** The keys of the schemas the current datafile has. */

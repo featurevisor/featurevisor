@@ -743,6 +743,60 @@ describe("views in React", () => {
   });
 });
 
+describe("a view kept for its input", () => {
+  test("the same input object gives the same view and field handles, until the context or the rules change", () => {
+    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
+    let handle: any;
+    function Form() {
+      handle = useSchema("signUp");
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
+
+    const values = { email: "ada@example.com" };
+    const first = handle.withInput(values);
+    expect(handle.withInput(values)).toBe(first);
+    expect(handle.withInput(values).fields[0]).toBe(first.fields[0]);
+    // Another input object, even an equal one, is another view.
+    expect(handle.withInput({ ...values })).not.toBe(first);
+    const again = handle.withInput(values);
+    expect(handle.withInput(values, { context: { plan: "pro" } })).not.toBe(again);
+    const withPlan = handle.withInput(values, { context: { plan: "pro" } });
+    expect(handle.withInput(values, { context: { plan: "pro" } })).toBe(withPlan);
+    // A datafile that leaves the schema as it is keeps the view.
+    act(() => void f.setDatafile(datafile({ signUp, coupon }, "2")));
+    expect(handle.withInput(values, { context: { plan: "pro" } })).toBe(withPlan);
+    // One that changes it can change what the fields say, so their handles are new too.
+    act(() => void f.setDatafile(datafile({ signUp: { ...signUp, hash: "s2" }, coupon }, "3")));
+    expect(handle.withInput(values, { context: { plan: "pro" } })).not.toBe(withPlan);
+  });
+
+  test("a provider takes its messages or an instance, never both", () => {
+    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
+    const s = createSchemas(f);
+    const both = () => (
+      // @ts-expect-error an instance created elsewhere has its own messages
+      <SchemasProvider schemas={s} messages={{ required: "Fill this in" }}>
+        {null}
+      </SchemasProvider>
+    );
+    void both;
+    const either = [
+      <SchemasProvider key="a" schemas={s}>
+        {null}
+      </SchemasProvider>,
+      <SchemasProvider key="b" messages={{ required: "Fill this in" }}>
+        {null}
+      </SchemasProvider>,
+    ];
+    void either;
+  });
+});
+
 describe("useValidation", () => {
   test("validates while rendering, and again when the value changes", () => {
     const f = sdk();

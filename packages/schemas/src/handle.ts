@@ -194,6 +194,16 @@ function toResult<T>(value: unknown, issues: SchemaIssue[]): SchemaResult<T> {
   return issues.length > 0 ? { issues } : { value: value as T };
 }
 
+/** Checks that have answered with a promise, so the handles they are on always answer with one. */
+const answeredLater = new WeakSet<object>();
+
+/** Whether a function is written `async`, so it always answers with a promise. */
+function isAsyncFunction(check: unknown): boolean {
+  return (
+    typeof check === "function" && check.constructor && check.constructor.name === "AsyncFunction"
+  );
+}
+
 /** A value read outside a view: as a field, which can be absent, or as a schema's own value or a list's item. */
 function readAlone(
   node: unknown,
@@ -834,6 +844,21 @@ export class SchemaHandleImpl {
     return this.checks().length > 0;
   }
 
+  /**
+   * Whether a check of the handle can wait, so it answers with a promise every
+   * time, also when the rules fail first and no check runs: a lookup, a
+   * refinement written `async`, or one that has answered with a promise before.
+   */
+  private waits(): boolean {
+    const options = this.getOptions();
+    if (!options) return false;
+    for (const source of options.optionSources || [])
+      if (typeof source.lookup === "function") return true;
+    for (const refinement of options.refine || [])
+      if (isAsyncFunction(refinement.check) || answeredLater.has(refinement)) return true;
+    return false;
+  }
+
   validate(
     value: unknown,
     options: ValidateOptions = {},
@@ -841,9 +866,11 @@ export class SchemaHandleImpl {
     // The rules run in the schema's evaluation, and checks in code after it.
     const { run, located, read } = this.answered(options.context, value);
     const checks = located ? this.checks() : [];
-    return checks.length === 0
-      ? toResult(read, run.issues)
-      : this.runChecks(read, options, run, located!, checks);
+    const result =
+      checks.length === 0
+        ? toResult(read, run.issues)
+        : this.runChecks(read, options, run, located!, checks);
+    return !isPromise(result) && this.waits() ? Promise.resolve(result) : result;
   }
 
   /** Checks in code after the rules, each where the rules found nothing, with each check's issues in its place. */
@@ -907,6 +934,7 @@ export class SchemaHandleImpl {
           continue;
         }
         if (isPromise(outcome)) {
+          answeredLater.add(owner);
           pending.push(
             outcome.then((answer) => {
               if (!passes(answer)) fail(failure);

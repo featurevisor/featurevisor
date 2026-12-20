@@ -52,15 +52,27 @@ function fallbackFor(f: Featurevisor): Schemas<any, any> {
   return schemas;
 }
 
-export interface SchemasProviderProps {
-  /** Messages per issue code, for the instance this provider creates. The latest are used. */
-  messages?: CodeMessages;
-  /** The translating function, for the instance this provider creates. The latest is used. */
-  message?: SchemasOptions["message"];
-  /** An instance created elsewhere, which needs no FeaturevisorProvider above. */
-  schemas?: Schemas<any, any>;
-  children: React.ReactNode;
-}
+/**
+ * Either the messages for the instance the provider creates, or an instance
+ * created elsewhere, which has its own: never both, since a given instance
+ * would not read them.
+ */
+export type SchemasProviderProps =
+  | {
+      /** Messages per issue code, for the instance this provider creates. The latest are used. */
+      messages?: CodeMessages;
+      /** The translating function, for the instance this provider creates. The latest is used. */
+      message?: SchemasOptions["message"];
+      schemas?: undefined;
+      children: React.ReactNode;
+    }
+  | {
+      /** An instance created elsewhere, which needs no FeaturevisorProvider above. */
+      schemas: Schemas<any, any>;
+      messages?: undefined;
+      message?: undefined;
+      children: React.ReactNode;
+    };
 
 /**
  * Configures the schemas instance for the hooks below. An application with a
@@ -146,6 +158,18 @@ function valueKey(value: unknown): string {
  * A hook's context: the one given merged over the enclosing scopes', as the
  * flag hooks merge theirs. Keys are defined, so `__proto__` stays a key.
  */
+/** Whether two contexts hold the same attributes, each the same value. */
+function sameContext(first: Context | undefined, second: Context | undefined): boolean {
+  if (first === second) return true;
+  if (!first || !second) return false;
+  const keys = Object.keys(first);
+  if (keys.length !== Object.keys(second).length) return false;
+  return keys.every(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(second, key) && Object.is(first[key], second[key]),
+  );
+}
+
 function withScope(scope: Context | undefined, context: Context | undefined): Context | undefined {
   return scope ? assignOwn({}, scope, context) : context;
 }
@@ -237,6 +261,13 @@ type Flights = WeakMap<SchemaHandleImpl, Flight>;
 class HookHandle {
   private readonly handles = new Map<SchemaHandleImpl, HookHandle>();
   private listed?: { keys: ReadonlyArray<string>; fields: HookHandle[] };
+  /** The last view, kept while the input, the context and the rules are the same, so its field handles are too. */
+  private lastView?: {
+    input: unknown;
+    context: Context | undefined;
+    version: string;
+    view: HookHandle;
+  };
   readonly "~standard": SchemaHandleImpl["~standard"];
 
   constructor(
@@ -363,10 +394,26 @@ class HookHandle {
     return this.inner.payload;
   }
 
-  /** A view with the enclosing scopes' context, under one given here, so its own handles add no scope again. */
+  /**
+   * A view with the enclosing scopes' context, under one given here, so its own
+   * handles add no scope again. The same input object, with the same context
+   * and rules, gives the same view, so a memoized field component renders again
+   * only when what it shows can change.
+   */
   withInput(input: unknown, options: { context?: Context } = {}): HookHandle {
-    const view = this.inner.withInput(input, { context: withScope(this.scope(), options.context) });
-    return new HookHandle(view, () => undefined);
+    const context = withScope(this.scope(), options.context);
+    const version = this.inner.version;
+    const last = this.lastView;
+    if (
+      last &&
+      last.input === input &&
+      last.version === version &&
+      sameContext(last.context, context)
+    )
+      return last.view;
+    const view = new HookHandle(this.inner.withInput(input, { context }), () => undefined);
+    this.lastView = { input, context, version, view };
+    return view;
   }
 
   startingValues(saved?: unknown, options: { context?: Context } = {}) {

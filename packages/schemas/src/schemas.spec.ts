@@ -2267,12 +2267,6 @@ describe("option sources", () => {
     nl: ["Amsterdam", "Amersfoort", "Rotterdam", "The Hague", "Utrecht"],
   };
 
-  /** A result a synchronous lookup gives at once, which the handle's types leave open. */
-  function now<T>(result: T | Promise<T>): T {
-    if (result instanceof Promise) throw new Error("expected an answer at once");
-    return result;
-  }
-
   function profiles(options?: Parameters<typeof createSchemas>[1]) {
     return setup(options, datafile({ profile }));
   }
@@ -2291,15 +2285,15 @@ describe("option sources", () => {
     },
   });
 
-  test("a lookup runs after the rules, only for a value that is there, and reports enum when it finds nothing", () => {
+  test("a lookup runs after the rules, only for a value that is there, and reports enum when it finds nothing", async () => {
     const { s } = profiles();
     const calls: unknown[] = [];
     const handle = s.get("profile", { optionSources: [citySource(calls)] });
 
-    expect(now(handle.validate({ country: "nl", city: "Amsterdam" }))).toEqual({
+    expect(await handle.validate({ country: "nl", city: "Amsterdam" })).toEqual({
       value: { country: "nl", city: "Amsterdam" },
     });
-    expect(now(handle.validate({ country: "nl", city: "Atlantis" })).issues).toEqual([
+    expect((await handle.validate({ country: "nl", city: "Atlantis" })).issues).toEqual([
       {
         message: "City is not one of its choices.",
         path: ["city"],
@@ -2314,43 +2308,45 @@ describe("option sources", () => {
     ]);
 
     // No city, a city too long for the rules, and a country with an issue of its own ask nothing.
-    expect(now(handle.validate({ country: "nl" })).issues).toBeUndefined();
-    expect(codes(now(handle.validate({ country: "nl", city: "A".repeat(21) })).issues)).toEqual([
+    expect((await handle.validate({ country: "nl" })).issues).toBeUndefined();
+    expect(codes((await handle.validate({ country: "nl", city: "A".repeat(21) })).issues)).toEqual([
       ["maxLength", "city"],
     ]);
-    expect(codes(now(handle.validate({ country: "xx", city: "Atlantis" })).issues)).toEqual([
+    expect(codes((await handle.validate({ country: "xx", city: "Atlantis" })).issues)).toEqual([
       ["enum", "country"],
     ]);
     expect(calls).toHaveLength(2);
   });
 
-  test("its own message wins, and messages by code word it otherwise", () => {
+  test("its own message wins, and messages by code word it otherwise", async () => {
     const { s } = profiles({ messages: { enum: "Pick one of the list" } });
     const own = s.get("profile", {
       optionSources: [{ ...citySource(), message: "Choose a city from the list" }],
     });
     const worded = s.get("profile", { optionSources: [citySource()] });
 
-    expect(now(own.validate({ country: "nl", city: "Atlantis" })).issues![0].message).toBe(
+    expect((await own.validate({ country: "nl", city: "Atlantis" })).issues![0].message).toBe(
       "Choose a city from the list",
     );
-    expect(now(worded.validate({ country: "nl", city: "Atlantis" })).issues![0].message).toBe(
+    expect((await worded.validate({ country: "nl", city: "Atlantis" })).issues![0].message).toBe(
       "Pick one of the list",
     );
   });
 
-  test("a wording that fills in the list is passed over for a lookup, which knows none", () => {
+  test("a wording that fills in the list is passed over for a lookup, which knows none", async () => {
     const { s } = profiles({ messages: { enum: "Choose one of {options}" } });
     const handle = s.get("profile", { optionSources: [citySource()] });
 
-    expect(now(handle.validate({ country: "nl", city: "Atlantis" })).issues![0].message).toBe(
+    expect((await handle.validate({ country: "nl", city: "Atlantis" })).issues![0].message).toBe(
       "City is not one of its choices.",
     );
     // A list of the schema's own still fills it in.
-    expect(now(handle.validate({ country: "xx" })).issues![0].message).toBe("Choose one of nl, de");
+    expect((await handle.validate({ country: "xx" })).issues![0].message).toBe(
+      "Choose one of nl, de",
+    );
   });
 
-  test("a field in a view from the root runs the checks that read other fields, with the whole input", () => {
+  test("a field in a view from the root runs the checks that read other fields, with the whole input", async () => {
     const { s } = profiles();
     const calls: unknown[] = [];
     const handle = s.get("profile", {
@@ -2366,16 +2362,16 @@ describe("option sources", () => {
     });
 
     expect(
-      codes(now(handle.withInput({ country: "nl" }).field("city").validate("Atlantis")).issues),
+      codes((await handle.withInput({ country: "nl" }).field("city").validate("Atlantis")).issues),
     ).toEqual([["enum", ""]]);
-    expect(now(handle.withInput({ country: "nl" }).field("city").validate("Utrecht"))).toEqual({
+    expect(await handle.withInput({ country: "nl" }).field("city").validate("Utrecht")).toEqual({
       value: "Utrecht",
     });
     // A country with an issue of its own holds them back, and outside a view they need the whole value.
     expect(
-      now(handle.withInput({ country: "xx" }).field("city").validate("Atlantis")).issues,
+      (await handle.withInput({ country: "xx" }).field("city").validate("Atlantis")).issues,
     ).toBeUndefined();
-    expect(now(handle.field("city").validate("Atlantis")).issues).toBeUndefined();
+    expect((await handle.field("city").validate("Atlantis")).issues).toBeUndefined();
     expect(calls).toEqual([
       ["Atlantis", "nl", "nl"],
       ["Utrecht", "nl", "nl"],
@@ -2422,7 +2418,7 @@ describe("option sources", () => {
     expect(await handle.isValid({ country: "nl", city: "Utrecht" })).toBe(true);
   });
 
-  test("a field with choices of its own validates them first, and the lookup only sees a value they allow", () => {
+  test("a field with choices of its own validates them first, and the lookup only sees a value they allow", async () => {
     const { s } = profiles();
     const seen: unknown[] = [];
     const handle = s.get("profile", {
@@ -2435,16 +2431,16 @@ describe("option sources", () => {
       ],
     });
 
-    expect(codes(now(handle.validate({ country: "nl", plan: "gold" })).issues)).toEqual([
+    expect(codes((await handle.validate({ country: "nl", plan: "gold" })).issues)).toEqual([
       ["enum", "plan"],
     ]);
-    expect(codes(now(handle.validate({ country: "nl", plan: "pro" })).issues)).toEqual([
+    expect(codes((await handle.validate({ country: "nl", plan: "pro" })).issues)).toEqual([
       ["enum", "plan"],
     ]);
     expect(seen).toEqual(["pro"]);
   });
 
-  test("a field's handle carries the lookups at it that read nothing else, and Standard Schema runs them", () => {
+  test("a field's handle carries the lookups at it that read nothing else, and Standard Schema runs them", async () => {
     const { s } = profiles();
     const handle = s.get("profile", {
       optionSources: [
@@ -2453,16 +2449,14 @@ describe("option sources", () => {
       ],
     });
 
-    expect(now(handle.field("city").validate("Atlantis"))).toEqual({ value: "Atlantis" });
+    expect(await handle.field("city").validate("Atlantis")).toEqual({ value: "Atlantis" });
+    expect(codes((await handle.field("reviewers").validate(["user-2", "user-3"])).issues)).toEqual([
+      ["enum", "1"],
+    ]);
     expect(
       codes(
-        (handle.field("reviewers").validate(["user-2", "user-3"]) as SchemaResult<unknown>).issues,
-      ),
-    ).toEqual([["enum", "1"]]);
-    expect(
-      codes(
-        (handle["~standard"].validate({ country: "nl", city: "Atlantis" }) as SchemaResult<unknown>)
-          .issues,
+        (await handle["~standard"].validate({ country: "nl", city: "Atlantis" }))
+          .issues as SchemaIssue[],
       ),
     ).toEqual([["enum", "city"]]);
   });
@@ -3266,6 +3260,56 @@ describe("conveniences", () => {
     });
     await expect(free.parse("ABCD1234")).resolves.toBe("ABCD1234");
     await expect(free.parse("USED1234")).rejects.toBeInstanceOf(SchemaError);
+  });
+
+  test("a handle with a check that can wait answers with a promise, also when the rules fail first", async () => {
+    const { s } = setup();
+    const free = s.get("coupon", {
+      refine: [{ key: "unused", check: async (code: string) => code !== "USED1234" }],
+    });
+    // The pattern fails, so the check never runs, and the answer is still a promise.
+    const early = free.validate("bad");
+    expect(early).toBeInstanceOf(Promise);
+    expect(codes((await early).issues)).toEqual([["pattern", ""]]);
+    expect(free.isValid("bad")).toBeInstanceOf(Promise);
+    await expect(free.parse("bad")).rejects.toBeInstanceOf(SchemaError);
+
+    // A check that is not written async answers at once until it first answers with a promise.
+    let later = false;
+    const sometimes = s.get("coupon", {
+      refine: [
+        {
+          key: "unused",
+          check: (code: string) => (later ? Promise.resolve(code !== "USED1234") : true),
+        },
+      ],
+    });
+    expect(sometimes.validate("ABCD1234")).toEqual({ value: "ABCD1234" });
+    later = true;
+    await sometimes.validate("ABCD1234");
+    later = false;
+    expect(sometimes.validate("bad")).toBeInstanceOf(Promise);
+
+    // A lookup always can wait.
+    const looked = s.get("coupon", {
+      optionSources: [{ key: "codes", path: "", lookup: () => true }],
+    });
+    expect(looked.validate("bad")).toBeInstanceOf(Promise);
+  });
+
+  test("instanceof recognises a SchemaError from another copy of the package", () => {
+    // As the CommonJS and ES module builds would make side by side.
+    const other = Object.assign(new Error("signUp: 1 issue."), {
+      [Symbol.for("@featurevisor/schemas/SchemaError")]: true,
+    });
+    expect(other instanceof SchemaError).toBe(true);
+    expect(new Error("nope") instanceof SchemaError).toBe(false);
+    expect((null as unknown as object) instanceof SchemaError).toBe(false);
+
+    class Own extends SchemaError {}
+    expect(new Own("signUp", []) instanceof Own).toBe(true);
+    expect(new SchemaError("signUp", []) instanceof Own).toBe(false);
+    expect(new Own("signUp", []) instanceof SchemaError).toBe(true);
   });
 
   test("keys and has tell which schemas the datafile has", () => {
