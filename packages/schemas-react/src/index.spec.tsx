@@ -939,6 +939,164 @@ describe("a view kept for its input", () => {
     expect(handle.withInput(values, { context: { plan: "pro" } })).not.toBe(withPlan);
   });
 
+  describe("a view's field handles", () => {
+    const profile = {
+      hash: "p1",
+      type: "object",
+      properties: {
+        accountType: { type: "string", enum: ["personal", "business"] },
+        firstName: { type: "string", minLength: 1 },
+        lastName: { type: "string", maxLength: 40, annotations: { title: "Last name" } },
+        taxId: { type: "string" },
+        password: { type: "string" },
+        confirmPassword: { type: "string" },
+        address: {
+          type: "object",
+          properties: { city: { type: "string" }, street: { type: "string" } },
+          required: ["city"],
+        },
+      },
+      required: [],
+      mutations: [
+        {
+          key: "business",
+          conditions: [{ input: "accountType", operator: "equals", value: "business" }],
+          operations: [{ op: "appendUnique", path: ["required"], value: "taxId" }],
+        },
+      ],
+    } as unknown as DatafileSchema;
+    const start = {
+      accountType: "personal",
+      firstName: "Ada",
+      lastName: "Lovelace",
+      address: { city: "London", street: "St James's Square" },
+    };
+
+    function mount(options?: any) {
+      const f = createFeaturevisor({ datafile: datafile({ profile }), logLevel: "fatal" });
+      const found: { handle?: any } = {};
+      function Form() {
+        found.handle = useSchema("profile", options);
+        return null;
+      }
+      render(
+        <FeaturevisorProvider instance={f}>
+          <Form />
+        </FeaturevisorProvider>,
+      );
+      return () => found.handle;
+    }
+
+    test("stay the same while what they describe and their own value are", () => {
+      const handle = mount();
+      const before = handle().withInput(start);
+      const after = handle().withInput({ ...start, firstName: "Bea" });
+
+      expect(after).not.toBe(before);
+      expect(after.field("lastName")).toBe(before.field("lastName"));
+      expect(after.fields).toContain(before.field("lastName"));
+      expect(after.field("lastName").constraints).toBe(before.field("lastName").constraints);
+      expect(after.field("lastName").annotations).toBe(before.field("lastName").annotations);
+      // Its own value changed, so what it holds can say otherwise.
+      expect(after.field("firstName")).not.toBe(before.field("firstName"));
+
+      // A value the rules read changes what any field can say, so every handle is new.
+      const business = handle().withInput({ ...start, firstName: "Bea", accountType: "business" });
+      expect(business.field("lastName")).not.toBe(after.field("lastName"));
+      expect(business.field("taxId").constraints).toEqual({ required: true });
+    });
+
+    test("an object's handle is new when a field inside it changes, and its other fields stay", () => {
+      const handle = mount();
+      const before = handle().withInput(start);
+      const after = handle().withInput({ ...start, address: { street: start.address.street } });
+
+      expect(after.field("address")).not.toBe(before.field("address"));
+      expect(after.field("address").field("street")).toBe(before.field("address").field("street"));
+      expect(after.field("address").progress.missing).toEqual(["city"]);
+      expect(before.field("address").progress.missing).toEqual([]);
+    });
+
+    test("a field whose checks read another field is new when that field changes", () => {
+      const asked: unknown[] = [];
+      const handle = mount({
+        refine: [
+          {
+            key: "same",
+            path: "confirmPassword",
+            reads: ["password"],
+            check: (confirm: string, { input }: { input: { password: string } }) =>
+              confirm === input.password,
+          },
+          {
+            key: "notTheName",
+            path: "lastName",
+            check: (lastName: string, { input }: { input: { firstName: string } }) => {
+              asked.push(input.firstName);
+              return lastName !== input.firstName;
+            },
+          },
+        ],
+      });
+      const values = { ...start, password: "secret", confirmPassword: "secret" };
+      const before = handle().withInput(values);
+      const after = handle().withInput({ ...values, password: "secret2" });
+      expect(after.field("confirmPassword")).not.toBe(before.field("confirmPassword"));
+      expect(after.field("confirmPassword").validate("secret").issues).toHaveLength(1);
+
+      // A kept handle validates with the latest view's input.
+      const kept = after.field("lastName");
+      expect(
+        handle()
+          .withInput({ ...values, password: "secret2", firstName: "Byron" })
+          .field("lastName"),
+      ).toBe(kept);
+      expect(kept.validate("Byron").issues).toHaveLength(1);
+      expect(asked).toEqual(["Byron"]);
+    });
+
+    test("so a field in memo renders again only when what it shows can", () => {
+      const f = createFeaturevisor({ datafile: datafile({ profile }), logLevel: "fatal" });
+      const renders: Record<string, number> = {};
+      const Field = React.memo(function Field(props: { field: any; value: unknown }) {
+        renders[props.field.name] = (renders[props.field.name] || 0) + 1;
+        return <input name={props.field.name} {...props.field.constraints} />;
+      });
+      let type: (values: typeof start) => void = () => {};
+      function Form() {
+        const [values, setValues] = React.useState(start);
+        type = setValues;
+        const view = useSchema("profile").withInput(values);
+        return (
+          <>
+            {view.fields.map((field: any) => (
+              <Field
+                key={field.name}
+                field={field}
+                value={(values as Record<string, unknown>)[field.name]}
+              />
+            ))}
+          </>
+        );
+      }
+      render(
+        <FeaturevisorProvider instance={f}>
+          <Form />
+        </FeaturevisorProvider>,
+      );
+      const first = { ...renders };
+
+      act(() => type({ ...start, firstName: "Ad" }));
+      act(() => type({ ...start, firstName: "A" }));
+      expect(renders.firstName).toBe(first.firstName + 2);
+      expect(renders.lastName).toBe(first.lastName);
+      expect(renders.address).toBe(first.address);
+
+      act(() => type({ ...start, firstName: "A", accountType: "business" }));
+      expect(renders.lastName).toBe(first.lastName + 1);
+    });
+  });
+
   test("a provider takes its messages or an instance, never both", () => {
     const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
     const s = createSchemas(f);

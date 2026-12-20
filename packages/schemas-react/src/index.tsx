@@ -292,6 +292,7 @@ function createAnswerKeeper(): AnswerKeeper {
         const controller = new AbortController();
         const given = { ...info, signal: controller.signal };
         // Reading the input or the context makes them part of what keeps this check's answers.
+        // Defined on the copy, since a spread compiled for older browsers calls a getter at once.
         Object.defineProperties(given, {
           input: {
             enumerable: true,
@@ -360,7 +361,40 @@ interface Flight {
 }
 
 /** The validation in flight for each of a component's handles, kept when new rules make the handles anew. */
-type Flights = WeakMap<SchemaHandleImpl, Flight>;
+type Flights = WeakMap<object, Flight>;
+
+/**
+ * What a hook's views share while nothing that describes their fields
+ * changes: the rules, the context, and the values the schema's conditions and
+ * the checks and sources read. A field's handle is then the same object from
+ * view to view while its own value is, and says what it said.
+ */
+interface Family {
+  readonly described: string;
+  /** Each field's handle by its path, with the value it was made for. */
+  readonly fields: Map<string, { value: unknown; handle: HookHandle }>;
+  readonly flights: Flights;
+}
+
+/** The most field handles a family keeps, as a long lived form can be asked for any row. */
+const MAX_FAMILY_FIELDS = 10_000;
+
+/** A path of plain keys and indexes, whose value can be read by its dots. */
+const PLAIN_PATH = /^[^.[\]*"'\u0000]+(\.[^.[\]*"'\u0000]+)*$/;
+
+/** A value's own key, or undefined. */
+function ownValue(value: unknown, key: string): unknown {
+  return value && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, key)
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/** Whether two lists hold the same items in the same order. */
+function sameItems(one: ReadonlyArray<unknown>, other: ReadonlyArray<unknown>): boolean {
+  return one.length === other.length && one.every((item, index) => item === other[index]);
+}
+
+const NO_SCOPE = () => undefined;
 
 /**
  * A component's handle: the instance's, with the latest validation winning. A
@@ -376,18 +410,40 @@ class HookHandle {
     context: Context | undefined;
     version: string;
     view: HookHandle;
+    family?: Family;
+  };
+  /** What a field of a family said first, which it says for as long as it is kept. */
+  private said?: Record<string, unknown>;
+  /** The reads of the schema's conditions, as a check's are written, for reading their values. */
+  private conditionReads?: {
+    reads: ReadonlyArray<string>;
+    owner: { key: string; reads: ReadonlyArray<string> };
   };
   readonly "~standard": SchemaHandleImpl["~standard"];
 
   constructor(
-    readonly inner: SchemaHandleImpl,
+    /** A kept field's is the latest view's, which says the same of the field. */
+    public inner: SchemaHandleImpl,
     /** The enclosing scopes' context where the hook was called, read when validating. */
     private readonly scope: () => Context | undefined,
     /** The component's kept answers, which its views and fields share. */
     readonly keeper: AnswerKeeper,
     private readonly flights: Flights = new WeakMap(),
+    /** In a hook's view: the family that keeps its fields' handles, and the value this handle was made for. */
+    private readonly family?: Family,
+    private readonly own?: unknown,
+    /** For the hook's own handle: its checks and sources, whose reads its views follow. */
+    private readonly getOptions?: () => HandleOptions<any, any> | undefined,
   ) {
     this["~standard"] = standardProps(this);
+  }
+
+  /** What the inner handle says, the first time for a field of a family, which says the same while it is kept. */
+  private kept<T>(name: string, read: () => T): T {
+    if (!this.family) return read();
+    const said = this.said || (this.said = {});
+    if (!(name in said)) said[name] = read();
+    return said[name] as T;
   }
 
   get key() {
@@ -397,10 +453,10 @@ class HookHandle {
     return this.inner.path;
   }
   get constraints() {
-    return this.inner.constraints;
+    return this.kept("constraints", () => this.inner.constraints);
   }
   get options() {
-    return this.inner.options;
+    return this.kept("options", () => this.inner.options);
   }
   get renderAs() {
     return this.inner.renderAs;
@@ -409,12 +465,15 @@ class HookHandle {
     return this.inner.name;
   }
   get annotations() {
-    return this.inner.annotations;
+    return this.kept("annotations", () => this.inner.annotations);
   }
   get fields(): ReadonlyArray<HookHandle> {
     const keys = this.inner.fieldKeys();
     if (!this.listed || this.listed.keys !== keys) {
-      this.listed = { keys, fields: keys.map((key) => this.child(key)) };
+      const fields = keys.map((key) => this.child(key));
+      // A kept field's list is the same while its fields' handles are.
+      const before = this.listed && this.listed.fields;
+      this.listed = { keys, fields: before && sameItems(before, fields) ? before : fields };
     }
     return this.listed.fields;
   }
@@ -472,7 +531,10 @@ class HookHandle {
   }
 
   field(path: string): HookHandle {
-    return this.wrap(this.inner.field(path));
+    const inner = this.inner.field(path);
+    if (this.family && PLAIN_PATH.test(path))
+      return this.member(inner, path.split(".").reduce(ownValue, this.own));
+    return this.wrap(inner);
   }
 
   get reads() {
@@ -484,7 +546,7 @@ class HookHandle {
   }
 
   get progress() {
-    return this.inner.progress;
+    return this.kept("progress", () => this.inner.progress);
   }
 
   get hash() {
@@ -502,33 +564,59 @@ class HookHandle {
   }
 
   get payload() {
-    return this.inner.payload;
+    return this.kept("payload", () => this.inner.payload);
   }
 
   /**
    * A view with the enclosing scopes' context, under one given here, so its own
    * handles add no scope again. The same input object, with the same context
-   * and rules, gives the same view, so a memoized field component renders again
-   * only when what it shows can change.
+   * and rules, gives the same view. From the hook's own handle, a field's handle
+   * stays the same object from view to view, with what it says, while its own
+   * value does and no value the schema's conditions or the checks read changes,
+   * so a memoized field component renders again only when what it shows can.
    */
   withInput(input: unknown, options: { context?: Context } = {}): HookHandle {
     const context = withScope(this.scope(), options.context);
     const version = this.inner.version;
     const last = this.lastView;
-    if (
-      last &&
-      last.input === input &&
-      last.version === version &&
-      sameContext(last.context, context)
-    )
-      return last.view;
-    const view = new HookHandle(
-      this.inner.withInput(input, { context }),
-      () => undefined,
-      this.keeper,
-    );
-    this.lastView = { input, context, version, view };
+    const same = !!last && last.version === version && sameContext(last.context, context);
+    if (same && last!.input === input) return last!.view;
+    const inner = this.inner.withInput(input, { context });
+    // The hook's own handle keeps its views' field handles while nothing that describes them changes.
+    let family: Family | undefined;
+    if (this.getOptions) {
+      const described = this.describedBy(input);
+      family =
+        same && last!.family && last!.family.described === described
+          ? last!.family
+          : { described, fields: new Map(), flights: new WeakMap() };
+    }
+    const view = family
+      ? new HookHandle(inner, NO_SCOPE, this.keeper, family.flights, family, input)
+      : new HookHandle(inner, NO_SCOPE, this.keeper);
+    this.lastView = { input, context, version, view, family };
     return view;
+  }
+
+  /**
+   * The values in an input that the schema's conditions read, and its checks
+   * and sources, as text: while it is the same, so is what every field says.
+   */
+  private describedBy(input: unknown): string {
+    const { reads } = this.inner;
+    if (!this.conditionReads || this.conditionReads.reads !== reads)
+      this.conditionReads = { reads, owner: { key: "", reads } };
+    const options = this.getOptions!() || {};
+    const owners: Array<{ key: string; reads?: ReadonlyArray<string> }> = [
+      this.conditionReads.owner,
+      ...(options.refine || []),
+      ...(options.optionSources || []),
+    ];
+    return valueKey(
+      owners.map((owner) =>
+        owner.reads && owner.reads.length ? readValues(owner as never, input) : 0,
+      ),
+    );
   }
 
   startingValues(saved?: unknown, options: { context?: Context } = {}) {
@@ -538,7 +626,22 @@ class HookHandle {
   }
 
   child(key: string): HookHandle {
-    return this.wrap(this.inner.child(key));
+    const inner = this.inner.child(key);
+    return this.family ? this.member(inner, ownValue(this.own, key)) : this.wrap(inner);
+  }
+
+  /** A field of a family: the handle kept for its path while its value is the same, else a new one. */
+  private member(inner: SchemaHandleImpl, value: unknown): HookHandle {
+    const family = this.family!;
+    const kept = family.fields.get(inner.path);
+    if (kept && Object.is(kept.value, value)) {
+      kept.handle.inner = inner;
+      return kept.handle;
+    }
+    const handle = new HookHandle(inner, this.scope, this.keeper, family.flights, family, value);
+    if (family.fields.size >= MAX_FAMILY_FIELDS) family.fields.clear();
+    family.fields.set(inner.path, { value, handle });
+    return handle;
   }
 
   /** One wrapper per inner handle, so a field from `fields` is the one `field` gives. */
@@ -562,8 +665,10 @@ class HookHandle {
     const release = () => outer && outer.removeEventListener("abort", forward);
 
     const { flights, inner } = this;
-    const previous = flights.get(inner);
-    flights.delete(inner);
+    // A kept field's inner handle changes from view to view, so its flight is its own.
+    const flight = this.family ? this : inner;
+    const previous = flights.get(flight);
+    flights.delete(flight);
     // Called once this validation has joined the checks they share, so none is asked twice.
     const supersede = (next: SchemaResult<unknown> | Promise<SchemaResult<unknown>>) => {
       if (!previous) return;
@@ -598,7 +703,7 @@ class HookHandle {
       result.then(
         (answer) => {
           release();
-          if (flights.get(inner)?.controller === controller) flights.delete(inner);
+          if (flights.get(flight)?.controller === controller) flights.delete(flight);
           resolve(answer);
         },
         (error) => {
@@ -609,7 +714,7 @@ class HookHandle {
         },
       );
     });
-    flights.set(inner, { controller, settleWith });
+    flights.set(flight, { controller, settleWith });
     // The older validation settles as this one does, which a newer one settles in turn.
     supersede(settled);
     return settled;
@@ -673,13 +778,28 @@ export function useSchema(
       keeper.wrap,
       around,
     );
-    return { inner, around, keeper, flights: new WeakMap() as Flights };
+    return {
+      inner,
+      around,
+      keeper,
+      options: () => latest.current,
+      flights: new WeakMap() as Flights,
+    };
   }, [schemas, key]);
 
   const version = useSchemaVersion(schemas, key);
   const around = scope && internals.followsContext(key) ? valueKey(scope) : "";
   const handle = React.useMemo(
-    () => new HookHandle(lasting.inner, lasting.around, lasting.keeper, lasting.flights),
+    () =>
+      new HookHandle(
+        lasting.inner,
+        lasting.around,
+        lasting.keeper,
+        lasting.flights,
+        undefined,
+        undefined,
+        lasting.options,
+      ),
     [lasting, version, around],
   );
   return handle as unknown as SchemaHandle<unknown, boolean, unknown>;
