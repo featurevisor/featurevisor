@@ -128,6 +128,26 @@ describe("variants of a schema", () => {
       }),
     ],
     [
+      "conditions that compare the field telling variants apart with any variant's value",
+      payment({
+        properties: { amount: { type: "integer" }, method: { type: "string" } },
+        issues: [
+          {
+            key: "cardOnly",
+            conditions: [{ input: "method", operator: "equals", value: "card" }],
+            path: "amount",
+            message: "No",
+          },
+          {
+            key: "either",
+            conditions: [{ input: "method", operator: "in", value: ["card", "bank"] }],
+            path: "amount",
+            message: "No",
+          },
+        ],
+      }),
+    ],
+    [
       "a mutation in a variant's own schema",
       payment({
         annotations: { order: ["method"] },
@@ -165,6 +185,20 @@ describe("variants of a schema", () => {
       "a choice that lists other values",
       payment({ properties: { amount: text, method: { type: "string", enum: ["card", "cash"] } } }),
       /^properties\.method\.enum: `method` lists other values than the branches have: "bank", "cash"/,
+    ],
+    [
+      "a condition that compares the field telling variants apart with no variant's value",
+      payment({
+        issues: [
+          {
+            key: "cash",
+            conditions: [{ input: "method", operator: "equals", value: "cash" }],
+            path: "amount",
+            message: "No",
+          },
+        ],
+      }),
+      /^issues\.0\.conditions\.0\.value: Value does not match the schema of field "method"\./,
     ],
     [
       "a condition on a field no variant has",
@@ -214,6 +248,10 @@ describe("variants of a schema", () => {
     expect(names({ schema: "payment" })).toEqual(["amount", "method", "cardToken", "iban"]);
     expect(names({ oneOf: [{ schema: "payment" }, { const: null }] })).toEqual(names(payment()));
     expect(names({ oneOf: [branch("a"), text] })).toEqual([]);
+    // The field that tells them apart holds any variant's value, not the last one's.
+    expect(withEveryField({ schema: "payment" }, schemasByKey)?.properties).toMatchObject({
+      method: { enum: ["card", "bank"] },
+    });
   });
 
   test("a target whose SDKs are older is told of shared fields, and not of variants alone", () => {

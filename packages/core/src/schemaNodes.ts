@@ -211,9 +211,35 @@ export function withEveryField(
     .map((branch) => withEveryField(branch, schemasByKey));
   const objects = branches.filter((branch) => isSchemaNode(branch?.properties));
   if (objects.length === 0 || objects.length < branches.length) return resolved;
-  if (branches.length > 1 && !variantsOf(resolved, schemasByKey)) return resolved;
+  const variants = variantsOf(resolved, schemasByKey);
+  if (branches.length > 1 && !variants) return resolved;
   const properties = Object.assign({}, ...objects.map((branch) => branch!.properties));
+  if (variants) properties[variants.key] = variantChoice(resolved, variants, schemasByKey);
   return { ...objects[0], ...resolved, type: "object", properties };
+}
+
+/**
+ * The field that tells variants apart, holding any variant's value rather
+ * than one branch's constant: what the node says of it beside its `oneOf`
+ * when that lists the values, or else the first variant's field, under what
+ * the node says of it, with every variant's value.
+ */
+function variantChoice(
+  node: SchemaNode,
+  { key, branches }: Variants,
+  schemasByKey: Record<string, unknown>,
+): SchemaNode {
+  const shared = isSchemaNode(node.properties) ? node.properties[key] : undefined;
+  if (isSchemaNode(shared) && (shared.schema !== undefined || shared.enum !== undefined))
+    return shared;
+  const fields = branches[0].node.properties as SchemaNode;
+  const choice: SchemaNode = {
+    ...resolveSchemaNode(fields[key], schemasByKey),
+    ...(isSchemaNode(shared) ? shared : {}),
+    enum: branches.map(({ value }) => value),
+  };
+  delete choice.const;
+  return choice;
 }
 
 /** Whether a node is a `oneOf` whose every branch is a `const`, a list of choices like an `enum`. */
