@@ -3358,6 +3358,53 @@ describe("conveniences", () => {
     expect(Object.isFrozen(initialFormState.errors.formErrors)).toBe(true);
   });
 
+  test("formAction hands the action what was checked, never a field the schema left out", async () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        account: {
+          hash: "a1",
+          type: "object",
+          properties: {
+            name: { type: "string", minLength: 2, trim: true },
+            accountType: { type: "string", enum: ["personal", "business"] },
+            taxId: { type: "string", pattern: "^NL", excluded: true },
+          },
+          mutations: [
+            {
+              key: "business",
+              conditions: [{ input: "accountType", operator: "equals", value: "business" }],
+              operations: [{ op: "set", path: ["properties", "taxId", "excluded"], value: false }],
+            },
+            {
+              key: "partner",
+              conditions: [{ attribute: "partner", operator: "equals", value: true }],
+              operations: [{ op: "set", path: ["properties", "taxId", "excluded"], value: false }],
+            },
+          ],
+        } as unknown as DatafileSchema,
+      }),
+    );
+    const saved: unknown[] = [];
+    const save = (value: unknown) => void saved.push(value);
+    const submit = formAction(s.get("account"), save);
+
+    // A request can name a field the form never showed, and nothing checked what it holds.
+    const personal = new URLSearchParams("name= Ada &accountType=personal&taxId=<script>");
+    expect((await submit(initialFormState, personal)).ok).toBe(true);
+    const business = new URLSearchParams("name=Ada&accountType=business&taxId=NL1");
+    expect((await submit(initialFormState, business)).ok).toBe(true);
+    expect(saved).toEqual([
+      { name: "Ada", accountType: "personal" },
+      { name: "Ada", accountType: "business", taxId: "NL1" },
+    ]);
+
+    // The request's context decides what applies, as it did for the rules.
+    const partner = formAction(s.get("account"), save, { context: { partner: true } });
+    await partner(initialFormState, new URLSearchParams("name=Ada&accountType=personal&taxId=NL2"));
+    expect(saved[2]).toEqual({ name: "Ada", accountType: "personal", taxId: "NL2" });
+  });
+
   test("formAction validates with the request's context, and never sends omitted fields back", async () => {
     const { s } = setup({
       // The instance's context says nl, so a request's context has to reach the message.

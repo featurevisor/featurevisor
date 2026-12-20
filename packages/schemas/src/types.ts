@@ -668,7 +668,11 @@ export interface SchemaHandleBase<
   readonly renderAs: RenderAs | undefined;
   /** A value read from `FormData` or `URLSearchParams` by the schema's types, for `validate` to check. */
   fromFormData(data: FormData | URLSearchParams): unknown;
-  /** The value, unchanged and typed, or a thrown `SchemaError` with the issues. Never coerces. */
+  /**
+   * The value, unchanged and typed, or a thrown `SchemaError` with the issues.
+   * Never coerces. Nothing checks a field the schema excludes, so where a schema
+   * has any, store a view's `payload` rather than the value a request sent.
+   */
   parse(value: unknown, options?: ValidateOptions): Awaitable<TAsync, T>;
   /**
    * Calls back when a new datafile changes the schema, through a schema it
