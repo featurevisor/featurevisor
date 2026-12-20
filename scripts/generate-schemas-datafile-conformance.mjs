@@ -1024,6 +1024,71 @@ const byValue = (() => {
           },
         ],
       },
+      // A rule that reads a group or a list whole, and groups a parent always requires or not.
+      around: {
+        hash: "ar1",
+        type: "object",
+        properties: {
+          note: { type: "string" },
+          gift: { type: "string" },
+          lines: {
+            type: "array",
+            items: { type: "object", properties: { qty: { type: "number" } } },
+          },
+          other: {
+            type: "object",
+            properties: { street: { type: "string" }, city: { type: "string" } },
+          },
+          billing: {
+            type: "object",
+            properties: { street: { type: "string" }, city: { type: "string" } },
+          },
+          maybe: {
+            oneOf: [
+              {
+                type: "object",
+                properties: { street: { type: "string" }, city: { type: "string" } },
+              },
+              { const: null },
+            ],
+          },
+        },
+        required: ["billing", "maybe"],
+        issues: [
+          {
+            key: "linesNeedNote",
+            conditions: [{ input: "lines", operator: "exists" }],
+            path: "note",
+            message: "Say what the lines are for",
+          },
+          {
+            key: "otherNeedsGift",
+            conditions: [{ input: "other", operator: "exists" }],
+            path: "gift",
+            message: "Say who the gift is for",
+          },
+        ],
+      },
+      // The same, where a mutation writes what the parent requires, so no group is always there.
+      aroundChanged: {
+        hash: "ar2",
+        type: "object",
+        properties: {
+          note: { type: "string" },
+          billing: {
+            type: "object",
+            properties: { street: { type: "string" }, city: { type: "string" } },
+          },
+        },
+        required: ["billing"],
+        mutations: [
+          {
+            key: "noteGiven",
+            conditions: [{ input: "note", operator: "exists" }],
+            operations: [{ op: "remove", path: ["required"] }],
+          },
+        ],
+      },
       partner,
       person: {
         hash: "pe1",
@@ -1148,6 +1213,11 @@ const byValue = (() => {
     ["contacts", "invites.1.address"],
     ["contacts", "invites[].address.city"],
     ["contacts", "nothing.here"],
+    ["around", "lines.0.qty"],
+    ["around", "other.city"],
+    ["around", "billing.street"],
+    ["around", "maybe.street"],
+    ["aroundChanged", "billing.street"],
   ].map(([schema, path]) => ({
     schema,
     path,

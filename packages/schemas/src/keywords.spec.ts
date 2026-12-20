@@ -443,6 +443,43 @@ describe("keywords that read their value, on a handle", () => {
     expect(handle.dependents("total")).toEqual([]);
   });
 
+  test("a required object's fields are not each other's dependents unless the requirement can change", () => {
+    const group = {
+      type: "object",
+      properties: { street: { type: "string" }, city: { type: "string" } },
+    };
+    const form = (extra: object) =>
+      ({
+        hash: "r1",
+        type: "object",
+        properties: {
+          note: { type: "string" },
+          billing: group,
+          maybe: { oneOf: [group, { const: null }] },
+        },
+        required: ["billing"],
+        ...extra,
+      }) as never;
+    const { s } = setup({
+      required: form({}),
+      nullable: form({ required: ["billing", "maybe"] }),
+      changed: form({
+        mutations: [
+          {
+            key: "drop",
+            conditions: [{ input: "note", operator: "exists" }],
+            operations: [{ op: "remove", path: ["required"] }],
+          },
+        ],
+      }),
+    });
+    expect(s.get("required").dependents("billing.street")).toEqual([]);
+    // An optional one still lists them, as does a required one that can be null.
+    expect(s.get("required").dependents("maybe.street")).toEqual(["maybe.city"]);
+    expect(s.get("nullable").dependents("maybe.street")).toEqual(["maybe.city"]);
+    expect(s.get("changed").dependents("billing.street")).toEqual(["billing.city"]);
+  });
+
   test("an entry depends on what can make a field it reads malformed, since it waits for that field", () => {
     const { s } = setup({
       form: {

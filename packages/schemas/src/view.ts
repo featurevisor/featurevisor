@@ -34,7 +34,7 @@ import {
   type PathStep,
 } from "./paths.js";
 import { variantFor, variantsOf } from "./variants.js";
-import { getOptions, isObjectNode, nonNullBranch } from "./derived.js";
+import { getOptions, isObjectNode, nonNullBranch, takesNull } from "./derived.js";
 import type { SchemaOption } from "./types.js";
 
 type Node = Record<string, unknown>;
@@ -732,6 +732,9 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
   const entries: { reads: string[]; target: string }[] = [];
   // The fields whose exclusion a field decides, by that field.
   const hides: { by: string; field: string }[] = [];
+  // The places whose `required` a mutation writes, and those it writes whole, which can change
+  // what an object always requires.
+  const rewritten: string[] = [];
   const add = (read: string, target: string) => {
     if (!target || target === read) return;
     const list = index.get(read);
@@ -753,6 +756,8 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
       const fields = changedFields(operation, written, listed, resolve);
       // A field written whole is excluded, or not, as what is written says.
       const excludes = !written.rest.length || childOf(written.part, "excluded") !== undefined;
+      if (!written.rest.length || written.rest[0] === "required")
+        rewritten.push(placed(at, written.at));
       inputsOf(mutation.conditions, (path) =>
         fields.forEach((field) => {
           add(join(path), placed(at, field));
@@ -850,7 +855,15 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     }
     forEachChild(current, (child, name, many) => {
       const path = childPath(at, name, many);
-      if (name && holdsObject(child)) {
+      // An object the parent always requires is there whatever its fields hold, so they decide
+      // nothing about it, unless a mutation can change what the parent requires.
+      const always =
+        isNode(current) &&
+        Array.isArray(current.required) &&
+        current.required.indexOf(name) !== -1 &&
+        rewritten.indexOf(at) === -1 &&
+        !takesNull(child, resolve);
+      if (name && !always && holdsObject(child)) {
         const fields = ownFields(child, seen).map((field) => joinKey(path, field));
         const found: string[] = [];
         inside(child, path, seen, found);

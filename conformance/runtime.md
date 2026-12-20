@@ -1326,7 +1326,11 @@ these behaviours sit beside them:
   whether another field is excluded, that field's dependents are its own too.
   A field inside an object held by a field in `properties`, at any depth, has
   that object's own fields among its dependents, since it decides whether the
-  object holds a value and so whether they are asked for. On the schema's
+  object holds a value and so whether they are asked for. Not for an object its
+  parent always requires: the parent's own `required` names it, it cannot be
+  null, and no mutation at any depth writes the parent's `required` or the
+  parent as a whole, since it is there whatever its fields hold. Objects inside
+  a required one still follow from any optional object around them. On the schema's
   handle, a field a check in code or an option source names in its `reads` is
   in `reads` too, and has the field that check or source is for among its
   dependents. A check reads every row its `reads` name, so that field keeps
