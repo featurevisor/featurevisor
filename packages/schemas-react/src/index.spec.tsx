@@ -602,6 +602,65 @@ describe("what a kept answer is kept by", () => {
     await handle().validate({ slug: "acme" });
     expect(asked).toEqual(["acme", "acme"]);
   });
+
+  test("forgetting an answer makes useValidation ask again for the value on screen", async () => {
+    const f = createFeaturevisor({ datafile: datafile({ team }), logLevel: "fatal" });
+    let taken: string[] = [];
+    const asked: string[] = [];
+    const refine = [
+      {
+        key: "slugFree",
+        path: "slug",
+        check: async (slug: string) => {
+          asked.push(`slug ${slug}`);
+          await wait(5);
+          return taken.indexOf(slug) === -1;
+        },
+      },
+      {
+        key: "noteKind",
+        path: "note",
+        check: async (note: string) => {
+          asked.push(`note ${note}`);
+          return note !== "rude";
+        },
+      },
+    ];
+    let handle: any;
+    const shown: Record<string, string[]> = { slug: [], note: [] };
+    const Field = React.memo(function Field(props: { field: any; value: string }) {
+      const result = useValidation(props.field, props.value);
+      const text = result.validating ? "checking" : result.issues ? "taken" : "free";
+      shown[props.field.name].push(text);
+      return null;
+    });
+    function Form() {
+      handle = useSchema("team", { refine });
+      return (
+        <>
+          <Field field={handle.field("slug")} value="acme" />
+          <Field field={handle.field("note")} value="Hello" />
+        </>
+      );
+    }
+    render(
+      <FeaturevisorProvider instance={f}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
+    await act(() => wait(20));
+    expect(shown.slug[shown.slug.length - 1]).toBe("free");
+
+    // The server says the slug was taken after the form checked it, and nothing renders the form.
+    taken = ["acme"];
+    act(() => forgetAnswers(handle, "slugFree"));
+    await act(() => wait(20));
+    expect(shown.slug[shown.slug.length - 1]).toBe("taken");
+    expect(shown.slug).toContain("checking");
+    // The note's answer was kept, so its field never said it was checking again.
+    expect(shown.note.filter((text) => text === "checking")).toHaveLength(1);
+    expect(asked).toEqual(["slug acme", "note Hello", "slug acme"]);
+  });
 });
 
 describe("the hook's handle", () => {

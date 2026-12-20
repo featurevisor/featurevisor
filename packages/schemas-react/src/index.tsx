@@ -300,7 +300,7 @@ function keyOnce(): (value: unknown) => string {
  * one call between validations waiting on the same answer. A call nobody
  * waits for any more is aborted, and a call that failed is asked again next time.
  */
-function createAnswerKeeper(): AnswerKeeper {
+function createAnswerKeeper(onForget: () => void): AnswerKeeper {
   const calls = new Map<string, Call>();
   const seen = new WeakMap<object, Seen>();
   const inputKey = keyOnce();
@@ -311,6 +311,8 @@ function createAnswerKeeper(): AnswerKeeper {
       calls.forEach((call, id) => {
         if (key === undefined || call.key === key) calls.delete(id);
       });
+      // The hooks validate again, and ask again where an answer was forgotten.
+      onForget();
     },
     wrap: ((owner, check) => (value, info) => {
       let reads = seen.get(owner);
@@ -437,7 +439,7 @@ interface Lasting {
   readonly flights: Flights;
   /** What the committed options say that rendering reads, which renders the hooks again when it changes. */
   shape: string;
-  /** Counts the changes the hooks of the component render again for. */
+  /** Counts the changes the hooks of the component render and validate again for: options and forgotten answers. */
   changes: number;
   readonly listeners: Set<() => void>;
   readonly subscribe: (listener: () => void) => () => void;
@@ -457,7 +459,7 @@ function createLasting(
     key,
     committed,
     options: () => committed.options,
-    keeper: createAnswerKeeper(),
+    keeper: createAnswerKeeper(() => lasting.notify()),
     flights: new Map(),
     shape: shapeOf(options),
     changes: 0,
@@ -1161,6 +1163,8 @@ const NO_ISSUES: Issues = [];
 interface Checked {
   /** The value, the datafile, the scope's context and what the checks read, as one text. */
   readonly for: string;
+  /** What can change the answer without changing what is checked, when it was checked. */
+  readonly refresh: string;
   /** All of it but the value, for knowing which issues still hold for another value. */
   readonly around: string;
   readonly value: unknown;
@@ -1244,8 +1248,8 @@ export function useValidation<T = unknown>(
   const scope = useScopeContext();
   const words = React.useContext(WordsContext);
   const hook = handle instanceof HookHandle ? handle : undefined;
-  // A hook's handle renders again once options it reads are committed.
-  useStore(
+  // A hook's handle renders again once options it reads are committed, or answers are forgotten.
+  const changes = useStore(
     hook ? hook.lasting.subscribe : noChanges,
     hook ? () => hook.lasting.changes : none,
     hook,
@@ -1273,6 +1277,9 @@ export function useValidation<T = unknown>(
     ? `${String(version)}\u0000${valueKey(scope)}\u0000${valueKey(handle.checkDependencies())}`
     : "";
   const forKey = needsChecks ? `${valueKey(value)}\u0000${around}` : "";
+  // What can change an answer, or its wording, without changing what is checked: answers forgotten
+  // and options committed. A settled result stays on screen while it is checked again for them.
+  const refresh = needsChecks ? String(changes) : "";
 
   /** Validates this render's value, and keeps what its checks say, unless `isActive` says it is stale. */
   const check = (isActive: () => boolean, onRunning?: () => void) => {
@@ -1297,7 +1304,7 @@ export function useValidation<T = unknown>(
     if (onRunning && isPromise(outcome) && (!keeper || keeper.waited !== waited)) onRunning();
     Promise.resolve(outcome).then((result) => {
       if (isActive())
-        setChecked({ for: forKey, around, value, issues: checksOf(result, rules), words });
+        setChecked({ for: forKey, refresh, around, value, issues: checksOf(result, rules), words });
       // A validation a newer one made stale settles with the newer one's result, or fails with
       // its error, which that one shows.
     }, fail);
@@ -1321,17 +1328,23 @@ export function useValidation<T = unknown>(
   }, [forKey, needsChecks, options.debounce]);
 
   const settled = needsChecks && checked !== undefined && checked.for === forKey;
-  // Issues from checks worded by other messages, or another translate, are worded again at once.
-  // The answers are kept, so a hook's handle asks nothing again.
-  const reword = settled && checked.issues.length > 0 && checked.words !== words;
+  // A settled result is checked again at once for what can change it. Issues from checks worded
+  // by other messages, or another translate, are worded again. Kept answers are not asked again.
+  const stale =
+    settled &&
+    (checked.refresh !== refresh || (checked.issues.length > 0 && checked.words !== words));
+  const again = `${forKey}\u0001${refresh}`;
   React.useEffect(() => {
-    if (!reword) return;
+    if (!stale) return;
     let active = true;
-    check(() => active);
+    check(
+      () => active,
+      () => setRunning(again),
+    );
     return () => {
       active = false;
     };
-  }, [reword, words, forKey]);
+  }, [stale, words, again]);
 
   const checks =
     !needsChecks || !checked
@@ -1341,7 +1354,9 @@ export function useValidation<T = unknown>(
         : stillHeld(checked, around, value, rules);
   // The rules' issues come first, then the checks', as `validate` gives them.
   const issues = checks.length > 0 ? [...(rules.issues || []), ...checks] : rules.issues;
-  const validating = needsChecks && !settled && (!rules.issues || running === forKey);
+  // Checking where the rules pass, or once a check is asked: for a new value, or again.
+  const validating =
+    needsChecks && (settled ? stale && running === again : !rules.issues || running === forKey);
   // The same answer is the same object, so an effect can depend on it or on its issues.
   const ruled = (rules as { value?: unknown }).value;
   return React.useMemo(
