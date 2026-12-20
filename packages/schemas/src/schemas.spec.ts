@@ -2594,6 +2594,21 @@ describe("the instance", () => {
     expect(() => createSchemas(f.spawn({}) as never)).toThrow("not a child");
   });
 
+  test("an SDK older than the peer range is refused by the release it needs", () => {
+    const { FIRST_SDK_RELEASE } = jest.requireActual("./store");
+    const manifest = jest.requireActual("../package.json");
+    expect(manifest.peerDependencies["@featurevisor/sdk"]).toBe(`^${FIRST_SDK_RELEASE}`);
+
+    // The module API of v4.16, which reads datafile sections and answers no package evaluations.
+    const older = {
+      addModule: (module: { setup: (api: unknown) => void }) =>
+        module.setup({ getEntry: () => undefined }),
+    };
+    expect(() => createSchemas(older as never)).toThrow(
+      `needs @featurevisor/sdk ${FIRST_SDK_RELEASE} or later`,
+    );
+  });
+
   test("several instances on one SDK instance share its module", () => {
     const { f } = setup();
 

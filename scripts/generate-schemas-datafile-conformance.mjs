@@ -107,7 +107,9 @@ const describe = (handle) => ({
   annotations: plain(handle.annotations),
   hash: handle.hash === undefined ? null : handle.hash,
   // What each field the handle's rules read leads a form to validate again.
-  dependents: Object.fromEntries(handle.reads.map((read) => [read, plain(handle.dependents(read))])),
+  dependents: Object.fromEntries(
+    handle.reads.map((read) => [read, plain(handle.dependents(read))]),
+  ),
   progress: plain(handle.progress),
 });
 const signUp = s.get("signUp");

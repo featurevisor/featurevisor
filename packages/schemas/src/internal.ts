@@ -1,7 +1,9 @@
 /**
  * What Featurevisor's own packages built on this one read, such as
- * `@featurevisor/schemas-react`. Not public API: it changes with any release,
- * so those packages depend on this one at exactly their own version.
+ * `@featurevisor/schemas-react`. Not public API. Those packages take this one as
+ * a peer from the release they were published with, so an application may hold a
+ * newer one: within a major, add to what this exports, and change or remove none
+ * of it.
  */
 export { EMPTY_LIST } from "./derived.js";
 export {
@@ -16,4 +18,4 @@ export type { CheckWrapper, SchemaHandleImpl } from "./handle.js";
 export { getInternals } from "./instance.js";
 export type { SchemasInternals } from "./instance.js";
 export { assignOwn } from "./paths.js";
-export { FIRST_RELEASE } from "./store.js";
+export { FIRST_SDK_RELEASE } from "./store.js";

@@ -51,17 +51,19 @@
     "url": "https://github.com/featurevisor/featurevisor/issues"
   },
   "dependencies": {
-    "@featurevisor/schemas": "4.19.0",
-    "@featurevisor/sdk": "4.19.0",
     "@featurevisor/types": "4.19.0"
   },
   "peerDependencies": {
     "@featurevisor/react": "^4.14.0",
+    "@featurevisor/schemas": "^4.19.0",
+    "@featurevisor/sdk": "^4.17.0",
     "react": ">=16.8"
   },
   "license": "MIT",
   "devDependencies": {
     "@featurevisor/react": "4.19.0",
+    "@featurevisor/schemas": "4.19.0",
+    "@featurevisor/sdk": "4.19.0",
     "@testing-library/react": "^16.3.2",
     "jest-environment-jsdom": "^30.4.1",
     "react": "^19.2.7",

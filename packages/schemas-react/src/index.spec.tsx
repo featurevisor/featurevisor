@@ -1138,11 +1138,18 @@ describe("types", () => {
   });
 });
 
-describe("the first release", () => {
-  test("the peer range on @featurevisor/react names the release the SDK check asks for", () => {
-    const manifest = require("../package.json");
-    const { FIRST_RELEASE } = require("@featurevisor/schemas/internal");
+describe("peer dependencies", () => {
+  const manifest = require("../package.json");
 
-    expect(manifest.peerDependencies["@featurevisor/react"]).toBe(`^${FIRST_RELEASE}`);
+  test("the range on @featurevisor/sdk names the release the SDK check asks for", () => {
+    const { FIRST_SDK_RELEASE } = require("@featurevisor/schemas/internal");
+
+    expect(manifest.peerDependencies["@featurevisor/sdk"]).toBe(`^${FIRST_SDK_RELEASE}`);
+  });
+
+  // Another copy of the schemas package could not read the handles of the application's.
+  test("the schemas package is the application's own, never a dependency", () => {
+    expect(manifest.dependencies["@featurevisor/schemas"]).toBeUndefined();
+    expect(manifest.peerDependencies["@featurevisor/schemas"]).toMatch(/^\^4\./);
   });
 });

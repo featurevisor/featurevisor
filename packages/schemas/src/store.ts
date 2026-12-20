@@ -87,12 +87,12 @@ const SECTION = "schemas";
 const NAMED = Symbol.for("@featurevisor/schemas/module");
 
 /**
- * The first release of @featurevisor/sdk and @featurevisor/react this package
- * works with, the one that first ships it. The peer range of
- * @featurevisor/schemas-react on @featurevisor/react names the same version,
- * which a test there keeps in step.
+ * The first release of @featurevisor/sdk this package works with, the one whose
+ * modules answer package evaluations. The peer ranges on the SDK of this package
+ * and of @featurevisor/schemas-react name the same version, which a test in each
+ * keeps in step.
  */
-export const FIRST_RELEASE = "4.14.0";
+export const FIRST_SDK_RELEASE = "4.17.0";
 
 function registerModule(f: Featurevisor): FeaturevisorModuleApi {
   if (typeof (f as Partial<Featurevisor>).addModule !== "function") {
@@ -116,16 +116,12 @@ function registerModule(f: Featurevisor): FeaturevisorModuleApi {
 
   // Only a closed instance skips a module's setup.
   if (!api) throw new Error("@featurevisor/schemas cannot use an SDK instance that is closed.");
-  if (typeof api.getEntry !== "function") {
+  // Reading a datafile section came first. Validations answer through every module
+  // phase since the evaluation contract, which renamed the earlier evaluate to read,
+  // so an SDK from before has no read.
+  if (typeof api.getEntry !== "function" || typeof api.read !== "function") {
     throw new Error(
-      `@featurevisor/schemas needs an @featurevisor/sdk whose modules can read datafile sections, ${FIRST_RELEASE} or later.`,
-    );
-  }
-  // Validations answer through every module phase since the evaluation contract,
-  // which renamed the earlier evaluate to read, so an SDK from before has no read.
-  if (typeof api.read !== "function") {
-    throw new Error(
-      "@featurevisor/schemas needs an @featurevisor/sdk whose modules answer package evaluations, the release published with it or later.",
+      `@featurevisor/schemas needs @featurevisor/sdk ${FIRST_SDK_RELEASE} or later, whose modules answer package evaluations.`,
     );
   }
   return api;

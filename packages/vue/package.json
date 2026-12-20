@@ -56,15 +56,16 @@
     "url": "https://github.com/featurevisor/featurevisor/issues"
   },
   "dependencies": {
-    "@featurevisor/sdk": "4.19.0",
     "@featurevisor/signals": "4.19.0",
     "@featurevisor/types": "4.19.0"
   },
   "peerDependencies": {
+    "@featurevisor/sdk": "^4.13.0",
     "vue": "^3.0.0"
   },
   "license": "MIT",
   "devDependencies": {
+    "@featurevisor/sdk": "4.19.0",
     "@testing-library/jest-dom": "^6.9.1",
     "@vue/test-utils": "^2.4.11",
     "jest": "^30.4.2",
