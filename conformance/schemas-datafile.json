@@ -3890,6 +3890,42 @@
     },
     {
       "schema": "subscription",
+      "field": "labels[\"a.b&c\"]",
+      "path": "labels[\"a.b&c\"]",
+      "name": "a.b&c"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"a.<b>/é\"]",
+      "path": "labels[\"a.<b>/é\"]",
+      "name": "a.<b>/é"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"a.\\nb\"]",
+      "path": "labels[\"a.\\nb\"]",
+      "name": "a.\nb"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"a. b\"]",
+      "path": "labels[\"a. b\"]",
+      "name": "a. b"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"a.\\u0001b\"]",
+      "path": "labels[\"a.\\u0001b\"]",
+      "name": "a.\u0001b"
+    },
+    {
+      "schema": "subscription",
+      "field": "labels[\"a.😀\"]",
+      "path": "labels[\"a.😀\"]",
+      "name": "a.😀"
+    },
+    {
+      "schema": "subscription",
       "field": "labels.01",
       "path": "labels.01",
       "name": "01"
@@ -7190,6 +7226,99 @@
             "labels"
           ]
         },
+        "survey": {
+          "hash": "su1",
+          "type": "object",
+          "properties": {
+            "answers": {
+              "type": "object",
+              "properties": {
+                "2024": {
+                  "type": "string"
+                },
+                "2025": {
+                  "type": "string"
+                },
+                "a.b": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "mutations": [
+                {
+                  "key": "asksAgain",
+                  "conditions": [
+                    {
+                      "input": "2024",
+                      "operator": "exists"
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "set",
+                      "path": [
+                        "properties",
+                        "2025",
+                        "minLength"
+                      ],
+                      "value": 2
+                    },
+                    {
+                      "op": "set",
+                      "path": [
+                        "required"
+                      ],
+                      "value": [
+                        "a.b"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "issues": [
+                {
+                  "key": "changed",
+                  "conditions": [
+                    {
+                      "input": "2025",
+                      "operator": "equals",
+                      "value": "no"
+                    }
+                  ],
+                  "path": "2024",
+                  "message": "Changed since"
+                }
+              ]
+            }
+          },
+          "mutations": [
+            {
+              "key": "skips",
+              "conditions": [
+                {
+                  "input": "answers.2024",
+                  "operator": "equals",
+                  "value": "skip"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "answers",
+                    "properties",
+                    "a.b",
+                    "excluded"
+                  ],
+                  "value": true
+                }
+              ]
+            }
+          ]
+        },
         "account": {
           "hash": "ac1",
           "type": "object",
@@ -8134,6 +8263,236 @@
         },
         "value": true,
         "issues": []
+      },
+      {
+        "schema": "survey",
+        "field": "",
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "answers": {},
+          "answers[\"2024\"]": {},
+          "answers[\"2025\"]": {},
+          "answers[\"a.b\"]": {},
+          "answers.note": {}
+        },
+        "annotations": {},
+        "reads": [
+          "answers[\"2024\"]",
+          "answers[\"2025\"]"
+        ],
+        "dependents": {
+          "answers[\"2024\"]": [
+            "answers[\"a.b\"]",
+            "answers[\"2025\"]",
+            "answers.note"
+          ],
+          "answers[\"2025\"]": [
+            "answers[\"2024\"]",
+            "answers[\"a.b\"]",
+            "answers.note"
+          ]
+        },
+        "progress": {
+          "required": [],
+          "missing": []
+        }
+      },
+      {
+        "schema": "survey",
+        "field": "",
+        "input": {
+          "answers": {
+            "2024": "yes"
+          }
+        },
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "answers": {},
+          "answers[\"2024\"]": {},
+          "answers[\"2025\"]": {
+            "minLength": 2
+          },
+          "answers[\"a.b\"]": {
+            "required": true
+          },
+          "answers.note": {}
+        },
+        "annotations": {},
+        "reads": [
+          "answers[\"2024\"]",
+          "answers[\"2025\"]"
+        ],
+        "dependents": {
+          "answers[\"2024\"]": [
+            "answers[\"a.b\"]",
+            "answers[\"2025\"]",
+            "answers.note"
+          ],
+          "answers[\"2025\"]": [
+            "answers[\"2024\"]",
+            "answers[\"a.b\"]",
+            "answers.note"
+          ]
+        },
+        "progress": {
+          "required": [
+            "answers[\"a.b\"]"
+          ],
+          "missing": [
+            "answers[\"a.b\"]"
+          ]
+        },
+        "value": {
+          "answers": {
+            "2024": "yes",
+            "2025": "n"
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"answers[\\\"a.b\\\"]\" is required.",
+            "path": [
+              "answers",
+              "a.b"
+            ],
+            "code": "required",
+            "params": {
+              "key": "a.b"
+            },
+            "schema": "survey",
+            "mutation": "asksAgain"
+          },
+          {
+            "message": "Value at \"answers[\\\"2025\\\"]\" must be at least 2 characters long (got 1).",
+            "path": [
+              "answers",
+              "2025"
+            ],
+            "code": "minLength",
+            "params": {
+              "minLength": 2,
+              "length": 1
+            },
+            "schema": "survey",
+            "mutation": "asksAgain"
+          }
+        ]
+      },
+      {
+        "schema": "survey",
+        "field": "",
+        "input": {
+          "answers": {
+            "2024": "skip",
+            "a.b": "x"
+          }
+        },
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "answers": {},
+          "answers[\"2024\"]": {},
+          "answers[\"2025\"]": {
+            "minLength": 2
+          },
+          "answers[\"a.b\"]": {
+            "required": true
+          },
+          "answers.note": {}
+        },
+        "annotations": {},
+        "reads": [
+          "answers[\"2024\"]",
+          "answers[\"2025\"]"
+        ],
+        "dependents": {
+          "answers[\"2024\"]": [
+            "answers[\"a.b\"]",
+            "answers[\"2025\"]",
+            "answers.note"
+          ],
+          "answers[\"2025\"]": [
+            "answers[\"2024\"]",
+            "answers[\"a.b\"]",
+            "answers.note"
+          ]
+        },
+        "progress": {
+          "required": [],
+          "missing": []
+        },
+        "value": {
+          "answers": {
+            "2025": "no"
+          }
+        },
+        "issues": [
+          {
+            "message": "Changed since",
+            "path": [
+              "answers",
+              "2024"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "changed"
+            },
+            "schema": "survey"
+          }
+        ]
+      },
+      {
+        "schema": "survey",
+        "field": "answers",
+        "context": {},
+        "path": "answers",
+        "renderAs": "object",
+        "constraints": {
+          "[\"2024\"]": {},
+          "[\"2025\"]": {},
+          "[\"a.b\"]": {},
+          "note": {}
+        },
+        "annotations": {},
+        "reads": [
+          "[\"2024\"]",
+          "[\"2025\"]"
+        ],
+        "dependents": {
+          "[\"2024\"]": [
+            "[\"2025\"]",
+            "[\"a.b\"]"
+          ],
+          "[\"2025\"]": [
+            "[\"2024\"]"
+          ]
+        },
+        "progress": {
+          "required": [],
+          "missing": []
+        },
+        "value": {
+          "2024": "yes"
+        },
+        "issues": [
+          {
+            "message": "Value at \"[\\\"a.b\\\"]\" is required.",
+            "path": [
+              "a.b"
+            ],
+            "code": "required",
+            "params": {
+              "key": "a.b"
+            },
+            "schema": "survey",
+            "mutation": "asksAgain"
+          }
+        ]
       },
       {
         "schema": "insideBranch",

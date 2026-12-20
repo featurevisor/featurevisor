@@ -864,6 +864,54 @@ const byValue = (() => {
         },
         required: ["labels"],
       },
+      // Conditions, entries and mutations that read and write keys a path would read otherwise,
+      // beside the root and inside an object, which every written path quotes the same way.
+      survey: {
+        hash: "su1",
+        type: "object",
+        properties: {
+          answers: {
+            type: "object",
+            properties: {
+              2024: { type: "string" },
+              2025: { type: "string" },
+              "a.b": { type: "string" },
+              note: { type: "string" },
+            },
+            mutations: [
+              {
+                key: "asksAgain",
+                conditions: [{ input: "2024", operator: "exists" }],
+                operations: [
+                  { op: "set", path: ["properties", "2025", "minLength"], value: 2 },
+                  { op: "set", path: ["required"], value: ["a.b"] },
+                ],
+              },
+            ],
+            issues: [
+              {
+                key: "changed",
+                conditions: [{ input: "2025", operator: "equals", value: "no" }],
+                path: "2024",
+                message: "Changed since",
+              },
+            ],
+          },
+        },
+        mutations: [
+          {
+            key: "skips",
+            conditions: [{ input: "answers.2024", operator: "equals", value: "skip" }],
+            operations: [
+              {
+                op: "set",
+                path: ["properties", "answers", "properties", "a.b", "excluded"],
+                value: true,
+              },
+            ],
+          },
+        ],
+      },
       account,
       hire: {
         hash: "h1",
@@ -979,6 +1027,10 @@ const byValue = (() => {
     ["club", "", { labels: {}, odd: { note: "x" } }],
     ["club", "odd"],
     ["club", 'labels["member.joined"]', undefined, {}, true],
+    ["survey", ""],
+    ["survey", "", { answers: { 2024: "yes" } }, {}, { answers: { 2024: "yes", 2025: "n" } }],
+    ["survey", "", { answers: { 2024: "skip", "a.b": "x" } }, {}, { answers: { 2025: "no" } }],
+    ["survey", "answers", undefined, {}, { 2024: "yes" }],
     ["insideBranch", "", undefined, {}, {}],
     ["insideBranch", "", undefined, {}, { kind: "a", months: 3 }],
     ["addsBranch", "", undefined, {}, {}],
@@ -1091,6 +1143,13 @@ const paths = [
   'labels["*"]',
   'labels[""]',
   'labels["\\"q\\""]',
+  // Written as JSON quotes text and no further, so no SDK escapes what another leaves as it is.
+  'labels["a.b&c"]',
+  'labels["a.<b>/é"]',
+  'labels["a.\\nb"]',
+  'labels["a.\u2028b"]',
+  'labels["a.\\u0001\x7fb"]',
+  'labels["a.😀"]',
   "labels.01",
 ].map((field) => {
   const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }))
