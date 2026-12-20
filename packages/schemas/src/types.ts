@@ -412,7 +412,9 @@ export interface SchemaProgress {
  * The HTML validation attributes a field's rules imply. None refuses a value
  * the rules take. `min` is the lowest value a `multipleOf` allows, since
  * browsers count steps from it, and where a decimal may come as close to an
- * exclusive bound as it likes, `min` or `max` is the bound itself.
+ * exclusive bound as it likes, `min` or `max` is the bound itself. A `number`
+ * has no `step`, and a number input without one takes whole steps, so write
+ * `step="any"` before these.
  */
 export interface FieldConstraints {
   required?: boolean;
