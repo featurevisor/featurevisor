@@ -6,7 +6,6 @@ import { changeChoice } from '../choices'
 import { forDraft } from '../drafts'
 import { useLocale, useT } from '../i18n'
 import { focusIssue } from '../focusIssue'
-import { report } from '../monitoring'
 import { clearIssues, moveIssues } from '../rows'
 import { useDraft } from '../useDraft'
 import { valueAt, withValueAt } from '../values'
@@ -30,30 +29,19 @@ const FormField = memo(function FormField({ field, value, error, change }) {
 export function SchemaForm({ schemaKey, ...props }) {
   const { hash } = useSchema(schemaKey)
 
-  return hash ? (
-    <Form schemaKey={schemaKey} {...props} />
-  ) : (
-    <Waiting schemaKey={schemaKey} />
-  )
+  return hash ? <Form schemaKey={schemaKey} {...props} /> : <Waiting />
 }
 
 // Says so when the schema does not arrive, instead of waiting for ever.
-function Waiting({ schemaKey }) {
+function Waiting() {
   const t = useT()
   const [late, setLate] = useState(false)
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setLate(true)
-      report({
-        level: 'error',
-        code: 'form_unavailable',
-        message: `The schema ${schemaKey} did not arrive`,
-        details: { schemaKey },
-      })
-    }, 8000)
+    const timer = setTimeout(() => setLate(true), 8000)
+
     return () => clearTimeout(timer)
-  }, [schemaKey])
+  }, [])
 
   return late ? (
     <p role="alert">{t('errors.unavailable')}</p>

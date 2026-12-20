@@ -1508,6 +1508,181 @@ describe("useValidation", () => {
   });
 });
 
+describe("useValidation and requests in flight", () => {
+  /** A check that waits to be answered, and says which of its calls were aborted. */
+  function usernames() {
+    const aborted: string[] = [];
+    const asked: string[] = [];
+    const answers: Record<string, (free: boolean) => void> = {};
+    const refine = [
+      {
+        key: "usernameFree",
+        path: "username",
+        check: (name: string, { signal }: { signal: AbortSignal }) => {
+          asked.push(name);
+          return new Promise<boolean>((resolve, reject) => {
+            answers[name] = resolve;
+            signal.addEventListener("abort", () => {
+              aborted.push(name);
+              reject(signal.reason);
+            });
+          });
+        },
+      },
+    ];
+    return { aborted, asked, answers, options: { refine } };
+  }
+
+  /** A field of a form, as a form renders one: from a view of what it holds. */
+  function mountView(api: ReturnType<typeof usernames>, fields = 1) {
+    const seen: { handle?: any; results: any[] } = { results: [] };
+    function Field(props: { field: any; value: string; index: number }) {
+      seen.results[props.index] = useValidation(props.field, props.value, { debounce: 5 });
+      return null;
+    }
+    function Form(props: { name: string; fields: number }) {
+      const signUp = useSchema("signUp", api.options);
+      seen.handle = signUp;
+      const field = signUp.withInput({ username: props.name }).field("username");
+      return (
+        <>
+          {Array.from({ length: props.fields }, (_, index) => (
+            <Field key={index} field={field} value={props.name} index={index} />
+          ))}
+        </>
+      );
+    }
+    const f = sdk();
+    const page = (name: string, count = fields) => (
+      <FeaturevisorProvider instance={f}>
+        <Form name={name} fields={count} />
+      </FeaturevisorProvider>
+    );
+    const view = render(page("grace"));
+    return { seen, view, page };
+  }
+
+  test("a newer value in a form's view aborts the older one's request", async () => {
+    const api = usernames();
+    const { seen, view, page } = mountView(api);
+    await act(() => wait(15));
+    expect(api.asked).toEqual(["grace"]);
+
+    view.rerender(page("linus"));
+    await act(() => wait(15));
+    expect(api.asked).toEqual(["grace", "linus"]);
+    expect(api.aborted).toEqual(["grace"]);
+
+    await act(async () => api.answers.linus(false));
+    expect(seen.results[0].issues[0].code).toBe("refine");
+  });
+
+  test("unmounting aborts the request nobody waits for", async () => {
+    const api = usernames();
+    const { view } = mountView(api);
+    await act(() => wait(15));
+    view.unmount();
+    expect(api.aborted).toEqual(["grace"]);
+  });
+
+  test("a validation the application waits on keeps its request, whatever the field does", async () => {
+    const api = usernames();
+    const { seen, view, page } = mountView(api);
+    const submitted = seen.handle.validate({ username: "grace" });
+    const field = seen.handle.withInput({ username: "grace" }).field("username").validate("grace");
+    await act(() => wait(15));
+    // The field, the submit and the application's own validation share one request.
+    expect(api.asked).toEqual(["grace"]);
+
+    view.rerender(page("linus"));
+    await act(() => wait(15));
+    expect(api.aborted).toEqual([]);
+    view.unmount();
+    expect(api.aborted).toEqual(["linus"]);
+
+    api.answers.grace(true);
+    expect(await submitted).toEqual({ value: { username: "grace" } });
+    expect(await field).toEqual({ value: "grace" });
+  });
+
+  test("two fields showing one value share its request, which lasts while either is there", async () => {
+    const api = usernames();
+    const { seen, view, page } = mountView(api, 2);
+    await act(() => wait(15));
+    view.rerender(page("grace", 1));
+    expect(api.aborted).toEqual([]);
+
+    await act(async () => api.answers.grace(false));
+    expect(api.asked).toEqual(["grace"]);
+    expect(seen.results[0].issues[0].code).toBe("refine");
+  });
+
+  test("a plain handle's older request is aborted too", async () => {
+    const api = usernames();
+    const f = sdk();
+    const username = createSchemas(f).get("signUp", api.options).field("username");
+    function Field(props: { name: string }) {
+      useValidation(username, props.name, { debounce: 5 });
+      return null;
+    }
+    const page = (name: string) => (
+      <FeaturevisorProvider instance={f}>
+        <Field name={name} />
+      </FeaturevisorProvider>
+    );
+    const view = render(page("grace"));
+    await act(() => wait(15));
+    view.rerender(page("linus"));
+    await act(() => wait(15));
+    expect(api.aborted).toEqual(["grace"]);
+  });
+});
+
+describe("a schema the datafile lacks", () => {
+  function mount(content?: DatafileContent, key = "invites") {
+    const reported: string[] = [];
+    const f = createFeaturevisor({
+      ...(content ? { datafile: content } : {}),
+      logLevel: "warn",
+      onDiagnostic: ({ code, details }: any) =>
+        code === "schema_not_found" && reported.push(details.schemaKey),
+    });
+    const Form = () => <>{useSchema(key).hash ? "ready" : "waiting"}</>;
+    const view = render(
+      <FeaturevisorProvider instance={f}>
+        <Form />
+        <Form />
+      </FeaturevisorProvider>,
+    );
+    return { f, reported, view };
+  }
+
+  test("is reported once by a form that waits for it, and again with a datafile that still lacks it", () => {
+    const { f, reported, view } = mount(datafile());
+    expect(view.container.textContent).toBe("waitingwaiting");
+    expect(reported).toEqual(["invites"]);
+
+    act(() => void f.setDatafile(datafile({ signUp }, "2")));
+    expect(reported).toEqual(["invites", "invites"]);
+    view.unmount();
+    f.setDatafile(datafile({ signUp }, "3"));
+    expect(reported).toHaveLength(2);
+  });
+
+  test("is not reported before a datafile arrives, nor when the first one has it", () => {
+    const { f, reported, view } = mount(undefined, "signUp");
+    expect(reported).toEqual([]);
+    act(() => void f.setDatafile(datafile()));
+    expect(view.container.textContent).toBe("readyready");
+    expect(reported).toEqual([]);
+
+    // A later datafile that drops it is told at once.
+    act(() => void f.setDatafile(datafile({ coupon }, "2"), true));
+    expect(view.container.textContent).toBe("waitingwaiting");
+    expect(reported).toEqual(["signUp"]);
+  });
+});
+
 describe("errors while checking", () => {
   class Boundary extends React.Component<{ children: React.ReactNode }, { error?: Error }> {
     state: { error?: Error } = {};

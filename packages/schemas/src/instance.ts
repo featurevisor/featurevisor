@@ -28,11 +28,21 @@ export interface SchemasInternals {
   /** Whether what a schema says or accepts follows the context. */
   followsContext(key: string): boolean;
   /**
+   * Reports a schema the datafile lacks, as validating with it does, for a
+   * form that waits for it and so never validates: at once when the instance
+   * has a datafile, and after each one it accepts, until the returned function
+   * is called.
+   */
+  expectSchema(key: string): () => void;
+  /**
    * Reads every value as it is written, for lint, whose values are a file's
    * own and not what someone enters: nothing is blank, trimmed or left over.
    */
   readAsWritten(): void;
 }
+
+/** The revision of an instance no datafile has reached. */
+const NO_REVISION = "unknown";
 
 const INTERNALS = Symbol.for("@featurevisor/schemas/internals");
 
@@ -64,6 +74,7 @@ export function createSchemas<
       };
     };
   const listen = listenTo(["datafile_set", ...CONTEXT_EVENTS]);
+  const listenToDatafiles = listenTo(["datafile_set"]);
   const shared: HandleShared = { store, options, listen, lists: new Map() };
   const plain = new Map<string, SchemaHandleImpl>();
   const withOptions = new WeakMap<object, Map<string, SchemaHandleImpl>>();
@@ -86,6 +97,14 @@ export function createSchemas<
     subscribe: listenTo(["datafile_set", ...CONTEXT_EVENTS]),
     version: (key) => store.contextualVersion(key),
     followsContext: (key) => store.followsContext(key),
+    expectSchema: (key) => {
+      const report = () => {
+        // Before the first datafile, a form is waiting and nothing is missing yet.
+        if (f.getRevision() !== NO_REVISION && !store.entry(key)) store.reportMissing(key);
+      };
+      report();
+      return listenToDatafiles(report);
+    },
     readAsWritten: () => store.readAsWritten(),
   };
 

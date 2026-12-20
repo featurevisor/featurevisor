@@ -1114,6 +1114,15 @@ class HookHandle {
   }
 
   validate(value: unknown, options: ValidateOptions & AtOptions = {}) {
+    const at = options[AT];
+    // A hook keeps its own latest validation, so it neither ends nor joins one the application
+    // waits on. Their checks still share each call.
+    if (at)
+      return (at.inner || this.inner).validate(value, {
+        context: this.contextFor(at.scope, options.context),
+        signal: options.signal,
+      });
+
     const controller = new AbortController();
     const outer = options.signal;
     const forward = () => controller.abort(outer!.reason);
@@ -1123,8 +1132,7 @@ class HookHandle {
     }
     const release = () => outer && outer.removeEventListener("abort", forward);
 
-    const at = options[AT];
-    const inner = (at && at.inner) || this.inner;
+    const inner = this.inner;
     // A kept field's inner handle changes from view to view, so its flight is its own. Every
     // other handle's is its path's, which new rules keep.
     const flights = this.family ? this.family.flights : this.lasting.flights;
@@ -1244,6 +1252,12 @@ export function useSchema(
       ? internals.createHandle(key, NO_OPTIONS, undefined, () => scope).version
       : "";
   const handle = React.useMemo(() => HookHandle.root(lasting, scope), [lasting, version, around]);
+  // A form that waits for its schema never validates, so a datafile that lacks it is reported here.
+  const isMissing = handle.hash === undefined;
+  React.useEffect(
+    () => (isMissing ? internals.expectSchema(key) : undefined),
+    [internals, key, isMissing],
+  );
   useCommitEffect(() => {
     lasting.committed.options = options;
     lasting.committed.scope = scope;
@@ -1405,8 +1419,9 @@ export function useValidation<T = unknown>(
   // words its issues while rendering, so a new translate words them with no validation.
   const unworded =
     !!words && (typeof keyOrHandle === "string" || (!!hook && hook.lasting.schemas === schemas));
-  const validate = (rules: boolean) => {
-    const run = () => (rules ? handle.validateRules(value, given) : handle.validate(value, given));
+  const validate = (rules: boolean, signal?: AbortSignal) => {
+    const run = () =>
+      rules ? handle.validateRules(value, given) : handle.validate(value, { ...given, signal });
     return unworded ? speak(cell, { messages: words!.messages }, run) : run();
   };
 
@@ -1454,9 +1469,16 @@ export function useValidation<T = unknown>(
     ? valueKey([changes, readsContext ? [context, scope, hook ? hook.givenKey : ""] : 0])
     : "";
 
+  // The checks in flight, which a newer validation aborts once it has joined the calls they share,
+  // and unmounting does.
+  const inFlight = React.useRef<AbortController | undefined>(undefined);
+  React.useEffect(() => () => inFlight.current?.abort(), []);
+
   /** Validates this render's value, and keeps what its checks say, unless `isActive` says it is stale. */
   const check = (isActive: () => boolean, onRunning?: () => void) => {
     const waited = keeper ? keeper.waited : 0;
+    const older = inFlight.current;
+    const controller = (inFlight.current = new AbortController());
     // An error wording an issue, such as in a check's message or a translate, reaches the
     // nearest error boundary, as one in a rule's does while rendering.
     const fail = (error: unknown) => {
@@ -1467,18 +1489,19 @@ export function useValidation<T = unknown>(
     };
     let outcome: SchemaResult<unknown> | Promise<SchemaResult<unknown>>;
     try {
-      outcome = validate(false);
+      outcome = validate(false, controller.signal);
     } catch (error) {
       fail(error);
       return;
+    } finally {
+      older?.abort();
     }
     // Running once it waits for a check: one the component's answers wait on, or any later answer.
     if (onRunning && isPromise(outcome) && (!keeper || keeper.waited !== waited)) onRunning();
     Promise.resolve(outcome).then((result) => {
       if (isActive())
         setChecked({ for: forKey, refresh, around, value, issues: checksOf(result, rules), words });
-      // A validation a newer one made stale settles with the newer one's result, or fails with
-      // its error, which that one shows.
+      // A validation a newer one aborted is stale, so its error goes nowhere.
     }, fail);
   };
 
