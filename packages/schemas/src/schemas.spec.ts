@@ -2249,6 +2249,18 @@ describe("checks in code", () => {
     expect(handle.reads).toBe(handle.reads);
     expect(handle.dependents("orderId")).toEqual(["items[].sku"]);
     expect(handle.dependents("items.2.role")).toEqual(["items"]);
+    // A check reads every row its reads name, so a change to one row's field makes the check
+    // of every row one to validate again, the other rows' own fields too.
+    const unique = s.get("returns", {
+      refine: [
+        { key: "uniqueSku", path: "items[].sku", reads: ["items[].sku"], check: () => true },
+        { key: "skuForRole", path: "items[].role", reads: ["items[].sku"], check: () => true },
+        { key: "self", path: "orderId", reads: ["orderId"], check: () => true },
+      ],
+    });
+    expect(unique.dependents("items.1.sku")).toEqual(["items[].sku", "items[].role"]);
+    expect(unique.dependents("items[].sku")).toEqual(["items[].sku", "items[].role"]);
+    expect(unique.dependents("orderId")).toEqual([]);
     // A schema's handle without checks reads only what its rules do.
     expect(s.get("returns").reads).toEqual([]);
     expect(s.get("returns").dependents("orderId")).toEqual([]);

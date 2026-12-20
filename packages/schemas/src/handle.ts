@@ -1424,16 +1424,18 @@ export class SchemaHandleImpl {
       false,
     );
     const { path: read, indexes } = canonicalRead(parsePath(path));
-    const found = (index && index.get(read)) || [];
-    // What a check in code or an option source reads makes its field one to validate again.
+    const found = ((index && index.get(read)) || []).map((dependent) =>
+      placeIndexes(dependent, read, indexes),
+    );
+    // What a check in code or an option source reads makes its field one to validate again. A
+    // check reads every row its reads name, so its field stays every row's, and one that reads
+    // its own field across rows, such as a unique email, makes the other rows' fields dependents.
     const checked = this.checkReads()
       .filter(
-        (each) => each.read === read && each.target !== read && found.indexOf(each.target) === -1,
+        ({ read: own, target }) => own === read && (target !== read || target.indexOf("[]") !== -1),
       )
       .map(({ target }) => target);
-    return [...found, ...checked]
-      .filter((dependent, at, all) => all.indexOf(dependent) === at)
-      .map((dependent) => placeIndexes(dependent, read, indexes));
+    return [...found, ...checked].filter((dependent, at, all) => all.indexOf(dependent) === at);
   }
 
   /**
