@@ -5738,6 +5738,78 @@
           "schema": "subscription"
         }
       ]
+    },
+    {
+      "schema": "subscription",
+      "input": {
+        "readers": [
+          {
+            "email": "a@b.co"
+          }
+        ]
+      },
+      "field": "readers.999999999.email",
+      "value": 5,
+      "issues": [
+        {
+          "message": "Value must be a string (got number).",
+          "path": [],
+          "code": "type",
+          "params": {
+            "type": "string",
+            "received": "number"
+          },
+          "schema": "subscription"
+        }
+      ]
+    },
+    {
+      "schema": "subscription",
+      "input": {
+        "readers": [
+          {
+            "email": "a@b.co"
+          }
+        ]
+      },
+      "field": "readers.1000000000.email",
+      "value": "a@b.co",
+      "issues": [
+        {
+          "message": "Field \"readers.1000000000.email\" was not found in schema \"subscription\".",
+          "path": [],
+          "code": "schemaNotFound",
+          "params": {
+            "schema": "subscription",
+            "field": "readers.1000000000.email"
+          },
+          "schema": "subscription"
+        }
+      ]
+    },
+    {
+      "schema": "subscription",
+      "input": {
+        "readers": [
+          {
+            "email": "a@b.co"
+          }
+        ]
+      },
+      "field": "readers.01.email",
+      "value": "a@b.co",
+      "issues": [
+        {
+          "message": "Field \"readers.01.email\" was not found in schema \"subscription\".",
+          "path": [],
+          "code": "schemaNotFound",
+          "params": {
+            "schema": "subscription",
+            "field": "readers.01.email"
+          },
+          "schema": "subscription"
+        }
+      ]
     }
   ],
   "translations": [

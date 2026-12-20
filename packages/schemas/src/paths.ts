@@ -52,7 +52,8 @@ export type PathStep =
   | { kind: "items" }
   | { kind: "values" };
 
-const INDEX = /^(0|[1-9][0-9]*)$/;
+// An index is at most nine digits, so every SDK holds it in a 32 bit integer, and a longer number is a key.
+const INDEX = /^(0|[1-9][0-9]{0,8})$/;
 
 /** Whether `parsePath` reads a key as that one key, so `2fa` does and `2`, `*` and `a.b` do not. */
 export function readsAsKey(key: string): boolean {

@@ -586,6 +586,11 @@ describe("handles", () => {
       minLength: 1,
     });
     expect(signUpHandle.field("items.0.name").constraints).toEqual({ required: true });
+    expect(signUpHandle.field("items.999999999.name").constraints).toEqual({ required: true });
+    // Ten digits are a key, as in every SDK, and a list has no keys.
+    expect(signUpHandle.field("items.1000000000.name").validate("Pen").issues![0].code).toBe(
+      "schemaNotFound",
+    );
     expect(signUpHandle.field("country").constraints).toEqual({});
   });
 
@@ -3387,7 +3392,7 @@ describe("conveniences", () => {
     const { s } = setup(undefined, datafile({ rows }));
     const view = s.get("rows").withInput({ items: [{ name: "Ada" }] });
     const started = Date.now();
-    const result = view.field("items.4000000000.name").validate(" x ") as SchemaResult<unknown>;
+    const result = view.field("items.900000000.name").validate(" x ") as SchemaResult<unknown>;
     expect(Date.now() - started).toBeLessThan(1000);
     expect(codes(result.issues)).toEqual([["minLength", ""]]);
   });

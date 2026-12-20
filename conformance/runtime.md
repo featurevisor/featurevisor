@@ -1263,6 +1263,10 @@ these behaviours sit beside them:
   started names no field, a `oneOf` that is a branch of itself has no variants,
   and two values more than 1,024 levels deep are the same to `uniqueItems`.
   Lint refuses each of these schemas, and a hostile value fails another rule.
+- A field's path reads a step of digits as an index when it is `0`, or at most
+  nine digits without a leading zero, so every SDK holds it in a 32 bit
+  integer. Any other step is a key, such as `01` or `1000000000`.
+  `farIndexes` in `schemas-datafile.json` pins both.
 - A `title` that is empty or all white space is no title, so it words nothing
   and is no part of params.
 - A handle's `version` is text that changes whenever the same value could

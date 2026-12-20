@@ -414,6 +414,9 @@ const farIndexes = [
   ["subscription", { readers: [{ email: "a@b.co" }] }, "readers.900000000.email", "   "],
   ["subscription", { readers: [{ email: "a@b.co" }] }, "readers.900000000", {}],
   ["subscription", { readers: [{ email: "a@b.co" }] }, "readers.1.email", 5],
+  ["subscription", { readers: [{ email: "a@b.co" }] }, "readers.999999999.email", 5],
+  ["subscription", { readers: [{ email: "a@b.co" }] }, "readers.1000000000.email", "a@b.co"],
+  ["subscription", { readers: [{ email: "a@b.co" }] }, "readers.01.email", "a@b.co"],
 ].map(([schema, input, field, value]) => {
   const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }))
     .get(schema)
