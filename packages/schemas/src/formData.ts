@@ -1,7 +1,17 @@
-import { getRenderAs, isObjectNode, nonNullBranch, takesNull } from "./derived.js";
-import { isNode, isPlainObject, resolveNode, type Resolve } from "./engine.js";
+import { getRenderAs, isObjectNode, nonNullBranch, nullableOf, takesNull } from "./derived.js";
+import {
+  isNode,
+  isPlainObject,
+  MAX_REFERENCE_DEPTH,
+  referenceOf,
+  resolveNode,
+  type Resolve,
+} from "./engine.js";
+import { describeKeywords, readKeywords, type Reader } from "./keywords.js";
 import { hasOwn, ownValue, parsePath, setOwn, type PathStep } from "./paths.js";
-import { locate } from "./store.js";
+import { locate, type Walk } from "./store.js";
+import { variantFor } from "./variants.js";
+import type { Adjust } from "./view.js";
 
 /** What a `number` field reads: a decimal with a point and an exponent, as number inputs post them. */
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
@@ -150,13 +160,13 @@ function finish(value: unknown): unknown {
 function keepRow(
   root: Record<string, unknown>,
   steps: PathStep[],
-  node: unknown,
+  find: (steps: PathStep[]) => { node: unknown } | undefined,
   resolve: Resolve,
 ): void {
   for (let end = steps.length - 1; end >= 0; end--) {
     if (steps[end].kind !== "index") continue;
     const row = steps.slice(0, end + 1);
-    const located = locate(resolve, node, row);
+    const located = find(row);
     const rules = located && resolveNode(located.node, resolve);
     // A row that can be null is the object of its other branch.
     if (rules && isObjectNode(nonNullBranch(rules, resolve))) {
@@ -164,6 +174,30 @@ function keepRow(
       return;
     }
   }
+}
+
+/**
+ * The rules a node has for a value: with the mutations that match it applied,
+ * through references, the variant the value chooses and a nullable one's other
+ * branch, as validating walks them.
+ */
+function rulesFor(
+  node: unknown,
+  value: unknown,
+  resolve: Resolve,
+  adjust: Adjust,
+): Record<string, unknown> | undefined {
+  let current = adjust(node, value);
+  for (let depth = 0; depth <= MAX_REFERENCE_DEPTH; depth++) {
+    if (!isNode(current)) return undefined;
+    const next =
+      typeof current.schema === "string"
+        ? referenceOf(current, resolve)
+        : variantFor(current, value, resolve) || nullableOf(current, resolve, value);
+    if (!next) return current;
+    current = adjust(next, value);
+  }
+  return undefined;
 }
 
 /**
@@ -180,14 +214,14 @@ function settle(
   node: unknown,
   value: unknown,
   resolve: Resolve,
+  adjust: Adjust,
   above: unknown[] = [],
   absent?: boolean,
 ): unknown {
-  const resolved = resolveNode(node, resolve, value);
-  const rules = resolved && nonNullBranch(resolved, resolve, value);
+  const rules = rulesFor(node, value, resolve, adjust);
   if (Array.isArray(value)) {
     const items = rules && rules.type === "array" ? rules.items : undefined;
-    return value.map((row) => settle(items, row, resolve, above));
+    return value.map((row) => settle(items, row, resolve, adjust, above));
   }
   const self = rules && (rules.hash || rules);
   if (!isPlainObject(value) || !rules || (absent && above.indexOf(self) !== -1)) return value;
@@ -196,7 +230,7 @@ function settle(
   const required = Array.isArray(rules.required) ? (rules.required as string[]) : [];
   for (const key of Object.keys(value)) {
     const child = hasOwn(properties, key) ? properties[key] : rules.additionalProperties;
-    setOwn(value, key, settle(child, value[key], resolve, inside));
+    setOwn(value, key, settle(child, value[key], resolve, adjust, inside));
   }
   for (const key of Object.keys(properties)) {
     if (ownValue(value, key) !== undefined) continue;
@@ -205,7 +239,10 @@ function settle(
     if (getRenderAs(properties[key], resolve) === "boolean") setOwn(value, key, false);
     else if (type === "array" && required.indexOf(key) !== -1) setOwn(value, key, []);
     else if (type === "object" && required.indexOf(key) !== -1) {
-      const filled = settle(properties[key], {}, resolve, inside, true) as Record<string, unknown>;
+      const filled = settle(properties[key], {}, resolve, adjust, inside, true) as Record<
+        string,
+        unknown
+      >;
       if (Object.keys(filled).length > 0) setOwn(value, key, filled);
     }
   }
@@ -253,6 +290,84 @@ export function entriesOf(data: FormInput): Array<[string, FormDataEntryValue]> 
 }
 
 /**
+ * Where each row a reading kept sits once its list is numbered from 0, by the
+ * index it was posted under, so the next reading finds each row's value.
+ */
+export interface RowPlaces {
+  readonly keys?: Record<string, RowPlaces>;
+  readonly rows?: { readonly order: number[]; readonly at: Record<number, RowPlaces> };
+}
+
+/** The places of a reading's rows, before its lists are numbered from 0. */
+function placesOf(value: unknown): RowPlaces | undefined {
+  if (value instanceof Rows) {
+    const order: number[] = [];
+    const at: Record<number, RowPlaces> = Object.create(null);
+    for (const key of Object.keys(value.byIndex)) {
+      const index = Number(key);
+      order.push(index);
+      const inner = placesOf(value.byIndex[index]);
+      if (inner) at[index] = inner;
+    }
+    return { rows: { order, at } };
+  }
+  if (!isPlainObject(value)) return undefined;
+  let keys: Record<string, RowPlaces> | undefined;
+  for (const key of Object.keys(value)) {
+    const inner = placesOf(value[key]);
+    if (inner) setOwn((keys ||= Object.create(null) as Record<string, RowPlaces>), key, inner);
+  }
+  return keys && { keys };
+}
+
+/**
+ * A name's steps with each index as the place its row has in the last reading,
+ * whose rows are numbered from 0, so the row's value is found. A row the last
+ * reading did not keep has no value, and reads as any row does.
+ */
+function placedSteps(steps: PathStep[], places: RowPlaces | undefined): PathStep[] {
+  let at = places;
+  return steps.map((step): PathStep => {
+    if (step.kind === "key") {
+      at = at && at.keys ? (ownValue(at.keys, step.key) as RowPlaces | undefined) : undefined;
+      return step;
+    }
+    if (step.kind !== "index") {
+      at = undefined;
+      return step;
+    }
+    const rows = at && at.rows;
+    const position = rows ? rows.order.indexOf(step.index) : -1;
+    at = rows ? rows.at[step.index] : undefined;
+    if (position === -1) return { kind: "items" };
+    return position === step.index ? step : { kind: "index", index: position };
+  });
+}
+
+/** How a reading finds each name's field: by the last reading's value, the mutations it matches and what keywords read. */
+export interface FormWalk {
+  /** The last reading, as the rules read it, or undefined for the first. */
+  readonly value: unknown;
+  readonly adjust: Adjust;
+  /** Where the last reading's rows sit. */
+  readonly rows?: RowPlaces;
+  readonly read?: Reader;
+}
+
+/** What a reading gives: the value, and where its rows sit, for reading again. */
+export interface FormReading {
+  readonly value: unknown;
+  readonly rows?: RowPlaces;
+}
+
+/** A node as a form reads its text: with what its keywords read answered, such as a list of choices. */
+function described(node: unknown, read: Reader | undefined, around: unknown): unknown {
+  return read && isNode(node) && readKeywords(node).length > 0
+    ? describeKeywords(node, read, around)
+    : node;
+}
+
+/**
  * Reads what a form posts by a schema's types: names such as
  * `address.city` or `items[0].name` nest, a name given several times fills an
  * array field, an empty string is absent, or `null` for a nullable field,
@@ -267,8 +382,16 @@ export function readEntries(
   node: unknown,
   entries: ReadonlyArray<readonly [string, FormDataEntryValue]>,
   resolve: Resolve,
-): unknown {
+  { value: last, adjust, rows, read }: FormWalk,
+): FormReading {
   const result: Record<string, unknown> = {};
+  // Each name is found as validating walks to it: every row and open value under the mutations
+  // its own value brings, and a variant's field by the variant the value chooses.
+  const walk: Walk = { value: last, from: 0, adjust };
+  const find = (steps: PathStep[]) => {
+    const found = locate(resolve, node, placedSteps(steps, rows), undefined, walk);
+    return found && { ...found, node: described(found.node, read, found.around) };
+  };
 
   for (const [name, entry] of entries) {
     const raw = isEmptyFile(entry) ? "" : entry;
@@ -279,7 +402,7 @@ export function readEntries(
     )
       continue;
 
-    let field = locate(resolve, node, steps);
+    let field = find(steps);
     if (!field) continue;
 
     if (raw === "") {
@@ -290,7 +413,7 @@ export function readEntries(
       // A list's item is a value, so an empty one keeps its place.
       else if (last.kind === "index" && !isObjectNode(resolveNode(field.node, resolve)))
         setAt(result, steps, "");
-      else keepRow(result, steps, node, resolve);
+      else keepRow(result, steps, find, resolve);
       continue;
     }
 
@@ -298,12 +421,13 @@ export function readEntries(
     // A name given several times, or written `tags[]`, fills an array field.
     if (resolved && resolved.type === "array" && steps[steps.length - 1].kind !== "items") {
       steps = [...steps, { kind: "items" }];
-      field = locate(resolve, node, steps);
+      field = find(steps);
       if (!field) continue;
     }
 
     setAt(result, steps, readText(raw, fieldType(field.node, resolve)));
   }
 
-  return settle(node, finish(result), resolve);
+  const places = placesOf(result);
+  return { value: settle(node, finish(result), resolve, adjust), rows: places };
 }

@@ -30,7 +30,13 @@ import {
   type Validate,
 } from "./engine.js";
 import { valueOf } from "./errors.js";
-import { entriesOf, readEntries, type FormInput } from "./formData.js";
+import {
+  entriesOf,
+  readEntries,
+  type FormInput,
+  type FormReading,
+  type RowPlaces,
+} from "./formData.js";
 import { nestFormMessages, type MessageLookup } from "./messages.js";
 import {
   assignOwn,
@@ -1659,33 +1665,47 @@ export class SchemaHandleImpl {
     const { context } = options;
     // It starts from no input at its own place, whatever a view holds there, so a body reads
     // the same however it is reached. Around a field of a view, the view's input stays.
-    let value = this.withInput(undefined, { context }).readForm(entries);
+    let reading = this.withInput(undefined, { context }).readForm(entries);
     // Mutations can bring fields a form posts, such as a variant for business accounts, so it is
     // read again under a view of what it read, until a reading comes back. Readings that go
     // round stop at the first one seen again.
-    if (!this.shared.store.holdsMutations(this.key)) return value;
-    const seen = [textOf(value)];
+    if (!this.shared.store.holdsMutations(this.key)) return reading.value;
+    const seen = [textOf(reading.value)];
     for (let round = 1; round < MAX_STARTING_ROUNDS; round++) {
-      value = this.withInput(value, { context }).readForm(entries);
-      const text = textOf(value);
+      reading = this.withInput(reading.value, { context }).readForm(entries, reading.rows);
+      const text = textOf(reading.value);
       if (seen.indexOf(text) !== -1) break;
       seen.push(text);
     }
-    return value;
+    return reading.value;
   }
 
-  /** What a form posted, read by this handle's node, with every variant's fields. */
-  private readForm(entries: Array<[string, FormDataEntryValue]>): unknown {
-    // The data says which variant it is, whatever a view's values do.
-    const node = this.derive(
-      "form",
-      () => {
-        const described = this.describe(this.view, this.shared.store.readsValues(this.key), true);
-        return described && described.node;
-      },
-      false,
-    );
-    return readEntries(node, entries, this.shared.store.resolve);
+  /**
+   * What a form posted, read in this handle's view, whose input is the last
+   * reading: each name is found as validating walks to it, under the mutations
+   * that match the last reading and the context, in the variant it chooses.
+   * `rows` says where the last reading's rows sit.
+   */
+  private readForm(entries: Array<[string, FormDataEntryValue]>, rows?: RowPlaces): FormReading {
+    const { store } = this.shared;
+    const root = store.resolve(this.key);
+    const view = this.view!;
+    if (!root) return { value: {} };
+    return store.read(this.key, view.context, (scope) => {
+      const adjust = adjustOnce(adjuster(scope.match), this.sharedOf(view).adjusted);
+      const field = locate(store.resolve, root.node, this.steps, undefined, {
+        value: this.valuesOf(view, root.node, adjust),
+        from: view.from,
+        adjust,
+      });
+      if (!field) return { value: {} };
+      return readEntries(field.node, entries, store.resolve, {
+        value: field.value,
+        adjust,
+        rows,
+        read: store.readsValues(this.key) ? scope.read || NOTHING_READ : undefined,
+      });
+    });
   }
 }
 

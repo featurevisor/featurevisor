@@ -1380,8 +1380,11 @@ these behaviours sit beside them:
   it read, with the same context, until a reading comes back that it has read
   before, which it answers with, ten readings in all at most, so the fields a
   mutation brings, such as a variant it appends, are read, and readings that
-  go round end alike. `forms` and `formsUnderMutations` in
-  `schemas-datafile.json` pin it.
+  go round end alike. Each reading finds a name's field as validating walks
+  to it in the reading before, so a row and an open object's value are read
+  under the mutations their own value brings, such as a gift line's message,
+  with each row found by the place it has once its list is numbered from 0.
+  `forms` and `formsUnderMutations` in `schemas-datafile.json` pin it.
   - A name is a path as a handle's `field` takes one, `a.0.b` or `a[0].b`, and
     `a[]` adds an item. The same name given again adds an item to a list, and
     takes the place of the value before for any other field. A name the schema

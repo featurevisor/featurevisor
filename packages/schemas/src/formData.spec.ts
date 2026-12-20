@@ -733,6 +733,71 @@ describe("reading form data again", () => {
     ],
   } as unknown as DatafileSchema;
 
+  // A gift line gains a message, a wrap count and a box, by a mutation on the line itself.
+  const giftLine = {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: ["plain", "gift"] },
+      qty: { type: "integer" },
+    },
+    required: ["kind"],
+    mutations: [
+      {
+        key: "giftLine",
+        conditions: [{ input: "kind", operator: "equals", value: "gift" }],
+        operations: [
+          { op: "set", path: ["properties", "message"], value: { type: "string", minLength: 1 } },
+          { op: "set", path: ["properties", "wraps"], value: { type: "integer", minimum: 1 } },
+          { op: "set", path: ["properties", "card"], value: { type: "boolean" } },
+          { op: "append", path: ["required"], value: "message" },
+        ],
+      },
+    ],
+  };
+  const cart = {
+    hash: "c1",
+    type: "object",
+    properties: {
+      lines: { type: "array", items: giftLine },
+      byId: { type: "object", additionalProperties: giftLine },
+    },
+    required: ["lines"],
+  } as unknown as DatafileSchema;
+
+  test("each row and each open value is read under the mutations its own value brings", async () => {
+    const s = setup({ cart });
+    const handle = s.get("cart");
+
+    const read = handle.fromFormData(
+      "lines.0.kind=plain&lines.0.qty=1&lines.1.kind=gift&lines.1.message=Happy+birthday&lines.1.wraps=2" +
+        "&byId.a1.kind=gift&byId.a1.message=Hi&byId.b2.kind=plain&byId.b2.message=No",
+    );
+    expect(read).toEqual({
+      lines: [
+        { kind: "plain", qty: 1 },
+        { kind: "gift", message: "Happy birthday", wraps: 2, card: false },
+      ],
+      byId: { a1: { kind: "gift", message: "Hi", card: false }, b2: { kind: "plain" } },
+    });
+    expect(handle.validate(read)).toEqual({ value: read });
+
+    // Rows posted under far indexes, in any order, are read by their own values too.
+    expect(
+      handle.fromFormData(
+        "lines.9.message=Later&lines.4.kind=plain&lines.9.kind=gift&lines.7.qty=x&lines.4.message=No",
+      ),
+    ).toEqual({
+      lines: [{ kind: "plain" }, { qty: "x" }, { kind: "gift", message: "Later", card: false }],
+    });
+
+    const saved: unknown[] = [];
+    const state = await formAction(handle, (value) => void saved.push(value))(
+      new URLSearchParams("lines.0.kind=gift&lines.0.message=Hi&lines.0.wraps=1"),
+    );
+    expect(state).toMatchObject({ ok: true });
+    expect(saved).toEqual([{ lines: [{ kind: "gift", message: "Hi", wraps: 1, card: false }] }]);
+  });
+
   test("starts from no input, whatever a view holds, and stops at a reading it has seen before", () => {
     const s = setup({ turns });
     const handle = s.get("turns");
