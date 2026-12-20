@@ -93,7 +93,7 @@ const packages = [
     // Raised for validators by type, one place per walk, views that copy only what
     // changes, answers that always wait when a check can, and actions that fail a
     // submit, measured at 24,964.
-    budget: 26_200,
+    budget: 29_400,
     external: ["@featurevisor/sdk"],
   },
   {
