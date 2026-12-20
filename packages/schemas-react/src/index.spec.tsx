@@ -1155,6 +1155,64 @@ describe("useValidation on a whole form", () => {
   });
 });
 
+describe("a language switch", () => {
+  const words: Record<string, Record<string, string>> = {
+    en: { fmt: "Wrong format", bad: "This promo code is not valid" },
+    nl: { fmt: "Verkeerde vorm", bad: "Deze kortingscode is niet geldig" },
+  };
+
+  test("words the issues of checks again at once, without asking them again", async () => {
+    const f = sdk();
+    const asked: string[] = [];
+    const seen: { latest?: any } = {};
+    const promo = {
+      key: "promo",
+      check: async (code: string) => {
+        asked.push(code);
+        return code === "GOOD1234";
+      },
+      message: "bad",
+    };
+    function Promo({ value }: { value: string }) {
+      const coupon = useSchema("coupon", { refine: [promo] });
+      seen.latest = useValidation(coupon, value);
+      return null;
+    }
+    const tree = (locale: string, value: string) => (
+      <FeaturevisorProvider instance={f}>
+        <SchemasProvider
+          messages={{ pattern: "fmt" }}
+          translate={(issue) => words[locale][issue.message]}
+        >
+          <Promo value={value} />
+        </SchemasProvider>
+      </FeaturevisorProvider>
+    );
+    const message = () => seen.latest.issues?.[0]?.message;
+
+    const view = render(tree("en", "bad code"));
+    expect(message()).toBe("Wrong format");
+    view.rerender(tree("nl", "bad code"));
+    expect(message()).toBe("Verkeerde vorm");
+
+    view.rerender(tree("nl", "WRONG123"));
+    await act(() => wait(10));
+    expect(message()).toBe("Deze kortingscode is niet geldig");
+
+    view.rerender(tree("en", "WRONG123"));
+    await act(() => wait(0));
+    expect(message()).toBe("This promo code is not valid");
+    expect(seen.latest.validating).toBe(false);
+    expect(asked).toEqual(["WRONG123"]);
+
+    // The same words, written anew on every render, ask for nothing more.
+    view.rerender(tree("en", "WRONG123"));
+    await act(() => wait(0));
+    expect(message()).toBe("This promo code is not valid");
+    expect(asked).toEqual(["WRONG123"]);
+  });
+});
+
 describe("option sources in React", () => {
   const profile: DatafileSchema = {
     hash: "p1",

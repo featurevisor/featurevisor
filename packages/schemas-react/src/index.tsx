@@ -41,6 +41,25 @@ type Uninferred<T> = [T][T extends unknown ? 0 : never];
 
 const SchemasContext = React.createContext<Schemas<any, any> | undefined>(undefined);
 
+/** What words issues for the instance a provider creates: a new object when its messages or translate change. */
+interface Words {
+  readonly messages?: CodeMessages;
+  readonly translate?: SchemasOptions["translate"];
+}
+
+const WordsContext = React.createContext<Words | undefined>(undefined);
+
+/** Whether two sets of messages hold the same message for each code. */
+function sameMessages(one: CodeMessages | undefined, other: CodeMessages | undefined): boolean {
+  if (one === other) return true;
+  if (!one || !other) return false;
+  const codes = Object.keys(one) as Array<keyof CodeMessages>;
+  return (
+    codes.length === Object.keys(other).length &&
+    codes.every((code) => Object.is(one[code], other[code]))
+  );
+}
+
 /** One instance per SDK instance, for hooks under a FeaturevisorProvider without a SchemasProvider. */
 const fallbacks = new WeakMap<Featurevisor, Schemas<any, any>>();
 
@@ -60,9 +79,16 @@ function fallbackFor(f: Featurevisor): Schemas<any, any> {
  */
 export type SchemasProviderProps =
   | {
-      /** Messages per issue code, for the instance this provider creates. The latest are used. */
+      /**
+       * Messages per issue code, for the instance this provider creates. The latest are used,
+       * and other messages word the issues `useValidation` shows again.
+       */
       messages?: CodeMessages;
-      /** The translating function, for the instance this provider creates. The latest is used. */
+      /**
+       * The translating function, for the instance this provider creates. The latest is used,
+       * and another function words the issues `useValidation` shows again, such as after a
+       * language switch.
+       */
       translate?: SchemasOptions["translate"];
       schemas?: undefined;
       children: React.ReactNode;
@@ -98,7 +124,19 @@ export function SchemasProvider(props: SchemasProviderProps): React.ReactElement
     });
   }, [props.schemas, sdk]);
 
-  return <SchemasContext.Provider value={schemas}>{props.children}</SchemasContext.Provider>;
+  // Messages written inline are the same words while they hold the same messages.
+  const words = React.useRef<Words>({});
+  const { messages, translate } = props;
+  if (words.current.translate !== translate || !sameMessages(words.current.messages, messages))
+    words.current = { messages, translate };
+
+  return (
+    <SchemasContext.Provider value={schemas}>
+      <WordsContext.Provider value={props.schemas ? undefined : words.current}>
+        {props.children}
+      </WordsContext.Provider>
+    </SchemasContext.Provider>
+  );
 }
 
 /**
@@ -699,6 +737,8 @@ interface Checked {
   readonly around: string;
   readonly value: unknown;
   readonly issues: Issues;
+  /** The provider's words when they were checked, which worded their issues. */
+  readonly words: Words | undefined;
 }
 
 /** An issue's place and reason, without its wording, which can change with the language. */
@@ -788,6 +828,9 @@ export function useValidation<T = unknown>(
   latestHandle.current = handle;
   const latestRules = React.useRef(rules);
   latestRules.current = rules;
+  const words = React.useContext(WordsContext);
+  const latestWords = React.useRef(words);
+  latestWords.current = words;
   // Checks run again when the value, the datafile, the scope's context, the field, or a value
   // its checks' `reads` name in the view changes, and never for another field typed in. A
   // handle from `withInput` is a new object on every render, so the handle itself never keys them.
@@ -797,29 +840,46 @@ export function useValidation<T = unknown>(
     : "";
   const forKey = needsChecks ? `${valueKey(value)}\u0000${around}` : "";
 
+  /** Validates the latest value, and keeps what its checks say, unless `isActive` says it is stale. */
+  const check = (isActive: () => boolean, onRunning?: () => void) => {
+    // The scope is current here, since a new scope's context changes forKey.
+    const current = latestHandle.current;
+    const checking = latestValue.current;
+    const ruled = latestRules.current;
+    const worded = latestWords.current;
+    const keeper = current instanceof HookHandle ? current.keeper : undefined;
+    const waited = keeper ? keeper.waited : 0;
+    const outcome = current.validate(checking, { context: scopeFor(current, scope) });
+    // Running once it waits for a check: one the component's answers wait on, or any later answer.
+    if (onRunning && isPromise(outcome) && (!keeper || keeper.waited !== waited)) onRunning();
+    Promise.resolve(outcome).then(
+      (result) => {
+        if (isActive())
+          setChecked({
+            for: forKey,
+            around,
+            value: checking,
+            issues: checksOf(result, ruled),
+            words: worded,
+          });
+      },
+      () => {
+        // A newer validation, or an aborted one, settles elsewhere.
+      },
+    );
+  };
+
   React.useEffect(() => {
     if (!needsChecks) return;
     let active = true;
-    const timer = setTimeout(() => {
-      // The scope is current here, since a new scope's context changes forKey.
-      const current = latestHandle.current;
-      const checking = latestValue.current;
-      const ruled = latestRules.current;
-      const keeper = current instanceof HookHandle ? current.keeper : undefined;
-      const waited = keeper ? keeper.waited : 0;
-      const outcome = current.validate(checking, { context: scopeFor(current, scope) });
-      // Running once it waits for a check: one the component's answers wait on, or any later answer.
-      if (isPromise(outcome) && (!keeper || keeper.waited !== waited)) setRunning(forKey);
-      Promise.resolve(outcome).then(
-        (result) => {
-          if (active)
-            setChecked({ for: forKey, around, value: checking, issues: checksOf(result, ruled) });
-        },
-        () => {
-          // A newer validation, or an aborted one, settles elsewhere.
-        },
-      );
-    }, options.debounce || 0);
+    const timer = setTimeout(
+      () =>
+        check(
+          () => active,
+          () => setRunning(forKey),
+        ),
+      options.debounce || 0,
+    );
     return () => {
       active = false;
       clearTimeout(timer);
@@ -827,6 +887,18 @@ export function useValidation<T = unknown>(
   }, [forKey, needsChecks, options.debounce]);
 
   const settled = needsChecks && checked !== undefined && checked.for === forKey;
+  // Issues from checks worded by other messages, or another translate, are worded again at once.
+  // The answers are kept, so a hook's handle asks nothing again.
+  const reword = settled && checked.issues.length > 0 && checked.words !== words;
+  React.useEffect(() => {
+    if (!reword) return;
+    let active = true;
+    check(() => active);
+    return () => {
+      active = false;
+    };
+  }, [reword, words, forKey]);
+
   const checks =
     !needsChecks || !checked
       ? NO_ISSUES
