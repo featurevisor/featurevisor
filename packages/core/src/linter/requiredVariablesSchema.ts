@@ -379,11 +379,12 @@ function validateOperand(
   const type = schemaType(schema);
   const kind = getSchemaKind(schema);
   if (kind === "date-time" && !dateTimeOperators.includes(operator)) {
+    const dateFormat = schema.format === "date" ? "date" : "date-time";
     addValueIssue(
       ctx,
       emptinessOperators.includes(operator)
-        ? `Operator "${operator}" cannot be used with a date-time variable. Use exists or notNull to check that a date was set.`
-        : `Operator "${operator}" cannot be used with a date-time variable. Compare dates with before or after. To compare it as text too, declare it as a plain string without a format.`,
+        ? `Operator "${operator}" cannot be used with a ${dateFormat} variable. Use exists or notNull to check that a date was set.`
+        : `Operator "${operator}" cannot be used with a ${dateFormat} variable. Compare dates with before or after. To compare it as text too, declare it as a plain string without a format.`,
       ["operator"],
     );
     return;

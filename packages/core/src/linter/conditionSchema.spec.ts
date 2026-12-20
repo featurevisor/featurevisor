@@ -846,6 +846,27 @@ describe("conditionSchema.ts :: getConditionsZodSchema", () => {
       },
     );
 
+    it("names a date by its own format", () => {
+      const days = getConditionsZodSchema(minimalProjectConfig(), {
+        birthDate: { description: "Birth date", type: "string", format: "date" },
+        either: {
+          description: "Either day",
+          oneOf: [
+            { type: "string", format: "date", const: "2026-01-01" },
+            { type: "string", format: "date", const: "2026-02-01" },
+          ],
+        },
+      });
+      for (const attribute of ["birthDate", "either"]) {
+        const result = days.safeParse({ attribute, operator: "equals", value: "2026-01-01" });
+        expect(result.success).toBe(false);
+        if (!result.success)
+          expect(result.error.issues[0].message).toContain(
+            `cannot be used with date attribute "${attribute}"`,
+          );
+      }
+    });
+
     it("keeps text comparisons on strings and mixed unions", () => {
       for (const attribute of ["text", "mixed"]) {
         for (const operator of ["startsWith", "empty", "notEmpty"]) {

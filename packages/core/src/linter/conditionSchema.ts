@@ -515,6 +515,14 @@ function samePath(a: unknown, b: unknown): boolean {
   );
 }
 
+/** The format a schema of dates declares, for messages. A `oneOf` goes by its first branch. */
+function describeDateFormat(schema: SchemaNode, schemasByKey: Record<string, Schema>): string {
+  const resolved = resolveSchemaRefs(schema, schemasByKey);
+  const branch = resolved.oneOf?.[0];
+  if (branch) return describeDateFormat(branch as SchemaNode, schemasByKey);
+  return resolved.format === "date" ? "date" : "date-time";
+}
+
 function getDateOperatorError(
   attribute: string,
   operator: string,
@@ -537,9 +545,10 @@ function getDateOperatorError(
   ) {
     return null;
   }
+  const format = describeDateFormat(leaf.schema, schemasByKey);
   return emptinessOperators.includes(operator)
-    ? `Operator "${operator}" cannot be used with date-time attribute "${attribute}". Use exists or notNull to check that a date was sent.`
-    : `Operator "${operator}" cannot be used with date-time attribute "${attribute}". Compare dates with before or after. To compare it as text too, declare it as a plain string without a format.`;
+    ? `Operator "${operator}" cannot be used with ${format} attribute "${attribute}". Use exists or notNull to check that a date was sent.`
+    : `Operator "${operator}" cannot be used with ${format} attribute "${attribute}". Compare dates with before or after. To compare it as text too, declare it as a plain string without a format.`;
 }
 
 function validateAttributeAwareCondition(

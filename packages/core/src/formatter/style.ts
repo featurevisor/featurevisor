@@ -23,7 +23,6 @@ const LIFECYCLE = ["archived", "deprecated", "promotable"];
 const SCHEMA_KEYS = [
   "type",
   "schema",
-  "oneOf",
   "format",
   "enum",
   "const",
@@ -43,6 +42,8 @@ const SCHEMA_KEYS = [
   "required",
   "dependentRequired",
   "additionalProperties",
+  // After the fields its variants share, which lead up to them.
+  "oneOf",
   "excluded",
   "blank",
   "trim",
