@@ -189,6 +189,9 @@ describe("what a form shows agrees with what validating says", () => {
       const left = put(value, path, undefined);
       const field = handle.withInput(left).field(path);
       if (field.excluded) continue;
+      // An optional object left with no values once read is not there, so it asks for nothing.
+      const parent = path.split(".").slice(0, -1).join(".");
+      if (parent && get(handle.withInput(left).payload, parent) === undefined) continue;
       const refused = issuesOf(handle, left).some(
         ({ code, path: at }) => code === "required" && at.join(".") === path,
       );

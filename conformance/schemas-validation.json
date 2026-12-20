@@ -1109,7 +1109,10 @@
             "address": {
               "schema": "address"
             }
-          }
+          },
+          "required": [
+            "address"
+          ]
         }
       },
       "schema": "subject",
@@ -12769,7 +12772,10 @@
                 }
               ]
             }
-          }
+          },
+          "required": [
+            "address"
+          ]
         }
       },
       "schema": "subject",
@@ -12792,6 +12798,249 @@
       ],
       "payload": {
         "address": {}
+      }
+    },
+    {
+      "name": "an optional object left with no values once read is not there",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "coApplicant": {
+              "type": "object",
+              "properties": {
+                "firstName": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "lastName": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "sameAddress": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "firstName",
+                "lastName"
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada",
+        "coApplicant": {
+          "firstName": "",
+          "lastName": " "
+        }
+      },
+      "issues": [],
+      "payload": {
+        "name": "Ada"
+      }
+    },
+    {
+      "name": "an optional object given with no values is not there",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "coApplicant": {
+              "type": "object",
+              "properties": {
+                "firstName": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "lastName": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "sameAddress": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "firstName",
+                "lastName"
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada",
+        "coApplicant": {}
+      },
+      "issues": [],
+      "payload": {
+        "name": "Ada"
+      }
+    },
+    {
+      "name": "an optional object with a value that is false is there",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "coApplicant": {
+              "type": "object",
+              "properties": {
+                "firstName": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "lastName": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "sameAddress": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "firstName",
+                "lastName"
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada",
+        "coApplicant": {
+          "firstName": "",
+          "sameAddress": false
+        }
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "coApplicant",
+            "firstName"
+          ],
+          "params": {
+            "key": "firstName"
+          }
+        },
+        {
+          "code": "required",
+          "path": [
+            "coApplicant",
+            "lastName"
+          ],
+          "params": {
+            "key": "lastName"
+          }
+        }
+      ],
+      "payload": {
+        "name": "Ada",
+        "coApplicant": {
+          "sameAddress": false
+        }
+      }
+    },
+    {
+      "name": "a required object left with no values is there, and its fields are missing",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent"
+            },
+            "coApplicant": {
+              "type": "object",
+              "properties": {
+                "firstName": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "lastName": {
+                  "type": "string",
+                  "blank": "absent"
+                },
+                "sameAddress": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "firstName",
+                "lastName"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "coApplicant"
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "name": "Ada",
+        "coApplicant": {
+          "firstName": ""
+        }
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "coApplicant",
+            "firstName"
+          ],
+          "params": {
+            "key": "firstName"
+          }
+        },
+        {
+          "code": "required",
+          "path": [
+            "coApplicant",
+            "lastName"
+          ],
+          "params": {
+            "key": "lastName"
+          }
+        }
+      ],
+      "payload": {
+        "name": "Ada",
+        "coApplicant": {}
       }
     },
     {

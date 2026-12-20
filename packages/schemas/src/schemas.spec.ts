@@ -308,7 +308,7 @@ describe("messages", () => {
     const result = s.validate("signUp", {
       displayName: "Ada",
       email: "nope",
-      address: {},
+      address: { zip: "1012" },
       extra: 1,
     });
 
@@ -384,7 +384,7 @@ describe("messages", () => {
     const result = leaderboard.validate({
       email: "ada@example.com",
       displayName: "A",
-      address: {},
+      address: { zip: "1012" },
       items: [{ name: "Pen", quantity: 0 }],
     });
 
@@ -3821,7 +3821,7 @@ describe("conveniences", () => {
     for (const handle of [written, nested]) {
       expect(handle.field("displayName").validate("A").issues![0].message).toBe("Too short");
     }
-    const withAddress = { displayName: "A", address: {} };
+    const withAddress = { displayName: "A", address: { zip: "1012" } };
     expect(written.validate(withAddress).issues).toEqual(nested.validate(withAddress).issues);
     expect(
       written.validate(withAddress).issues!.find(({ path }) => path.join(".") === "address.city")!
@@ -4253,6 +4253,62 @@ describe("numbers and keys that belong together", () => {
     ]);
     expect(handle.reads).toEqual(["street"]);
     expect(handle.dependents("street")).toEqual(["city"]);
+  });
+});
+
+describe("an optional object nobody filled in", () => {
+  const joint = {
+    hash: "j1",
+    type: "object",
+    properties: {
+      name: { type: "string" },
+      coApplicant: {
+        type: "object",
+        properties: {
+          firstName: { type: "string", blank: "absent" },
+          lastName: { type: "string", blank: "absent" },
+          sameAddress: { type: "boolean", annotations: { default: true } },
+        },
+        required: ["firstName", "lastName"],
+      },
+    },
+    required: ["name"],
+  };
+
+  test("starts only from a saved record, never from the defaults inside it", () => {
+    const { s } = setup(undefined, datafile({ joint } as never));
+    const handle = s.get("joint");
+
+    expect(handle.startingValues()).toEqual({});
+    expect(
+      handle.validate({ ...(handle.startingValues() as object), name: "Ada" }).issues,
+    ).toBeUndefined();
+    expect(handle.startingValues({ name: "Ada" })).toEqual({ name: "Ada" });
+    expect(handle.startingValues({ name: "Ada", coApplicant: { firstName: "Bea" } })).toEqual({
+      name: "Ada",
+      coApplicant: { firstName: "Bea", sameAddress: true },
+    });
+    // The object's own handle starts with its defaults.
+    expect(handle.field("coApplicant").startingValues()).toEqual({ sameAddress: true });
+  });
+
+  test("left with no values once read, it is not there, in validate and in form data alike", () => {
+    const { s } = setup(undefined, datafile({ joint } as never));
+    const handle = s.get("joint");
+    const blank = { name: "Ada", coApplicant: { firstName: "", lastName: " " } };
+
+    expect(handle.validate(blank)).toEqual({ value: { name: "Ada" } });
+    expect(handle.withInput(blank).payload).toEqual({ name: "Ada" });
+    expect(handle.fromFormData("name=Ada&coApplicant.firstName=&coApplicant.lastName=")).toEqual({
+      name: "Ada",
+    });
+    // A value that is false is a value, so the object is there and its fields are missing.
+    expect(
+      codes(handle.validate({ name: "Ada", coApplicant: { sameAddress: false } }).issues),
+    ).toEqual([
+      ["required", "coApplicant.firstName"],
+      ["required", "coApplicant.lastName"],
+    ]);
   });
 });
 

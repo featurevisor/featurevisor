@@ -472,7 +472,8 @@ Version 3 adds `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
 entry's `params`, and keywords that read their value. A case can give the global
 `variables` its schemas read, as a datafile carries them.
 
-Version 3 also adds how a value is read, `excluded`, `blank` and `trim`. A case
+Version 3 also adds how a value is read, `excluded`, `blank` and `trim`, and
+an optional object that holds no value once read, which is not there. A case
 can give `payload`: compare it with the payload of a view of the case's value,
 with numbers compared by value. A case without issues answers with that
 payload too, or with `validated` where the case gives one, for a `oneOf` whose

@@ -167,6 +167,12 @@ describe("schemas on a datafile the CLI built", () => {
       membershipBusiness: describeHandle(memberBusiness),
       membershipBusinessCompany: describeHandle(memberBusiness.field("companyName")),
       membershipGuest: describeHandle(memberBusiness.field("guests.0")),
+      membershipBusinessBilling: describeHandle(
+        memberBusiness.field("billing").withInput({ country: "nl", city: 5 }),
+      ),
+      membershipBilling: describeHandle(
+        s.get("membership").field("billing").withInput({ city: 5 }),
+      ),
       booking: describeHandle(booking),
       bookingCheckIn: describeHandle(booking.field("checkIn")),
       bookingStreet: describeHandle(bookingStreet),
@@ -178,6 +184,15 @@ describe("schemas on a datafile the CLI built", () => {
       order: describeHandle(order),
       dutchOrder: describeHandle(dutchOrder),
       dutchOrderKind: describeHandle(dutchOrder.field("documentKind")),
+      orderInNl: describeHandle(
+        createSchemas(
+          createFeaturevisor({
+            datafile: fixture.datafile,
+            context: { country: "nl" },
+            logLevel: "fatal",
+          }),
+        ).get("order"),
+      ),
     }).toEqual(fixture.members);
   });
 });

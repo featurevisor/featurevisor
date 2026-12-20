@@ -701,6 +701,75 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     );
   };
   visit(node, "", []);
+  // An optional object left with no values once read is not there, so each field inside one
+  // decides whether its own fields are asked for, at every depth.
+  const holdsObject = (field: unknown): boolean => {
+    const target =
+      isNode(field) && typeof field.schema === "string" ? referenceOf(field, resolve) : field;
+    return (
+      isNode(target) &&
+      (target.type === "object" || isNode(target.properties) || Array.isArray(target.oneOf))
+    );
+  };
+  const ownFields = (current: unknown, seen: string[], found: string[] = []): string[] => {
+    if (!isNode(current)) return found;
+    const key = current.schema;
+    if (typeof key === "string")
+      return seen.indexOf(key) === -1
+        ? ownFields(referenceOf(current, resolve), [...seen, key], found)
+        : found;
+    if (isNode(current.properties))
+      for (const name of Object.keys(current.properties))
+        if (found.indexOf(name) === -1) found.push(name);
+    if (Array.isArray(current.oneOf))
+      for (const branch of current.oneOf) ownFields(branch, seen, found);
+    return found;
+  };
+  const inside = (current: unknown, at: string, seen: string[], found: string[]): void => {
+    if (!isNode(current)) return;
+    const key = current.schema;
+    if (typeof key === "string") {
+      if (seen.indexOf(key) === -1)
+        inside(referenceOf(current, resolve), at, [...seen, key], found);
+      return;
+    }
+    forEachChild(current, (child, name, many) => {
+      const path = name
+        ? joinRead(at, name)
+        : many === "[]"
+          ? `${at}[]`
+          : many
+            ? joinRead(at, many)
+            : at;
+      if ((name || many) && found.indexOf(path) === -1) found.push(path);
+      inside(child, path, seen, found);
+    });
+  };
+  const optionals = (current: unknown, at: string, seen: string[]): void => {
+    if (!isNode(current)) return;
+    const key = current.schema;
+    if (typeof key === "string") {
+      if (seen.indexOf(key) === -1) optionals(referenceOf(current, resolve), at, [...seen, key]);
+      return;
+    }
+    forEachChild(current, (child, name, many) => {
+      const path = name
+        ? joinRead(at, name)
+        : many === "[]"
+          ? `${at}[]`
+          : many
+            ? joinRead(at, many)
+            : at;
+      if (name && holdsObject(child)) {
+        const fields = ownFields(child, seen).map((field) => joinRead(path, field));
+        const found: string[] = [];
+        inside(child, path, seen, found);
+        for (const read of found) for (const field of fields) add(read, field);
+      }
+      optionals(child, path, seen);
+    });
+  };
+  optionals(node, "", []);
   // Entries judge no shape themselves, so one pass over what the rest can change is enough.
   const shaped = Array.from(index.entries());
   for (const { reads, target } of entries) {

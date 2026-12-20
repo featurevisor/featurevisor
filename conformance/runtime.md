@@ -1123,6 +1123,15 @@ these behaviours sit beside them:
     never absent, so they are read as given.
   - Text whose node says `trim: true` has no white space around it, a list's
     items included. Text left empty is a value unless `blank` says otherwise.
+  - A field in `properties` that holds an object, its own, through a reference,
+    a nullable one or one with variants, is not there when, read, it holds no
+    value at all and the object it sits in does not require it, by `required`
+    or by `dependentRequired`. So an optional group nobody filled in asks for
+    none of its fields. A value that is `false` or `0` is a value. A list's
+    rows and an open object's values are values, so they are never absent.
+  - In a view, a field whose object the input does not hold, or holds with no
+    value once read, is not asked for, as validating the whole input does not
+    ask for it, though its constraints still say what the object requires.
 - White space is U+0009 to U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A,
   U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF, the set `\s` matches.
 - A `oneOf` has **variants** when every branch is an object, through a reference
@@ -1278,6 +1287,9 @@ these behaviours sit beside them:
   that reads it reports, and where an entry that reads any of those reports,
   since an entry waits while what it reads is malformed. Where it decides
   whether another field is excluded, that field's dependents are its own too.
+  A field inside an object held by a field in `properties`, at any depth, has
+  that object's own fields among its dependents, since it decides whether the
+  object holds a value and so whether they are asked for.
 - A reference that comes back to a schema already being followed, at the same
   place in the value, fails closed at once, with `refineError` and the
   `schema_reference_depth` diagnostic, so branches that each lead back cannot
@@ -1355,7 +1367,9 @@ these behaviours sit beside them:
   by field and a list row by row, each row under its own index. A key the object
   does not allow is left out, at every depth, and an object nothing was found
   for and nothing was saved for is left out too, except the handle's own value,
-  which is then empty. Anything saved that is not an object or a list where the
+  which is then empty. An object the object around it does not require, and
+  nothing was saved for, is left out even where defaults inside it would fill
+  it, so an optional group starts only from a saved record. Anything saved that is not an object or a list where the
   schema says so is kept as it is. An excluded field starts with its value like
   any other, for when it applies, and one that only other variants have is left
   out. A schema that comes back to itself where nothing is saved starts no

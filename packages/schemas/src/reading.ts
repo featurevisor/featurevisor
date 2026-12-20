@@ -1,9 +1,11 @@
+import { isObjectNode, nonNullBranch } from "./derived.js";
 import {
   childOf,
   isNode,
   isPlainObject,
   MAX_REFERENCE_DEPTH,
   referenceOf,
+  requiredKeys,
   resolveNode,
   soleBranch,
   type Reading,
@@ -33,6 +35,31 @@ function readsDifferently(node: Node): boolean {
   return node.excluded !== undefined || node.blank === "absent" || node.trim === true;
 }
 
+/** Whether a field holds an object: its own, a schema's it references, or a nullable one's. */
+function holdsObject(field: unknown, resolve: Resolve): boolean {
+  const node = resolveNode(field, resolve);
+  return Boolean(
+    node &&
+      (isObjectNode(node) ||
+        variantsOf(node, resolve) !== undefined ||
+        isObjectNode(nonNullBranch(node, resolve))),
+  );
+}
+
+/** Whether a node has a field that holds an object, which is absent when it is left with no values. */
+function hasObjectField(node: Node, resolve: Resolve): boolean {
+  const { properties } = node;
+  return (
+    isNode(properties) &&
+    Object.keys(properties).some((key) => holdsObject(properties[key], resolve))
+  );
+}
+
+/** Whether a value is an object with no values, as an optional object nobody filled in is once read. */
+function isEmptyObject(value: unknown): boolean {
+  return isPlainObject(value) && Object.keys(value).every((key) => value[key] === undefined);
+}
+
 /**
  * Whether a value is read otherwise than as given anywhere under a node, or can
  * be once a mutation matches, so a schema that never does costs nothing more.
@@ -48,6 +75,7 @@ export function readsInput(node: unknown, resolve: Resolve): boolean {
     resolve,
     (each) =>
       readsDifferently(each) ||
+      hasObjectField(each, resolve) ||
       variantsOf(each, resolve) !== undefined ||
       writesOf(each, resolve).some(({ written }) => holds(written.part)),
   );
@@ -99,17 +127,24 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
     const { additionalProperties } = node;
     const properties = isNode(node.properties) ? node.properties : undefined;
     let copy: Node | undefined;
+    let required: Map<string, string | undefined> | undefined;
     const keys = Object.keys(value);
     for (let index = 0; index < keys.length; index++) {
       const key = keys[index];
       const given = value[key];
-      const field = properties && hasOwn(properties, key) ? properties[key] : additionalProperties;
+      const own = properties && hasOwn(properties, key);
+      const field = own ? properties![key] : additionalProperties;
       if (given === undefined || !isNode(field)) continue;
-      const absent =
+      let absent =
         isExcluded(field) ||
         (isBlank(given) && childOf(resolveNode(field, resolve), "blank") === "absent");
       const found = absent ? undefined : read(field, given, depth);
-      if (Object.is(found, given)) continue;
+      // An optional object left with no values, as a form's untouched group is, is not there.
+      if (!absent && own && isEmptyObject(found) && holdsObject(field, resolve)) {
+        if (!required) required = requiredKeys(node, value);
+        absent = !required.has(key);
+      }
+      if (!absent && Object.is(found, given)) continue;
       if (!copy) copy = assignOwn({}, value) as Node;
       if (absent) delete copy[key];
       else setOwn(copy, key, found);

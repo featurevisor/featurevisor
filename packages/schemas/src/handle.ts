@@ -49,6 +49,7 @@ import type { Reader } from "./keywords.js";
 import { locate, type Scope, type Store, type Walk } from "./store.js";
 import type { StandardSchemaV1 } from "./standard.js";
 import type {
+  FieldConstraints,
   OptionSource,
   RenderAs,
   HandleOptions,
@@ -572,7 +573,9 @@ export class SchemaHandleImpl {
       node,
       mpath: field.mpath,
       scopes: field.scopes,
-      required: field.required,
+      // An optional object the input does not hold, or that holds no values once read, asks for
+      // none of its fields, as validating the whole input does not.
+      required: field.required && !(placed && inside.length > 1 && field.around === undefined),
       dependentOn: field.dependentOn,
       around: field.around,
       excluded: field.excluded,
@@ -1314,7 +1317,12 @@ export class SchemaHandleImpl {
    * nothing is saved, with what a default `written` in it holds left as it is,
    * and goes no deeper than validating does where it is saved.
    */
-  private start(saved: unknown, above: ReadonlyArray<string>, written = false): unknown {
+  private start(
+    saved: unknown,
+    above: ReadonlyArray<string>,
+    written = false,
+    optional = false,
+  ): unknown {
     const references =
       this.derive("references", (node, resolve) => referencesOf(node, resolve)) || [];
     if ((written || saved === undefined) && references.some((key) => above.indexOf(key) !== -1))
@@ -1333,8 +1341,12 @@ export class SchemaHandleImpl {
     if (renderAs !== "object" || (given !== undefined && !isPlainObject(given))) return given;
 
     const values: Record<string, unknown> = {};
+    // An object nothing was saved for starts only where the object around it requires it.
+    const constraints = this.constraints as Record<string, FieldConstraints | undefined>;
     const keep = (key: string, value: unknown) => {
-      const own = value === null ? undefined : this.child(key).start(value, above, written);
+      const optional = !(hasOwn(constraints, key) && constraints[key]!.required);
+      const own =
+        value === null ? undefined : this.child(key).start(value, above, written, optional);
       if (own !== undefined) setOwn(values, key, own);
     };
     const keys = this.fieldKeys();
@@ -1342,7 +1354,7 @@ export class SchemaHandleImpl {
     // Any other key is one the schema allows, or one it would refuse the whole form for.
     if (given && this.derive("open", allowsOtherKeys))
       for (const key of Object.keys(given)) if (keys.indexOf(key) === -1) keep(key, given[key]);
-    return given || Object.keys(values).length > 0 ? values : undefined;
+    return given || (!optional && Object.keys(values).length > 0) ? values : undefined;
   }
 
   /** Its annotations, over those of a schema its field references. */
