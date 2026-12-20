@@ -1911,6 +1911,53 @@ additionalProperties: { type: string }
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 
+  it("types the keys an open object requires, and names them by quoted paths", async () => {
+    addSchema(
+      "club",
+      `type: object
+properties:
+  labels:
+    type: object
+    required: [member.joined, "2024"]
+    additionalProperties: { type: boolean }
+  extra:
+    type: object
+    required: [any.key]
+    additionalProperties: true
+required: [labels]
+`,
+    );
+    const outputPath = await generate();
+    expect(fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8")).toContain(
+      'export type ClubSchema = { labels: { "member.joined": boolean; "2024": boolean; [key: string]: boolean }; extra?: { "any.key": unknown; [key: string]: unknown } };',
+    );
+    fs.writeFileSync(
+      path.join(outputPath, "paths.ts"),
+      [
+        'import { createFeaturevisor } from "@featurevisor/sdk";',
+        'import { createSchemas } from "./index.js";',
+        'import type { ClubSchema } from "./schemas.js";',
+        "",
+        "export function check() {",
+        "  const s = createSchemas(createFeaturevisor({}));",
+        '  const club = s.get("club");',
+        "  // A key a path would read otherwise is named quoted, as issues and handles write it.",
+        "  club.field('labels[\"member.joined\"]');",
+        "  club.field('labels[\"2024\"]');",
+        '  s.get("club", { messages: { \'labels["member.joined"]\': { required: "Say when they joined" } } });',
+        "  // The value a form checks has every key the object requires.",
+        '  const joined: boolean = club.parse({ labels: { "member.joined": true, "2024": false } }).labels["member.joined"];',
+        "  // @ts-expect-error a key the object requires is missing",
+        '  const missing: ClubSchema = { labels: { "2024": false } };',
+        "  void [joined, missing];",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
   it("fails when two keys would share a type, rather than typing one as the other", async () => {
     addSchema("sign_up", "type: string\n");
     await expect(generate()).rejects.toThrow(

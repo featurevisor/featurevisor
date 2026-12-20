@@ -108,18 +108,36 @@ function buildObjectTypeFromSchema(
   // Each listed property as `name: type`, with `?` when it is not required.
   const propertyEntries = () => {
     const requiredSet = new Set(schema.required || []);
-    return Object.entries(props as Record<string, Schema>).map(([k, v]) => {
+    return Object.entries((props || {}) as Record<string, Schema>).map(([k, v]) => {
       const propType = schemaToTypeScriptType(v as Schema, schemasByKey, schemaTypeNames, position);
       return requiredSet.has(k)
         ? `${formatObjectKey(k)}: ${propType}`
         : `${formatObjectKey(k)}?: ${propType}`;
     });
   };
+  // The keys an open object requires without listing them, each with the type of its values, so
+  // a value promises them and a path names each as `labels["member.joined"]` where it must.
+  const requiredOpenKeys = (valueType: string) =>
+    (schema.required || [])
+      .filter((key) => !props || !Object.prototype.hasOwnProperty.call(props, key))
+      .map((key) => `${formatObjectKey(key)}: ${valueType}`);
 
   // `additionalProperties: true` allows any other key with any value.
   if (additional === true) {
-    if (!hasProps) return "Record<string, unknown>";
-    return `{ ${propertyEntries().join("; ")}; [key: string]: unknown }`;
+    const entries = [...propertyEntries(), ...requiredOpenKeys("unknown")];
+    if (entries.length === 0) return "Record<string, unknown>";
+    return `{ ${entries.join("; ")}; [key: string]: unknown }`;
+  }
+
+  if (hasAdditional && !hasProps) {
+    const additionalType = schemaToTypeScriptType(
+      additional as Schema,
+      schemasByKey,
+      schemaTypeNames,
+      position,
+    );
+    const entries = requiredOpenKeys(additionalType);
+    if (entries.length > 0) return `{ ${entries.join("; ")}; [key: string]: ${additionalType} }`;
   }
 
   if (hasProps && hasAdditional) {
@@ -136,7 +154,7 @@ function buildObjectTypeFromSchema(
     // TypeScript asks that each property fits the index, so one that can be missing needs it to be, too.
     const optional = Object.keys(props).some((key) => !(schema.required || []).includes(key));
     const indexType = unionOf([additionalType, ...propTypes, ...(optional ? ["undefined"] : [])]);
-    return `{ ${propEntries.join("; ")}; [key: string]: ${indexType} }`;
+    return `{ ${[...propEntries, ...requiredOpenKeys(additionalType)].join("; ")}; [key: string]: ${indexType} }`;
   }
 
   if (hasProps) return `{ ${propertyEntries().join("; ")} }`;
