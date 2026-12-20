@@ -576,7 +576,8 @@ idiom.
   alone, and at once.
 - `translations` validates `value` with an instance whose last wording step,
   `translate`, answers `code|message` for every issue but `required`, for
-  which it answers nothing, and gives the messages in order.
+  which it answers nothing, and gives the messages, compared as an unordered
+  list like the issues they word.
 - `updates` sets each step's `datafile` in turn on one instance, every one with
   the same revision, and validates `value` with one handle kept from the
   start, which must read each datafile's own schema.
