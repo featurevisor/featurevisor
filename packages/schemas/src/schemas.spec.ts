@@ -5458,3 +5458,43 @@ describe("a check's signal and params", () => {
     });
   });
 });
+
+describe("a datafile that keeps its revision", () => {
+  test("changes version, constraints and answers when a segment the rules read changes", () => {
+    const order = {
+      hash: "q1",
+      type: "object",
+      properties: { qty: { type: "integer", maximum: 10 } },
+      mutations: [
+        {
+          key: "free",
+          conditions: "free",
+          operations: [{ op: "set", path: ["properties", "qty", "maximum"], value: 2 }],
+        },
+      ],
+    };
+    const first = {
+      ...datafile({ order } as never),
+      segments: {
+        free: { hash: "f1", conditions: [{ attribute: "plan", operator: "equals", value: "free" }] },
+      },
+    } as DatafileContent;
+    const f = createFeaturevisor({ datafile: first, context: { plan: "pro" }, logLevel: "fatal" });
+    const s = createSchemas(f);
+    const handle = s.get("order");
+    const before = handle.version;
+    expect(handle.constraints).toEqual({ qty: { max: 10, step: 1 } });
+    expect(handle.validate({ qty: 5 })).toEqual({ value: { qty: 5 } });
+
+    f.setDatafile({
+      ...first,
+      segments: {
+        free: { hash: "f2", conditions: [{ attribute: "plan", operator: "equals", value: "pro" }] },
+      },
+    } as DatafileContent);
+
+    expect(handle.version).not.toBe(before);
+    expect(handle.constraints).toEqual({ qty: { max: 2, step: 1 } });
+    expect(codes(handle.validate({ qty: 5 }).issues)).toEqual([["maximum", "qty"]]);
+  });
+});

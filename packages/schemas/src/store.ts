@@ -75,7 +75,9 @@ export interface Store {
   followsContext(key: string): boolean;
   /**
    * A number that changes when the SDK instance's context or sticky values do,
-   * which a view's conditions read. It counts from its first call.
+   * which a view's conditions read, and with every datafile it accepts, since
+   * one that keeps its revision can still change a segment or a variable they
+   * read. It counts from its first call.
    */
   contextVersion(): number;
   /** Reports `schema_not_found` once per key and datafile. */
@@ -387,7 +389,8 @@ export function getStore(f: Featurevisor): Store {
     contextualVersion(key, context) {
       const version = store.version(key);
       if (typeof version !== "string" || !store.followsContext(key)) return version;
-      // Worked out again only once the context, a sticky value or the datafile has changed.
+      // Worked out again only once the context, a sticky value or the datafile has changed,
+      // counting datafiles that keep their revision too.
       const stamp = `${store.contextVersion()} ${api.getRevision()} ${textOf(context)}`;
       const kept = fingerprints.get(key);
       if (kept && kept.version === version && kept.stamp === stamp) return kept.made;
@@ -420,7 +423,8 @@ export function getStore(f: Featurevisor): Store {
       // Listening from the first view on, so an instance without one never makes the SDK work out what changed.
       if (!watching) {
         watching = true;
-        for (const event of CONTEXT_EVENTS) f.on(event, () => contextChanges++);
+        for (const event of [...CONTEXT_EVENTS, "datafile_set"] as const)
+          f.on(event, () => contextChanges++);
       }
       return contextChanges;
     },

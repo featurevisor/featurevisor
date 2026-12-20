@@ -1370,7 +1370,10 @@ these behaviours sit beside them:
   side a field is compared with. So a context change that changes none of
   them, such as a locale nothing reads, keeps the version, and the version
   holds no attribute's value in clear. Its text is opaque, so every SDK may
-  write its own.
+  write its own. A new datafile that keeps its revision, as tests often set,
+  is a new datafile all the same: what the version digests is answered again,
+  so a segment, a flag or a variable it changes changes the version, and what
+  a handle describes follows.
 - `reads` has the field that tells variants apart, whose `dependents` are every
   variant's fields.
 - An issue names the last mutation that matched and set or changed its rule. One
