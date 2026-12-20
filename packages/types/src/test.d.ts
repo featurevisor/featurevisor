@@ -360,6 +360,10 @@ export interface ExpectedSchemaConstraints {
   max?: number;
   step?: number;
   multiple?: boolean;
+  /** The fewest items a list takes, as its constraints give it, a read one included. */
+  minItems?: number;
+  /** The most items a list takes, as its constraints give it, a read one included. */
+  maxItems?: number;
 }
 
 export interface SchemaAssertion {

@@ -255,6 +255,90 @@ assertions:
     });
   });
 
+  test("expectedConstraints compares a list's minItems and maxItems, read ones included", async () => {
+    const files = {
+      "variables/maxInvites.yml": "description: Most invites\ntype: integer\ndefaultValue: 5\n",
+      "schemas/team.yml": `description: A team
+
+tags:
+  - web
+
+type: object
+
+properties:
+  invites:
+    type: array
+    items:
+      type: string
+    minItems: 1
+    maxItems:
+      variable: maxInvites
+`,
+    };
+    const result = await run(
+      `schema: team
+
+assertions:
+  - description: Between one invite and the plan's most
+    environment: production
+    value: {}
+    expectedConstraints:
+      - path: [invites]
+        multiple: true
+        minItems: 1
+        maxItems: 5
+
+  - description: A plan with fewer seats
+    environment: production
+    stickyVariables:
+      maxInvites: \${{ most }}
+    matrix:
+      most: [2]
+    value: {}
+    expectedConstraints:
+      - path: [invites]
+        maxItems: \${{ most }}
+
+  - description: Wrong on purpose
+    environment: production
+    value: {}
+    expectedConstraints:
+      - path: [invites]
+        minItems: 2
+        maxItems: 20
+`,
+      files,
+    );
+
+    expect(result.lint).toEqual([]);
+    expect(result.assertions.slice(0, 2)).toEqual(Array(2).fill({ passed: true, errors: [] }));
+    expect(result.assertions[2]).toEqual({
+      passed: false,
+      errors: [
+        'The constraints differ from expectedConstraints:\n       ["invites"] minItems: expected 2, found 1\n       ["invites"] maxItems: expected 20, found 5',
+      ],
+    });
+
+    const wrong = await run(
+      `schema: team
+
+assertions:
+  - environment: production
+    value: {}
+    expectedConstraints:
+      - path: [invites]
+        maxItems: lots
+`,
+      files,
+    );
+    expect(wrong.lint).toEqual([
+      [
+        "assertions.0.expectedConstraints.0.maxItems",
+        "Expected a matrix placeholder such as ${{ at }}",
+      ],
+    ]);
+  });
+
   test("expectedExcluded lists every field the view leaves out, rows and another variant's included", async () => {
     const booking = `description: A booking
 

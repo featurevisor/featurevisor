@@ -1007,6 +1007,8 @@ export function getTestAuthoringShapes(
                       max: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
                       step: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
                       multiple: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
+                      minItems: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      maxItems: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
                     })
                     .strict()
                     .refine(

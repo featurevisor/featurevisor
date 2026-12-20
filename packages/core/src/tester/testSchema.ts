@@ -12,7 +12,17 @@ import type { DatafileContentByKey, TestProjectOptions } from "./testProject";
 import { getMissingDatafileMessage, getTestDatafileKey } from "./datafileKey";
 
 /** The constraints a spec can expect, in the order a failure lists them. */
-const CONSTRAINT_ORDER = ["required", "minLength", "maxLength", "min", "max", "step", "multiple"];
+const CONSTRAINT_ORDER = [
+  "required",
+  "minLength",
+  "maxLength",
+  "min",
+  "max",
+  "step",
+  "multiple",
+  "minItems",
+  "maxItems",
+];
 
 /** Whether an issue has every field an expected issue gives. */
 function matchesIssue(expected: ExpectedSchemaIssue, actual: SchemaIssue): boolean {
