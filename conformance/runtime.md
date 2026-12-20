@@ -1388,7 +1388,8 @@ these behaviours sit beside them:
     so no form reaches an object's prototype. A key that holds a dot is quoted
     in brackets, `labels["member.joined"]`, as `field` takes it.
   - An empty text leaves its field out, or makes it null where the field takes
-    null and is no list. An item of a list of values named by its index is a
+    null and is no list. A file with no name and nothing in it, which a
+    browser posts for a file input nobody used, is an empty text. An item of a list of values named by its index is a
     value, so an empty one is an empty string and keeps its place. The row of
     objects an empty text sits in is still there, as an empty object when all
     its texts were empty.

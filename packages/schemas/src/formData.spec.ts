@@ -145,6 +145,31 @@ describe("shapes of form data", () => {
   });
 });
 
+describe("files in form data", () => {
+  test("an empty file input, a file with no name and nothing in it, reads as an empty text does", () => {
+    const s = setup();
+    const data = new FormData();
+    // What a browser posts for a file input nobody used.
+    data.append("name", new File([], ""));
+    data.append("invites.0.email", new File([], ""));
+    expect(s.get("prefs").fromFormData(data)).toEqual({
+      notifications: { email: false, sms: false },
+      settings: { privacy: { public: false }, topics: [] },
+    });
+    expect(s.get("invites").fromFormData(data)).toEqual({ invites: [{ admin: false }] });
+
+    // A file someone chose stays as it is, for the rules to judge.
+    const chosen = new FormData();
+    const file = new File(["x"], "about.txt");
+    chosen.append("name", file);
+    expect((s.get("prefs").fromFormData(chosen) as { name: unknown }).name).toBe(file);
+    const empty = new FormData();
+    const named = new File([], "empty.txt");
+    empty.append("name", named);
+    expect((s.get("prefs").fromFormData(empty) as { name: unknown }).name).toBe(named);
+  });
+});
+
 describe("rows in form data", () => {
   test("a list's rows come in index order, numbered from 0, so a removed row leaves no gap", () => {
     // A cart whose middle rows were removed keeps every row it posts, the mug included.

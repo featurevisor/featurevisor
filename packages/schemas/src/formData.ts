@@ -50,6 +50,16 @@ function readText(raw: FormDataEntryValue, type: string | undefined): unknown {
   return raw;
 }
 
+/**
+ * Whether a form entry is what a browser posts for a file input nobody used: a
+ * file with no name and nothing in it, which reads as an empty text does.
+ */
+function isEmptyFile(raw: FormDataEntryValue): boolean {
+  if (typeof raw !== "object" || raw === null) return false;
+  const file = raw as { name?: unknown; size?: unknown };
+  return file.name === "" && file.size === 0;
+}
+
 /** Keys that lead to an object's prototype, which no name a form posts may reach. */
 const UNSAFE_KEYS = ["__proto__", "prototype", "constructor"];
 
@@ -267,7 +277,8 @@ export function readEntries(
 ): unknown {
   const result: Record<string, unknown> = {};
 
-  for (const [name, raw] of entries) {
+  for (const [name, entry] of entries) {
+    const raw = isEmptyFile(entry) ? "" : entry;
     let steps = parsePath(name);
     if (
       steps.length === 0 ||
