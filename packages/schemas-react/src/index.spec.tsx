@@ -643,6 +643,7 @@ describe("views in React", () => {
       taxId: { type: "string" },
       seats: { type: "integer", maximum: 5 },
     },
+    required: [],
     mutations: [
       {
         key: "business",
