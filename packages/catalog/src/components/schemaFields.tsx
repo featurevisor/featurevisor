@@ -582,6 +582,24 @@ function gridAnnotations(annotations: Node): [string, unknown][] {
   );
 }
 
+/**
+ * What changes a field, or a field inside the schema it references, whose own
+ * fields have no rows here to say so.
+ */
+function changesOf(field: Field, changes: Changes): RuleLink[] {
+  const own = changes.get(field.path) || [];
+  if (typeof field.details.schema !== "string" && typeof field.items?.schema !== "string")
+    return own;
+  const inside = [...changes]
+    .filter(([path]) => path.startsWith(`${field.path}.`))
+    .flatMap(([, links]) => links)
+    .filter(
+      (link, index, all) =>
+        all.findIndex((other) => other.key === link.key && other.kind === link.kind) === index,
+    );
+  return [...own, ...inside.filter((link) => !own.some((other) => other.key === link.key))];
+}
+
 function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
   const { field } = props;
   const changes = React.useContext(ChangesContext);
@@ -625,7 +643,7 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
         <Vocabulary label="Choices follow" schema={vocabulary} setKey={props.setKey} />
         <NameValueGrid entries={gridAnnotations(field.annotations)} />
         <NameValueGrid entries={field.messages} label="When it fails" />
-        <FieldChanges links={changes.get(field.path) || []} />
+        <FieldChanges links={changesOf(field, changes)} />
         {description && <p className="text-[13px] text-muted">{description}</p>}
         {field.children && (
           <div>

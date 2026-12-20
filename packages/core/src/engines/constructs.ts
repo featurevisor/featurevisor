@@ -26,6 +26,10 @@ export const ENGINE_CONSTRUCTS = {
   },
   "schema.multipleOf": { since: "next", label: "`multipleOf` in a schema" },
   "schema.dependentRequired": { since: "next", label: "`dependentRequired` in a schema" },
+  "schema.referenceOverride": {
+    since: "next",
+    label: "a mutation past a `schema` reference",
+  },
   "schema.excluded": { since: "next", label: "`excluded` in a schema" },
   "schema.trim": { since: "next", label: "`trim` in a schema" },
   "schema.format.date": { since: "next", label: "`format: date` in a schema" },

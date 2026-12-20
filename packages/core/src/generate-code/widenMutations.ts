@@ -7,7 +7,7 @@ import {
   flattenSchemaEntries,
   flattenSchemaMutations,
 } from "../builder/schemas";
-import { isSchemaNode, mapSchemaChildren, type SchemaNode } from "../schemaNodes";
+import { inlineReferences, isSchemaNode, mapSchemaChildren, type SchemaNode } from "../schemaNodes";
 
 type Node = SchemaNode;
 
@@ -104,7 +104,7 @@ function merge(variants: Node[]): Node {
   return merged;
 }
 
-function widen(authored: unknown): unknown {
+function widen(authored: unknown, schemasByKey: Record<string, unknown>): unknown {
   if (!isSchemaNode(authored)) return authored;
   // Nested mutations made flat, each knowing the ones that apply before it, as the builder flattens them.
   const flat = flattenSchemaMutations(authored.mutations);
@@ -112,7 +112,7 @@ function widen(authored: unknown): unknown {
   const node = applyAlwaysMutations(flattenSchemaEntries(authored)) as Node;
   let current = node;
   if (Array.isArray(node.mutations) && node.mutations.length > 0) {
-    const { mutations, ...base } = node;
+    const { mutations, ...rules } = node;
     const applied = flat.length - mutations.length;
     const compiled = flat.map(({ mutation }) => {
       try {
@@ -125,6 +125,13 @@ function widen(authored: unknown): unknown {
         return undefined;
       }
     });
+    // A use of a schema that a mutation changes has a type of its own, not the schema's.
+    const base = compiled
+      .flatMap((operations) => operations || [])
+      .reduce<Node>(
+        (changed, { path }) => inlineReferences(changed, path, schemasByKey, ["mutations"]),
+        rules,
+      );
     const apply = (indices: number[]): unknown => {
       const operations = indices.map((index) => compiled[index]);
       if (operations.some((each) => each === undefined)) return undefined;
@@ -139,10 +146,14 @@ function widen(authored: unknown): unknown {
     };
     // Any mutation can match, alone, after the ones it is nested in, or with all the others.
     const rest = flat.map((_, index) => index).slice(applied);
+    // One that always applies, past a reference, is part of every variant.
+    const always = rest.filter((index) => flat[index].mutation.conditions === "*");
+    const variantOf = (indices: number[]) =>
+      apply([...new Set([...always, ...indices])].sort((first, second) => first - second));
     const variants = [
-      base,
+      variantOf([]),
       ...rest.map((index) =>
-        apply([...flat[index].ancestors.filter((ancestor) => ancestor >= applied), index]),
+        variantOf([...flat[index].ancestors.filter((ancestor) => ancestor >= applied), index]),
       ),
     ];
     if (rest.length > 1) variants.push(apply(rest));
@@ -154,7 +165,7 @@ function widen(authored: unknown): unknown {
     const required = (current.required as string[]).filter((key) => requires(rules, key));
     current = { ...rules, required };
   }
-  return mapSchemaChildren(current, widen);
+  return mapSchemaChildren(current, (child) => widen(child, schemasByKey));
 }
 
 /**
@@ -162,8 +173,12 @@ function widen(authored: unknown): unknown {
  * mutations widen added at every node, since any of them can match when a
  * value is validated. A field a mutation requires stays optional, as does
  * one that can be excluded, a value a mutation adds to an `enum` joins the union, and a field a mutation adds is
- * an optional key. No mutation changes a `type`, which lint ensures.
+ * an optional key. One that changes a single use of a schema types that use on
+ * its own. No mutation changes a `type`, which lint ensures.
  */
-export function widenSchemaMutations(schema: Schema): Schema {
-  return widen(schema) as Schema;
+export function widenSchemaMutations(
+  schema: Schema,
+  schemasByKey: Record<string, unknown> = {},
+): Schema {
+  return widen(schema, schemasByKey) as Schema;
 }

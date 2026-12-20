@@ -6,6 +6,7 @@ import {
   writtenSchemaNodes,
 } from "../schemaNodes";
 import { forEachSchemaRead, schemaOperations, sourcesOf } from "../schemaReads";
+import { pastReference } from "@featurevisor/schemas/internal";
 import type { EngineConstructId } from "./constructs";
 
 type Path = (string | number)[];
@@ -53,7 +54,7 @@ export function findSchemaConstructs(root: unknown, found: Found): void {
     }
     forEachSchemaChild(node, (child, part) => visitNode(child, [...path, ...part]));
     for (const { list, path: at } of schemaEntryLists(node.mutations))
-      visitMutations(list, [...path, "mutations", ...at]);
+      visitMutations(list, [...path, "mutations", ...at], node);
     for (const { list, path: at } of schemaEntryLists(node.issues))
       visitIssues(list, [...path, "issues", ...at]);
   };
@@ -65,14 +66,16 @@ export function findSchemaConstructs(root: unknown, found: Found): void {
       if (Array.isArray(entry.issues)) visitIssues(entry.issues, [...path, index, "issues"]);
     });
 
-  const visitMutations = (mutations: unknown[], path: Path): void =>
+  const visitMutations = (mutations: unknown[], path: Path, node: unknown): void =>
     mutations.forEach((mutation, index) => {
       if (!isSchemaNode(mutation)) return;
       const at = [...path, index];
-      for (const { operation, path: here } of schemaOperations(mutation, at))
+      for (const { operation, path: here } of schemaOperations(mutation, at)) {
+        if (pastReference(node, operation.path)) found("schema.referenceOverride", here);
         visitOperation(operation, here);
+      }
       if (Array.isArray(mutation.mutations))
-        visitMutations(mutation.mutations, [...at, "mutations"]);
+        visitMutations(mutation.mutations, [...at, "mutations"], node);
     });
 
   /** A change to a node's keyword, or one that writes nodes of its own. */

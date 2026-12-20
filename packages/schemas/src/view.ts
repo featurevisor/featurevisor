@@ -5,7 +5,9 @@ import {
   isPlainObject,
   matchingMutations,
   mutatedRules,
+  referenceOf,
   requiredKeys,
+  resolveNode,
   sameJson,
   type Matcher,
   type Resolve,
@@ -49,6 +51,20 @@ export function adjuster(match: Matcher, failClosed = false): Adjust {
       return node;
     }
   };
+}
+
+/** Applies the mutations that always apply, for what describes a schema without an input. */
+export const always = adjuster((conditions) => conditions === "*");
+
+/** Whether a schema has mutations that always apply, at any depth, which the build could not apply itself. */
+export function alwaysChanges(node: unknown, resolve: Resolve): boolean {
+  return someNode(
+    node,
+    resolve,
+    ({ mutations }) =>
+      Array.isArray(mutations) &&
+      mutations.some((mutation) => isPlainObject(mutation) && mutation.conditions === "*"),
+  );
 }
 
 /**
@@ -115,7 +131,7 @@ export function resolveTree(
       ),
     );
   }
-  const target = seen.indexOf(key) === -1 ? resolve.node(key) : undefined;
+  const target = seen.indexOf(key) === -1 ? referenceOf(current, resolve) : undefined;
   if (!target) return current;
   const inner = resolveTree(target, value, adjust, resolve, read, around, [...seen, key]) as Node;
   // The reference's own annotations win over the referenced schema's, as they do outside a view.
@@ -157,7 +173,7 @@ export function someNode(
   const key = node.schema;
   if (typeof key === "string" && seen.indexOf(key) === -1) {
     seen.push(key);
-    if (someNode(resolve.node(key), resolve, test, seen)) return true;
+    if (someNode(referenceOf(node, resolve), resolve, test, seen)) return true;
   }
   let found = false;
   mapChildren(node, (child) => {
@@ -249,7 +265,7 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
         });
     }
     // What a mutation writes reads once it matches, as what the node holds does.
-    for (const { written } of writesOf(current))
+    for (const { written } of writesOf(current, resolve))
       visit(written.part, placed(at, written.at), seen, ownerOf(at, written, owner));
     // A key that brings others is read, to know whether they are required.
     if (isPlainObject(current.dependentRequired)) {
@@ -258,7 +274,7 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
     }
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
-      visit(resolve.node(key), at, [...seen, key], owner);
+      visit(referenceOf(current, resolve), at, [...seen, key], owner);
     mapChildren(current, (child, name, many) =>
       visit(
         child,
@@ -297,8 +313,8 @@ interface Written {
   part: unknown;
 }
 
-/** Follows an operation's path through `properties` and `items` to the field it writes into. */
-function writtenBy(operation: Node, node: Node): Written {
+/** Follows an operation's path through `properties`, `items` and references to the field it writes into. */
+function writtenBy(operation: Node, node: Node, resolve: Resolve): Written {
   const path = operation.path as unknown[];
   let at = "";
   let owner: string | undefined;
@@ -306,6 +322,7 @@ function writtenBy(operation: Node, node: Node): Written {
   let index = 0;
   while (index < path.length) {
     const next = path[index + 1];
+    before = resolveNode(before, resolve);
     if (path[index] === "properties" && typeof next === "string") {
       owner = at;
       at = placed(at, next);
@@ -329,14 +346,17 @@ function writtenBy(operation: Node, node: Node): Written {
 }
 
 /** Every operation of a node's mutations, with its mutation and what it writes. */
-export function writesOf(node: Node): { mutation: Node; operation: Node; written: Written }[] {
+export function writesOf(
+  node: Node,
+  resolve: Resolve,
+): { mutation: Node; operation: Node; written: Written }[] {
   const writes: { mutation: Node; operation: Node; written: Written }[] = [];
   if (!Array.isArray(node.mutations)) return writes;
   for (const mutation of node.mutations) {
     if (!isPlainObject(mutation) || !Array.isArray(mutation.operations)) continue;
     for (const operation of mutation.operations)
       if (isPlainObject(operation) && Array.isArray(operation.path))
-        writes.push({ mutation, operation, written: writtenBy(operation, node) });
+        writes.push({ mutation, operation, written: writtenBy(operation, node, resolve) });
   }
   return writes;
 }
@@ -409,7 +429,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     if (owner !== undefined)
       for (const keyword of readKeywords(current))
         inputsOfSource(current[keyword], (path) => add(joinRead(owner, path), at));
-    const writes = writesOf(current);
+    const writes = writesOf(current, resolve);
     const listed = (field: string, keyword: string) =>
       writes
         .filter(({ written }) => written.at === field && written.rest[0] === keyword)
@@ -452,7 +472,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     }
     const key = current.schema;
     if (typeof key === "string" && seen.indexOf(key) === -1)
-      visit(resolve.node(key), at, [...seen, key], owner);
+      visit(referenceOf(current, resolve), at, [...seen, key], owner);
     mapChildren(current, (child, name, many) =>
       visit(
         child,
@@ -546,7 +566,7 @@ export function progressOf(
       const key = resolved.schema;
       if (followed.indexOf(key) !== -1) return;
       followed.push(key);
-      resolved = adjust(resolve.node(key), value);
+      resolved = adjust(referenceOf(resolved, resolve), value);
     }
     if (!isPlainObject(resolved)) return;
     if (Array.isArray(value)) {

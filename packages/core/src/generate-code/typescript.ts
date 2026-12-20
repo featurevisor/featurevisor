@@ -701,8 +701,9 @@ export async function generateTypeScriptCodeForProject(
     }
   }
   // Any mutation can match when a value is validated, so types hold whatever one widens.
+  const written = { ...schemasByKey };
   for (const key of Object.keys(schemasByKey)) {
-    schemasByKey[key] = widenSchemaMutations(schemasByKey[key]);
+    schemasByKey[key] = widenSchemaMutations(schemasByKey[key], written);
   }
   Object.assign(schemasByKey, await withReadEnums(schemasByKey, datasource));
   const schemaKeys = Object.keys(schemasByKey);

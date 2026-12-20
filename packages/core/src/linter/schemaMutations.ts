@@ -18,6 +18,7 @@ import {
   forEachSchemaChild,
   hasEmbed,
   hasOwn,
+  inlineReferences,
   isSchemaNode,
   resolveSchemaNode,
   schemaPathEnd,
@@ -29,7 +30,7 @@ import { getInputLeafIssues } from "./conditionSchema";
 import { getMessagePlaceholders } from "./messagePlaceholders";
 import { valueMatchesSchema } from "./featureSchema";
 import { findReservedSchemaNames } from "./reservedNames";
-import { getSchemaAnnotationFindings } from "./schemaAnnotations";
+import { getSchemaAnnotationFindings, showChoice } from "./schemaAnnotations";
 import { containsEmbed } from "./schemaEmbed";
 import { changesReading } from "./schemaReading";
 import { getSchemaReadFindings } from "./schemaReads";
@@ -354,14 +355,20 @@ function asSdkOperation(
   return { op: "set", path, value: strictest } as VariableMutationOperation;
 }
 
-/** A node with steps applied in order, or the first step that cannot apply and why. */
+/**
+ * A node with steps applied in order, or the first step that cannot apply and
+ * why. A step that goes on past a reference changes that use of the schema, as
+ * if the schema were written there.
+ */
 function applySteps(
   node: unknown,
   steps: Step[],
+  schemasByKey: Record<string, Schema>,
 ): { value: unknown } | { failed: Step; reason: string } {
   let value = node;
   for (const step of steps) {
     try {
+      value = inlineReferences(value, step.operation.path, schemasByKey);
       value = applyVariableOperations(value as never, [asSdkOperation(step.operation, value)]);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -403,7 +410,7 @@ export function getSchemaMutationFindings(
   /** Compiles a `mutate`, reporting what does not compile or reach into its target. */
   const compile = (
     mutate: unknown,
-    target: unknown,
+    node: unknown,
     path: Path,
     forbidType: boolean,
   ): Step[] | undefined => {
@@ -442,6 +449,7 @@ export function getSchemaMutationFindings(
         findings.push({ path: at, message: (error as Error).message });
         return;
       }
+      const target = inlineReferences(node, operation.path, schemasByKey);
       // `embed` is resolved before a datafile is built, so nothing applied later can write it.
       if (writesEmbed(operation)) {
         findings.push({
@@ -567,6 +575,21 @@ export function getSchemaMutationFindings(
     findings.push(finding);
   }
 
+  /**
+   * Whether an `options` entry names a choice the schema as written lists, which a
+   * mutation leaves out of its `enum`. The choice keeps what is said about it, for
+   * wherever the mutation does not match.
+   */
+  const narrowedAway = ({ path, unlistedChoice }: { path: Path; unlistedChoice?: string }) => {
+    if (unlistedChoice === undefined) return false;
+    // From `<node>.annotations.options.<choice>` to `<node>.enum`.
+    const list = [...path.slice(0, -3), "enum"];
+    const choices = list.reduce<unknown>(step, inlineReferences(root, list, schemasByKey));
+    return (
+      Array.isArray(choices) && choices.some((choice) => showChoice(choice) === unlistedChoice)
+    );
+  };
+
   /** Reports a resolved or mutated schema's issues under the entry that made it, and whether it passed. */
   const validate = (schema: unknown, path: Path, what: string): boolean => {
     for (const reserved of findReservedSchemaNames(schema)) {
@@ -603,7 +626,9 @@ export function getSchemaMutationFindings(
       // A mutation can write annotations, or change what they are checked against.
       const { errors, warnings } = getSchemaAnnotationFindings(schema, schemasByKey);
       for (const [finding, warning] of [
-        ...errors.filter((finding) => !finding.failingDefault).map((f) => [f, false] as const),
+        ...errors
+          .filter((finding) => !finding.failingDefault && !narrowedAway(finding))
+          .map((f) => [f, false] as const),
         ...warnings.map((f) => [f, true] as const),
       ]) {
         if (reportedAnnotations.has(findingKey(finding))) continue;
@@ -853,7 +878,7 @@ export function getSchemaMutationFindings(
         } else {
           // A nested mutation changes what the ones around it leave, so it can reach what they add.
           const steps = compile(mutation.mutate, chain.value, [...here, "mutate"], true);
-          const applied = steps && applySteps(chain.value, steps);
+          const applied = steps && applySteps(chain.value, steps, schemasByKey);
           if (!steps || !applied || "failed" in applied) {
             if (applied && "failed" in applied) {
               findings.push({
@@ -878,6 +903,7 @@ export function getSchemaMutationFindings(
       const applied = applySteps(
         node,
         all.flatMap(({ steps }) => steps),
+        schemasByKey,
       );
       if ("failed" in applied) {
         const owner = all.find(({ steps }) => steps.includes(applied.failed))!;

@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.21.0",
-    "revision": "xYmHfeuPSs",
+    "revision": "LRN53h7IaL",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -304,6 +304,73 @@
             "conditions": "[{\"input\":\"insured\",\"operator\":\"equals\",\"value\":true},{\"input\":\"document\",\"operator\":\"equals\",\"value\":\"passport\"}]",
             "path": "insured",
             "message": "A passport needs no insurance"
+          }
+        ]
+      },
+      "household": {
+        "hash": "zXipVgqnzL",
+        "type": "object",
+        "properties": {
+          "moving": {
+            "type": "boolean",
+            "blank": "absent"
+          },
+          "home": {
+            "schema": "address",
+            "annotations": {
+              "title": "Home"
+            }
+          },
+          "holiday": {
+            "schema": "address"
+          }
+        },
+        "required": [
+          "home"
+        ],
+        "mutations": [
+          {
+            "key": "holidayRules",
+            "conditions": "*",
+            "operations": [
+              {
+                "op": "removeValue",
+                "path": [
+                  "properties",
+                  "holiday",
+                  "required"
+                ],
+                "value": "city"
+              },
+              {
+                "op": "append",
+                "path": [
+                  "properties",
+                  "holiday",
+                  "properties",
+                  "country",
+                  "enum"
+                ],
+                "value": "FR"
+              }
+            ]
+          },
+          {
+            "key": "moving",
+            "conditions": "[{\"input\":\"moving\",\"operator\":\"equals\",\"value\":true}]",
+            "operations": [
+              {
+                "op": "set",
+                "path": [
+                  "properties",
+                  "home",
+                  "properties",
+                  "city",
+                  "minLength"
+                ],
+                "value": 3
+              }
+            ]
           }
         ]
       },
@@ -1275,6 +1342,76 @@
       "issues": []
     },
     {
+      "schema": "household",
+      "value": {
+        "home": {
+          "country": "FR"
+        },
+        "holiday": {
+          "country": "FR"
+        }
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"home.city\" is required.",
+          "path": [
+            "home",
+            "city"
+          ],
+          "code": "required",
+          "params": {
+            "key": "city"
+          },
+          "schema": "household"
+        },
+        {
+          "message": "Value at \"home.country\" must be one of GB, NL.",
+          "path": [
+            "home",
+            "country"
+          ],
+          "code": "enum",
+          "params": {
+            "options": [
+              "GB",
+              "NL"
+            ]
+          },
+          "schema": "household"
+        }
+      ]
+    },
+    {
+      "schema": "household",
+      "value": {
+        "moving": true,
+        "home": {
+          "city": "Ee"
+        },
+        "holiday": {
+          "city": "Ee"
+        }
+      },
+      "context": {},
+      "issues": [
+        {
+          "message": "Value at \"home.city\" must be at least 3 characters long (got 2).",
+          "path": [
+            "home",
+            "city"
+          ],
+          "code": "minLength",
+          "params": {
+            "minLength": 3,
+            "length": 2
+          },
+          "schema": "household",
+          "mutation": "moving"
+        }
+      ]
+    },
+    {
       "schema": "membership",
       "value": {
         "accountType": "personal",
@@ -2139,6 +2276,182 @@
       "payload": {
         "country": "nl",
         "express": true
+      }
+    },
+    "household": {
+      "path": "",
+      "fieldKeys": [
+        "holiday",
+        "home",
+        "moving"
+      ],
+      "constraints": {
+        "moving": {},
+        "home": {
+          "required": true
+        },
+        "home.city": {
+          "required": true,
+          "maxLength": 40
+        },
+        "home.country": {},
+        "holiday": {},
+        "holiday.city": {
+          "maxLength": 40
+        },
+        "holiday.country": {}
+      },
+      "options": {
+        "home.country": [
+          {
+            "value": "GB"
+          },
+          {
+            "value": "NL"
+          }
+        ],
+        "holiday.country": [
+          {
+            "value": "GB"
+          },
+          {
+            "value": "NL"
+          },
+          {
+            "value": "FR"
+          }
+        ]
+      },
+      "renderAs": "object",
+      "reads": [
+        "moving"
+      ],
+      "annotations": {},
+      "hash": "zXipVgqnzL",
+      "dependents": {
+        "moving": [
+          "home.city"
+        ]
+      },
+      "progress": {
+        "required": [
+          "home"
+        ],
+        "missing": [
+          "home"
+        ]
+      },
+      "excluded": false,
+      "payload": null
+    },
+    "householdHoliday": {
+      "path": "holiday",
+      "fieldKeys": [
+        "city",
+        "country"
+      ],
+      "constraints": {
+        "city": {
+          "maxLength": 40
+        },
+        "country": {}
+      },
+      "options": {
+        "country": [
+          {
+            "value": "GB"
+          },
+          {
+            "value": "NL"
+          },
+          {
+            "value": "FR"
+          }
+        ]
+      },
+      "renderAs": "object",
+      "reads": [],
+      "annotations": {},
+      "hash": "zXipVgqnzL",
+      "dependents": {},
+      "progress": {
+        "required": [
+          "city"
+        ],
+        "missing": [
+          "city"
+        ]
+      },
+      "excluded": false,
+      "payload": null
+    },
+    "householdMoving": {
+      "path": "",
+      "fieldKeys": [
+        "holiday",
+        "home",
+        "moving"
+      ],
+      "constraints": {
+        "moving": {},
+        "home": {
+          "required": true
+        },
+        "home.city": {
+          "required": true,
+          "minLength": 3,
+          "maxLength": 40
+        },
+        "home.country": {},
+        "holiday": {},
+        "holiday.city": {
+          "maxLength": 40
+        },
+        "holiday.country": {}
+      },
+      "options": {
+        "home.country": [
+          {
+            "value": "GB"
+          },
+          {
+            "value": "NL"
+          }
+        ],
+        "holiday.country": [
+          {
+            "value": "GB"
+          },
+          {
+            "value": "NL"
+          },
+          {
+            "value": "FR"
+          }
+        ]
+      },
+      "renderAs": "object",
+      "reads": [
+        "moving"
+      ],
+      "annotations": {},
+      "hash": "zXipVgqnzL",
+      "dependents": {
+        "moving": [
+          "home.city"
+        ]
+      },
+      "progress": {
+        "required": [
+          "home"
+        ],
+        "missing": [
+          "home"
+        ]
+      },
+      "excluded": false,
+      "payload": {
+        "moving": true
       }
     },
     "membership": {

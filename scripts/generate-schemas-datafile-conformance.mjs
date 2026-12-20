@@ -118,6 +118,9 @@ const cases = [
     },
     {},
   ],
+  // Two uses of one schema, one with changes of its own.
+  ["household", { home: { country: "FR" }, holiday: { country: "FR" } }, {}],
+  ["household", { moving: true, home: { city: "Ee" }, holiday: { city: "Ee" } }, {}],
   // Fields left empty, text with white space around it, and fields that do not apply.
   [
     "membership",
@@ -186,6 +189,7 @@ const describe = (handle) => ({
 });
 const signUp = s.get("signUp");
 const business = signUp.withInput({ accountType: "business" });
+const moving = s.get("household").withInput({ moving: true });
 const membership = s.get("membership").withInput({
   accountType: "personal",
   companyName: "Acme",
@@ -226,6 +230,9 @@ const members = {
   profile: describe(s.get("profile")),
   delivery: describe(s.get("delivery")),
   deliveryExpress: describe(s.get("delivery").withInput({ country: "nl", express: true })),
+  household: describe(s.get("household")),
+  householdHoliday: describe(s.get("household").field("holiday")),
+  householdMoving: describe(moving),
   membership: describe(membership),
   membershipCompany: describe(membership.field("companyName")),
   membershipBusiness: describe(memberBusiness),

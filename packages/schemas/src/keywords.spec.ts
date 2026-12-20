@@ -563,7 +563,8 @@ describe("tighten", () => {
     const { s } = setup({ form: form([cap("gift", 10), cap("loose", 40)]) });
 
     expect(s.get("form").withInput({}).constraints).toEqual({ discount: { max: 10, step: 1 } });
-    expect(s.get("form").constraints).toEqual({ discount: { max: 30, step: 1 } });
+    // The caps always apply here, so a form that has no values yet shows the one that binds too.
+    expect(s.get("form").constraints).toEqual({ discount: { max: 10, step: 1 } });
   });
 
   test("a message further out still wins over the winner's", () => {

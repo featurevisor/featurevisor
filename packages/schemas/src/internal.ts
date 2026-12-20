@@ -16,6 +16,7 @@ export {
 } from "./handle.js";
 export type { CheckWrapper, SchemaHandleImpl } from "./handle.js";
 export { matchesFormat } from "./formats.js";
+export { pastReference } from "./engine.js";
 export { isDefaultRead, isRead, READ_KEYWORDS } from "./keywords.js";
 export { getInternals } from "./instance.js";
 export type { SchemasInternals } from "./instance.js";

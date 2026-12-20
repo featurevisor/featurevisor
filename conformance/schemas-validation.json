@@ -15711,6 +15711,1237 @@
       "payload": {
         "kind": "b"
       }
+    },
+    {
+      "name": "a mutation past a reference changes that use of the schema alone",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "strict": {
+              "type": "boolean"
+            },
+            "holder": {
+              "schema": "person"
+            },
+            "guests": {
+              "type": "array",
+              "items": {
+                "schema": "person"
+              }
+            }
+          },
+          "mutations": [
+            {
+              "key": "guests",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "guests",
+                    "items",
+                    "properties",
+                    "contact",
+                    "enum"
+                  ],
+                  "value": [
+                    "email"
+                  ]
+                },
+                {
+                  "op": "removeValue",
+                  "path": [
+                    "properties",
+                    "guests",
+                    "items",
+                    "required"
+                  ],
+                  "value": "birthDate"
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "guests",
+                    "items",
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 16
+                }
+              ]
+            }
+          ]
+        },
+        "person": {
+          "hash": "person-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2
+            },
+            "contact": {
+              "type": "string",
+              "blank": "absent",
+              "enum": [
+                "email",
+                "phone",
+                "post"
+              ]
+            },
+            "birthDate": {
+              "type": "string",
+              "blank": "absent",
+              "format": "date"
+            },
+            "vip": {
+              "type": "boolean"
+            },
+            "age": {
+              "type": "integer",
+              "minimum": 18,
+              "maximum": 90
+            }
+          },
+          "required": [
+            "name",
+            "birthDate"
+          ],
+          "mutations": [
+            {
+              "key": "vip",
+              "conditions": [
+                {
+                  "input": "vip",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "contact"
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 21
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "holder": {
+          "name": "Ada",
+          "contact": "post",
+          "age": 17
+        },
+        "guests": [
+          {
+            "name": "Bo",
+            "contact": "post",
+            "age": 17
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "holder",
+            "birthDate"
+          ],
+          "params": {
+            "key": "birthDate"
+          }
+        },
+        {
+          "code": "minimum",
+          "path": [
+            "holder",
+            "age"
+          ],
+          "params": {
+            "minimum": 18,
+            "value": 17
+          }
+        },
+        {
+          "code": "enum",
+          "path": [
+            "guests",
+            0,
+            "contact"
+          ],
+          "params": {
+            "options": [
+              "email"
+            ]
+          },
+          "mutation": "guests"
+        }
+      ],
+      "payload": {
+        "holder": {
+          "name": "Ada",
+          "contact": "post",
+          "age": 17
+        },
+        "guests": [
+          {
+            "name": "Bo",
+            "contact": "post",
+            "age": 17
+          }
+        ]
+      }
+    },
+    {
+      "name": "a use's change comes after the schema's own mutations",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "strict": {
+              "type": "boolean"
+            },
+            "holder": {
+              "schema": "person"
+            },
+            "guests": {
+              "type": "array",
+              "items": {
+                "schema": "person"
+              }
+            }
+          },
+          "mutations": [
+            {
+              "key": "guests",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "guests",
+                    "items",
+                    "properties",
+                    "contact",
+                    "enum"
+                  ],
+                  "value": [
+                    "email"
+                  ]
+                },
+                {
+                  "op": "removeValue",
+                  "path": [
+                    "properties",
+                    "guests",
+                    "items",
+                    "required"
+                  ],
+                  "value": "birthDate"
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "guests",
+                    "items",
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 16
+                }
+              ]
+            }
+          ]
+        },
+        "person": {
+          "hash": "person-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2
+            },
+            "contact": {
+              "type": "string",
+              "blank": "absent",
+              "enum": [
+                "email",
+                "phone",
+                "post"
+              ]
+            },
+            "birthDate": {
+              "type": "string",
+              "blank": "absent",
+              "format": "date"
+            },
+            "vip": {
+              "type": "boolean"
+            },
+            "age": {
+              "type": "integer",
+              "minimum": 18,
+              "maximum": 90
+            }
+          },
+          "required": [
+            "name",
+            "birthDate"
+          ],
+          "mutations": [
+            {
+              "key": "vip",
+              "conditions": [
+                {
+                  "input": "vip",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "contact"
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 21
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "holder": {
+          "name": "Ada",
+          "birthDate": "2000-01-01",
+          "contact": "post",
+          "vip": true,
+          "age": 20
+        },
+        "guests": [
+          {
+            "name": "Bo",
+            "vip": true,
+            "age": 16
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "minimum",
+          "path": [
+            "holder",
+            "age"
+          ],
+          "params": {
+            "minimum": 21,
+            "value": 20
+          },
+          "mutation": "vip"
+        },
+        {
+          "code": "required",
+          "path": [
+            "guests",
+            0,
+            "contact"
+          ],
+          "params": {
+            "key": "contact"
+          },
+          "mutation": "vip"
+        }
+      ],
+      "payload": {
+        "holder": {
+          "name": "Ada",
+          "birthDate": "2000-01-01",
+          "contact": "post",
+          "vip": true,
+          "age": 20
+        },
+        "guests": [
+          {
+            "name": "Bo",
+            "vip": true,
+            "age": 16
+          }
+        ]
+      }
+    },
+    {
+      "name": "a use's change applies only when its mutation matches",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "strict": {
+              "type": "boolean"
+            },
+            "holder": {
+              "schema": "person"
+            },
+            "guests": {
+              "type": "array",
+              "items": {
+                "schema": "person"
+              }
+            }
+          },
+          "mutations": [
+            {
+              "key": "strict",
+              "conditions": [
+                {
+                  "input": "strict",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "append",
+                  "path": [
+                    "properties",
+                    "guests",
+                    "items",
+                    "required"
+                  ],
+                  "value": "age"
+                }
+              ]
+            }
+          ]
+        },
+        "person": {
+          "hash": "person-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2
+            },
+            "contact": {
+              "type": "string",
+              "blank": "absent",
+              "enum": [
+                "email",
+                "phone",
+                "post"
+              ]
+            },
+            "birthDate": {
+              "type": "string",
+              "blank": "absent",
+              "format": "date"
+            },
+            "vip": {
+              "type": "boolean"
+            },
+            "age": {
+              "type": "integer",
+              "minimum": 18,
+              "maximum": 90
+            }
+          },
+          "required": [
+            "name",
+            "birthDate"
+          ],
+          "mutations": [
+            {
+              "key": "vip",
+              "conditions": [
+                {
+                  "input": "vip",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "contact"
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 21
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "strict": false,
+        "guests": [
+          {
+            "name": "Ada",
+            "birthDate": "2000-01-01"
+          }
+        ]
+      },
+      "issues": [],
+      "payload": {
+        "strict": false,
+        "guests": [
+          {
+            "name": "Ada",
+            "birthDate": "2000-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a use's limit can be tightened, and names the mutation that won",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "strict": {
+              "type": "boolean"
+            },
+            "holder": {
+              "schema": "person"
+            },
+            "guests": {
+              "type": "array",
+              "items": {
+                "schema": "person"
+              }
+            }
+          },
+          "mutations": [
+            {
+              "key": "strict",
+              "conditions": [
+                {
+                  "input": "strict",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "guests",
+                    "items",
+                    "properties",
+                    "age",
+                    "maximum"
+                  ],
+                  "value": 60
+                }
+              ]
+            },
+            {
+              "key": "loose",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "tighten",
+                  "path": [
+                    "properties",
+                    "guests",
+                    "items",
+                    "properties",
+                    "age",
+                    "maximum"
+                  ],
+                  "value": 95
+                }
+              ]
+            }
+          ]
+        },
+        "person": {
+          "hash": "person-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2
+            },
+            "contact": {
+              "type": "string",
+              "blank": "absent",
+              "enum": [
+                "email",
+                "phone",
+                "post"
+              ]
+            },
+            "birthDate": {
+              "type": "string",
+              "blank": "absent",
+              "format": "date"
+            },
+            "vip": {
+              "type": "boolean"
+            },
+            "age": {
+              "type": "integer",
+              "minimum": 18,
+              "maximum": 90
+            }
+          },
+          "required": [
+            "name",
+            "birthDate"
+          ],
+          "mutations": [
+            {
+              "key": "vip",
+              "conditions": [
+                {
+                  "input": "vip",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "contact"
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 21
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "strict": true,
+        "holder": {
+          "name": "Ada",
+          "birthDate": "2000-01-01",
+          "age": 80
+        },
+        "guests": [
+          {
+            "name": "Ada",
+            "birthDate": "2000-01-01",
+            "age": 80
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "maximum",
+          "path": [
+            "guests",
+            0,
+            "age"
+          ],
+          "params": {
+            "maximum": 60,
+            "value": 80
+          },
+          "mutation": "strict"
+        }
+      ],
+      "payload": {
+        "strict": true,
+        "holder": {
+          "name": "Ada",
+          "birthDate": "2000-01-01",
+          "age": 80
+        },
+        "guests": [
+          {
+            "name": "Ada",
+            "birthDate": "2000-01-01",
+            "age": 80
+          }
+        ]
+      }
+    },
+    {
+      "name": "a use's change goes through a chain of references",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "owner": {
+              "schema": "owner"
+            }
+          },
+          "mutations": [
+            {
+              "key": "named",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "owner",
+                    "properties",
+                    "name",
+                    "minLength"
+                  ],
+                  "value": 4
+                }
+              ]
+            }
+          ]
+        },
+        "owner": {
+          "hash": "owner-1",
+          "schema": "person"
+        },
+        "person": {
+          "hash": "person-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2
+            },
+            "contact": {
+              "type": "string",
+              "blank": "absent",
+              "enum": [
+                "email",
+                "phone",
+                "post"
+              ]
+            },
+            "birthDate": {
+              "type": "string",
+              "blank": "absent",
+              "format": "date"
+            },
+            "vip": {
+              "type": "boolean"
+            },
+            "age": {
+              "type": "integer",
+              "minimum": 18,
+              "maximum": 90
+            }
+          },
+          "required": [
+            "name",
+            "birthDate"
+          ],
+          "mutations": [
+            {
+              "key": "vip",
+              "conditions": [
+                {
+                  "input": "vip",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "contact"
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 21
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "owner": {
+          "name": "Ada",
+          "birthDate": "2000-01-01"
+        }
+      },
+      "issues": [
+        {
+          "code": "minLength",
+          "path": [
+            "owner",
+            "name"
+          ],
+          "params": {
+            "minLength": 4,
+            "length": 3
+          },
+          "mutation": "named"
+        }
+      ],
+      "payload": {
+        "owner": {
+          "name": "Ada",
+          "birthDate": "2000-01-01"
+        }
+      }
+    },
+    {
+      "name": "a use's change can leave a field out of it",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "strict": {
+              "type": "boolean"
+            },
+            "holder": {
+              "schema": "person"
+            },
+            "guests": {
+              "type": "array",
+              "items": {
+                "schema": "person"
+              }
+            }
+          },
+          "mutations": [
+            {
+              "key": "noBirthDate",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "guests",
+                    "items",
+                    "properties",
+                    "birthDate",
+                    "excluded"
+                  ],
+                  "value": true
+                }
+              ]
+            }
+          ]
+        },
+        "person": {
+          "hash": "person-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2
+            },
+            "contact": {
+              "type": "string",
+              "blank": "absent",
+              "enum": [
+                "email",
+                "phone",
+                "post"
+              ]
+            },
+            "birthDate": {
+              "type": "string",
+              "blank": "absent",
+              "format": "date"
+            },
+            "vip": {
+              "type": "boolean"
+            },
+            "age": {
+              "type": "integer",
+              "minimum": 18,
+              "maximum": 90
+            }
+          },
+          "required": [
+            "name",
+            "birthDate"
+          ],
+          "mutations": [
+            {
+              "key": "vip",
+              "conditions": [
+                {
+                  "input": "vip",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "contact"
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 21
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "holder": {
+          "name": "Ada"
+        },
+        "guests": [
+          {
+            "name": "Bo",
+            "birthDate": "never"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "required",
+          "path": [
+            "holder",
+            "birthDate"
+          ],
+          "params": {
+            "key": "birthDate"
+          }
+        }
+      ],
+      "payload": {
+        "holder": {
+          "name": "Ada"
+        },
+        "guests": [
+          {
+            "name": "Bo"
+          }
+        ]
+      }
+    },
+    {
+      "name": "what sits beside a reference is the use's own",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "strict": {
+              "type": "boolean"
+            },
+            "holder": {
+              "schema": "person"
+            },
+            "guests": {
+              "type": "array",
+              "items": {
+                "schema": "person"
+              }
+            }
+          },
+          "mutations": [
+            {
+              "key": "noHolder",
+              "conditions": [
+                {
+                  "input": "strict",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "holder",
+                    "excluded"
+                  ],
+                  "value": true
+                }
+              ]
+            }
+          ]
+        },
+        "person": {
+          "hash": "person-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2
+            },
+            "contact": {
+              "type": "string",
+              "blank": "absent",
+              "enum": [
+                "email",
+                "phone",
+                "post"
+              ]
+            },
+            "birthDate": {
+              "type": "string",
+              "blank": "absent",
+              "format": "date"
+            },
+            "vip": {
+              "type": "boolean"
+            },
+            "age": {
+              "type": "integer",
+              "minimum": 18,
+              "maximum": 90
+            }
+          },
+          "required": [
+            "name",
+            "birthDate"
+          ],
+          "mutations": [
+            {
+              "key": "vip",
+              "conditions": [
+                {
+                  "input": "vip",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "contact"
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 21
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "strict": true,
+        "holder": {
+          "name": 1
+        }
+      },
+      "issues": [],
+      "payload": {
+        "strict": true
+      }
+    },
+    {
+      "name": "a path past a reference that reaches nothing changes nothing",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "strict": {
+              "type": "boolean"
+            },
+            "holder": {
+              "schema": "person"
+            },
+            "guests": {
+              "type": "array",
+              "items": {
+                "schema": "person"
+              }
+            }
+          },
+          "mutations": [
+            {
+              "key": "typo",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "holder",
+                    "properties",
+                    "nothing",
+                    "minLength"
+                  ],
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        },
+        "person": {
+          "hash": "person-1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "blank": "absent",
+              "minLength": 2
+            },
+            "contact": {
+              "type": "string",
+              "blank": "absent",
+              "enum": [
+                "email",
+                "phone",
+                "post"
+              ]
+            },
+            "birthDate": {
+              "type": "string",
+              "blank": "absent",
+              "format": "date"
+            },
+            "vip": {
+              "type": "boolean"
+            },
+            "age": {
+              "type": "integer",
+              "minimum": 18,
+              "maximum": 90
+            }
+          },
+          "required": [
+            "name",
+            "birthDate"
+          ],
+          "mutations": [
+            {
+              "key": "vip",
+              "conditions": [
+                {
+                  "input": "vip",
+                  "operator": "equals",
+                  "value": true
+                }
+              ],
+              "operations": [
+                {
+                  "op": "appendUnique",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "contact"
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 21
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "strict": true,
+        "holder": {
+          "name": "Ada",
+          "birthDate": "2000-01-01"
+        }
+      },
+      "issues": [],
+      "payload": {
+        "strict": true,
+        "holder": {
+          "name": "Ada",
+          "birthDate": "2000-01-01"
+        }
+      }
     }
   ]
 }

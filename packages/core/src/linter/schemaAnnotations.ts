@@ -19,6 +19,8 @@ export interface AnnotationFinding {
   message: string;
   /** A `default` its field's own rules reject, which mutation lint words its own way. */
   failingDefault?: true;
+  /** The choice an `options` entry names that the `enum` beside it does not list. */
+  unlistedChoice?: string;
 }
 
 export interface AnnotationFindings {
@@ -81,7 +83,8 @@ export function getVocabularyBuiltIns(
 }
 
 /** How a value is shown in a message, and how a choice's value is written as a key of `options`: itself for text, its JSON text otherwise. */
-function show(value: unknown): string {
+/** A choice as `options` names it: text as it is, and any other value as JSON. */
+export function showChoice(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
@@ -205,7 +208,7 @@ export function getSchemaAnnotationFindings(
     if (untitled.length === 0 || untitled.length === choices.length) return;
     warnings.push({
       path,
-      message: `Some choices have a \`title\` and ${untitled.map((choice) => show(choice.value)).join(", ")} ${untitled.length === 1 ? "has" : "have"} none, so a list would show titles beside raw values. Give every choice a title, or none.`,
+      message: `Some choices have a \`title\` and ${untitled.map((choice) => showChoice(choice.value)).join(", ")} ${untitled.length === 1 ? "has" : "have"} none, so a list would show titles beside raw values. Give every choice a title, or none.`,
     });
   };
 
@@ -215,7 +218,7 @@ export function getSchemaAnnotationFindings(
     if (!valueMatchesSchema(node, value, schemas)) {
       errors.push({
         path: at,
-        message: `Default ${show(value)} does not pass the field's own rules.`,
+        message: `Default ${showChoice(value)} does not pass the field's own rules.`,
         failingDefault: true,
       });
     }
@@ -230,7 +233,7 @@ export function getSchemaAnnotationFindings(
       if (!valueMatchesSchema(node, example, schemas)) {
         errors.push({
           path: [...at, index],
-          message: `Example ${show(example)} does not pass the field's own rules.`,
+          message: `Example ${showChoice(example)} does not pass the field's own rules.`,
         });
       }
     });
@@ -255,7 +258,7 @@ export function getSchemaAnnotationFindings(
       if (typeof field !== "string" || !hasOwn(properties, field)) {
         errors.push({
           path: [...at, index],
-          message: `\`order\` names ${show(field)}, which is not a field here. Fields: ${Object.keys(properties).join(", ")}.`,
+          message: `\`order\` names ${showChoice(field)}, which is not a field here. Fields: ${Object.keys(properties).join(", ")}.`,
         });
       } else if (seen.has(field)) {
         errors.push({ path: [...at, index], message: `\`order\` names ${field} twice.` });
@@ -301,7 +304,7 @@ export function getSchemaAnnotationFindings(
     const values = node.enum as unknown[];
     const named = new Map<string, unknown[]>();
     for (const choice of values) {
-      const key = show(choice);
+      const key = showChoice(choice);
       named.set(key, [...(named.get(key) || []), choice]);
     }
     for (const [key, entry] of Object.entries(value)) {
@@ -309,7 +312,8 @@ export function getSchemaAnnotationFindings(
       if (!choices) {
         errors.push({
           path: [...at, key],
-          message: `${key} is not one of the \`enum\`'s values: ${values.map(show).join(", ")}.`,
+          message: `${key} is not one of the \`enum\`'s values: ${values.map(showChoice).join(", ")}.`,
+          unlistedChoice: key,
         });
         continue;
       }
@@ -332,7 +336,7 @@ export function getSchemaAnnotationFindings(
     checkTitles(
       values.map((choice) => ({
         value: choice,
-        entry: hasOwn(value, show(choice)) ? value[show(choice)] : undefined,
+        entry: hasOwn(value, showChoice(choice)) ? value[showChoice(choice)] : undefined,
       })),
       at,
     );
@@ -432,12 +436,12 @@ export function getSchemaAnnotationFindings(
           ? node.annotations.options
           : undefined;
       node.enum.forEach((value, index) => {
-        const key = show(value);
+        const key = showChoice(value);
         const entry = options && hasOwn(options, key) ? options[key] : undefined;
         if (!isSchemaNode(entry)) {
           errors.push({
             path: [...path, "enum", index],
-            message: `${requires("optionSchema", requiredOptionFields)}, and the choice ${show(value)} has no entry in \`options\`.`,
+            message: `${requires("optionSchema", requiredOptionFields)}, and the choice ${showChoice(value)} has no entry in \`options\`.`,
           });
           return;
         }
@@ -476,7 +480,7 @@ export function getSchemaAnnotationFindings(
           if (earlier < index) {
             errors.push({
               path: [...path, "oneOf", index],
-              message: `${show(current.value)} is a choice already, at \`oneOf[${earlier}]\`.`,
+              message: `${showChoice(current.value)} is a choice already, at \`oneOf[${earlier}]\`.`,
             });
           }
         });

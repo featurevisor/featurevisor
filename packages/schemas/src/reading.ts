@@ -2,6 +2,7 @@ import {
   childOf,
   isPlainObject,
   MAX_REFERENCE_DEPTH,
+  referenceOf,
   resolveNode,
   soleBranch,
   type Reading,
@@ -43,7 +44,8 @@ export function readsInput(node: unknown, resolve: Resolve): boolean {
   return someNode(
     node,
     resolve,
-    (each) => readsDifferently(each) || writesOf(each).some(({ written }) => holds(written.part)),
+    (each) =>
+      readsDifferently(each) || writesOf(each, resolve).some(({ written }) => holds(written.part)),
   );
 }
 
@@ -71,8 +73,8 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
   // however many rounds the nodes around it take.
   const known = new Map<unknown, Map<unknown, unknown>>();
 
-  const follow = (key: string, value: unknown, depth: number): unknown => {
-    const target = resolve.node(key);
+  const follow = (reference: Node, value: unknown, depth: number): unknown => {
+    const target = referenceOf(reference, resolve);
     // Validating fails closed at the same depth, so nothing past it needs reading.
     if (!target || depth >= MAX_REFERENCE_DEPTH) return value;
     if (typeof value !== "object" || value === null) return read(target, value, depth + 1);
@@ -106,7 +108,7 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
 
   const under = (node: unknown, value: unknown, depth: number): unknown => {
     if (!isPlainObject(node)) return value;
-    if (typeof node.schema === "string") return follow(node.schema, value, depth);
+    if (typeof node.schema === "string") return follow(node, value, depth);
     if (Array.isArray(node.oneOf)) {
       const branch = soleBranch(node, value, resolve);
       return branch === undefined ? value : read(branch, value, depth);
@@ -146,7 +148,7 @@ export function readingOf(adjust: Adjust, resolve: Resolve): Reading {
           isPlainObject(rules) && typeof rules.schema === "string" && depth < MAX_REFERENCE_DEPTH;
           depth++
         )
-          rules = adjust(resolve.node(rules.schema), at);
+          rules = adjust(referenceOf(rules, resolve), at);
         const properties = childOf(rules, "properties");
         current = childOf(properties, part);
         if (isExcluded(current)) return true;

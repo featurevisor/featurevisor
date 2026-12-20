@@ -123,6 +123,36 @@ describe("a schema's structure on its Overview", () => {
     expect(fields).toContain("city required with street");
   });
 
+  test("a change to one use of a schema shows at that use", () => {
+    const fields = text(
+      render(
+        <SchemaFields
+          schema={{
+            type: "object",
+            properties: {
+              holder: { schema: "person" },
+              guests: { type: "array", items: { schema: "person" } },
+            },
+            mutations: [
+              {
+                key: "guestRules",
+                conditions: "*",
+                mutate: {
+                  "properties.guests.items.properties.contact.enum": ["email"],
+                  "properties.guests.items.required": ["name"],
+                  "properties.guests.items.properties.name.maxLength": 40,
+                },
+              },
+            ],
+          }}
+        />,
+      ),
+    );
+
+    expect(fields.match(/Changes under guestRules/g)).toHaveLength(1);
+    expect(fields.indexOf("guests")).toBeLessThan(fields.indexOf("Changes under"));
+  });
+
   test("says which fields are left out, and how one reads what people enter", () => {
     const fields = text(
       render(

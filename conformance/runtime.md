@@ -1179,6 +1179,19 @@ these behaviours sit beside them:
   equal, and no mutation when the node's own was. A message the same mutation
   sets for that field and keyword shows only then. A later `set` replaces them
   all.
+- A mutation's path can go on past a `schema` reference, as
+  `properties.guests.items.properties.contact.enum` does where the items are a
+  reference. It changes that use of the schema alone: keep the rest of the path
+  with the reference, and follow it as the schema with one more mutation, last
+  in its list, that always applies. The schema's own mutations then apply
+  first, and the issue names the mutation the path belongs to. `schema`,
+  `messages`, `annotations` and `excluded` beside a reference are the use's
+  own, so a path to one of them stops there. Keep no copy of the schema past
+  the datafile that holds it, since it can change on its own.
+- A handle outside a view describes a schema with the mutations whose conditions
+  are `*`, and no other. The build applies those it can to the rules, and
+  leaves one that tightens a limit, or goes on past a reference, with every one
+  after it.
 - An annotation's `default` can be read the same way on a field that is no
   object, and an entry's `params` too. Without a value, each is left out.
 - A delivered node whose keys, or whose `format`, this release does not read

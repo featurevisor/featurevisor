@@ -3,6 +3,9 @@
  * knowing their shape: lint, the builder, code generation and diff share these.
  */
 
+import { applyVariableOperations } from "@featurevisor/sdk";
+import { pastReference } from "@featurevisor/schemas/internal";
+
 export type SchemaNode = Record<string, unknown>;
 
 /** Whether a value is an object that is not an array, as a schema node is. */
@@ -28,6 +31,73 @@ export function resolveSchemaNode(
   if (seen.has(node.schema)) return undefined;
   seen.add(node.schema);
   return resolveSchemaNode(schemasByKey[node.schema], schemasByKey, seen);
+}
+
+/** What a schema's root holds for its own file, which no use of the schema repeats. */
+const FILE_KEYS = [
+  "description",
+  "promotable",
+  "metadata",
+  "tags",
+  "embed",
+  "annotationsSchema",
+  "optionSchema",
+  "mutations",
+  "issues",
+];
+
+/** A schema as one use of it has it: its rules, under what the use says beside the reference. */
+function schemaInUse(schema: SchemaNode, use: SchemaNode, keep: readonly string[]): SchemaNode {
+  const copy: SchemaNode = { ...schema };
+  for (const key of FILE_KEYS) if (!keep.includes(key)) delete copy[key];
+  // Of the schema's annotations, only those its rules judge, since the rest are checked in its own file.
+  const { default: value, examples } = (schema.annotations || {}) as SchemaNode;
+  const judged = { default: value, examples };
+  for (const [key, own] of [
+    ["annotations", judged],
+    ["messages", schema.messages],
+  ] as const) {
+    const entries = Object.entries({ ...(own as object), ...(use[key] as object) });
+    const given = entries.filter(([, each]) => each !== undefined);
+    if (given.length > 0) copy[key] = Object.fromEntries(given);
+    else delete copy[key];
+  }
+  if (use.excluded !== undefined) copy.excluded = use.excluded;
+  return copy;
+}
+
+/** More references than any chain of them has, which a loop of references reaches. */
+const MOST_REFERENCES = 128;
+
+/**
+ * A copy of a node with each reference that a path goes on past replaced by
+ * the schema it leads to, so what a mutation does to one use of a schema can be
+ * checked, or typed, as if the schema were written there. `keep` names what of
+ * the schema's own file stays: its mutations for types, and nothing for lint,
+ * which checks each schema in its own file.
+ */
+export function inlineReferences<T>(
+  node: T,
+  path: ReadonlyArray<unknown>,
+  schemasByKey: Record<string, unknown>,
+  keep: readonly string[] = [],
+): T {
+  let copy: unknown = node;
+  for (let count = 0; count < MOST_REFERENCES; count++) {
+    const reference = pastReference(copy, path);
+    if (!reference) break;
+    const use = reference.reduce<any>((current, part) => current[part as string], copy);
+    const schema = schemasByKey[use.schema];
+    if (!isSchemaNode(schema)) break;
+    const inUse = schemaInUse(schema, use, keep);
+    copy =
+      reference.length === 0
+        ? inUse
+        : applyVariableOperations(copy as never, [
+            { op: "set", path: reference as never, value: inUse as never },
+          ]);
+  }
+  return copy as T;
 }
 
 /** Whether a node is a `oneOf` whose every branch is a `const`, a list of choices like an `enum`. */

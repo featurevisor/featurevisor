@@ -39,7 +39,8 @@ import {
   type PathStep,
 } from "./paths.js";
 import { readingOf } from "./reading.js";
-import { locate, type Scope, type Store } from "./store.js";
+import type { Reader } from "./keywords.js";
+import { locate, type Scope, type Store, type Walk } from "./store.js";
 import type { StandardSchemaV1 } from "./standard.js";
 import type {
   OptionSource,
@@ -59,6 +60,7 @@ import type {
 } from "./types.js";
 import {
   adjuster,
+  always,
   canonicalRead,
   dependentsOf,
   placeIndexes,
@@ -73,6 +75,9 @@ import {
 /** What a missing schema has left to fill: nothing it can name. */
 /** For an SDK whose evaluations read nothing for a package, so a form is described without what it would read. */
 const NOTHING_READ = () => undefined;
+
+/** A node as it is, where no mutation applies. */
+const unchanged: Adjust = (node) => node;
 
 const NO_PROGRESS: Progress = Object.freeze({ required: EMPTY_LIST, missing: EMPTY_LIST });
 
@@ -437,7 +442,9 @@ export class SchemaHandleImpl {
       root.node,
       steps,
       undefined,
-      view && { value: values, from: view.from, adjust: adjuster(run.match, true) },
+      view
+        ? { value: values, from: view.from, adjust: adjuster(run.match, true) }
+        : this.plainWalk(),
     );
     if (!field) return undefined;
     const { node } = field;
@@ -456,6 +463,21 @@ export class SchemaHandleImpl {
       value: read,
       input: this.inRootView() ? values : read,
     };
+  }
+
+  /** The node as the datafile holds it, whose every mutation and issue says what its rules read. */
+  private written(): unknown {
+    const { resolve } = this.shared.store;
+    const root = resolve(this.key);
+    const field = root && locate(resolve, root.node, this.steps);
+    return field && field.node;
+  }
+
+  /** How a handle outside a view walks: with the mutations that always apply, for a schema that has any. */
+  private plainWalk(): Walk | undefined {
+    return this.shared.store.alwaysChanges(this.key)
+      ? { value: undefined, from: 0, adjust: always }
+      : undefined;
   }
 
   /** A view's values as the rules read them, from the handle `withInput` was called on. */
@@ -478,20 +500,21 @@ export class SchemaHandleImpl {
     const root = store.resolve(this.key);
     if (!root) return undefined;
     if (!view) {
-      const field = locate(store.resolve, root.node, this.steps);
-      if (!field || !reads) return field;
-      // What its keywords read follows the context around it, with no mutation applied.
-      return store.read(this.key, this.scope && this.scope(), (scope) => ({
-        node: resolveTree(
-          field.node,
-          undefined,
-          (node) => node,
-          store.resolve,
-          scope.read || NOTHING_READ,
-        ),
-        required: field.required,
-        excluded: field.excluded,
-      }));
+      const walk = this.plainWalk();
+      const field = locate(store.resolve, root.node, this.steps, undefined, walk);
+      if (!field || !(reads || walk)) return field;
+      const { node, required, excluded } = field;
+      const described = (read?: Reader) => ({
+        node: resolveTree(node, undefined, walk ? walk.adjust : unchanged, store.resolve, read),
+        required,
+        excluded,
+      });
+      // What its keywords read follows the context around it, with no condition matched.
+      return reads
+        ? store.read(this.key, this.scope && this.scope(), (scope) =>
+            described(scope.read || NOTHING_READ),
+          )
+        : described();
     }
     // A view's mutations match in the schema's evaluation, with the view's context.
     return store.read(this.key, view.context, (scope) => {
@@ -958,8 +981,7 @@ export class SchemaHandleImpl {
   get reads(): ReadonlyArray<string> {
     return (
       this.derive("reads", (_node, resolve) => {
-        const base = this.describe();
-        return Object.freeze(readsOf(base && base.node, resolve));
+        return Object.freeze(readsOf(this.written(), resolve));
       }) || EMPTY_LIST
     );
   }
@@ -983,8 +1005,7 @@ export class SchemaHandleImpl {
    */
   dependents(path: string): ReadonlyArray<string> {
     const index = this.derive("dependents", (_node, resolve) => {
-      const base = this.describe();
-      return dependentsOf(base && base.node, resolve);
+      return dependentsOf(this.written(), resolve);
     });
     const { path: read, indexes } = canonicalRead(parsePath(path));
     const found = index && index.get(read);

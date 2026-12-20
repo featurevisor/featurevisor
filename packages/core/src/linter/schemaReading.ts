@@ -9,6 +9,7 @@ import {
   forEachSchemaChild,
   hasOwn,
   isSchemaNode,
+  resolveSchemaNode,
   schemaEntryLists,
   schemaPathEnd,
   writtenSchemaNodes,
@@ -151,7 +152,7 @@ function collect(
                 : [];
           for (const each of written) {
             if (!each.field) continue;
-            const was = fieldNode(node, each.field);
+            const was = fieldNode(node, each.field, schemasByKey);
             // Writing a field whole decides this only when it changes it.
             if (each.node !== undefined && isExcluded(each.node) === isExcluded(was)) continue;
             decisions.push({
@@ -200,10 +201,11 @@ function isExcluded(node: unknown): boolean {
   return isSchemaNode(node) && node.excluded === true;
 }
 
-/** The node a field's path leads to inside a node, without following references. */
-function fieldNode(node: unknown, field: string): unknown {
+/** The node a field's path leads to inside a node, through references. */
+function fieldNode(node: unknown, field: string, schemasByKey: Record<string, unknown>): unknown {
   let current = node;
   for (const part of field.replace(/\[\]/g, ".[]").split(".").filter(Boolean)) {
+    current = resolveSchemaNode(current, schemasByKey);
     if (!isSchemaNode(current)) return undefined;
     if (part === "[]") current = current.items;
     else {

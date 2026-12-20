@@ -91,13 +91,15 @@ export type Failure =
  * A compiled schema by key in the current datafile, for references, or
  * undefined when it has none. `node` reads a schema without compiling it, for
  * what reads a node while compiling, so a schema that references itself
- * compiles. `fail` reports why a schema fails values closed. `pattern` gives
+ * compiles, and `compile` compiles any other node, when validating. `fail` reports why a schema fails values closed. `pattern` gives
  * a pattern compiled once per datafile, or null when it does not compile.
  */
 export type Resolve = ((
   key: string,
 ) => { node: DatafileSchema; validate: Validate } | undefined) & {
   node: (key: string) => DatafileSchema | undefined;
+  /** A node's validator, compiled once for the node. */
+  compile: (node: unknown) => Validate;
   fail: (failure: Failure) => void;
   pattern: (source: string) => RegExp | null;
 };
@@ -239,6 +241,65 @@ export function missingField(
   };
 }
 
+/**
+ * Where a reference keeps what mutations of the nodes around it change for this
+ * use of the schema. A mutated node alone has it, never a datafile.
+ */
+const OVERRIDES = "\u0000overrides";
+
+/** Each reference's schema with its overrides, kept until the reference leads to another schema. */
+const uses = new WeakMap<object, { target: DatafileSchema; node: Node }>();
+
+/**
+ * The schema a reference leads to, as this use of it has it: after the
+ * schema's own mutations come the changes that mutations around the reference
+ * make, so the use has the last word, and every other use stays as it is.
+ */
+export function referenceOf(
+  node: Record<string, unknown>,
+  resolve: Resolve,
+): DatafileSchema | undefined {
+  const target = resolve.node(node.schema as string);
+  const overrides = node[OVERRIDES];
+  if (!target || !Array.isArray(overrides)) return target;
+  let use = uses.get(node);
+  if (!use || use.target !== target) {
+    const mutations = [...(target.mutations || []), ...overrides];
+    use = { target, node: assignOwn({}, target, { mutations }) as Node };
+    uses.set(node, use);
+  }
+  return use.node;
+}
+
+/** What sits beside a reference and belongs to the use, so a path to it stays there. */
+const BESIDE_REFERENCE: ReadonlyArray<unknown> = ["schema", "messages", "annotations", "excluded"];
+
+/** How much of an operation's path leads to a reference that the rest goes on past, or undefined. */
+export function pastReference(
+  rules: unknown,
+  path: ReadonlyArray<unknown>,
+): ReadonlyArray<unknown> | undefined {
+  let node = rules;
+  let index = 0;
+  while (index < path.length) {
+    const part = path[index];
+    if (
+      isPlainObject(node) &&
+      typeof node.schema === "string" &&
+      BESIDE_REFERENCE.indexOf(part) === -1
+    )
+      return path.slice(0, index);
+    if (part === "properties") node = childOf(childOf(node, part), path[index + 1] as string);
+    else if (part === "items" || part === "additionalProperties") node = childOf(node, part);
+    else if (part === "oneOf") {
+      const branches = childOf(node, part);
+      node = Array.isArray(branches) ? branches[path[index + 1] as number] : undefined;
+    } else return undefined;
+    index += part === "properties" || part === "oneOf" ? 2 : 1;
+  }
+  return undefined;
+}
+
 /** A node's annotations, over those of the schema it references, so the reference's own win. */
 export function annotationsOf(
   node: unknown,
@@ -249,7 +310,7 @@ export function annotationsOf(
   const own = isPlainObject(node.annotations) ? node.annotations : undefined;
   if (typeof node.schema !== "string" || seen.has(node.schema)) return own;
   seen.add(node.schema);
-  const referenced = annotationsOf(resolve.node(node.schema), resolve, seen);
+  const referenced = annotationsOf(referenceOf(node, resolve), resolve, seen);
   return referenced && own ? assignOwn({}, referenced, own) : own || referenced;
 }
 
@@ -288,7 +349,7 @@ function ownScopes(
     scopes.push({ messages: node.messages as SchemaMessages, base });
   if (typeof node.schema === "string" && !seen.has(node.schema)) {
     seen.add(node.schema);
-    ownScopes(resolve.node(node.schema), base, resolve, scopes, seen);
+    ownScopes(referenceOf(node, resolve), base, resolve, scopes, seen);
   }
   return scopes;
 }
@@ -302,7 +363,7 @@ export function resolveNode(node: unknown, resolve: Resolve, seen?: Set<string>)
   if (!seen) seen = new Set();
   else if (seen.has(key)) return undefined;
   seen.add(key);
-  return resolveNode(resolve.node(key), resolve, seen);
+  return resolveNode(referenceOf(node, resolve), resolve, seen);
 }
 
 /** The kinds of value a branch takes, or undefined when the branch alone cannot say. */
@@ -665,14 +726,14 @@ function compileRules(node: Node, resolve: Resolve): Validate {
         report(run, at, "refineError", {});
         return;
       }
-      const target = resolve(key);
+      const target = referenceOf(node, resolve);
       if (!target) {
         report(run, at, "schemaNotFound", { schema: key });
         return;
       }
       run.depth = depth + 1;
       try {
-        target.validate(value, run, at);
+        resolve.compile(target)(value, run, at);
       } finally {
         run.depth = depth;
       }
@@ -877,6 +938,8 @@ interface SchemaOperation {
   op: string;
   path: ReadonlyArray<string | number | object>;
   value?: unknown;
+  /** For a `tighten` an override carries on past a reference: the message its mutation wrote for it. */
+  word?: Pick<Candidate, "message" | "depth">;
 }
 
 /** The value a path of keys and indexes leads to in a node's rules, or undefined. */
@@ -910,11 +973,13 @@ function messagePath(path: SchemaOperation["path"]): (string | number | object)[
  * is the package's own: which value is stricter may be known only when a
  * value is validated, so the keyword keeps each one it was given, with the
  * message the same mutation writes for it, which then shows only if it wins.
+ * So is a change past a reference, which stays with the reference, since the
+ * schema it leads to belongs to every other use too, and can change on its own.
  */
 function applyMutation(rules: Node, mutation: DatafileSchemaMutation): Node {
   const operations = mutation.operations as unknown as SchemaOperation[];
   const tightens = operations.filter(({ op }) => op === "tighten");
-  if (tightens.length === 0)
+  if (tightens.length === 0 && !operations.some(({ path }) => pastReference(rules, path)))
     return applyVariableOperations(rules as never, operations as never) as Node;
   const sameText = (first: unknown, second: unknown) =>
     JSON.stringify(first) === JSON.stringify(second);
@@ -924,10 +989,29 @@ function applyMutation(rules: Node, mutation: DatafileSchemaMutation): Node {
   for (const operation of operations) {
     if (messages.indexOf(operation) !== -1) continue;
     let applied = operation;
-    if (operation.op === "tighten") {
+    const message = messages[tightens.indexOf(operation)];
+    const word = message
+      ? { message: message.value as string, depth: message.path.length - 2 }
+      : operation.word;
+    const owner = pastReference(rules, operation.path) as SchemaOperation["path"] | undefined;
+    if (owner) {
+      const reference = valueAt(rules, owner) as Node;
+      const change = { ...operation, path: operation.path.slice(owner.length), word };
+      const before = reference[OVERRIDES];
+      const value = assignOwn({}, reference, {
+        [OVERRIDES]: [
+          ...(Array.isArray(before) ? before : []),
+          { key: mutation.key, conditions: "*", operations: [change] },
+        ],
+      });
+      if (owner.length === 0) {
+        rules = value as Node;
+        continue;
+      }
+      applied = { op: "set", path: owner, value };
+    } else if (operation.op === "tighten") {
       const { path, value } = operation;
       const given = valueAt(rules, path);
-      const message = messages[tightens.indexOf(operation)];
       const tighten: Candidate[] =
         isPlainObject(given) && Array.isArray(given.tighten)
           ? [...(given as unknown as Tightened).tighten]
@@ -937,7 +1021,7 @@ function applyMutation(rules: Node, mutation: DatafileSchemaMutation): Node {
       tighten.push({
         value,
         mutation: mutation.key,
-        ...(message ? { message: message.value as string, depth: message.path.length - 2 } : {}),
+        ...word,
       });
       applied = { op: "set", path, value: { tighten } };
     }
@@ -1163,6 +1247,7 @@ const KNOWN_KEYS: ReadonlyArray<string> = [
   "mutations",
   "issues",
   "hash",
+  OVERRIDES,
 ];
 
 /** The keywords that hold a list, so anything else in one is from a newer release, such as a read. */

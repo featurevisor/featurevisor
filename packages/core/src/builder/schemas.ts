@@ -8,6 +8,7 @@ import type {
   VariableMutations,
 } from "@featurevisor/types";
 import { applyVariableOperations } from "@featurevisor/sdk";
+import { pastReference } from "@featurevisor/schemas/internal";
 
 import { compileConditions, getConditionReferences } from "../datasource/conditions";
 import {
@@ -341,9 +342,10 @@ export function flattenSchemaEntries<T>(node: T): T {
  * A node with the mutations that always apply, those whose conditions are `*`
  * before any whose conditions can fail, applied to its rules, so a datafile
  * holds the changed rules and handles read them as the base. The rest stay
- * mutations, applied in order when a value is validated, and so does one that
- * tightens a limit and every one after it, since which limit is stricter can
- * depend on the context.
+ * mutations, applied in order when a value is validated, and so does every one
+ * from the first that tightens a limit, since which limit is stricter can
+ * depend on the context, or that goes on past a reference, since the schema it
+ * changes for this use is another entry of the datafile.
  */
 export function applyAlwaysMutations<T>(node: T): T {
   const record = node as Record<string, unknown> | undefined;
@@ -355,7 +357,9 @@ export function applyAlwaysMutations<T>(node: T): T {
   let count = 0;
   const applies = (mutation: SchemaMutation | undefined) =>
     mutation?.conditions === "*" &&
-    !compileMutate(mutation.mutate ?? {}).some(({ op }) => op === "tighten");
+    !compileMutate(mutation.mutate ?? {}).some(
+      ({ op, path }) => op === "tighten" || pastReference(record, path),
+    );
   while (count < mutations.length && applies(mutations[count])) count++;
   if (count === 0) return node;
   const base: Record<string, unknown> = { ...record };

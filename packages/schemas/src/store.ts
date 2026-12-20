@@ -7,6 +7,7 @@ import type { Context, DatafileSchema, SchemaMessages } from "@featurevisor/type
 
 import {
   childOf,
+  referenceOf,
   compileNode,
   compilePattern,
   isPlainObject,
@@ -22,7 +23,7 @@ import type { SchemaEvaluation, SchemaEvaluationDetails, SchemaEvaluationReason 
 import { hasOwn, type PathStep } from "./paths.js";
 import type { Reader } from "./keywords.js";
 import { readsInput } from "./reading.js";
-import { followsContext, readsValues, type Adjust } from "./view.js";
+import { alwaysChanges, followsContext, readsValues, type Adjust } from "./view.js";
 
 /** What every schemas instance on one SDK instance shares: its module API and compiled schemas. */
 export interface Store {
@@ -39,6 +40,8 @@ export interface Store {
   readsValues(key: string): boolean;
   /** Whether a schema can read a value otherwise than as given: an excluded field, a blank one or trimmed text. */
   readsInput(key: string): boolean;
+  /** Whether a schema has mutations that always apply, which a handle outside a view describes it with. */
+  alwaysChanges(key: string): boolean;
   /** What changes when the schema does, through the schemas it references too, since its hash covers them. */
   version(key: string): unknown;
   /** The same, and with the context for a schema whose rules read it, for what renders with the schema. */
@@ -219,6 +222,7 @@ export function getStore(f: Featurevisor): Store {
   };
   // Compiling reads the nodes of the schemas a node references without compiling them.
   resolve.node = entry;
+  resolve.compile = compile;
   // A schema that fails values closed says why once per datafile, as an error.
   resolve.fail = (failure: Failure) => {
     const { code, schema, pattern, check, path, error, keyword, format, read } =
@@ -285,6 +289,7 @@ export function getStore(f: Featurevisor): Store {
     keys: () => api.getEntryKeys(SECTION),
     readsValues: (key) => fact("values", key, readsValues),
     readsInput: (key) => fact("input", key, readsInput),
+    alwaysChanges: (key) => fact("always", key, alwaysChanges),
     version(key) {
       const node = entry(key);
       return node ? (node.hash ?? node) : undefined;
@@ -422,7 +427,7 @@ export function locate(
       if (typeof key !== "string") break;
       if (seen.indexOf(key) !== -1) return undefined;
       seen.push(key);
-      const target = resolve.node(key);
+      const target = referenceOf(resolved, resolve);
       resolved = adjust ? adjust(target, value) : target;
     }
     if (Array.isArray(resolved.oneOf)) return undefined;

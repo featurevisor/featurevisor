@@ -14,6 +14,8 @@ import { createSchemas } from "./index";
 
 type Node = Record<string, any>;
 type Value = Record<string, any>;
+/** The form, and the schema its fields can reference. */
+type Schemas = { form: Node; shared: Node };
 
 const SEED = Number(process.env.SEED || 1);
 const SCHEMAS = Number(process.env.SCHEMAS || 40);
@@ -41,7 +43,9 @@ function createRandom(seed: number) {
 
 type Random = ReturnType<typeof createRandom>;
 
-const holdsOne = (node: Node) => node.type !== "object" && node.type !== "array";
+/** The node a field is, through a reference to the schema every form here shares. */
+const settled = (node: Node, shared: Node): Node => (node.schema ? shared : node);
+const holdsOne = (node: Node) => node.type !== "object" && node.type !== "array" && !node.schema;
 
 /** A field's lookup by another one, never by itself, which would have no answer. */
 const lookupBy = (key: string, table: object, ifMissing: unknown) => ({
@@ -50,10 +54,16 @@ const lookupBy = (key: string, table: object, ifMissing: unknown) => ({
   ifMissing,
 });
 
-function randomField(random: Random, depth: number, others: string[]): Node {
+function randomField(random: Random, depth: number, others: string[], shared?: Node): Node {
   const { below, chance, pick } = random;
-  const kinds = ["text", "choice", "integer", "lookup", ...(depth > 0 ? ["object", "rows"] : [])];
+  const kinds = [
+    ...["text", "choice", "integer", "lookup"],
+    ...(depth > 0 ? ["object", "rows"] : []),
+    ...(shared ? ["reference"] : []),
+  ];
   switch (pick(kinds)) {
+    case "reference":
+      return { schema: "shared" };
     case "choice":
       return { type: "string", enum: WORDS.slice(0, 2 + below(3)) };
     case "integer":
@@ -70,12 +80,15 @@ function randomField(random: Random, depth: number, others: string[]): Node {
         enum: lookupBy(pick(others), TABLE, pick(["skip", "fail", { value: ["eee"] }])),
       };
     case "object":
-      return randomObject(random, depth - 1, ["x", "y", "z"]);
+      return randomObject(random, depth - 1, ["x", "y", "z"], shared);
     case "rows":
       return {
         type: "array",
         ...(chance(0.4) ? { maxItems: 1 + below(2) } : {}),
-        items: randomObject(random, depth - 1, ["p", "q", "r"]),
+        items:
+          shared && chance(0.3)
+            ? { schema: "shared" }
+            : randomObject(random, depth - 1, ["p", "q", "r"], shared),
       };
     default:
       return { type: "string", ...(chance(0.5) ? { minLength: 1 + below(3) } : {}) };
@@ -137,7 +150,20 @@ function randomOperation(random: Random, key: string, node: Node, fields: string
   }
 }
 
-function randomObject(random: Random, depth: number, names: string[]): Node {
+const oneOfs = (node: Node) =>
+  Object.keys(node.properties).filter((key) => holdsOne(node.properties[key]));
+
+/** An operation that changes one use of the shared schema, past the reference to it. */
+function randomOverride(random: Random, key: string, node: Node, shared: Node): Node[] {
+  const fields = oneOfs(shared);
+  const to = ["properties", key, ...(node.properties[key].items ? ["items"] : [])];
+  return randomOperation(random, random.pick(fields), shared, fields).map((operation) => ({
+    ...operation,
+    path: [...to, ...operation.path],
+  }));
+}
+
+function randomObject(random: Random, depth: number, names: string[], shared?: Node): Node {
   const { below, chance, pick } = random;
   const keys = names.slice(0, 3 + below(names.length - 2));
   const properties: Record<string, Node> = {};
@@ -146,6 +172,7 @@ function randomObject(random: Random, depth: number, names: string[]): Node {
       random,
       depth,
       keys.filter((other) => other !== key),
+      shared,
     );
     if (chance(0.4)) field.annotations = { title: `The ${key}` };
     if (holdsOne(field) && chance(0.6)) field.blank = "absent";
@@ -174,6 +201,16 @@ function randomObject(random: Random, depth: number, names: string[]): Node {
       key: `changes${index}`,
       conditions: [condition(fields)],
       operations: randomOperation(random, pick(fields), node, fields),
+    });
+  const uses = keys.filter((key) => {
+    const field = properties[key];
+    return field.schema || (field.items && field.items.schema);
+  });
+  if (shared && uses.length > 0 && oneOfs(shared).length > 0 && chance(0.7))
+    node.mutations.push({
+      key: "override",
+      conditions: chance(0.4) ? "*" : [condition(fields)],
+      operations: randomOverride(random, pick(uses), node, shared),
     });
   // Whether a field applies reads only fields before it, so it never depends on itself, which lint refuses.
   for (let index = below(3); index > 0; index--) {
@@ -208,21 +245,24 @@ function randomObject(random: Random, depth: number, names: string[]): Node {
   return node;
 }
 
-function randomValue(random: Random, node: Node): Value {
+function randomValue(random: Random, node: Node, shared: Node): Value {
   const { below, chance, pick } = random;
   const value: Value = {};
-  for (const [key, field] of Object.entries<Node>(node.properties)) {
+  for (const [key, written] of Object.entries<Node>(node.properties)) {
+    const field = settled(written, shared);
     if (chance(0.35)) continue;
-    if (field.type === "object") value[key] = randomValue(random, field);
-    else if (field.type === "array")
-      value[key] = Array.from({ length: below(4) }, () => randomValue(random, field.items));
-    else if (field.type === "integer") value[key] = chance(0.2) ? pick([null, "", NaN]) : below(10);
+    if (field.type === "object") value[key] = randomValue(random, field, shared);
+    else if (field.type === "array") {
+      const row = settled(field.items, shared);
+      value[key] = Array.from({ length: below(4) }, () => randomValue(random, row, shared));
+    } else if (field.type === "integer")
+      value[key] = chance(0.2) ? pick([null, "", NaN]) : below(10);
     else value[key] = chance(0.3) ? pick(["", "  ", null, " a ", "b "]) : pick(WORDS);
   }
   return value;
 }
 
-const handleOf = (schema: Node) =>
+const handleOf = ({ form, shared }: Schemas) =>
   createSchemas(
     createFeaturevisor({
       datafile: {
@@ -230,7 +270,10 @@ const handleOf = (schema: Node) =>
         revision: "1",
         segments: {},
         features: {},
-        schemas: { form: { hash: "form", ...schema } },
+        schemas: {
+          form: { hash: "form", ...form },
+          shared: { hash: "shared", ...shared },
+        },
       } as never,
       logLevel: "fatal",
     }),
@@ -262,19 +305,27 @@ const get = (value: Value, path: string) =>
   path.split(".").reduce<any>((current, step) => current?.[step], value);
 
 /** Every field that holds one value, by its path in a value, rows by index. */
-function fieldsIn(node: Node, value: Value, at = ""): { path: string; type: string }[] {
-  return Object.entries<Node>(node.properties).flatMap(([key, field]) => {
+function fieldsIn(
+  { form, shared }: Schemas,
+  value: Value,
+  at = "",
+): { path: string; type: string }[] {
+  const inside = (node: Node, held: Value, path: string) =>
+    fieldsIn({ form: settled(node, shared), shared }, held, path);
+  return Object.entries<Node>(form.properties).flatMap(([key, written]) => {
+    const field = settled(written, shared);
     const path = at + key;
     if (holdsOne(field)) return [{ path, type: field.type }];
     const held = value[key];
     if (held === undefined) return [];
     return field.type === "object"
-      ? fieldsIn(field, held, `${path}.`)
-      : (held as Value[]).flatMap((row, index) => fieldsIn(field.items, row, `${path}.${index}.`));
+      ? inside(field, held, `${path}.`)
+      : (held as Value[]).flatMap((row, index) => inside(field.items, row, `${path}.${index}.`));
   });
 }
 
 /** A schema without a keyword, at every depth. A field can have a keyword's name, so only its rules are read. */
+function without<T>(schema: T, keywords: string[]): T;
 function without(schema: any, keywords: string[]): any {
   if (Array.isArray(schema)) return schema.map((each) => without(each, keywords));
   if (!schema || typeof schema !== "object") return schema;
@@ -310,7 +361,7 @@ const show = (value: unknown) =>
   JSON.stringify(value, (_, each) => (Number.isNaN(each) ? "NaN" : each));
 
 /** Fails with the rule broken, and the schema and the value that broke it, to run again. */
-function agree(rule: string, schema: Node, value: Value, first: unknown, second: unknown) {
+function agree(rule: string, schema: Schemas, value: Value, first: unknown, second: unknown) {
   // `expect` is slow where it passes, and it passes tens of thousands of times.
   if (Object.is(first, second) || show(first) === show(second)) return;
   try {
@@ -326,8 +377,10 @@ function agree(rule: string, schema: Node, value: Value, first: unknown, second:
 describe("what a form shows agrees with what validating says", () => {
   const random = createRandom(SEED);
   const cases = Array.from({ length: SCHEMAS }, (_, index) => {
-    const schema = randomObject(random, 2, ["a", "b", "c", "d", "e", "f"]);
-    const values = Array.from({ length: VALUES }, () => randomValue(random, schema));
+    const shared = randomObject(random, 1, ["m", "n", "o"]);
+    const form = randomObject(random, 2, ["a", "b", "c", "d", "e", "f"], shared);
+    const schema = { form, shared };
+    const values = Array.from({ length: VALUES }, () => randomValue(random, form, shared));
     // Drawn here, so leaving one test out changes no other.
     return { index, schema, values, random: createRandom(SEED * 7919 + index) };
   });
@@ -335,7 +388,7 @@ describe("what a form shows agrees with what validating says", () => {
   const each = (
     rule: string,
     check: (of: {
-      schema: Node;
+      schema: Schemas;
       value: Value;
       handle: any;
       view: any;
