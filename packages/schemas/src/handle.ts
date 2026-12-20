@@ -312,6 +312,30 @@ function covers(step: PathStep, own: PathStep): boolean {
   return own.kind === "index" && own.index === step.index;
 }
 
+/**
+ * Where a check's params hold more than JSON values, such as a date, a
+ * function, `undefined` or `NaN`, as a path from the params, or undefined
+ * where they hold JSON values only.
+ */
+function notJson(value: unknown, at = "", depth = 0): string | undefined {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return undefined;
+  if (typeof value === "number") return Number.isFinite(value) ? undefined : at;
+  if (depth > 64) return at;
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index++) {
+      const found = notJson(value[index], at, depth + 1);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (!isPlainObject(value)) return at;
+  for (const key of Object.keys(value)) {
+    const found = notJson(value[key], at === "" ? key : at, depth + 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 /** Whether a lookup found a choice: anything but `undefined`, `null` and `false`. */
 function isFound(answer: unknown): boolean {
   return answer !== undefined && answer !== null && answer !== false;
@@ -1071,6 +1095,12 @@ export class SchemaHandleImpl {
           settle: (answer) => {
             if (kind === "refine" ? answer === true : isFound(answer)) return true;
             const params = kind === "refine" && isPlainObject(answer) ? answer.params : undefined;
+            // An issue's params hold JSON values only, so every SDK and a server's response can carry them.
+            const stray = params === undefined ? undefined : notJson(params);
+            if (stray !== undefined)
+              throw new TypeError(
+                `Check "${owner.key}" gave params that hold more than JSON values, at ${stray}.`,
+              );
             fail(kind === "refine" ? "refine" : "enum", params);
             return false;
           },
@@ -1089,6 +1119,11 @@ export class SchemaHandleImpl {
         });
       }
     }
+
+    // A validation already aborted asks nothing that can answer later, such as an API, and
+    // rejects, since without its checks it cannot say the value passes. Checks that answer at
+    // once cost nothing, so a handle of only those answers as ever.
+    if (jobs.length > 0 && signal.aborted && this.waits()) throw signal.reason;
 
     // Checks on one place run in order and stop at the first that fails, so a typo the first
     // finds is never sent to the API the second asks. Places run side by side.
@@ -1111,12 +1146,23 @@ export class SchemaHandleImpl {
           }
           if (isPromise(outcome)) {
             answeredLater.add(job.owner);
-            return outcome.then(
-              (answer) => (job.settle(answer) && !signal.aborted ? from(at + 1) : undefined),
-              job.broke,
-            );
+            return outcome.then((answer) => {
+              let passed: boolean;
+              try {
+                passed = job.settle(answer);
+              } catch (error) {
+                job.broke(error);
+                return;
+              }
+              return passed && !signal.aborted ? from(at + 1) : undefined;
+            }, job.broke);
           }
-          if (!job.settle(outcome)) return;
+          try {
+            if (!job.settle(outcome)) return;
+          } catch (error) {
+            job.broke(error);
+            return;
+          }
         }
       };
       const chain = from(0);

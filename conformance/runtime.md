@@ -1456,7 +1456,14 @@ these behaviours sit beside them:
   one place run in that order and stop at the first that fails, waiting for one
   that answers later before the next starts, so a typo one finds is never sent
   to the API the next asks. Places run side by side, and each issue keeps the
-  place its check and target give it.
+  place its check and target give it. A validation whose signal has already
+  aborted calls no check that can answer later and rejects with the signal's
+  reason, while one whose checks all answer at once answers as ever. The
+  params a check gives hold JSON values only: text, numbers that are finite,
+  booleans, null, and lists and objects of them. Any other value, such as a
+  date, a function or `undefined`, fails the check closed as a check that
+  throws does, with `refineError` and `schema_check_error`, whose error names
+  the param.
 - A handle's methods refuse options they do not take, such as a context
   passed where `{ context }` belongs, with an error naming the shape they take,
   since ignoring a key could turn a server's rules off without a word. Where a

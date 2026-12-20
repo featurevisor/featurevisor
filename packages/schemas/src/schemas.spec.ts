@@ -5359,3 +5359,67 @@ describe("checks in a variant the context does not offer", () => {
     expect(calls.sort()).toEqual(["company Acme", "vat NL1"]);
   });
 });
+
+describe("a check's signal and params", () => {
+  test("a signal already aborted calls no check that can answer later, and the validation rejects", async () => {
+    const { s } = setup();
+    let calls = 0;
+    const later = s.get("signUp", {
+      refine: [{ key: "free", path: "displayName", check: async () => (calls++, true) }],
+    });
+    const now = s.get("signUp", {
+      refine: [{ key: "free", path: "displayName", check: () => (calls++, true) }],
+    });
+    const controller = new AbortController();
+    controller.abort();
+    const { signal } = controller;
+
+    await expect(later.validate(valid, { signal })).rejects.toBe(signal.reason);
+    expect(calls).toBe(0);
+    // Checks that answer at once ask no API, so a handle of only those answers as ever.
+    expect(now.validate(valid, { signal })).toEqual({ value: valid });
+    expect(calls).toBe(1);
+    // Rules that fail first leave no check to run, so the validation answers.
+    expect(codes((await later.validate({}, { signal })).issues)).toEqual([
+      ["required", "email"],
+      ["required", "displayName"],
+    ]);
+  });
+
+  test("params a check gives hold JSON values, and anything else fails it closed, saying why", () => {
+    const errors: unknown[] = [];
+    const f = createFeaturevisor({
+      datafile: datafile(),
+      logLevel: "error",
+      onDiagnostic: (diagnostic) => {
+        if (diagnostic.code === "schema_check_error") errors.push(diagnostic.originalError);
+      },
+    });
+    const s = createSchemas(f);
+    const given = (key: string, params: Record<string, unknown>) =>
+      s.get("signUp", {
+        refine: [{ key, path: "displayName", check: () => ({ params }), message: "{name} is taken" }],
+      });
+
+    const fine = given("fine", { name: "Ada", similar: ["Ada1", { n: 2, ok: true, none: null }] });
+    expect((fine.validate(valid) as SchemaResult<unknown>).issues![0]).toMatchObject({
+      code: "refine",
+      message: "Ada is taken",
+    });
+    expect(errors).toEqual([]);
+    const cases = [
+      [{ when: new Date(0) }, "when"],
+      [{ name: "Ada", call: () => 1 }, "call"],
+      [{ nested: { at: [1, undefined] } }, "nested"],
+      [{ count: NaN }, "count"],
+    ] as const;
+    cases.forEach(([params, name], index) => {
+      const issue = (given(`wrong${index}`, params).validate(valid) as SchemaResult<unknown>)
+        .issues![0];
+      expect(issue.code).toBe("refineError");
+      expect(String(errors[index])).toBe(
+        `TypeError: Check "wrong${index}" gave params that hold more than JSON values, at ${name}.`,
+      );
+    });
+  });
+});
