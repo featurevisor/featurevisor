@@ -1,0 +1,13 @@
+schema: payment
+
+assertions:
+  - description: A bank transfer needs an IBAN and its holder
+    value:
+      method: bank
+    expectedIssues:
+      - path:
+          - iban
+        code: required
+      - path:
+          - holder
+        code: required

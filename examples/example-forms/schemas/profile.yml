@@ -1,0 +1,67 @@
+description: Edit an account
+
+tags:
+  - web
+
+annotationsSchema:
+  schema: formAnnotations
+
+type: object
+
+properties:
+  displayName:
+    type: string
+    minLength: 2
+    trim: true
+    annotations:
+      title: Display name
+  bio:
+    type: string
+    maxLength: 280
+    annotations:
+      title: About you
+      input: multiline
+  birthDate:
+    type: string
+    format: date
+    annotations:
+      title: Date of birth
+  interests:
+    type: array
+    items:
+      type: string
+      enum:
+        - books
+        - music
+        - games
+    maxItems: 3
+    annotations:
+      title: Interests
+  phone:
+    type: string
+    annotations:
+      title: Phone number
+  textMessages:
+    type: boolean
+    annotations:
+      title: Send me text messages
+
+required:
+  - displayName
+
+annotations:
+  title: Your profile
+  submitLabel: Save
+  order:
+    - displayName
+    - bio
+    - birthDate
+    - interests
+    - phone
+    - textMessages
+
+mutations:
+  - key: textsNeedPhone
+    conditions: input('textMessages') == true
+    mutate:
+      required:appendUnique: phone

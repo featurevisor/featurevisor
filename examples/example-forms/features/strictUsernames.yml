@@ -1,0 +1,8 @@
+description: Usernames of five characters or more
+
+bucketBy: userId
+
+rules:
+  - key: everyone
+    conditions: "*"
+    percentage: 25

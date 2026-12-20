@@ -1,0 +1,10 @@
+description: An email address we can write to
+
+type: string
+
+pattern: ^[^@\s]+@[^@\s]+$
+
+trim: true
+
+messages:
+  pattern: errors.email.pattern

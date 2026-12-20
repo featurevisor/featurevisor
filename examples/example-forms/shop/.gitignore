@@ -1,0 +1,5 @@
+node_modules
+dist
+# Copied from the Featurevisor project by `npm run datafiles`
+public/*.json
+src/datafiles

@@ -1,0 +1,5 @@
+description: Today, where the user is
+
+type: string
+
+format: date

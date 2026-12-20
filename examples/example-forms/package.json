@@ -1,0 +1,16 @@
+{
+  "name": "@featurevisor/example-forms",
+  "private": true,
+  "version": "4.21.0",
+  "description": "The project and the application that the Forms tutorial builds",
+  "scripts": {
+    "lint": "featurevisor lint",
+    "fmt": "featurevisor fmt",
+    "build": "featurevisor build",
+    "test": "featurevisor test",
+    "start": "featurevisor catalog"
+  },
+  "dependencies": {
+    "@featurevisor/cli": "4.21.0"
+  }
+}

@@ -1,0 +1,169 @@
+description: Pay for an order
+
+tags:
+  - web
+
+annotationsSchema:
+  schema: formAnnotations
+
+type: object
+
+properties:
+  deliveryAddress:
+    schema: address
+    annotations:
+      title: Delivery address
+  billingAddress:
+    schema: address
+    messages:
+      postcode:
+        required: We need the postcode your card is registered to
+    annotations:
+      title: Billing address
+  service:
+    type: string
+    enum:
+      lookup:
+        variable: deliveryServices
+      key:
+        input: deliveryAddress.country
+      ifMissing:
+        value:
+          - standard
+    annotations:
+      title: Delivery
+      default: standard
+      options:
+        standard:
+          title: Standard
+        express:
+          title: Express
+        sameDay:
+          title: Same day
+  deliverOn:
+    type: string
+    format: date
+    annotations:
+      title: Deliver on
+  items:
+    type: array
+    items:
+      type: object
+      properties:
+        sku:
+          type: string
+          pattern: ^[A-Z0-9-]+$
+          annotations:
+            title: Product code
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 9
+          annotations:
+            title: Quantity
+            default: 1
+      required:
+        - sku
+        - quantity
+    minItems: 1
+    annotations:
+      title: Products
+  total:
+    type: integer
+    minimum:
+      variable: minimumOrderTotal
+    annotations:
+      title: Total in cents
+  tip:
+    type: integer
+    minimum: 0
+    multipleOf: 50
+    annotations:
+      title: Tip in cents
+  insuredFor:
+    type: integer
+    minimum: 1
+    maximum: 5000
+    annotations:
+      title: Insure it for, in euros
+  contents:
+    type: string
+    maxLength: 100
+    annotations:
+      title: What is inside
+  payment:
+    schema: payment
+    annotations:
+      title: Payment
+  customsValue:
+    type: integer
+    minimum: 1
+    excluded: true
+    annotations:
+      title: Value for customs, in euros
+  deposit:
+    type: integer
+    minimum: 0
+    maximum:
+      attribute: depositLimit
+      ifMissing: skip
+    annotations:
+      title: Deposit in cents
+
+required:
+  - deliveryAddress
+  - service
+  - items
+  - total
+  - customsValue
+  - payment
+
+dependentRequired:
+  insuredFor:
+    - contents
+
+messages:
+  contents:
+    required: Say what is inside, so we can insure it
+  total:
+    minimum: Orders start at {minimum} cents
+
+annotations:
+  title: Checkout
+  submitLabel: Pay now
+  order:
+    - deliveryAddress
+    - billingAddress
+    - service
+    - deliverOn
+    - items
+    - total
+    - tip
+    - deposit
+    - insuredFor
+    - contents
+    - customsValue
+    - payment
+
+mutations:
+  - key: billingPostcodeOnly
+    description: Card checks need the country and postcode alone
+    conditions: "*"
+    mutate:
+      properties.billingAddress.required:
+        - country
+        - postcode
+
+  - key: switzerland
+    conditions: input('deliveryAddress.country') == 'ch'
+    mutate:
+      properties.customsValue.excluded: false
+
+issues:
+  - key: tooEarly
+    conditions: input('deliverOn') before today
+    path: deliverOn
+    params:
+      earliest:
+        attribute: today
+    message: We deliver from {earliest}

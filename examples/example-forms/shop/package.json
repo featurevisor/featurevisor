@@ -1,0 +1,24 @@
+{
+  "name": "shop",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "datafiles": "mkdir -p public src/datafiles && cp ../datafiles/featurevisor-web.json public/ && cp ../datafiles/featurevisor-web-forms.json src/datafiles/",
+    "dev": "vite",
+    "build": "vite build",
+    "translations": "node scripts/checkTranslations.js"
+  },
+  "dependencies": {
+    "@featurevisor/react": "^4.21.0",
+    "@featurevisor/schemas": "^4.21.0",
+    "@featurevisor/schemas-react": "^4.21.0",
+    "@featurevisor/sdk": "^4.21.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.3"
+  }
+}

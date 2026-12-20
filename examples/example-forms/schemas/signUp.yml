@@ -1,0 +1,219 @@
+description: Create an account
+
+tags:
+  - web
+
+annotationsSchema:
+  schema: formAnnotations
+
+type: object
+
+properties:
+  email:
+    schema: email
+    annotations:
+      title: Email address
+      placeholder: user-1@example.com
+      input: email
+      autocomplete: email
+      step: account
+  username:
+    type: string
+    minLength: 3
+    maxLength: 20
+    pattern: ^[a-z0-9_]+$
+    trim: true
+    annotations:
+      title: Username
+      help: Lowercase letters, digits and underscores
+      autocomplete: username
+      step: account
+  password:
+    type: string
+    minLength: 8
+    blank: value
+    annotations:
+      title: Password
+      input: newPassword
+      step: account
+  confirmPassword:
+    type: string
+    blank: value
+    annotations:
+      title: Confirm password
+      input: newPassword
+      step: account
+  displayName:
+    type: string
+    minLength: 2
+    maxLength: 40
+    trim: true
+    annotations:
+      title: Display name
+      help: Shown beside your reviews
+      step: profile
+  birthDate:
+    type: string
+    format: date
+    annotations:
+      title: Date of birth
+      step: profile
+  country:
+    schema: country
+    annotations:
+      title: Country
+      default: nl
+      step: profile
+  accountType:
+    type: string
+    enum:
+      - personal
+      - business
+    annotations:
+      title: Account
+      default: personal
+      options:
+        personal:
+          title: Personal
+        business:
+          title: Business
+      step: profile
+  referralCode:
+    type: string
+    pattern: ^[A-Z0-9]{8}$
+    annotations:
+      title: Referral code
+      step: confirm
+  newsletter:
+    type: boolean
+    annotations:
+      title: Send me product news
+      default: false
+      step: confirm
+  acceptTerms:
+    type: boolean
+    const: true
+    annotations:
+      title: I accept the terms
+      step: confirm
+  companyName:
+    type: string
+    minLength: 2
+    excluded: true
+    trim: true
+    annotations:
+      title: Company name
+      step: business
+  taxId:
+    type: string
+    excluded: true
+    trim: true
+    annotations:
+      title: VAT number
+      step: business
+  seats:
+    type: integer
+    minimum: 1
+    maximum: 500
+    excluded: true
+    annotations:
+      title: Seats
+      default: 5
+      step: business
+
+required:
+  - email
+  - username
+  - password
+  - confirmPassword
+  - displayName
+  - birthDate
+  - country
+  - accountType
+  - companyName
+  - taxId
+  - seats
+  - acceptTerms
+
+messages:
+  username:
+    minLength: Use at least {minLength} characters, you typed {length}
+    pattern: Use lowercase letters, digits and underscores
+    refineError: We could not check that username. Try again
+  acceptTerms:
+    required: Accept the terms to continue
+    const: Accept the terms to continue
+
+annotations:
+  title: Create your account
+  submitLabel: Create account
+  order:
+    - email
+    - username
+    - password
+    - confirmPassword
+    - displayName
+    - birthDate
+    - country
+    - accountType
+    - companyName
+    - taxId
+    - seats
+    - referralCode
+    - newsletter
+    - acceptTerms
+
+mutations:
+  - key: business
+    conditions: input('accountType') == 'business'
+    mutate:
+      properties.companyName.excluded: false
+      properties.taxId.excluded: false
+      properties.seats.excluded: false
+    mutations:
+      - key: dutchBusiness
+        conditions: input('country') == 'nl'
+        mutate:
+          properties.taxId.pattern: ^NL[0-9]{9}B[0-9]{2}$
+          properties.taxId.messages:
+            pattern: Enter a Dutch VAT number, such as NL123456789B01
+
+      - key: germanBusiness
+        conditions: input('country') == 'de'
+        mutate:
+          properties.taxId.pattern: ^DE[0-9]{9}$
+          properties.taxId.messages:
+            pattern: Enter a German VAT number, such as DE123456789
+
+  - key: germanDefault
+    conditions: country == 'de'
+    mutate:
+      properties.country.annotations.default: de
+
+  - key: strictUsernames
+    conditions: feature('strictUsernames')
+    mutate:
+      properties.username.minLength: 5
+
+issues:
+  - key: passwordsDiffer
+    conditions: input('confirmPassword') != input('password')
+    path: confirmPassword
+    message: The passwords do not match
+  - key: passwordHasUsername
+    conditions: input('password') contains input('username')
+    path: password
+    message: Choose a password without your username
+  - key: tooYoung
+    conditions: input('birthDate') after eighteenYearsAgo
+    path: birthDate
+    params:
+      latest:
+        attribute: eighteenYearsAgo
+    message: You need to be 18 or older, born on or before {latest}
+  - key: ageUnknown
+    conditions: |
+      eighteenYearsAgo notExists
+      and input('birthDate') exists
+    path: birthDate
+    message: We could not check your age. Try again later

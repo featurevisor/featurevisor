@@ -1,0 +1,83 @@
+description: Invite people to your team
+
+tags:
+  - web
+
+annotationsSchema:
+  schema: formAnnotations
+
+type: object
+
+properties:
+  invites:
+    type: array
+    items:
+      type: object
+      properties:
+        email:
+          schema: email
+          annotations:
+            title: teamInvites.email.title
+        name:
+          type: string
+          trim: true
+          annotations:
+            title: teamInvites.name.title
+        role:
+          type: string
+          enum:
+            - member
+            - admin
+          annotations:
+            title: teamInvites.role.title
+            default: member
+            options:
+              member:
+                title: teamInvites.role.member
+              admin:
+                title: teamInvites.role.admin
+      required:
+        - email
+        - role
+      annotations:
+        rowTitle: teamInvites.invite.row
+        order:
+          - email
+          - name
+          - role
+      mutations:
+        - key: adminInvite
+          conditions: input('role') == 'admin'
+          mutate:
+            required:appendUnique: name
+    minItems: 1
+    maxItems:
+      variable: inviteLimit
+    annotations:
+      title: teamInvites.invites.title
+  note:
+    type: string
+    maxLength: 200
+    trim: true
+    annotations:
+      title: teamInvites.note.title
+      input: multiline
+      help: teamInvites.note.help
+
+required:
+  - invites
+
+messages:
+  invites:
+    minItems: teamInvites.invites.minItems
+    maxItems: teamInvites.invites.maxItems
+    "[]":
+      name:
+        required: teamInvites.name.required
+
+annotations:
+  title: teamInvites.title
+  submitLabel: teamInvites.submit
+  order:
+    - invites
+    - note

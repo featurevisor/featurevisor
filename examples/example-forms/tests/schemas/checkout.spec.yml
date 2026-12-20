@@ -1,0 +1,80 @@
+schema: checkout
+
+assertions:
+  - description: Germany offers standard and express delivery
+    context:
+      today: "2026-12-19"
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: sameDay
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+    expectedIssues:
+      - path:
+          - service
+        code: enum
+
+  - description: Switzerland asks for a value for customs
+    value:
+      deliveryAddress:
+        country: ch
+    expectedConstraints:
+      - path:
+          - customsValue
+        required: true
+
+  - description: Dutch orders start at 1500 cents
+    context:
+      country: nl
+    value:
+      deliveryAddress:
+        country: nl
+        street: Damrak 1
+        postcode: 1012 LG
+        city: Amsterdam
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 1200
+      payment:
+        method: card
+        cardToken: tok_visa
+    expectedIssues:
+      - path:
+          - total
+        message: Orders start at 1500 cents
+
+  - description: Nobody pays by bank transfer while transfers are down
+    stickyVariables:
+      bankTransfers: false
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: bank
+        iban: DE89370400440532013000
+        holder: Ada Lovelace
+    expectedIssues:
+      - path:
+          - payment
+          - method
+        params:
+          refine: bankTransfersDown

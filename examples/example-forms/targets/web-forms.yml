@@ -1,0 +1,7 @@
+description: The forms of the web app, to ship inside it
+
+tag: web
+
+excludeFeatures: "*"
+
+excludeVariables: "*"
