@@ -247,6 +247,125 @@ assertions:
     });
   });
 
+  test("expectedExcluded lists every field the view leaves out, rows and another variant's included", async () => {
+    const booking = `description: A booking
+
+tags:
+  - web
+
+type: object
+
+properties:
+  accountType:
+    type: string
+    enum: [personal, business]
+  company:
+    type: string
+    excluded: true
+  payment:
+    type: object
+    oneOf:
+      - type: object
+        properties:
+          method:
+            type: string
+            const: card
+          cardToken:
+            type: string
+        required: [method]
+      - type: object
+        properties:
+          method:
+            type: string
+            const: bank
+          iban:
+            type: string
+        required: [method]
+  guests:
+    type: array
+    items:
+      type: object
+      properties:
+        idType:
+          type: string
+          enum: [passport, id]
+        passportNumber:
+          type: string
+        visa:
+          type: object
+          properties:
+            number:
+              type: string
+      mutations:
+        - key: idCard
+          conditions:
+            input: idType
+            operator: equals
+            value: id
+          mutate:
+            properties.passportNumber.excluded: true
+            properties.visa.excluded: true
+
+mutations:
+  - key: business
+    conditions:
+      input: accountType
+      operator: equals
+      value: business
+    mutate:
+      properties.company.excluded: false
+`;
+    const result = await run(
+      `schema: booking
+
+assertions:
+  - description: A person's company does not apply, nor an ID card holder's passport, nor anything inside it
+    environment: production
+    value:
+      accountType: personal
+      payment:
+        method: bank
+        cardToken: tok_1
+      guests:
+        - idType: id
+          visa:
+            number: V1
+        - idType: passport
+    expectedExcluded:
+      - [company]
+      - [payment, cardToken]
+      - [guests, 0, passportNumber]
+      - [guests, 0, visa]
+
+  - description: A business with no guests leaves nothing out
+    environment: production
+    value:
+      accountType: business
+      guests: []
+    expectedExcluded: []
+
+  - description: Wrong on purpose
+    environment: production
+    value:
+      accountType: business
+      guests:
+        - idType: id
+    expectedExcluded:
+      - [company]
+`,
+      { "schemas/booking.yml": booking },
+    );
+
+    expect(result.lint).toEqual([]);
+    expect(result.assertions.slice(0, 2)).toEqual(Array(2).fill({ passed: true, errors: [] }));
+    expect(result.assertions[2]).toEqual({
+      passed: false,
+      errors: [
+        'The excluded fields differ from expectedExcluded:\n       missing: ["company"]\n       unexpected: ["guests",0,"passportNumber"]\n       unexpected: ["guests",0,"visa"]',
+      ],
+    });
+  });
+
   test("sticky values say what a flag and a variable the schema reads answer", async () => {
     const files = {
       "attributes/userId.yml": "description: User\ntype: string\n",
@@ -529,7 +648,7 @@ assertions:
         ],
         [
           "assertions.2.expectedToBeValid",
-          "Add `expectedToBeValid`, `expectedIssues` or `expectedConstraints`.",
+          "Add `expectedToBeValid`, `expectedIssues`, `expectedConstraints` or `expectedExcluded`.",
         ],
       ]),
     );

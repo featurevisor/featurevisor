@@ -385,6 +385,12 @@ export interface SchemaAssertion {
   expectedIssues?: ExpectedSchemaIssue[];
   /** The constraints fields have for the value and context, such as which a stage requires. */
   expectedConstraints?: ExpectedSchemaConstraints[];
+  /**
+   * Every field the view of the value leaves out, in any order, each as object
+   * keys and array indices, such as `[guests, 0, passportNumber]`. A field
+   * inside an excluded one is not listed. An empty list expects none.
+   */
+  expectedExcluded?: (string | number)[][];
 }
 
 /** A spec for a schema applications validate data against. */

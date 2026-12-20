@@ -290,6 +290,7 @@ export function applyCombinationToSchemaAssertion(
       "expectedToBeValid",
       "expectedIssues",
       "expectedConstraints",
+      "expectedExcluded",
     ],
     combination,
   );

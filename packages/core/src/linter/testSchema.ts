@@ -1012,6 +1012,15 @@ export function getTestAuthoringShapes(
                     ),
                 )
                 .optional(),
+              expectedExcluded: z
+                .array(
+                  z
+                    .array(z.union([z.string(), z.number()]), {
+                      error: "Write each excluded field as a list, such as [address, city].",
+                    })
+                    .min(1, "An excluded field's path names at least one key."),
+                )
+                .optional(),
             })
             .strict()
             .superRefine((assertion, ctx) => {
@@ -1039,12 +1048,14 @@ export function getTestAuthoringShapes(
               if (
                 assertion.expectedToBeValid === undefined &&
                 !assertion.expectedIssues &&
-                !assertion.expectedConstraints
+                !assertion.expectedConstraints &&
+                !assertion.expectedExcluded
               ) {
                 ctx.addIssue({
                   code: "custom",
                   path: ["expectedToBeValid"],
-                  message: "Add `expectedToBeValid`, `expectedIssues` or `expectedConstraints`.",
+                  message:
+                    "Add `expectedToBeValid`, `expectedIssues`, `expectedConstraints` or `expectedExcluded`.",
                 });
               }
               if (assertion.expectedToBeValid === true && assertion.expectedIssues?.length) {

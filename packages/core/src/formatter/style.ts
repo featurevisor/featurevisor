@@ -252,6 +252,7 @@ export const HOUSE_STYLE = {
       "expectedToBeValid",
       "expectedIssues",
       "expectedConstraints",
+      "expectedExcluded",
       "checks",
       "children",
     ],
