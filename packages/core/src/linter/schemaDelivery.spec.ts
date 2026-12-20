@@ -160,6 +160,67 @@ messages:
     ]);
   });
 
+  test("an open object words a key it requires under the key, and its values under *", async () => {
+    const localizedText = (messages: string) => `description: Text in several languages
+
+type: object
+
+properties:
+  en:
+    type: string
+
+additionalProperties:
+  type: string
+  maxLength: 20
+
+required:
+  - en
+  - nl
+
+dependentRequired:
+  nl:
+    - de
+
+messages:
+${messages}`;
+    const lintMessages = async (messages: string) =>
+      (await lint({ "schemas/localizedText.yml": localizedText(messages) })).map(
+        ({ message, at }) => [at.join("."), message],
+      );
+
+    expect(
+      await lintMessages(`  en:
+    required: Write it in English
+  nl:
+    required: Write it in Dutch too
+  de:
+    required: German comes with Dutch
+  "*":
+    maxLength: Keep it under {maxLength} characters
+`),
+    ).toEqual([]);
+    expect(
+      await lintMessages(`  "*":
+    required: Write every language
+  nl:
+    maxLength: Shorter
+`),
+    ).toEqual([
+      [
+        "messages.*.required",
+        'A missing key is worded under its own key, such as `nl: { required: ... }`, never under "*", which words the values the object allows.',
+      ],
+      [
+        "messages.nl.maxLength",
+        '"nl" is a key the object requires, so its own messages word only `required`. Word its value under "*".',
+      ],
+    ]);
+    // A key it does not require has no messages of its own.
+    expect(await lintMessages(`  fr:\n    required: French\n`)).toEqual([
+      ["messages.fr", expect.stringContaining('Unknown field "fr" in messages')],
+    ]);
+  });
+
   test("an empty message is an error", async () => {
     const errors = await lint({
       "schemas/coupon.yml": 'description: A coupon\n\ntype: string\n\nmessages:\n  pattern: " "\n',

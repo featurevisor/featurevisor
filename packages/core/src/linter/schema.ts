@@ -676,12 +676,27 @@ function resolveMessageNode(
   return schema;
 }
 
-/** The nodes a field of `node` can be, through `schema` references and `oneOf` branches. */
+/** Whether an open object asks for a key its `properties` do not list, through `required` or `dependentRequired`. */
+function requiresOpenKey(node: SchemaLike, key: string): boolean {
+  if (!node.additionalProperties) return false;
+  if (node.properties && Object.prototype.hasOwnProperty.call(node.properties, key)) return false;
+  const brought = Object.values(node.dependentRequired || {}).flatMap((keys) =>
+    Array.isArray(keys) ? keys : [],
+  );
+  const { required } = node as { required?: unknown };
+  return (Array.isArray(required) && required.includes(key)) || brought.includes(key);
+}
+
+/**
+ * The nodes a field of `node` can be, through `schema` references and `oneOf`
+ * branches, and whether it is a key an open object requires without listing
+ * it, which is worded under its own key when it is missing.
+ */
 function messageFieldNodes(
   node: SchemaLike | undefined,
   field: string,
   schemasByKey: Record<string, Schema>,
-): { found: boolean; nodes: SchemaLike[] } {
+): { found: boolean; nodes: SchemaLike[]; openKey?: boolean } {
   const resolved = resolveMessageNode(node, schemasByKey);
   if (!resolved) return { found: false, nodes: [] };
   // A node with variants shares the fields beside its `oneOf` with every one of them.
@@ -691,10 +706,13 @@ function messageFieldNodes(
       )
     : [resolved];
   let found = false;
+  let openKey = false;
   const nodes: SchemaLike[] = [];
   for (const branch of branches) {
     if (!branch) continue;
-    if (field === "[]") {
+    if (field !== "[]" && field !== "*" && requiresOpenKey(branch, field)) {
+      found = openKey = true;
+    } else if (field === "[]") {
       if (branch.type !== "array") continue;
       found = true;
       const items = resolveMessageNode(branch.items, schemasByKey);
@@ -713,7 +731,7 @@ function messageFieldNodes(
       if (property) nodes.push(property);
     }
   }
-  return { found, nodes };
+  return { found, nodes, ...(openKey ? { openKey } : {}) };
 }
 
 /**
@@ -730,12 +748,35 @@ export function refineSchemaMessages(
   const messages = node.messages;
   if (!messages || typeof messages !== "object" || Array.isArray(messages)) return;
 
+  /**
+   * `within` says what the map words besides fields: the values an open object
+   * allows, under `"*"`, which are never missing, or a key it requires without
+   * listing it, whose own messages word only it missing.
+   */
   const visit = (
     owners: SchemaLike[],
     entries: Record<string, unknown>,
     path: (string | number)[],
+    within?: { values: true } | { openKey: string },
   ) => {
     for (const [key, value] of Object.entries(entries)) {
+      if (within && "openKey" in within && (typeof value !== "string" || key !== "required")) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `"${within.openKey}" is a key the object requires, so its own messages word only \`required\`. Word its value under "*".`,
+          path: [...path, key],
+        });
+        continue;
+      }
+      if (within && "values" in within && key === "required" && typeof value === "string") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            'A missing key is worded under its own key, such as `nl: { required: ... }`, never under "*", which words the values the object allows.',
+          path: [...path, key],
+        });
+        continue;
+      }
       if (typeof value === "string") {
         const params = SCHEMA_ISSUE_PARAMS[key];
         if (!params) {
@@ -763,9 +804,11 @@ export function refineSchemaMessages(
       if (owners.length === 0) continue;
       const children: SchemaLike[] = [];
       let found = false;
+      let openKey = false;
       for (const owner of owners) {
         const field = messageFieldNodes(owner, key, schemasByKey);
         if (field.found) found = true;
+        if (field.openKey) openKey = true;
         children.push(...field.nodes);
       }
       if (!found) {
@@ -781,7 +824,16 @@ export function refineSchemaMessages(
         });
         continue;
       }
-      visit(children, value as Record<string, unknown>, [...path, key]);
+      visit(
+        children,
+        value as Record<string, unknown>,
+        [...path, key],
+        openKey && children.length === 0
+          ? { openKey: key }
+          : key === "*"
+            ? { values: true }
+            : undefined,
+      );
     }
   };
 
