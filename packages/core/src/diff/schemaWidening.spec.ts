@@ -163,6 +163,13 @@ describe("describeSchemaWidening", () => {
       .toEqual([reason]);
     // Two of the same match nothing between them, so one fewer lets everything through.
     expect(ask([text, text], [text])).toEqual([reason]);
+    // Each branch is its own counterpart, wherever it moved to.
+    const [short, long] = [3, 7].map((maxLength) => ({ type: "string", maxLength }));
+    expect(ask([short, long], [long, short])).toEqual([]);
+    expect(ask([long, short], [short, long])).toEqual([]);
+    expect(ask([long, short, short], [short, long, short])).toEqual([]);
+    expect(ask([long, short, short], [long, short])).toEqual([reason]);
+    expect(ask([short, long], [long, { type: "string", maxLength: 2 }])).toEqual([reason]);
 
     // In another order, or with a branch more that meets neither, nothing is lost.
     expect(ask([text, skip, whole], [whole, skip, text])).toEqual([]);
@@ -171,6 +178,40 @@ describe("describeSchemaWidening", () => {
     expect(ask([{ oneOf: [{ const: 1 }, { const: 2 }] }, text], [text])).toEqual([]);
     // A reference and the `null` that makes it nullable never meet.
     expect(ask([{ schema: "address" }, { const: null }], [{ schema: "address" }])).toEqual([]);
+  });
+
+  test("branches no value can match both of lose nothing when one takes less", () => {
+    const pair = (one: unknown, other: unknown, less: unknown) =>
+      describeSchemaWidening({ oneOf: [one, other] }, { oneOf: [less, other] });
+    const named = (fields: object, required = Object.keys(fields)) => ({
+      type: "object",
+      properties: fields,
+      required,
+    });
+    const text = (maxLength: number) => ({ type: "string", maxLength });
+
+    // By their limits, by a key the other does not have, and by a key both give another value.
+    expect(
+      pair(
+        { type: "integer", maximum: 5 },
+        { type: "integer", minimum: 10 },
+        { type: "integer", maximum: 4 },
+      ),
+    ).toEqual([]);
+    expect(
+      pair(named({ iban: text(9) }), named({ card: text(9) }), named({ iban: text(5) })),
+    ).toEqual([]);
+    expect(
+      pair(
+        named({ kind: { enum: ["a", "b"] }, n: text(9) }),
+        named({ kind: { const: "c" }, n: text(9) }),
+        named({ kind: { enum: ["a"] }, n: text(9) }),
+      ),
+    ).toEqual([]);
+    // A key either may leave out tells them apart for no one.
+    expect(pair(named({ iban: text(9) }, []), named({ card: text(9) }, []), named({}, []))).toEqual(
+      ["oneOf can match one branch where it matched several"],
+    );
   });
 
   test("tells variants apart by the type of their constant as well", () => {
@@ -212,6 +253,15 @@ describe("describeSchemaWidening", () => {
       "maximum is skipped when a table is missing",
     ]);
     expect(describeSchemaWidening(limit(1, "skip"), limit(1))).toEqual([]);
+    // It used 0 for a key that was not there, and now waits for the key, letting any value through.
+    expect(describeSchemaWidening(limit(1, { value: 0 }), limit(1))).toEqual([
+      'maximum waits for "key", where it used another value',
+    ]);
+    const read = (ifMissing?: unknown) => ({
+      type: "integer",
+      maximum: { variable: "cap", ...(ifMissing ? { ifMissing } : {}) },
+    });
+    expect(describeSchemaWidening(read({ value: 0 }), read())).toEqual([]);
   });
 
   test("a schema that becomes nullable gains a branch", () => {
@@ -519,6 +569,88 @@ describe("diff: widening a delivered schema", () => {
         targets: ["web"],
       },
     ]);
+  });
+
+  describe("a schema that only narrows, where another refers to it", () => {
+    const short = (maxLength: number) =>
+      `description: Short\ntags: [web]\ntype: string\nmaxLength: ${maxLength}\n`;
+    const schema = (body: string) => `description: Another\ntags: [web]\n${body}`;
+    const reason = "oneOf can match one branch where it matched several";
+
+    /** What narrowing `short` from 5 to 2 says of every schema. */
+    const narrowed = (files: Record<string, string>) => {
+      write("schemas/short.yml", short(5));
+      for (const [key, body] of Object.entries(files)) write(`schemas/${key}.yml`, schema(body));
+      const from = commit();
+      write("schemas/short.yml", short(2));
+      const to = commit();
+      const result = diffDefinitions(root, getProjectConfig(root), { from, to });
+      return result.widened.map(({ key, reasons, targets }) => [key, reasons, targets]);
+    };
+
+    test.each([
+      [
+        "in a branch",
+        { text: "oneOf:\n  - type: string\n  - schema: short\n" },
+        ["text", [reason]],
+      ],
+      [
+        "in a branch, through another reference",
+        { mid: "schema: short\n", text: "oneOf:\n  - type: string\n  - schema: mid\n" },
+        ["text", [reason]],
+      ],
+      [
+        "in a field of a branch, two schemas away",
+        {
+          name: "type: object\nproperties:\n  last: { schema: short }\n",
+          text: "type: object\nproperties:\n  who:\n    oneOf:\n      - { type: object, properties: { last: { type: string } } }\n      - schema: name\n",
+        },
+        ["text", [`who.${reason}`]],
+      ],
+    ])("lets a value through that matched it too, %s", (_name, files, [key, reasons]) => {
+      expect(narrowed(files as never)).toEqual([[key, reasons, ["web"]]]);
+    });
+
+    test.each([
+      ["no branch", { text: "type: object\nproperties:\n  name: { schema: short }\n" }],
+      ["a nullable one", { text: "oneOf:\n  - schema: short\n  - const: null\n" }],
+      ["a branch of another type", { text: "oneOf:\n  - schema: short\n  - type: integer\n" }],
+      [
+        "variants, which one field tells apart",
+        {
+          text: "type: object\noneOf:\n  - type: object\n    properties: { kind: { const: a }, name: { schema: short } }\n    required: [kind]\n  - type: object\n    properties: { kind: { const: b }, name: { type: string } }\n    required: [kind]\n",
+        },
+      ],
+      [
+        "a schema that comes back to itself",
+        {
+          text: "type: object\nproperties:\n  name: { schema: short }\n  next:\n    oneOf:\n      - schema: text\n      - const: null\n",
+        },
+      ],
+    ])("is silent for %s", (_name, files) => {
+      expect(narrowed(files as never)).toEqual([]);
+    });
+
+    test("lets a value through where the limit is a variable's, in one environment", () => {
+      write(
+        "featurevisor.config.js",
+        'module.exports = { tags: ["web"], environments: ["staging", "production"] };\n',
+      );
+      const cap = (staging: number) =>
+        `description: Cap\ntags: [web]\ntype: integer\ndefaultValue: 5\noverrides:\n  staging:\n    - key: all\n      conditions: "*"\n      value: ${staging}\n  production: []\n`;
+      write("variables/cap.yml", cap(5));
+      write(
+        "schemas/text.yml",
+        schema("oneOf:\n  - type: string\n  - type: string\n    maxLength: { variable: cap }\n"),
+      );
+      const from = commit();
+      write("variables/cap.yml", cap(2));
+      const to = commit();
+
+      expect(diffDefinitions(root, getProjectConfig(root), { from, to }).widened).toEqual([
+        { key: "text", reasons: [`${reason} in staging`], targets: ["web"] },
+      ]);
+    });
   });
 
   test("--fail-on=widening exits with 1 when a delivered schema widens, and 0 without it", async () => {

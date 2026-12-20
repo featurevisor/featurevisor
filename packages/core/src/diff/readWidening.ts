@@ -312,6 +312,26 @@ function describeUse(use: Use, before: Given[], after: Given[]): string[] {
 }
 
 /**
+ * Whether a variable a delivered node itself reads, to decide whether a value
+ * passes, gives someone another value than before.
+ */
+export function readsChanged(
+  node: unknown,
+  sides: { before: ReadSide; after: ReadSide },
+  environment: string | undefined,
+  config: InheritConfig,
+): boolean {
+  return usesOf(node).some((use) => {
+    const was = givenBy(use.source, sides.before, environment, config);
+    const now = givenBy(use.source, sides.after, environment, config);
+    // Without a limit to weigh it by, any change counts.
+    return was && now
+      ? describeUse({ ...use, limit: undefined }, was, now).length > 0
+      : Boolean(was) !== Boolean(now);
+  });
+}
+
+/**
  * How a delivered schema lets more values through because a variable it reads
  * changed, where the schema reads it the same way on both sides. A limit that
  * is read is weighed as a written one is, by its default and by each override
@@ -338,10 +358,12 @@ export function weighReadWidening(
   environment: string | undefined,
   config: InheritConfig,
 ): { reason: string; types: boolean }[] {
-  const unchanged = new Set(usesOf(before).map(show));
+  // A branch that moved still reads what it read.
+  const idOf = (use: Use) => show({ ...use, at: use.at.replace(/\boneOf\[\d+\]/g, "oneOf[]") });
+  const unchanged = new Set(usesOf(before).map(idOf));
   const reasons = new Map<string, boolean>();
   for (const use of usesOf(after)) {
-    if (!unchanged.has(show(use))) continue;
+    if (!unchanged.has(idOf(use))) continue;
     const was = givenBy(use.source, sides.before, environment, config);
     const now = givenBy(use.source, sides.after, environment, config);
     if (was && now)

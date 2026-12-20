@@ -27,13 +27,15 @@ import { DiffGit, diffError, type DiffSelection, type GitFile } from "./git";
 import { formatFeaturevisorCLIError } from "../error";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import { getTargetSchemaKeys } from "../targeting";
-import { weighReadWidening, type ReadSide } from "./readWidening";
+import { readsChanged, weighReadWidening, type ReadSide } from "./readWidening";
 import {
   changesTypes,
   describeByEnvironment,
   describeInputWidening,
   describeSchemaWidening,
+  type Sides,
 } from "./schemaWidening";
+import { sidesOf } from "./wideningSides";
 import { resolveSchemaEnvironment, toDatafileSchema } from "../builder/schemas";
 import { getEmbeddedSchemas, hasEmbed, type SchemaNode } from "../schemaNodes";
 
@@ -132,21 +134,39 @@ function deliveredSchema(
   }
 }
 
+/** A side's schemas as one environment delivers them, each built once something asks for it. */
+function deliveredSchemas(
+  schemas: Record<string, Schema>,
+  environment: string | undefined,
+  config: ProjectConfig,
+): Record<string, unknown> {
+  const delivered: Record<string, unknown> = {};
+  for (const key of Object.keys(schemas)) {
+    let built: { schema: unknown } | undefined;
+    Object.defineProperty(delivered, key, {
+      enumerable: true,
+      get: () =>
+        (built ||= { schema: deliveredSchema(schemas[key], environment, config, schemas) }).schema,
+    });
+  }
+  return delivered;
+}
+
 /**
- * How a schema change widens what each environment's datafile delivers, and
- * whether a change that widens one can change the types generated from it.
+ * How a change widens what each environment's datafile delivers of one schema,
+ * and whether a change that widens one can change the types generated from it.
  */
 function describeDeliveredWidening(
-  before: unknown,
-  after: unknown,
+  key: string,
   config: ProjectConfig,
-  sides: { before: Record<string, Schema>; after: Record<string, Schema> },
+  sidesIn: (environment: string | undefined) => Sides,
 ): { reasons: string[]; types: boolean } {
   let types = false;
   const reasons = describeByEnvironment(config.environments, (environment) => {
-    const was = deliveredSchema(before, environment, config, sides.before);
-    const now = deliveredSchema(after, environment, config, sides.after);
-    const found = describeSchemaWidening(was, now);
+    const sides = sidesIn(environment);
+    const now = sides.after[key];
+    const was = sides.before[key] ?? now;
+    const found = describeSchemaWidening(was, now, [], sides);
     if (found.length > 0 && changesTypes(was, now)) types = true;
     return found;
   });
@@ -438,8 +458,8 @@ export function diffDefinitions(
     }
     return sides;
   };
-  /** Schemas whose files changed, by set, to find the schemas that embed them. */
-  const changedSchemas: Array<{ key: string; set?: string }> = [];
+  /** Schemas whose files changed, by set, to weigh them, and those that embed or refer to them. */
+  const changedSchemas: Array<{ key: string; set?: string; kind: EntityChange["kind"] }> = [];
   /** The signatures of added and removed definitions' values, to find renames among them */
   const signatures = new Map<EntityChange, string>();
   /** Added and removed definitions' values as compared, for test specs that follow a rename */
@@ -492,16 +512,7 @@ export function diffDefinitions(
     if (entity.entity === "test" && isScenarioSpec(next ?? previous)) {
       entity.entity = "scenario";
     }
-    if (entity.entity === "schema") changedSchemas.push({ key: entity.key, set: entity.set });
-    if (entity.entity === "schema" && kind === "changed") {
-      const { reasons, types } = describeDeliveredWidening(
-        withBuiltConditions("schema", previous, view),
-        withBuiltConditions("schema", next, view),
-        configOf(entity.set),
-        schemasOn(entity.set),
-      );
-      widens(entity.key, entity.set, reasons, types);
-    }
+    if (entity.entity === "schema") changedSchemas.push({ key: entity.key, set: entity.set, kind });
     const change: EntityChange = { ...entity, file, kind, changes, details: [] };
     const subject = subjectOf(entity.entity, next ?? previous);
     if (subject) change.subject = subject;
@@ -540,29 +551,6 @@ export function diffDefinitions(
   for (const change of result.changes) {
     if (change.kind !== "error") result.summary[change.kind]++;
   }
-  // A schema that embeds a changed schema changes with it, in the environments that embed it,
-  // though its own file did not change.
-  const changedKeys = new Set(changedSchemas.map(({ key, set }) => `${set ?? ""}\u0000${key}`));
-  for (const set of new Set(changedSchemas.map((changed) => changed.set))) {
-    const sides = schemasOn(set);
-    for (const [key, root] of Object.entries(sides.after)) {
-      if (changedKeys.has(`${set ?? ""}\u0000${key}`) || !hasEmbed(root)) continue;
-      const embedsChanged = [root, sides.before[key]].some((side) =>
-        getEmbeddedSchemas(side).some((embedded) =>
-          changedKeys.has(`${set ?? ""}\u0000${embedded}`),
-        ),
-      );
-      if (!embedsChanged) continue;
-      const { reasons, types } = describeDeliveredWidening(
-        sides.before[key] ?? root,
-        root,
-        configOf(set),
-        sides,
-      );
-      widens(key, set, reasons, types);
-    }
-  }
-  // A schema whose limits are read from a variable changes with it too.
   const fileOf = new Map(
     Array.from(identified).map(([file, { entity, key, set }]) => [
       `${entity}\u0000${set ?? ""}\u0000${key}`,
@@ -585,20 +573,51 @@ export function diffDefinitions(
   const sources = result.changes.filter(
     ({ entity, kind }) => kind === "changed" && (entity === "variable" || entity === "feature"),
   );
-  for (const set of new Set(sources.map((change) => change.set))) {
+  for (const set of new Set([...changedSchemas, ...sources].map((changed) => changed.set))) {
     const schemas = schemasOn(set);
     const setConfig = configOf(set);
     const reads = { before: readSide(before, set), after: readSide(after, set) };
+    const known = new Map<string | undefined, Sides>();
+    const sidesIn = (environment: string | undefined) => {
+      let sides = known.get(environment);
+      if (!sides) {
+        sides = sidesOf(
+          deliveredSchemas(schemas.before, environment, setConfig),
+          deliveredSchemas(schemas.after, environment, setConfig),
+          (node) => readsChanged(node, reads, environment, setConfig),
+        );
+        known.set(environment, sides);
+      }
+      return sides;
+    };
+    const weigh = (key: string) => {
+      const { reasons, types } = describeDeliveredWidening(key, setConfig, sidesIn);
+      widens(key, set, reasons, types);
+    };
+    const changed = changedSchemas.filter((each) => each.set === set);
+    const changedKeys = new Set(changed.map(({ key }) => key));
+    for (const { key, kind } of changed) if (kind === "changed") weigh(key);
     for (const [key, root] of Object.entries(schemas.after)) {
-      const previous = schemas.before[key];
-      if (!previous) continue;
+      if (changedKeys.has(key)) continue;
+      // A schema that embeds a changed schema changes with it, in the environments that embed it,
+      // though its own file did not change.
+      const embedsChanged =
+        hasEmbed(root) &&
+        [root, schemas.before[key]].some((side) =>
+          getEmbeddedSchemas(side).some((embedded) => changedKeys.has(embedded)),
+        );
+      // A value that matched two branches can match one once what either refers to takes less.
+      if (embedsChanged || JSON.stringify(root).includes('"oneOf"')) weigh(key);
+    }
+    // A schema whose limits are read from a variable changes with it too.
+    if (!sources.some((change) => change.set === set)) continue;
+    for (const key of Object.keys(schemas.after)) {
+      if (!schemas.before[key]) continue;
       let types = false;
       const reasons = describeByEnvironment(setConfig.environments, (environment) => {
+        const sides = sidesIn(environment);
         const weighed = weighReadWidening(
-          [
-            deliveredSchema(previous, environment, setConfig, schemas.before),
-            deliveredSchema(root, environment, setConfig, schemas.after),
-          ],
+          [sides.before[key], sides.after[key]],
           reads,
           environment,
           setConfig,
