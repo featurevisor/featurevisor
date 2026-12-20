@@ -31,6 +31,7 @@ import { valueMatchesSchema } from "./featureSchema";
 import { findReservedSchemaNames } from "./reservedNames";
 import { getSchemaAnnotationFindings } from "./schemaAnnotations";
 import { containsEmbed } from "./schemaEmbed";
+import { changesReading } from "./schemaReading";
 import { getSchemaReadFindings } from "./schemaReads";
 
 type Node = SchemaNode;
@@ -513,6 +514,15 @@ export function getSchemaMutationFindings(
         findings.push({
           path: at,
           message: `A mutation cannot change \`${vocabulary}\`, a vocabulary lint checks annotations against, which never reaches a datafile.`,
+        });
+        return;
+      }
+      // How a field is read stays the same, so a form can tell what it will send.
+      if (changesReading(operation, target)) {
+        findings.push({
+          path: at,
+          message:
+            "A mutation cannot change `blank` or `trim`, so a field is read the same whatever matches. Set them on the field, and write the same ones when a mutation writes the field whole.",
         });
         return;
       }

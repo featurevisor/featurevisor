@@ -1,5 +1,6 @@
 import type { Schema, SchemaKey, SchemaMessages, Value } from "@featurevisor/types";
 import { isRead } from "@featurevisor/schemas/internal";
+import { refineReadingKeywords } from "./schemaReading";
 import { z } from "zod";
 
 import type { ProjectConfig } from "../config";
@@ -1129,6 +1130,19 @@ export function getSchemaZodSchema(
         uniqueItems: z.boolean().optional(),
         required: z.array(z.string()).optional(),
         dependentRequired: dependentRequiredZodSchema.optional(),
+        // How a schema file's fields are read. A variable's values are read as written.
+        ...(projectConfig
+          ? {
+              excluded: z.boolean().optional(),
+              blank: z
+                .enum(["absent", "value"], {
+                  error:
+                    "`blank` is `absent`, so a field left empty counts as missing, or `value`.",
+                })
+                .optional(),
+              trim: z.boolean().optional(),
+            }
+          : {}),
         properties: z.record(z.string(), schemaZodSchema).optional(),
         additionalProperties: z.union([z.literal(true), schemaZodSchema]).optional(),
         messages: schemaMessagesZodSchema.optional(),
@@ -1195,6 +1209,9 @@ export function getSchemaZodSchema(
       .superRefine((data, ctx) => refineMinimumMaximum(written(data), [], ctx))
       .superRefine((data, ctx) => refineNumberKeywords(written(data), [], ctx))
       .superRefine((data, ctx) => refineDependentRequired(data, [], ctx))
+      .superRefine((data, ctx) => {
+        if (projectConfig) refineReadingKeywords(data, ctx, root, schemasByKey);
+      })
       // Schema files are new, so their patterns compile with `u` from the start.
       .superRefine((data, ctx) =>
         refineStringLengthPattern(written(data), [], ctx, projectConfig ? "error" : "warning"),

@@ -23,7 +23,9 @@ export const LINT_WARNING_CODES = [
   "pattern_without_unicode",
   "schema_embed_order",
   "schema_embed_varies",
+  "schema_field_never_applies",
   "self_comparison",
+  "tighten_empty",
   "untyped_condition",
   "value_from_enum",
 ] as const;

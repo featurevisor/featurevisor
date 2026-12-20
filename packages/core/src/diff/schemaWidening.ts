@@ -312,6 +312,16 @@ export function describeSchemaWidening(
     }
   }
 
+  if (after.excluded === true && before.excluded !== true)
+    reasons.push(`${label(path)} is excluded, so nothing about it is judged`);
+  // Empty input can pass where it failed a length, or fail where it met a requirement, so either is listed.
+  for (const [keyword, now, was] of [
+    ["blank", "an empty value as missing", "an empty value like any other"],
+    ["trim", "text without the white space around it", "text as given"],
+  ] as const)
+    if (before[keyword] !== after[keyword])
+      reasons.push(`${label(path)} reads ${after[keyword] ? now : was}`);
+
   bound(before, after, "minimum", path, reasons, "lowered");
   bound(before, after, "maximum", path, reasons, "raised");
   bound(before, after, "exclusiveMinimum", path, reasons, "lowered");

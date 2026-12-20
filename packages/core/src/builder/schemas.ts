@@ -18,6 +18,7 @@ import {
 } from "../datasource/dependencies";
 import { visitConditionLocations } from "../datasource/conditionLocations";
 import {
+  canBeBlank,
   hasEmbed,
   isSchemaNode,
   mapSchemaChildren,
@@ -26,6 +27,7 @@ import {
 } from "../schemaNodes";
 import { getSchemaReadSources } from "../schemaReads";
 import { getSchemaClosure, getSchemaReferences } from "../targeting";
+import type { SchemaInputConfig } from "../config";
 import { resolveForEnvironment, type InheritConfig } from "./environments";
 import { generateHashFromString } from "./hashes";
 import { mutationEntries } from "./mutationEntries";
@@ -79,6 +81,9 @@ const DATAFILE_KEY_ORDER = [
   "required",
   "dependentRequired",
   "additionalProperties",
+  "excluded",
+  "blank",
+  "trim",
   "messages",
   "annotations",
   "mutations",
@@ -98,6 +103,10 @@ export interface DatafileSchemaOptions {
   annotations?: boolean;
   /** Writes mutations' conditions as JSON text, as features' are with the project's `stringify`. */
   stringify?: boolean;
+  /** How fields read what people enter where they do not say, from the project's `schemaInput`. */
+  input?: SchemaInputConfig;
+  /** The project's schemas, for what a field's branches reference. */
+  schemasByKey?: Record<string, Schema>;
 }
 
 /** A `mutate` map or list compiled into the operations the SDK applies, in order. */
@@ -532,15 +541,78 @@ function stripNode(node: unknown, options: DatafileSchemaOptions, root = false):
 }
 
 /**
+ * A stripped node with how its fields read what people enter written on each:
+ * `blank: absent` and `trim: true`, its own or the project's, and neither when
+ * a value is read as given, which is what a runtime does without them. A
+ * runtime then knows no setting, and a node reads the same wherever it is
+ * referenced from.
+ */
+function withReading(node: unknown, options: DatafileSchemaOptions, field: boolean): unknown {
+  if (!isSchemaNode(node)) return node;
+  const { blank: blankByDefault, trim: trimByDefault } = options.input || {};
+  const copy: Record<string, unknown> = { ...node };
+  const isText = node.type === "string";
+  if (node.trim === undefined ? trimByDefault === true && isText : node.trim) copy.trim = true;
+  else delete copy.trim;
+  // Only a field can be absent, so a list's items and a `oneOf`'s branches are left alone.
+  const blank =
+    node.blank ??
+    (field && canBeBlank(node, options.schemasByKey || {}) ? blankByDefault : undefined);
+  if (blank === "absent") copy.blank = "absent";
+  else delete copy.blank;
+
+  /** A node a mutation writes, which is a field when its path ends at one. */
+  const written = (child: unknown, path: ReadonlyArray<unknown>) => {
+    const [before, last] = path.slice(-2);
+    return withReading(child, options, before === "properties" || last === "additionalProperties");
+  };
+  if (isSchemaNode(node.properties))
+    copy.properties = Object.fromEntries(
+      Object.entries(node.properties).map(([key, child]) => [
+        key,
+        withReading(child, options, true),
+      ]),
+    );
+  if (isSchemaNode(node.additionalProperties))
+    copy.additionalProperties = withReading(node.additionalProperties, options, true);
+  if (isSchemaNode(node.items)) copy.items = withReading(node.items, options, false);
+  if (Array.isArray(node.oneOf))
+    copy.oneOf = node.oneOf.map((branch) => withReading(branch, options, false));
+  if (Array.isArray(node.mutations))
+    copy.mutations = (node.mutations as { operations: SchemaMutationOperation[] }[]).map(
+      (mutation) => ({
+        ...mutation,
+        operations: mutation.operations.map((operation) => {
+          if (!("value" in operation)) return operation;
+          const { path, value } = operation;
+          const nodesIn = writtenSchemaNodes(schemaPathEnd(path), value);
+          if (nodesIn.length === 0) return operation;
+          if (nodesIn[0].path.length === 0)
+            return { ...operation, value: written(nodesIn[0].node, path) };
+          const nodes = nodesIn.map(
+            ({ node: each, path: [part] }) => [part, written(each, [...path, part])] as const,
+          );
+          return {
+            ...operation,
+            value: Array.isArray(value) ? nodes.map(([, each]) => each) : Object.fromEntries(nodes),
+          };
+        }),
+      }),
+    );
+  return Object.fromEntries(datafileKeys(copy).map((key) => [key, copy[key]]));
+}
+
+/**
  * A schema as a datafile carries it: rules, `schema` references, `messages`
  * and `annotations` as authored, without `description`, `promotable`,
- * `metadata`, `tags` and the vocabularies.
+ * `metadata`, `tags` and the vocabularies, and with how each field reads
+ * what people enter.
  */
 export function toDatafileSchema(
   schema: Schema,
   options: DatafileSchemaOptions = {},
 ): DatafileSchema {
-  return stripNode(schema, options, true) as DatafileSchema;
+  return withReading(stripNode(schema, options, true), options, true) as DatafileSchema;
 }
 
 /**
@@ -562,7 +634,8 @@ export function buildSchemasSection(
   hashOf: (kind: SchemaReadKind, key: string) => string = () => "",
 ): Record<string, DatafileSchema> {
   const entries: Record<string, DatafileSchema> = {};
-  for (const key of schemaKeys) entries[key] = toDatafileSchema(schemasByKey[key], options);
+  for (const key of schemaKeys)
+    entries[key] = toDatafileSchema(schemasByKey[key], { schemasByKey, ...options });
   return hashSchemasSection(entries, hashOf);
 }
 

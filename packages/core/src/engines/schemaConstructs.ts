@@ -17,6 +17,10 @@ const KEYWORDS: Record<string, EngineConstructId> = {
   exclusiveMaximum: "schema.exclusiveBounds",
   multipleOf: "schema.multipleOf",
   dependentRequired: "schema.dependentRequired",
+  // `blank` is none: a project's own setting writes it on every field, and an SDK
+  // from before reads an empty value like any other, as it always has.
+  excluded: "schema.excluded",
+  trim: "schema.trim",
 };
 
 /** The values of `format` that came after schemas did. */
@@ -29,6 +33,8 @@ const FORMATS: Record<string, EngineConstructId> = {
 
 /** The construct a node's keyword is with its value, when it is one. */
 function keywordConstruct(keyword: string, value: unknown): EngineConstructId | undefined {
+  // Text is read as given without it, as before.
+  if (keyword === "trim" && value !== true) return undefined;
   if (keyword === "format") return typeof value === "string" ? FORMATS[value] : undefined;
   return Object.prototype.hasOwnProperty.call(KEYWORDS, keyword) ? KEYWORDS[keyword] : undefined;
 }

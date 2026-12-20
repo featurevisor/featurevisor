@@ -33,6 +33,8 @@ function forEngine(node: unknown): unknown {
   const copy: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(mapSchemaChildren(node, forEngine))) {
     if (AUTHORING_ONLY_FIELDS.includes(key)) continue;
+    // Lint holds what a file writes to the rules, as it is written. How input is read is a form's.
+    if (key === "excluded" || key === "blank" || key === "trim") continue;
     // A limit read when validating is none lint can hold a value to.
     if (READ_KEYWORDS.includes(key) && isRead(value)) continue;
     if (key === "type" && value === "json") copy[key] = "string";

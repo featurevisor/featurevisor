@@ -118,6 +118,32 @@ const cases = [
     },
     {},
   ],
+  // Fields left empty, text with white space around it, and fields that do not apply.
+  [
+    "membership",
+    {
+      accountType: "personal",
+      companyName: "Acme",
+      nickname: "",
+      seats: null,
+      password: "",
+      billing: { city: 5 },
+      guests: [{ email: " " }],
+    },
+    {},
+  ],
+  [
+    "membership",
+    {
+      accountType: "business",
+      companyName: " Acme ",
+      nickname: "  ",
+      billing: { country: "nl" },
+      guests: [{ email: " " }],
+    },
+    {},
+  ],
+  ["membership", { accountType: "business", companyName: " A " }, {}],
   // Limits from a variable, the context and a table, and the strictest of several.
   ["order", { total: 1200, deposit: 100000 }, {}],
   ["order", { total: 1200, deposit: 501 }, { country: "nl", depositLimit: 500 }],
@@ -154,9 +180,28 @@ const describe = (handle) => ({
     handle.reads.map((read) => [read, plain(handle.dependents(read))]),
   ),
   progress: plain(handle.progress),
+  excluded: handle.excluded,
+  // Null outside a view, which has nothing to send.
+  payload: handle.payload === undefined ? null : plain(handle.payload),
 });
 const signUp = s.get("signUp");
 const business = signUp.withInput({ accountType: "business" });
+const membership = s.get("membership").withInput({
+  accountType: "personal",
+  companyName: "Acme",
+  nickname: "",
+  seats: null,
+  password: "",
+  billing: { city: 5 },
+  guests: [{ email: " " }],
+});
+const memberBusiness = s.get("membership").withInput({
+  accountType: "business",
+  companyName: " Acme ",
+  nickname: "  ",
+  billing: { country: "nl" },
+  guests: [{ email: " " }],
+});
 const booking = s.get("booking");
 // What a street and a kind of document bring is required only once each is typed.
 const bookingStreet = booking.withInput({ street: "Markt", guests: [{ idType: "passport" }, {}] });
@@ -181,6 +226,11 @@ const members = {
   profile: describe(s.get("profile")),
   delivery: describe(s.get("delivery")),
   deliveryExpress: describe(s.get("delivery").withInput({ country: "nl", express: true })),
+  membership: describe(membership),
+  membershipCompany: describe(membership.field("companyName")),
+  membershipBusiness: describe(memberBusiness),
+  membershipBusinessCompany: describe(memberBusiness.field("companyName")),
+  membershipGuest: describe(memberBusiness.field("guests.0")),
   booking: describe(booking),
   bookingStreet: describe(bookingStreet),
   bookingStreetCity: describe(bookingStreet.field("city")),

@@ -35,6 +35,7 @@ import {
   mergeViewFindings,
   type SchemaLintView,
 } from "./schemaEmbed";
+import { getSchemaExclusionFindings } from "./schemaReading";
 import { getEmbeddedSchemaKey } from "../builder/schemas";
 import { getSchemaMessages } from "../schemaMessages";
 import { hasEmbed } from "../schemaNodes";
@@ -1540,10 +1541,16 @@ export async function lintProject(
             const annotationFindings = getSchemaAnnotationFindings(parsed, view.schemasByKey);
             // A loop of references at the same value fails every value closed in applications.
             const loop = findReferenceLoop(key, view.schemasByKey);
+            const exclusionFindings = getSchemaExclusionFindings(
+              parsed,
+              view.schemasByKey,
+              Array.isArray(projectConfig.environments) ? projectConfig.environments : undefined,
+            );
             return {
               errors: [
                 ...annotationFindings.errors,
                 ...mutationFindings.filter((finding) => !finding.warning),
+                ...exclusionFindings.filter((finding) => !finding.warning),
               ] as Finding[],
               loops: loop
                 ? [
@@ -1554,7 +1561,9 @@ export async function lintProject(
                     },
                   ]
                 : [],
-              mutationWarnings: mutationFindings.filter((finding) => finding.warning),
+              mutationWarnings: [...mutationFindings, ...exclusionFindings].filter(
+                (finding) => finding.warning,
+              ),
               annotationWarnings: annotationFindings.warnings,
               messageWarnings: getMessageWarnings(parsed, view.schemasByKey),
             };

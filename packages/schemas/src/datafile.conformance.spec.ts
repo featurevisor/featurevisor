@@ -39,6 +39,8 @@ function describeHandle(handle: SchemaHandle<unknown>) {
     reads: plain(handle.reads),
     annotations: plain(handle.annotations),
     hash: handle.hash === undefined ? null : handle.hash,
+    excluded: handle.excluded,
+    payload: handle.payload === undefined ? null : plain(handle.payload),
     dependents: Object.fromEntries(
       handle.reads.map((read) => [read, plain(handle.dependents(read))]),
     ),
@@ -78,6 +80,22 @@ describe("schemas on a datafile the CLI built", () => {
       { country: "nl", payment: "giftCard" },
       { context: { country: "nl", depositLimit: 500 } },
     );
+    const membership = s.get("membership").withInput({
+      accountType: "personal",
+      companyName: "Acme",
+      nickname: "",
+      seats: null,
+      password: "",
+      billing: { city: 5 },
+      guests: [{ email: " " }],
+    });
+    const memberBusiness = s.get("membership").withInput({
+      accountType: "business",
+      companyName: " Acme ",
+      nickname: "  ",
+      billing: { country: "nl" },
+      guests: [{ email: " " }],
+    });
     const booking = s.get("booking");
     const bookingStreet = booking.withInput({
       street: "Markt",
@@ -99,6 +117,11 @@ describe("schemas on a datafile the CLI built", () => {
       deliveryExpress: describeHandle(
         s.get("delivery").withInput({ country: "nl", express: true }),
       ),
+      membership: describeHandle(membership),
+      membershipCompany: describeHandle(membership.field("companyName")),
+      membershipBusiness: describeHandle(memberBusiness),
+      membershipBusinessCompany: describeHandle(memberBusiness.field("companyName")),
+      membershipGuest: describeHandle(memberBusiness.field("guests.0")),
       booking: describeHandle(booking),
       bookingStreet: describeHandle(bookingStreet),
       bookingStreetCity: describeHandle(bookingStreet.field("city")),

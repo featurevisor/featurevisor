@@ -1,0 +1,55 @@
+description: A membership, whose fields can be left empty, trimmed, or not apply
+
+tags:
+  - web
+
+type: object
+
+properties:
+  accountType:
+    type: string
+    enum:
+      - personal
+      - business
+  companyName:
+    type: string
+    minLength: 2
+    excluded: true
+    trim: true
+  nickname:
+    type: string
+    minLength: 2
+  seats:
+    type: integer
+    minimum: 1
+  password:
+    type: string
+    blank: value
+  billing:
+    schema: address
+    excluded: true
+  guests:
+    type: array
+    items:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+      required:
+        - email
+
+required:
+  - accountType
+  - companyName
+  - billing
+
+mutations:
+  - key: business
+    conditions:
+      - input: accountType
+        operator: equals
+        value: business
+    mutate:
+      properties.companyName.excluded: false
+      properties.billing.excluded: false

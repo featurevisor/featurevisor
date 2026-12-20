@@ -117,7 +117,7 @@ function deliveredSchema(
     // Annotations never decide whether a value passes.
     return toDatafileSchema(
       resolveSchemaEnvironment(schema as Schema, environment, config, schemas),
-      { annotations: false },
+      { annotations: false, input: config.schemaInput, schemasByKey: schemas },
     );
   } catch {
     return schema;

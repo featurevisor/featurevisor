@@ -32,6 +32,16 @@ function shapeOf(node: Node): string {
   return JSON.stringify([node.type, node.schema, Array.isArray(node.oneOf) && node.oneOf.length]);
 }
 
+/** Whether a node requires a key of what it holds, which it never does of a field that does not apply. */
+function requires(node: Node, key: string): boolean {
+  const field = isSchemaNode(node.properties) ? node.properties[key] : undefined;
+  return (
+    Array.isArray(node.required) &&
+    node.required.includes(key) &&
+    !(isSchemaNode(field) && field.excluded === true)
+  );
+}
+
 /**
  * One node whose type holds every value one of the variants allows: listed
  * values and fields joined, and a field required only where every variant
@@ -74,10 +84,7 @@ function merge(variants: Node[]): Node {
     );
   }
   const required = (Array.isArray(first.required) ? (first.required as string[]) : []).filter(
-    (key) =>
-      variants.every(
-        (variant) => Array.isArray(variant.required) && variant.required.includes(key),
-      ),
+    (key) => variants.every((variant) => requires(variant, key)),
   );
   if (required.length > 0) merged.required = required;
   else delete merged.required;
@@ -142,14 +149,19 @@ function widen(authored: unknown): unknown {
     current = merge(variants.filter(isSchemaNode));
   }
 
+  if (Array.isArray(current.required)) {
+    const rules = current;
+    const required = (current.required as string[]).filter((key) => requires(rules, key));
+    current = { ...rules, required };
+  }
   return mapSchemaChildren(current, widen);
 }
 
 /**
  * A schema as generated types describe it: the base, with whatever its
  * mutations widen added at every node, since any of them can match when a
- * value is validated. A field a mutation requires stays optional, a value a
- * mutation adds to an `enum` joins the union, and a field a mutation adds is
+ * value is validated. A field a mutation requires stays optional, as does
+ * one that can be excluded, a value a mutation adds to an `enum` joins the union, and a field a mutation adds is
  * an optional key. No mutation changes a `type`, which lint ensures.
  */
 export function widenSchemaMutations(schema: Schema): Schema {

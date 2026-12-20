@@ -43,6 +43,9 @@ const SCHEMA_KEYS = [
   "required",
   "dependentRequired",
   "additionalProperties",
+  "excluded",
+  "blank",
+  "trim",
 ];
 
 export const HOUSE_STYLE = {

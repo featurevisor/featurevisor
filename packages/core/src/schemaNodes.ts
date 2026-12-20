@@ -169,6 +169,38 @@ export function schemaEntryLists(
     .map(([environment, list]) => ({ list, path: [environment], environment }));
 }
 
+/** Whether a value says nothing was entered, as applications read it where a field says `blank: absent`. */
+function isBlankValue(value: unknown): boolean {
+  return value === null || (typeof value === "string" && value.trim() === "");
+}
+
+const ONE_VALUE = ["string", "integer", "number", "boolean"];
+
+/**
+ * Whether a field holds one value, which can be blank: not an object or a
+ * list, nor a `oneOf` with a branch that is one, nor one whose `enum`, `const`
+ * or branches list a blank value, such as a nullable field, whose `null` is an
+ * answer. A reference is not, since the schema it names says it for itself.
+ */
+export function canBeBlank(
+  node: unknown,
+  schemasByKey: Record<string, unknown>,
+  seen: unknown[] = [],
+): boolean {
+  if (!isSchemaNode(node) || seen.includes(node)) return false;
+  if ("const" in node) return typeof node.const !== "object" && !isBlankValue(node.const);
+  if (Array.isArray(node.enum) && node.enum.some((v) => typeof v === "object" || isBlankValue(v)))
+    return false;
+  if (Array.isArray(node.oneOf))
+    return node.oneOf.every((branch) =>
+      canBeBlank(resolveSchemaNode(branch, schemasByKey), schemasByKey, [...seen, node]),
+    );
+  if (node.schema !== undefined) return false;
+  return node.type === undefined
+    ? node.enum !== undefined
+    : ONE_VALUE.includes(node.type as string);
+}
+
 /** Whether a schema's root embeds another schema for each environment. */
 export function hasEmbed(schema: unknown): schema is SchemaNode & { embed: unknown } {
   return isSchemaNode(schema) && schema.embed !== undefined;

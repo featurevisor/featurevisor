@@ -26,6 +26,8 @@ export const ENGINE_CONSTRUCTS = {
   },
   "schema.multipleOf": { since: "next", label: "`multipleOf` in a schema" },
   "schema.dependentRequired": { since: "next", label: "`dependentRequired` in a schema" },
+  "schema.excluded": { since: "next", label: "`excluded` in a schema" },
+  "schema.trim": { since: "next", label: "`trim` in a schema" },
   "schema.format.date": { since: "next", label: "`format: date` in a schema" },
   "schema.format.email": { since: "next", label: "`format: email` in a schema" },
   "schema.format.uri": { since: "next", label: "`format: uri` in a schema" },

@@ -44,6 +44,14 @@ export const DEFAULT_PRETTY_DATAFILE = false;
 
 export const DEFAULT_PARSER: Parser = "yml";
 
+/** How schemas read what people enter: the `blank` and `trim` of every field that has none. */
+export interface SchemaInputConfig {
+  blank?: "absent" | "value";
+  trim?: boolean;
+}
+
+export const DEFAULT_SCHEMA_INPUT: Required<SchemaInputConfig> = { blank: "absent", trim: false };
+
 export interface ProjectConfig {
   promotionFlows?: Array<{
     from: string;
@@ -117,6 +125,13 @@ export interface ProjectConfig {
    * keys, so lint reports a sentence written where a key belongs. Any text passes without it.
    */
   schemaMessagePattern?: string;
+  /**
+   * How schemas read what people enter, on every field that does not say for itself. `blank` is
+   * `absent` by default, so an input left empty counts as missing, as a browser's `required`
+   * reads it, and `value` reads `null`, `NaN` and empty text like any other value. `trim`, off
+   * by default, reads text without the white space around it.
+   */
+  schemaInput?: SchemaInputConfig;
 
   enforceCatchAllRule?: boolean;
   maxVariableStringLength?: number;
@@ -154,6 +169,7 @@ export function getProjectConfig(rootDirectoryPath: string): ProjectConfig {
     conditionExpressions: false,
     simplifyConditions: false,
     schemaMessagePattern: undefined,
+    schemaInput: DEFAULT_SCHEMA_INPUT,
 
     adapter: FilesystemAdapter,
 
@@ -315,6 +331,21 @@ export function getProjectConfig(rootDirectoryPath: string): ProjectConfig {
       );
     }
   }
+
+  const { schemaInput } = finalConfig;
+  const knownInput: Record<string, unknown[]> = { blank: ["absent", "value"], trim: [true, false] };
+  if (
+    !schemaInput ||
+    typeof schemaInput !== "object" ||
+    Object.entries(schemaInput).some(
+      ([key, value]) => !Object.keys(knownInput).includes(key) || !knownInput[key].includes(value),
+    )
+  ) {
+    throw new Error(
+      `Invalid schemaInput: ${JSON.stringify(schemaInput)}. It takes \`blank\`, "absent" or "value", and \`trim\`, true or false, such as { blank: "absent", trim: true }.`,
+    );
+  }
+  finalConfig.schemaInput = { ...DEFAULT_SCHEMA_INPUT, ...schemaInput };
 
   if (!Array.isArray(finalConfig.reservedKeys)) {
     throw new Error(
