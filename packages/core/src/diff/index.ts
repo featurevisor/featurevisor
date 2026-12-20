@@ -72,8 +72,20 @@ export interface EntityChange extends Entity {
   error?: string;
 }
 
+/** A schema a target delivers that now accepts values it rejected before. */
+export interface SchemaWidening {
+  key: string;
+  set?: string;
+  /** What lets the values through, such as a higher `maxLength`. */
+  reasons: string[];
+  /** The targets that deliver it to applications. */
+  targets: string[];
+}
+
 export interface DefinitionDiff extends DiffSelection {
   warnings: string[];
+  /** Delivered schemas that widen, which `--fail-on=widening` fails on. */
+  widened: SchemaWidening[];
   summary: { added: number; removed: number; changed: number; renamed: number; errors: number };
   changes: EntityChange[];
   /**
@@ -312,6 +324,7 @@ export function diffDefinitions(
   const result: DefinitionDiff = {
     ...selection,
     warnings: [],
+    widened: [],
     summary: { added: 0, removed: 0, changed: 0, renamed: 0, errors: 0 },
     changes: [],
     rewritten: [],
@@ -527,10 +540,12 @@ export function diffDefinitions(
       if (!deliveredBySet.has(set)) deliveredBySet.set(set, delivered(set));
       const { schemas, targets } = deliveredBySet.get(set)!;
       const keys = Object.keys(schemas);
-      const delivering = targets
+      const deliveringKeys = targets
         .filter((target) => getTargetSchemaKeys(target, keys, schemas).includes(key))
-        .map((target) => `"${target.key}"`);
+        .map((target) => target.key);
+      const delivering = deliveringKeys.map((target) => `"${target}"`);
       if (!delivering.length) continue;
+      result.widened.push({ key, ...(set ? { set } : {}), reasons, targets: deliveringKeys });
       result.warnings.push(
         `Schema "${key}"${set ? ` in set "${set}"` : ""} now accepts values it rejected before: ${reasons.join(", ")}. Target ${delivering.join(", ")} delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.`,
       );
@@ -891,6 +906,10 @@ export const diffPlugin: Plugin = {
       command: "diff --from=main --to=HEAD --format=diff",
       description: "Compare for a diff code block, to colour lines in a comment",
     },
+    {
+      command: "diff --from=main --to=HEAD --fail-on=widening",
+      description: "Exit with 1 when a schema a target delivers now accepts values it rejected",
+    },
   ],
   handler: async ({ rootDirectoryPath, projectConfig, parsed }) => {
     // Errors exit with 2, as fmt's and query's do, which leaves 1 to mean changes were found.
@@ -920,6 +939,9 @@ export const diffPlugin: Plugin = {
       console.log(formatDefinitionDiff(result, style, projectConfig.namespaceCharacter));
     }
     // A definition that could not be compared fails the command, after the rest is reported.
-    return result.summary.errors === 0 ? 0 : 2;
+    if (result.summary.errors > 0) return 2;
+    // A gate in CI: a delivered schema that widens fails the step, for a required review to override.
+    if (parsed.failOn === "widening" && result.widened.length > 0) return 1;
+    return 0;
   },
 };

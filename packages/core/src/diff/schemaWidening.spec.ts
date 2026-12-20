@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { getProjectConfig } from "../config";
-import { diffDefinitions } from "./index";
+import { diffDefinitions, diffPlugin } from "./index";
 import { describeEnvironmentsWidening, describeSchemaWidening } from "./schemaWidening";
 
 const signUp = {
@@ -316,6 +316,34 @@ describe("diff: widening a delivered schema", () => {
     expect(result.warnings).toEqual([
       'Schema "address" now accepts values it rejected before: city.maxLength raised from 20 to 50. Target "web" delivers it to applications, whose code may not expect them. Regenerate their types and release them before this change.',
     ]);
+    // The same, as data, for `--fail-on=widening` and `--json`. A schema no target delivers is no contract.
+    expect(result.widened).toEqual([
+      { key: "address", reasons: ["city.maxLength raised from 20 to 50"], targets: ["web"] },
+    ]);
+  });
+
+  test("--fail-on=widening exits with 1 when a delivered schema widens, and 0 without it", async () => {
+    const from = git("rev-parse", "HEAD");
+    write(
+      "schemas/address.yml",
+      "description: Address\ntype: object\nproperties:\n  city:\n    type: string\n    maxLength: 50\n",
+    );
+    const to = commit();
+    const run = (parsed: Record<string, unknown>) =>
+      diffPlugin.handler({
+        rootDirectoryPath: root,
+        projectConfig: getProjectConfig(root),
+        parsed: { from, to, ...parsed },
+      } as never);
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await expect(run({ failOn: "widening" })).resolves.toBe(1);
+      await expect(run({})).resolves.toBe(0);
+      // Narrowing alone passes the gate.
+      await expect(run({ failOn: "widening", from: to, to: from })).resolves.toBe(0);
+    } finally {
+      jest.restoreAllMocks();
+    }
   });
 
   test("weighs each environment's datafile, with mutations by environment and issues", () => {

@@ -104,6 +104,12 @@ const definitions: Record<string, CLIOptionDefinitions> = {
       choices: ["text", "diff"],
       description: "text (default), or diff for a diff code block that colours lines in a comment",
     },
+    failOn: {
+      type: "string",
+      choices: ["widening"],
+      description:
+        "exit with 1 when a schema a target delivers now accepts values it rejected before, after printing every change",
+    },
   },
   query: {
     ...outputOptions,
