@@ -249,6 +249,7 @@ const members = {
   membershipBusinessCompany: describe(memberBusiness.field("companyName")),
   membershipGuest: describe(memberBusiness.field("guests.0")),
   booking: describe(booking),
+  bookingCheckIn: describe(booking.field("checkIn")),
   bookingStreet: describe(bookingStreet),
   bookingStreetCity: describe(bookingStreet.field("city")),
   bookingStreetGuest: describe(bookingStreet.field("guests.0")),

@@ -596,6 +596,7 @@ export type OptionsOf<T, V = unknown> = unknown extends T
  */
 export type RenderAs =
   | "text"
+  | "date"
   | "date-time"
   | "version"
   | "number"

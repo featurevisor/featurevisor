@@ -306,9 +306,10 @@ export function getRenderAs(
     const rules = nonNullBranch(resolved, resolve);
     return rules ? getRenderAs(rules, resolve, seen) : undefined;
   }
+  // An address, a link and an ID are text to type, which a project's own words refine.
   if (resolved.type === "string")
-    return resolved.format === "date-time"
-      ? "date-time"
+    return resolved.format === "date" || resolved.format === "date-time"
+      ? resolved.format
       : resolved.format === "semver"
         ? "version"
         : "text";

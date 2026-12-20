@@ -132,6 +132,7 @@ describe("schemas on a datafile the CLI built", () => {
       membershipBusinessCompany: describeHandle(memberBusiness.field("companyName")),
       membershipGuest: describeHandle(memberBusiness.field("guests.0")),
       booking: describeHandle(booking),
+      bookingCheckIn: describeHandle(booking.field("checkIn")),
       bookingStreet: describeHandle(bookingStreet),
       bookingStreetCity: describeHandle(bookingStreet.field("city")),
       bookingStreetGuest: describeHandle(bookingStreet.field("guests.0")),

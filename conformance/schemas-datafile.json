@@ -3176,6 +3176,27 @@
       "excluded": false,
       "payload": null
     },
+    "bookingCheckIn": {
+      "path": "checkIn",
+      "fieldKeys": [],
+      "constraints": {
+        "required": true
+      },
+      "options": [],
+      "renderAs": "date",
+      "reads": [],
+      "annotations": {
+        "title": "Check in"
+      },
+      "hash": "P9MJaES20p",
+      "dependents": {},
+      "progress": {
+        "required": [],
+        "missing": []
+      },
+      "excluded": false,
+      "payload": null
+    },
     "bookingStreet": {
       "path": "",
       "fieldKeys": [

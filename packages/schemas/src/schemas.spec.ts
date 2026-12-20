@@ -3169,6 +3169,8 @@ describe("conveniences", () => {
           properties: {
             name: { type: "string" },
             startsAt: { type: "string", format: "date-time" },
+            birthDate: { type: "string", format: "date" },
+            contact: { type: "string", format: "email" },
             appVersion: { type: "string", format: "semver" },
             age: { type: "integer" },
             plan: { oneOf: [{ const: "free" }, { const: "pro" }] },
@@ -3185,6 +3187,8 @@ describe("conveniences", () => {
     expect(s.get("form").renderAs).toBe("object");
     expect(field("name")).toBe("text");
     expect(field("startsAt")).toBe("date-time");
+    expect(field("birthDate")).toBe("date");
+    expect(field("contact")).toBe("text");
     expect(field("appVersion")).toBe("version");
     expect(field("age")).toBe("number");
     expect(field("plan")).toBe("select");
