@@ -2010,6 +2010,49 @@ describe("checks in code", () => {
     expect(calls).toBe(1);
   });
 
+  test("a check's and a lookup's issue carry the title of a field only a mutation adds", async () => {
+    const order = {
+      hash: "o1",
+      type: "object",
+      properties: { business: { type: "boolean" } },
+      mutations: [
+        {
+          key: "business",
+          conditions: [{ input: "business", operator: "equals", value: true }],
+          operations: [
+            {
+              op: "set",
+              path: ["properties", "vatNumber"],
+              value: { type: "string", annotations: { title: "VAT number" } },
+            },
+          ],
+        },
+      ],
+    };
+    const { s } = setup(undefined, datafile({ order } as never));
+    const handle = s.get("order", {
+      refine: [{ key: "vatKnown", path: "vatNumber", check: () => false }],
+      optionSources: [{ key: "vatRegister", path: "vatNumber", lookup: async () => undefined }],
+    });
+    const value = { business: true, vatNumber: "NL1" };
+
+    const issues = (await handle.validate(value)).issues!;
+    expect(issues.map(({ code, params, message }) => [code, params, message])).toEqual([
+      [
+        "enum",
+        { optionSource: "vatRegister", title: "VAT number" },
+        "VAT number is not one of its choices.",
+      ],
+      ["refine", { refine: "vatKnown", title: "VAT number" }, "VAT number is not valid."],
+    ]);
+    // The same in a view's field handle.
+    const own = (await handle.withInput(value).field("vatNumber").validate("NL1")).issues!;
+    expect(own.map(({ params }) => params)).toEqual([
+      { optionSource: "vatRegister", title: "VAT number" },
+      { refine: "vatKnown", title: "VAT number" },
+    ]);
+  });
+
   test("aborting the signal rejects the validation with its reason", async () => {
     const { s } = setup();
     const controller = new AbortController();

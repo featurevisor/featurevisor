@@ -1000,14 +1000,19 @@ export class SchemaHandleImpl {
 
   private reportCheck(
     run: Run,
-    located: { node: unknown } & MessageLookup,
+    located: { node: unknown; value: unknown } & MessageLookup,
     slot: SchemaIssue[],
     code: "refine" | "enum" | "refineError",
     owner: CheckOwner,
     kind: Check["kind"],
     path: PathKey[],
   ): void {
-    const field = locate(this.shared.store.resolve, located.node, stepsOf(path), located);
+    // The field as the value's mutations leave it, as the rules' issues name it, so one a mutation adds has its title.
+    const field = locate(this.shared.store.resolve, located.node, stepsOf(path), located, {
+      value: located.value,
+      from: 0,
+      adjust: adjuster(run.match, false, run.matched),
+    });
     const at: Position = field
       ? {
           path,
