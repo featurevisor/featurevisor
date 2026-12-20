@@ -1613,8 +1613,11 @@ export class SchemaHandleImpl {
     const constraints = this.constraints as Record<string, FieldConstraints | undefined>;
     const keep = (key: string, value: unknown) => {
       const optional = !(hasOwn(constraints, key) && constraints[key]!.required);
-      const own =
-        value === null ? undefined : this.child(key).start(value, above, written, optional);
+      const child = this.child(key);
+      // An optional object saved with no value once read, as a form keeps an untouched group,
+      // starts as one nothing was saved for, as validating reads it as absent.
+      const saved = optional && child.readsAsNothing(value) ? undefined : value;
+      const own = saved === null ? undefined : child.start(saved, above, written, optional);
       if (own !== undefined) setOwn(values, key, own);
     };
     const keys = this.fieldKeys();
@@ -1623,6 +1626,18 @@ export class SchemaHandleImpl {
     if (given && this.derive("open", allowsOtherKeys))
       for (const key of Object.keys(given)) if (keys.indexOf(key) === -1) keep(key, given[key]);
     return given || (!optional && Object.keys(values).length > 0) ? values : undefined;
+  }
+
+  /** Whether a saved value is an object that holds no value once read, as an untouched group does. */
+  private readsAsNothing(saved: unknown): boolean {
+    if (!isPlainObject(saved)) return false;
+    const empty = (value: unknown) =>
+      isPlainObject(value) && Object.keys(value).every((key) => value[key] === undefined);
+    if (empty(saved)) return true;
+    const { store } = this.shared;
+    if (!store.readsInput(this.key)) return false;
+    const node = this.derive("node", (described) => described);
+    return empty(readingOf(unchanged, store.resolve).read(node, saved));
   }
 
   /** Its annotations, over those of a schema its field references. */

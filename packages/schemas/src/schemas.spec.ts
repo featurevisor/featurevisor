@@ -4737,11 +4737,15 @@ describe("what a form starts with", () => {
     expect(handle.startingValues()).toEqual({ name: "new" });
     expect(handle.field("child").startingValues()).toEqual({ name: "new" });
     expect(handle.field("children[]").startingValues()).toEqual({ name: "new" });
+    // An optional object saved empty starts as one nothing was saved for, while a row is a value.
     expect(handle.startingValues({ child: { id: 1 }, other: {}, children: [{}] })).toEqual({
       name: "new",
       child: { name: "new" },
-      other: { name: "new" },
       children: [{ name: "new" }],
+    });
+    expect(handle.startingValues({ other: { name: "old" } })).toEqual({
+      name: "new",
+      other: { name: "old" },
     });
     // No deeper than validating goes, which a value that holds itself would otherwise never end.
     const cyclic: Record<string, unknown> = { name: "a" };
@@ -5619,5 +5623,48 @@ describe("the mutation a discriminator's issue names", () => {
         months: 3,
       }),
     ).toEqual([["maximum", "months", "changed"]]);
+  });
+});
+
+describe("what a form starts with from an empty optional object", () => {
+  test("an optional object saved with no value once read starts as one nothing was saved for", () => {
+    const partner = {
+      hash: "pa1",
+      type: "object",
+      properties: {
+        name: { type: "string", blank: "absent" },
+        relationship: {
+          type: "string",
+          enum: ["spouse", "partner"],
+          annotations: { default: "spouse" },
+        },
+        consent: { type: "boolean" },
+      },
+      required: ["name", "relationship"],
+    };
+    const person = {
+      hash: "pe1",
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        co: partner,
+        ref: { schema: "partner" },
+        maybe: { oneOf: [{ schema: "partner" }, { const: null }] },
+        rows: { type: "array", items: { type: "object", properties: { extra: partner } } },
+      },
+    };
+    const { s } = setup(undefined, datafile({ person, partner } as never));
+    const handle = s.get("person");
+
+    for (const empty of [{}, { name: "" }, { name: "  ", consent: undefined }]) {
+      const saved = { name: "A", co: empty, ref: empty, maybe: empty, rows: [{ extra: empty }] };
+      const start = handle.startingValues(saved);
+      expect(start).toEqual({ name: "A", rows: [{}] });
+      expect(handle.validate(start)).toEqual({ value: start });
+    }
+    // One that holds a value starts from it, with the defaults it lacks.
+    expect(handle.startingValues({ co: { name: "B" } })).toEqual({
+      co: { name: "B", relationship: "spouse" },
+    });
   });
 });
