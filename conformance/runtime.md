@@ -1187,8 +1187,13 @@ these behaviours sit beside them:
   field's is its part of that, or nothing for one that is not there. Reading it
   again gives the same. A handle's `excluded` is whether the field, or one it sits
   in, does not apply. Its constraints and options describe it as if it did,
-  and `progress` leaves it out. `progress` lists an object's keys in the order
-  `required` lists them, then those `dependentRequired` brings, and then what
+  and `progress` leaves it out. `progress` counts the fields that take a value,
+  never an object: a required object's own required fields count instead,
+  whether it holds a value yet or not. A field is missing when it has no value,
+  when it is a list with nothing in it, or when its value, or every item of a
+  list of choices, is no longer one of its choices. `progress` lists an
+  object's keys in the order `required` lists them, then those
+  `dependentRequired` brings, and then what the objects in it ask for and what
   the fields hold, by field name in order of code points, rows by index. No SDK
   needs the order a datafile's maps were written in.
 - A list's constraints are `multiple: true`, with its `minItems` and

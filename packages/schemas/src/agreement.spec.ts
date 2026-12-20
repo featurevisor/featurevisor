@@ -180,8 +180,37 @@ describe("what a form shows agrees with what validating says", () => {
     });
 
   each("what is missing is what validating asks for", ({ handle, value, view, same }) => {
-    const asked = issuesOf(handle, value).filter(({ code }) => code === "required");
-    same(sorted([...view.progress.missing]), sorted(asked.map(({ path }) => path.join("."))));
+    const issues = issuesOf(handle, value);
+    const missing = [...view.progress.missing];
+    // An object is no field to fill, so its own fields count instead.
+    const holdsObject = (path: string) => {
+      const field = view.field(path);
+      return field.renderAs === "object" || field.fields.length > 0;
+    };
+    // Every field that takes a value and is asked for is missing.
+    const asked = issues
+      .filter(({ code }) => code === "required")
+      .map(({ path }) => path.join("."))
+      .filter((path) => !holdsObject(path));
+    same(
+      asked.filter((path) => missing.indexOf(path) === -1),
+      [],
+    );
+    // And every field missing is asked for, at itself or at an object around it, is a value that
+    // is no longer a choice, which validating refuses, or is a list with nothing in it.
+    const refused = (path: string) =>
+      issues.some(({ path: at }) => {
+        const where = at.join(".");
+        return where !== "" && (where === path || path.startsWith(`${where}.`));
+      });
+    const empty = (path: string) => {
+      const held = get(view.payload, path);
+      return Array.isArray(held) && held.length === 0;
+    };
+    same(
+      missing.filter((path) => !refused(path) && !empty(path)),
+      [],
+    );
   });
 
   each("a field marked required is refused without a value", ({ schema, handle, value, same }) => {

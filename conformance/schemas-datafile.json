@@ -4575,10 +4575,10 @@
       },
       "progress": {
         "required": [
-          "home"
+          "home.city"
         ],
         "missing": [
-          "home"
+          "home.city"
         ]
       }
     },
@@ -4687,10 +4687,10 @@
       },
       "progress": {
         "required": [
-          "home"
+          "home.city"
         ],
         "missing": [
-          "home"
+          "home.city"
         ]
       }
     },
@@ -4892,7 +4892,6 @@
         "required": [
           "accountType",
           "companyName",
-          "billing",
           "billing.city",
           "guests.0.email"
         ],

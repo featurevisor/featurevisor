@@ -4369,6 +4369,55 @@ describe("numbers and keys that belong together", () => {
   });
 });
 
+describe("progress", () => {
+  const application = {
+    hash: "a1",
+    type: "object",
+    properties: {
+      applicant: {
+        type: "object",
+        properties: { firstName: { type: "string" }, lastName: { type: "string" } },
+        required: ["firstName", "lastName"],
+      },
+      scopes: { type: "array", items: { type: "string", enum: ["read", "write"] } },
+      delivery: { type: "string", enum: ["standard", "express"] },
+    },
+    required: ["applicant", "scopes", "delivery"],
+    mutations: [
+      {
+        key: "germany",
+        conditions: [{ input: "delivery", operator: "equals", value: "overnight" }],
+        operations: [],
+      },
+    ],
+  };
+
+  test("counts the fields that take a value, an empty list and a value that is no longer a choice as missing", () => {
+    const { s } = setup(undefined, datafile({ application } as never));
+    const handle = s.get("application");
+
+    // A required object nothing was entered for counts its own fields, never itself.
+    expect(handle.withInput({}).progress).toEqual({
+      required: ["scopes", "delivery", "applicant.firstName", "applicant.lastName"],
+      missing: ["scopes", "delivery", "applicant.firstName", "applicant.lastName"],
+    });
+    expect(
+      handle.withInput({ applicant: { firstName: "Ada" }, scopes: [], delivery: "overnight" })
+        .progress,
+    ).toEqual({
+      required: ["scopes", "delivery", "applicant.firstName", "applicant.lastName"],
+      missing: ["scopes", "delivery", "applicant.lastName"],
+    });
+    expect(
+      handle.withInput({
+        applicant: { firstName: "Ada", lastName: "Lovelace" },
+        scopes: ["write", "admin"],
+        delivery: "express",
+      }).progress.missing,
+    ).toEqual([]);
+  });
+});
+
 describe("an optional object nobody filled in", () => {
   const joint = {
     hash: "j1",

@@ -8,6 +8,8 @@ import {
   mutatedRules,
   referenceOf,
   requiredKeys,
+  resolveNode,
+  sameJson,
   soleBranch,
   followNode,
   type Matcher,
@@ -23,6 +25,8 @@ import {
 } from "./keywords.js";
 import { assignOwn, compareNames, setOwn, type PathStep } from "./paths.js";
 import { variantFor, variantsOf } from "./variants.js";
+import { getOptions, isObjectNode, nonNullBranch } from "./derived.js";
+import type { SchemaOption } from "./types.js";
 
 type Node = Record<string, unknown>;
 
@@ -838,6 +842,33 @@ export interface Progress {
  * objects and rows the value holds, and those of them without a value. A
  * field with `undefined` is absent, as validation reads it.
  */
+/** Whether a field holds an object: its own, a schema's it references, a nullable one or one with variants. */
+function holdsObject(field: unknown, resolve: Resolve): boolean {
+  const node = resolveNode(field, resolve);
+  return Boolean(
+    node &&
+    (isObjectNode(node) ||
+      variantsOf(node, resolve) !== undefined ||
+      isObjectNode(nonNullBranch(node, resolve))),
+  );
+}
+
+function isEmptyList(value: unknown): boolean {
+  return Array.isArray(value) && value.length === 0;
+}
+
+/**
+ * Whether a value is one of a field's choices now, or the field has none. A
+ * list of choices is, while one of its items still is.
+ */
+function isChoice(field: unknown, value: unknown, resolve: Resolve): boolean {
+  const options = getOptions(field, resolve);
+  if (!Array.isArray(options) || options.length === 0) return true;
+  const offered = (item: unknown) =>
+    (options as ReadonlyArray<SchemaOption>).some((option) => sameJson(option.value, item));
+  return Array.isArray(value) ? value.some(offered) : offered(value);
+}
+
 export function progressOf(
   node: unknown,
   value: unknown,
@@ -873,17 +904,30 @@ export function progressOf(
     }
     if (!isPlainObject(value)) return;
     const properties = isNode(resolved.properties) ? resolved.properties : undefined;
-    requiredKeys(resolved, value).forEach((_trigger, name) => {
-      if (childOf(childOf(properties, name), "excluded") === true) return;
+    const keys = requiredKeys(resolved, value);
+    keys.forEach((_trigger, name) => {
+      const field = childOf(properties, name);
+      // An object is no field to fill: its own required fields are, below.
+      if (childOf(field, "excluded") === true || holdsObject(field, resolve)) return;
       const path = joinRead(at, name);
+      const given = childOf(value, name);
       required.push(path);
-      if (childOf(value, name) === undefined) missing.push(path);
+      if (given === undefined || isEmptyList(given) || !isChoice(field, given, resolve))
+        missing.push(path);
     });
     if (properties) {
-      // In name order, which every SDK can follow whatever its maps keep.
+      // In name order, which every SDK can follow whatever its maps keep. A required object
+      // nothing was entered for counts what it asks for.
       for (const name of Object.keys(properties).sort(compareNames)) {
         const child = childOf(value, name);
-        if (child !== undefined) visit(properties[name], joinRead(at, name), child, followed);
+        const field = properties[name];
+        if (child !== undefined) visit(field, joinRead(at, name), child, followed);
+        else if (
+          keys.has(name) &&
+          childOf(field, "excluded") !== true &&
+          holdsObject(field, resolve)
+        )
+          visit(field, joinRead(at, name), {}, followed);
       }
     }
   };
