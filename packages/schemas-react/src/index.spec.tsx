@@ -560,12 +560,12 @@ describe("what a kept answer is kept by", () => {
     // The server says the slug is taken after the form checked it.
     taken = ["acme"];
     expect(paths(await handle().validate(value))).toEqual([]);
-    forgetAnswers(handle(), "slugFree");
+    act(() => forgetAnswers(handle(), "slugFree"));
     expect(paths(await handle().validate(value))).toEqual(["slug"]);
     expect(asked).toEqual(["slug acme", "note Hello", "slug acme"]);
 
     // A view's field shares the component's answers, and forgets them for it.
-    forgetAnswers(handle().withInput(value).field("slug"));
+    act(() => forgetAnswers(handle().withInput(value).field("slug")));
     expect(paths(await handle().validate(value))).toEqual(["slug"]);
     expect(asked).toEqual(["slug acme", "note Hello", "slug acme", "slug acme", "note Hello"]);
 
@@ -591,7 +591,7 @@ describe("what a kept answer is kept by", () => {
     });
 
     const first = handle().validate({ slug: "acme" });
-    forgetAnswers(handle());
+    act(() => forgetAnswers(handle()));
     // A newer validation asks anew, and the older one settles with it, as the latest wins.
     const second = handle().validate({ slug: "acme" });
     answers[0](false);
@@ -1410,22 +1410,20 @@ describe("errors while checking", () => {
 
   const quiet = () => jest.spyOn(console, "error").mockImplementation(() => {});
 
-  test("a message that throws for a check's issue reaches the nearest error boundary, as a rule's does", async () => {
+  test("a validation that fails reaches the nearest error boundary, and the field stops checking", async () => {
     const f = sdk();
-    const refine = [
-      { key: "free", path: "username", check: async (name: string) => name !== "grace" },
-    ];
-    const messages = {
-      username: {
-        refine: () => {
-          throw new Error("message function broke");
-        },
-      },
+    // A handle as the hook reads one, whose validation rejects once the rules pass.
+    const failing = {
+      key: "signUp",
+      checkDependencies: () => [],
+      validateRules: (value: unknown) => ({ value }),
+      hasChecks: () => true,
+      validate: () => Promise.reject(new Error("validation broke")),
+      viewValues: () => undefined,
     };
     function NameField() {
-      const signUp = useSchema("signUp", { refine, messages });
-      const result = useValidation(signUp.field("username"), "grace", { debounce: 5 });
-      return <>{result.validating ? "checking" : (result.issues?.[0].message ?? "ok")}</>;
+      const result = useValidation(failing as never, "grace", { debounce: 5 });
+      return <>{result.validating ? "checking" : "ok"}</>;
     }
     const silence = quiet();
     const view = render(
@@ -1438,7 +1436,7 @@ describe("errors while checking", () => {
     await act(() => wait(30));
     silence.mockRestore();
 
-    expect(view.container.textContent).toBe("caught: message function broke");
+    expect(view.container.textContent).toBe("caught: validation broke");
   });
 
   test("a translate that throws for a check's issue reaches the error boundary too", async () => {
