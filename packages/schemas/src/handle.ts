@@ -1145,21 +1145,25 @@ export class SchemaHandleImpl {
    * input, and the context, applied at every depth.
    */
   withInput(input: unknown, options: ViewOptions = {}): SchemaHandleImpl {
+    const { view } = this;
+    // A view made from a view keeps its context, under what this one is given.
+    const context = view && view.context ? { ...view.context, ...options.context } : options.context;
+    // A field of a view keeps the view's whole input, with this field's value replaced, so the
+    // mutations around it still see the rest. One that names no single place starts at itself.
+    const inside = view ? this.steps.slice(view.from) : [];
+    const placed =
+      view &&
+      inside.every(({ kind }) => kind === "key" || kind === "index") &&
+      canPlace(view.values, inside);
     return new SchemaHandleImpl(
       this.shared,
       this.key,
       this.getOptions,
       this.steps,
       this.wrapCheck,
-      {
-        values: input,
-        // A view made from a view keeps its context, under what this one is given.
-        context:
-          this.view && this.view.context
-            ? { ...this.view.context, ...options.context }
-            : options.context,
-        from: this.steps.length,
-      },
+      placed
+        ? { values: place(view.values, inside, input), context, from: view.from }
+        : { values: input, context, from: this.steps.length },
     );
   }
 

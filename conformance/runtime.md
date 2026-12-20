@@ -1162,6 +1162,12 @@ these behaviours sit beside them:
   A field's handle answers with its part, which is nothing for one that is not
   there. Reading a branch's part for the answer matches no mutation again: what
   matched when judging the value still does.
+- `withInput(input)` on a field's handle from a view, whose path names one
+  place in the view's input, keeps the view's whole input and replaces that
+  field's value with `input`, so the mutations of the objects around it still
+  read the rest. On any other field's handle the view starts at the field, and
+  having no input for what is around it, nothing around it makes the field
+  excluded, so it is judged rather than let through.
 - A field's handle from a view, whose path names one place in the view's
   input, validates its value in that place: its own node's rules, then the
   `issues` entries of the objects above it, from the view's root down, whose

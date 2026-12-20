@@ -1591,6 +1591,75 @@ describe("views for the values typed so far", () => {
   });
 });
 
+describe("a view of a field", () => {
+  // A billing address that applies once billing differs from shipping, with American rules.
+  const checkout = {
+    hash: "c1",
+    type: "object",
+    properties: {
+      billingSameAsShipping: { type: "boolean" },
+      billingAddress: { schema: "address", excluded: true },
+    },
+    mutations: [
+      {
+        key: "separateBilling",
+        conditions: [{ input: "billingSameAsShipping", operator: "equals", value: false }],
+        operations: [
+          { op: "set", path: ["properties", "billingAddress", "excluded"], value: false },
+        ],
+      },
+    ],
+  };
+  const address = {
+    hash: "a1",
+    type: "object",
+    properties: {
+      country: { type: "string" },
+      street: { type: "string" },
+      state: { type: "string" },
+    },
+    required: ["country", "street"],
+    mutations: [
+      {
+        key: "americanAddress",
+        conditions: [{ input: "country", operator: "equals", value: "us" }],
+        operations: [{ op: "appendUnique", path: ["required"], value: "state" }],
+      },
+    ],
+  };
+
+  test("keeps the view's whole input, with the field's value replaced, so the rules around it apply", () => {
+    const { s } = setup(undefined, datafile({ checkout, address } as never));
+    const form = s.get("checkout").withInput({ billingSameAsShipping: false });
+    const billing = form.field("billingAddress").withInput({ country: "us" });
+
+    expect(billing.excluded).toBe(false);
+    expect(billing.fields.filter((field) => !field.excluded).map((field) => field.name)).toEqual([
+      "country",
+      "state",
+      "street",
+    ]);
+    expect(codes(billing.validate({ country: "us", street: "Main" }).issues)).toEqual([
+      ["required", "state"],
+    ]);
+    expect(billing.constraints).toMatchObject({ state: { required: true } });
+    // The input around it is the view's, so billing the same as shipping still leaves it out.
+    const same = s.get("checkout").withInput({ billingSameAsShipping: true });
+    expect(same.field("billingAddress").withInput({ country: "us" }).excluded).toBe(true);
+  });
+
+  test("a field's view without a view around it judges the field, never letting a value through", () => {
+    const { s } = setup(undefined, datafile({ checkout, address } as never));
+    const billing = s.get("checkout").field("billingAddress").withInput({ country: "us" });
+
+    expect(billing.excluded).toBe(false);
+    expect(codes(billing.validate({ country: "us" }).issues)).toEqual([
+      ["required", "street"],
+      ["required", "state"],
+    ]);
+  });
+});
+
 describe("form data", () => {
   test("is read by the schema's types, leaving out what it does not describe", () => {
     const { s } = setup();
