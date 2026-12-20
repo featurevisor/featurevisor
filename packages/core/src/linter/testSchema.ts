@@ -990,6 +990,26 @@ export function getTestAuthoringShapes(
               value: z.unknown().optional(),
               expectedToBeValid: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
               expectedIssues: z.array(expectedSchemaIssueZodSchema).optional(),
+              expectedConstraints: z
+                .array(
+                  z
+                    .object({
+                      path: z.array(z.union([z.string(), z.number()])),
+                      required: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
+                      minLength: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      maxLength: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      min: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      max: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      step: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      multiple: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
+                    })
+                    .strict()
+                    .refine(
+                      (expected) => Object.keys(expected).length > 1,
+                      "Name at least one constraint to compare, such as `required: true`.",
+                    ),
+                )
+                .optional(),
             })
             .strict()
             .superRefine((assertion, ctx) => {
@@ -1008,11 +1028,15 @@ export function getTestAuthoringShapes(
                   message: "Add the `value` to validate.",
                 });
               }
-              if (assertion.expectedToBeValid === undefined && !assertion.expectedIssues) {
+              if (
+                assertion.expectedToBeValid === undefined &&
+                !assertion.expectedIssues &&
+                !assertion.expectedConstraints
+              ) {
                 ctx.addIssue({
                   code: "custom",
                   path: ["expectedToBeValid"],
-                  message: "Add `expectedToBeValid` or `expectedIssues`.",
+                  message: "Add `expectedToBeValid`, `expectedIssues` or `expectedConstraints`.",
                 });
               }
               if (assertion.expectedToBeValid === true && assertion.expectedIssues?.length) {

@@ -345,6 +345,23 @@ export interface ExpectedSchemaIssue {
   params?: { [name: string]: unknown };
 }
 
+/**
+ * The constraints expected at one field, as a form reads them through
+ * `withInput(value, { context })`. Only the members named are compared, and
+ * `required: false` matches a field nothing requires.
+ */
+export interface ExpectedSchemaConstraints {
+  /** Object keys and array indices, such as `[address, city]`. */
+  path: (string | number)[];
+  required?: boolean;
+  minLength?: number;
+  maxLength?: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  multiple?: boolean;
+}
+
 export interface SchemaAssertion {
   _case?: TestCaseExecutionMetadata;
   key?: string;
@@ -362,6 +379,8 @@ export interface SchemaAssertion {
   expectedToBeValid?: boolean;
   /** Every issue the value has, in any order. */
   expectedIssues?: ExpectedSchemaIssue[];
+  /** The constraints fields have for the value and context, such as which a stage requires. */
+  expectedConstraints?: ExpectedSchemaConstraints[];
 }
 
 /** A spec for a schema applications validate data against. */

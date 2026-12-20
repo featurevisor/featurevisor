@@ -190,6 +190,83 @@ assertions:
     expect(result.passed).toBe(true);
   });
 
+  test("expectedConstraints compares what a form reads, by context and mutation", async () => {
+    const result = await run(`schema: signUp
+
+assertions:
+  - description: A business needs a tax ID, and a person does not
+    environment: production
+    matrix:
+      accountType: [personal, business]
+    value:
+      accountType: \${{ accountType }}
+    expectedConstraints:
+      - path: [accountType]
+        required: true
+      - path: [displayName]
+        required: true
+        minLength: 2
+
+  - description: A business needs a tax ID
+    environment: production
+    value:
+      accountType: business
+    expectedConstraints:
+      - path: [taxId]
+        required: true
+
+  - description: Dutch names are longer
+    environment: production
+    context:
+      country: nl
+    value:
+      accountType: personal
+    expectedConstraints:
+      - path: [displayName]
+        minLength: 3
+      - path: [taxId]
+        required: false
+
+  - description: Wrong on purpose
+    environment: production
+    value:
+      accountType: personal
+    expectedConstraints:
+      - path: [taxId]
+        required: true
+`);
+
+    expect(result.lint).toEqual([]);
+    expect(result.assertions.slice(0, 4)).toEqual(Array(4).fill({ passed: true, errors: [] }));
+    expect(result.assertions[4]).toEqual({
+      passed: false,
+      errors: [
+        'The constraints differ from expectedConstraints:\n       ["taxId"] required: expected true, found false',
+      ],
+    });
+  });
+
+  test("lint asks for at least one expectation and one constraint to compare", async () => {
+    const result = await run(`schema: signUp
+
+assertions:
+  - description: Nothing to compare
+    value:
+      accountType: personal
+    expectedConstraints:
+      - path: [taxId]
+`);
+
+    expect(result.lint).toEqual(
+      expect.arrayContaining([
+        [
+          "assertions.0.expectedConstraints.0",
+          "Name at least one constraint to compare, such as `required: true`.",
+        ],
+      ]),
+    );
+  });
+
   test("a failing assertion says what differs", async () => {
     const result = await run(`schema: signUp
 
@@ -341,7 +418,10 @@ assertions:
         ["assertions.0.environment", expect.stringContaining("Add environment.")],
         ["assertions.1.value", "Add the `value` to validate."],
         ["assertions.1.expectedIssues", "A value expected to be valid has no issues to expect."],
-        ["assertions.2.expectedToBeValid", "Add `expectedToBeValid` or `expectedIssues`."],
+        [
+          "assertions.2.expectedToBeValid",
+          "Add `expectedToBeValid`, `expectedIssues` or `expectedConstraints`.",
+        ],
       ]),
     );
   });

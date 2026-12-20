@@ -56,6 +56,25 @@ function getUndeliveredSchemaMessage(
  * `@featurevisor/schemas`, against the datafile its environment, and target
  * when given, build, under its context, so a test proves what applications see.
  */
+/**
+ * A field's constraints as a form reads them from a view: the object holding
+ * it lists them by key, so a row's field reads its row's, and the value
+ * itself has its own.
+ */
+function constraintsAt(
+  view: { constraints: unknown; field(path: string): { constraints: unknown } },
+  path: ReadonlyArray<string | number>,
+): Record<string, unknown> {
+  if (path.length === 0) return (view.constraints as Record<string, unknown>) || {};
+  const last = path[path.length - 1];
+  if (typeof last === "number") return {};
+  const parent = path.length > 1 ? view.field(path.slice(0, -1).join(".")) : view;
+  const byKey = parent.constraints as Record<string, unknown> | undefined;
+  const found =
+    byKey && Object.prototype.hasOwnProperty.call(byKey, last) ? byKey[last] : undefined;
+  return found && typeof found === "object" ? (found as Record<string, unknown>) : {};
+}
+
 export async function testSchema(
   datasource: Datasource,
   test: TestSchema,
@@ -92,6 +111,9 @@ export async function testSchema(
       result.errors!.push({ type: "schema", expected, actual, message });
     };
 
+    // What a form reads at each expected field, through `withInput`, compared once validated.
+    let constraintsFound: Array<Record<string, unknown>> = [];
+
     const datafile = datafiles?.get(getTestDatafileKey(assertion.environment, assertion.target));
     if (!datafile) {
       fail(
@@ -117,6 +139,12 @@ export async function testSchema(
       const s = createSchemas(f);
       const validation = s.validate(test.schema, assertion.value);
       const issues = validation.issues || [];
+      if (assertion.expectedConstraints) {
+        const view = s.get(test.schema).withInput(assertion.value);
+        constraintsFound = assertion.expectedConstraints.map((expected) =>
+          constraintsAt(view, expected.path),
+        );
+      }
       s.close();
       await f.close();
 
@@ -154,6 +182,29 @@ export async function testSchema(
           );
         }
       }
+    }
+
+    if (datafile && assertion.expectedConstraints) {
+      const lines: string[] = [];
+      assertion.expectedConstraints.forEach((expected, index) => {
+        const actual = constraintsFound[index] || {};
+        for (const member of Object.keys(expected)) {
+          if (member === "path") continue;
+          const want = (expected as unknown as Record<string, unknown>)[member];
+          let got = (actual as Record<string, unknown>)[member];
+          if (member === "required" && got === undefined) got = false;
+          if (got !== want)
+            lines.push(
+              `       ${JSON.stringify(expected.path)} ${member}: expected ${JSON.stringify(want)}, found ${JSON.stringify(got)}`,
+            );
+        }
+      });
+      if (lines.length > 0)
+        fail(
+          `The constraints differ from expectedConstraints:\n${lines.join("\n")}`,
+          assertion.expectedConstraints,
+          constraintsFound,
+        );
     }
 
     result.duration = Date.now() - assertionStartTime;
