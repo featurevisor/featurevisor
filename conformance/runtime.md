@@ -1162,6 +1162,12 @@ these behaviours sit beside them:
   A field's handle answers with its part, which is nothing for one that is not
   there. Reading a branch's part for the answer matches no mutation again: what
   matched when judging the value still does.
+- A field's handle from a view, whose path names one place in the view's
+  input, validates its value in that place: its own node's rules, then the
+  `issues` entries of the objects above it, from the view's root down, whose
+  `path` is the field or lies inside it, judged on the view's whole input as
+  validating it would, with their paths starting at the field. A field's
+  handle outside a view runs only its own node's entries.
 - A view's `payload` is its input as read, before anything judges it, and a
   field's is its part of that, or nothing for one that is not there. Reading it
   again gives the same. A handle's `excluded` is whether the field, or one it sits
