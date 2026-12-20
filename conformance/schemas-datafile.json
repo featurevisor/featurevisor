@@ -2461,6 +2461,24 @@
     },
     {
       "schema": "subscription",
+      "saved": null,
+      "context": {},
+      "startingValues": {
+        "amount": 1000,
+        "country": "nl",
+        "greeting": "Hallo",
+        "language": "dutch",
+        "newsletter": true,
+        "notify": {
+          "email": true
+        },
+        "topics": [
+          "news"
+        ]
+      }
+    },
+    {
+      "schema": "subscription",
       "saved": {
         "id": 7,
         "newsletter": null,

@@ -3117,7 +3117,7 @@ describe("schemas that fail closed", () => {
     expect(issues.map(({ code, params }) => [code, params])).toEqual([["refineError", {}]]);
     expect(issues[0].path).toEqual(Array.from({ length: 129 }, () => ["children", 0]).flat());
     expect(reported).toEqual([
-      'schema_reference_depth: Schema "tree" fails the value closed, since the value is nested more than 128 references deep.',
+      'schema_reference_depth: Schema "tree" fails the value closed, since its references nest more than 128 deep in the value, or come back to it at the same value.',
     ]);
   });
 

@@ -45,6 +45,12 @@ export interface Run {
   shapes?: Array<ReadonlyArray<PathKey>>;
   /** How many references the walk follows at this point, which only a value nested as deep can need. */
   depth?: number;
+  /**
+   * The references being followed, each key beside how deep in the value it was
+   * followed, so one that comes back to its schema at the same value fails at
+   * once, rather than after as many steps as its branches multiply to.
+   */
+  following?: Array<string | number>;
   /** Answers a mutation's or an issue entry's conditions, in the schema's package evaluation. */
   readonly match: Matcher;
   /** Reads what a keyword or an entry's param names, in the same evaluation, where the SDK can. */
@@ -482,9 +488,12 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
   const branchNodes = node.oneOf as unknown[];
   const branches = branchNodes.map((branch) => compileNode(branch, resolve));
   let cached: OneOfKinds | undefined;
+  // Branches written in place lead nowhere else, so what they take is worked out once.
+  const fixed = branchNodes.every((branch) => childOf(branch, "schema") === undefined);
 
   // The kinds each branch takes, kept until a branch's reference resolves to another schema.
   const kindsNow = (): OneOfKinds => {
+    if (cached && fixed) return cached;
     const nodes = branchNodes.map((branch) => resolveNode(branch, resolve));
     if (cached && cached.nodes.every((resolved, index) => resolved === nodes[index])) return cached;
     // Disjoint when every branch can say what it takes and no kind repeats across them.
@@ -776,7 +785,13 @@ function compileRules(node: Node, resolve: Resolve): Validate {
     const key = node.schema;
     return (value, run, at) => {
       const depth = run.depth || 0;
-      if (depth >= MAX_REFERENCE_DEPTH) {
+      const following = run.following || (run.following = []);
+      const level = at.path.length;
+      let loops = depth >= MAX_REFERENCE_DEPTH;
+      // A walk only goes deeper into the value, so the same key at the same depth is the same value.
+      for (let index = following.length - 2; !loops && index >= 0; index -= 2)
+        loops = following[index] === key && following[index + 1] === level;
+      if (loops) {
         resolve.fail({ code: "schema_reference_depth", schema: run.schema });
         report(run, at, "refineError", {});
         return;
@@ -787,10 +802,12 @@ function compileRules(node: Node, resolve: Resolve): Validate {
         return;
       }
       run.depth = depth + 1;
+      following.push(key, level);
       try {
         resolve.compile(target)(value, run, at);
       } finally {
         run.depth = depth;
+        following.length -= 2;
       }
     };
   }
@@ -799,8 +816,8 @@ function compileRules(node: Node, resolve: Resolve): Validate {
 
   const ofType = compileTyped(node, resolve);
   const own: Validate = (value, run, at) => ofType(value, run, at, node);
-  // A listed timestamp must still be one, so its typed rules run after the value matches.
-  const typed = node.format === "date-time" ? own : undefined;
+  // A listed date, timestamp or version must still be one, so its typed rules run after the value matches.
+  const typed = node.format !== undefined ? own : undefined;
 
   if ("const" in node) {
     return (value, run, at) => {

@@ -1148,6 +1148,8 @@ export class SchemaHandleImpl {
    * they gave until they give the same.
    */
   startingValues(saved?: unknown, options: ViewOptions = {}): unknown {
+    // A record saved as null is no record, as languages without undefined read it.
+    if (saved === null) saved = undefined;
     // Nothing says which of a record's keys are the schema's before a datafile has it.
     if (!this.shared.store.entry(this.key)) return {};
     const above = this.path === "" ? [this.key] : [];
@@ -1338,10 +1340,14 @@ export class SchemaHandleImpl {
 
   fromFormData(data: FormData | URLSearchParams): unknown {
     // The data says which variant it is, whatever a view's values do.
-    const node = this.derive("form", () => {
-      const described = this.describe(this.view, this.shared.store.readsValues(this.key), true);
-      return described && described.node;
-    });
+    const node = this.derive(
+      "form",
+      () => {
+        const described = this.describe(this.view, this.shared.store.readsValues(this.key), true);
+        return described && described.node;
+      },
+      false,
+    );
     return readFormData(node, data, this.shared.store.resolve);
   }
 }

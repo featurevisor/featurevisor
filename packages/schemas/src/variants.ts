@@ -22,6 +22,8 @@ interface Known {
   readonly nodes: ReadonlyArray<unknown>;
   readonly found?: Variants;
   readonly settled: Map<number, Node>;
+  /** Whether every branch is written in place, so the nodes it leads to never change. */
+  readonly fixed: boolean;
 }
 
 const known = new WeakMap<object, Known>();
@@ -57,12 +59,15 @@ function find(nodes: ReadonlyArray<unknown>, resolve: Resolve): Variants | undef
 
 function knownOf(node: Node, resolve: Resolve): Known | undefined {
   if (!Array.isArray(node.oneOf)) return undefined;
+  let entry = known.get(node);
+  // Asked on every validation of the node, so branches written in place are followed once.
+  if (entry && entry.fixed) return entry;
   const nodes = node.oneOf.map((branch) => followNode(branch, resolve));
   // A branch that is the node itself would be a variant of itself without end, which lint refuses.
   if (nodes.indexOf(node) !== -1) return undefined;
-  let entry = known.get(node);
   if (!entry || entry.nodes.some((each, index) => each !== nodes[index])) {
-    entry = { nodes, found: find(nodes, resolve), settled: new Map() };
+    const fixed = node.oneOf.every((branch) => childOf(branch, "schema") === undefined);
+    entry = { nodes, found: find(nodes, resolve), settled: new Map(), fixed };
     known.set(node, entry);
   }
   return entry;

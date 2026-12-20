@@ -1250,6 +1250,14 @@ these behaviours sit beside them:
   that reads it reports, and where an entry that reads any of those reports,
   since an entry waits while what it reads is malformed. Where it decides
   whether another field is excluded, that field's dependents are its own too.
+- A reference that comes back to a schema already being followed, at the same
+  place in the value, fails closed at once, with `refineError` and the
+  `schema_reference_depth` diagnostic, so branches that each lead back cannot
+  multiply. A reference back to its schema deeper in the value is a tree, which
+  validates.
+- Text compares by code points, never by how it would be shown, in choices,
+  constants, repeats and keys alike, so `é` and `e` with a combining accent
+  differ.
 - No schema or value a datafile can hold runs a walk without end or out of
   stack. A field's path that leads through a nullable branch back to where it
   started names no field, a `oneOf` that is a branch of itself has no variants,
@@ -1310,7 +1318,8 @@ these behaviours sit beside them:
   deeper than once, and what a default holds of it is left as written. A default is read with the mutations that
   match, so it is read again under the values it gave until it gives the same,
   ten times in all at most. What comes back shares nothing with the datafile. A
-  schema the datafile lacks gives an empty object.
+  schema the datafile lacks gives an empty object. A record that is null is no
+  record, so the form starts from the defaults.
 - Validation promises no order of issues. `orderIssues` puts them in the order
   of the form: those about the whole value first, then by each object's
   fields in their order, depth first, rows by index, keys the schema does not

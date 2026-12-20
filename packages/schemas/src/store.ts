@@ -264,7 +264,7 @@ export function getStore(f: Featurevisor): Store {
                   ? `Keyword ${keyword} of schema ${name} reads ${read}, which has no value, so the values it applies to fail closed. Give it one, or say what the keyword does without it with ifMissing.`
                   : code === "schema_read_invalid"
                     ? `Keyword ${keyword} of schema ${name} reads ${read}, whose value it cannot use, so the values it applies to fail closed.`
-                    : `Schema ${name} fails the value closed, since the value is nested more than ${MAX_REFERENCE_DEPTH} references deep.`,
+                    : `Schema ${name} fails the value closed, since its references nest more than ${MAX_REFERENCE_DEPTH} deep in the value, or come back to it at the same value.`,
       details:
         pattern !== undefined
           ? { pattern }
@@ -440,7 +440,13 @@ export function locate(
     const passed: unknown[] = [];
     let resolved = adjust ? adjust(node, value) : node;
     for (;;) {
-      if (!isPlainObject(resolved) || passed.indexOf(resolved) !== -1) return undefined;
+      // Variants of variants are new objects each time, so the count stops them too.
+      if (
+        !isPlainObject(resolved) ||
+        passed.indexOf(resolved) !== -1 ||
+        passed.length > MAX_REFERENCE_DEPTH
+      )
+        return undefined;
       passed.push(resolved);
       if (isPlainObject(resolved.messages))
         scopes.push({ messages: resolved.messages as SchemaMessages, base: mpath.length });

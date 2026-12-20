@@ -11,6 +11,9 @@ import { Datasource } from "../datasource";
 import type { DatafileContentByKey, TestProjectOptions } from "./testProject";
 import { getMissingDatafileMessage, getTestDatafileKey } from "./datafileKey";
 
+/** The constraints a spec can expect, in the order a failure lists them. */
+const CONSTRAINT_ORDER = ["required", "minLength", "maxLength", "min", "max", "step", "multiple"];
+
 /** Whether an issue has every field an expected issue gives. */
 function matchesIssue(expected: ExpectedSchemaIssue, actual: SchemaIssue): boolean {
   if (expected.path && JSON.stringify(expected.path) !== JSON.stringify(actual.path)) return false;
@@ -57,7 +60,11 @@ function getUndeliveredSchemaMessage(
  * itself has its own.
  */
 function constraintsAt(
-  view: { constraints: unknown; field(path: string): { constraints: unknown } },
+  view: {
+    constraints: unknown;
+    renderAs: unknown;
+    field(path: string): { constraints: unknown };
+  },
   path: ReadonlyArray<string | number>,
 ): Record<string, unknown> {
   // Lint says so too, for a spec run before it.
@@ -65,7 +72,9 @@ function constraintsAt(
     throw new Error(
       `A \`path\` in expectedConstraints is a list, such as [address, city], not ${JSON.stringify(path)}.`,
     );
-  if (path.length === 0) return (view.constraints as Record<string, unknown>) || {};
+  // The value itself, which an object's constraints, listed by field, are not about.
+  if (path.length === 0)
+    return view.renderAs === "object" ? {} : (view.constraints as Record<string, unknown>) || {};
   const last = path[path.length - 1];
   if (typeof last === "number") return {};
   const parent = path.length > 1 ? view.field(path.slice(0, -1).join(".")) : view;
@@ -196,8 +205,9 @@ export async function testSchema(
       const lines: string[] = [];
       assertion.expectedConstraints.forEach((expected, index) => {
         const actual = constraintsFound[index] || {};
-        for (const member of Object.keys(expected)) {
-          if (member === "path") continue;
+        // In one order, whatever order the spec wrote them in, so every runner says the same.
+        for (const member of CONSTRAINT_ORDER) {
+          if (!Object.prototype.hasOwnProperty.call(expected, member)) continue;
           const want = (expected as unknown as Record<string, unknown>)[member];
           let got = (actual as Record<string, unknown>)[member];
           if (member === "required" && got === undefined) got = false;

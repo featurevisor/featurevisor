@@ -196,8 +196,13 @@ validate, and one or more of `expectedToBeValid`, `expectedIssues` and
 
 Select the datafile of the assertion's environment and Target as for feature
 assertions, and fail the case when it is missing. A datafile without the schema
-in its `schemas` section fails the case with `Target "<target>" does not
-deliver schema "<schema>"`. Otherwise create an SDK instance from that datafile
+in its `schemas` section fails the case, with
+`Target "<target>" does not deliver schema "<schema>". Tag the schema for it, or list it in its includeSchemas.`
+for a target, `Target "<target>" builds datafiles with schema "2", which carry no schemas. Test schema "<schema>" without a target, or with one that builds schema "4".`
+for a target of schema "2", and
+`The datafile for environment "<environment>" lacks schema "<schema>", since its file could not be read. Run lint to see why.`
+without a target, leaving out `for environment "<environment>"` without an
+environment. Otherwise create an SDK instance from that datafile
 with the assertion's context and sticky values, a schemas instance on it, and
 validate the value.
 `expectedToBeValid` compares with whether the value has no issues. Each expected
@@ -209,9 +214,12 @@ the constraints to compare with what the schema's handle says of that field once
 `required`, `minLength`, `maxLength`, `min`, `max`, `step` and `multiple`. Only
 those it names are compared, numbers by value, and `required: false` matches a
 field nothing requires. Fail once for them all, with `The constraints differ from
-expectedConstraints:` and a line for each that differs, indented by seven spaces
-as the issues' lines are: the path as JSON, the name, then `expected` and `found`,
-such as `["taxId"] required: expected true, found false`, with `undefined` for
+expectedConstraints:` and a line for each that differs, field by field in the
+order the spec lists them, and within a field in the order above, indented by seven spaces
+as the issues' lines are: the path as JSON, the name, then `expected` and `found`.
+An empty path is the value itself, and an object, whose constraints are listed by
+field, has none of its own. Each line reads such as
+`["taxId"] required: expected true, found false`, with `undefined` for
 one the field does not have. Report the spec with `type:
 "schema"`, and each failed comparison as an error of type `schema`. Schema specs
 select no features or variables for coverage.

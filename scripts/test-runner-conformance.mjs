@@ -480,7 +480,7 @@ function schemaSpecsFixture() {
         ...forms,
         description: "A wrong constraint fails",
         value: {},
-        expectedConstraints: [{ path: ["name"], required: false, maxLength: 4, step: 1 }],
+        expectedConstraints: [{ path: ["name"], step: 1, maxLength: 4, required: false }],
       },
     ],
   });

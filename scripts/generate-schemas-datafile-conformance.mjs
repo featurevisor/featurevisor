@@ -294,6 +294,8 @@ const starts = [
   ["subscription", undefined, {}],
   ["subscription", undefined, { country: "nl" }],
   ["subscription", { country: "us" }, {}],
+  // No record at all, which a saved one of null is too.
+  ["subscription", null, {}],
   [
     "subscription",
     {
