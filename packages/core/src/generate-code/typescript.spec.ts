@@ -1848,6 +1848,33 @@ additionalProperties: { type: boolean }
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 
+  it("writes each member of a union once", async () => {
+    addSchema(
+      "localizedText",
+      `type: object
+properties:
+  en: { type: string, minLength: 1 }
+required: [en]
+additionalProperties: { type: string }
+`,
+    );
+    addSchema(
+      "when",
+      `oneOf:
+  - { type: string, format: date }
+  - { type: string, format: date-time }
+  - { type: integer }
+`,
+    );
+    const outputPath = await generate();
+    const written = fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8");
+    expect(written).toContain(
+      "export type LocalizedTextSchema = { en: string; [key: string]: string };",
+    );
+    expect(written).toContain("export type WhenSchema = string | number;");
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
   it("fails when two keys would share a type, rather than typing one as the other", async () => {
     addSchema("sign_up", "type: string\n");
     await expect(generate()).rejects.toThrow(

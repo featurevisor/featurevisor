@@ -56,6 +56,34 @@ function shouldWrapArrayItemType(typeName: string): boolean {
   return trimmed.includes("|") || trimmed.includes("&");
 }
 
+/** A type's members at its top level, such as `"a"`, `{ b: 1 | 2 }` and `null` for `"a" | { b: 1 | 2 } | null`. */
+function unionMembers(type: string): string[] {
+  const members: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let start = 0;
+  for (let index = 0; index < type.length; index++) {
+    const character = type[index];
+    if (quoted) {
+      if (character === "\\") index++;
+      else if (character === '"') quoted = false;
+    } else if (character === '"') quoted = true;
+    else if ("([{<".includes(character)) depth++;
+    else if (")]}>".includes(character)) depth--;
+    else if (character === "|" && depth === 0) {
+      members.push(type.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  members.push(type.slice(start).trim());
+  return members.filter(Boolean);
+}
+
+/** A union of types with each member written once, in the order they come. */
+function unionOf(types: string[]): string {
+  return [...new Set(types.flatMap(unionMembers))].join(" | ");
+}
+
 function formatObjectKey(key: string): string {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : JSON.stringify(key);
 }
@@ -96,9 +124,9 @@ function buildObjectTypeFromSchema(
 
   if (hasProps && hasAdditional) {
     const propEntries = propertyEntries();
-    const propUnion = Object.entries(props as Record<string, Schema>)
-      .map(([, v]) => schemaToTypeScriptType(v as Schema, schemasByKey, schemaTypeNames, position))
-      .join(" | ");
+    const propTypes = Object.entries(props as Record<string, Schema>).map(([, v]) =>
+      schemaToTypeScriptType(v as Schema, schemasByKey, schemaTypeNames, position),
+    );
     const additionalType = schemaToTypeScriptType(
       additional as Schema,
       schemasByKey,
@@ -107,9 +135,7 @@ function buildObjectTypeFromSchema(
     );
     // TypeScript asks that each property fits the index, so one that can be missing needs it to be, too.
     const optional = Object.keys(props).some((key) => !(schema.required || []).includes(key));
-    const indexType = [additionalType, propUnion, optional ? "undefined" : ""]
-      .filter(Boolean)
-      .join(" | ");
+    const indexType = unionOf([additionalType, ...propTypes, ...(optional ? ["undefined"] : [])]);
     return `{ ${propEntries.join("; ")}; [key: string]: ${indexType} }`;
   }
 
@@ -211,7 +237,7 @@ function schemaToTypeScriptType(
     const parts = branchesOf(resolved as SchemaNode, schemasByKey).map((branch) =>
       schemaToTypeScriptType(branch as Schema, schemasByKey, schemaTypeNames, position),
     );
-    return parts.join(" | ");
+    return unionOf(parts);
   }
   const literalFromConst = resolved.const !== undefined ? constToLiteralType(resolved.const) : null;
   const unionFromEnum =
@@ -411,9 +437,11 @@ function generateSchemasFileContent(
   );
   const typeOf = (vocabularies: Schema[]) =>
     vocabularies.length > 0
-      ? vocabularies
-          .map((vocabulary) => schemaToTypeScriptType(vocabulary, schemasByKey, schemaTypeNames))
-          .join(" | ")
+      ? unionOf(
+          vocabularies.map((vocabulary) =>
+            schemaToTypeScriptType(vocabulary, schemasByKey, schemaTypeNames),
+          ),
+        )
       : "{}";
   for (const key of options.keys) {
     const schema = schemasByKey[key];
