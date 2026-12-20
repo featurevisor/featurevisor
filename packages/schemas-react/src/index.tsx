@@ -694,7 +694,7 @@ export interface SearchState<TOption> {
 }
 
 /** What a hook needs from a handle to search. */
-type SearchHandle = Pick<SchemaHandleImpl, "search" | "searchDependencies">;
+type SearchHandle = Pick<SchemaHandleImpl, "key" | "search" | "searchDependencies">;
 
 /**
  * Suggestions for a query from a field's option source, such as cities as
@@ -713,9 +713,11 @@ export function useSearch<T>(
   const latest = React.useRef(handle);
   latest.current = handle;
   const scope = useScopeContext();
+  // A new datafile can change the field the source answers for, so it searches again.
+  const version = useSchemaVersion(useSchemas(), handle.key);
   const dependencies = handle.searchDependencies();
   const active = dependencies !== undefined && text.length >= (options.minLength || 0);
-  const forKey = valueKey([dependencies, text, scope]);
+  const forKey = valueKey([dependencies, text, scope, String(version)]);
 
   const [state, setState] = React.useState<{
     for: string;

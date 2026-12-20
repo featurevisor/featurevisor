@@ -70,6 +70,7 @@ import {
   canonicalRead,
   dependentsOf,
   placeIndexes,
+  canPlace,
   place,
   progressOf,
   readsOf,
@@ -492,7 +493,15 @@ export class SchemaHandleImpl {
     const { view, steps } = this;
     const { reading } = run;
     const inside = view ? steps.slice(view.from) : [];
-    const values = view && this.readView(root.node, place(view.values, inside, value), reading);
+    // A row far past the end of its list, as a request can name, is judged alone rather than placed.
+    const placeable = !!view && canPlace(view.values, inside);
+    const values =
+      view &&
+      this.readView(
+        root.node,
+        placeable ? place(view.values, inside, value) : view.values,
+        reading,
+      );
     const field = locate(
       store.resolve,
       root.node,
@@ -505,7 +514,7 @@ export class SchemaHandleImpl {
     if (!field) return undefined;
     const { node } = field;
     // A path that names one place in a view has been read there. Any other is read alone.
-    const placed = view && inside.every(({ kind }) => kind === "key" || kind === "index");
+    const placed = placeable && inside.every(({ kind }) => kind === "key" || kind === "index");
     const read = !reading ? value : placed ? field.value : readAlone(node, value, steps, reading);
     return {
       validate: store.resolve.compile(node),
@@ -874,14 +883,26 @@ export class SchemaHandleImpl {
     value: unknown,
     options: ValidateOptions = {},
   ): SchemaResult<unknown> | Promise<SchemaResult<unknown>> {
-    // The rules run in the schema's evaluation, and checks in code after it.
+    if (!this.waits()) return this.judge(value, options);
+    // A handle that answers with a promise rejects it for an error before any check
+    // runs too, such as one the instance's message function throws.
+    try {
+      return Promise.resolve(this.judge(value, options));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  /** The rules in the schema's evaluation, then checks in code after it. */
+  private judge(
+    value: unknown,
+    options: ValidateOptions,
+  ): SchemaResult<unknown> | Promise<SchemaResult<unknown>> {
     const { run, located, read } = this.answered(options.context, value);
     const checks = located ? this.checks() : [];
-    const result =
-      checks.length === 0
-        ? toResult(read, run.issues)
-        : this.runChecks(read, options, run, located!, checks);
-    return !isPromise(result) && this.waits() ? Promise.resolve(result) : result;
+    return checks.length === 0
+      ? toResult(read, run.issues)
+      : this.runChecks(read, options, run, located!, checks);
   }
 
   /** Checks in code after the rules, each where the rules found nothing, with each check's issues in its place. */

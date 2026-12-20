@@ -178,7 +178,9 @@ export function getStore(f: Featurevisor): Store {
   const patterns = new Map<string, RegExp | null>();
   // What a schema's rules say of it, worked out once per datafile, by what it is and the
   // schema's key. Asked on every validation, so it makes no text to look one up.
-  const facts = new Map<string, Map<string, boolean>>();
+  // Each is kept with the node it was worked out for, so another datafile with the same
+  // revision, as tests often set, works it out again for its own nodes.
+  const facts = new Map<string, Map<string, { node: unknown; found: boolean }>>();
   const fact = (
     name: string,
     key: string,
@@ -187,13 +189,12 @@ export function getStore(f: Featurevisor): Store {
     fresh();
     let byKey = facts.get(name);
     if (!byKey) facts.set(name, (byKey = new Map()));
-    let found = byKey.get(key);
-    if (found === undefined) {
-      const node = entry(key);
-      found = work(node, resolve);
-      // A key the datafile lacks keeps nothing, so keys a request names cannot grow it.
-      if (node !== undefined) byKey.set(key, found);
-    }
+    const node = entry(key);
+    const kept = byKey.get(key);
+    if (kept && kept.node === node) return kept.found;
+    const found = work(node, resolve);
+    // A key the datafile lacks keeps nothing, so keys a request names cannot grow it.
+    if (node !== undefined) byKey.set(key, { node, found });
     return found;
   };
   let revision: string | undefined;

@@ -561,12 +561,15 @@ export function soleBranch(node: Record<string, unknown>, value: unknown, resolv
 }
 
 function compileOneOf(node: Node, resolve: Resolve): Validate {
-  if (isConstList(node, resolve)) return compileConstList(node, resolve);
   const branchNodes = node.oneOf as unknown[];
+  // Branches written in place lead nowhere else, so what they take is worked out once.
+  // A validator is kept by its node, which a later datafile can share while a schema
+  // it references changes, so nothing read through a reference is decided here.
+  const fixed = branchNodes.every((branch) => childOf(branch, "schema") === undefined);
+  if (fixed && isConstList(node, resolve)) return compileConstList(node, resolve);
+  const constList = fixed ? undefined : compileConstList(node, resolve);
   const branches = branchNodes.map((branch) => compileNode(branch, resolve));
   let cached: OneOfKinds | undefined;
-  // Branches written in place lead nowhere else, so what they take is worked out once.
-  const fixed = branchNodes.every((branch) => childOf(branch, "schema") === undefined);
 
   // The kinds each branch takes, kept until a branch's reference resolves to another schema.
   const kindsNow = (): OneOfKinds => {
@@ -587,6 +590,10 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
   };
 
   return (value, run, at) => {
+    if (constList && isConstList(node, resolve)) {
+      constList(value, run, at);
+      return;
+    }
     // Objects told apart by a field: the one the value names judges it, with the shared fields.
     const variant = variantFor(node, value, resolve);
     if (variant) {
@@ -943,7 +950,8 @@ function compileRules(node: Node, resolve: Resolve): Validate {
   const listed = (options: unknown[], value: unknown, run: Run, at: Position) => {
     if (!options.some((option) => sameJson(value, option))) {
       const titles = titlesOf(options.map((option) => optionEntry(node, option)));
-      report(run, at, "enum", { options, ...titles });
+      // A copy, so code that changes an issue never changes the datafile's list.
+      report(run, at, "enum", { options: options.slice(), ...titles });
     } else typed?.(value, run, at);
   };
 

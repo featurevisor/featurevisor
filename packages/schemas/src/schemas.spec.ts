@@ -3312,6 +3312,110 @@ describe("conveniences", () => {
     expect(new Own("signUp", []) instanceof SchemaError).toBe(true);
   });
 
+  test("another datafile with the same revision is read for its own nodes", () => {
+    const named = {
+      hash: "n1",
+      type: "object",
+      properties: { name: { type: "string", minLength: 2 } },
+    } as DatafileSchema;
+    const { f, s } = setup(undefined, datafile({ named }));
+    expect(s.validate("named", { name: " A" }).issues).toBeUndefined();
+
+    // As a test's fixtures often do, both say revision 1.
+    const trimmed = {
+      ...named,
+      properties: { name: { type: "string", minLength: 2, trim: true } },
+    } as DatafileSchema;
+    f.setDatafile(datafile({ named: trimmed }));
+    expect(codes(s.validate("named", { name: " A" }).issues)).toEqual([["minLength", "name"]]);
+  });
+
+  test("a node a later datafile shares follows the schemas it references", () => {
+    const form = {
+      hash: "f1",
+      type: "object",
+      properties: { colour: { oneOf: [{ schema: "red" }, { schema: "blue" }] } },
+    } as DatafileSchema;
+    const first = {
+      form,
+      red: { hash: "r1", const: "red" } as DatafileSchema,
+      blue: { hash: "b1", const: "blue" } as DatafileSchema,
+    };
+    const { f, s } = setup(undefined, datafile(first));
+    expect(codes(s.validate("form", { colour: "green" }).issues)).toEqual([["enum", "colour"]]);
+
+    // The same `form` object, with the schemas it references changed.
+    f.setDatafile(
+      datafile(
+        {
+          ...first,
+          red: { hash: "r2", type: "string", minLength: 2 } as DatafileSchema,
+          blue: { hash: "b2", type: "number" } as DatafileSchema,
+        },
+        "2",
+      ),
+    );
+    expect(s.validate("form", { colour: "green" }).issues).toBeUndefined();
+  });
+
+  test("a handle that answers with a promise rejects it for an error before its checks", async () => {
+    const { s } = setup({
+      message: () => {
+        throw new Error("no words");
+      },
+    });
+    const free = s.get("coupon", { refine: [{ key: "unused", check: async () => true }] });
+    const answer = free.validate("bad");
+    expect(answer).toBeInstanceOf(Promise);
+    await expect(answer).rejects.toThrow("no words");
+  });
+
+  test("a row far past the end of its list is judged alone, at once", () => {
+    const rows = {
+      hash: "w1",
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { name: { type: "string", trim: true, minLength: 2 } },
+          },
+        },
+      },
+    } as DatafileSchema;
+    const { s } = setup(undefined, datafile({ rows }));
+    const view = s.get("rows").withInput({ items: [{ name: "Ada" }] });
+    const started = Date.now();
+    const result = view.field("items.4000000000.name").validate(" x ") as SchemaResult<unknown>;
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(codes(result.issues)).toEqual([["minLength", ""]]);
+  });
+
+  test("a version follows the context an issue's params read", () => {
+    const capped = {
+      hash: "c1",
+      type: "object",
+      properties: { amount: { type: "number" } },
+      issues: [
+        {
+          key: "cap",
+          path: "amount",
+          conditions: { input: "amount", operator: "greaterThan", value: 5 },
+          message: "Max is {limit}",
+          params: { limit: { attribute: "cap" } },
+        },
+      ],
+    } as unknown as DatafileSchema;
+    const { f, s } = setup(undefined, datafile({ capped }));
+    f.setContext({ cap: 10 });
+    const view = s.get("capped").withInput({ amount: 7 });
+    const before = view.version;
+    f.setContext({ cap: 20 });
+    expect(view.version).not.toBe(before);
+    expect(s.validate("capped", { amount: 7 }).issues![0].message).toBe("Max is 20");
+  });
+
   test("keys and has tell which schemas the datafile has", () => {
     const { f, s } = setup();
 

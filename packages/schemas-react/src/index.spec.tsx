@@ -570,7 +570,7 @@ describe("the hook's handle", () => {
     });
   });
 
-  test("a validation that throws fails the older one waiting on it, which stops listening", async () => {
+  test("a validation that rejects fails the older one waiting on it, which stops listening", async () => {
     const f = sdk();
     let handle: any;
     function Form() {
@@ -600,7 +600,8 @@ describe("the hook's handle", () => {
     };
 
     const older = handle.validate({ username: "fahad" }, { signal: outer.signal });
-    expect(() => handle.validate({ username: "fa" })).toThrow("translator broke");
+    // A handle whose check can wait rejects for an error before its checks, as it does after them.
+    await expect(handle.validate({ username: "fa" })).rejects.toThrow("translator broke");
 
     await expect(older).rejects.toThrow("translator broke");
     expect(removed).toEqual(["abort"]);

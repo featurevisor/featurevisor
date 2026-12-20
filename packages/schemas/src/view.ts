@@ -309,9 +309,39 @@ export function followsContext(node: unknown, resolve: Resolve): boolean {
       [each.mutations, each.issues].some(
         (list) =>
           Array.isArray(list) &&
-          list.some((entry) => isPlainObject(entry) && readsOutside(entry.conditions)),
+          list.some(
+            (entry) =>
+              isPlainObject(entry) &&
+              (readsOutside(entry.conditions) || paramsReadOutside(entry.params)),
+          ),
       ),
   );
+}
+
+/** Whether an issue entry's params read anything but the input, such as `{ attribute: "cap" }`, which words its message. */
+function paramsReadOutside(params: unknown): boolean {
+  if (!isNode(params)) return false;
+  return Object.keys(params).some((name) => {
+    const param = params[name];
+    return isNode(param) && typeof param.input !== "string";
+  });
+}
+
+/** How far past the end of a list a value is placed, so an index from a request cannot grow one without bound. */
+const MAX_PLACE_GAP = 1024;
+
+/** Whether `place` can put a value at a path in values: no index lies far past the end of its list. */
+export function canPlace(values: unknown, steps: ReadonlyArray<PathStep>): boolean {
+  let current = values;
+  for (const step of steps) {
+    if (step.kind === "key") current = childOf(current, step.key);
+    else if (step.kind === "index") {
+      const length = Array.isArray(current) ? current.length : 0;
+      if (step.index > length + MAX_PLACE_GAP) return false;
+      current = Array.isArray(current) ? current[step.index] : undefined;
+    } else return true;
+  }
+  return true;
 }
 
 /** A copy of values with a value at a path, so the fields around it read as they will. `[]` and `*` name no one place. */

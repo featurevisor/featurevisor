@@ -67,7 +67,15 @@ function knownOf(node: Node, resolve: Resolve): Known | undefined {
   // A branch that is the node itself would be a variant of itself without end, which lint refuses.
   if (nodes.indexOf(node) !== -1) return undefined;
   if (!entry || entry.nodes.some((each, index) => each !== nodes[index])) {
-    const fixed = node.oneOf.every((branch) => childOf(branch, "schema") === undefined);
+    // Only branches written in place, whose fields lead nowhere else either, can never
+    // change: a field's reference can give a branch the value that tells it apart.
+    const fixed = node.oneOf.every(
+      (branch) =>
+        childOf(branch, "schema") === undefined &&
+        Object.keys(fieldsOf(branch as Node)).every(
+          (key) => childOf(fieldsOf(branch as Node)[key], "schema") === undefined,
+        ),
+    );
     entry = { nodes, found: find(nodes, resolve), settled: new Map(), fixed };
     known.set(node, entry);
   }

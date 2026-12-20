@@ -435,8 +435,13 @@ export type StartingValues<T> = unknown extends T
       ? { -readonly [K in keyof T]?: StartingValues<T[K]> }
       : T;
 
-/** What a handle answers: at once, or always a promise for a handle with a check that can wait. */
-type Awaitable<TAsync extends boolean, T> = TAsync extends true ? Promise<T> : T;
+/**
+ * What a handle answers: at once, or for a handle with a check that can wait,
+ * a value or a promise to await. It is a promise whenever the handle can tell a
+ * check waits, a lookup or a check written `async`, but a check that returns a
+ * promise without being written `async` counts only once it has returned one.
+ */
+type Awaitable<TAsync extends boolean, T> = TAsync extends true ? T | Promise<T> : T;
 
 /**
  * An object's constraints are by field path, and any other value's are its own,
