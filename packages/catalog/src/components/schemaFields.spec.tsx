@@ -123,6 +123,29 @@ describe("a schema's structure on its Overview", () => {
     expect(fields).toContain("city required with street");
   });
 
+  test("says which fields are left out, and how one reads what people enter", () => {
+    const fields = text(
+      render(
+        <SchemaFields
+          schema={{
+            type: "object",
+            properties: {
+              company: { type: "string", minLength: 2, excluded: true, trim: true },
+              password: { type: "string", blank: "value" },
+              city: { type: "string", blank: "absent", excluded: false, trim: false },
+            },
+          }}
+        />,
+      ),
+    );
+
+    expect(fields).toContain(
+      "at least 2 characters left out until a mutation includes it white space around it ignored",
+    );
+    expect(fields).toContain("empty counts as entered");
+    expect(fields.match(/left out|white space|empty counts/g)).toHaveLength(3);
+  });
+
   test("nested objects and the items of a list show their fields inside, by their own names", () => {
     const fields = text(render(<SchemaFields schema={profileForm} />));
 
@@ -392,6 +415,25 @@ describe("a schema's structure on its Overview", () => {
         () => undefined,
       ),
     ).toEqual({ name: "Ada", email: "example" });
+  });
+
+  test("the example value leaves out what does not apply, and a default only an application can read", () => {
+    expect(
+      generateSchemaExample(
+        {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["personal", "business"] },
+            company: { type: "string", excluded: true },
+            country: {
+              type: "string",
+              annotations: { default: { attribute: "country" }, examples: ["nl"] },
+            },
+          },
+        },
+        () => undefined,
+      ),
+    ).toEqual({ kind: "personal", country: "nl" });
   });
 
   test("a variable's table keeps its four columns", () => {

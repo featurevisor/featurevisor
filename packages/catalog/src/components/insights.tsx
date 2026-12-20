@@ -6,6 +6,7 @@ import { entityLabels, getEntityRoute } from "../entityTypes";
 import type { CatalogEntityType, EntityDetail, EntityReference } from "../types";
 import { OtherReadChip, toOtherRead } from "./conditionExpression";
 import { useEntityDependencies, useSummaryLookup } from "./dependencies";
+import { describeRead } from "./schemaNodes";
 import { CodeBlock, EntityChip, OverviewSection } from "./ui";
 
 export function countUsedBy(detail: EntityDetail) {
@@ -208,7 +209,9 @@ export function generateSchemaExample(
 
   // A schema file's own default and examples pass the field's rules, which lint checks, so either is a real value.
   const annotations = node.annotations as { default?: unknown; examples?: unknown } | undefined;
-  if (annotations && "default" in annotations) return annotations.default;
+  // One that is read has no value until an application runs.
+  const isRead = node.type !== "object" && describeRead(annotations?.default) !== undefined;
+  if (annotations && "default" in annotations && !isRead) return annotations.default;
   const examples = annotations?.examples;
   if (Array.isArray(examples) && examples.length > 0) return examples[0];
   if ("const" in node) return node.const;
@@ -242,10 +245,10 @@ export function generateSchemaExample(
     case "object": {
       const properties = (node.properties || {}) as Record<string, unknown>;
       return Object.fromEntries(
-        Object.entries(properties).map(([key, value]) => [
-          key,
-          generateSchemaExample(value, resolve, depth + 1),
-        ]),
+        Object.entries(properties)
+          // What does not apply is never sent.
+          .filter(([, value]) => !(value as SchemaNode | null)?.excluded)
+          .map(([key, value]) => [key, generateSchemaExample(value, resolve, depth + 1)]),
       );
     }
     case "json":

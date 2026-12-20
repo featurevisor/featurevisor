@@ -383,6 +383,10 @@ function rulesOf(node: Node): React.ReactNode[] {
       </>,
     );
   }
+  // How a form reads the field: only what differs from the usual, an empty input that counts as missing.
+  if (node.excluded === true) rules.push("left out until a mutation includes it");
+  if (node.trim === true) rules.push("white space around it ignored");
+  if (node.blank === "value") rules.push("empty counts as entered");
   if (isNode(node.dependentRequired)) {
     for (const [key, brings] of Object.entries(node.dependentRequired))
       if (Array.isArray(brings)) rules.push(`${brings.join(" and ")} required with ${key}`);
