@@ -7,7 +7,13 @@ import {
   flattenSchemaEntries,
   flattenSchemaMutations,
 } from "../builder/schemas";
-import { inlineReferences, isSchemaNode, mapSchemaChildren, type SchemaNode } from "../schemaNodes";
+import {
+  branchesOf,
+  inlineReferences,
+  isSchemaNode,
+  mapSchemaChildren,
+  type SchemaNode,
+} from "../schemaNodes";
 
 type Node = SchemaNode;
 
@@ -47,11 +53,15 @@ function requires(node: Node, key: string): boolean {
  * values and fields joined, and a field required only where every variant
  * requires it. Variants of different shapes become a union of them.
  */
-function merge(variants: Node[]): Node {
+function merge(variants: Node[], schemasByKey: Record<string, unknown>): Node {
   const [first] = variants;
   if (unique(variants).length === 1) return first;
   if (variants.some((variant) => shapeOf(variant) !== shapeOf(first))) {
-    return { oneOf: unique(variants) };
+    // A mutation that adds a branch leaves the others as they were, so each is listed once.
+    const branches = variants.flatMap((variant) =>
+      Array.isArray(variant.oneOf) ? (branchesOf(variant, schemasByKey) as Node[]) : [variant],
+    );
+    return { oneOf: unique(branches) };
   }
 
   const merged: Node = { ...first };
@@ -79,6 +89,7 @@ function merge(variants: Node[]): Node {
           variants
             .map((variant) => (variant.properties as Node | undefined)?.[key])
             .filter(isSchemaNode),
+          schemasByKey,
         ),
       ]),
     );
@@ -93,12 +104,16 @@ function merge(variants: Node[]): Node {
     .map((variant) => variant.additionalProperties)
     .filter((x) => x !== undefined);
   if (extra.includes(true)) merged.additionalProperties = true;
-  else if (extra.length > 0) merged.additionalProperties = merge(extra.filter(isSchemaNode));
+  else if (extra.length > 0)
+    merged.additionalProperties = merge(extra.filter(isSchemaNode), schemasByKey);
   const items = variants.map((variant) => variant.items).filter(isSchemaNode);
-  if (items.length > 0) merged.items = merge(items);
+  if (items.length > 0) merged.items = merge(items, schemasByKey);
   if (Array.isArray(first.oneOf)) {
     merged.oneOf = first.oneOf.map((_, index) =>
-      merge(variants.map((variant) => (variant.oneOf as unknown[])[index]).filter(isSchemaNode)),
+      merge(
+        variants.map((variant) => (variant.oneOf as unknown[])[index]).filter(isSchemaNode),
+        schemasByKey,
+      ),
     );
   }
   return merged;
@@ -154,7 +169,7 @@ function widen(authored: unknown, schemasByKey: Record<string, unknown>): unknow
       ),
     ];
     if (rest.length > 1) variants.push(apply(rest));
-    current = merge(variants.filter(isSchemaNode));
+    current = merge(variants.filter(isSchemaNode), schemasByKey);
   }
 
   if (Array.isArray(current.required)) {

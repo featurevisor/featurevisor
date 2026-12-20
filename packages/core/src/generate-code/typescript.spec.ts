@@ -1369,6 +1369,64 @@ export { every, some };
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 
+  it("lists each variant once when a mutation adds one, written in place or by reference", async () => {
+    const write = (name: string, lines: string[]) =>
+      fs.writeFileSync(path.join(tempProjectPath, "schemas", `${name}.yml`), lines.join("\n"));
+    const branch = (method: string, field: string) => [
+      "type: object",
+      `properties:\n  method:\n    type: string\n    const: ${method}\n  ${field}:\n    type: string`,
+      `required:\n  - method\n  - ${field}`,
+    ];
+    write("card", ["description: Card", ...branch("card", "cardToken")]);
+    write("payment", [
+      "description: A payment",
+      "tags:",
+      "  - sign-up",
+      "type: object",
+      "properties:",
+      "  reference:",
+      "    type: string",
+      "oneOf:",
+      "  - schema: card",
+      ...branch("bank", "iban")
+        .join("\n")
+        .split("\n")
+        .map((line, index) => `${index === 0 ? "  - " : "    "}${line}`),
+      "mutations:",
+      "  production:",
+      "    - key: invoice",
+      "      conditions:",
+      "        - attribute: country",
+      "          operator: equals",
+      "          value: nl",
+      "      mutate:",
+      "        oneOf:append:",
+      ...branch("invoice", "company")
+        .join("\n")
+        .split("\n")
+        .map((line) => `          ${line}`),
+    ]);
+    const projectConfig = getProjectConfig(tempProjectPath);
+    const datasource = new Datasource(projectConfig, tempProjectPath);
+
+    await generateTypeScriptCodeForProject(
+      { rootDirectoryPath: tempProjectPath, projectConfig, datasource, options: {} } as any,
+      outputPath,
+      { tag: "sign-up", schemas: true },
+    );
+
+    const content = fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8");
+    const type = /export type PaymentSchema = (.*);/.exec(content)![1];
+    // Each has the field they share, the one written by reference too.
+    expect(type.split(" | ").map((part) => /method: "(\w+)"/.exec(part)![1])).toEqual([
+      "card",
+      "bank",
+      "invoice",
+    ]);
+    expect(type.match(/reference\?: string/g)).toHaveLength(3);
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
   it("types each list of choices by its own vocabulary, a referenced list by the referenced schema's", async () => {
     fs.writeFileSync(
       path.join(tempProjectPath, "schemas", "order.yml"),
