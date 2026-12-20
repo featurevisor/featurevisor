@@ -1202,7 +1202,13 @@ export function getSchemaZodSchema(
 
         // Inside a variable's schema, nothing it references may vary.
         schema: getSchemaReferenceZodSchema(schemaKeys, schemasByKey, !!projectConfig).optional(),
-        oneOf: z.array(schemaZodSchema).min(2).optional(),
+        oneOf: z
+          .array(schemaZodSchema)
+          .min(2, {
+            error:
+              "`oneOf` takes a value that matches exactly one of its branches, so it needs two or more. With one, write its rules on the node itself.",
+          })
+          .optional(),
         // Schema files change their rules and report issues under conditions, checked by schemaMutations.ts.
         ...(projectConfig
           ? {

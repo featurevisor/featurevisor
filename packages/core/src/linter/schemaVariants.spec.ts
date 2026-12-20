@@ -213,6 +213,24 @@ describe("variants of a schema", () => {
       }),
       /names no field of this node, whose fields are amount, method, cardToken, iban/,
     ],
+    [
+      "a single branch",
+      payment({ oneOf: [branch("card", { cardToken: text })] }),
+      /^oneOf: `oneOf` takes a value that matches exactly one of its branches, so it needs two or more\. With one, write its rules on the node itself\.$/,
+    ],
+    [
+      "a single branch a mutation leaves",
+      payment({
+        mutations: [
+          {
+            key: "cardOnly",
+            conditions: [{ input: "amount", operator: "greaterThan", value: 100 }],
+            mutate: { oneOf: [branch("card", { cardToken: text })] },
+          },
+        ],
+      }),
+      /^mutations\.0: With mutation "cardOnly", the schema fails: `oneOf` takes a value that matches exactly one of its branches, so it needs two or more\. With one, write its rules on the node itself\. \(at oneOf\)$/,
+    ],
   ])("refuses %s", (_name, schema, message) => {
     const findings = lint(schema);
     expect(findings).toHaveLength(1);

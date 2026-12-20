@@ -23,7 +23,8 @@ export function refineVariants(
   ctx: z.RefinementCtx,
   schemasByKey: Record<string, Schema>,
 ): void {
-  if (!Array.isArray(node.oneOf)) return;
+  // A single branch is refused as it is, and tells no variants apart.
+  if (!Array.isArray(node.oneOf) || node.oneOf.length < 2) return;
   const add = (message: string, path: (string | number)[]) =>
     ctx.addIssue({ code: z.ZodIssueCode.custom, message, path });
   const variants = variantsOf(node, schemasByKey);
