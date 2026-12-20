@@ -29,6 +29,30 @@ export function formatPath(path: unknown): string {
     .join("");
 }
 
+// An index is at most nine digits, as `@featurevisor/schemas` reads one, and a longer number is a key.
+const FIELD_INDEX = /^(0|[1-9][0-9]{0,8})$/;
+
+/**
+ * A schema field path as forms name their inputs and `@featurevisor/schemas`
+ * writes it, such as `guests.0.name`: indexes and keys by dots, and a key a
+ * path would read otherwise, with a dot, a bracket or nothing in it, `*`, or
+ * digits that read as an index, quoted in brackets, `labels["member.joined"]`.
+ */
+export function formatFieldPath(path: ReadonlyArray<unknown>): string {
+  let text = "";
+  for (const part of path) {
+    if (typeof part === "number") {
+      text = text === "" ? String(part) : `${text}.${part}`;
+      continue;
+    }
+    const key = String(part);
+    const readsAsKey = key !== "" && key !== "*" && !FIELD_INDEX.test(key) && !/[.[\]]/.test(key);
+    if (!readsAsKey) text += `[${JSON.stringify(key)}]`;
+    else text = text === "" ? key : `${text}.${key}`;
+  }
+  return text;
+}
+
 /** Strings stay quoted so "" and "3" remain distinguishable from nothing and 3. */
 export function formatOperand(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(formatOperand).join(", ")}]`;

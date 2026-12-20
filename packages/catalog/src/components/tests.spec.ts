@@ -535,6 +535,24 @@ describe("catalog test presentation", () => {
     expect(renderSchemaAssertion({ expectedExcluded: ["taxId"] })).toContain("taxId");
   });
 
+  it("names a key a path would read otherwise quoted, as issues and handles write it", () => {
+    const html = renderSchemaAssertion({
+      expectedIssues: [{ path: ["labels", "member.joined"], code: "required" }],
+      expectedConstraints: [{ path: ["labels", "2024", "since"], required: true }],
+      expectedExcluded: [
+        ["labels", "*"],
+        ["rows", 0, "a[b]"],
+        ["labels", "007"],
+      ],
+    });
+    expect(html).toContain("labels[&quot;member.joined&quot;] · required");
+    expect(html).toContain("labels[&quot;2024&quot;].since · required true");
+    expect(html).toContain("labels[&quot;*&quot;] · excluded");
+    expect(html).toContain("rows.0[&quot;a[b]&quot;] · excluded");
+    // Digits with a leading zero read as a key, so they stay as written.
+    expect(html).toContain("labels.007 · excluded");
+  });
+
   it("shows a malformed schema assertion's expected issues as written instead of crashing", () => {
     expect(renderSchemaAssertion({ expectedIssues: "required" })).toContain("required");
     expect(renderSchemaAssertion({ expectedIssues: { code: "required" } })).toContain("required");

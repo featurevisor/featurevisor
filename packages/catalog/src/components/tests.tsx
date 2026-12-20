@@ -14,6 +14,7 @@ import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent } from "
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import { TestReferences } from "./testNavigation";
 import { CheckSentence, getCheckLogic } from "./checkSentence";
+import { formatFieldPath } from "./valueFormat";
 import type { CatalogEntityType, TestReportResult } from "../types";
 import {
   expandTestAssertions,
@@ -350,9 +351,16 @@ function SegmentAssertionContent(props: { assertion: SegmentAssertion }) {
   );
 }
 
-/** A path in a value as a list or, before lint says otherwise, as anything else. */
+/**
+ * A path in a value as a list, written as issues and handles write it, or,
+ * before lint says otherwise, as anything else.
+ */
 function describeExpectedPath(path: unknown) {
-  return Array.isArray(path) ? path.join(".") || "(the value)" : path ? JSON.stringify(path) : "";
+  return Array.isArray(path)
+    ? formatFieldPath(path) || "(the value)"
+    : path
+      ? JSON.stringify(path)
+      : "";
 }
 
 /** What an issue's params or a field's constraints hold, such as `minLength 2, required true`. */
