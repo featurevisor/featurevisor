@@ -443,6 +443,140 @@ describe("variants in form data", () => {
   });
 });
 
+describe("form data under mutations", () => {
+  // Card and PayPal for everyone, an invoice for business accounts, and Klarna, with a birth
+  // date, where the order ships to Germany, each a variant a mutation appends.
+  const checkout = {
+    hash: "c1",
+    type: "object",
+    properties: {
+      country: { type: "string" },
+      payment: { schema: "payment" },
+    },
+    required: ["payment"],
+    mutations: [
+      {
+        key: "klarna",
+        conditions: [{ input: "country", operator: "equals", value: "de" }],
+        operations: [
+          {
+            op: "append",
+            path: ["properties", "payment", "oneOf"],
+            value: {
+              type: "object",
+              properties: {
+                method: { type: "string", const: "klarna" },
+                birthDate: { type: "string" },
+                newsletter: { type: "boolean" },
+              },
+              required: ["method", "birthDate"],
+            },
+          },
+        ],
+      },
+    ],
+  };
+  const payment = {
+    hash: "p1",
+    oneOf: [
+      {
+        type: "object",
+        properties: { method: { type: "string", const: "card" }, cardToken: { type: "string" } },
+        required: ["method", "cardToken"],
+      },
+      {
+        type: "object",
+        properties: { method: { type: "string", const: "paypal" } },
+        required: ["method"],
+      },
+    ],
+    mutations: [
+      {
+        key: "invoice",
+        conditions: "business",
+        operations: [
+          {
+            op: "append",
+            path: ["oneOf"],
+            value: {
+              type: "object",
+              properties: {
+                method: { type: "string", const: "invoice" },
+                company: { type: "string" },
+                seats: { type: "integer" },
+              },
+              required: ["method", "company"],
+            },
+          },
+        ],
+      },
+    ],
+  };
+  function shop() {
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {
+          business: {
+            hash: "b1",
+            conditions: [{ attribute: "accountType", operator: "equals", value: "business" }],
+          },
+        },
+        features: {},
+        variables: {},
+        schemas: { checkout, payment },
+      } as unknown as DatafileContent,
+      logLevel: "fatal",
+    });
+    return { f, s: createSchemas(f) };
+  }
+  const business = { accountType: "business" };
+
+  test("reads the fields a mutation brings for the context and for what it read", () => {
+    const { s } = shop();
+    const handle = s.get("checkout");
+    const invoice = "payment.method=invoice&payment.company=Acme&payment.seats=5";
+
+    // Without the context, no invoice exists, so its fields are names the schema lacks.
+    expect(handle.fromFormData(invoice)).toEqual({ payment: { method: "invoice" } });
+    expect(handle.fromFormData(invoice, { context: business })).toEqual({
+      payment: { method: "invoice", company: "Acme", seats: 5 },
+    });
+    // Klarna's birth date and its box are read once the country read says Germany.
+    expect(
+      handle.fromFormData("country=de&payment.method=klarna&payment.birthDate=1990-01-31"),
+    ).toEqual({
+      country: "de",
+      payment: { method: "klarna", birthDate: "1990-01-31", newsletter: false },
+    });
+    expect(
+      handle.fromFormData("country=nl&payment.method=klarna&payment.birthDate=1990-01-31"),
+    ).toEqual({ country: "nl", payment: { method: "klarna" } });
+  });
+
+  test("formAction reads with its context, so a business can pay by invoice", async () => {
+    const { s } = shop();
+    const paid: unknown[] = [];
+    const action = formAction(s.get("checkout"), (value) => void paid.push(value), {
+      context: () => business,
+    });
+
+    const state = await action(new URLSearchParams("payment.method=invoice&payment.company=Acme"));
+
+    expect(state).toMatchObject({ ok: true });
+    expect(paid).toEqual([{ payment: { method: "invoice", company: "Acme" } }]);
+  });
+
+  test("a handle follows the instance's context too", () => {
+    const { f, s } = shop();
+    f.setContext(business);
+    expect(
+      s.get("checkout").fromFormData("payment.method=invoice&payment.company=Acme&payment.seats=5"),
+    ).toEqual({ payment: { method: "invoice", company: "Acme", seats: 5 } });
+  });
+});
+
 describe("formAction calls", () => {
   test("it takes the form data alone, as a form's action passes it, or after the previous state", async () => {
     const s = setup();

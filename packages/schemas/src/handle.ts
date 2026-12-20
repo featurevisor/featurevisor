@@ -22,6 +22,7 @@ import {
   textOf,
   titleOf,
   translate,
+  type Matcher,
   type Position,
   type Reading,
   type Resolve,
@@ -29,7 +30,7 @@ import {
   type Validate,
 } from "./engine.js";
 import { valueOf } from "./errors.js";
-import { readFormData, type FormInput } from "./formData.js";
+import { entriesOf, readEntries, type FormInput } from "./formData.js";
 import { nestFormMessages, type MessageLookup } from "./messages.js";
 import {
   assignOwn,
@@ -68,6 +69,7 @@ import {
   adjuster,
   always,
   canonicalRead,
+  contextOnly,
   dependentsOf,
   placeIndexes,
   canPlace,
@@ -543,7 +545,7 @@ export class SchemaHandleImpl {
       undefined,
       view
         ? { value: values, from: view.from, adjust: adjuster(run.match, true, run.matched) }
-        : this.plainWalk(),
+        : this.plainWalk(run.match, true, run.matched),
     );
     if (!field) return undefined;
     const { node } = field;
@@ -588,9 +590,21 @@ export class SchemaHandleImpl {
     return field && field.node;
   }
 
-  /** How a handle outside a view walks: with the mutations that always apply, for a schema that has any. */
-  private plainWalk(): Walk | undefined {
-    return this.shared.store.alwaysChanges(this.key)
+  /**
+   * How a handle outside a view walks: with the mutations whose conditions read
+   * no input, answered by `match` in the schema's evaluation, or with those that
+   * always apply where nothing answers. Undefined for a schema with neither.
+   */
+  private plainWalk(match?: Matcher, failClosed = false, matched?: unknown[]): Walk | undefined {
+    const { store } = this.shared;
+    if (match && store.contextMutates(this.key))
+      return {
+        value: undefined,
+        from: 0,
+        adjust: adjuster(contextOnly(match), failClosed, matched),
+        open: true,
+      };
+    return store.alwaysChanges(this.key)
       ? { value: undefined, from: 0, adjust: always, open: true }
       : undefined;
   }
@@ -616,28 +630,29 @@ export class SchemaHandleImpl {
     const root = store.resolve(this.key);
     if (!root) return undefined;
     if (!view) {
-      const walk = this.plainWalk();
-      const field = locate(store.resolve, root.node, this.steps, undefined, walk);
-      if (!field || !(reads || walk)) return field;
-      const { node, required, excluded } = field;
-      const described = (read?: Reader) => ({
-        node: resolveTree(
-          node,
-          undefined,
-          walk ? walk.adjust : unchanged,
-          store.resolve,
-          read,
-          undefined,
-          true,
-        ),
-        required,
-        excluded,
-      });
-      // What its keywords read follows the context around it, with no condition matched.
-      return reads
-        ? store.read(this.key, this.scope && this.scope(), (scope) =>
-            described(scope.read || NOTHING_READ),
-          )
+      const described = (scope?: Scope) => {
+        const walk = this.plainWalk(scope && scope.match);
+        const field = locate(store.resolve, root.node, this.steps, undefined, walk);
+        if (!field || !(reads || walk)) return field;
+        const { node, required, excluded } = field;
+        return {
+          node: resolveTree(
+            node,
+            undefined,
+            walk ? walk.adjust : unchanged,
+            store.resolve,
+            reads ? (scope && scope.read) || NOTHING_READ : undefined,
+            undefined,
+            true,
+          ),
+          required,
+          excluded,
+        };
+      };
+      // What its keywords read, and the mutations that read the context alone, follow the
+      // context around it, with no condition that reads the input matched.
+      return reads || store.contextMutates(this.key)
+        ? store.read(this.key, this.scope && this.scope(), described)
         : described();
     }
     // A view's mutations match in the schema's evaluation, with the view's context.
@@ -703,8 +718,10 @@ export class SchemaHandleImpl {
     if (!entry) return undefined;
     const revision = store.api.getRevision();
     const reads = store.readsValues(this.key);
-    const context = this.view || reads ? store.contextVersion() : undefined;
-    const scope = reads && !this.view && this.scope ? this.scope() : undefined;
+    // A handle outside a view follows the context too where mutations read it alone.
+    const follows = reads || store.contextMutates(this.key);
+    const context = this.view || follows ? store.contextVersion() : undefined;
+    const scope = follows && !this.view && this.scope ? this.scope() : undefined;
     let memo = this.memo;
     if (
       !memo ||
@@ -1465,7 +1482,23 @@ export class SchemaHandleImpl {
     return this.derive("renderAs", (node, resolve) => getRenderAs(node, resolve));
   }
 
-  fromFormData(data: FormInput): unknown {
+  fromFormData(data: FormInput, options: ViewOptions = {}): unknown {
+    const entries = entriesOf(data);
+    const { context } = options;
+    let value = (context ? this.inContext(context) : this).readForm(entries);
+    // Mutations can bring fields a form posts, such as a variant for business accounts, so it is
+    // read again under a view of what it read, until two readings agree.
+    if (!this.shared.store.holdsMutations(this.key)) return value;
+    for (let round = 1; round < MAX_STARTING_ROUNDS; round++) {
+      const next = this.withInput(value, { context }).readForm(entries);
+      if (sameJson(next, value)) break;
+      value = next;
+    }
+    return value;
+  }
+
+  /** What a form posted, read by this handle's node, with every variant's fields. */
+  private readForm(entries: Array<[string, FormDataEntryValue]>): unknown {
     // The data says which variant it is, whatever a view's values do.
     const node = this.derive(
       "form",
@@ -1475,7 +1508,22 @@ export class SchemaHandleImpl {
       },
       false,
     );
-    return readFormData(node, data, this.shared.store.resolve);
+    return readEntries(node, entries, this.shared.store.resolve);
+  }
+
+  /** The same handle under a context: a view of its own values, or of nothing outside one. */
+  private inContext(context: Context): SchemaHandleImpl {
+    const { view } = this;
+    return new SchemaHandleImpl(
+      this.shared,
+      this.key,
+      this.getOptions,
+      this.steps,
+      this.wrapCheck,
+      view
+        ? { values: view.values, context: { ...view.context, ...context }, from: view.from }
+        : { values: undefined, context, from: this.steps.length },
+    );
   }
 }
 

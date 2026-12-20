@@ -589,6 +589,11 @@ idiom.
   whole value does, and reports at a path that starts at the field. An entry
   about another field reports nothing there. A field handle outside a view runs
   no entry of the objects around it, since it has no input to judge one on.
+- `formsUnderMutations` has a `datafile` of its own, whose variants mutations
+  append for a segment and for a field's value. Each case reads its raw `body`
+  with `fromFormData` on the handle of `schema`, given `{ context }`, and
+  compares `value`: a variant's fields are read once the context, or what was
+  read, says the variant applies, and are names the schema lacks otherwise.
 - `translations` validates `value` with an instance whose last wording step,
   `translate`, answers `code|message` for every issue but `required`, for
   which it answers nothing, and gives the messages, compared as an unordered

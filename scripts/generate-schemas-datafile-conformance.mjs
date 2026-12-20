@@ -291,6 +291,13 @@ const members = {
   order: describe(order),
   dutchOrder: describe(dutchOrder),
   dutchOrderKind: describe(dutchOrder.field("documentKind")),
+  // A handle outside a view applies the mutations that read the context alone, here the Dutch
+  // cap on discounts, and none that reads the input.
+  orderInNl: describe(
+    createSchemas(
+      createFeaturevisor({ datafile, context: { country: "nl" }, logLevel: "fatal" }),
+    ).get("order"),
+  ),
 };
 
 // What a form starts with from a saved record, and by the context.
@@ -518,6 +525,97 @@ const updates = (() => {
   return steps;
 })();
 
+// Form data under mutations, on a datafile of its own: card and PayPal for everyone, an invoice
+// for business accounts, a segment, and Klarna with a birth date where the order ships to
+// Germany, read from what was posted. Each is a variant a mutation appends, so its fields are
+// read only once the context or what was read says it applies.
+const formsUnderMutations = (() => {
+  const variant = (method, properties, required) => ({
+    type: "object",
+    properties: { method: { type: "string", const: method }, ...properties },
+    required: ["method", ...required],
+  });
+  const datafile = {
+    schemaVersion: "4",
+    revision: "1",
+    segments: {
+      business: {
+        hash: "b1",
+        conditions: [{ attribute: "accountType", operator: "equals", value: "business" }],
+      },
+    },
+    features: {},
+    schemas: {
+      checkout: {
+        hash: "c1",
+        type: "object",
+        properties: { country: { type: "string" }, payment: { schema: "payment" } },
+        required: ["payment"],
+        mutations: [
+          {
+            key: "klarna",
+            conditions: [{ input: "country", operator: "equals", value: "de" }],
+            operations: [
+              {
+                op: "append",
+                path: ["properties", "payment", "oneOf"],
+                value: variant(
+                  "klarna",
+                  { birthDate: { type: "string" }, newsletter: { type: "boolean" } },
+                  ["birthDate"],
+                ),
+              },
+            ],
+          },
+        ],
+      },
+      payment: {
+        hash: "p1",
+        oneOf: [
+          variant("card", { cardToken: { type: "string" } }, ["cardToken"]),
+          variant("paypal", {}, []),
+        ],
+        mutations: [
+          {
+            key: "invoice",
+            conditions: "business",
+            operations: [
+              {
+                op: "append",
+                path: ["oneOf"],
+                value: variant(
+                  "invoice",
+                  { company: { type: "string" }, seats: { type: "integer" } },
+                  ["company"],
+                ),
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+  const invoice = "payment.method=invoice&payment.company=Acme&payment.seats=5";
+  const klarna = "payment.method=klarna&payment.birthDate=1990-01-31";
+  const cases = [
+    ["checkout", invoice, {}],
+    ["checkout", invoice, { accountType: "business" }],
+    ["checkout", `country=de&${klarna}`, {}],
+    ["checkout", `country=nl&${klarna}`, {}],
+    ["payment", "method=invoice&company=Acme&seats=5", { accountType: "business" }],
+  ].map(([schema, body, context]) => ({
+    schema,
+    body,
+    context,
+    value: plain(
+      createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }))
+        .get(schema)
+        .fromFormData(body, { context }),
+    ),
+  }));
+  return { datafile, cases };
+})();
+
 // What every SDK's constants name: each issue code, and each kind a field renders as.
 const typesSource = readFileSync(join(root, "packages", "schemas", "src", "types.ts"), "utf8");
 const unionOf = (name) => {
@@ -557,6 +655,7 @@ const fixture = {
   merged,
   farIndexes,
   viewFields,
+  formsUnderMutations,
   translations,
   updates,
   codes,

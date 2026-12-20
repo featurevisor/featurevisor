@@ -134,7 +134,7 @@ export function formAction<T, TResult extends object | void = void>(
     const previousState = (alone ? initialFormState : first) as FormActionState;
     const given = options.context;
     const context = typeof given === "function" ? await given(formData) : given;
-    const read = handle.fromFormData(formData);
+    const read = handle.fromFormData(formData, { context });
     const result = await handle.validate(read, { context });
     if (result.issues) return failed(result.issues, read);
     // Without a field that does not apply, since nothing checked one a request sent.

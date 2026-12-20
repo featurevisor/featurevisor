@@ -75,6 +75,47 @@ export function adjustOnce(adjust: Adjust, known: Adjusted): Adjust {
 /** Applies the mutations that always apply, for what describes a schema without an input. */
 export const always = adjuster((conditions) => conditions === "*");
 
+/** Whether conditions read the value at their node, through `input` or a `valueFrom` that reads it. */
+export function readsInputCondition(conditions: unknown): boolean {
+  let found = false;
+  inputsOf(conditions, () => (found = true));
+  return found;
+}
+
+/**
+ * A matcher for what describes a schema without an input: conditions that
+ * read the input do not match, and those that read only the context, or
+ * nothing, as `*`, are answered.
+ */
+export function contextOnly(match: Matcher): Matcher {
+  return (conditions, readers) => !readsInputCondition(conditions) && match(conditions, readers);
+}
+
+/** Whether a schema has mutations, at any depth and through references, whose conditions read the context alone. */
+export function contextMutates(node: unknown, resolve: Resolve): boolean {
+  return someNode(
+    node,
+    resolve,
+    ({ mutations }) =>
+      Array.isArray(mutations) &&
+      mutations.some(
+        (mutation) =>
+          isPlainObject(mutation) &&
+          mutation.conditions !== "*" &&
+          !readsInputCondition(mutation.conditions),
+      ),
+  );
+}
+
+/** Whether a schema has mutations at any depth, through references, which can change how its form data reads. */
+export function holdsMutations(node: unknown, resolve: Resolve): boolean {
+  return someNode(
+    node,
+    resolve,
+    ({ mutations }) => Array.isArray(mutations) && mutations.length > 0,
+  );
+}
+
 /** Whether a schema has `issues` entries at any depth, or a mutation that writes them, through references too. */
 export function holdsEntries(node: unknown, resolve: Resolve): boolean {
   return someNode(

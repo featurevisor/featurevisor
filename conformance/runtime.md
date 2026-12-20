@@ -1227,9 +1227,13 @@ these behaviours sit beside them:
   SDK applies a variable's operations that reach nothing as if they did, which
   stays so. Lint refuses such a mutation, so only a datafile lint never
   checked holds one.
-- A handle outside a view describes a schema with the mutations whose conditions
-  are `*`, and no other. The build applies those it can to the rules, and
-  leaves one that goes on past a reference, with every one after it.
+- A handle outside a view describes a schema with the mutations whose
+  conditions read no input, `*` and those that read only the context, answered
+  in the schema's evaluation with the instance's context, so a rollout's or a
+  country's rules show without an input. A mutation whose conditions read the
+  input applies only in a view. The build applies the `*` mutations it can to
+  the rules, and leaves one that goes on past a reference, with every one
+  after it.
 - An annotation's `default` can be read the same way on a field that is no
   object, and an entry's `params` too. Without a value, each is left out.
 - A delivered node whose keys, or whose `format`, this release does not read
@@ -1311,9 +1315,13 @@ these behaviours sit beside them:
   tick, which "is required". Without a title it is for whoever wrote the code:
   `Value at "amount" must be at most 5 (got 9).`
   With no path it starts with "Value" alone. `schemas-datafile.json` has both.
-- A handle's `fromFormData(data)` reads names and texts in the order a browser
-  posts them, each by the type of the field its name leads to, under the
-  mutations that match in a view. `forms` in `schemas-datafile.json` pins it.
+- A handle's `fromFormData(data, { context })` reads names and texts in the
+  order a browser posts them, each by the type of the field its name leads to,
+  under the mutations that match in the context and in a view. Where the schema
+  has mutations, it reads again under a view of what it read, with the same
+  context, until two readings are the same, ten times in all at most, so the
+  fields a mutation brings, such as a variant it appends, are read. `forms` and
+  `formsUnderMutations` in `schemas-datafile.json` pin it.
   - A name is a path as a handle's `field` takes one, `a.0.b` or `a[0].b`, and
     `a[]` adds an item. The same name given again adds an item to a list, and
     takes the place of the value before for any other field. A name the schema

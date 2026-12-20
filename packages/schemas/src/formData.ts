@@ -220,7 +220,7 @@ const SHAPES =
  * their own, files included, while a raw body and pairs are read by
  * `URLSearchParams`, so they decode exactly as a browser does.
  */
-function entriesOf(data: FormInput): Array<[string, FormDataEntryValue]> {
+export function entriesOf(data: FormInput): Array<[string, FormDataEntryValue]> {
   const form = data as unknown as {
     getAll?: unknown;
     entries?: () => Iterable<[string, FormDataEntryValue]>;
@@ -260,11 +260,6 @@ function entriesOf(data: FormInput): Array<[string, FormDataEntryValue]> {
  * row whose inputs were all empty is an empty object, and an empty text
  * named by its index in a list of values is an empty string.
  */
-export function readFormData(node: unknown, data: FormInput, resolve: Resolve): unknown {
-  return readEntries(node, entriesOf(data), resolve);
-}
-
-/** The same, from the names and texts a form posted, in order. */
 export function readEntries(
   node: unknown,
   entries: ReadonlyArray<readonly [string, FormDataEntryValue]>,

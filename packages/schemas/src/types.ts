@@ -700,10 +700,13 @@ export interface SchemaHandleBase<
   /**
    * A value read from what a form posts by the schema's types, for `validate`
    * to check: `FormData`, `URLSearchParams`, a raw urlencoded body or
-   * `[name, value]` pairs in order. Anything else throws a `TypeError`.
+   * `[name, value]` pairs in order. Anything else throws a `TypeError`. It reads
+   * under the mutations that match in `{ context }` and in what it read, so
+   * the fields a mutation brings are read too.
    */
   fromFormData(
     data: FormData | URLSearchParams | string | Iterable<readonly [string, string]>,
+    options?: ViewOptions,
   ): unknown;
   /** The value `validate` answers with, typed, or a thrown `SchemaError` with the issues. */
   parse(value: unknown, options?: ValidateOptions): Awaitable<TAsync, T>;

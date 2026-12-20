@@ -1105,6 +1105,86 @@ describe("mutations under conditions", () => {
   }
   const personal = { accountType: "personal", displayName: "Ada" };
 
+  test("a handle outside a view applies the mutations that read the context alone, as it changes", () => {
+    const payment = {
+      hash: "p1",
+      type: "object",
+      properties: {
+        method: { type: "string", enum: ["card", "paypal"] },
+        amount: { type: "integer", maximum: 100 },
+        note: { type: "string", excluded: true },
+      },
+      mutations: [
+        {
+          key: "invoice",
+          conditions: "business",
+          operations: [
+            { op: "append", path: ["properties", "method", "enum"], value: "invoice" },
+            {
+              op: "set",
+              path: ["properties", "company"],
+              value: { type: "string", annotations: { title: "Company" } },
+            },
+            { op: "set", path: ["properties", "note", "excluded"], value: false },
+          ],
+        },
+        {
+          key: "bigSpender",
+          conditions: [{ input: "method", operator: "equals", value: "invoice" }],
+          operations: [{ op: "set", path: ["properties", "amount", "maximum"], value: 1000 }],
+        },
+      ],
+    };
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {
+          business: {
+            hash: "b1",
+            conditions: [{ attribute: "accountType", operator: "equals", value: "business" }],
+          },
+        },
+        features: {},
+        variables: {},
+        schemas: { payment },
+      } as unknown as DatafileContent,
+      logLevel: "fatal",
+    });
+    const s = createSchemas(f);
+    const handle = s.get("payment");
+    const methods = () => handle.field("method").options.map((option) => option.value);
+
+    expect(methods()).toEqual(["card", "paypal"]);
+    expect(handle.field("note").excluded).toBe(true);
+    expect(codes(handle.field("company").validate("Acme").issues)).toEqual([
+      ["schemaNotFound", ""],
+    ]);
+
+    f.setContext({ accountType: "business" });
+    expect(methods()).toEqual(["card", "paypal", "invoice"]);
+    expect(handle.field("note").excluded).toBe(false);
+    expect(handle.fields.map((field) => field.name)).toEqual([
+      "amount",
+      "company",
+      "method",
+      "note",
+    ]);
+    expect(handle.field("company").annotations).toEqual({ title: "Company" });
+    expect(handle.field("company").validate("Acme").issues).toBeUndefined();
+    // A mutation that reads the input applies only to a value, never outside a view.
+    expect(handle.constraints.amount).toEqual({ max: 100, step: 1 });
+    expect(handle.withInput({ method: "invoice" }).constraints.amount).toEqual({
+      max: 1000,
+      step: 1,
+    });
+    // The same as a view of nothing says, where no input condition matches.
+    expect(handle.withInput({}).field("method").options).toEqual(handle.field("method").options);
+
+    f.setContext({ accountType: "personal" });
+    expect(methods()).toEqual(["card", "paypal"]);
+  });
+
   test("input conditions change the rules for the value being validated", () => {
     const s = mutating();
 
