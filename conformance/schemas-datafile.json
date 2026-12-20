@@ -1088,7 +1088,18 @@
           },
           "schema": "signUp"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "accountType": [
+            "Account type is required."
+          ],
+          "displayName": [
+            "Display name is required."
+          ]
+        }
+      }
     },
     {
       "schema": "signUp",
@@ -1124,7 +1135,18 @@
           },
           "schema": "signUp"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "taxId": [
+            "VAT number is required."
+          ],
+          "displayName": [
+            "Use at least 2 characters"
+          ]
+        }
+      }
     },
     {
       "schema": "signUp",
@@ -1148,7 +1170,15 @@
           "schema": "signUp",
           "mutation": "business"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "taxId": [
+            "Enter your VAT number, such as DE123456789"
+          ]
+        }
+      }
     },
     {
       "schema": "signUp",
@@ -1158,7 +1188,11 @@
         "taxId": "DE123456789"
       },
       "context": {},
-      "issues": []
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
     },
     {
       "schema": "signUp",
@@ -1180,7 +1214,15 @@
           },
           "schema": "signUp"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "extra": [
+            "Value at \"extra\" is not allowed."
+          ]
+        }
+      }
     },
     {
       "schema": "signUp",
@@ -1222,7 +1264,18 @@
           },
           "schema": "signUp"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "accountType": [
+            "Account type must be one of Personal, Business."
+          ],
+          "displayName": [
+            "Display name must be text."
+          ]
+        }
+      }
     },
     {
       "schema": "signUp",
@@ -1231,7 +1284,11 @@
         "displayName": "😀😀"
       },
       "context": {},
-      "issues": []
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
     },
     {
       "schema": "checkout",
@@ -1255,7 +1312,15 @@
           "schema": "checkout",
           "mutation": "shipsAbroad"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "customsDescription": [
+            "Value at \"customsDescription\" is required."
+          ]
+        }
+      }
     },
     {
       "schema": "checkout",
@@ -1266,7 +1331,11 @@
       "context": {
         "plan": "free"
       },
-      "issues": []
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
     },
     {
       "schema": "checkout",
@@ -1277,7 +1346,11 @@
       "context": {
         "plan": "paid"
       },
-      "issues": []
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
     },
     {
       "schema": "delivery",
@@ -1305,7 +1378,15 @@
           "schema": "delivery",
           "mutation": "express"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "document": [
+            "Document must be one of passport, idCard."
+          ]
+        }
+      }
     },
     {
       "schema": "delivery",
@@ -1316,7 +1397,11 @@
         "city": "Delft"
       },
       "context": {},
-      "issues": []
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
     },
     {
       "schema": "delivery",
@@ -1342,7 +1427,15 @@
           "schema": "delivery",
           "mutation": "express"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "document": [
+            "Document is required."
+          ]
+        }
+      }
     },
     {
       "schema": "delivery",
@@ -1350,7 +1443,11 @@
         "insured": false
       },
       "context": {},
-      "issues": []
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
     },
     {
       "schema": "checkout",
@@ -1393,7 +1490,18 @@
           },
           "schema": "checkout"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "shipping.city": [
+            "Value at \"shipping.city\" is required."
+          ],
+          "shipping.country": [
+            "Value at \"shipping.country\" must be one of GB, NL."
+          ]
+        }
+      }
     },
     {
       "schema": "register",
@@ -1427,7 +1535,18 @@
           },
           "schema": "register"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "password": [
+            "Value at \"password\" must be at least 8 characters long (got 5)."
+          ],
+          "confirmPassword": [
+            "Confirmation does not match the password"
+          ]
+        }
+      }
     },
     {
       "schema": "register",
@@ -1452,7 +1571,15 @@
           },
           "schema": "register"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "shippingCountry": [
+            "We ship Dutch orders to the billing country only"
+          ]
+        }
+      }
     },
     {
       "schema": "register",
@@ -1465,7 +1592,11 @@
       "context": {
         "country": "de"
       },
-      "issues": []
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
     },
     {
       "schema": "register",
@@ -1485,7 +1616,15 @@
           },
           "schema": "register"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "password": [
+            "Value at \"password\" is required."
+          ]
+        }
+      }
     },
     {
       "schema": "booking",
@@ -1613,7 +1752,39 @@
           },
           "schema": "booking"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "city": [
+            "A street needs its city"
+          ],
+          "postcode": [
+            "Value at \"postcode\" is required."
+          ],
+          "checkIn": [
+            "Check in must be a date such as 2026-01-31."
+          ],
+          "rooms": [
+            "Value at \"rooms\" must be more than 0 (got 0)."
+          ],
+          "deposit": [
+            "Pay the deposit in steps of 500 cents"
+          ],
+          "rating": [
+            "Value at \"rating\" must be less than 5 (got 5)."
+          ],
+          "email": [
+            "Value at \"email\" does not match the expected pattern."
+          ],
+          "reference": [
+            "Value at \"reference\" does not match the expected pattern."
+          ],
+          "guests.0.idType": [
+            "Value at \"guests.0.idType\" is required."
+          ]
+        }
+      }
     },
     {
       "schema": "booking",
@@ -1632,7 +1803,11 @@
         ]
       },
       "context": {},
-      "issues": []
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
     },
     {
       "schema": "payment",
@@ -1652,7 +1827,15 @@
           },
           "schema": "payment"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "method": [
+            "Value at \"method\" is required."
+          ]
+        }
+      }
     },
     {
       "schema": "payment",
@@ -1692,7 +1875,18 @@
           },
           "schema": "payment"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "method": [
+            "Value at \"method\" must be one of Card, Bank transfer."
+          ],
+          "amount": [
+            "Value at \"amount\" must be at least 1 (got 0)."
+          ]
+        }
+      }
     },
     {
       "schema": "payment",
@@ -1714,7 +1908,15 @@
           },
           "schema": "payment"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "cardToken": [
+            "Value at \"cardToken\" is required."
+          ]
+        }
+      }
     },
     {
       "schema": "payment",
@@ -1748,7 +1950,18 @@
           },
           "schema": "payment"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "reference": [
+            "Value at \"reference\" is required."
+          ],
+          "iban": [
+            "Value at \"iban\" does not match the expected pattern."
+          ]
+        }
+      }
     },
     {
       "schema": "household",
@@ -1789,7 +2002,18 @@
           },
           "schema": "household"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "home.city": [
+            "Value at \"home.city\" is required."
+          ],
+          "home.country": [
+            "Value at \"home.country\" must be one of GB, NL."
+          ]
+        }
+      }
     },
     {
       "schema": "household",
@@ -1818,7 +2042,15 @@
           "schema": "household",
           "mutation": "moving"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "home.city": [
+            "Value at \"home.city\" must be at least 3 characters long (got 2)."
+          ]
+        }
+      }
     },
     {
       "schema": "membership",
@@ -1852,7 +2084,15 @@
           },
           "schema": "membership"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "guests.0.email": [
+            "Value at \"guests.0.email\" is required."
+          ]
+        }
+      }
     },
     {
       "schema": "membership",
@@ -1911,7 +2151,21 @@
           },
           "schema": "membership"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "billing.city": [
+            "Value at \"billing.city\" is required."
+          ],
+          "billing.country": [
+            "Value at \"billing.country\" must be one of GB, NL."
+          ],
+          "guests.0.email": [
+            "Value at \"guests.0.email\" is required."
+          ]
+        }
+      }
     },
     {
       "schema": "membership",
@@ -1944,7 +2198,18 @@
           },
           "schema": "membership"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "billing": [
+            "Value at \"billing\" is required."
+          ],
+          "companyName": [
+            "Value at \"companyName\" must be at least 2 characters long (got 1)."
+          ]
+        }
+      }
     },
     {
       "schema": "order",
@@ -1953,7 +2218,11 @@
         "deposit": 100000
       },
       "context": {},
-      "issues": []
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
     },
     {
       "schema": "order",
@@ -1990,7 +2259,18 @@
           },
           "schema": "order"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "total": [
+            "The minimum order is 1500 cents"
+          ],
+          "deposit": [
+            "Value at \"deposit\" must be at most 500 (got 501)."
+          ]
+        }
+      }
     },
     {
       "schema": "order",
@@ -1998,7 +2278,11 @@
         "insured": 5000
       },
       "context": {},
-      "issues": []
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
     },
     {
       "schema": "order",
@@ -2019,7 +2303,15 @@
           },
           "schema": "order"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "insured": [
+            "Value at \"insured\" must be at most 5000 (got 5001)."
+          ]
+        }
+      }
     },
     {
       "schema": "order",
@@ -2040,7 +2332,15 @@
           },
           "schema": "order"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "insured": [
+            "Value at \"insured\" must be at most 5000 (got 73786976294838210000)."
+          ]
+        }
+      }
     },
     {
       "schema": "order",
@@ -2061,7 +2361,15 @@
           },
           "schema": "order"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "insured": [
+            "Value at \"insured\" must be at most 5000 (got 123456789012345680000)."
+          ]
+        }
+      }
     },
     {
       "schema": "order",
@@ -2082,7 +2390,15 @@
           },
           "schema": "order"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "insured": [
+            "Value at \"insured\" must be at most 5000 (got 1e+21)."
+          ]
+        }
+      }
     },
     {
       "schema": "order",
@@ -2110,7 +2426,15 @@
           },
           "schema": "order"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "documentKind": [
+            "Value at \"documentKind\" must be one of Passport, Driver's license."
+          ]
+        }
+      }
     },
     {
       "schema": "order",
@@ -2119,7 +2443,11 @@
         "documentKind": "anything"
       },
       "context": {},
-      "issues": []
+      "issues": [],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {}
+      }
     },
     {
       "schema": "order",
@@ -2144,7 +2472,15 @@
           "schema": "order",
           "mutation": "giftCardCap"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "discount": [
+            "Gift card orders take at most 10 percent off"
+          ]
+        }
+      }
     },
     {
       "schema": "order",
@@ -2168,7 +2504,15 @@
           "schema": "order",
           "mutation": "marketCap"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "discount": [
+            "Discounts in this market are at most 20 percent"
+          ]
+        }
+      }
     },
     {
       "schema": "order",
@@ -2189,7 +2533,15 @@
           },
           "schema": "order"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "discount": [
+            "At most 30 percent off"
+          ]
+        }
+      }
     },
     {
       "schema": "subscription",
@@ -2366,7 +2718,45 @@
           },
           "schema": "subscription"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "country": [
+            "Country must be one of nl, us."
+          ],
+          "amount": [
+            "Amount must be a whole number."
+          ],
+          "newsletter": [
+            "Newsletter must be yes or no."
+          ],
+          "topics.1": [
+            "Value at \"topics.1\" must be one of news, offers."
+          ],
+          "notify.email": [
+            "Value at \"notify.email\" must be a boolean (got number)."
+          ],
+          "readers": [
+            "Readers must have at most 2 items."
+          ],
+          "readers.0.email": [
+            "Value at \"readers.0.email\" is required."
+          ],
+          "readers.1.email": [
+            "Value at \"readers.1.email\" must be a string (got number)."
+          ],
+          "labels.a": [
+            "Value at \"labels.a\" must be a string (got number)."
+          ],
+          "referrer": [
+            "Referrer is not valid."
+          ],
+          "other": [
+            "Value at \"other\" is not allowed."
+          ]
+        }
+      }
     },
     {
       "schema": "missing",
@@ -2382,7 +2772,13 @@
           },
           "schema": "missing"
         }
-      ]
+      ],
+      "flattened": {
+        "formErrors": [
+          "Schema \"missing\" was not found."
+        ],
+        "fieldErrors": {}
+      }
     }
   ],
   "starts": [
@@ -2616,6 +3012,7 @@
   "forms": [
     {
       "schema": "subscription",
+      "body": "country=nl&language=nl&amount=12&newsletter=on&notify.sms=true&other=1",
       "data": [
         [
           "country",
@@ -2655,6 +3052,7 @@
     },
     {
       "schema": "subscription",
+      "body": "amount= 12 &newsletter=false&notify.email=false&greeting= Hi ",
       "data": [
         [
           "amount",
@@ -2685,6 +3083,7 @@
     },
     {
       "schema": "subscription",
+      "body": "amount=12px&newsletter=maybe&country=",
       "data": [
         [
           "amount",
@@ -2710,6 +3109,7 @@
     },
     {
       "schema": "subscription",
+      "body": "amount=1e3&amount=2",
       "data": [
         [
           "amount",
@@ -2731,6 +3131,7 @@
     },
     {
       "schema": "subscription",
+      "body": "amount=1.5",
       "data": [
         [
           "amount",
@@ -2748,6 +3149,7 @@
     },
     {
       "schema": "subscription",
+      "body": "amount=12345678901234567890",
       "data": [
         [
           "amount",
@@ -2765,6 +3167,7 @@
     },
     {
       "schema": "subscription",
+      "body": "amount=1e999",
       "data": [
         [
           "amount",
@@ -2782,6 +3185,7 @@
     },
     {
       "schema": "subscription",
+      "body": "",
       "data": [],
       "value": {
         "newsletter": false,
@@ -2793,6 +3197,7 @@
     },
     {
       "schema": "subscription",
+      "body": "topics=news&topics=offers",
       "data": [
         [
           "topics",
@@ -2817,6 +3222,7 @@
     },
     {
       "schema": "subscription",
+      "body": "topics=news",
       "data": [
         [
           "topics",
@@ -2836,6 +3242,7 @@
     },
     {
       "schema": "subscription",
+      "body": "topics[]=news&topics[]=offers",
       "data": [
         [
           "topics[]",
@@ -2860,6 +3267,7 @@
     },
     {
       "schema": "subscription",
+      "body": "readers.1.email=b&readers.0.email=a&readers.1.role=owner",
       "data": [
         [
           "readers.1.email",
@@ -2893,6 +3301,7 @@
     },
     {
       "schema": "subscription",
+      "body": "readers[0].email=a&readers[0][role]=owner&readers[2].email=c&amount=1",
       "data": [
         [
           "readers[0].email",
@@ -2932,6 +3341,7 @@
     },
     {
       "schema": "subscription",
+      "body": "readers.5000000.email=a&amount=1",
       "data": [
         [
           "readers.5000000.email",
@@ -2953,6 +3363,7 @@
     },
     {
       "schema": "subscription",
+      "body": "readers.3.email=a",
       "data": [
         [
           "readers.3.email",
@@ -2969,6 +3380,7 @@
     },
     {
       "schema": "subscription",
+      "body": "labels.colour=red&labels.__proto__=x&__proto__.admin=true&constructor=1",
       "data": [
         [
           "labels.colour",
@@ -3001,6 +3413,7 @@
     },
     {
       "schema": "signUp",
+      "body": "accountType=business&taxId=DE123456789&email=a@b.co&newsletter=on",
       "data": [
         [
           "accountType",
@@ -3027,6 +3440,7 @@
     },
     {
       "schema": "payment",
+      "body": "method=bank&amount=500&iban=NL1&cardToken=",
       "data": [
         [
           "method",
@@ -3053,6 +3467,7 @@
     },
     {
       "schema": "booking",
+      "body": "checkIn=2026-12-24&rooms=2&guests.0.idType=passport&street=Markt",
       "data": [
         [
           "checkIn",
@@ -3084,6 +3499,7 @@
     },
     {
       "schema": "household",
+      "body": "moving=on&home.city=Delft&people.0.name=Ada&people.0.age=36",
       "data": [
         [
           "moving",
@@ -3111,6 +3527,7 @@
     },
     {
       "schema": "subscription",
+      "body": "referrer=&language=",
       "data": [
         [
           "referrer",
@@ -3132,6 +3549,7 @@
     },
     {
       "schema": "subscription",
+      "body": "referrer=A",
       "data": [
         [
           "referrer",
@@ -3149,6 +3567,7 @@
     },
     {
       "schema": "order",
+      "body": "country=nl&total=1500&express=on&payment=giftCard",
       "data": [
         [
           "country",
@@ -3171,6 +3590,84 @@
         "country": "nl",
         "total": 1500,
         "payment": "giftCard"
+      }
+    },
+    {
+      "schema": "subscription",
+      "body": "greeting=Hello+there%21&country=n%6C",
+      "data": [
+        [
+          "greeting",
+          "Hello there!"
+        ],
+        [
+          "country",
+          "nl"
+        ]
+      ],
+      "value": {
+        "greeting": "Hello there!",
+        "country": "nl",
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "body": "greeting=%C3%28&language=%E2%82",
+      "data": [
+        [
+          "greeting",
+          "�("
+        ],
+        [
+          "language",
+          "�"
+        ]
+      ],
+      "value": {
+        "greeting": "�(",
+        "language": "�",
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "body": "greeting=100%&amount=1&&language=nl&=",
+      "data": [
+        [
+          "greeting",
+          "100%"
+        ],
+        [
+          "amount",
+          "1"
+        ],
+        [
+          "language",
+          "nl"
+        ],
+        [
+          "",
+          ""
+        ]
+      ],
+      "value": {
+        "greeting": "100%",
+        "amount": 1,
+        "language": "nl",
+        "newsletter": false,
+        "notify": {
+          "email": false,
+          "sms": false
+        }
       }
     }
   ],
@@ -5028,5 +5525,346 @@
       "startingValues": null,
       "payload": null
     }
+  },
+  "merged": [
+    {
+      "schema": "signUp",
+      "value": {
+        "accountType": "business",
+        "displayName": "A"
+      },
+      "extra": [
+        {
+          "path": [
+            "displayName"
+          ],
+          "code": "taken",
+          "message": "That name is taken"
+        }
+      ],
+      "ordered": [
+        [
+          [
+            "displayName"
+          ],
+          "taken"
+        ],
+        [
+          [
+            "displayName"
+          ],
+          "minLength"
+        ],
+        [
+          [
+            "taxId"
+          ],
+          "required"
+        ]
+      ],
+      "flattened": {
+        "formErrors": [],
+        "fieldErrors": {
+          "displayName": [
+            "That name is taken",
+            "Use at least 2 characters"
+          ],
+          "taxId": [
+            "VAT number is required."
+          ]
+        }
+      }
+    },
+    {
+      "schema": "subscription",
+      "value": {
+        "amount": "x",
+        "readers": [
+          {},
+          {
+            "email": 5
+          }
+        ]
+      },
+      "extra": [
+        {
+          "path": [
+            "readers",
+            0,
+            "email"
+          ],
+          "code": "taken",
+          "message": "That reader is taken"
+        },
+        {
+          "path": [],
+          "code": "limit",
+          "message": "Try again later"
+        }
+      ],
+      "ordered": [
+        [
+          [],
+          "limit"
+        ],
+        [
+          [
+            "amount"
+          ],
+          "type"
+        ],
+        [
+          [
+            "country"
+          ],
+          "required"
+        ],
+        [
+          [
+            "readers",
+            0,
+            "email"
+          ],
+          "taken"
+        ],
+        [
+          [
+            "readers",
+            0,
+            "email"
+          ],
+          "required"
+        ],
+        [
+          [
+            "readers",
+            1,
+            "email"
+          ],
+          "type"
+        ]
+      ],
+      "flattened": {
+        "formErrors": [
+          "Try again later"
+        ],
+        "fieldErrors": {
+          "amount": [
+            "Amount must be a whole number."
+          ],
+          "country": [
+            "Country is required."
+          ],
+          "readers.0.email": [
+            "That reader is taken",
+            "Value at \"readers.0.email\" is required."
+          ],
+          "readers.1.email": [
+            "Value at \"readers.1.email\" must be a string (got number)."
+          ]
+        }
+      }
+    }
+  ],
+  "farIndexes": [
+    {
+      "schema": "subscription",
+      "input": {
+        "readers": [
+          {
+            "email": "a@b.co"
+          }
+        ]
+      },
+      "field": "readers.900000000.email",
+      "value": "   ",
+      "issues": [
+        {
+          "message": "Value is required.",
+          "path": [],
+          "code": "required",
+          "params": {
+            "key": "email"
+          },
+          "schema": "subscription"
+        }
+      ]
+    },
+    {
+      "schema": "subscription",
+      "input": {
+        "readers": [
+          {
+            "email": "a@b.co"
+          }
+        ]
+      },
+      "field": "readers.900000000",
+      "value": {},
+      "issues": [
+        {
+          "message": "Value at \"email\" is required.",
+          "path": [
+            "email"
+          ],
+          "code": "required",
+          "params": {
+            "key": "email"
+          },
+          "schema": "subscription"
+        }
+      ]
+    },
+    {
+      "schema": "subscription",
+      "input": {
+        "readers": [
+          {
+            "email": "a@b.co"
+          }
+        ]
+      },
+      "field": "readers.1.email",
+      "value": 5,
+      "issues": [
+        {
+          "message": "Value must be a string (got number).",
+          "path": [],
+          "code": "type",
+          "params": {
+            "type": "string",
+            "received": "number"
+          },
+          "schema": "subscription"
+        }
+      ]
+    }
+  ],
+  "translations": [
+    {
+      "schema": "signUp",
+      "value": {
+        "accountType": "business",
+        "displayName": "A"
+      },
+      "messages": [
+        "VAT number is required.",
+        "minLength|Use at least 2 characters"
+      ]
+    },
+    {
+      "schema": "subscription",
+      "value": {
+        "amount": "x",
+        "country": "fr"
+      },
+      "messages": [
+        "type|Amount must be a whole number.",
+        "enum|Country must be one of nl, us."
+      ]
+    }
+  ],
+  "updates": [
+    {
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "1",
+        "segments": {},
+        "features": {},
+        "schemas": {
+          "named": {
+            "hash": "n1",
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 2
+              }
+            }
+          }
+        }
+      },
+      "schema": "named",
+      "value": {
+        "name": " A"
+      },
+      "issues": []
+    },
+    {
+      "datafile": {
+        "schemaVersion": "4",
+        "revision": "1",
+        "segments": {},
+        "features": {},
+        "schemas": {
+          "named": {
+            "hash": "n2",
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 2,
+                "trim": true
+              }
+            }
+          }
+        }
+      },
+      "schema": "named",
+      "value": {
+        "name": " A"
+      },
+      "issues": [
+        {
+          "message": "Value at \"name\" must be at least 2 characters long (got 1).",
+          "path": [
+            "name"
+          ],
+          "code": "minLength",
+          "params": {
+            "minLength": 2,
+            "length": 1
+          },
+          "schema": "named"
+        }
+      ]
+    }
+  ],
+  "codes": {
+    "issues": [
+      "type",
+      "const",
+      "enum",
+      "minimum",
+      "maximum",
+      "exclusiveMinimum",
+      "exclusiveMaximum",
+      "multipleOf",
+      "minLength",
+      "maxLength",
+      "pattern",
+      "format",
+      "minItems",
+      "maxItems",
+      "uniqueItems",
+      "required",
+      "additionalProperties",
+      "oneOf",
+      "refine",
+      "refineError",
+      "schemaNotFound"
+    ],
+    "renderAs": [
+      "text",
+      "date",
+      "date-time",
+      "version",
+      "number",
+      "boolean",
+      "select",
+      "multiselect",
+      "object",
+      "list"
+    ]
   }
 }

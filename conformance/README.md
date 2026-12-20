@@ -554,8 +554,36 @@ starts with from a `saved` value, or none, in a `context`: compare
 `startingValues`, and check the saved value is as it was. `forms` gives what
 `fromFormData` reads from `data`, the names and texts a browser posts in order.
 `paths` gives the `path` and `name` of the handle `field` gives for a path as a
-form writes it. After building the
-packages, regenerate it with:
+form writes it.
+
+Every SDK answers the same in the sections that follow too, each in its own
+idiom.
+
+- A case's `issues` are also the JSON every SDK writes for an issue, with
+  `mutation` left out when no mutation named it, and `flattened` is what
+  flattening them gives, `formErrors` and `fieldErrors`, as JSON too.
+- A `forms` entry's `body` is the same form as a raw
+  `application/x-www-form-urlencoded` body, decoded as `URLSearchParams`
+  decodes it: a plus is a space, a bad escape stays as written, bytes that are
+  not UTF-8 read as U+FFFD, and an empty pair names no field. An SDK that
+  reads a raw body checks it gives `value`.
+- `merged` adds a server's own issues, `extra`, each built from a path, a code
+  and a message, to the issues validating `value` finds, orders them all by
+  the schema's handle, and gives the order as `[path, code]` pairs and what
+  flattening them gives.
+- `farIndexes` validates `value` with the field handle `field` names in a view
+  of `input`, for an index far past the end of its list too, which is judged
+  alone, and at once.
+- `translations` validates `value` with an instance whose last wording step,
+  `translate`, answers `code|message` for every issue but `required`, for
+  which it answers nothing, and gives the messages in order.
+- `updates` sets each step's `datafile` in turn on one instance, every one with
+  the same revision, and validates `value` with one handle kept from the
+  start, which must read each datafile's own schema.
+- `codes` lists every issue code and every kind a field renders as, which an
+  SDK's constants name, no more and no fewer.
+
+After building the packages, regenerate it with:
 
 ```sh
 node scripts/generate-schemas-datafile-conformance.mjs

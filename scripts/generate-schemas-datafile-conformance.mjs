@@ -6,7 +6,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { createFeaturevisor } from "../packages/sdk/node-esm/index.js";
-import { createSchemas } from "../packages/schemas/node-esm/index.js";
+import { createSchemas, flattenIssues, orderIssues } from "../packages/schemas/node-esm/index.js";
 
 // Builds the probe project with the CLI and records @featurevisor/schemas's
 // answers on the datafile it writes, so ports test against what applications
@@ -191,7 +191,9 @@ const results = cases.map(([schema, value, context]) => {
   const f = createFeaturevisor({ datafile, context, logLevel: "fatal" });
   const s = createSchemas(f);
   const result = s.validate(schema, value);
-  return { schema, value, context, issues: plain(result.issues || []) };
+  const issues = plain(result.issues || []);
+  // The issues by field, as every SDK flattens them and serialises them for a response.
+  return { schema, value, context, issues, flattened: plain(flattenIssues(issues)) };
 });
 
 const f = createFeaturevisor({ datafile, logLevel: "fatal" });
@@ -361,11 +363,128 @@ const forms = [
   ["subscription", "referrer=&language="],
   ["subscription", "referrer=A"],
   ["order", "country=nl&total=1500&express=on&payment=giftCard"],
+  // A raw body as a server receives it, decoded as URLSearchParams decodes it: a plus is a
+  // space, a bad escape stays as written, bytes that are not UTF-8 read as U+FFFD, and an
+  // empty pair is no field.
+  ["subscription", "greeting=Hello+there%21&country=n%6C"],
+  ["subscription", "greeting=%C3%28&language=%E2%82"],
+  ["subscription", "greeting=100%&amount=1&&language=nl&="],
 ].map(([schema, query]) => {
   const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" })).get(schema);
   const data = new URLSearchParams(query);
-  return { schema, data: [...data.entries()], value: plain(handle.fromFormData(data)) };
+  return {
+    schema,
+    body: query,
+    data: [...data.entries()],
+    value: plain(handle.fromFormData(data)),
+  };
 });
+
+// Issues a server adds of its own, such as from a unique index, merged with a validation's,
+// ordered as the form reads and flattened by field, as every SDK lets a server do.
+const merged = [
+  [
+    "signUp",
+    { accountType: "business", displayName: "A" },
+    [{ path: ["displayName"], code: "taken", message: "That name is taken" }],
+  ],
+  [
+    "subscription",
+    { amount: "x", readers: [{}, { email: 5 }] },
+    [
+      { path: ["readers", 0, "email"], code: "taken", message: "That reader is taken" },
+      { path: [], code: "limit", message: "Try again later" },
+    ],
+  ],
+].map(([schema, value, extra]) => {
+  const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" })).get(schema);
+  const own = extra.map((issue) => ({ ...issue, params: {}, schema: "" }));
+  const ordered = orderIssues([...own, ...(handle.validate(value).issues || [])], handle);
+  return {
+    schema,
+    value,
+    extra,
+    ordered: ordered.map(({ path, code }) => [path, code]),
+    flattened: plain(flattenIssues(ordered)),
+  };
+});
+
+// A field far past the end of its list, as a request can name, judged alone in a view and at once.
+const farIndexes = [
+  ["subscription", { readers: [{ email: "a@b.co" }] }, "readers.900000000.email", "   "],
+  ["subscription", { readers: [{ email: "a@b.co" }] }, "readers.900000000", {}],
+  ["subscription", { readers: [{ email: "a@b.co" }] }, "readers.1.email", 5],
+].map(([schema, input, field, value]) => {
+  const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }))
+    .get(schema)
+    .withInput(input)
+    .field(field);
+  return { schema, input, field, value, issues: plain(handle.validate(value).issues || []) };
+});
+
+// A message's last step, which a translation plugs into: here it answers the code and the
+// message, and nothing for `required`, which keeps the message chosen.
+const translations = [
+  ["signUp", { accountType: "business", displayName: "A" }],
+  ["subscription", { amount: "x", country: "fr" }],
+].map(([schema, value]) => {
+  const s = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }), {
+    translate: (issue) =>
+      issue.code === "required" ? undefined : `${issue.code}|${issue.message}`,
+  });
+  return {
+    schema,
+    value,
+    messages: (s.validate(schema, value).issues || []).map((issue) => issue.message),
+  };
+});
+
+// Another datafile with the same revision, as tests often set, read for its own schemas.
+const sameRevision = (schemas) => ({
+  schemaVersion: "4",
+  revision: "1",
+  segments: {},
+  features: {},
+  schemas,
+});
+const named = {
+  hash: "n1",
+  type: "object",
+  properties: { name: { type: "string", minLength: 2 } },
+};
+const updates = (() => {
+  const first = sameRevision({ named });
+  const second = sameRevision({
+    named: {
+      ...named,
+      hash: "n2",
+      properties: { name: { type: "string", minLength: 2, trim: true } },
+    },
+  });
+  const f = createFeaturevisor({ datafile: first, logLevel: "fatal" });
+  const s = createSchemas(f);
+  const handle = s.get("named");
+  const steps = [];
+  for (const datafile of [first, second]) {
+    f.setDatafile(datafile, true);
+    steps.push({
+      datafile,
+      schema: "named",
+      value: { name: " A" },
+      issues: plain(handle.validate({ name: " A" }).issues || []),
+    });
+  }
+  return steps;
+})();
+
+// What every SDK's constants name: each issue code, and each kind a field renders as.
+const typesSource = readFileSync(join(root, "packages", "schemas", "src", "types.ts"), "utf8");
+const unionOf = (name) => {
+  const found = typesSource.match(new RegExp(`export type ${name} =([^;]+);`));
+  assert.ok(found, `No ${name} in types.ts`);
+  return [...found[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+};
+const codes = { issues: unionOf("IssueCode"), renderAs: unionOf("RenderAs") };
 
 // Field paths as forms write them, with what a handle names each.
 const paths = [
@@ -394,6 +513,11 @@ const fixture = {
   forms,
   paths,
   members,
+  merged,
+  farIndexes,
+  translations,
+  updates,
+  codes,
 };
 const text = `${JSON.stringify(fixture, null, 2)}\n`;
 
