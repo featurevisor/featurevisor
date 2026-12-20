@@ -387,6 +387,8 @@ export function refineRequiredInClosedObject(
   schema: SchemaLike & { required?: unknown },
   ctx: z.RefinementCtx,
   builtIns: readonly string[] = [],
+  /** For a variant, the fields beside its `oneOf`, which a value read by it has too, and where it is. */
+  variant?: { shared: readonly string[]; path: (string | number)[] },
 ): void {
   const properties = schema.properties;
   if (
@@ -398,20 +400,40 @@ export function refineRequiredInClosedObject(
     (schema.additionalProperties !== undefined && schema.additionalProperties !== false)
   )
     return;
-  const fields = Object.keys(properties);
+  const own = Object.keys(properties);
+  const fields = [...own, ...(variant?.shared || []).filter((name) => !own.includes(name))];
   schema.required.forEach((name, index) => {
-    if (
-      typeof name !== "string" ||
-      Object.prototype.hasOwnProperty.call(properties, name) ||
-      builtIns.includes(name)
-    )
-      return;
+    if (typeof name !== "string" || fields.includes(name) || builtIns.includes(name)) return;
     const suggestion = suggestKey(name, [...fields, ...builtIns], { transpositions: true });
+    const takes = variant
+      ? "A variant takes no keys beyond its own `properties` and those beside the `oneOf`"
+      : "This object takes no keys beyond its `properties`";
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: `Unknown required field "${name}".${suggestion} This object takes no keys beyond its \`properties\`, so no value could have it. Fields: ${fields.join(", ") || "none"}.`,
-      path: ["required", index],
+      message: `Unknown required field "${name}".${suggestion} ${takes}, so no value could have it. Fields: ${fields.join(", ") || "none"}.`,
+      path: [...(variant?.path || []), "required", index],
     });
+  });
+}
+
+/**
+ * The `required` of each variant written in place, which may name its own
+ * fields and those beside the `oneOf`, since a value is read by its variant
+ * with the shared fields. A variant's own check leaves this to its node.
+ */
+export function refineVariantRequired(
+  schema: SchemaLike & { oneOf?: unknown[] },
+  ctx: z.RefinementCtx,
+): void {
+  if (!Array.isArray(schema.oneOf)) return;
+  const { properties } = schema;
+  const shared = properties && typeof properties === "object" ? Object.keys(properties) : [];
+  schema.oneOf.forEach((branch, index) => {
+    if (branch && typeof branch === "object" && !Array.isArray(branch))
+      refineRequiredInClosedObject(branch as SchemaLike, ctx, [], {
+        shared,
+        path: ["oneOf", index],
+      });
   });
 }
 
@@ -1131,8 +1153,16 @@ export function getSchemaZodSchema(
     projectConfig ? (readable(literal) as unknown as T) : literal;
   // Checks of what is written pass over what is read, whose own checks need the whole project (schemaReads.ts).
   const written = <T>(data: T): T => (projectConfig ? withoutReads(data) : data);
-  /** `builtIns` are the names a vocabulary's root may require without listing them. */
-  const node = (root: boolean, builtIns: readonly string[] = []): z.ZodType<Schema> =>
+  /**
+   * `builtIns` are the names a vocabulary's root may require without listing
+   * them, and `variant` says the node is a `oneOf` branch, whose `required` the
+   * node with the `oneOf` checks, knowing the fields beside it.
+   */
+  const node = (
+    root: boolean,
+    builtIns: readonly string[] = [],
+    variant = false,
+  ): z.ZodType<Schema> =>
     z
       .object({
         description: z.string().optional(),
@@ -1203,7 +1233,7 @@ export function getSchemaZodSchema(
         // Inside a variable's schema, nothing it references may vary.
         schema: getSchemaReferenceZodSchema(schemaKeys, schemasByKey, !!projectConfig).optional(),
         oneOf: z
-          .array(schemaZodSchema)
+          .array(variantZodSchema)
           .min(2, {
             error:
               "`oneOf` takes a value that matches exactly one of its branches, so it needs two or more. With one, write its rules on the node itself.",
@@ -1281,13 +1311,16 @@ export function getSchemaZodSchema(
       .superRefine((data, ctx) => refineSchemaMessages(data, ctx, schemasByKey))
       // Variables check their schemas' `required` names with their values (featureSchema.ts).
       .superRefine((data, ctx) => {
-        if (projectConfig) refineRequiredInClosedObject(data, ctx, builtIns);
+        if (!projectConfig) return;
+        if (!variant) refineRequiredInClosedObject(data, ctx, builtIns);
+        refineVariantRequired(data, ctx);
       })
       .check(
         ...requiredMetadataChecks(root ? projectConfig : undefined, "schemas"),
       ) as unknown as z.ZodType<Schema>;
 
   const schemaZodSchema: z.ZodType<Schema> = z.lazy(() => node(false));
+  const variantZodSchema: z.ZodType<Schema> = z.lazy(() => node(false, [], true));
   const fieldVocabularyZodSchema: z.ZodType<Schema> = z.lazy(() => node(false, FIELD_BUILT_INS));
   const optionVocabularyZodSchema: z.ZodType<Schema> = z.lazy(() => node(false, OPTION_BUILT_INS));
 

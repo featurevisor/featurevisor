@@ -154,6 +154,16 @@ describe("variants of a schema", () => {
         oneOf: [{ schema: "card" }, { schema: "bankWithMutation" }],
       }),
     ],
+    [
+      "a variant that requires a field beside the oneOf",
+      payment({
+        required: [],
+        oneOf: [
+          branch("card", { cardToken: text }),
+          branch("bank", { iban: text }, { required: ["method", "iban", "amount"] }),
+        ],
+      }),
+    ],
   ])("takes %s", (_name, schema) => {
     expect(lint(schema)).toEqual([]);
   });
@@ -212,6 +222,26 @@ describe("variants of a schema", () => {
         ],
       }),
       /names no field of this node, whose fields are amount, method, cardToken, iban/,
+    ],
+    [
+      "a variant that requires a field nothing has",
+      payment({
+        oneOf: [
+          branch("card", { cardToken: text }),
+          branch("bank", { iban: text }, { required: ["method", "iban", "bic"] }),
+        ],
+      }),
+      /^oneOf\.1\.required\.2: Unknown required field "bic"\. A variant takes no keys beyond its own `properties` and those beside the `oneOf`, so no value could have it\. Fields: method, iban, amount\.$/,
+    ],
+    [
+      "a variant that requires another variant's field",
+      payment({
+        oneOf: [
+          branch("card", { cardToken: text }, { required: ["method", "cardToken", "iban"] }),
+          branch("bank", { iban: text }),
+        ],
+      }),
+      /^oneOf\.0\.required\.2: Unknown required field "iban"\. A variant takes no keys beyond its own `properties` and those beside the `oneOf`, so no value could have it\. Fields: method, cardToken, amount\.$/,
     ],
     [
       "a single branch",
