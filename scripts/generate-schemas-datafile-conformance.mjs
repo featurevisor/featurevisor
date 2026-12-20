@@ -616,6 +616,51 @@ const formsUnderMutations = (() => {
   return { datafile, cases };
 })();
 
+// An open object's keys, on a datafile of its own: a key it requires is worded by its own key and
+// a value by "*", alike when the whole value is validated and when a field's handle validates
+// one, so the browser's field check and the server say the same.
+const openKeys = (() => {
+  const datafile = {
+    schemaVersion: "4",
+    revision: "1",
+    segments: {},
+    features: {},
+    schemas: {
+      listing: {
+        hash: "l1",
+        type: "object",
+        properties: {
+          title: {
+            type: "object",
+            additionalProperties: { type: "string", maxLength: 5 },
+            required: ["en"],
+            messages: {
+              en: { required: "Write it in English at least" },
+              "*": { maxLength: "Keep it under {maxLength} characters" },
+            },
+          },
+        },
+        required: ["title"],
+      },
+    },
+  };
+  const s = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }));
+  const handle = s.get("listing");
+  const issues = (result) => plain(result.issues || []);
+  const cases = [
+    { schema: "listing", value: { title: {} } },
+    { schema: "listing", value: { title: { en: "Houses" } } },
+    { schema: "listing", field: "title.en" },
+    { schema: "listing", field: "title.en", value: "Houses" },
+    { schema: "listing", input: { title: {} }, field: "title.en" },
+  ].map((each) => {
+    const field =
+      each.field && (each.input ? handle.withInput(each.input) : handle).field(each.field);
+    return { ...each, issues: issues((field || handle).validate(each.value)) };
+  });
+  return { datafile, cases };
+})();
+
 // What every SDK's constants name: each issue code, and each kind a field renders as.
 const typesSource = readFileSync(join(root, "packages", "schemas", "src", "types.ts"), "utf8");
 const unionOf = (name) => {
@@ -656,6 +701,7 @@ const fixture = {
   farIndexes,
   viewFields,
   formsUnderMutations,
+  openKeys,
   translations,
   updates,
   codes,

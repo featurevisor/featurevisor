@@ -595,6 +595,12 @@ idiom.
   with `fromFormData` on the handle of `schema`, given `{ context }`, and
   compares `value`: a variant's fields are read once the context, or what was
   read, says the variant applies, and are names the schema lacks otherwise.
+- `openKeys` has a `datafile` of its own with an open object that requires a
+  key. A case without `field` validates `value` with the handle of `schema`,
+  and one with it validates `value`, or nothing where it has none, with the
+  handle `field` names, in a view of `input` where it has one. Compare
+  `issues`, messages included: a key the object requires is worded by its own
+  key in `messages`, and a value by `"*"`, alike in both.
 - `translations` validates `value` with an instance whose last wording step,
   `translate`, answers `code|message` for every issue but `required`, for
   which it answers nothing, and gives the messages, compared as an unordered

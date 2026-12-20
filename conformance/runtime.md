@@ -1196,6 +1196,10 @@ these behaviours sit beside them:
   `dependentRequired` brings, and then what the objects in it ask for and what
   the fields hold, by field name in order of code points, rows by index. No SDK
   needs the order a datafile's maps were written in.
+- A key an open object requires, which `properties` does not list, is worded
+  by its own key in `messages`, and its value's rules by `"*"`, alike when the
+  whole value is validated and when a field's handle validates the key, and a
+  form's messages, in the same shape, win over the schema's.
 - A list's constraints are `multiple: true`, with its `minItems` and
   `maxItems` as numbers where it has them, read ones included, so a form can
   stop adding rows at the limit and count them.

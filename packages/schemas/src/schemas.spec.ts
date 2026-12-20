@@ -4369,6 +4369,53 @@ describe("numbers and keys that belong together", () => {
   });
 });
 
+describe("an open object's keys", () => {
+  const listing = {
+    hash: "l1",
+    type: "object",
+    properties: {
+      title: {
+        type: "object",
+        additionalProperties: { type: "string", minLength: 1, maxLength: 5 },
+        required: ["en"],
+        messages: {
+          en: { required: "Write it in English at least" },
+          "*": { maxLength: "Keep it under {maxLength} characters" },
+        },
+      },
+    },
+    required: ["title"],
+  };
+
+  test("a required key is worded by its own key, and a value by *, alike in the whole value and a field's handle", () => {
+    const { s } = setup(undefined, datafile({ listing } as never));
+    const handle = s.get("listing");
+    const message = (issues: ReadonlyArray<SchemaIssue> | undefined) => issues![0].message;
+
+    expect(message(handle.validate({ title: {} }).issues)).toBe("Write it in English at least");
+    expect(message(handle.field("title.en").validate(undefined).issues)).toBe(
+      "Write it in English at least",
+    );
+    expect(
+      message(handle.withInput({ title: {} }).field("title.en").validate(undefined).issues),
+    ).toBe("Write it in English at least");
+    expect(message(handle.validate({ title: { en: "Houses" } }).issues)).toBe(
+      "Keep it under 5 characters",
+    );
+    expect(message(handle.field("title.en").validate("Houses").issues)).toBe(
+      "Keep it under 5 characters",
+    );
+    // A form's messages win over the schema's, in the same shape.
+    const worded = s.get("listing", {
+      messages: { title: { en: { required: "English, please" }, "*": { maxLength: "Shorter" } } },
+    });
+    expect(message(worded.validate({ title: {} }).issues)).toBe("English, please");
+    expect(message(worded.field("title.en").validate(undefined).issues)).toBe("English, please");
+    expect(message(worded.validate({ title: { en: "Houses" } }).issues)).toBe("Shorter");
+    expect(message(worded.field("title.en").validate("Houses").issues)).toBe("Shorter");
+  });
+});
+
 describe("progress", () => {
   const application = {
     hash: "a1",

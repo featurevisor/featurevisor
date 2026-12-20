@@ -916,13 +916,26 @@ export class SchemaHandleImpl {
       // Whatever it holds, what does not apply is not judged.
     } else if (located.value === undefined && this.steps.length > 0) {
       // A field validated alone, as form libraries' field validators do, is absent, and fails only if required.
-      if (located.required)
+      if (located.required) {
+        // A key an open object requires is worded by its own key, as validating the whole value
+        // words it, while its value's rules are worded by `"*"`.
+        const last = this.steps[this.steps.length - 1];
+        const open = last.kind === "key" && located.mpath[located.mpath.length - 1] === "*";
         report(
           run,
-          missingField([], located.mpath, located.scopes, located.node, store.resolve),
+          open
+            ? missingField(
+                [],
+                [...located.mpath.slice(0, -1), last.key],
+                located.scopes,
+                undefined,
+                store.resolve,
+              )
+            : missingField([], located.mpath, located.scopes, located.node, store.resolve),
           "required",
           missingParams(this.name as string, located.dependentOn),
         );
+      }
     } else
       located.validate(located.value, run, {
         path: [],
