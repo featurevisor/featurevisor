@@ -370,9 +370,11 @@ describe("typed field paths", () => {
     });
     const s = createSchemas<SchemaTypes, Record<string, unknown>, Context>(f);
     const run = () => {
-      s.validate("coupon", "x", { plan: "paid" });
+      s.validate("coupon", "x", { context: { plan: "paid" } });
       // @ts-expect-error a value the attribute does not take
-      s.validate("coupon", "x", { plan: "gold" });
+      s.validate("coupon", "x", { context: { plan: "gold" } });
+      // @ts-expect-error the context goes in { context }, as a handle's methods take it
+      s.validate("coupon", "x", { plan: "paid" });
       const signUp = s.get("signUp");
       signUp.validate({}, { context: { country: "nl" } });
       // @ts-expect-error a value the attribute does not take, on a handle

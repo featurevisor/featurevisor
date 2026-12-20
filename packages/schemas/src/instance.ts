@@ -3,7 +3,7 @@ import type { Context } from "@featurevisor/types";
 
 import { SchemaHandleImpl, type CheckWrapper, type HandleShared } from "./handle.js";
 import { CONTEXT_EVENTS, getStore } from "./store.js";
-import type { HandleOptions, Schemas, SchemasOptions } from "./types.js";
+import type { HandleOptions, Schemas, SchemasOptions, ValidateOptions } from "./types.js";
 
 /** An instance's internals, for its framework entries. */
 export interface SchemasInternals {
@@ -91,12 +91,13 @@ export function createSchemas<
 
   const schemas = {
     get,
-    validate: (key: string, value: unknown, validationContext?: Context) =>
-      get(key).validate(value, { context: validationContext }),
-    isValid: (key: string, value: unknown, validationContext?: Context) =>
-      get(key).isValid(value, { context: validationContext }),
-    parse: (key: string, value: unknown, validationContext?: Context) =>
-      get(key).parse(value, { context: validationContext }),
+    // Options as a handle's methods take them, which refuse a context passed in their place.
+    validate: (key: string, value: unknown, options?: ValidateOptions) =>
+      get(key).validate(value, options),
+    isValid: (key: string, value: unknown, options?: ValidateOptions) =>
+      get(key).isValid(value, options),
+    parse: (key: string, value: unknown, options?: ValidateOptions) =>
+      get(key).parse(value, options),
     keys: () => store.keys(),
     has: (key: string) => Boolean(store.entry(key)),
     close() {

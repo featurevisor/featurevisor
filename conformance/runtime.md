@@ -1411,7 +1411,9 @@ these behaviours sit beside them:
 - A handle's methods refuse options they do not take, such as a context
   passed where `{ context }` belongs, with an error naming the shape they take,
   since ignoring a key could turn a server's rules off without a word. Where a
-  language types its options, the compiler refuses them instead.
+  language types its options, the compiler refuses them instead. The
+  instance's own `validate`, `isValid` and `parse` by a schema's key take the
+  same options as a handle's, `{ context, signal }`, and refuse others alike.
 - A handle's `startingValues(saved)` is what a form starts with. A field takes
   its saved value, or its `default` where the saved object lacks the key. Saved
   as null it is left out, and never takes its default. An object is read field

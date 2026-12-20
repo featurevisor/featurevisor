@@ -1205,10 +1205,12 @@ export class SchemaHandleImpl {
   }
 
   isValid(value: unknown, options?: ValidateOptions): boolean | Promise<boolean> {
+    checkOptions("isValid", options, VALIDATE_OPTIONS);
     return validity(this.validate(value, options));
   }
 
   parse(value: unknown, options?: ValidateOptions): unknown {
+    checkOptions("parse", options, VALIDATE_OPTIONS);
     return parseResult(this.key, this.validate(value, options));
   }
 
@@ -1709,7 +1711,9 @@ function checkOptions(method: string, options: unknown, keys: ReadonlyArray<stri
   if (options === undefined) return;
   const shape = `{ ${keys.join(", ")} }`;
   if (!isPlainObject(options))
-    throw new TypeError(`${method} takes its options as ${shape}, not ${typeof options}.`);
+    throw new TypeError(
+      `${method} takes its options as ${shape}, not ${options === null ? "null" : Array.isArray(options) ? "a list" : typeof options === "object" ? "an instance of a class" : typeof options}.`,
+    );
   const unknown = Object.keys(options).filter((key) => keys.indexOf(key) === -1);
   if (unknown.length > 0)
     throw new TypeError(

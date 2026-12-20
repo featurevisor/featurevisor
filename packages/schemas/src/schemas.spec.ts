@@ -1254,7 +1254,7 @@ describe("mutations under conditions", () => {
       logLevel: "fatal",
     });
     const s = createSchemas(f);
-    const today = { currentDate: "2026-12-07T00:00:00Z" };
+    const today = { context: { currentDate: "2026-12-07T00:00:00Z" } };
 
     expect(
       s.validate("booking", { checkIn: "2026-12-24T00:00:00Z", guests: 2 }, today).issues,
@@ -1295,7 +1295,7 @@ describe("mutations under conditions", () => {
         s.validate(
           "signUp",
           { ...personal, displayName: "A very long display name" },
-          { plan: "paid" },
+          { context: { plan: "paid" } },
         ).issues,
       ),
     ).toEqual([["maxLength", "displayName", "payingAccounts"]]);
@@ -1347,7 +1347,7 @@ describe("mutations under conditions", () => {
     const longer = { ...personal, displayName: "Ada Lovelace" };
 
     expect(codes(s.validate("signUp", longer).issues)).toEqual([["maxLength", "displayName"]]);
-    expect(s.validate("signUp", longer, { plan: "paid" }).issues).toBeUndefined();
+    expect(s.validate("signUp", longer, { context: { plan: "paid" } }).issues).toBeUndefined();
 
     const short = { ...personal, displayName: "A" };
     expect(codes(s.validate("signUp", short).issues)).toEqual([["minLength", "displayName"]]);
@@ -1378,7 +1378,7 @@ describe("mutations under conditions", () => {
     };
 
     for (let run = 0; run < 3; run++) {
-      expect(codes(s.validate("signUp", value, { plan: "paid" }).issues)).toEqual([
+      expect(codes(s.validate("signUp", value, { context: { plan: "paid" } }).issues)).toEqual([
         ["required", "taxId"],
       ]);
       expect(codes(s.validate("signUp", value).issues)).toEqual([
@@ -1953,10 +1953,10 @@ describe("issues", () => {
     void _omitted;
 
     // A missing optional confirmation differs from the password, so passwordsDiffer reports too.
-    expect(codes(s.validate("signUp", unconfirmed, { country: "de" }).issues)).toEqual([
+    expect(codes(s.validate("signUp", unconfirmed, { context: { country: "de" } }).issues)).toEqual([
       ["refine", "confirmPassword"],
     ]);
-    const dutch = s.validate("signUp", unconfirmed, { country: "nl" }).issues!;
+    const dutch = s.validate("signUp", unconfirmed, { context: { country: "nl" } }).issues!;
     expect(dutch.map((issue) => [issue.params.refine, issue.path.join(".")])).toEqual([
       ["passwordsDiffer", "confirmPassword"],
       ["dutchWithoutConfirmation", ""],
@@ -2075,10 +2075,10 @@ describe("issues", () => {
     const nowhere = { city: "Nowhere" };
 
     expect(s.validate("address", nowhere).issues).toBeUndefined();
-    expect(codes(s.validate("address", nowhere, { plan: "paid" }).issues)).toEqual([
+    expect(codes(s.validate("address", nowhere, { context: { plan: "paid" } }).issues)).toEqual([
       ["refine", "city"],
     ]);
-    expect(s.validate("address", nowhere, { plan: "paid" }).issues![0].mutation).toBe("paid");
+    expect(s.validate("address", nowhere, { context: { plan: "paid" } }).issues![0].mutation).toBe("paid");
   });
 });
 
@@ -5088,5 +5088,35 @@ describe("a row by its index", () => {
       expect(() => items.field(wrong as never)).toThrow(
         "field takes a path as text, or a row's index as a whole number",
       );
+  });
+});
+
+describe("the instance's own validate", () => {
+  test("s.validate, s.isValid and s.parse take options as a handle's methods do", async () => {
+    const { s } = setup();
+    const withChecks = setup({
+      translate: (issue) => (issue.code === "required" ? "Nodig" : undefined),
+    }).s;
+
+    expect(s.validate("coupon", "ABCD1234", { context: { plan: "paid" } })).toEqual({
+      value: "ABCD1234",
+    });
+    expect(s.isValid("coupon", "x", { context: {} })).toBe(false);
+    expect(s.parse("coupon", "ABCD1234", { context: {} })).toBe("ABCD1234");
+    expect(withChecks.validate("signUp", {}).issues![0].message).toBe("Nodig");
+    // A context passed where the options belong would turn rules off without a word.
+    expect(() => s.validate("coupon", "x", { plan: "paid" } as never)).toThrow(
+      'validate takes its options as { context, signal }, and "plan" is not one of them.',
+    );
+    expect(() => s.isValid("coupon", "x", { country: "nl" } as never)).toThrow(TypeError);
+    expect(() => s.parse("coupon", "x", { country: "nl" } as never)).toThrow(TypeError);
+    expect(() => s.validate("coupon", "x", null as never)).toThrow(
+      "validate takes its options as { context, signal }, not null.",
+    );
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(s.validate("coupon", "ABCD1234", { signal: aborted.signal })).toEqual({
+      value: "ABCD1234",
+    });
   });
 });

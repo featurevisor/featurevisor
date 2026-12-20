@@ -888,14 +888,27 @@ export interface Schemas<
     key: K,
     options: HandleOptions<TSchemas[K], CheckResult>,
   ): SchemaHandle<TSchemas[K], true, VocabularyOf<TVocabularies, K>, TContext>;
+  /**
+   * Validates a value against a schema by its key, as `get(key).validate` does,
+   * with the same options: `{ context }` merged over the instance's, and a
+   * `signal`. A context passed in their place throws a `TypeError`.
+   */
   validate<K extends keyof TSchemas & string>(
     key: K,
     value: unknown,
-    context?: TContext,
+    options?: ValidateOptions<TContext>,
   ): SchemaResult<TSchemas[K]>;
-  isValid<K extends keyof TSchemas & string>(key: K, value: unknown, context?: TContext): boolean;
+  isValid<K extends keyof TSchemas & string>(
+    key: K,
+    value: unknown,
+    options?: ValidateOptions<TContext>,
+  ): boolean;
   /** The value `validate` answers with, typed, or a thrown `SchemaError` with the issues. */
-  parse<K extends keyof TSchemas & string>(key: K, value: unknown, context?: TContext): TSchemas[K];
+  parse<K extends keyof TSchemas & string>(
+    key: K,
+    value: unknown,
+    options?: ValidateOptions<TContext>,
+  ): TSchemas[K];
   /** The keys of the schemas the current datafile has. */
   keys(): string[];
   /** Whether the current datafile has a schema. */
