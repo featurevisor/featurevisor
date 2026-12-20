@@ -80,9 +80,11 @@ import {
   type Progress,
 } from "./view.js";
 
-/** What a missing schema has left to fill: nothing it can name. */
 /** For an SDK whose evaluations read nothing for a package, so a form is described without what it would read. */
 const NOTHING_READ = () => undefined;
+
+/** The checks of a handle without any. */
+const NO_CHECKS: Check[] = [];
 
 /** A node as it is, where no mutation applies. */
 const unchanged: Adjust = (node) => node;
@@ -506,7 +508,7 @@ export class SchemaHandleImpl {
     const placed = view && inside.every(({ kind }) => kind === "key" || kind === "index");
     const read = !reading ? value : placed ? field.value : readAlone(node, value, steps, reading);
     return {
-      validate: store.compile(node),
+      validate: store.resolve.compile(node),
       node,
       mpath: field.mpath,
       scopes: field.scopes,
@@ -627,12 +629,6 @@ export class SchemaHandleImpl {
   }
 
   /**
-   * What a member derives from the node, kept until the datafile changes, since
-   * a field's can come from a referenced schema. A view's is kept until the
-   * context or sticky values change too, since its mutations' conditions read
-   * them, and so is that of a schema whose keywords do.
-   */
-  /**
    * What a handle says of its schema, kept until the datafile, the context or
    * the scope changes. `make` gets the node as the view describes it, which is
    * worked out once and only for what reads it, so `reads`, `dependents` and
@@ -685,6 +681,8 @@ export class SchemaHandleImpl {
    */
   private checks(): Check[] {
     const options = this.getOptions();
+    // A handle from `s.get(key)` has no options, and so no checks to work out.
+    if (!options || (!options.refine?.length && !options.optionSources?.length)) return NO_CHECKS;
     const checks: Check[] = [];
     const add = (owner: CheckOwner, kind: Check["kind"]) => {
       const { steps, reads } = parsedPaths(owner);

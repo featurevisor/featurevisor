@@ -613,7 +613,6 @@ export function useValidation<T = unknown>(
   ) as unknown as RulesHandle;
   const version = useSchemaVersion(schemas, handle.key);
   const scope = useScopeContext();
-  const valueText = valueKey(value);
 
   // Rules are worked out on every render, so the result holds the value as they read it now.
   const rules = handle.validateRules(value, { context: scopeFor(handle, scope) });
@@ -629,8 +628,10 @@ export function useValidation<T = unknown>(
   // Checks run again when the value, the datafile, the scope's context, the field, or a value
   // its checks' `reads` name in the view changes, and never for another field typed in. A
   // handle from `withInput` is a new object on every render, so the handle itself never keys them.
-  const fieldText = valueKey(handle.checkDependencies());
-  const forKey = `${valueText}\u0000${String(version)}\u0000${valueKey(scope)}\u0000${fieldText}`;
+  // A field without checks keys nothing, so a large form's values are not written out per render.
+  const forKey = needsChecks
+    ? `${valueKey(value)}\u0000${String(version)}\u0000${valueKey(scope)}\u0000${valueKey(handle.checkDependencies())}`
+    : "";
 
   React.useEffect(() => {
     if (!needsChecks) return;

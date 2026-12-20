@@ -12,7 +12,6 @@ export type {
 } from "./formAction.js";
 export type { StandardSchemaV1 } from "./standard.js";
 export type {
-  AnnotationsOf,
   BuiltInAnnotations,
   CheckInfo,
   ChoiceOf,
@@ -28,15 +27,11 @@ export type {
   IsAsync,
   Message,
   MessageInfo,
-  OptionFieldsOf,
   OptionSource,
-  OptionsOf,
   PathKey,
   Refinement,
   RenderAs,
-  SchemaFailure,
   SchemaHandle,
-  SchemaHandleBase,
   StartingValues,
   SchemaIssue,
   SchemaKey,
@@ -52,10 +47,8 @@ export type {
   SearchInfo,
   SearchOnlyOptions,
   SearchOptions,
-  SourceOption,
   ValidateOptions,
   ViewOptions,
   Vocabulary,
-  VocabularyOf,
   VocabularyAt,
 } from "./types.js";

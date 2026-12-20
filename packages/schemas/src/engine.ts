@@ -534,11 +534,12 @@ interface OneOfKinds {
 function compileConstList(node: Node, resolve: Resolve): Validate {
   const branchNodes = node.oneOf as unknown[];
   return (value, run, at) => {
+    // The list of choices is made only for an issue that names it.
+    for (const branch of branchNodes)
+      if (sameJson(value, resolveNode(branch, resolve)?.const)) return;
     const options = branchNodes.map((branch) => resolveNode(branch, resolve)?.const);
-    if (!options.some((option) => sameJson(value, option))) {
-      const titles = titlesOf(branchNodes.map((branch) => annotationsOf(branch, resolve)));
-      report(run, at, "enum", { options, ...titles });
-    }
+    const titles = titlesOf(branchNodes.map((branch) => annotationsOf(branch, resolve)));
+    report(run, at, "enum", { options, ...titles });
   };
 }
 

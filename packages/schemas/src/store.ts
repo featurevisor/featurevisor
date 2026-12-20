@@ -34,7 +34,6 @@ export interface Store {
   /** A schema of the current datafile, compiled, or undefined when the datafile has none. */
   readonly resolve: Resolve;
   /** A node's validator, compiled once per node object for every handle of the SDK instance. */
-  compile(node: unknown): Validate;
   /** The entry as the datafile holds it. */
   entry(key: string): DatafileSchema | undefined;
   /** The keys of the schemas the datafile holds. */
@@ -302,7 +301,6 @@ export function getStore(f: Featurevisor): Store {
   const store: Store = {
     api,
     resolve,
-    compile,
     entry,
     keys: () => api.getEntryKeys(SECTION),
     readsValues: (key) => fact("values", key, readsValues),
