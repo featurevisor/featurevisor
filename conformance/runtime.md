@@ -448,7 +448,9 @@ first read for schema "4" and on loading for schema "2", so evaluations pay
 nothing. Report `condition_unsupported` at warn level once per entity load,
 with details holding entityType, entityKey, construct, a free text description
 of the first construct found, and featurevisorVersion when the datafile has
-one. Package conditions are checked the first time each conditions object is
+one. A description that lists an object's keys lists them in order of code
+points, and of several keys a kind does not list it names the first in that
+order, since several languages keep no written order of a map's keys. Package conditions are checked the first time each conditions object is
 matched with each set of reader names, since a leaf only a reader answers is
 unknown without that reader, and report the same code with the package's
 type, and its key when given, as entityType and entityKey. Each entry

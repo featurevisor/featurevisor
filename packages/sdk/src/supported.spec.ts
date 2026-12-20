@@ -22,7 +22,7 @@ describe("sdk: findUnsupportedCondition", () => {
       "operator atLeast",
     );
     expect(findUnsupportedCondition([{ session: "pages", operator: "equals" }])).toBe(
-      "comparison session,operator",
+      "comparison operator,session",
     );
     expect(findUnsupportedCondition({ attribute: "a", operator: "exists", strict: true })).toBe(
       "key strict",
@@ -67,5 +67,32 @@ describe("sdk: findUnsupportedCondition", () => {
       [["seg", { not: [{ attribute: "a", operator: "atLeast" }] }], "operator atLeast"],
     ] as const)
       expect(findUnsupportedCondition(conditions)).toBe(expected);
+  });
+
+  // Several languages keep no written order of a map's keys, so every SDK words a construct alike.
+  it("lists a comparison's keys, and names the first key it does not know, in order of code points", () => {
+    expect(findUnsupportedCondition({ session: "pages", operator: "equals" })).toBe(
+      "comparison operator,session",
+    );
+    expect(findUnsupportedCondition({ value: 1, operator: "equals", Session: "a" })).toBe(
+      "comparison Session,operator,value",
+    );
+    expect(
+      findUnsupportedCondition({ attribute: "a", operator: "exists", strict: true, label: 1 }),
+    ).toBe("key label");
+    expect(findUnsupportedCondition({ or: [], label: "x", and: [] })).toBe("key label");
+    const readers = { input: () => undefined };
+    expect(
+      findUnsupportedCondition(
+        { input: "a", operator: "equals", valueFrom: { trim: true, input: "b" } },
+        readers,
+      ),
+    ).toBe("valueFrom input,trim");
+    expect(
+      findUnsupportedCondition(
+        { input: "a", operator: "equals", valueFrom: { session: "x", day: 1 } },
+        readers,
+      ),
+    ).toBe("valueFrom day,session");
   });
 });

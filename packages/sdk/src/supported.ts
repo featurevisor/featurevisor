@@ -60,21 +60,41 @@ const NONE: Lookup = Object.create(null);
 const hasOwn = (value: object, key: string) => Object.prototype.hasOwnProperty.call(value, key);
 
 /**
- * The first of `names` a record has as its own key, in that order, or else the first key a
- * package's reader answers.
+ * Whether one key comes before another by Unicode code points, the order every SDK can
+ * follow whatever its strings' encoding or its maps keep, where `sort` compares UTF-16 units.
+ */
+function before(a: string, b: string): number {
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const x = a.codePointAt(i)!;
+    const y = b.codePointAt(j)!;
+    if (x !== y) return x - y;
+    i += x > 0xffff ? 2 : 1;
+    j += y > 0xffff ? 2 : 1;
+  }
+  return (i < a.length ? 1 : 0) - (j < b.length ? 1 : 0);
+}
+
+/** A record's own keys in order of code points, since several languages keep no written order. */
+const keysOf = (record: Record<string, unknown>) => Object.keys(record).sort(before);
+
+/**
+ * The first of `names` a record has as its own key, in that order, or else the first key, in
+ * order of code points, a package's reader answers.
  */
 function firstKey(record: Record<string, unknown>, names: string[], readers?: object) {
   for (const name of names) if (hasOwn(record, name)) return name;
-  if (readers) for (const key in record) if (hasOwn(readers, key)) return key;
+  if (readers) for (const key of keysOf(record)) if (hasOwn(readers, key)) return key;
   return undefined;
 }
 
 // `{ feature, variable }` reads a feature's variable, so `feature` decides first.
 const SOURCE_KINDS = ["feature", "attribute", "variable"];
 
-/** The first own key of a record a lookup does not list, besides `own`. */
+/** The first own key of a record, in order of code points, a lookup does not list, besides `own`. */
 function unknownKey(record: Record<string, unknown>, known: Lookup, own?: string) {
-  for (const key in record) if (hasOwn(record, key) && key !== own && !known[key]) return key;
+  for (const key of keysOf(record)) if (key !== own && !known[key]) return key;
   return undefined;
 }
 
@@ -128,7 +148,7 @@ function describeUnsupported(
     return other !== undefined ? `key ${other}` : findUnsupportedCondition(record[group], readers);
   }
   const kind = firstKey(record, KINDS, readers);
-  if (!kind) return `comparison ${Object.keys(record)}`;
+  if (!kind) return `comparison ${keysOf(record)}`;
   const other = KEYS[kind] ? unknownKey(record, KEYS[kind]) : unknownKey(record, READER_KEYS, kind);
   if (other !== undefined) return `key ${other}`;
   if (typeof record.operator === "string" && !KNOWN_OPERATORS[record.operator])
@@ -143,7 +163,7 @@ function describeUnsupported(
     typeof read[source] === "string" &&
     unknownKey(read, SOURCES[source] || NONE, SOURCES[source] ? undefined : source) === undefined &&
     (source !== "feature" || typeof read.variable === "string");
-  return fits ? undefined : `valueFrom ${Object.keys(read)}`;
+  return fits ? undefined : `valueFrom ${keysOf(read)}`;
 }
 
 /** The warning for conditions with a construct this SDK does not know. */
