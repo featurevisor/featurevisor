@@ -426,6 +426,15 @@ export interface FieldConstraints {
   multiple?: boolean;
 }
 
+/** A part of a schema's value at every depth, which a form starts with: not yet what its rules ask for. */
+export type StartingValues<T> = unknown extends T
+  ? any
+  : T extends readonly (infer Item)[]
+    ? StartingValues<Item>[]
+    : T extends object
+      ? { -readonly [K in keyof T]?: StartingValues<T[K]> }
+      : T;
+
 type Awaitable<TAsync extends boolean, T> = TAsync extends true ? T | Promise<T> : T;
 
 /**
@@ -690,6 +699,14 @@ export interface SchemaHandleBase<
    * the context applied, and a field validates as it would inside that input.
    */
   withInput(input: unknown, options?: ViewOptions): SchemaHandle<T, TAsync, V>;
+  /**
+   * The values a form starts with: each field's `default`, under what `saved`
+   * holds, such as a record someone is editing. A key the schema does not have
+   * is left out, such as the record's `id`, which would fail the form. A field
+   * saved as `null` starts empty rather than from its default. Changes nothing
+   * it is given, and checks nothing.
+   */
+  startingValues(saved?: unknown, options?: ViewOptions): StartingValues<T>;
   /**
    * The fields, relative to this handle, that the conditions of its mutations
    * and issues read, such as `accountType` or `items[].room`, for a form to

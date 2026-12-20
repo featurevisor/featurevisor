@@ -31,6 +31,7 @@ export type {
   SchemaFailure,
   SchemaHandle,
   SchemaHandleBase,
+  StartingValues,
   SyncSchemaHandle,
   AsyncSchemaHandle,
   SchemaIssue,

@@ -272,6 +272,13 @@ export function fieldKeys(node: unknown, resolve: Resolve): ReadonlyArray<string
   return Object.freeze(Array.from(first).concat(rest.sort(compareNames)));
 }
 
+/** Whether an object takes keys its `properties` do not list: any, for one without `properties`. */
+export function allowsOtherKeys(node: unknown, resolve: Resolve): boolean {
+  const resolved = rulesOf(node, resolve);
+  if (!resolved) return false;
+  return Boolean(resolved.additionalProperties) || !isPlainObject(resolved.properties);
+}
+
 /** A node's annotations, over those of a schema it references, frozen. */
 export function getAnnotations(node: unknown, resolve: Resolve): Readonly<Record<string, unknown>> {
   return Object.freeze(assignOwn({}, annotationsOf(node, resolve)));

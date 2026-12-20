@@ -1,6 +1,7 @@
 import type { Context, DatafileSchema } from "@featurevisor/types";
 
 import {
+  allowsOtherKeys,
   EMPTY,
   EMPTY_LIST,
   fieldKeys,
@@ -34,8 +35,10 @@ import {
   hasOwn,
   isAtOrInside,
   matchesSteps,
+  ownValue,
   parsePath,
   readsAsKey,
+  setOwn,
   type PathStep,
 } from "./paths.js";
 import { readingOf } from "./reading.js";
@@ -80,6 +83,18 @@ const NOTHING_READ = () => undefined;
 
 /** A node as it is, where no mutation applies. */
 const unchanged: Adjust = (node) => node;
+
+/** How often defaults are read again under what they gave. Two that depend on each other never settle. */
+const MAX_STARTING_ROUNDS = 10;
+
+/** A copy of a value from the datafile, which every handle shares, for a form to change. */
+function copied(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(copied);
+  if (!isPlainObject(value)) return value;
+  const copy: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) setOwn(copy, key, copied(value[key]));
+  return copy;
+}
 
 const NO_PROGRESS: Progress = Object.freeze({ required: EMPTY_LIST, missing: EMPTY_LIST });
 
@@ -1101,6 +1116,49 @@ export class SchemaHandleImpl {
       "payload",
       (_node, _resolve, _required, described) => described && described.value,
     );
+  }
+
+  /**
+   * The values a form starts with: what a saved record holds, then each field's
+   * `default` for the keys it lacks. A default can follow what another field
+   * starts with, as its mutation says, so they are read again under the values
+   * they gave until they give the same.
+   */
+  startingValues(saved?: unknown, options: ViewOptions = {}): unknown {
+    // Nothing says which of a record's keys are the schema's before a datafile has it.
+    if (!this.shared.store.entry(this.key)) return {};
+    const context = options.context || (this.view && this.view.context);
+    const start = (values: unknown) => this.withInput(values, { context }).start(saved);
+    let values = start(saved);
+    for (let round = 1; round < MAX_STARTING_ROUNDS; round++) {
+      const next = start(values);
+      if (sameJson(next, values)) break;
+      values = next;
+    }
+    return values === undefined && this.renderAs === "object" ? {} : values;
+  }
+
+  /** What this field starts with, from its saved value or its default, or undefined for neither. */
+  private start(saved: unknown): unknown {
+    const given = saved === undefined ? copied(this.annotations.default) : saved;
+    // Saved as nothing, which a form shows as an empty input, and never as the default.
+    if (given === null) return undefined;
+    const { renderAs } = this;
+    if (renderAs === "list" && Array.isArray(given))
+      return given.map((row, index) => (row === null ? row : this.field(`${index}`).start(row)));
+    if (renderAs !== "object" || (given !== undefined && !isPlainObject(given))) return given;
+
+    const values: Record<string, unknown> = {};
+    const keep = (key: string, value: unknown) => {
+      const own = value === null ? undefined : this.child(key).start(value);
+      if (own !== undefined) setOwn(values, key, own);
+    };
+    const keys = this.fieldKeys();
+    for (const key of keys) keep(key, given && ownValue(given as object, key));
+    // Any other key is one the schema allows, or one it would refuse the whole form for.
+    if (given && this.derive("open", allowsOtherKeys))
+      for (const key of Object.keys(given)) if (keys.indexOf(key) === -1) keep(key, given[key]);
+    return given || Object.keys(values).length > 0 ? values : undefined;
   }
 
   /** Its annotations, over those of a schema its field references. */

@@ -486,6 +486,36 @@ describe("the hook's handle", () => {
     expect(calls).toEqual(["changed"]);
   });
 
+  test("gives starting values with the scope's context, under one given", () => {
+    const team: DatafileSchema = {
+      hash: "v1",
+      type: "object",
+      properties: {
+        seats: { type: "integer", annotations: { default: { attribute: "seats" } as never } },
+      },
+    };
+    const found: unknown[] = [];
+    function Form() {
+      const handle = useSchema("team") as any;
+      found.push(handle.startingValues(), handle.startingValues({}, { context: { seats: 9 } }));
+      found.push(
+        handle.field("seats").startingValues(),
+        handle.startingValues({ seats: 1, id: 3 }),
+      );
+      return null;
+    }
+    render(
+      <FeaturevisorProvider
+        instance={createFeaturevisor({ datafile: datafile({ team }) as never })}
+      >
+        <FeaturevisorScope context={{ seats: 4 }}>
+          <Form />
+        </FeaturevisorScope>
+      </FeaturevisorProvider>,
+    );
+    expect(found).toEqual([{ seats: 4 }, { seats: 9 }, 4, { seats: 1 }]);
+  });
+
   test("has annotations and fields, whose handles are the hook's own, with the scope's context", async () => {
     const f = createFeaturevisor({
       datafile: datafile({

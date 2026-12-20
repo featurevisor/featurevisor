@@ -369,6 +369,12 @@ class HookHandle {
     return new HookHandle(view, () => undefined);
   }
 
+  startingValues(saved?: unknown, options: { context?: Context } = {}) {
+    return this.inner.startingValues(saved, {
+      context: withScope(this.scope(), options.context),
+    });
+  }
+
   child(key: string): HookHandle {
     return this.wrap(this.inner.child(key));
   }
