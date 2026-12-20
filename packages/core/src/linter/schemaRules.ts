@@ -34,8 +34,10 @@ const RULE_TYPES: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * Whether a field is a box, which form data reads as `false` when it is left
- * unticked, rather than as missing: `type: boolean`, through references and
- * a nullable field's other branch.
+ * unticked, rather than as missing, as `@featurevisor/schemas` renders it:
+ * `type: boolean`, or a choice of one boolean, such as `const: true`, through
+ * references and a nullable field's other branch. A choice of both `true`
+ * and `false` is a question, which stays missing until it is answered.
  */
 function isBox(
   node: unknown,
@@ -47,11 +49,25 @@ function isBox(
     if (seen.includes(node.schema)) return false;
     return isBox(schemasByKey[node.schema], schemasByKey, [...seen, node.schema]);
   }
-  if (Array.isArray(node.oneOf)) {
-    const others = node.oneOf.filter((branch) => !(isSchemaNode(branch) && branch.const === null));
+  const branches = Array.isArray(node.oneOf) ? node.oneOf : undefined;
+  const values = Array.isArray(node.enum)
+    ? node.enum
+    : "const" in node
+      ? [node.const]
+      : branches?.every((branch) => isSchemaNode(branch) && "const" in branch)
+        ? branches.map((branch) => (branch as SchemaNode).const)
+        : undefined;
+  if (values)
+    return (
+      values.some((value) => typeof value === "boolean") &&
+      values.every((value) => typeof value === "boolean" || value === null) &&
+      !(values.includes(true) && values.includes(false))
+    );
+  if (branches) {
+    const others = branches.filter((branch) => !(isSchemaNode(branch) && branch.const === null));
     return others.length === 1 && isBox(others[0], schemasByKey, seen);
   }
-  return node.type === "boolean" && node.enum === undefined && node.const === undefined;
+  return node.type === "boolean";
 }
 
 /** What an `enum` without a value says, which several mutations can leave between them. */

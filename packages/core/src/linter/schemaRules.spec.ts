@@ -153,12 +153,22 @@ properties:
         oneOf:
           - type: boolean
           - const: null
+      consent:
+        const: true
+      callBack:
+        enum:
+          - true
+          - false
     dependentRequired:
       interpreter:
         - interpreterLanguage
       room:
         - wheelchair
       note:
+        - room
+      consent:
+        - room
+      callBack:
         - room
 mutations:
   - key: dutch
@@ -173,6 +183,7 @@ mutations:
     expect(result.warnings).toEqual([
       "properties.accessibility.dependentRequired.interpreter: `interpreter` is a box, and form data reads one left unticked as `false`, which is a value, so `dependentRequired` asks every form posted for `interpreterLanguage`. Require it in a mutation whose conditions are `input('interpreter') == true` instead.",
       "properties.accessibility.dependentRequired.note: `note` is a box, and form data reads one left unticked as `false`, which is a value, so `dependentRequired` asks every form posted for `room`. Require it in a mutation whose conditions are `input('note') == true` instead.",
+      "properties.accessibility.dependentRequired.consent: `consent` is a box, and form data reads one left unticked as `false`, which is a value, so `dependentRequired` asks every form posted for `room`. Require it in a mutation whose conditions are `input('consent') == true` instead.",
       "mutations.0: With mutation \"dutch\": `hearingLoop` is a box, and form data reads one left unticked as `false`, which is a value, so `dependentRequired` asks every form posted for `room`. Require it in a mutation whose conditions are `input('hearingLoop') == true` instead. (at properties.accessibility.dependentRequired.hearingLoop)",
     ]);
   });
