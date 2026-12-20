@@ -98,8 +98,9 @@ const packages = [
     entry: path.join(rootDir, "packages/schemas-react/src/index.tsx"),
     fileName: "featurevisor-schemas-react",
     // The hooks alone, since applications install @featurevisor/schemas beside them,
-    // measured at 2,730 when they moved here from @featurevisor/schemas/react.
-    budget: 2_900,
+    // measured at 2,730 when they moved here from @featurevisor/schemas/react. Raised for
+    // handles that are new when their rules are, measured at 3,020.
+    budget: 3_170,
     external: [
       "react",
       "react-dom",
