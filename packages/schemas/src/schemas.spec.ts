@@ -2221,6 +2221,38 @@ describe("checks in code", () => {
     ).toEqual([["refine", "items.1.name"]]);
   });
 
+  test("what checks and option sources read joins reads and dependents", () => {
+    const returns = {
+      hash: "r1",
+      type: "object",
+      properties: {
+        orderId: { type: "string" },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { sku: { type: "string" }, role: { type: "string" } },
+          },
+        },
+      },
+    };
+    const { s } = setup(undefined, datafile({ returns } as never));
+    const handle = s.get("returns", {
+      optionSources: [
+        { key: "orderItems", path: "items[].sku", reads: ["orderId"], lookup: async () => true },
+      ],
+      refine: [{ key: "oneAdmin", path: "items", reads: ["items[].role"], check: () => true }],
+    });
+
+    expect(handle.reads).toEqual(["orderId", "items[].role"]);
+    expect(handle.reads).toBe(handle.reads);
+    expect(handle.dependents("orderId")).toEqual(["items[].sku"]);
+    expect(handle.dependents("items.2.role")).toEqual(["items"]);
+    // A schema's handle without checks reads only what its rules do.
+    expect(s.get("returns").reads).toEqual([]);
+    expect(s.get("returns").dependents("orderId")).toEqual([]);
+  });
+
   test("reads holds a check back while the fields it reads have issues", () => {
     const { s } = setup();
     let calls = 0;

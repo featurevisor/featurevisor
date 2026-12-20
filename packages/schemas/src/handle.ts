@@ -1278,15 +1278,43 @@ export class SchemaHandleImpl {
     );
   }
 
-  /** The fields, relative to this handle, that its mutations' and issues' conditions read. */
+  /**
+   * The fields, relative to this handle, that its mutations' and issues'
+   * conditions read, and on the schema's handle what its checks in code and
+   * option sources say they read.
+   */
   get reads(): ReadonlyArray<string> {
-    return (
+    const own =
       this.derive(
         "reads",
         (_node, resolve) => Object.freeze(readsOf(this.written(), resolve)),
         false,
-      ) || EMPTY_LIST
+      ) || EMPTY_LIST;
+    const checked = this.checkReads().map(({ read }) => read);
+    const extra = checked.filter(
+      (read, at) => own.indexOf(read) === -1 && checked.indexOf(read) === at,
     );
+    if (extra.length === 0) return own;
+    // The same list while the checks read the same fields, so it works in dependencies.
+    const key = extra.join("\n");
+    if (!this.readsKept || this.readsKept.own !== own || this.readsKept.key !== key)
+      this.readsKept = { own, key, list: Object.freeze([...own, ...extra]) };
+    return this.readsKept.list;
+  }
+
+  private readsKept?: { own: ReadonlyArray<string>; key: string; list: ReadonlyArray<string> };
+
+  /** What the checks of the schema's handle read, each beside the field it checks, as canonical paths. */
+  private checkReads(): Array<{ read: string; target: string }> {
+    const options = this.getOptions();
+    if (this.steps.length > 0 || !options) return [];
+    const found: Array<{ read: string; target: string }> = [];
+    for (const owner of [...(options.optionSources || []), ...(options.refine || [])]) {
+      const { steps, reads } = parsedPaths(owner as CheckOwner);
+      const target = canonicalRead(steps).path;
+      for (const read of reads) found.push({ read: canonicalRead(read).path, target });
+    }
+    return found;
   }
 
   /**
@@ -1322,8 +1350,16 @@ export class SchemaHandleImpl {
       false,
     );
     const { path: read, indexes } = canonicalRead(parsePath(path));
-    const found = index && index.get(read);
-    return found ? found.map((dependent) => placeIndexes(dependent, read, indexes)) : [];
+    const found = (index && index.get(read)) || [];
+    // What a check in code or an option source reads makes its field one to validate again.
+    const checked = this.checkReads()
+      .filter(
+        (each) => each.read === read && each.target !== read && found.indexOf(each.target) === -1,
+      )
+      .map(({ target }) => target);
+    return [...found, ...checked]
+      .filter((dependent, at, all) => all.indexOf(dependent) === at)
+      .map((dependent) => placeIndexes(dependent, read, indexes));
   }
 
   /**

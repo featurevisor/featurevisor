@@ -1292,7 +1292,10 @@ these behaviours sit beside them:
   whether another field is excluded, that field's dependents are its own too.
   A field inside an object held by a field in `properties`, at any depth, has
   that object's own fields among its dependents, since it decides whether the
-  object holds a value and so whether they are asked for.
+  object holds a value and so whether they are asked for. On the schema's
+  handle, a field a check in code or an option source names in its `reads` is
+  in `reads` too, and has the field that check or source is for among its
+  dependents.
 - A reference that comes back to a schema already being followed, at the same
   place in the value, fails closed at once, with `refineError` and the
   `schema_reference_depth` diagnostic, so branches that each lead back cannot
