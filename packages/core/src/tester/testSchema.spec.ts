@@ -331,6 +331,55 @@ assertions:
     ]);
   });
 
+  test("expectedConstraints reaches a key a path would read otherwise, such as one with a dot", async () => {
+    const files = {
+      "schemas/club.yml": `description: A club
+
+tags:
+  - web
+
+type: object
+
+properties:
+  labels:
+    type: object
+    required:
+      - member.joined
+      - "2024"
+    additionalProperties:
+      type: object
+      properties:
+        since:
+          type: string
+          minLength: 4
+      required:
+        - since
+`,
+    };
+    const result = await run(
+      `schema: club
+
+assertions:
+  - description: The labels' own fields, by keys a path would read otherwise
+    environment: production
+    value:
+      labels: {}
+    expectedConstraints:
+      - path: [labels, member.joined, since]
+        required: true
+        minLength: 4
+
+      - path: [labels, "2024", since]
+        required: true
+        minLength: 4
+`,
+      files,
+    );
+
+    expect(result.lint).toEqual([]);
+    expect(result.assertions).toEqual([{ passed: true, errors: [] }]);
+  });
+
   test("expectedExcluded lists every field the view leaves out, rows and another variant's included", async () => {
     const booking = `description: A booking
 

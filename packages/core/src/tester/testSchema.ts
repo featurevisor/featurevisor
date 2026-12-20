@@ -64,17 +64,23 @@ function getUndeliveredSchemaMessage(
   return `The datafile${environment ? ` for environment "${environment}"` : ""} lacks schema "${schemaKey}", since its file could not be read. Run lint to see why.`;
 }
 
+/** The parts of a handle `constraintsAt` reads, each a step further into the value. */
+interface ConstraintsWalker {
+  readonly constraints: unknown;
+  readonly renderAs: unknown;
+  field(index: number): ConstraintsWalker;
+  child(key: string): ConstraintsWalker;
+}
+
 /**
  * A field's constraints as a form reads them from a view: the object holding
  * it lists them by key, so a row's field reads its row's, and the value
- * itself has its own.
+ * itself has its own. The object is reached a step at a time, a row by its
+ * index and a field by its key, so a key a path would read otherwise, such as
+ * `member.joined`, is that one key.
  */
 function constraintsAt(
-  view: {
-    constraints: unknown;
-    renderAs: unknown;
-    field(path: string): { constraints: unknown };
-  },
+  view: ConstraintsWalker,
   path: ReadonlyArray<string | number>,
 ): Record<string, unknown> {
   // Lint says so too, for a spec run before it.
@@ -87,7 +93,12 @@ function constraintsAt(
     return view.renderAs === "object" ? {} : (view.constraints as Record<string, unknown>) || {};
   const last = path[path.length - 1];
   if (typeof last === "number") return {};
-  const parent = path.length > 1 ? view.field(path.slice(0, -1).join(".")) : view;
+  const parent = path
+    .slice(0, -1)
+    .reduce<ConstraintsWalker>(
+      (at, step) => (typeof step === "number" ? at.field(step) : at.child(String(step))),
+      view,
+    );
   const byKey = parent.constraints as Record<string, unknown> | undefined;
   const found =
     byKey && Object.prototype.hasOwnProperty.call(byKey, last) ? byKey[last] : undefined;
@@ -216,7 +227,7 @@ export async function testSchema(
           : undefined;
       if (view && assertion.expectedConstraints) {
         constraintsFound = assertion.expectedConstraints.map((expected) =>
-          constraintsAt(view, expected.path),
+          constraintsAt(view as unknown as ConstraintsWalker, expected.path),
         );
       }
       if (view && assertion.expectedExcluded)
