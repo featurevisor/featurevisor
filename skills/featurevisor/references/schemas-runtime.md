@@ -117,7 +117,7 @@ annotations:
 
 ## Messages
 
-- In the schema, `messages` beside an object's `properties` words its fields, keyed by field and then by issue code, and `messages` beside any node words its own issues. Templates fill params, such as `Use at least {minLength} characters` or `{title} is required`.
+- In the schema, `messages` beside an object's `properties` words its fields, keyed by field and then by issue code, and `messages` beside any node words its own issues. Templates fill params, such as `Use at least {minLength} characters` or `{title} is required`. Without a message, a field with a `title` words its own issues, such as `Email address is required.`, and one without a title names its path, such as `Value at "email" is required.`, so give every field people fill in a short title first and word only what needs more.
 - In the application, `createSchemas(f, { messages, message })` words every schema, and `message` translates each issue. `s.get(key, { messages })` words one form.
 - Write text in English first. When the application translates, titles, choices' titles and messages can be keys its own translation system turns into text, so Featurevisor never holds translations.
 - An option source's `enum` issue names no list, so a wording that fills in `{options}` or `{titles}` is passed over for the next one, down to the default.
