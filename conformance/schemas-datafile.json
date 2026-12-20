@@ -7579,6 +7579,142 @@
             "acceptTerms"
           ]
         },
+        "choices": {
+          "hash": "ch1",
+          "type": "object",
+          "properties": {
+            "level": {
+              "oneOf": [
+                {
+                  "const": 1
+                },
+                {
+                  "const": 2
+                },
+                {
+                  "const": 3
+                }
+              ]
+            },
+            "agreed": {
+              "oneOf": [
+                {
+                  "const": true
+                },
+                {
+                  "const": false
+                }
+              ]
+            },
+            "size": {
+              "oneOf": [
+                {
+                  "enum": [
+                    1,
+                    2
+                  ]
+                },
+                {
+                  "const": null
+                }
+              ]
+            },
+            "sharedSize": {
+              "schema": "sizes"
+            },
+            "extras": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "a",
+                      "b"
+                    ]
+                  }
+                },
+                {
+                  "const": null
+                }
+              ]
+            },
+            "scores": {
+              "oneOf": [
+                {
+                  "const": null
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      1,
+                      2,
+                      3
+                    ]
+                  }
+                }
+              ]
+            },
+            "seats": {
+              "oneOf": [
+                {
+                  "const": 0
+                },
+                {
+                  "type": "integer",
+                  "minimum": 10
+                }
+              ]
+            },
+            "mixed": {
+              "oneOf": [
+                {
+                  "const": 1
+                },
+                {
+                  "const": "one"
+                }
+              ]
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "level": {
+                    "oneOf": [
+                      {
+                        "const": 3
+                      },
+                      {
+                        "const": null
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "sizes": {
+          "hash": "sz1",
+          "oneOf": [
+            {
+              "oneOf": [
+                {
+                  "const": 1
+                },
+                {
+                  "const": 2
+                }
+              ]
+            },
+            {
+              "const": null
+            }
+          ]
+        },
         "turns": {
           "hash": "t1",
           "type": "object",
@@ -8697,6 +8833,171 @@
             "schema": "club"
           }
         ]
+      },
+      {
+        "schema": "choices",
+        "body": "level=2&agreed=true&size=1&extras=a&extras=b&scores=1&scores=2&seats=12&sharedSize=2&rows.0.level=3",
+        "value": {
+          "level": 2,
+          "agreed": true,
+          "size": 1,
+          "extras": [
+            "a",
+            "b"
+          ],
+          "scores": [
+            1,
+            2
+          ],
+          "seats": 12,
+          "sharedSize": 2,
+          "rows": [
+            {
+              "level": 3
+            }
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "choices",
+        "body": "level=x&size=&extras=&seats=ten&sharedSize=",
+        "value": {
+          "level": "x",
+          "size": null,
+          "seats": "ten",
+          "sharedSize": null
+        },
+        "issues": [
+          {
+            "message": "Value at \"level\" must be one of 1, 2, 3.",
+            "path": [
+              "level"
+            ],
+            "code": "enum",
+            "params": {
+              "options": [
+                1,
+                2,
+                3
+              ]
+            },
+            "schema": "choices"
+          },
+          {
+            "message": "Value at \"seats\" does not match any of the allowed shapes.",
+            "path": [
+              "seats"
+            ],
+            "code": "oneOf",
+            "params": {
+              "matches": 0
+            },
+            "schema": "choices"
+          }
+        ]
+      },
+      {
+        "schema": "choices",
+        "body": "agreed=maybe",
+        "value": {
+          "agreed": "maybe"
+        },
+        "issues": [
+          {
+            "message": "Value at \"agreed\" must be one of true, false.",
+            "path": [
+              "agreed"
+            ],
+            "code": "enum",
+            "params": {
+              "options": [
+                true,
+                false
+              ]
+            },
+            "schema": "choices"
+          }
+        ]
+      },
+      {
+        "schema": "choices",
+        "body": "level=1.5&extras=a&seats=1e1",
+        "value": {
+          "level": 1.5,
+          "extras": [
+            "a"
+          ],
+          "seats": 10
+        },
+        "issues": [
+          {
+            "message": "Value at \"level\" must be one of 1, 2, 3.",
+            "path": [
+              "level"
+            ],
+            "code": "enum",
+            "params": {
+              "options": [
+                1,
+                2,
+                3
+              ]
+            },
+            "schema": "choices"
+          }
+        ]
+      },
+      {
+        "schema": "choices",
+        "body": "extras[]=a&extras[]=b&scores.0=2",
+        "value": {
+          "extras": [
+            "a",
+            "b"
+          ],
+          "scores": [
+            2
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "choices",
+        "body": "mixed=1",
+        "value": {
+          "mixed": "1"
+        },
+        "issues": [
+          {
+            "message": "Value at \"mixed\" must be one of 1, one.",
+            "path": [
+              "mixed"
+            ],
+            "code": "enum",
+            "params": {
+              "options": [
+                1,
+                "one"
+              ]
+            },
+            "schema": "choices"
+          }
+        ]
+      },
+      {
+        "schema": "choices",
+        "body": "mixed=one",
+        "value": {
+          "mixed": "one"
+        },
+        "issues": []
+      },
+      {
+        "schema": "choices",
+        "body": "",
+        "value": {},
+        "issues": []
       },
       {
         "schema": "turns",

@@ -93,6 +93,75 @@ function read(key: string, data: string) {
   return setup().get(key).fromFormData(new URLSearchParams(data)) as Record<string, any>;
 }
 
+describe("choices written as constants, and lists that can be null", () => {
+  const field = (node: unknown) =>
+    setup({
+      form: { hash: "f1", type: "object", properties: { p: node } } as DatafileSchema,
+    }).get("form");
+  const list = { type: "array", items: { type: "string", enum: ["a", "b"] } };
+  const nullable = (node: unknown) => ({ oneOf: [node, { const: null }] });
+
+  test.each([
+    ["numbers", { oneOf: [{ const: 1 }, { const: 2 }] }, "p=1", 1],
+    ["booleans", { oneOf: [{ const: true }, { const: false }] }, "p=false", false],
+    ["a nullable list of numbers", nullable({ enum: [1, 2] }), "p=1", 1],
+    ["constants in a nullable field", nullable({ oneOf: [{ const: 1 }, { const: 2 }] }), "p=2", 2],
+    ["numbers of two kinds", { oneOf: [{ const: 0.5 }, { type: "integer" }] }, "p=3", 3],
+    ["a nullable list, by its name again", nullable(list), "p=a&p=b", ["a", "b"]],
+    ["a nullable list with one choice", nullable(list), "p=b", ["b"]],
+    ["a nullable list, in brackets", nullable(list), "p[]=a&p[]=b", ["a", "b"]],
+  ])("reads %s as validation takes them", (_name, node, body, expected) => {
+    const form = field(node);
+    const data = new FormData();
+    for (const [name, value] of new URLSearchParams(body)) data.append(name, value);
+    for (const given of [body, new URLSearchParams(body), data]) {
+      const value = form.fromFormData(given);
+      expect(value).toEqual({ p: expected });
+      expect(form.validate(value).issues).toBeUndefined();
+    }
+  });
+
+  test("leaves a text of two kinds, or of neither, as it was posted", () => {
+    expect(field({ oneOf: [{ const: 1 }, { const: "a" }] }).fromFormData("p=1")).toEqual({
+      p: "1",
+    });
+    expect(field({ oneOf: [{ const: 1 }, { const: 2 }] }).fromFormData("p=one")).toEqual({
+      p: "one",
+    });
+    expect(field({ oneOf: [{ const: "1" }, { const: "2" }] }).fromFormData("p=1")).toEqual({
+      p: "1",
+    });
+  });
+
+  test("an empty text is null for a nullable choice, and nothing for a nullable list", () => {
+    expect(field(nullable({ enum: [1, 2] })).fromFormData("p=")).toEqual({ p: null });
+    expect(field(nullable(list)).fromFormData("p=")).toEqual({});
+  });
+
+  test("a server action gets them too", async () => {
+    const seen: unknown[] = [];
+    const submit = formAction(field({ oneOf: [{ const: 1 }, { const: 2 }] }), (value) => {
+      seen.push(value);
+    });
+    const data = new FormData();
+    data.append("p", "2");
+    await submit(initialFormState as never, data);
+    expect(seen).toEqual([{ p: 2 }]);
+  });
+
+  test("a schema that comes back to itself ends", () => {
+    const s = setup({
+      form: {
+        hash: "f1",
+        type: "object",
+        properties: { p: { schema: "loop" } },
+      } as DatafileSchema,
+      loop: { hash: "l1", oneOf: [{ schema: "loop" }, { const: null }] } as DatafileSchema,
+    });
+    expect(s.get("form").fromFormData("p=1")).toEqual({ p: "1" });
+  });
+});
+
 type IsExact<TActual, TExpected> = [TActual] extends [TExpected]
   ? [TExpected] extends [TActual]
     ? true

@@ -25,18 +25,37 @@ function listedType(values: unknown[]): string | undefined {
   return kinds[0] === "number" || kinds[0] === "boolean" ? kinds[0] : undefined;
 }
 
-/** The rules a field's text is read by: a nullable field's are its other branch's. */
-function fieldType(node: unknown, resolve: Resolve): string | undefined {
+/** The kind several branches' texts are read as: the single values they all hold, or undefined where they differ. */
+function agreedKind(kinds: ReadonlyArray<string | undefined>): string | undefined {
+  const [first] = kinds;
+  if (kinds.every((kind) => kind === first))
+    return first === "object" || first === "array" ? undefined : first;
+  return kinds.every((kind) => kind === "integer" || kind === "number") ? "number" : undefined;
+}
+
+/**
+ * The kind of value a field's text fills. A nullable field's is its other
+ * branch's, and that of a `oneOf` of several, such as choices written as
+ * constants, is the kind they all have.
+ */
+function fieldType(
+  node: unknown,
+  resolve: Resolve,
+  /** The nodes on the way, so a schema that comes back to itself stops. */
+  seen: unknown[] = [],
+): string | undefined {
   const resolved = resolveNode(node, resolve);
-  if (!resolved) return undefined;
+  if (!resolved || seen.indexOf(resolved) !== -1) return undefined;
   if (typeof resolved.type === "string") return resolved.type;
   if (Array.isArray(resolved.enum)) return listedType(resolved.enum);
   if ("const" in resolved) return listedType([resolved.const]);
-  if (Array.isArray(resolved.oneOf)) {
-    const branch = nonNullBranch(resolved, resolve);
-    if (branch && typeof branch.type === "string") return branch.type;
-  }
-  return undefined;
+  if (!Array.isArray(resolved.oneOf)) return undefined;
+  const inside = seen.concat([resolved]);
+  const kinds = resolved.oneOf
+    .map((branch) => resolveNode(branch, resolve))
+    .filter((branch) => branch && branch.const !== null)
+    .map((branch) => fieldType(branch, resolve, inside));
+  return kinds.length === 1 ? kinds[0] : agreedKind(kinds);
 }
 
 /** Text from a form, read by the type it fills. A file stays as it is. */
@@ -422,15 +441,16 @@ export function readEntries(
       continue;
     }
 
-    const resolved = resolveNode(field.node, resolve);
+    let type = fieldType(field.node, resolve);
     // A name given several times, or written `tags[]`, fills an array field.
-    if (resolved && resolved.type === "array" && steps[steps.length - 1].kind !== "items") {
+    if (type === "array" && steps[steps.length - 1].kind !== "items") {
       steps = [...steps, { kind: "items" }];
       field = find(steps);
       if (!field) continue;
+      type = fieldType(field.node, resolve);
     }
 
-    setAt(result, steps, readText(raw, fieldType(field.node, resolve)));
+    setAt(result, steps, readText(raw, type));
   }
 
   const places = placesOf(result);

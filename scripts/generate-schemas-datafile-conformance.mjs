@@ -844,6 +844,35 @@ const byValue = (() => {
         },
         required: ["smoker", "acceptTerms"],
       },
+      choices: {
+        hash: "ch1",
+        type: "object",
+        properties: {
+          level: { oneOf: [{ const: 1 }, { const: 2 }, { const: 3 }] },
+          agreed: { oneOf: [{ const: true }, { const: false }] },
+          size: { oneOf: [{ enum: [1, 2] }, { const: null }] },
+          sharedSize: { schema: "sizes" },
+          extras: {
+            oneOf: [
+              { type: "array", items: { type: "string", enum: ["a", "b"] } },
+              { const: null },
+            ],
+          },
+          scores: {
+            oneOf: [{ const: null }, { type: "array", items: { enum: [1, 2, 3] } }],
+          },
+          seats: { oneOf: [{ const: 0 }, { type: "integer", minimum: 10 }] },
+          mixed: { oneOf: [{ const: 1 }, { const: "one" }] },
+          rows: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { level: { oneOf: [{ const: 3 }, { const: null }] } },
+            },
+          },
+        },
+      },
+      sizes: { hash: "sz1", oneOf: [{ oneOf: [{ const: 1 }, { const: 2 }] }, { const: null }] },
       // `b` is a field once `a` is there, and `a` goes once `b` is there, so readings go round.
       turns: {
         hash: "t1",
@@ -1151,6 +1180,20 @@ const byValue = (() => {
     ["answers", ""],
     ["answers", "smoker=false&pregnant=true&acceptTerms=on"],
     ["club", 'labels["member.joined"]=on&labels["2024"]=on&odd["a.b"]=xy&odd["x]y"]=z'],
+    // Choices written as constants read as the kind they all have, whether or not the field can
+    // be null, and a list that can be null fills by its name given several times.
+    [
+      "choices",
+      "level=2&agreed=true&size=1&extras=a&extras=b&scores=1&scores=2&seats=12&sharedSize=2&rows.0.level=3",
+    ],
+    ["choices", "level=x&size=&extras=&seats=ten&sharedSize="],
+    ["choices", "agreed=maybe"],
+    ["choices", "level=1.5&extras=a&seats=1e1"],
+    ["choices", "extras[]=a&extras[]=b&scores.0=2"],
+    // Two kinds share no reading, so the text stays as it was posted.
+    ["choices", "mixed=1"],
+    ["choices", "mixed=one"],
+    ["choices", ""],
     // The same body reads the same however the handle is reached, whatever a view holds.
     ["turns", "a=1&b=2&c=x"],
     ["turns", "a=1&b=2&c=x", { a: 1, b: 2 }],
