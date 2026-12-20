@@ -1919,6 +1919,7 @@ describe("errors while checking", () => {
       hasChecks: () => true,
       validate: () => Promise.reject(new Error("validation broke")),
       viewValues: () => undefined,
+      origin: (createSchemas(f).get("signUp") as any).origin,
     };
     function NameField() {
       const result = useValidation(failing as never, "grace", { debounce: 5 });
@@ -2338,43 +2339,200 @@ describe("a context only checks, sources or words read", () => {
     expect(asked).toEqual(["ada", "ada", "ada"]);
   });
 
-  test("a source and a check that read the instance's context ask again when it changes", async () => {
-    const f = profileSdk({ clinicId: "gp-1" });
-    const calls: string[] = [];
-    const slots: Record<string, string[]> = { "gp-1": ["gp-0930"], "derm-1": ["derm-1000"] };
+  // However the schemas reach the hooks, they follow the instance the schemas come from.
+  const around: Array<[string, (f: any, other: any) => (children: React.ReactNode) => any]> = [
+    [
+      "under its FeaturevisorProvider",
+      (f) => (children) => <FeaturevisorProvider instance={f}>{children}</FeaturevisorProvider>,
+    ],
+    [
+      "given to a SchemasProvider alone",
+      (f) => {
+        const s = createSchemas(f);
+        return (children) => <SchemasProvider schemas={s}>{children}</SchemasProvider>;
+      },
+    ],
+    [
+      "given under another instance's FeaturevisorProvider",
+      (f, other) => {
+        const s = createSchemas(f);
+        return (children) => (
+          <FeaturevisorProvider instance={other}>
+            <SchemasProvider schemas={s}>{children}</SchemasProvider>
+          </FeaturevisorProvider>
+        );
+      },
+    ],
+  ];
+
+  test.each(around)(
+    "a source and a check that read the instance's context ask again when it changes, %s",
+    async (_name, within) => {
+      const f = profileSdk({ clinicId: "gp-1" });
+      const other = profileSdk({ clinicId: "elsewhere" });
+      const wrap = within(f, other);
+      const calls: string[] = [];
+      const slots: Record<string, string[]> = { "gp-1": ["gp-0930"], "derm-1": ["derm-1000"] };
+      const source = {
+        key: "slots",
+        path: "slot",
+        search: async (query: string, { context }: { context: any }) => {
+          calls.push(`search ${context.clinicId}`);
+          return slots[context.clinicId].filter((slot) => slot.startsWith(query));
+        },
+        lookup: async (slot: string, { context }: { context: any }) => {
+          calls.push(`lookup ${context.clinicId}`);
+          return slots[context.clinicId].indexOf(slot) !== -1;
+        },
+      };
+      const options = { optionSources: [source] };
+      let state: any = {};
+      function Slots() {
+        const field = useSchema("profile", options).field("slot");
+        const found = useSearch(field, "derm");
+        const live = useValidation(field, "derm-1000");
+        state = { found: found.options.map((option) => option.value), code: live.issues?.[0].code };
+        return null;
+      }
+      render(wrap(<Slots />));
+      await act(() => wait(10));
+      expect(state).toEqual({ found: [], code: "enum" });
+
+      // Another instance's context is none of theirs.
+      act(() => other.setContext({ clinicId: "derm-1" }));
+      await act(() => wait(10));
+      expect(calls.sort()).toEqual(["lookup gp-1", "search gp-1"]);
+
+      act(() => f.setContext({ clinicId: "derm-1" }));
+      await act(() => wait(10));
+      expect(state).toEqual({ found: ["derm-1000"], code: undefined });
+      expect(calls.sort()).toEqual([
+        "lookup derm-1",
+        "lookup gp-1",
+        "search derm-1",
+        "search gp-1",
+      ]);
+    },
+  );
+
+  test.each(around)(
+    "an answer for the last account never lands after the next one's, %s",
+    async (_name, within) => {
+      const f = profileSdk({ account: "one" });
+      const wrap = within(f, profileSdk({ account: "elsewhere" }));
+      const answers: Array<[string, () => void]> = [];
+      const later = (account: string, value: unknown) =>
+        new Promise<any>((done) => answers.push([account, () => done(value)]));
+      // Neither listens to its signal, as a careless one would not.
+      const source = {
+        key: "slots",
+        path: "slot",
+        search: (query: string, { context }: any) =>
+          later(context.account, [`${context.account} ${query}`]),
+        lookup: (_slot: string, { context }: any) =>
+          later(context.account, context.account === "one"),
+      };
+      const options = { optionSources: [source] };
+      let state: any;
+      function Slots() {
+        const field = useSchema("profile", options).field("slot");
+        const found = useSearch(field, "a");
+        const live = useValidation(field, "slot-1");
+        state = {
+          found: found.options.map((option) => option.value),
+          searching: found.searching,
+          refused: Boolean(live.issues),
+          validating: live.validating,
+        };
+        return null;
+      }
+      const answer = (account: string) =>
+        act(async () => {
+          for (const [asked, go] of answers) if (asked === account) go();
+          await wait(5);
+        });
+      render(wrap(<Slots />));
+      await act(() => wait(5));
+      await answer("one");
+      expect(state).toEqual({
+        found: ["one a"],
+        searching: false,
+        refused: false,
+        validating: false,
+      });
+
+      // Asked for one account, then for the next before the first answers.
+      act(() => f.setContext({ account: "two" }));
+      expect([state.found, state.searching]).toEqual([[], true]);
+      await act(() => wait(5));
+      act(() => f.setContext({ account: "three" }));
+      await act(() => wait(5));
+      await answer("three");
+      await answer("two");
+      expect(state).toEqual({
+        found: ["three a"],
+        searching: false,
+        refused: true,
+        validating: false,
+      });
+    },
+  );
+
+  test("the hooks follow the next provider's instance when it is replaced", async () => {
+    const [one, two] = ["one", "two"].map((account) => createSchemas(profileSdk({ account })));
     const source = {
       key: "slots",
       path: "slot",
-      search: async (query: string, { context }: { context: any }) => {
-        calls.push(`search ${context.clinicId}`);
-        return slots[context.clinicId].filter((slot) => slot.startsWith(query));
-      },
-      lookup: async (slot: string, { context }: { context: any }) => {
-        calls.push(`lookup ${context.clinicId}`);
-        return slots[context.clinicId].indexOf(slot) !== -1;
-      },
+      search: async (query: string, { context }: any) => [`${context.account} ${query}`],
+      lookup: async (_slot: string, { context }: any) => context.account === "one",
     };
     const options = { optionSources: [source] };
-    let state: any = {};
+    let state: any;
     function Slots() {
       const field = useSchema("profile", options).field("slot");
-      const found = useSearch(field, "derm");
-      const live = useValidation(field, "derm-1000");
-      state = { found: found.options.map((option) => option.value), code: live.issues?.[0].code };
+      const { options: found } = useSearch(field, "a");
+      const live = useValidation(field, "slot-1");
+      state = [found.map((option) => option.value), Boolean(live.issues)];
+      return null;
+    }
+    const tree = (schemas: any) => (
+      <SchemasProvider schemas={schemas}>
+        <Slots />
+      </SchemasProvider>
+    );
+    const view = render(tree(one));
+    await act(() => wait(10));
+    expect(state).toEqual([["one a"], false]);
+    view.rerender(tree(two));
+    expect(state[0]).toEqual([]);
+    await act(() => wait(10));
+    expect(state).toEqual([["two a"], true]);
+  });
+
+  test("a handle of another instance than the provider's is followed by its own", async () => {
+    const f = profileSdk({ account: "one" });
+    const s = createSchemas(f);
+    const source = {
+      key: "slots",
+      path: "slot",
+      search: async (query: string, { context }: any) => [`${context.account} ${query}`],
+    };
+    const field = s.get("profile", { optionSources: [source] }).field("slot");
+    let found: any;
+    function Slots() {
+      found = useSearch(field, "a").options.map((option) => option.value);
       return null;
     }
     render(
-      <FeaturevisorProvider instance={f}>
+      <FeaturevisorProvider instance={profileSdk({ account: "elsewhere" })}>
         <Slots />
       </FeaturevisorProvider>,
     );
     await act(() => wait(10));
-    expect(state).toEqual({ found: [], code: "enum" });
-
-    act(() => f.setContext({ clinicId: "derm-1" }));
+    expect(found).toEqual(["one a"]);
+    act(() => f.setContext({ account: "two" }));
     await act(() => wait(10));
-    expect(state).toEqual({ found: ["derm-1000"], code: undefined });
-    expect(calls.sort()).toEqual(["lookup derm-1", "lookup gp-1", "search derm-1", "search gp-1"]);
+    expect(found).toEqual(["two a"]);
   });
 });
 
@@ -2518,6 +2676,68 @@ describe("option sources in React", () => {
     await act(() => wait(2));
     await answer();
     expect(shown).toEqual([["two ams"], false]);
+  });
+
+  test("useSearch says it is searching for a query typed again, until it answers", async () => {
+    const f = profileSdk();
+    const answers: Array<() => void> = [];
+    let fail = false;
+    const cities = {
+      key: "cities",
+      path: "city",
+      search: (query: string) =>
+        new Promise<string[]>((done, failed) =>
+          answers.push(() => (fail ? failed(new Error("down")) : done([query]))),
+        ),
+    };
+    let shown: unknown;
+    function City(props: { query: string }) {
+      const field = useSchema("profile", { optionSources: [cities] }).field("city");
+      const { options, searching, error } = useSearch(field, props.query, { minLength: 2 });
+      shown = [options.map((option) => option.value), searching, (error as Error)?.message];
+      return null;
+    }
+    const page = (query: string) => (
+      <FeaturevisorProvider instance={f}>
+        <City query={query} />
+      </FeaturevisorProvider>
+    );
+    const view = render(page("am"));
+    const type = (query: string) => {
+      view.rerender(page(query));
+      return act(() => wait(2));
+    };
+    const answer = () => act(async () => answers.splice(0).forEach((go) => go()));
+    await act(() => wait(2));
+    await answer();
+    expect(shown).toEqual([["am"], false, undefined]);
+
+    // Too short, and back. What was found is there while it is asked for again.
+    await type("a");
+    expect(shown).toEqual([[], false, undefined]);
+    await type("am");
+    expect(shown).toEqual([["am"], true, undefined]);
+    await answer();
+    expect(shown).toEqual([["am"], false, undefined]);
+
+    // On to the next query and back before it answers.
+    await type("ams");
+    await type("am");
+    expect(shown).toEqual([["am"], true, undefined]);
+    await answer();
+    expect(shown).toEqual([["am"], false, undefined]);
+
+    // A query that failed shows no old error while it is tried again.
+    fail = true;
+    await type("ams");
+    await answer();
+    expect(shown).toEqual([[], false, "down"]);
+    fail = false;
+    await type("a");
+    await type("ams");
+    expect(shown).toEqual([[], true, undefined]);
+    await answer();
+    expect(shown).toEqual([["ams"], false, undefined]);
   });
 
   test("useSearch ends a failed search with its error and no choices, and a field without a source never searches", async () => {

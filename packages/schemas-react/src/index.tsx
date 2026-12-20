@@ -280,14 +280,10 @@ function contextKeyOf(context: Context): string {
 /**
  * The SDK instance's context as text while `follow` says a hook acts on it,
  * so the hook renders again when it changes: checks and sources read it, and
- * messages can. Without a FeaturevisorProvider there is none to follow.
+ * messages can.
  */
-function useInstanceContext(sdk: Featurevisor | undefined, follow: boolean): string {
-  return useStore(
-    sdk ? listenToContext(sdk) : noChanges,
-    () => (follow && sdk ? contextKeyOf(sdk.getContext()) : ""),
-    sdk,
-  );
+function useInstanceContext(sdk: Featurevisor, follow: boolean): string {
+  return useStore(listenToContext(sdk), () => (follow ? contextKeyOf(sdk.getContext()) : ""), sdk);
 }
 
 /** What the datafile holds for a key, read again when a datafile is set, or a context the schema reads. */
@@ -295,6 +291,16 @@ function useSchemaVersion(schemas: Schemas<any, any>, key: string): unknown {
   const internals = getInternals(schemas);
   // The instance's own listener, the same function for its whole life.
   return useStore(internals.subscribe, () => internals.version(key), key);
+}
+
+/**
+ * The SDK instance behind a handle, and its schema's version, as
+ * `useSchemaVersion` follows it. It is the handle's own, since a provider can
+ * be given schemas of another instance than the one around it.
+ */
+function useOrigin(handle: SchemaHandleImpl | HookHandle): { sdk: Featurevisor; version: unknown } {
+  const { sdk, listen, version } = (handle instanceof HookHandle ? handle.inner : handle).origin;
+  return { sdk, version: useStore(listen, version, sdk) };
 }
 
 function valueKey(value: unknown): string {
@@ -1425,9 +1431,8 @@ export function useValidation<T = unknown>(
     () => (typeof keyOrHandle === "string" ? schemas.get(keyOrHandle) : keyOrHandle),
     [schemas, keyOrHandle],
   ) as unknown as RulesHandle;
-  const version = useSchemaVersion(schemas, handle.key);
+  const { sdk, version } = useOrigin(handle as unknown as SchemaHandleImpl | HookHandle);
   const scope = useScopeContext();
-  const sdk = useSdk() as Featurevisor | undefined;
   const cell = React.useContext(WordsContext);
   // The provider's words as committed, which a hook renders again for only where its issues read otherwise.
   const words = cell && cell.committed;
@@ -1461,7 +1466,7 @@ export function useValidation<T = unknown>(
   const word = (raw: Issues, translate = words && words.translate): Issues => {
     if (!unworded || !translate || raw.length === 0) return raw;
     const own = hook ? hook.handedContext(at!) : scopeFor(handle, scope);
-    const info = { context: sdk ? sdk.getContext(own) : own || {} };
+    const info = { context: sdk.getContext(own) };
     return raw.map((issue) => {
       const said = translate(issue, info);
       return typeof said === "string" ? { ...issue, message: said } : issue;
@@ -1622,7 +1627,7 @@ export interface SearchState<TOption> {
    * flickers empty. None once the source, what it reads or the context changed, until it answers.
    */
   readonly options: ReadonlyArray<TOption>;
-  /** Whether a search is waiting for the pause or running. */
+  /** Whether a search is waiting for the pause or running, one for a query typed again included. */
   readonly searching: boolean;
   /** Why the latest search failed, or undefined. Its options are then none. */
   readonly error: unknown;
@@ -1648,7 +1653,7 @@ export function useSearch<T>(
   const handle = field as unknown as SearchHandle;
   const scope = useScopeContext();
   // A new datafile can change the field the source answers for, so it searches again.
-  const version = useSchemaVersion(useSchemas(), handle.key);
+  const { sdk, version } = useOrigin(field as unknown as SchemaHandleImpl | HookHandle);
   const hook = handle instanceof HookHandle ? handle : undefined;
   // A hook's handle renders again once options it reads are committed.
   useStore(
@@ -1659,18 +1664,20 @@ export function useSearch<T>(
   const dependencies = handle.searchDependencies();
   const active = dependencies !== undefined && text.length >= (options.minLength || 0);
   // A source can read the context, so a search follows the instance's and the scope's, and a view's own.
-  const context = useInstanceContext(useSdk() as Featurevisor | undefined, active);
+  const context = useInstanceContext(sdk, active);
   // What a list answers for beside the query. The options of one query stay while the next runs,
   // and never past a change to anything else, such as another account's.
   const around = valueKey([dependencies, scope, context, hook ? hook.givenKey : ""]);
   const forKey = valueKey([around, text, String(version)]);
+  // One search, so a query typed again is another, which is on its way until it answers too.
+  const run = React.useMemo(() => ({}), [forKey, active, options.debounce]);
 
   const [state, setState] = React.useState<{
-    for: string;
+    run?: object;
     around: string;
     options: ReadonlyArray<SchemaOption>;
     error: unknown;
-  }>({ for: "", around: "", options: EMPTY_LIST, error: undefined });
+  }>({ around: "", options: EMPTY_LIST, error: undefined });
 
   React.useEffect(() => {
     if (!active) return;
@@ -1681,11 +1688,10 @@ export function useSearch<T>(
     const timer = setTimeout(() => {
       if (!search) return;
       search(text, { signal: controller.signal, ...given }).then(
-        (options) => setState({ for: forKey, around, options, error: undefined }),
+        (options) => setState({ run, around, options, error: undefined }),
         (error) => {
           // A newer query aborted it, and settles on its own.
-          if (!controller.signal.aborted)
-            setState({ for: forKey, around, options: EMPTY_LIST, error });
+          if (!controller.signal.aborted) setState({ run, around, options: EMPTY_LIST, error });
         },
       );
     }, options.debounce || 0);
@@ -1693,10 +1699,10 @@ export function useSearch<T>(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [forKey, active, options.debounce]);
+  }, [run]);
 
   if (!active) return { options: EMPTY_LIST, searching: false, error: undefined };
-  const settled = state.for === forKey;
+  const settled = state.run === run;
   return {
     options: (state.around === around ? state.options : EMPTY_LIST) as ReadonlyArray<
       SchemaOption<ChoiceOf<T>, unknown>

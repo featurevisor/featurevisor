@@ -1,3 +1,4 @@
+import type { Featurevisor } from "@featurevisor/sdk";
 import type { Context, DatafileSchema } from "@featurevisor/types";
 
 import {
@@ -194,6 +195,8 @@ interface Described {
 
 /** What a handle needs from the instance that made it. */
 export interface HandleShared {
+  /** The SDK instance the schemas come from, whose context they read. */
+  readonly sdk: Featurevisor;
   readonly store: Store;
   /** The instance's options, one object whose members are read each time a handle validates. */
   readonly options: SchemasOptions;
@@ -558,6 +561,15 @@ export class SchemaHandleImpl {
   ) {
     this.key = key;
     this.steps = steps;
+  }
+
+  /**
+   * What a hook follows for this handle, whichever provider is around it: the
+   * SDK instance it reads, and what that instance's datafile holds for its key.
+   */
+  get origin() {
+    const { sdk, listen, store } = this.shared;
+    return { sdk, listen, version: () => store.contextualVersion(this.key) };
   }
 
   /** The handle as a Standard Schema, made when a library first asks, since a view's field handles are many. */

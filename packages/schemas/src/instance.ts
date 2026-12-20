@@ -75,7 +75,7 @@ export function createSchemas<
     };
   const listen = listenTo(["datafile_set", ...CONTEXT_EVENTS]);
   const listenToDatafiles = listenTo(["datafile_set"]);
-  const shared: HandleShared = { store, options, listen, lists: new Map() };
+  const shared: HandleShared = { sdk: f, store, options, listen, lists: new Map() };
   const plain = new Map<string, SchemaHandleImpl>();
   const withOptions = new WeakMap<object, Map<string, SchemaHandleImpl>>();
 
