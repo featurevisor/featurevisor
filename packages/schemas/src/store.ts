@@ -113,7 +113,12 @@ export interface Scope {
   readonly match: Matcher;
   /** What a keyword reads, which an SDK from before keywords could read does not give. */
   readonly read?: Reader;
+  /** The first construct in conditions the SDK does not know, where the SDK can say. */
+  readonly unsupported?: (conditions: unknown) => string | undefined;
 }
+
+/** The readers a schema's conditions take, whose names say which leaves the SDK knows. */
+const SCHEMA_READERS = { input: () => undefined };
 
 const stores = new WeakMap<Featurevisor, Store>();
 
@@ -175,12 +180,29 @@ function registerModule(f: Featurevisor): FeaturevisorModuleApi {
   return api;
 }
 
+/** What says which constructs in a schema's conditions the SDK does not know, where it can. */
+function unsupportedOf(api: FeaturevisorModuleApi): Scope["unsupported"] {
+  // An SDK from before it has no such member, and leaves such conditions to not match.
+  const find = (
+    api as {
+      findUnsupportedCondition?: (
+        conditions: unknown,
+        options: { readers: typeof SCHEMA_READERS },
+      ) => string | undefined;
+    }
+  ).findUnsupportedCondition;
+  return typeof find === "function"
+    ? (conditions) => find.call(api, conditions, { readers: SCHEMA_READERS })
+    : undefined;
+}
+
 /** A package evaluation's scope as the engine reads it. */
-function scopeOf(scope: PackageEvaluationScope): Scope {
+function scopeOf(scope: PackageEvaluationScope, api: FeaturevisorModuleApi): Scope {
   return {
     context: scope.context,
     match: (conditions, readers) => scope.matchConditions(conditions as never, { readers }),
     read: scope.read && ((source) => scope.read(source as never)),
+    unsupported: unsupportedOf(api),
   };
 }
 
@@ -277,7 +299,7 @@ export function getStore(f: Featurevisor): Store {
   resolve.compile = compile;
   // A schema that fails values closed says why once per datafile, as an error.
   resolve.fail = (failure: Failure) => {
-    const { code, schema, pattern, check, path, error, keyword, format, read } =
+    const { code, schema, pattern, check, path, error, keyword, format, read, construct } =
       failure as Failure & Record<string, any>;
     const name = JSON.stringify(schema);
     // Every validation that runs without a limit says so, for telemetry that counts them.
@@ -291,7 +313,7 @@ export function getStore(f: Featurevisor): Store {
       return;
     }
     // A pattern fails alike in every schema, so it is reported once whichever carries it.
-    once(JSON.stringify([code, schema, pattern, check, keyword, format, read]), {
+    once(JSON.stringify([code, schema, pattern, check, keyword, format, read, construct]), {
       level: "error",
       code,
       message:
@@ -301,13 +323,15 @@ export function getStore(f: Featurevisor): Store {
             ? `A mutation of schema ${name} cannot be applied, so the rules it changes fail every value.`
             : code === "schema_check_error"
               ? `Check ${JSON.stringify(check)} of schema ${name} threw or rejected, so the value it checks fails closed.`
-              : code === "schema_keyword_unsupported"
-                ? `Schema ${name} uses ${format !== undefined ? `format ${JSON.stringify(format)}` : `keyword ${JSON.stringify(keyword)}`}, which this release of @featurevisor/schemas does not read, so the values it applies to fail closed. Upgrade the package, or keep the keyword out of what this application's target delivers.`
-                : code === "schema_read_missing"
-                  ? `Keyword ${keyword} of schema ${name} reads ${read}, which has no value, so the values it applies to fail closed. Give it one, or say what the keyword does without it with ifMissing.`
-                  : code === "schema_read_invalid"
-                    ? `Keyword ${keyword} of schema ${name} reads ${read}, whose value it cannot use, so the values it applies to fail closed.`
-                    : `Schema ${name} fails the value closed, since its references nest more than ${MAX_REFERENCE_DEPTH} deep in the value, or come back to it at the same value.`,
+              : code === "schema_keyword_unsupported" && construct !== undefined
+                ? `Schema ${name} has conditions with ${construct}, which this release of the SDK does not read, so the values they apply to fail closed rather than pass a rule that would refuse them. Upgrade the SDK, or keep the conditions out of what this application's target delivers.`
+                : code === "schema_keyword_unsupported"
+                  ? `Schema ${name} uses ${format !== undefined ? `format ${JSON.stringify(format)}` : `keyword ${JSON.stringify(keyword)}`}, which this release of @featurevisor/schemas does not read, so the values it applies to fail closed. Upgrade the package, or keep the keyword out of what this application's target delivers.`
+                  : code === "schema_read_missing"
+                    ? `Keyword ${keyword} of schema ${name} reads ${read}, which has no value, so the values it applies to fail closed. Give it one, or say what the keyword does without it with ifMissing.`
+                    : code === "schema_read_invalid"
+                      ? `Keyword ${keyword} of schema ${name} reads ${read}, whose value it cannot use, so the values it applies to fail closed.`
+                      : `Schema ${name} fails the value closed, since its references nest more than ${MAX_REFERENCE_DEPTH} deep in the value, or come back to it at the same value.`,
       details:
         pattern !== undefined
           ? { pattern }
@@ -319,6 +343,7 @@ export function getStore(f: Featurevisor): Store {
                   keyword,
                   ...(format !== undefined ? { format } : {}),
                   ...(read !== undefined ? { read } : {}),
+                  ...(construct !== undefined ? { construct } : {}),
                 }
               : { schemaKey: schema },
       // The SDK leaves out an `originalError` that is undefined.
@@ -395,7 +420,7 @@ export function getStore(f: Featurevisor): Store {
       return contextChanges;
     },
     read(key, context, callback) {
-      return api.read({ type: "schema", key, context }, (scope) => callback(scopeOf(scope)));
+      return api.read({ type: "schema", key, context }, (scope) => callback(scopeOf(scope, api)));
     },
     evaluate(key, context, callback) {
       let conditionFailed = false;
@@ -404,6 +429,7 @@ export function getStore(f: Featurevisor): Store {
         try {
           return callback({
             context: scope.context,
+            unsupported: unsupportedOf(api),
             match: (conditions, readers) => {
               try {
                 return scope.matchConditions(conditions as never, { readers });

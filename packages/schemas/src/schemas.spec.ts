@@ -3613,6 +3613,47 @@ describe("schemas that fail closed", () => {
     expect(diagnostics).toEqual([]);
   });
 
+  test("a mutation or an entry whose conditions hold a construct the SDK does not read fails the node closed", () => {
+    const within = [{ input: "age", operator: "within", value: [18, 99] }];
+    const { s, diagnostics } = failing({
+      adult: {
+        hash: "a1",
+        type: "object",
+        properties: { age: { type: "integer" } },
+        // A tightening rule from a newer release, which would otherwise not match and let anyone through.
+        mutations: [
+          {
+            key: "minimumAge",
+            conditions: within,
+            operations: [{ op: "set", path: ["properties", "age", "minimum"], value: 18 }],
+          },
+        ],
+      },
+      member: {
+        hash: "m1",
+        type: "object",
+        properties: { name: { type: "string" }, address: { schema: "address2" } },
+        issues: [
+          { key: "tooYoung", conditions: JSON.stringify(within), path: "name", message: "No" },
+        ],
+      },
+      address2: { hash: "a2", type: "object", properties: { city: { type: "string" } } },
+    } as never);
+
+    expect(codes(s.validate("adult", { age: 12 }).issues)).toEqual([["refineError", ""]]);
+    expect(codes(s.validate("member", { name: "Ada" }).issues)).toEqual([["refineError", ""]]);
+    expect(diagnostics).toEqual([
+      {
+        code: "schema_keyword_unsupported",
+        details: { schemaKey: "adult", keyword: "conditions", construct: "operator within" },
+      },
+      {
+        code: "schema_keyword_unsupported",
+        details: { schemaKey: "member", keyword: "conditions", construct: "operator within" },
+      },
+    ]);
+  });
+
   test("a pattern that does not compile with u fails every value, once reported", () => {
     const { s, diagnostics } = failing({
       slug: { hash: "s1", type: "string", pattern: "^[a-z\\_]+$" },

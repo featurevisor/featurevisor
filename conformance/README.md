@@ -488,7 +488,8 @@ does not compile with JavaScript's `u` flag (`schema_pattern_unsupported`), a
 mutation whose operations cannot be applied (`schema_mutation_error`, with a
 `refineError` issue), and a value nested more than 128 references deep
 (`schema_reference_depth`, with a `refineError` issue), a keyword, a format or a
-source this release does not read (`schema_keyword_unsupported`), and a limit
+source this release does not read, or conditions holding a construct the SDK
+does not read (`schema_keyword_unsupported`), and a limit
 that is missing (`schema_read_missing`) or of a type its keyword cannot use
 (`schema_read_invalid`), each with a `refineError` issue. A check in code that
 throws reports `schema_check_error` in the same way, though no case gives one,

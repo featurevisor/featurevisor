@@ -130,6 +130,8 @@ export interface Run {
    * the SDK once.
    */
   matched?: unknown[];
+  /** The first construct in conditions the SDK does not know, where the SDK can say, which fails a node closed. */
+  readonly unsupported?: (conditions: unknown) => string | undefined;
   /**
    * Reports only the issue entries of the objects above this depth, for a
    * field of a view, which judges the entries around it on the whole input
@@ -165,8 +167,17 @@ export type Failure =
   | { code: "schema_reference_depth"; schema: string }
   /** A check in code or an option source's lookup that throws or rejects, by its key and its path. */
   | { code: "schema_check_error"; schema: string; check: string; path: string; error: unknown }
-  /** A key or a `format` this release does not read, from a newer release, by its name. */
-  | { code: "schema_keyword_unsupported"; schema: string; keyword: string; format?: string }
+  /**
+   * A key or a `format` this release does not read, from a newer release, by its name, or
+   * conditions holding a construct the SDK does not know, under `keyword: "conditions"`.
+   */
+  | {
+      code: "schema_keyword_unsupported";
+      schema: string;
+      keyword: string;
+      format?: string;
+      construct?: string;
+    }
   /** A keyword's value that has none, or one the keyword cannot use, by what it reads. */
   | {
       code: "schema_read_missing" | "schema_read_invalid" | "schema_read_skipped";
@@ -1586,8 +1597,62 @@ function unsupportedKeyword(
   return undefined;
 }
 
+/** What each node's mutations and issue entries hold that the SDK does not know, once asked. */
+const unknownConditions = new WeakMap<object, string | null>();
+
+/**
+ * The first construct in a node's mutations' and issue entries' conditions
+ * that the SDK does not know, or undefined. Such conditions would not match,
+ * so a rule that tightens what the node accepts would let through what it
+ * refuses: the node fails closed instead.
+ */
+function unsupportedConditions(node: Node, run: Run): string | undefined {
+  const { unsupported } = run;
+  if (!unsupported) return undefined;
+  let found = unknownConditions.get(node);
+  if (found === undefined) {
+    found = null;
+    for (const list of [node.mutations, node.issues]) {
+      if (!Array.isArray(list)) continue;
+      for (const entry of list) {
+        const construct = isPlainObject(entry) ? unsupported(entry.conditions) : undefined;
+        if (construct !== undefined) {
+          found = construct;
+          break;
+        }
+      }
+      if (found !== null) break;
+    }
+    unknownConditions.set(node, found);
+  }
+  return found === null ? undefined : found;
+}
+
 /** Compiles a schema node into a function that validates a value, with its messages and title in scope. */
 export function compileNode(node: unknown, resolve: Resolve): Validate {
+  const validate = compileKnownNode(node, resolve);
+  if (
+    !isPlainObject(node) ||
+    !(
+      (Array.isArray(node.mutations) && node.mutations.length > 0) ||
+      (Array.isArray(node.issues) && node.issues.length > 0)
+    )
+  )
+    return validate;
+  return (value, run, at) => {
+    const construct = unsupportedConditions(node as Node, run);
+    if (construct === undefined) return validate(value, run, at);
+    resolve.fail({
+      code: "schema_keyword_unsupported",
+      schema: run.schema,
+      keyword: "conditions",
+      construct,
+    });
+    report(run, at, "refineError", {});
+  };
+}
+
+function compileKnownNode(node: unknown, resolve: Resolve): Validate {
   if (!isPlainObject(node)) return () => {};
   // A keyword from a newer release fails the node closed, rather than letting
   // through what its rule would refuse.

@@ -3605,6 +3605,161 @@
       ]
     },
     {
+      "name": "a mutation whose conditions hold an operator this release does not read fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "age": {
+              "type": "integer"
+            }
+          },
+          "mutations": [
+            {
+              "key": "minimumAge",
+              "conditions": [
+                {
+                  "input": "age",
+                  "operator": "within",
+                  "value": [
+                    18,
+                    99
+                  ]
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "age",
+                    "minimum"
+                  ],
+                  "value": 18
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "age": 12
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ]
+    },
+    {
+      "name": "an issue entry whose conditions hold an operator this release does not read fails the value closed",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "age": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "issues": [
+            {
+              "key": "tooYoung",
+              "conditions": "[{\"input\": \"age\", \"operator\": \"within\", \"value\": [18, 99]}]",
+              "path": "name",
+              "message": "Too young"
+            }
+          ]
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "age": 12,
+        "name": "Ada"
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ]
+    },
+    {
+      "name": "a nested node whose conditions hold a construct this release does not read fails closed at that node",
+      "schemas": {
+        "subject": {
+          "hash": "subject-1",
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "mutations": [
+                {
+                  "key": "future",
+                  "conditions": [
+                    {
+                      "input": "city",
+                      "operator": "equals",
+                      "value": "Delft",
+                      "caseSensitive": false
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "op": "set",
+                      "path": [
+                        "properties",
+                        "city",
+                        "minLength"
+                      ],
+                      "value": 3
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "schema": "subject",
+      "value": {
+        "address": {
+          "city": "De"
+        }
+      },
+      "issues": [
+        {
+          "code": "refineError",
+          "path": [
+            "address"
+          ],
+          "params": {}
+        }
+      ],
+      "diagnostics": [
+        "schema_keyword_unsupported"
+      ]
+    },
+    {
       "name": "a mutation's set under a field that is not there fails the value closed",
       "schemas": {
         "subject": {

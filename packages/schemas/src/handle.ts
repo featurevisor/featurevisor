@@ -874,6 +874,7 @@ export class SchemaHandleImpl {
       failed: false,
       match: scope.match,
       read: scope.read,
+      unsupported: scope.unsupported,
       matched,
       reading: store.readsInput(this.key)
         ? readingOf(adjuster(scope.match, true, matched), store.resolve)

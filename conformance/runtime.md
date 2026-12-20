@@ -1264,7 +1264,13 @@ these behaviours sit beside them:
   keyword that reads nothing, anything but a list in `required`, `oneOf`,
   `mutations`, `issues` or an entry of `dependentRequired`, and a value of
   `excluded`, `blank` or `trim` not named here. Keys under `annotations` and
-  `messages` are never rules.
+  `messages` are never rules. So does a node whose mutations' or issue
+  entries' conditions hold a construct the SDK does not read, such as an
+  operator or a key from a newer release, since such conditions would not
+  match and a rule that tightens what the node accepts would let through what
+  it refuses. Its diagnostic is `schema_keyword_unsupported` with `keyword:
+  "conditions"` and the construct in words. The SDK's module API says which
+  construct, through `findUnsupportedCondition`.
 - A schema that fails values closed says why with an `error` diagnostic, once
   per datafile revision: a pattern that does not compile
   (`schema_pattern_unsupported`), a keyword or format it does not read
