@@ -1099,35 +1099,39 @@ export class SchemaHandleImpl {
         slots.push(slot);
         const fail = (code: "refine" | "enum" | "refineError", params?: unknown) =>
           this.reportCheck(run, located, slot, code, owner, kind, target.path, params);
+        // A check that throws or rejects fails closed, and says why once, unless aborting made it.
+        const broke = (error: unknown) => {
+          if (!signal.aborted)
+            this.shared.store.resolve.fail({
+              code: "schema_check_error",
+              schema: this.key,
+              check: owner.key,
+              path: owner.path || "",
+              error,
+            });
+          fail("refineError");
+        };
         jobs.push({
           owner,
           key: JSON.stringify(target.path),
           run: () => check(target.value, { input, context, signal }),
+          broke,
           // A refinement passes with `true`, and fails with `false` or `{ params }` for its message.
-          // A lookup passes when it finds a choice, and `enum` reports one it does not.
+          // A lookup passes when it finds a choice, and `enum` reports one it does not. Wording the
+          // issue is the application's, so an error it throws reaches the caller, as a rule's does.
           settle: (answer) => {
             if (kind === "refine" ? answer === true : isFound(answer)) return true;
             const params = kind === "refine" && isPlainObject(answer) ? answer.params : undefined;
             // An issue's params hold JSON values only, so every SDK and a server's response can carry them.
             const stray = params === undefined ? undefined : notJson(params);
-            if (stray !== undefined)
-              throw new TypeError(
-                `Check "${owner.key}" gave params that hold more than JSON values, at ${stray}.`,
+            if (stray === undefined) fail(kind === "refine" ? "refine" : "enum", params);
+            else
+              broke(
+                new TypeError(
+                  `Check "${owner.key}" gave params that hold more than JSON values, at ${stray}.`,
+                ),
               );
-            fail(kind === "refine" ? "refine" : "enum", params);
             return false;
-          },
-          // A check that throws or rejects fails closed, and says why once, unless aborting made it.
-          broke: (error) => {
-            if (!signal.aborted)
-              this.shared.store.resolve.fail({
-                code: "schema_check_error",
-                schema: this.key,
-                check: owner.key,
-                path: owner.path || "",
-                error,
-              });
-            fail("refineError");
           },
         });
       }
@@ -1159,26 +1163,22 @@ export class SchemaHandleImpl {
           }
           if (isPromise(outcome)) {
             answeredLater.add(job.owner);
-            return outcome.then((answer) => {
-              let passed: boolean;
-              try {
-                passed = job.settle(answer);
-              } catch (error) {
-                job.broke(error);
-                return;
-              }
-              return passed && !signal.aborted ? from(at + 1) : undefined;
-            }, job.broke);
+            return outcome.then(
+              (answer) => (job.settle(answer) && !signal.aborted ? from(at + 1) : undefined),
+              job.broke,
+            );
           }
-          try {
-            if (!job.settle(outcome)) return;
-          } catch (error) {
-            job.broke(error);
-            return;
-          }
+          if (!job.settle(outcome)) return;
         }
       };
-      const chain = from(0);
+      let chain: Promise<void> | void;
+      try {
+        chain = from(0);
+      } catch (error) {
+        // Nobody waits for the places already asked any more, whose issues can fail to be worded too.
+        for (const asked of pending) asked.then(undefined, () => {});
+        throw error;
+      }
       if (chain) pending.push(chain);
     });
 

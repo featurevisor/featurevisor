@@ -1300,7 +1300,12 @@ these behaviours sit beside them:
   per key and datafile revision. A field that a schema in the datafile lacks
   reports none, only its `schemaNotFound` issue.
 - The application's message translator runs last, once mutations have named
-  the issues whose rules they set or changed, so it sees `mutation`.
+  the issues whose rules they set or changed, so it sees `mutation`. An error
+  the application's own code throws while wording an issue, a message function
+  of the form's or the application's or the translator, reaches whoever
+  validates, thrown or as a rejection, for a rule's issue and a check's alike.
+  It never becomes an issue or a `schema_check_error`, since no rule and no
+  check failed.
 - An issue in JSON is `path`, `code`, `message`, `params` and `schema`, with
   `mutation` where one set the rule, the same in every SDK, so a server can
   return the issues it found and any client can place them. `path` is a list

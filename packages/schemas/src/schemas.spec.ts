@@ -5428,6 +5428,65 @@ describe("checks in a variant the context does not offer", () => {
   });
 });
 
+describe("an error while a check's issue is worded", () => {
+  const broken = () => {
+    throw new Error("wording broke");
+  };
+  const setups: [string, Parameters<typeof createSchemas>[1], object][] = [
+    ["the application's translate", { translate: broken }, {}],
+    ["the application's message", { messages: { refine: broken } }, {}],
+    ["a form's message", undefined, { messages: { displayName: { refine: broken } } }],
+  ];
+
+  test.each(setups)(
+    "reaches the caller, as a rule's issue does, from %s",
+    async (_name, options, form) => {
+      const diagnostics: string[] = [];
+      const f = createFeaturevisor({
+        datafile: datafile(),
+        logLevel: "error",
+        onDiagnostic: ({ code }) => diagnostics.push(code),
+      });
+      const s = createSchemas(f, options);
+      const given = (check: () => unknown) =>
+        s.get("signUp", {
+          ...form,
+          refine: [{ key: "free", path: "displayName", check }],
+        } as never);
+
+      expect(() => given(() => false).validate(valid)).toThrow("wording broke");
+      expect(() => given(() => ({ params: { name: "Ada" } })).validate(valid)).toThrow(
+        "wording broke",
+      );
+      await expect(given(async () => false).validate(valid)).rejects.toThrow("wording broke");
+      // It is the wording that failed, never the check, so nothing says the check broke.
+      expect(diagnostics).toEqual([]);
+    },
+  );
+
+  test("leaves no other check's rejection unhandled", async () => {
+    const { s } = setup({ translate: broken });
+    const unhandled: unknown[] = [];
+    const listen = (error: unknown) => unhandled.push(error);
+    process.on("unhandledRejection", listen);
+    const handle = s.get("signUp", {
+      refine: [
+        {
+          key: "later",
+          path: "email",
+          check: () => new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5)),
+        },
+        { key: "now", path: "displayName", check: () => false },
+      ],
+    });
+
+    await expect((async () => handle.validate(valid))()).rejects.toThrow("wording broke");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    process.off("unhandledRejection", listen);
+    expect(unhandled).toEqual([]);
+  });
+});
+
 describe("a check's signal and params", () => {
   test("a signal already aborted calls no check that can answer later, and the validation rejects", async () => {
     const { s } = setup();
