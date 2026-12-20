@@ -7697,6 +7697,38 @@
             }
           }
         },
+        "picks": {
+          "hash": "pk1",
+          "type": "object",
+          "properties": {
+            "tags": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "const": null
+                }
+              ]
+            },
+            "note": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "const": null
+                }
+              ]
+            }
+          },
+          "required": [
+            "tags"
+          ]
+        },
         "sizes": {
           "hash": "sz1",
           "oneOf": [
@@ -8997,6 +9029,33 @@
         "schema": "choices",
         "body": "",
         "value": {},
+        "issues": []
+      },
+      {
+        "schema": "picks",
+        "body": "tags=&note=",
+        "value": {
+          "note": null,
+          "tags": []
+        },
+        "issues": []
+      },
+      {
+        "schema": "picks",
+        "body": "tags=a",
+        "value": {
+          "tags": [
+            "a"
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "picks",
+        "body": "",
+        "value": {
+          "tags": []
+        },
         "issues": []
       },
       {

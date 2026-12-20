@@ -872,6 +872,17 @@ const byValue = (() => {
           },
         },
       },
+      picks: {
+        hash: "pk1",
+        type: "object",
+        properties: {
+          tags: {
+            oneOf: [{ type: "array", items: { type: "string" } }, { const: null }],
+          },
+          note: { oneOf: [{ type: "string" }, { const: null }] },
+        },
+        required: ["tags"],
+      },
       sizes: { hash: "sz1", oneOf: [{ oneOf: [{ const: 1 }, { const: 2 }] }, { const: null }] },
       // `b` is a field once `a` is there, and `a` goes once `b` is there, so readings go round.
       turns: {
@@ -1194,6 +1205,11 @@ const byValue = (() => {
     ["choices", "mixed=1"],
     ["choices", "mixed=one"],
     ["choices", ""],
+    // An empty text is `null` for a nullable field, and no choice for a nullable list, which is
+    // missing, or the empty list where it is required.
+    ["picks", "tags=&note="],
+    ["picks", "tags=a"],
+    ["picks", ""],
     // The same body reads the same however the handle is reached, whatever a view holds.
     ["turns", "a=1&b=2&c=x"],
     ["turns", "a=1&b=2&c=x", { a: 1, b: 2 }],
