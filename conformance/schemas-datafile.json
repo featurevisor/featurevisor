@@ -5812,6 +5812,106 @@
       ]
     }
   ],
+  "viewFields": [
+    {
+      "schema": "register",
+      "input": {
+        "password": "lovelace1"
+      },
+      "field": "confirmPassword",
+      "value": "lovelace2",
+      "issues": [
+        {
+          "message": "Confirmation does not match the password",
+          "path": [],
+          "code": "refine",
+          "params": {
+            "refine": "passwordsDiffer",
+            "title": "Confirmation"
+          },
+          "schema": "register"
+        }
+      ]
+    },
+    {
+      "schema": "register",
+      "input": {
+        "password": "lovelace1"
+      },
+      "field": "confirmPassword",
+      "value": "lovelace1",
+      "issues": []
+    },
+    {
+      "schema": "register",
+      "input": {
+        "password": 5
+      },
+      "field": "confirmPassword",
+      "value": "lovelace2",
+      "issues": []
+    },
+    {
+      "schema": "register",
+      "input": {
+        "password": "short"
+      },
+      "field": "confirmPassword",
+      "value": "lovelace2",
+      "issues": [
+        {
+          "message": "Confirmation does not match the password",
+          "path": [],
+          "code": "refine",
+          "params": {
+            "refine": "passwordsDiffer",
+            "title": "Confirmation"
+          },
+          "schema": "register"
+        }
+      ]
+    },
+    {
+      "schema": "register",
+      "input": {
+        "password": "lovelace1",
+        "confirmPassword": "other"
+      },
+      "field": "password",
+      "value": "lovelace2",
+      "issues": []
+    },
+    {
+      "schema": "delivery",
+      "input": {
+        "city": "Delft",
+        "document": "passport"
+      },
+      "field": "insured",
+      "value": true,
+      "issues": [
+        {
+          "message": "A passport needs no insurance",
+          "path": [],
+          "code": "refine",
+          "params": {
+            "refine": "insuredDocument"
+          },
+          "schema": "delivery"
+        }
+      ]
+    },
+    {
+      "schema": "delivery",
+      "input": {
+        "city": "Delft",
+        "document": "id"
+      },
+      "field": "insured",
+      "value": true,
+      "issues": []
+    }
+  ],
   "translations": [
     {
       "schema": "signUp",
