@@ -1399,6 +1399,11 @@ these behaviours sit beside them:
     row posted stays, so rows are never more than the names posted.
   - Last, a checkbox nobody ticked is false and a required list with nothing
     chosen is empty, at every depth, inside an object nothing was sent for too.
+    A checkbox is a field that renders as `boolean`: `type: boolean`, or a
+    choice of one boolean, such as `const: true`. A choice of both `true` and
+    `false` is a yes or no question, which renders as `select`, so one nobody
+    answered stays missing, and its constraints say `required` where its
+    object requires it.
     An optional object is filled in only when that gives it every key it
     requires, and never inside itself, where a schema comes back to itself.
 - Checks in code run after the rules, an option source's lookups first and

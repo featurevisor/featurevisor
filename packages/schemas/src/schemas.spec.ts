@@ -570,7 +570,8 @@ describe("handles", () => {
       name: { required: true },
       newsletter: {},
       acceptTerms: { required: true },
-      either: {},
+      // A yes or no question is a choice, which an unanswered one leaves missing.
+      either: { required: true },
       topics: { multiple: true },
       picks: { required: true, multiple: true, minItems: 1 },
       nickname: {},
@@ -3712,7 +3713,7 @@ describe("conveniences", () => {
     expect(s.get("missing").renderAs).toBeUndefined();
   });
 
-  test("a choice between booleans renders as boolean, for a checkbox", () => {
+  test("a box to tick renders as boolean, and a yes or no question as a select", () => {
     const { s } = setup(
       undefined,
       datafile({
@@ -3721,7 +3722,9 @@ describe("conveniences", () => {
           type: "object",
           properties: {
             acceptTerms: { const: true },
+            onlyYes: { enum: [true] },
             either: { enum: [true, false, null] },
+            yesOrNo: { type: "boolean", enum: [true, false] },
             plan: { enum: ["free", "pro"] },
           },
         },
@@ -3730,7 +3733,10 @@ describe("conveniences", () => {
     const terms = s.get("terms");
 
     expect(terms.field("acceptTerms").renderAs).toBe("boolean");
-    expect(terms.field("either").renderAs).toBe("boolean");
+    expect(terms.field("onlyYes").renderAs).toBe("boolean");
+    // Two answers to choose from are a question, which no unticked box can answer.
+    expect(terms.field("either").renderAs).toBe("select");
+    expect(terms.field("yesOrNo").renderAs).toBe("select");
     expect(terms.field("plan").renderAs).toBe("select");
   });
 

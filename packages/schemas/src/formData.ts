@@ -1,4 +1,4 @@
-import { isObjectNode, nonNullBranch, takesNull } from "./derived.js";
+import { getRenderAs, isObjectNode, nonNullBranch, takesNull } from "./derived.js";
 import { isNode, isPlainObject, resolveNode, type Resolve } from "./engine.js";
 import { hasOwn, ownValue, parsePath, setOwn, type PathStep } from "./paths.js";
 import { locate } from "./store.js";
@@ -199,7 +199,8 @@ function settle(
   for (const key of Object.keys(properties)) {
     if (ownValue(value, key) !== undefined) continue;
     const type = fieldType(properties[key], resolve);
-    if (type === "boolean") setOwn(value, key, false);
+    // Only a box reads unticked as false. A yes or no question nobody answered is missing.
+    if (getRenderAs(properties[key], resolve) === "boolean") setOwn(value, key, false);
     else if (type === "array" && required.indexOf(key) !== -1) setOwn(value, key, []);
     else if (type === "object") {
       const filled = settle(properties[key], {}, resolve, inside, true) as Record<string, unknown>;

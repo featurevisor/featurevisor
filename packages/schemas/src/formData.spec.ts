@@ -170,6 +170,41 @@ describe("files in form data", () => {
   });
 });
 
+describe("boxes and questions in form data", () => {
+  test("only a field that renders as a box reads a missing answer as false", () => {
+    const s = setup({
+      answers: {
+        hash: "q1",
+        type: "object",
+        properties: {
+          newsletter: { type: "boolean" },
+          acceptTerms: { const: true },
+          smoker: { enum: [true, false] },
+          pregnant: { type: "boolean", enum: [true, false] },
+        },
+        required: ["smoker"],
+      } as DatafileSchema,
+    });
+    const answers = s.get("answers");
+
+    const unanswered = answers.fromFormData("");
+    expect(unanswered).toEqual({ newsletter: false, acceptTerms: false });
+    expect(
+      (answers.validate(unanswered).issues || []).map(({ code, path }) => [code, path.join(".")]),
+    ).toEqual([
+      ["required", "smoker"],
+      ["const", "acceptTerms"],
+    ]);
+    // A question's answers are read from their text, as radio buttons post them.
+    expect(answers.fromFormData("smoker=false&pregnant=true&acceptTerms=on")).toEqual({
+      newsletter: false,
+      acceptTerms: true,
+      smoker: false,
+      pregnant: true,
+    });
+  });
+});
+
 describe("rows in form data", () => {
   test("a list's rows come in index order, numbered from 0, so a removed row leaves no gap", () => {
     // A cart whose middle rows were removed keeps every row it posts, the mug included.

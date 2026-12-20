@@ -67,26 +67,32 @@ export function takesNull(node: unknown, resolve: Resolve, seen = new Set<unknow
   );
 }
 
-/** Whether a choice is between booleans, such as `const: true` for accepting terms. */
-function isBooleanChoice(values: unknown[] | undefined): values is boolean[] {
+/**
+ * Whether choices are a box to tick: booleans, null aside, with one answer,
+ * such as `const: true` for accepting terms. Two answers, `true` and `false`,
+ * are a yes or no question, which no unticked box can answer.
+ */
+function isBox(values: unknown[] | undefined): values is boolean[] {
   return Boolean(
     values &&
     values.some((value) => typeof value === "boolean") &&
-    values.every((value) => typeof value === "boolean" || value === null),
+    values.every((value) => typeof value === "boolean" || value === null) &&
+    (values.indexOf(true) === -1 || values.indexOf(false) === -1),
   );
 }
 
 /**
  * Whether an input left empty fails a field's rules, as `required` tells a
  * browser. An unchecked box reads as `false` and a required list with nothing
- * chosen as `[]`, so each passes unless its rules say otherwise. A nullable
- * field, which reads it as `null`, never reaches here.
+ * chosen as `[]`, so each passes unless its rules say otherwise, while a
+ * question nobody answered is missing. A nullable field, which reads it as
+ * `null`, never reaches here.
  */
 function emptyFails(rules: Node, resolve: Resolve): boolean {
-  if (rules.type === "boolean") return false;
   if (rules.type === "array") return Number(rules.minItems) > 0;
   const values = valuesOf(rules, resolve);
-  return !isBooleanChoice(values) || values.indexOf(false) < 0;
+  if (!values) return rules.type !== "boolean";
+  return !isBox(values) || values.indexOf(false) < 0;
 }
 
 /**
@@ -290,7 +296,7 @@ export function getRenderAs(
   if (!resolved || seen.indexOf(resolved) !== -1) return undefined;
   seen = seen.concat([resolved]);
   if (Array.isArray(resolved.enum) || "const" in resolved || isConstList(resolved, resolve))
-    return isBooleanChoice(valuesOf(resolved, resolve)) ? "boolean" : "select";
+    return isBox(valuesOf(resolved, resolve)) ? "boolean" : "select";
   if (Array.isArray(resolved.oneOf)) {
     // A nullable field is what its other branch is.
     const rules = nonNullBranch(resolved, resolve);
