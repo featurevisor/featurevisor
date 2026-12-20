@@ -59,7 +59,7 @@ import {
 import { getCheckReferences } from "../tester/checks";
 import { compileConditions, walkConditionLeaves } from "../datasource/conditions";
 import { listTestSpecs } from "./scenarios";
-import { createSpecRefusals, refuseSpecs, type SpecRefusal } from "./specRefusals";
+import { createSpecRefusals, type SpecRefusal } from "./specRefusals";
 import {
   DEADLINE_STATUS_FILTERS,
   getDeadlineClock,
@@ -366,7 +366,6 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
     !options.inflate
       ? createSpecRefusals(deps)
       : undefined;
-  const refused: SpecRefusal[] = [];
 
   async function initializeEntitiesWithTests() {
     if (entitiesWithTestsInitialized) {
@@ -688,90 +687,34 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
         continue;
       }
 
-      if (testEntityType === "feature") {
+      // A spec lint refuses could mean anything, such as a matrix value it does not have, so it
+      // is listed with what lint says, and each of its cases fails with that, evaluating nothing.
+      let refusal: SpecRefusal[] | undefined;
+      if (specRefusals && !(keyRegex && !keyRegex.test(testEntityKey))) {
+        const found = await specRefusals(key, testEntityType === "scenario");
+        if (found.length > 0) refusal = found;
+      }
+      if (refusal && !Array.isArray(testAssertions))
+        testAssertions = [] as unknown as typeof testAssertions;
+
+      if (testEntityType === "feature" && !refusal) {
         assertNoRemovedSticky(testAssertions as FeatureAssertion[], key);
       }
 
-      // A spec lint refuses could mean anything, such as a matrix value it does not have, so none runs.
-      if (specRefusals && !(keyRegex && !keyRegex.test(testEntityKey))) {
-        const found = await specRefusals(key, testEntityType === "scenario");
-        if (found.length > 0) {
-          const source = getTestSource(deps, key, testEntityType);
-          refused.push(...found.map((refusal) => ({ ...refusal, source })));
-          continue;
-        }
-      }
-
       // --apply-matrix
+      const authoredAssertions = testAssertions;
       if (applyMatrix) {
-        if (testEntityType === "feature") {
-          let assertionsAfterApplyingMatrix: FeatureAssertion[] = [];
-          for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
-            const authoredAssertion = testAssertions[aIndex] as FeatureAssertion;
-            const matrixValues = authoredAssertion.matrix
-              ? getMatrixCombinations(authoredAssertion.matrix)
-              : [{}];
-            const processedAssertions = getFeatureAssertionsFromMatrix(
-              aIndex,
-              authoredAssertion,
-            ).map((assertion, matrixIndex) => ({
-              ...assertion,
-              _case: getTestCaseMetadata(
-                set,
-                testEntityType,
-                key,
-                authoredAssertion,
-                aIndex,
-                authoredAssertion.matrix ? matrixIndex : null,
-                matrixValues[matrixIndex],
-              ),
-            }));
-            assertionsAfterApplyingMatrix =
-              assertionsAfterApplyingMatrix.concat(processedAssertions);
-          }
-
-          testAssertions = assertionsAfterApplyingMatrix;
-        } else if (testEntityType === "segment") {
-          let assertionsAfterApplyingMatrix: SegmentAssertion[] = [];
-          for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
-            const authoredAssertion = testAssertions[aIndex] as SegmentAssertion;
-            const matrixValues = authoredAssertion.matrix
-              ? getMatrixCombinations(authoredAssertion.matrix)
-              : [{}];
-            const processedAssertions = getSegmentAssertionsFromMatrix(
-              aIndex,
-              authoredAssertion,
-            ).map((assertion, matrixIndex) => ({
-              ...assertion,
-              _case: getTestCaseMetadata(
-                set,
-                testEntityType,
-                key,
-                authoredAssertion,
-                aIndex,
-                authoredAssertion.matrix ? matrixIndex : null,
-                matrixValues[matrixIndex],
-              ),
-            }));
-            assertionsAfterApplyingMatrix =
-              assertionsAfterApplyingMatrix.concat(processedAssertions);
-          }
-
-          testAssertions = assertionsAfterApplyingMatrix;
-        } else if (testEntityType === "variable" || testEntityType === "scenario") {
-          let assertionsAfterApplyingMatrix: Array<VariableAssertion | ScenarioAssertion> = [];
-          for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
-            const authoredAssertion = testAssertions[aIndex] as
-              | VariableAssertion
-              | ScenarioAssertion;
-            const matrixValues = authoredAssertion.matrix
-              ? getMatrixCombinations(authoredAssertion.matrix)
-              : [{}];
-            assertionsAfterApplyingMatrix = assertionsAfterApplyingMatrix.concat(
-              getVariableAssertionsFromMatrix(
+        try {
+          if (testEntityType === "feature") {
+            let assertionsAfterApplyingMatrix: FeatureAssertion[] = [];
+            for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
+              const authoredAssertion = testAssertions[aIndex] as FeatureAssertion;
+              const matrixValues = authoredAssertion.matrix
+                ? getMatrixCombinations(authoredAssertion.matrix)
+                : [{}];
+              const processedAssertions = getFeatureAssertionsFromMatrix(
                 aIndex,
                 authoredAssertion,
-                testEntityType === "scenario" ? "scenario" : "assertion",
               ).map((assertion, matrixIndex) => ({
                 ...assertion,
                 _case: getTestCaseMetadata(
@@ -783,35 +726,101 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
                   authoredAssertion.matrix ? matrixIndex : null,
                   matrixValues[matrixIndex],
                 ),
-              })),
-            );
-          }
-          testAssertions = assertionsAfterApplyingMatrix;
-        } else if (testEntityType === "schema") {
-          let assertionsAfterApplyingMatrix: SchemaAssertion[] = [];
-          for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
-            const authoredAssertion = testAssertions[aIndex] as unknown as SchemaAssertion;
-            const matrixValues = authoredAssertion.matrix
-              ? getMatrixCombinations(authoredAssertion.matrix)
-              : [{}];
-            assertionsAfterApplyingMatrix = assertionsAfterApplyingMatrix.concat(
-              getSchemaAssertionsFromMatrix(aIndex, authoredAssertion).map(
-                (assertion, matrixIndex) => ({
+              }));
+              assertionsAfterApplyingMatrix =
+                assertionsAfterApplyingMatrix.concat(processedAssertions);
+            }
+
+            testAssertions = assertionsAfterApplyingMatrix;
+          } else if (testEntityType === "segment") {
+            let assertionsAfterApplyingMatrix: SegmentAssertion[] = [];
+            for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
+              const authoredAssertion = testAssertions[aIndex] as SegmentAssertion;
+              const matrixValues = authoredAssertion.matrix
+                ? getMatrixCombinations(authoredAssertion.matrix)
+                : [{}];
+              const processedAssertions = getSegmentAssertionsFromMatrix(
+                aIndex,
+                authoredAssertion,
+              ).map((assertion, matrixIndex) => ({
+                ...assertion,
+                _case: getTestCaseMetadata(
+                  set,
+                  testEntityType,
+                  key,
+                  authoredAssertion,
+                  aIndex,
+                  authoredAssertion.matrix ? matrixIndex : null,
+                  matrixValues[matrixIndex],
+                ),
+              }));
+              assertionsAfterApplyingMatrix =
+                assertionsAfterApplyingMatrix.concat(processedAssertions);
+            }
+
+            testAssertions = assertionsAfterApplyingMatrix;
+          } else if (testEntityType === "variable" || testEntityType === "scenario") {
+            let assertionsAfterApplyingMatrix: Array<VariableAssertion | ScenarioAssertion> = [];
+            for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
+              const authoredAssertion = testAssertions[aIndex] as
+                | VariableAssertion
+                | ScenarioAssertion;
+              const matrixValues = authoredAssertion.matrix
+                ? getMatrixCombinations(authoredAssertion.matrix)
+                : [{}];
+              assertionsAfterApplyingMatrix = assertionsAfterApplyingMatrix.concat(
+                getVariableAssertionsFromMatrix(
+                  aIndex,
+                  authoredAssertion,
+                  testEntityType === "scenario" ? "scenario" : "assertion",
+                ).map((assertion, matrixIndex) => ({
                   ...assertion,
                   _case: getTestCaseMetadata(
                     set,
                     testEntityType,
                     key,
-                    authoredAssertion as never,
+                    authoredAssertion,
                     aIndex,
                     authoredAssertion.matrix ? matrixIndex : null,
                     matrixValues[matrixIndex],
                   ),
-                }),
-              ),
-            );
+                })),
+              );
+            }
+            testAssertions = assertionsAfterApplyingMatrix;
+          } else if (testEntityType === "schema") {
+            let assertionsAfterApplyingMatrix: SchemaAssertion[] = [];
+            for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
+              const authoredAssertion = testAssertions[aIndex] as unknown as SchemaAssertion;
+              const matrixValues = authoredAssertion.matrix
+                ? getMatrixCombinations(authoredAssertion.matrix)
+                : [{}];
+              assertionsAfterApplyingMatrix = assertionsAfterApplyingMatrix.concat(
+                getSchemaAssertionsFromMatrix(aIndex, authoredAssertion).map(
+                  (assertion, matrixIndex) => ({
+                    ...assertion,
+                    _case: getTestCaseMetadata(
+                      set,
+                      testEntityType,
+                      key,
+                      authoredAssertion as never,
+                      aIndex,
+                      authoredAssertion.matrix ? matrixIndex : null,
+                      matrixValues[matrixIndex],
+                    ),
+                  }),
+                ),
+              );
+            }
+            testAssertions = assertionsAfterApplyingMatrix as unknown as typeof testAssertions;
           }
-          testAssertions = assertionsAfterApplyingMatrix as unknown as typeof testAssertions;
+        } catch (error) {
+          if (!refusal) throw error;
+          // A matrix lint refused may not expand, so each authored assertion is one case.
+          testAssertions = authoredAssertions.map((assertion, index) => ({
+            ...assertion,
+            _case: getTestCaseMetadata(set, testEntityType, key, assertion, index, null, {}),
+          })) as typeof testAssertions;
         }
       }
 
@@ -834,6 +843,7 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
           source: getTestSource(deps, key, testEntityType),
           set,
           entityType: testEntityType,
+          ...(refusal ? { refusal } : {}),
         };
         // Child descriptions are documentation for readers. Native runners do not receive them.
         testAssertions = testAssertions.map((assertion) => {
@@ -874,8 +884,10 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
 
       (entity as TestFeature | TestSegment | TestVariable | TestScenario).assertions =
         testAssertions;
+      // A refused spec evaluates nothing, and may name segments the project lacks.
       if (
         applyMatrix &&
+        !refusal &&
         ("variable" in test ||
           "scenario" in test ||
           (options.executionProtocol && "segment" in test))
@@ -926,8 +938,6 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
       key,
     });
   }
-
-  refuseSpecs(refused);
 
   if (entityType === "test" && typeof options.case === "string" && result.length === 0) {
     throwTestCaseNotFound(options.case);

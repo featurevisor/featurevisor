@@ -40,10 +40,21 @@ export interface TestExecutionDocument {
 }
 
 /** Added only to normalized test specs when execution metadata is requested. */
+/** What lint refuses in a spec, at a path in its file, such as `[assertions, 1, description]`. */
+export interface TestSpecRefusal {
+  path: (string | number)[];
+  message: string;
+}
+
 export interface TestExecutionMetadata {
   source: string;
   set: string | null;
   entityType: TestEntityType;
+  /**
+   * What lint refuses in the spec, when it refuses it. A runner fails each of
+   * the spec's cases with it and evaluates nothing for them.
+   */
+  refusal?: TestSpecRefusal[];
 }
 
 /** Added only to normalized, expanded assertions when execution metadata is requested. */
@@ -412,7 +423,8 @@ export type Test = TestSegment | TestFeature | TestVariable | TestScenario | Tes
  * Used by test runner
  */
 export interface TestResultAssertionError {
-  type: "flag" | "variation" | "variable" | "segment" | "evaluation" | "check" | "schema";
+  /** `spec` for what lint refuses in the spec, which then evaluates nothing. */
+  type: "flag" | "variation" | "variable" | "segment" | "evaluation" | "check" | "schema" | "spec";
   expected: unknown;
   actual: unknown;
   message?: string;

@@ -275,15 +275,13 @@ describe("core: test command reporting", () => {
     });
     const { report, result } = await run();
     expect(result).toBe(false);
-    expect(report.errors).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          message: expect.stringContaining(
-            'tests/missing.spec.json, segment: Unknown segment "missing".',
-          ),
-        }),
-      ]),
+    // Lint refuses the spec, so it fails on its own with what lint says, and the rest run.
+    const missing = report.results.find((spec) => spec.source === "tests/missing.spec.json")!;
+    expect(missing.cases[0].errors[0].message).toBe(
+      'tests/missing.spec.json, segment: Unknown segment "missing".',
     );
+    const scenario = report.results.find((spec) => spec.type === "scenario")!;
+    expect(scenario.cases.map((testCase) => testCase.passed)).toEqual([true, false]);
   });
 
   it("finds an exact case across sets without treating an earlier unmatched set as a failure", async () => {

@@ -176,36 +176,82 @@ describe("core: specs lint refuses", () => {
   });
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  it("refuses to run a spec lint refuses, naming its file and what is wrong", async () => {
-    const options = { json: true, quiet: true, report: createTestReport() };
-    const error = await testProject(deps(options), options).catch((caught) => caught);
-
-    expect(error).toBeInstanceOf(Error);
-    expect(error.code).toBe("invalid_test_spec");
-    expect(error.message).toBe(
-      [
-        "Lint refuses this spec, so no test ran:",
-        '  tests/segments/paidMatrix.spec.yml, assertions.0.description: Unknown matrix value "row.plan"',
-        "Fix it as `featurevisor lint` says, then run the tests again.",
-      ].join("\n"),
+  it("fails a spec lint refuses on its own, evaluating nothing for it, and runs the rest", async () => {
+    write("attributes/userId.yml", "description: User\ntype: string\n");
+    for (const feature of ["checkout", "banner"])
+      write(
+        `features/${feature}.yml`,
+        `description: ${feature}\nbucketBy: userId\nrules:\n  - key: all\n    conditions: "*"\n    percentage: 100\n`,
+      );
+    write(
+      "tests/features/banner.spec.yml",
+      "feature: banner\nassertions:\n  - at: 10\n    context: {}\n    expectedToBeEnabled: true\n",
     );
-    expect(options.report.results).toEqual([]);
+    // A feature without variations has no variation to expect.
+    write(
+      "tests/features/checkout.spec.yml",
+      "feature: checkout\nassertions:\n  - at: 10\n    context: {}\n    expectedVariation: control\n",
+    );
+    const evaluated: string[] = [];
+    const options = {
+      json: true,
+      quiet: true,
+      report: createTestReport(),
+      onEvaluation: (evaluation: { featureKey?: string }) => {
+        if (evaluation.featureKey) evaluated.push(evaluation.featureKey);
+      },
+    };
+
+    expect(await testProject(deps(options), options)).toBe(true);
+    const { report } = options;
+    expect(report.passed).toBe(false);
+    const bySource = Object.fromEntries(report.results.map((spec) => [spec.source, spec]));
+    expect(bySource["tests/segments/paid.spec.yml"].passed).toBe(true);
+    expect(bySource["tests/features/banner.spec.yml"].passed).toBe(true);
+    expect(bySource["tests/segments/paidMatrix.spec.yml"].cases).toEqual([
+      expect.objectContaining({
+        passed: false,
+        errors: [
+          expect.objectContaining({
+            type: "spec",
+            message:
+              'tests/segments/paidMatrix.spec.yml, assertions.0.description: Unknown matrix value "row.plan"',
+            path: ["assertions", 0, "description"],
+            details: { code: "invalid_test_spec", specPath: ["assertions", 0, "description"] },
+          }),
+        ],
+      }),
+    ]);
+    expect(bySource["tests/features/checkout.spec.yml"].cases[0].errors[0].message).toBe(
+      'tests/features/checkout.spec.yml, assertions.0.expectedVariation: Feature "checkout" has no variations. Use expectedToBeEnabled to test its flag.',
+    );
+    expect(evaluated).toContain("banner");
+    expect(evaluated).not.toContain("checkout");
+    expect(report.errors).toEqual([]);
   });
 
-  it("refuses it in the listing native runners read too, and runs the rest without it", async () => {
+  it("gives native runners each refusal in the listing, beside the specs that run", async () => {
     const log = jest.spyOn(console, "log").mockImplementation(() => {});
     try {
-      await expect(listProject(deps({ tests: true, executionProtocol: true }))).rejects.toThrow(
-        "Lint refuses this spec, so no test ran:",
+      await listProject(deps({ tests: true, executionProtocol: true }));
+      const { tests } = JSON.parse(log.mock.calls[0][0]);
+      const bySource = Object.fromEntries(
+        tests.map((test: { _test: { source: string } }) => [test._test.source, test]),
       );
-      // The authored listing reads specs as written, and runs nothing.
-      await expect(listProject(deps({ tests: true, json: true }))).resolves.toBeUndefined();
+      expect(bySource["tests/segments/paid.spec.yml"]._test).not.toHaveProperty("refusal");
+      expect(bySource["tests/segments/paidMatrix.spec.yml"]._test.refusal).toEqual([
+        { path: ["assertions", 0, "description"], message: 'Unknown matrix value "row.plan"' },
+      ]);
+      // Its cases are listed as any spec's are, to fail one by one.
+      expect(bySource["tests/segments/paidMatrix.spec.yml"].assertions[0]._case.id).toEqual(
+        expect.any(String),
+      );
+      log.mockClear();
+      // The authored listing reads specs as written, and says nothing of lint.
+      await listProject(deps({ tests: true, json: true }));
+      expect(log.mock.calls[0][0]).not.toContain("refusal");
     } finally {
       log.mockRestore();
     }
-    fs.rmSync(path.join(root, "tests/segments/paidMatrix.spec.yml"));
-    const options = { json: true, quiet: true, report: createTestReport() };
-    expect(await testProject(deps(options), options)).toBe(false);
-    expect(options.report.passed).toBe(true);
   });
 });

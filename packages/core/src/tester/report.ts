@@ -138,14 +138,17 @@ export function createReportSpec(
       const errors = (assertion.errors || []).map((error): ReportError => {
         const child = error.details?.childIndex;
         const base = [...prefix, ...(child !== undefined ? ["children", child] : [])];
+        // What lint refuses is at its own place in the file, whatever the case.
         const path =
-          error.type === "check"
-            ? [
-                ...base,
-                "checks",
-                ...(error.details?.checkIndex !== undefined ? [error.details.checkIndex] : []),
-              ]
-            : [...base, ...expectedField(error, result.type).filter((key) => key !== undefined)];
+          error.type === "spec" && Array.isArray(error.details?.specPath)
+            ? (error.details!.specPath as Array<string | number>)
+            : error.type === "check"
+              ? [
+                  ...base,
+                  "checks",
+                  ...(error.details?.checkIndex !== undefined ? [error.details.checkIndex] : []),
+                ]
+              : [...base, ...expectedField(error, result.type).filter((key) => key !== undefined)];
         const details = { ...error.details };
         if (Array.isArray(details.evaluated)) {
           details.evaluated = details.evaluated.map((leaf) => ({

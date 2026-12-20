@@ -63,7 +63,8 @@ when their files are nested under `tests/features/`. Scenario patterns match
 the derived scenario identity. Native runners must not discard a selected spec
 by applying the same pattern again to its storage key.
 
-`_test` contains source, set and entityType. Expanded assertions carry `_case`
+`_test` contains source, set and entityType, and `refusal` for a spec lint
+refuses, as [Specs lint refuses](#specs-lint-refuses) says. Expanded assertions carry `_case`
 with an opaque rerun id, authored assertion index, optional matrix index and
 matrix values. Preserve ids exactly; do not interpret them as regular expressions.
 The TypeScript definitions in `packages/types/src/test.d.ts` describe these fields.
@@ -173,6 +174,45 @@ comparison error. Logical NOT must not invert that error. Missing paths retain
 their existing false predicate result. See
 [array list membership](runtime.md#array-list-membership) for strict equality
 and the separate runtime fallback behaviour.
+
+## Specs lint refuses
+
+Node holds each listed spec to lint's own rules for specs, the same ones
+`featurevisor lint` reports, and lints nothing else. A spec it refuses is still
+listed, with its assertions expanded and given `_case` as any spec's, and its
+`_test` gains `refusal`, a nonempty array of what lint says, each at a zero
+based path in the spec as written:
+
+```json
+{
+  "segment": "paid",
+  "assertions": [{ "description": "The ${{ row.plan }} plan", "_case": { "id": "..." } }],
+  "_test": {
+    "source": "tests/segments/paidMatrix.spec.yml",
+    "set": null,
+    "entityType": "segment",
+    "refusal": [
+      { "path": ["assertions", 0, "description"], "message": "Unknown matrix value \"row.plan\"" }
+    ]
+  }
+}
+```
+
+A runner fails every case of such a spec without building anything for it,
+reading its references or invoking a getter, and runs the other specs as
+usual. Each failed case carries one error per refusal, whose message is the
+source, a comma and the path joined with dots, a colon and lint's message, such
+as `tests/segments/paidMatrix.spec.yml, assertions.0.description: Unknown
+matrix value "row.plan"`, with no path part when the path is empty. The
+JavaScript runner gives these errors the type `spec`, the path in the spec as
+their report path, and `details.code` `invalid_test_spec`. A spec without an
+expanded assertion fails as one case. The run fails when any spec is refused.
+
+The field is additive, so the envelope stays version 1. A runner from before
+it still fails a refused spec whose references are invalid through its own
+preflight, but runs a spec lint refuses for another reason, such as a matrix
+value it does not have. Node leaves `refusal` out of an inflated run, whose
+specs may name definitions only the build adds.
 
 ## Schema specs
 

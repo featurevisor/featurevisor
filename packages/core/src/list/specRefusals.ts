@@ -1,24 +1,19 @@
-import type { ParsedFeature, Segment } from "@featurevisor/types";
+import type { ParsedFeature, Segment, TestSpecRefusal } from "@featurevisor/types";
 
 import type { Dependencies } from "../dependencies";
-import { FeaturevisorCLIError } from "../error";
 import { diagnosticParseOptions } from "../linter/diagnostics";
 import { getScenariosZodSchema, getTestsZodSchema } from "../linter/testSchema";
 
 /** What lint refuses in one spec, at a path in the file. */
-export interface SpecRefusal {
-  source: string;
-  path: (string | number)[];
-  message: string;
-}
+export type SpecRefusal = TestSpecRefusal;
 
 type Keys = [string, ...string[]];
 
 /**
  * What lint refuses in a spec, by the same rules lint holds specs to, so a
  * spec that could mean anything, such as one naming a matrix value it does
- * not have, is never run. Definitions are read once, on the first spec asked
- * about, and nothing but the specs is checked.
+ * not have, fails without running. Definitions are read once, on the first
+ * spec asked about, and nothing but the specs is checked.
  */
 export function createSpecRefusals(deps: Dependencies) {
   const { datasource, projectConfig } = deps;
@@ -64,7 +59,7 @@ export function createSpecRefusals(deps: Dependencies) {
   };
 
   /** The refusals of a spec as written, an entity spec's or a scenario's, read from its file. */
-  return async (storageKey: string, scenario: boolean): Promise<Omit<SpecRefusal, "source">[]> => {
+  return async (storageKey: string, scenario: boolean): Promise<SpecRefusal[]> => {
     const { tests, scenarios } = await (schemas ||= load());
     const written = scenario
       ? await datasource.readScenario(storageKey)
@@ -78,25 +73,7 @@ export function createSpecRefusals(deps: Dependencies) {
   };
 }
 
-/** Stops a run whose specs lint refuses, before any of them runs, saying what each refusal is. */
-export function refuseSpecs(refusals: SpecRefusal[]): void {
-  if (refusals.length === 0) return;
-  const sources = new Set(refusals.map(({ source }) => source));
-  const lines = refusals.map(
-    ({ source, path, message }) =>
-      `  ${source}${path.length > 0 ? `, ${path.join(".")}` : ""}: ${message}`,
-  );
-  throw new FeaturevisorCLIError(
-    [
-      `Lint refuses ${sources.size === 1 ? "this spec" : "these specs"}, so no test ran:`,
-      ...lines,
-      `Fix ${sources.size === 1 ? "it" : "them"} as \`featurevisor lint\` says, then run the tests again.`,
-    ].join("\n"),
-    {
-      code: "invalid_test_spec",
-      details: {
-        refusals: refusals.map(({ source, path, message }) => ({ source, path, message })),
-      },
-    },
-  );
+/** A refusal as a failed case says it: the spec's file, the path in it and what lint says. */
+export function describeSpecRefusal(source: string, { path, message }: SpecRefusal): string {
+  return `${source}${path.length > 0 ? `, ${path.join(".")}` : ""}: ${message}`;
 }
