@@ -226,6 +226,64 @@ function digest(text: string): string {
   return (hash >>> 0).toString(36);
 }
 
+/** What a diagnostic says of a failure: why, what it means for the values, and what to do about it. */
+function describeFailure(failure: Failure): { message: string; details: Record<string, unknown> } {
+  // A pattern fails alike in every schema, so it names none and is told once whichever carries it.
+  if (failure.code === "schema_pattern_unsupported") {
+    const { pattern } = failure;
+    return {
+      message: `Pattern ${JSON.stringify(pattern)} does not compile as a regular expression with the u flag, so it fails every value.`,
+      details: { pattern },
+    };
+  }
+  const { schema } = failure;
+  const name = JSON.stringify(schema);
+  switch (failure.code) {
+    case "schema_mutation_error":
+      return {
+        message: `A mutation of schema ${name} cannot be applied, so the rules it changes fail every value.`,
+        details: { schemaKey: schema },
+      };
+    case "schema_reference_depth":
+      return {
+        message: `Schema ${name} fails the value closed, since its references nest more than ${MAX_REFERENCE_DEPTH} deep in the value, or come back to it at the same value.`,
+        details: { schemaKey: schema },
+      };
+    case "schema_check_error": {
+      const { check, path } = failure;
+      return {
+        message: `Check ${JSON.stringify(check)} of schema ${name} threw or rejected, so the value it checks fails closed.`,
+        details: { schemaKey: schema, check, path },
+      };
+    }
+    case "schema_keyword_unsupported": {
+      const { keyword, format, construct } = failure;
+      if (construct !== undefined)
+        return {
+          message: `Schema ${name} has conditions with ${construct}, which this release of the SDK does not read, so the values they apply to fail closed rather than pass a rule that would refuse them. Upgrade the SDK, or keep the conditions out of what this application's target delivers.`,
+          details: { schemaKey: schema, keyword, construct },
+        };
+      const what =
+        format !== undefined
+          ? `format ${JSON.stringify(format)}`
+          : `keyword ${JSON.stringify(keyword)}`;
+      return {
+        message: `Schema ${name} uses ${what}, which this release of @featurevisor/schemas does not read, so the values it applies to fail closed. Upgrade the package, or keep the keyword out of what this application's target delivers.`,
+        details: { schemaKey: schema, keyword, ...(format !== undefined ? { format } : {}) },
+      };
+    }
+    default: {
+      const { code, keyword, read } = failure;
+      const why = {
+        schema_read_missing: `Keyword ${keyword} of schema ${name} reads ${read}, which has no value, so the values it applies to fail closed. Give it one, or say what the keyword does without it with ifMissing.`,
+        schema_read_invalid: `Keyword ${keyword} of schema ${name} reads ${read}, whose value it cannot use, so the values it applies to fail closed.`,
+        schema_read_skipped: `Schema ${name} validated without ${keyword}, since ${read} has no value.`,
+      };
+      return { message: why[code], details: { schemaKey: schema, keyword, read } };
+    }
+  }
+}
+
 /** The value of an open object that allows any value, `additionalProperties: true`, which no rule judges. */
 const ANY_VALUE = Object.freeze({});
 
@@ -290,8 +348,9 @@ export function getStore(f: Featurevisor): Store {
     patterns.clear();
   };
   type Diagnostic = Parameters<FeaturevisorModuleApi["reportDiagnostic"]>[0];
-  const once = (id: string, diagnostic: Diagnostic) => {
+  const once = (diagnostic: Diagnostic) => {
     fresh();
+    const id = `${diagnostic.code} ${diagnostic.message}`;
     if (reported.has(id)) return;
     // Keys a request names can be anything, so what is remembered is bounded, and told again past it.
     if (reported.size >= MAX_REPORTED) reported.clear();
@@ -330,57 +389,15 @@ export function getStore(f: Featurevisor): Store {
   };
   resolve.compile = compile;
   // A schema that fails values closed says why once per datafile, as an error.
-  resolve.fail = (failure: Failure) => {
-    const { code, schema, pattern, check, path, error, keyword, format, read, construct } =
-      failure as Failure & Record<string, any>;
-    const name = JSON.stringify(schema);
+  resolve.fail = (failure) => {
+    const { code } = failure;
+    const { message, details } = describeFailure(failure);
     // Every validation that runs without a limit says so, for telemetry that counts them.
-    if (code === "schema_read_skipped") {
-      api.reportDiagnostic({
-        level: "debug",
-        code,
-        message: `Schema ${name} validated without ${keyword}, since ${read} has no value.`,
-        details: { schemaKey: schema, keyword, read },
-      });
-      return;
-    }
-    // A pattern fails alike in every schema, so it is reported once whichever carries it.
-    once(JSON.stringify([code, schema, pattern, check, keyword, format, read, construct]), {
-      level: "error",
-      code,
-      message:
-        code === "schema_pattern_unsupported"
-          ? `Pattern ${JSON.stringify(pattern)} does not compile as a regular expression with the u flag, so it fails every value.`
-          : code === "schema_mutation_error"
-            ? `A mutation of schema ${name} cannot be applied, so the rules it changes fail every value.`
-            : code === "schema_check_error"
-              ? `Check ${JSON.stringify(check)} of schema ${name} threw or rejected, so the value it checks fails closed.`
-              : code === "schema_keyword_unsupported" && construct !== undefined
-                ? `Schema ${name} has conditions with ${construct}, which this release of the SDK does not read, so the values they apply to fail closed rather than pass a rule that would refuse them. Upgrade the SDK, or keep the conditions out of what this application's target delivers.`
-                : code === "schema_keyword_unsupported"
-                  ? `Schema ${name} uses ${format !== undefined ? `format ${JSON.stringify(format)}` : `keyword ${JSON.stringify(keyword)}`}, which this release of @featurevisor/schemas does not read, so the values it applies to fail closed. Upgrade the package, or keep the keyword out of what this application's target delivers.`
-                  : code === "schema_read_missing"
-                    ? `Keyword ${keyword} of schema ${name} reads ${read}, which has no value, so the values it applies to fail closed. Give it one, or say what the keyword does without it with ifMissing.`
-                    : code === "schema_read_invalid"
-                      ? `Keyword ${keyword} of schema ${name} reads ${read}, whose value it cannot use, so the values it applies to fail closed.`
-                      : `Schema ${name} fails the value closed, since its references nest more than ${MAX_REFERENCE_DEPTH} deep in the value, or come back to it at the same value.`,
-      details:
-        pattern !== undefined
-          ? { pattern }
-          : check !== undefined
-            ? { schemaKey: schema, check, path }
-            : keyword !== undefined
-              ? {
-                  schemaKey: schema,
-                  keyword,
-                  ...(format !== undefined ? { format } : {}),
-                  ...(read !== undefined ? { read } : {}),
-                  ...(construct !== undefined ? { construct } : {}),
-                }
-              : { schemaKey: schema },
-      // The SDK leaves out an `originalError` that is undefined.
-      originalError: error,
-    });
+    if (code === "schema_read_skipped")
+      return api.reportDiagnostic({ level: "debug", code, message, details });
+    // The SDK leaves out an `originalError` that is undefined.
+    const originalError = "error" in failure ? failure.error : undefined;
+    once({ level: "error", code, message, details, originalError });
   };
   // Each pattern compiles once per datafile, whichever nodes, views and mutations carry it.
   resolve.pattern = (source: string) => {
@@ -495,7 +512,7 @@ export function getStore(f: Featurevisor): Store {
       return evaluation;
     },
     reportMissing(key: string) {
-      once(`missing ${key}`, {
+      once({
         level: "warn",
         code: "schema_not_found",
         message: `Schema "${key}" is not in the datafile. Check that a target delivers it.`,

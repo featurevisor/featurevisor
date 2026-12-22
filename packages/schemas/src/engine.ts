@@ -1596,7 +1596,10 @@ function compileIssues(node: Node, rules: Validate, resolve: Resolve): Validate 
         path: [...at.path, ...parts],
         mpath: [...at.mpath, ...parts],
         scopes,
-        title: parts.length > 0 ? titleOf(field, resolve) : at.title,
+        // An entry about the node itself is titled, and names its key, as the node's rules are.
+        ...(parts.length > 0
+          ? { title: titleOf(field, resolve) }
+          : { title: at.title, listTitle: at.listTitle, valueKey: at.valueKey }),
         own: entry.message,
       };
       // The entry's own params, read only now that it reports, never over `refine` or `title`.

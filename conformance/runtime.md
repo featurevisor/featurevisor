@@ -1217,7 +1217,8 @@ these behaviours sit beside them:
   whole value is validated and when a field's handle validates the key, and a
   form's messages, in the same shape, win over the schema's. An issue about a
   value of an open object carries its key as `params.key`, never over a
-  `key` the issue has of its own, so a message can name it, alike in both.
+  `key` the issue has of its own, so a message can name it, alike in both and
+  for a rule, an entry and a check.
 - A key of an open object that allows any value, `additionalProperties:
 true`, is a field no rule judges: `field` gives its handle, which takes any
   value and has no constraints, and form data reads its text as it is. Before
@@ -1442,8 +1443,8 @@ true`, is a field no rule judges: `field` gives its handle, which takes any
   branch is named.
 - An issue's params carry the field's `title`. A list's item without a title of
   its own takes the list's, the nearest list's where lists nest, in a whole
-  value, a field's handle and a check's issue alike. A row's own fields keep
-  their own, or none.
+  value and a field's handle alike, and for a rule, an entry and a check. A
+  row's own fields keep their own, or none.
 - An issue no message words has a default one, the same text in every SDK. Where
   the field has a `title`, and the issue is not at the schema's own root, it is
   in the form's words:

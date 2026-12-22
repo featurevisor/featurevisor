@@ -504,6 +504,30 @@ function stepsOf(path: ReadonlyArray<PathKey>): PathStep[] {
   );
 }
 
+/** The title an item without one of its own takes: its list's, or the nearest list's with one where lists nest. */
+function listTitleOf(
+  node: unknown,
+  steps: PathStep[],
+  resolve: Resolve,
+  walk: Walk | undefined,
+): string | undefined {
+  if (steps.length > MAX_PATH_STEPS) return undefined;
+  for (let end = steps.length - 1; end >= 0; end--) {
+    const { kind } = steps[end];
+    if (kind !== "index" && kind !== "items") return undefined;
+    const list = locate(resolve, node, steps.slice(0, end), undefined, walk);
+    const title = list && titleOf(list.node, resolve);
+    if (title !== undefined) return title;
+  }
+  return undefined;
+}
+
+/** The key of the open object's value that steps lead to, which its issues carry, and undefined elsewhere. */
+function openKeyOf(steps: PathStep[], mpath: ReadonlyArray<string>): string | undefined {
+  const last = steps[steps.length - 1];
+  return last && last.kind === "key" && mpath[mpath.length - 1] === "*" ? last.key : undefined;
+}
+
 /** Shared by every valid answer, which has no issues to list. */
 const NO_ISSUES: SchemaEvaluationDetails["issues"] = Object.freeze([]) as never;
 
@@ -664,15 +688,6 @@ export class SchemaHandleImpl {
       : this.plainWalk(run.match, true, run.matched);
     const field = locate(store.resolve, root.node, steps, undefined, walk);
     if (!field) return undefined;
-    // An item without a title of its own takes its list's, the nearest list's where lists nest.
-    let listTitle: string | undefined;
-    const deepest = steps.length > MAX_PATH_STEPS ? -1 : steps.length - 1;
-    for (let end = deepest; end >= 0 && listTitle === undefined; end--) {
-      const { kind } = steps[end];
-      if (kind !== "index" && kind !== "items") break;
-      const list = locate(store.resolve, root.node, steps.slice(0, end), undefined, walk);
-      listTitle = list && titleOf(list.node, store.resolve);
-    }
     const { node } = field;
     // A path that names one place in a view has been read there. Any other is read alone.
     const placed = placeable && inside.every(({ kind }) => kind === "key" || kind === "index");
@@ -707,7 +722,7 @@ export class SchemaHandleImpl {
       value: own,
       input: this.inRootView() ? values : own,
       whole,
-      listTitle,
+      listTitle: listTitleOf(root.node, steps, store.resolve, walk),
     };
   }
 
@@ -1064,14 +1079,13 @@ export class SchemaHandleImpl {
       if (located.required) {
         // A key an open object requires is worded by its own key, as validating the whole value
         // words it, while its value's rules are worded by `"*"`.
-        const last = this.steps[this.steps.length - 1];
-        const open = last.kind === "key" && located.mpath[located.mpath.length - 1] === "*";
+        const openKey = openKeyOf(this.steps, located.mpath);
         report(
           run,
-          open
+          openKey !== undefined
             ? missingField(
                 [],
-                [...located.mpath.slice(0, -1), last.key],
+                [...located.mpath.slice(0, -1), openKey],
                 located.scopes,
                 undefined,
                 store.resolve,
@@ -1083,15 +1097,13 @@ export class SchemaHandleImpl {
       }
     } else {
       // A value of an open object carries its key in its issues, as validating the whole value does.
-      const last = this.steps[this.steps.length - 1];
-      const open = last && last.kind === "key" && located.mpath[located.mpath.length - 1] === "*";
       located.validate(located.value, run, {
         path: [],
         mpath: located.mpath,
         scopes: located.scopes,
         around: located.around,
         listTitle: located.listTitle,
-        valueKey: open ? (last as { key: string }).key : undefined,
+        valueKey: openKeyOf(this.steps, located.mpath),
       });
     }
     if (located && !located.excluded && located.whole) entriesAround(located.whole, run);
@@ -1346,15 +1358,8 @@ export class SchemaHandleImpl {
     if (!root) return undefined;
     const steps = [...this.steps, ...stepsOf(path)];
     const walk = { value, from: this.steps.length, adjust: adjuster(run.match) };
-    for (let end = steps.length; end >= 0; end--) {
-      const field = locate(resolve, root.node, steps.slice(0, end), undefined, walk);
-      const title = field && titleOf(field.node, resolve);
-      if (title !== undefined) return title;
-      // Only a list's item takes its list's title.
-      const step = steps[end - 1];
-      if (!step || step.kind !== "index") return undefined;
-    }
-    return undefined;
+    const field = locate(resolve, root.node, steps, undefined, walk);
+    return (field && titleOf(field.node, resolve)) ?? listTitleOf(root.node, steps, resolve, walk);
   }
 
   /** The schema's own rules on a whole input, untranslated, for knowing which fields have issues. */
@@ -1378,30 +1383,25 @@ export class SchemaHandleImpl {
     /** What a refinement that failed gave for its message, never over `refine` or `title`. */
     given?: unknown,
   ): void {
+    const { resolve } = this.shared.store;
+    const steps = stepsOf(path);
     // The field as the value's mutations leave it, as the rules' issues name it, so one a mutation adds has its title.
-    const field = locate(this.shared.store.resolve, located.node, stepsOf(path), located, {
+    const walk = {
       value: located.value,
       from: 0,
       adjust: adjuster(run.match, false, run.matched),
-    });
-    const { resolve } = this.shared.store;
-    const last = path[path.length - 1];
-    // An item without a title of its own takes its list's, as the rules' issues do.
+    };
+    const field = locate(resolve, located.node, steps, located, walk);
     const listTitle =
-      typeof last === "number"
-        ? (titleOf(
-            locate(resolve, located.node, stepsOf(path.slice(0, -1)), located)?.node,
-            resolve,
-          ) ?? (path.length === 1 ? located.listTitle : undefined))
-        : path.length === 0
-          ? located.listTitle
-          : undefined;
+      listTitleOf(located.node, steps, resolve, walk) ??
+      (path.every((part) => typeof part === "number") ? located.listTitle : undefined);
     const at: Position = field
       ? {
           path,
           mpath: field.mpath,
           scopes: field.scopes,
           title: titleOf(field.node, resolve) ?? listTitle,
+          valueKey: openKeyOf([...this.steps, ...steps], field.mpath),
         }
       : { path, mpath: [...located.mpath, ...path.map(String)], scopes: located.scopes };
     const own = code === "refineError" ? undefined : owner.message;
