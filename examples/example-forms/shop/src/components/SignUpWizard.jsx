@@ -28,6 +28,8 @@ function Wizard({ onSubmit }) {
   const [issues, setIssues] = useState([])
   const ref = useRef(null)
   const heading = useRef(null)
+  // Counts presses, changes and steps back, so only the newest answer counts.
+  const turn = useRef(0)
 
   const form = schema.withInput(values)
   const steps = STEPS.map((step) => ({
@@ -49,12 +51,17 @@ function Wizard({ onSubmit }) {
 
   // A new step starts at its heading, so a screen reader says where it is.
   const go = (to) => {
+    turn.current++
     flushSync(() => setAt(to))
     heading.current.focus()
   }
 
   const next = async () => {
+    const mine = ++turn.current
     const result = await schema.validate(values)
+    // Pressed again, changed or left behind while the answer was on its way.
+    if (mine !== turn.current) return
+
     const all = orderIssues(result.issues ?? [], form)
     const here = isLast
       ? all
@@ -74,6 +81,7 @@ function Wizard({ onSubmit }) {
   }
 
   const change = (name, value) => {
+    turn.current++
     setValues((values) => ({ ...values, [name]: value }))
     setIssues((issues) =>
       issues.filter(

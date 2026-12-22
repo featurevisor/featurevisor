@@ -1,10 +1,12 @@
 import { useId } from 'react'
 import { useSchema, useSearch } from '@featurevisor/schemas-react'
+import { useT } from '../i18n'
 import { cities } from '../optionSources'
 
 const sources = { optionSources: [cities] }
 
 export function CityField({ values, value = '', onChange, error }) {
+  const t = useT()
   const field = useSchema('checkout', sources)
     .withInput(values)
     .field('deliveryAddress.city')
@@ -22,7 +24,7 @@ export function CityField({ values, value = '', onChange, error }) {
 
   return (
     <div>
-      <label htmlFor={id}>{field.annotations.title}</label>
+      <label htmlFor={id}>{t(field.annotations.title)}</label>
       <input
         id={id}
         name={field.path}

@@ -79,6 +79,8 @@ function Form({
     draft ? schema.startingValues(draft) : saved,
   )
   const [issues, setIssues] = useState([])
+  // How many fields were wrong at the last submit.
+  const [toFix, setToFix] = useState(0)
   const [sending, setSending] = useState(false)
   // The fields that changed since the form was last sent.
   const edited = useRef([])
@@ -180,7 +182,11 @@ function Form({
   // The messages have to be on the page before one of them can take focus.
   const show = (all) => {
     const found = orderIssues(all, form)
-    flushSync(() => setIssues(found))
+    flushSync(() => {
+      setIssues(found)
+      // An issue of no field is worded in the summary, and is not one to fix.
+      setToFix(found.filter((issue) => issue.path.length > 0).length)
+    })
     if (found.length > 0)
       focusIssue(ref.current, Object.keys(flattenIssues(found).fieldErrors)[0])
   }
@@ -221,8 +227,8 @@ function Form({
         {formErrors.map((message) => (
           <p key={message}>{message}</p>
         ))}
-        {issues.length > 0 && (
-          <p>{t('form.toFix', { count: issues.length })}</p>
+        {toFix > 0 && Object.keys(fieldErrors).length > 0 && (
+          <p>{t('form.toFix', { count: toFix })}</p>
         )}
       </div>
       {onDraft && (

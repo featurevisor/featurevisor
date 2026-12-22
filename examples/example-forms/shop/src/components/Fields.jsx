@@ -1,6 +1,9 @@
 import { Fragment } from 'react'
+import { useT } from '../i18n'
 
 export function Fields({ fields, renderField, renderList, errorOf }) {
+  const t = useT()
+
   return fields
     .filter((field) => !field.excluded)
     .map((field) => {
@@ -8,10 +11,10 @@ export function Fields({ fields, renderField, renderList, errorOf }) {
       const error = field.renderAs === 'object' && errorOf?.(field)
 
       return (
-        <Fragment key={field.path}>
+        <Fragment key={field.name}>
           {field.renderAs === 'object' ? (
             <fieldset>
-              <legend>{field.annotations.title ?? field.name}</legend>
+              <legend>{t(field.annotations.title ?? field.name)}</legend>
               <Fields
                 fields={field.fields}
                 renderField={renderField}

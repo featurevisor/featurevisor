@@ -70,9 +70,17 @@ const pages = {
 }
 
 export function App() {
-  const [locale, setLocale] = useState('en-GB')
+  const [language, setLanguage] = useState('en-GB')
   const [page, setPage] = useState('Sign up')
   const [sent, setSent] = useState()
+  // Only the team invite is translated, so every other page stays in English.
+  const translated = page === 'Team invite'
+  const locale = translated ? language : 'en-GB'
+
+  // A screen reader picks its voice from this.
+  useEffect(() => {
+    document.documentElement.lang = locale
+  }, [locale])
 
   return (
     <LocaleContext.Provider value={locale}>
@@ -99,14 +107,16 @@ export function App() {
               {name}
             </button>
           ))}
-          <select
-            aria-label="Language"
-            value={locale}
-            onChange={(event) => setLocale(event.target.value)}
-          >
-            <option value="en-GB">English</option>
-            <option value="nl-NL">Nederlands</option>
-          </select>
+          {translated && (
+            <select
+              aria-label="Language"
+              value={locale}
+              onChange={(event) => setLanguage(event.target.value)}
+            >
+              <option value="en-GB">English</option>
+              <option value="nl-NL">Nederlands</option>
+            </select>
+          )}
         </nav>
         {sent ? (
           <pre>{JSON.stringify(sent, null, 2)}</pre>

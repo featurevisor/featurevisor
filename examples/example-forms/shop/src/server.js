@@ -55,9 +55,14 @@ export async function handle(request) {
   const { pathname } = new URL(request.url)
   if (request.method !== 'POST') return new Response(null, { status: 405 })
 
+  // A body that is not JSON is the client's mistake.
+  const body = await request.json().catch(() => undefined)
+  if (body === undefined) return new Response(null, { status: 400 })
+
   if (pathname === '/api/sign-up') {
-    const context = { eighteenYearsAgo: eighteenYearsAgo() }
-    const result = await signUp.validate(await request.json(), { context })
+    const { userId } = sessionOf(request)
+    const context = { userId, eighteenYearsAgo: eighteenYearsAgo() }
+    const result = await signUp.validate(body, { context })
     if (result.issues) return refuse(result.issues)
 
     const account = await createAccount(result.value)
@@ -69,7 +74,7 @@ export async function handle(request) {
   if (pathname === '/api/invites') {
     const { userId, plan } = sessionOf(request)
     const context = { userId, plan }
-    const result = invites.validate(await request.json(), { context })
+    const result = invites.validate(body, { context })
     if (result.issues) return refuse(result.issues)
 
     return Response.json({ sent: result.value.invites.length })

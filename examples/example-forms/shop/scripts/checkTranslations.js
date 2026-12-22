@@ -5,7 +5,7 @@ const listed = JSON.parse(
   execFileSync(
     'npx',
     ['featurevisor', 'list', '--schemas', '--messages', '--json'],
-    { cwd: '../featurevisor', encoding: 'utf8' },
+    { cwd: '..', encoding: 'utf8' },
   ),
 )
 const isKey = (text) => /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)+$/.test(text)

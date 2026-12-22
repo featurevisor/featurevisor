@@ -31,21 +31,26 @@ const api = {
     })
 
     // Everything else under /api goes to the handler of src/server.js.
-    server.middlewares.use('/api', async (request, response) => {
-      const { handle } = await server.ssrLoadModule('/src/server.js')
-      const chunks = []
-      for await (const chunk of request) chunks.push(chunk)
+    server.middlewares.use('/api', async (request, response, next) => {
+      try {
+        const { handle } = await server.ssrLoadModule('/src/server.js')
+        const chunks = []
+        for await (const chunk of request) chunks.push(chunk)
 
-      const answer = await handle(
-        new Request(`http://localhost${request.originalUrl}`, {
-          method: request.method,
-          headers: request.headers,
-          body: chunks.length > 0 ? Buffer.concat(chunks) : undefined,
-        }),
-      )
+        const answer = await handle(
+          new Request(`http://localhost${request.originalUrl}`, {
+            method: request.method,
+            headers: request.headers,
+            body: chunks.length > 0 ? Buffer.concat(chunks) : undefined,
+          }),
+        )
 
-      response.statusCode = answer.status
-      response.end(await answer.text())
+        response.statusCode = answer.status
+        response.end(await answer.text())
+      } catch (error) {
+        // Answers 500, where a request would otherwise wait for ever.
+        next(error)
+      }
     })
   },
 }

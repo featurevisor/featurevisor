@@ -5,8 +5,9 @@ The project and the application that the [Forms tutorial](https://featurevisor.c
 - `schemas/` holds the forms: `signUp`, `checkout`, `teamInvites`, `profile` and `companySettings`, with the `address`, `payment`, `email` and `country` schemas they share.
 - `variables/`, `features/`, `segments/` and `attributes/` are what their rules read.
 - `tests/schemas/` holds a spec for each form the tutorial tests.
-- `targets/` delivers the forms to the web app, to its bundle and to the server.
-- `shop/` is the React application, with a page for each form. The tutorial shows one form at a time in `App.jsx`, and this one switches between them.
+- `targets/` delivers the forms to the web app and to its bundle. `api` is the smaller datafile without annotations that the tutorial measures, and the example server reads the web one.
+- `shop/` is the React application, with a page for each form. The tutorial shows one form at a time in `App.jsx`, and this one switches between them. Only the team invite is translated, so the language switch shows on its page.
+- `shop/src/actions.js` and `shop/src/records.js` are the server code of two chapters that no page of the application calls.
 
 Visit [https://featurevisor.com](https://featurevisor.com) for more information.
 
@@ -27,3 +28,11 @@ npm install
 npm run datafiles
 npm run dev
 ```
+
+Check that every translation key has words in each language, from the same folder:
+
+```sh
+npm run translations
+```
+
+The tutorial keeps the application beside the Featurevisor project, so its `scripts/checkTranslations.js` looks in `../featurevisor`. Here it looks in `..`.

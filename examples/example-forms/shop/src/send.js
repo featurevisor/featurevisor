@@ -1,3 +1,5 @@
+import { userId } from './userId'
+
 const failed = [{ path: [], message: 'Something went wrong. Try again.' }]
 
 // An issue a form can show: where it is, and what to say.
@@ -10,7 +12,8 @@ export async function send(path, value) {
   try {
     const response = await fetch(`/api/${path}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      // `x-user` stands in for your session.
+      headers: { 'content-type': 'application/json', 'x-user': userId() },
       body: JSON.stringify(value),
     })
     if (response.ok) return undefined

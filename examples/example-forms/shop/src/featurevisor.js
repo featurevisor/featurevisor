@@ -2,11 +2,13 @@ import { createFeaturevisor } from '@featurevisor/sdk'
 import bundled from './datafiles/featurevisor-web-forms.json'
 import { eighteenYearsAgo, today } from './dates'
 import { report } from './monitoring'
+import { userId } from './userId'
 
 // A CDN address in production.
 const DATAFILE_URL = '/featurevisor-web.json'
 
 const context = {
+  userId: userId(),
   country: 'nl',
   plan: 'free',
   today: today(),
