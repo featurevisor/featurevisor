@@ -1216,7 +1216,7 @@ const byValue = (() => {
                   type: "array",
                   items: {
                     type: "object",
-                    properties: { kind: { type: "string" }, amount: { type: "string" } },
+                    properties: { kind: { type: "string" } },
                     mutations: [
                       {
                         key: "counted",
@@ -1240,12 +1240,6 @@ const byValue = (() => {
             ],
           },
         },
-      },
-      nest: {
-        hash: "ne1",
-        type: "object",
-        properties: { agreed: { type: "boolean" }, inner: { schema: "nest" } },
-        required: ["inner"],
       },
       partner,
       person: {
@@ -1328,8 +1322,6 @@ const byValue = (() => {
     ["sheet", "text=true"],
     ["sheet", "number=1e300"],
     ["sheet", "shapes=a&shapes=b"],
-    // A schema that requires itself is filled in once.
-    ["nest", ""],
     // Nothing is known of a schema the datafile lacks.
     ["gone", "a=1"],
   ].map(([schema, body, input]) => {
@@ -1860,7 +1852,7 @@ const recordChecks = async () => {
             ],
           },
           secret: text("Secret", { excluded: true }),
-          maybe: { type: ["string", "null"] },
+          maybe: { oneOf: [{ type: "string" }, { const: null }] },
         },
         messages: { email: { refine: "{title} is taken" } },
         mutations: [

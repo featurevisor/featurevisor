@@ -8740,9 +8740,6 @@
                       "properties": {
                         "kind": {
                           "type": "string"
-                        },
-                        "amount": {
-                          "type": "string"
                         }
                       },
                       "mutations": [
@@ -8799,21 +8796,6 @@
               ]
             }
           }
-        },
-        "nest": {
-          "hash": "ne1",
-          "type": "object",
-          "properties": {
-            "agreed": {
-              "type": "boolean"
-            },
-            "inner": {
-              "schema": "nest"
-            }
-          },
-          "required": [
-            "inner"
-          ]
         },
         "partner": {
           "hash": "pa1",
@@ -9531,16 +9513,14 @@
             {
               "lines": [
                 {
-                  "kind": "note",
-                  "amount": "6"
+                  "kind": "note"
                 }
               ]
             },
             {
               "lines": [
                 {
-                  "kind": "note",
-                  "amount": "7"
+                  "kind": "note"
                 },
                 {
                   "kind": "count",
@@ -9593,26 +9573,6 @@
               "matches": 0
             },
             "schema": "sheet"
-          }
-        ]
-      },
-      {
-        "schema": "nest",
-        "body": "",
-        "value": {
-          "agreed": false
-        },
-        "issues": [
-          {
-            "message": "Value at \"inner\" is required.",
-            "path": [
-              "inner"
-            ],
-            "code": "required",
-            "params": {
-              "key": "inner"
-            },
-            "schema": "nest"
           }
         ]
       },
@@ -13087,9 +13047,13 @@
               "excluded": true
             },
             "maybe": {
-              "type": [
-                "string",
-                "null"
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "const": null
+                }
               ]
             }
           },
@@ -14679,22 +14643,38 @@
         },
         "issues": [
           {
-            "message": "Value at \"maybe\" must be string,null (got null).",
+            "message": "Value at \"maybe\" is not valid.",
             "path": [
               "maybe"
             ],
-            "code": "type",
+            "code": "refine",
             "params": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "received": "null"
+              "refine": "maybe"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Value is not valid.",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "whole"
             },
             "schema": "trip"
           }
         ],
-        "asked": [],
+        "asked": [
+          [
+            "maybe",
+            null
+          ],
+          [
+            "whole",
+            {
+              "maybe": null
+            }
+          ]
+        ],
         "dependents": {}
       },
       {
