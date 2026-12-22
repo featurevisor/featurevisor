@@ -1364,8 +1364,9 @@ const keptRevision = (() => {
   return { context, schema: "order", value, steps };
 })();
 
-// A datafile merged into the first that keeps its revision and changes only a schema another one
-// references: a handle kept from the start of the one that references it says and does the new.
+// A datafile merged into the first that keeps its revision and changes only schemas another one
+// references, a constant that tells variants apart among them: a handle kept from the start of the
+// one that references them says and does the new.
 const keptRevisionMerged = (() => {
   const content = (schemas) => ({
     schemaVersion: "4",
@@ -1375,12 +1376,33 @@ const keptRevisionMerged = (() => {
     schemas,
   });
   const name = (more) => ({ hash: "n1", type: "string", ...more });
-  const properties = { name: { schema: "name" } };
-  const first = content({ guest: { hash: "g1", type: "object", properties }, name: name({}) });
-  const merge = content({ name: name({ trim: true, minLength: 2 }) });
+  const way = (by, field) => ({
+    type: "object",
+    properties: { by, [field]: { type: "string" } },
+    required: ["by", field],
+  });
+  const contact = {
+    oneOf: [way({ schema: "email" }, "address"), way({ const: "phone" }, "number")],
+  };
+  const properties = { name: { schema: "name" }, contact };
+  const first = content({
+    guest: { hash: "g1", type: "object", properties },
+    name: name({}),
+    email: { hash: "e1", const: "email" },
+  });
+  const merge = content({
+    name: name({ trim: true, minLength: 2 }),
+    email: { hash: "e2", const: "mail" },
+  });
   const f = createFeaturevisor({ datafile: first, logLevel: "fatal" });
   const handle = createSchemas(f).get("guest");
-  const values = [{ name: " Ada " }, { name: "A" }];
+  const values = [
+    { name: " Ada " },
+    { name: "A" },
+    { contact: { by: "email" } },
+    { contact: { by: "mail" } },
+    { contact: { by: "mail", address: "a@b.co" } },
+  ];
   const say = () => ({
     constraints: plain(handle.constraints),
     results: values.map((value) => {
@@ -1480,6 +1502,44 @@ const limits = (() => {
           },
         },
       },
+      // Branches whose list's items are limited by what is beside the list, which is read trimmed in
+      // one branch around them and not in the other.
+      labels: {
+        hash: "l1",
+        oneOf: [
+          {
+            type: "array",
+            items: {
+              type: "string",
+              maxLength: {
+                lookup: { table: { small: 1, large: 9 } },
+                key: { input: "size" },
+              },
+            },
+          },
+          { type: "array", items: { type: "integer" } },
+        ],
+      },
+      sized: {
+        hash: "s1",
+        oneOf: [
+          branch({ size: { type: "string" }, labels: { schema: "labels" } }),
+          branch({ size: { type: "string", trim: true }, labels: { schema: "labels" } }),
+        ],
+      },
+      // Text trimmed behind references, a choice with null, a list and open values.
+      short: { hash: "s2", type: "string", trim: true, minLength: 2 },
+      again: { hash: "s3", schema: "short" },
+      trims: {
+        hash: "s4",
+        type: "object",
+        properties: {
+          name: { schema: "again" },
+          nick: { oneOf: [{ schema: "short" }, { const: null }] },
+          tags: { type: "array", items: { schema: "short" } },
+          more: { type: "object", additionalProperties: { schema: "short" } },
+        },
+      },
       nest: {
         hash: "n1",
         type: "object",
@@ -1518,6 +1578,10 @@ const limits = (() => {
       "not",
       0,
     ],
+    ["sized", { size: " small ", labels: ["a"] }, "not", 0],
+    ["sized", { size: "small", labels: ["a"] }, "not", 0],
+    ["trims", { name: " x ", nick: " x ", tags: [" x "], more: { a: " x " } }, "not", 0],
+    ["trims", { name: " xy ", nick: null, tags: [], more: { a: " xy " } }, "not", 0],
   ].map(([schema, value, under, levels]) => ({
     schema,
     value,

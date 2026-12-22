@@ -21,12 +21,15 @@ export interface Variants {
 }
 
 interface Known {
-  /** The nodes the branches led to, since a reference can lead to another schema in a later datafile. */
-  readonly nodes: ReadonlyArray<unknown>;
+  /** The references that what is found rests on: the branches that are one, and their fields that are. */
+  readonly references: ReadonlyArray<unknown>;
+  /** The schemas those led through, since a later datafile can change any of them. */
+  readonly led: ReadonlyArray<unknown>;
+  /** Whose schemas they were last compared with, and in which edition, since asking that is cheaper. */
+  by: Resolve;
+  edition: number;
   readonly found?: Variants;
   readonly settled: Map<number, Node>;
-  /** Whether every branch is written in place, so the nodes it leads to never change. */
-  readonly fixed: boolean;
 }
 
 const known = new WeakMap<object, Known>();
@@ -60,28 +63,54 @@ function find(nodes: ReadonlyArray<unknown>, resolve: Resolve): Variants | undef
   return undefined;
 }
 
+const isReference = (node: unknown): boolean => typeof childOf(node, "schema") === "string";
+
+/** Every schema that references lead through, each once. */
+function ledThrough(references: ReadonlyArray<unknown>, resolve: Resolve): unknown[] {
+  const led: unknown[] = [];
+  for (const reference of references)
+    for (let at = reference; isReference(at); ) {
+      at = resolve.node((at as Node).schema as string);
+      if (led.indexOf(at) !== -1) break;
+      led.push(at);
+    }
+  return led;
+}
+
 function knownOf(node: Node, resolve: Resolve): Known | undefined {
   if (!Array.isArray(node.oneOf)) return undefined;
-  let entry = known.get(node);
-  // Asked on every validation of the node, so branches written in place are followed once.
-  if (entry && entry.fixed) return entry;
+  const entry = known.get(node);
+  // Asked on every validation of the node, so branches that reference nothing are followed once.
+  if (entry) {
+    if (entry.references.length === 0) return entry;
+    const edition = resolve.edition();
+    if (entry.by === resolve && entry.edition === edition) return entry;
+    const led = ledThrough(entry.references, resolve);
+    if (led.length === entry.led.length && led.every((each, index) => each === entry.led[index])) {
+      entry.by = resolve;
+      entry.edition = edition;
+      return entry;
+    }
+  }
   const nodes = node.oneOf.map((branch) => followNode(branch, resolve));
   // A branch that is the node itself would be a variant of itself without end, which lint refuses.
   if (nodes.indexOf(node) !== -1) return undefined;
-  if (!entry || entry.nodes.some((each, index) => each !== nodes[index])) {
-    // Only branches written in place, whose fields lead nowhere else either, can never
-    // change: a field's reference can give a branch the value that tells it apart.
-    const fixed = node.oneOf.every(
-      (branch) =>
-        childOf(branch, "schema") === undefined &&
-        Object.keys(fieldsOf(branch as Node)).every(
-          (key) => childOf(fieldsOf(branch as Node)[key], "schema") === undefined,
-        ),
-    );
-    entry = { nodes, found: find(nodes, resolve), settled: new Map(), fixed };
-    known.set(node, entry);
-  }
-  return entry;
+  // A field's reference can give a branch the value that tells it apart.
+  const fields = nodes.map((each) => {
+    const held = each ? fieldsOf(each) : {};
+    return Object.keys(held).map((key) => held[key]);
+  });
+  const references = node.oneOf.concat(...fields).filter(isReference);
+  const made = {
+    references,
+    led: ledThrough(references, resolve),
+    by: resolve,
+    edition: resolve.edition(),
+    found: find(nodes, resolve),
+    settled: new Map(),
+  };
+  known.set(node, made);
+  return made;
 }
 
 /** Whether a field holds an object: its own, a schema's it references, a nullable one or one with variants. */

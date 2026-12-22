@@ -219,6 +219,8 @@ export type Resolve = ((
   key: string,
 ) => { node: DatafileSchema; validate: Validate } | undefined) & {
   node: (key: string) => DatafileSchema | undefined;
+  /** A number that changes when any schema does, so what references led to stands while it stays. */
+  edition: () => number;
   /** A node's validator, compiled once for the node. */
   compile: (node: unknown) => Validate;
   fail: (failure: Failure) => void;
@@ -679,8 +681,14 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
 
 /** Whether a branch can read what is beside its value, as a limit looked up by a field there does. */
 function looksBeside(branch: unknown, resolve: Resolve): boolean {
-  const node = resolveNode(branch, resolve);
-  return !!node && (!!node.oneOf || !!node.mutations || readKeywords(node).length > 0);
+  let node = resolveNode(branch, resolve);
+  // What is beside a list is beside its items too, however many lists are in one another.
+  for (let depth = 0; node; depth++) {
+    if (node.oneOf || node.mutations || readKeywords(node).length > 0) return true;
+    if (depth === MAX_REFERENCE_DEPTH) return true;
+    node = resolveNode(node.items, resolve);
+  }
+  return false;
 }
 
 /**

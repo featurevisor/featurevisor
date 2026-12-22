@@ -324,6 +324,10 @@ export function getStore(f: Featurevisor): Store {
   };
   // Compiling reads the nodes of the schemas a node references without compiling them.
   resolve.node = entry;
+  resolve.edition = () => {
+    fresh();
+    return edition;
+  };
   resolve.compile = compile;
   // A schema that fails values closed says why once per datafile, as an error.
   resolve.fail = (failure: Failure) => {
@@ -402,10 +406,7 @@ export function getStore(f: Featurevisor): Store {
     holdsEntries: (key) => fact("entries", key, holdsEntries),
     contextMutates: (key) => fact("contextMutates", key, contextMutates),
     readsFormAgain: (key) => fact("formAgain", key, readsFormAgain),
-    edition() {
-      fresh();
-      return edition;
-    },
+    edition: resolve.edition,
     version(key) {
       const node = entry(key);
       return node ? (node.hash ?? node) : undefined;

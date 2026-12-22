@@ -170,7 +170,10 @@ const readers = new WeakMap<object, never>();
 function readerOf(schemasByKey: Record<string, unknown>): never {
   let reader = readers.get(schemasByKey);
   if (!reader) {
+    let asked = 0;
     reader = {
+      // Another each time, since the project's schemas can still be read in while some are checked.
+      edition: () => asked++,
       node: (key: string) => {
         const node = schemasByKey[key];
         return isSchemaNode(node) ? forVariants(node) : node;

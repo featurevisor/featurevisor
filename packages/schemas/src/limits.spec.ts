@@ -105,6 +105,26 @@ describe("what a request can make a validation do", () => {
     expect(result.issues.map(({ path }: { path: unknown }) => path)).toEqual([[1, "tags"]]);
   });
 
+  test("a list's items read what is beside the list, in each branch around it", () => {
+    const branch = (size: object) => ({
+      type: "object",
+      properties: { size: { type: "string", ...size }, labels: { schema: "labels" } },
+    });
+    const limit = { lookup: { table: { small: 1, large: 9 } }, key: { input: "size" } };
+    const text = { type: "string", maxLength: limit };
+    const integers = { type: "array", items: { type: "integer" } };
+    for (const items of [text, { type: "array", items: text }]) {
+      const s = schemasOf({
+        labels: { hash: "l", oneOf: [{ type: "array", items }, integers] },
+        sized: { hash: "s", oneOf: [branch({}), branch({ trim: true })] },
+      });
+      const labels = items === text ? ["a"] : [["a"]];
+      // Untrimmed the size has no limit, and trimmed it has one the label keeps.
+      const size = " small ";
+      expect(s.validate("sized", { size, labels }).value).toEqual({ size: "small", labels });
+    }
+  });
+
   test("a check in code beside many failing rows looks at each issue once", () => {
     const s = schemasOf({
       team: {
@@ -353,6 +373,25 @@ describe("listeners registered before the schemas instance", () => {
     const { f, heard } = setup("sticky_features_set");
     f.setStickyFeatures({ beta: { enabled: true } });
     expect(heard).toEqual([{ handle: [false, true], view: [false, true], issues: [] }]);
+  });
+
+  test("a constant that tells variants apart, in a schema the branches reference", () => {
+    const way = (by: object, field: string) => ({
+      type: "object",
+      properties: { by, [field]: { type: "string" } },
+      required: ["by", field],
+    });
+    const contact = {
+      hash: "c",
+      oneOf: [way({ schema: "email" }, "address"), way({ const: "phone" }, "number")],
+    };
+    const f = instance({ contact, email: { hash: "e", const: "email" } }) as Featurevisor;
+    const handle = (createSchemas(f) as any).get("contact");
+    const shown = (by: string) => handle.withInput({ by }).fieldKeys();
+    expect([shown("email"), shown("mail")]).toEqual([["address", "by"], ["by"]]);
+
+    f.setDatafile(datafile({ email: { hash: "m", const: "mail" } }, "2"));
+    expect([shown("email"), shown("mail")]).toEqual([["by"], ["address", "by"]]);
   });
 
   test("a datafile that keeps its revision and changes only a schema another one references", () => {
