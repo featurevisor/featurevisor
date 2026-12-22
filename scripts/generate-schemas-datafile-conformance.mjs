@@ -1330,6 +1330,8 @@ const byValue = (() => {
     ["sheet", "shapes=a&shapes=b"],
     // A schema that requires itself is filled in once.
     ["nest", ""],
+    // Nothing is known of a schema the datafile lacks.
+    ["gone", "a=1"],
   ].map(([schema, body, input]) => {
     const handle = instance().get(schema);
     const value = plain(
@@ -1380,6 +1382,12 @@ const byValue = (() => {
     ["transfer", "reference", { amount: 20, currency: "sek", method: "bank", giftNote: "Hi" }],
     ["transfer", "fee", { amount: 20, currency: "eur", method: "bank" }, {}, 11],
     ["transfer", "fee", { amount: 20, currency: "sek", method: "bank" }, {}, 11],
+    // A schema the datafile lacks, and a field its schema lacks, describe nothing and take no value.
+    ["gone", "", undefined, {}, { a: 1 }],
+    ["gone", "a.b", { a: { b: 1 } }, {}, 1],
+    ["cart", "nothing", undefined, {}, 1],
+    ["cart", "note.deeper", { note: "a" }, {}, 1],
+    ["cart", "lines.0.nothing", { lines: [{ nothing: 1 }] }, {}, 1],
   ].map(([schema, field, input, context = {}, value]) => {
     const root = instance(context).get(schema);
     const view = input === undefined ? root : root.withInput(input);
@@ -1402,15 +1410,19 @@ const byValue = (() => {
     };
   });
   const starts = [
-    { name: "A", co: {}, ref: {}, maybe: {}, rows: [{ extra: {} }] },
-    { name: "A", co: { name: "" }, ref: { name: " " }, maybe: { name: "" } },
-    { co: { name: "B" } },
+    ["person", { name: "A", co: {}, ref: {}, maybe: {}, rows: [{ extra: {} }] }],
+    ["person", { name: "A", co: { name: "" }, ref: { name: " " }, maybe: { name: "" } }],
+    ["person", { co: { name: "B" } }],
     // An excluded field starts with its value, for when it applies, so it is a value here.
-    { co: { note: "kept" }, ref: { name: "", note: "x" } },
-  ].map((saved) => ({
-    schema: "person",
+    ["person", { co: { note: "kept" }, ref: { name: "", note: "x" } }],
+    // A saved null is no value, a null row keeps its place, and a key the schema refuses is left out.
+    ["person", { name: null, maybe: null, rows: [null, { extra: null }], other: null }],
+    ["person", { rows: null }],
+    ["gone", { a: 1 }],
+  ].map(([schema, saved]) => ({
+    schema,
     saved,
-    startingValues: plain(instance().get("person").startingValues(saved)),
+    startingValues: plain(instance().get(schema).startingValues(saved)),
   }));
   // What a change at a path makes to validate again, for a group, a nested group, a list, a row, a
   // field inside a row and a path the schema lacks.

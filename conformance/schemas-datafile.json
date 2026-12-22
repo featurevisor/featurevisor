@@ -9615,6 +9615,22 @@
             "schema": "nest"
           }
         ]
+      },
+      {
+        "schema": "gone",
+        "body": "a=1",
+        "value": {},
+        "issues": [
+          {
+            "message": "Schema \"gone\" was not found.",
+            "path": [],
+            "code": "schemaNotFound",
+            "params": {
+              "schema": "gone"
+            },
+            "schema": "gone"
+          }
+        ]
       }
     ],
     "fields": [
@@ -10898,6 +10914,162 @@
         },
         "value": 11,
         "issues": []
+      },
+      {
+        "schema": "gone",
+        "field": "",
+        "context": {},
+        "path": "",
+        "renderAs": null,
+        "constraints": {},
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        },
+        "value": {
+          "a": 1
+        },
+        "issues": [
+          {
+            "message": "Schema \"gone\" was not found.",
+            "path": [],
+            "code": "schemaNotFound",
+            "params": {
+              "schema": "gone"
+            },
+            "schema": "gone"
+          }
+        ]
+      },
+      {
+        "schema": "gone",
+        "field": "a.b",
+        "input": {
+          "a": {
+            "b": 1
+          }
+        },
+        "context": {},
+        "path": "a.b",
+        "renderAs": null,
+        "constraints": {},
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        },
+        "value": 1,
+        "issues": [
+          {
+            "message": "Field \"a.b\" was not found in schema \"gone\".",
+            "path": [],
+            "code": "schemaNotFound",
+            "params": {
+              "schema": "gone",
+              "field": "a.b"
+            },
+            "schema": "gone"
+          }
+        ]
+      },
+      {
+        "schema": "cart",
+        "field": "nothing",
+        "context": {},
+        "path": "nothing",
+        "renderAs": null,
+        "constraints": {},
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        },
+        "value": 1,
+        "issues": [
+          {
+            "message": "Field \"nothing\" was not found in schema \"cart\".",
+            "path": [],
+            "code": "schemaNotFound",
+            "params": {
+              "schema": "cart",
+              "field": "nothing"
+            },
+            "schema": "cart"
+          }
+        ]
+      },
+      {
+        "schema": "cart",
+        "field": "note.deeper",
+        "input": {
+          "note": "a"
+        },
+        "context": {},
+        "path": "note.deeper",
+        "renderAs": null,
+        "constraints": {},
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        },
+        "value": 1,
+        "issues": [
+          {
+            "message": "Field \"note.deeper\" was not found in schema \"cart\".",
+            "path": [],
+            "code": "schemaNotFound",
+            "params": {
+              "schema": "cart",
+              "field": "note.deeper"
+            },
+            "schema": "cart"
+          }
+        ]
+      },
+      {
+        "schema": "cart",
+        "field": "lines.0.nothing",
+        "input": {
+          "lines": [
+            {
+              "nothing": 1
+            }
+          ]
+        },
+        "context": {},
+        "path": "lines.0.nothing",
+        "renderAs": null,
+        "constraints": {},
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [],
+          "missing": []
+        },
+        "value": 1,
+        "issues": [
+          {
+            "message": "Field \"lines.0.nothing\" was not found in schema \"cart\".",
+            "path": [],
+            "code": "schemaNotFound",
+            "params": {
+              "schema": "cart",
+              "field": "lines.0.nothing"
+            },
+            "schema": "cart"
+          }
+        ]
       }
     ],
     "starts": [
@@ -10975,6 +11147,40 @@
             "relationship": "spouse"
           }
         }
+      },
+      {
+        "schema": "person",
+        "saved": {
+          "name": null,
+          "maybe": null,
+          "rows": [
+            null,
+            {
+              "extra": null
+            }
+          ],
+          "other": null
+        },
+        "startingValues": {
+          "rows": [
+            null,
+            {}
+          ]
+        }
+      },
+      {
+        "schema": "person",
+        "saved": {
+          "rows": null
+        },
+        "startingValues": {}
+      },
+      {
+        "schema": "gone",
+        "saved": {
+          "a": 1
+        },
+        "startingValues": {}
       }
     ],
     "dependents": [

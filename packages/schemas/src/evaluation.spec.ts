@@ -556,4 +556,30 @@ describe("what a validation tells an application", () => {
     f.setContext({ country: "nl" });
     expect(handle.version).toBe(free);
   });
+
+  test("each method names itself when it is given options in another shape", () => {
+    const { s } = withForm({ type: "object", properties: { a: text } });
+    const handle: any = s.get("form", {
+      optionSources: [{ key: "a", path: "a", search: () => [], lookup: () => "a" }],
+    });
+    const field = handle.field("a");
+    const calls: [string, string, (options: unknown) => unknown][] = [
+      ["validate", "{ context, signal }", (options) => handle.validate({}, options)],
+      ["isValid", "{ context, signal }", (options) => handle.isValid({}, options)],
+      ["parse", "{ context, signal }", (options) => handle.parse({}, options)],
+      ["search", "{ context, signal }", (options) => field.search("", options)],
+      ["lookup", "{ context, signal }", (options) => field.lookup("a", options)],
+      ["withInput", "{ context }", (options) => handle.withInput({}, options)],
+      ["startingValues", "{ context }", (options) => handle.startingValues({}, options)],
+      ["fromFormData", "{ context }", (options) => handle.fromFormData("", options)],
+    ];
+    for (const [method, shape, call] of calls)
+      for (const [given, name] of [
+        [[], "a list"],
+        [new Date(0), "an instance of a class"],
+        [null, "null"],
+        ["nl", "string"],
+      ])
+        expect(() => call(given)).toThrow(`${method} takes its options as ${shape}, not ${name}.`);
+  });
 });
