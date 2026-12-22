@@ -865,8 +865,9 @@ export interface SchemaHandleBase<
   startingValues(saved?: unknown, options?: ViewOptions<TContext>): StartingValues<T>;
   /**
    * The fields, relative to this handle, that the conditions of its mutations
-   * and issues read, such as `accountType` or `items[].room`, for a form to
-   * watch or validate again when they change.
+   * and issues read, such as `accountType` or `items[].room`, and on the
+   * schema's handle those its checks in code and option sources say they read.
+   * A form watches them, or validates again when they change.
    */
   readonly reads: ReadonlyArray<string>;
   /**
