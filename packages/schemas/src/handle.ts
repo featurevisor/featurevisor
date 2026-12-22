@@ -2048,16 +2048,18 @@ const VIEW_OPTIONS = ["context"];
  */
 function checkOptions(method: string, options: unknown, keys: ReadonlyArray<string>): void {
   if (options === undefined) return;
+  const given = isPlainObject(options) ? Object.keys(options) : undefined;
+  // Every validation comes by here, so nothing is worded before something is wrong.
+  if (given && given.every((key) => keys.indexOf(key) !== -1)) return;
   const shape = `{ ${keys.join(", ")} }`;
-  if (!isPlainObject(options))
+  if (!given)
     throw new TypeError(
       `${method} takes its options as ${shape}, not ${options === null ? "null" : Array.isArray(options) ? "a list" : typeof options === "object" ? "an instance of a class" : typeof options}.`,
     );
-  const unknown = Object.keys(options).filter((key) => keys.indexOf(key) === -1);
-  if (unknown.length > 0)
-    throw new TypeError(
-      `${method} takes its options as ${shape}, and ${unknown.map((key) => `"${key}"`).join(", ")} ${unknown.length === 1 ? "is" : "are"} not one of them. A context goes in { context: { ... } }.`,
-    );
+  const unknown = given.filter((key) => keys.indexOf(key) === -1);
+  throw new TypeError(
+    `${method} takes its options as ${shape}, and ${unknown.map((key) => `"${key}"`).join(", ")} ${unknown.length === 1 ? "is" : "are"} not one of them. A context goes in { context: { ... } }.`,
+  );
 }
 
 /** A validation's value, as the rules read it, or a thrown `SchemaError`, waiting for a promise when there is one. */
