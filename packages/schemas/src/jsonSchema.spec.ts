@@ -211,6 +211,7 @@ function read(written: Node, value: unknown, schemas: Nodes): unknown {
       held.type === "object" ||
       (isNullable(held) && follow(held.oneOf[0], schemas).type === "object");
     if (!holds || !isObject(result[key]) || Object.keys(result[key]).length > 0) continue;
+    // The field that asks for another comes before it here, so what is not there is gone already.
     const asked = Object.keys(dependentRequired).some(
       (by) => result[by] !== undefined && dependentRequired[by].includes(key),
     );
@@ -281,7 +282,7 @@ function translate(node: Node, schemas: Nodes): Node | boolean {
 // Values
 
 const anything = () =>
-  pick<unknown>(["", "a", "ab", "abc", "c", "card", "bank", 0, 1, 2, 3, 1.5, -1]) ?? null;
+  pick<unknown>(["", "a", "ab", "abc", "c", "card", "bank", 0, 1, 2, 3, 1.5, -1]);
 const ODD = [true, false, null, ["a"], [1], { a: 1 }, {}];
 
 function valueFor(written: Node, schemas: Nodes, depth: number): unknown {
