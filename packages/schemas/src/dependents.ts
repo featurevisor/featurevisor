@@ -377,12 +377,14 @@ export function dependentsOf(node: unknown, resolve: Resolve): Dependents {
       )
         put(leads, by, read);
     });
+  // What each field names before any of this is added, since a walk reaches every step itself.
+  const own = new Map(Array.from(index, ([read, targets]) => [read, Array.from(targets)]));
   leads.forEach((_reads, by) => {
     // A set walks what is added to it on the way too.
     const found = new Set([by]);
     found.forEach((read) => (leads.get(read) || []).forEach((next) => found.add(next)));
     found.forEach((read) =>
-      (index.get(read) || []).forEach((target) => add(by, target, reaches(read, target))),
+      (own.get(read) || []).forEach((target) => add(by, target, reaches(read, target))),
     );
   });
   return { index, reaching };

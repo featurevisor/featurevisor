@@ -4350,7 +4350,6 @@ describe("what a handle tells a form", () => {
     expect(handle.dependents("accountType")).toEqual(["taxId"]);
     expect(handle.dependents("price")).toEqual(["deposit"]);
     expect(handle.dependents("deposit")).toEqual([]);
-    // A list of the caller's own, as form libraries take one.
     // One frozen list while it says the same, so it can be a memoized field's prop.
     const taxId = handle.dependents("accountType");
     expect(() => (taxId as string[]).push("mine")).toThrow(TypeError);
@@ -4360,6 +4359,27 @@ describe("what a handle tells a form", () => {
     expect(handle.dependents("email")).toEqual(["phone"]);
     expect(handle.dependents("phone")).toEqual(["email"]);
     expect(handle.dependents("nothing")).toEqual([]);
+  });
+
+  test("a long chain of fields that decide about one another is followed at once, in any order", () => {
+    const names = Array.from({ length: 1000 }, (_, at) => `field${at}`);
+    const mutations = names.slice(1).map((name, at) => ({
+      key: `hides ${name}`,
+      conditions: [{ input: names[at], operator: "exists" }],
+      operations: [{ op: "set", path: ["properties", name, "excluded"], value: true }],
+    }));
+    const chain = (listed: typeof mutations) => {
+      const properties = Object.fromEntries(names.map((name) => [name, { type: "string" }]));
+      const schema = { hash: "c1", type: "object", properties, required: [], mutations: listed };
+      return setup(undefined, datafile({ chain: schema } as never)).s.get("chain");
+    };
+
+    const handles = [chain(mutations), chain([...mutations].reverse())];
+    const started = Date.now();
+    for (const handle of handles) expect(handle.dependents(names[0])).toEqual(names.slice(1));
+
+    // About a third of a second, where carrying every step's fields through the others takes many.
+    expect(Date.now() - started).toBeLessThan(4000);
   });
 
   test("a row's dependents are that row's fields, in any path form", () => {
