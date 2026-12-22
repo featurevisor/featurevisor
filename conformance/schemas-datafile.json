@@ -11220,6 +11220,57 @@
             }
           }
         },
+        "way": {
+          "hash": "w1",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "card"
+                },
+                "holder": {
+                  "type": "string",
+                  "trim": true
+                }
+              },
+              "required": [
+                "by"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "by": {
+                  "const": "bank"
+                },
+                "iban": {
+                  "type": "string",
+                  "trim": true
+                }
+              },
+              "required": [
+                "by",
+                "iban"
+              ]
+            }
+          ]
+        },
+        "paid": {
+          "hash": "p1",
+          "type": "object",
+          "properties": {
+            "way": {
+              "schema": "way"
+            },
+            "ways": {
+              "type": "array",
+              "items": {
+                "schema": "way"
+              }
+            }
+          }
+        },
         "nest": {
           "hash": "n1",
           "type": "object",
@@ -11443,6 +11494,314 @@
         "under": "not",
         "levels": 0,
         "issues": []
+      },
+      {
+        "schema": "paid",
+        "value": {
+          "way": "card",
+          "ways": [
+            "card"
+          ]
+        },
+        "under": "not",
+        "levels": 0,
+        "issues": [
+          {
+            "message": "Value at \"way\" must be an object (got string).",
+            "path": [
+              "way"
+            ],
+            "code": "type",
+            "params": {
+              "type": "object",
+              "received": "string"
+            },
+            "schema": "paid"
+          },
+          {
+            "message": "Value at \"ways.0\" must be an object (got string).",
+            "path": [
+              "ways",
+              0
+            ],
+            "code": "type",
+            "params": {
+              "type": "object",
+              "received": "string"
+            },
+            "schema": "paid"
+          }
+        ]
+      },
+      {
+        "schema": "paid",
+        "value": {
+          "way": 1,
+          "ways": [
+            1
+          ]
+        },
+        "under": "not",
+        "levels": 0,
+        "issues": [
+          {
+            "message": "Value at \"way\" must be an object (got number).",
+            "path": [
+              "way"
+            ],
+            "code": "type",
+            "params": {
+              "type": "object",
+              "received": "number"
+            },
+            "schema": "paid"
+          },
+          {
+            "message": "Value at \"ways.0\" must be an object (got number).",
+            "path": [
+              "ways",
+              0
+            ],
+            "code": "type",
+            "params": {
+              "type": "object",
+              "received": "number"
+            },
+            "schema": "paid"
+          }
+        ]
+      },
+      {
+        "schema": "paid",
+        "value": {
+          "way": null,
+          "ways": [
+            null
+          ]
+        },
+        "under": "not",
+        "levels": 0,
+        "issues": [
+          {
+            "message": "Value at \"way\" must be an object (got null).",
+            "path": [
+              "way"
+            ],
+            "code": "type",
+            "params": {
+              "type": "object",
+              "received": "null"
+            },
+            "schema": "paid"
+          },
+          {
+            "message": "Value at \"ways.0\" must be an object (got null).",
+            "path": [
+              "ways",
+              0
+            ],
+            "code": "type",
+            "params": {
+              "type": "object",
+              "received": "null"
+            },
+            "schema": "paid"
+          }
+        ]
+      },
+      {
+        "schema": "paid",
+        "value": {
+          "way": true,
+          "ways": [
+            true
+          ]
+        },
+        "under": "not",
+        "levels": 0,
+        "issues": [
+          {
+            "message": "Value at \"way\" must be an object (got boolean).",
+            "path": [
+              "way"
+            ],
+            "code": "type",
+            "params": {
+              "type": "object",
+              "received": "boolean"
+            },
+            "schema": "paid"
+          },
+          {
+            "message": "Value at \"ways.0\" must be an object (got boolean).",
+            "path": [
+              "ways",
+              0
+            ],
+            "code": "type",
+            "params": {
+              "type": "object",
+              "received": "boolean"
+            },
+            "schema": "paid"
+          }
+        ]
+      },
+      {
+        "schema": "paid",
+        "value": {
+          "way": [
+            "card"
+          ],
+          "ways": [
+            [
+              "card"
+            ]
+          ]
+        },
+        "under": "not",
+        "levels": 0,
+        "issues": [
+          {
+            "message": "Value at \"way\" must be an object (got array).",
+            "path": [
+              "way"
+            ],
+            "code": "type",
+            "params": {
+              "type": "object",
+              "received": "array"
+            },
+            "schema": "paid"
+          },
+          {
+            "message": "Value at \"ways.0\" must be an object (got array).",
+            "path": [
+              "ways",
+              0
+            ],
+            "code": "type",
+            "params": {
+              "type": "object",
+              "received": "array"
+            },
+            "schema": "paid"
+          }
+        ]
+      },
+      {
+        "schema": "paid",
+        "value": {
+          "way": {},
+          "ways": [
+            {}
+          ]
+        },
+        "under": "not",
+        "levels": 0,
+        "issues": [
+          {
+            "message": "Value at \"ways.0.by\" is required.",
+            "path": [
+              "ways",
+              0,
+              "by"
+            ],
+            "code": "required",
+            "params": {
+              "key": "by"
+            },
+            "schema": "paid"
+          }
+        ]
+      },
+      {
+        "schema": "paid",
+        "value": {
+          "way": {
+            "by": "bank",
+            "iban": " x "
+          },
+          "ways": [
+            {
+              "by": "bank",
+              "iban": " x "
+            }
+          ]
+        },
+        "under": "not",
+        "levels": 0,
+        "issues": []
+      },
+      {
+        "schema": "paid",
+        "value": {
+          "way": {
+            "by": [
+              "bank"
+            ]
+          },
+          "ways": [
+            {
+              "by": [
+                "bank"
+              ]
+            }
+          ]
+        },
+        "under": "not",
+        "levels": 0,
+        "issues": [
+          {
+            "message": "Value at \"way.by\" must be one of card, bank.",
+            "path": [
+              "way",
+              "by"
+            ],
+            "code": "enum",
+            "params": {
+              "options": [
+                "card",
+                "bank"
+              ]
+            },
+            "schema": "paid"
+          },
+          {
+            "message": "Value at \"ways.0.by\" must be one of card, bank.",
+            "path": [
+              "ways",
+              0,
+              "by"
+            ],
+            "code": "enum",
+            "params": {
+              "options": [
+                "card",
+                "bank"
+              ]
+            },
+            "schema": "paid"
+          }
+        ]
+      },
+      {
+        "schema": "way",
+        "value": "card",
+        "under": "not",
+        "levels": 0,
+        "issues": [
+          {
+            "message": "Value must be an object (got string).",
+            "path": [],
+            "code": "type",
+            "params": {
+              "type": "object",
+              "received": "string"
+            },
+            "schema": "way"
+          }
+        ]
       }
     ],
     "names": [

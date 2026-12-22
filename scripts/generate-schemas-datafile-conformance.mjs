@@ -1551,6 +1551,19 @@ const limits = (() => {
           more: { type: "object", additionalProperties: { schema: "short" } },
         },
       },
+      // Objects a field tells apart, trimmed as they are read, where anything can be sent.
+      way: {
+        hash: "w1",
+        oneOf: [
+          branch({ by: { const: "card" }, holder: { type: "string", trim: true } }, ["by"]),
+          branch({ by: { const: "bank" }, iban: { type: "string", trim: true } }, ["by", "iban"]),
+        ],
+      },
+      paid: {
+        hash: "p1",
+        type: "object",
+        properties: { way: { schema: "way" }, ways: { type: "array", items: { schema: "way" } } },
+      },
       nest: {
         hash: "n1",
         type: "object",
@@ -1593,6 +1606,10 @@ const limits = (() => {
     ["sized", { size: "small", labels: ["a"] }, "not", 0],
     ["trims", { name: " x ", nick: " x ", tags: [" x "], more: { a: " x " } }, "not", 0],
     ["trims", { name: " xy ", nick: null, tags: [], more: { a: " xy " } }, "not", 0],
+    ...["card", 1, null, true, ["card"], {}, { by: "bank", iban: " x " }, { by: ["bank"] }].map(
+      (way) => ["paid", { way, ways: [way] }, "not", 0],
+    ),
+    ["way", "card", "not", 0],
   ].map(([schema, value, under, levels]) => ({
     schema,
     value,
