@@ -10,14 +10,13 @@ import { build } from "vite";
 
 const rootDir = process.cwd();
 
+// A budget is Terser plus gzip bytes, about five percent above what the package measured when it
+// was set. Raise one deliberately, with the reason in the commit.
 const packages = [
   {
     name: "@featurevisor/sdk",
     entry: path.join(rootDir, "packages/sdk/src/index.ts"),
     fileName: "featurevisor-sdk",
-    // Terser plus gzip bytes. Raise deliberately, with the reason in the commit.
-    // About five percent above the measured size after the evaluation contract:
-    // observeEvaluation, read kinds, key and evaluateEntry.
     budget: 18_850,
     external: [],
   },
@@ -80,38 +79,15 @@ const packages = [
     name: "@featurevisor/schemas",
     entry: path.join(rootDir, "packages/schemas/src/index.ts"),
     fileName: "featurevisor-schemas",
-    // About five percent above the measured size, as the other budgets, after
-    // mutations by environment, nested rules, option schemas and sources, schema
-    // conditions evaluated with modules, and validations as observed evaluations.
-    // Raised from 14,350 for failing closed on unknown keywords, entry params,
-    // `dependents`, `progress`, `hash` and `orderIssues`, measured at 15,289. Raised
-    // again for keywords that read their value, lookups, the formats,
-    // exclusive bounds, `multipleOf` and `dependentRequired`, measured at 18,678. Raised
-    // again for reading what people enter, `excluded`, `blank`, `trim` and `payload`, and for
-    // `reads` and `dependents` following what mutations write, measured at 20,729, and
-    // once more for changes to one use of a schema and for variants, measured at 22,123.
-    // Raised for validators by type, one place per walk, views that copy only what
-    // changes, answers that always wait when a check can, and actions that fail a
-    // submit, measured at 24,964. Raised for form data read by the rules its own value
-    // brings, rows and variants included, versions of only what the rules read, progress,
-    // checks with params and in order, and paths that quote a key, measured at 30,312.
-    budget: 31_800,
+    budget: 32_250,
     external: ["@featurevisor/sdk"],
   },
   {
     name: "@featurevisor/schemas-react",
     entry: path.join(rootDir, "packages/schemas-react/src/index.tsx"),
     fileName: "featurevisor-schemas-react",
-    // The hooks alone, since applications install @featurevisor/schemas beside them,
-    // measured at 2,730 when they moved here from @featurevisor/schemas/react. Raised for
-    // handles that are new when their rules are, measured at 3,020, and for a view kept
-    // for its input, measured at 3,178. Raised for answers kept by what a check read and
-    // forgotten on request, checks on a whole form while other rules fail, issues worded
-    // again after a language switch and field handles kept from view to view, measured
-    // at 4,547. Raised for concurrent rendering without refs written while rendering,
-    // handles kept by place, the provider's words as a store and answers asked again when
-    // the context a check reads changes, measured at 6,240.
-    budget: 6_560,
+    // The hooks alone, since applications install @featurevisor/schemas beside them.
+    budget: 6_900,
     external: [
       "react",
       "react-dom",

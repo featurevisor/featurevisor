@@ -371,6 +371,16 @@ function createAnswerKeeper(onForget: () => void): AnswerKeeper {
   const inputKey = keyOnce();
   const contextKey = keyOnce();
 
+  // An answer is kept by all its check read, which for one that reads the input is the whole form,
+  // so a form open all day lets go of those nobody has asked for in a while. A call still under way
+  // stays, since others may wait for it.
+  const keep = (call: Call) => {
+    calls.set(call.id, call);
+    if (calls.size <= MAX_ANSWERS) return;
+    for (const [id, { answered }] of Array.from(calls))
+      if (answered && id !== call.id && calls.size > MAX_ANSWERS / 2) calls.delete(id);
+  };
+
   const wrap: CheckWrapper = (owner, check) =>
     function ask(value, info): unknown {
       let reads = seen.get(owner);
@@ -391,7 +401,12 @@ function createAnswerKeeper(onForget: () => void): AnswerKeeper {
         ].join("\u0000");
       const id = idOf();
       const kept = calls.get(id);
-      if (kept && kept.answered) return kept.answer;
+      if (kept && kept.answered) {
+        // The answers asked for last stay longest.
+        calls.delete(id);
+        calls.set(id, kept);
+        return kept.answer;
+      }
 
       let call = kept;
       let answer: Promise<unknown>;
@@ -426,7 +441,7 @@ function createAnswerKeeper(onForget: () => void): AnswerKeeper {
         // What it read while answering keys its answer.
         const asked: Call = { key: owner.key, id: idOf(), answered: false, waiting: 0 };
         if (!isPromise(outcome)) {
-          calls.set(asked.id, { ...asked, answered: true, answer: outcome });
+          keep({ ...asked, answered: true, answer: outcome });
           return outcome;
         }
         // It is kept by what it read by the end, unless it was forgotten, and a newer call took
@@ -435,7 +450,7 @@ function createAnswerKeeper(onForget: () => void): AnswerKeeper {
           const held = calls.get(asked.id) === asked;
           if (held) calls.delete(asked.id);
           asked.id = idOf();
-          if (held && answered && !calls.has(asked.id)) calls.set(asked.id, asked);
+          if (held && answered && !calls.has(asked.id)) keep(asked);
           asked.promise = undefined;
         };
         answer = asked.promise = outcome.then(
@@ -450,7 +465,7 @@ function createAnswerKeeper(onForget: () => void): AnswerKeeper {
           },
         );
         asked.controller = controller;
-        calls.set(asked.id, asked);
+        keep(asked);
         call = asked;
       }
 
@@ -646,6 +661,9 @@ interface Family {
  */
 const MAX_FAMILY_FIELDS = 10_000;
 
+/** The most answers of checks a component keeps, past which it lets go of the half asked for longest ago. */
+const MAX_ANSWERS = 2_000;
+
 /** The handles a family keeps for one field, one per value, such as a value typed and the value saved. */
 const MAX_FIELD_VALUES = 4;
 
@@ -745,7 +763,8 @@ interface ViewContext {
  * that asks.
  */
 class HookHandle {
-  private readonly handles = new Map<SchemaHandleImpl, HookHandle>();
+  /** Its fields' wrappers, each kept as long as the handle it wraps, which forgets rows nobody asks for. */
+  private readonly handles = new WeakMap<SchemaHandleImpl, HookHandle>();
   private listed?: { keys: ReadonlyArray<string>; fields: HookHandle[] };
   /** The latest views, each kept while its input, its context and the rules are the same. */
   private views?: Array<{ input: unknown; given: string; version: string; view: HookHandle }>;

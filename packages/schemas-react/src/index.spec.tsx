@@ -271,18 +271,18 @@ describe("useSchema", () => {
       </FeaturevisorProvider>,
     );
 
-    const older = handle.validate({ username: "fah" });
-    const newer = handle.validate({ username: "fahad" });
-    answers.get("fahad")!(false);
-    answers.get("fah")!(true);
+    const older = handle.validate({ username: "use" });
+    const newer = handle.validate({ username: "user-1" });
+    answers.get("user-1")!(false);
+    answers.get("use")!(true);
 
     const [olderResult, newerResult] = await Promise.all([older, newer]);
     expect(newerResult.issues[0].params).toEqual({ refine: "usernameFree" });
     // The older validation settles with the newer one's result.
     expect(olderResult).toBe(newerResult);
 
-    await handle.validate({ username: "fahad" });
-    expect(asked).toEqual(["fah", "fahad"]);
+    await handle.validate({ username: "user-1" });
+    expect(asked).toEqual(["use", "user-1"]);
   });
 
   test("any number of overlapping validations settle with the newest one's result", async () => {
@@ -312,7 +312,7 @@ describe("useSchema", () => {
     const names = (...usernames: string[]) => usernames.map((username) => ({ username }));
 
     const results = await Promise.all(
-      names("fah", "fahad", "fahad1", "taken").map((value) => handle.validate(value)),
+      names("use", "user-1", "user-11", "taken").map((value) => handle.validate(value)),
     );
     expect(results[3].issues[0].params).toEqual({ refine: "usernameFree" });
     for (const result of results) expect(result).toBe(results[3]);
@@ -1071,7 +1071,7 @@ describe("the hook's handle", () => {
       remove(type, listener, options);
     };
 
-    const older = handle.validate({ username: "fahad" }, { signal: outer.signal });
+    const older = handle.validate({ username: "user-1" }, { signal: outer.signal });
     // A handle whose check can wait rejects for an error before its checks, as it does after them.
     await expect(handle.validate({ username: "fa" })).rejects.toThrow("translator broke");
 
@@ -1714,10 +1714,10 @@ describe("useValidation", () => {
     expect(latest.validating).toBe(false);
     expect(latest.issues[0].code).toBe("refine");
 
-    act(() => setName("fahad"));
+    act(() => setName("user-1"));
     await act(() => wait(40));
-    expect(latest).toEqual({ value: "fahad", validating: false });
-    expect(asked).toEqual(["taken", "fahad"]);
+    expect(latest).toEqual({ value: "user-1", validating: false });
+    expect(asked).toEqual(["taken", "user-1"]);
   });
 });
 
@@ -2945,6 +2945,36 @@ describe("option sources in React", () => {
     expect(await handle.validate({ city: "Amsterdam" })).toEqual({ value: { city: "Amsterdam" } });
     expect(calls).toEqual(["Atlantis", "Amsterdam"]);
   });
+
+  test("a form open all day keeps the answers asked for last, never each one it had", async () => {
+    const calls: string[] = [];
+    const served = {
+      key: "served",
+      path: "city",
+      check: async (city: string) => calls.push(city) > 0,
+    };
+    let handle!: ReturnType<typeof useSchema>;
+    function Form() {
+      handle = useSchema("profile", { refine: [served] });
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={profileSdk()}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
+
+    for (let at = 0; at < 2_500; at++) {
+      await handle.validate({ city: `city-${at}` });
+      // Asked for all along, as a value the form keeps is.
+      await handle.validate({ city: "city-0" });
+    }
+    expect(calls).toHaveLength(2_500);
+    await handle.validate({ city: "city-2400" });
+    expect(calls).toHaveLength(2_500);
+    await handle.validate({ city: "city-1" });
+    expect(calls).toHaveLength(2_501);
+  });
 });
 
 describe("concurrent rendering", () => {
@@ -3221,17 +3251,17 @@ describe("StrictMode and older React", () => {
         </FeaturevisorProvider>
       </React.StrictMode>
     );
-    const view = render(tree("fahad"));
+    const view = render(tree("user-1"));
     await act(() => wait(10));
-    expect(latest).toEqual({ value: "fahad", validating: false });
+    expect(latest).toEqual({ value: "user-1", validating: false });
 
     view.rerender(tree("taken"));
     await act(() => wait(10));
     expect(latest.issues[0].params).toEqual({ refine: "usernameFree" });
-    view.rerender(tree("fahad"));
+    view.rerender(tree("user-1"));
     await act(() => wait(10));
-    expect(latest).toEqual({ value: "fahad", validating: false });
-    expect(asked).toEqual(["fahad", "taken"]);
+    expect(latest).toEqual({ value: "user-1", validating: false });
+    expect(asked).toEqual(["user-1", "taken"]);
 
     // A datafile that changes the schema renders it again, and its rules apply at once.
     expect(view.getByTestId("minLength").textContent).toBe("3");
