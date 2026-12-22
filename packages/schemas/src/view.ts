@@ -8,7 +8,6 @@ import {
   mutatedRules,
   referenceOf,
   requiredKeys,
-  resolveNode,
   sameJson,
   soleBranch,
   followNode,
@@ -29,12 +28,13 @@ import {
   formatSteps,
   joinKey,
   joinPaths,
+  MAX_PATH_STEPS,
   parsePath,
   setOwn,
   type PathStep,
 } from "./paths.js";
-import { variantFor, variantsOf } from "./variants.js";
-import { getOptions, isObjectNode, nonNullBranch, takesNull } from "./derived.js";
+import { holdsObject, variantFor, variantsOf } from "./variants.js";
+import { getOptions, takesNull } from "./derived.js";
 import type { SchemaOption } from "./types.js";
 
 type Node = Record<string, unknown>;
@@ -495,8 +495,9 @@ function paramsReadOutside(params: unknown): boolean {
 /** How far past the end of a list a value is placed, so an index from a request cannot grow one without bound. */
 const MAX_PLACE_GAP = 1024;
 
-/** Whether `place` can put a value at a path in values: no index lies far past the end of its list. */
+/** Whether `place` can put a value at a path in values: it is not too long, and no index lies far past the end of its list. */
 export function canPlace(values: unknown, steps: ReadonlyArray<PathStep>): boolean {
+  if (steps.length > MAX_PATH_STEPS) return false;
   let current = values;
   for (const step of steps) {
     if (step.kind === "key") current = childOf(current, step.key);
@@ -509,17 +510,28 @@ export function canPlace(values: unknown, steps: ReadonlyArray<PathStep>): boole
   return true;
 }
 
-/** A copy of values with a value at a path, so the fields around it read as they will. `[]` and `*` name no one place. */
+/**
+ * Values with a value at a path, so the fields around it read as they will:
+ * the values themselves where they hold it already, as they do for every field
+ * of a form but the one that changes, or a copy. `[]` and `*` name no one place.
+ */
 export function place(values: unknown, steps: ReadonlyArray<PathStep>, value: unknown): unknown {
   if (steps.length === 0) return value;
   const [step, ...rest] = steps;
   if (step.kind === "key") {
-    return assignOwn({}, values, { [step.key]: place(childOf(values, step.key), rest, value) });
+    const held = childOf(values, step.key);
+    const placed = place(held, rest, value);
+    // A key it lacks and one that holds undefined are both absent.
+    if (Object.is(placed, held) && isPlainObject(values)) return values;
+    return assignOwn({}, values, { [step.key]: placed });
   }
   if (step.kind === "index") {
-    const list = Array.isArray(values) ? values.slice() : [];
-    list[step.index] = place(list[step.index], rest, value);
-    return list;
+    const list: unknown[] = Array.isArray(values) ? values : [];
+    const placed = place(list[step.index], rest, value);
+    if (step.index < list.length && Object.is(placed, list[step.index])) return values;
+    const copy = list.slice();
+    copy[step.index] = placed;
+    return copy;
   }
   return values;
 }
@@ -727,8 +739,8 @@ function changedFields(
  * malformed, so what can change that field's rules changes the entry's answer,
  * and any rule reads an excluded field as absent.
  */
-export function dependentsOf(node: unknown, resolve: Resolve): Map<string, string[]> {
-  const index = new Map<string, string[]>();
+export function dependentsOf(node: unknown, resolve: Resolve): Map<string, Set<string>> {
+  const index = new Map<string, Set<string>>();
   const entries: { reads: string[]; target: string }[] = [];
   // The fields whose exclusion a field decides, by that field.
   const hides: { by: string; field: string }[] = [];
@@ -737,9 +749,9 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
   const rewritten: string[] = [];
   const add = (read: string, target: string) => {
     if (!target || target === read) return;
-    const list = index.get(read);
-    if (!list) index.set(read, [target]);
-    else if (list.indexOf(target) === -1) list.push(target);
+    const targets = index.get(read);
+    if (targets) targets.add(target);
+    else index.set(read, new Set([target]));
   };
   const visit = (current: unknown, at: string, seen: string[], owner?: string): void => {
     if (!isNode(current)) return;
@@ -810,7 +822,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
   visit(node, "", []);
   // An optional object left with no values once read is not there, so each field inside one
   // decides whether its own fields are asked for, at every depth.
-  const holdsObject = (field: unknown): boolean => {
+  const canHoldObject = (field: unknown): boolean => {
     const target =
       isNode(field) && typeof field.schema === "string" ? referenceOf(field, resolve) : field;
     return (
@@ -818,7 +830,11 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
       (target.type === "object" || isNode(target.properties) || Array.isArray(target.oneOf))
     );
   };
-  const ownFields = (current: unknown, seen: string[], found: string[] = []): string[] => {
+  const ownFields = (
+    current: unknown,
+    seen: string[],
+    found: Set<string> = new Set(),
+  ): Set<string> => {
     if (!isNode(current)) return found;
     const key = current.schema;
     if (typeof key === "string")
@@ -826,13 +842,12 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
         ? ownFields(referenceOf(current, resolve), [...seen, key], found)
         : found;
     if (isNode(current.properties))
-      for (const name of Object.keys(current.properties))
-        if (found.indexOf(name) === -1) found.push(name);
+      for (const name of Object.keys(current.properties)) found.add(name);
     if (Array.isArray(current.oneOf))
       for (const branch of current.oneOf) ownFields(branch, seen, found);
     return found;
   };
-  const inside = (current: unknown, at: string, seen: string[], found: string[]): void => {
+  const inside = (current: unknown, at: string, seen: string[], found: Set<string>): void => {
     if (!isNode(current)) return;
     const key = current.schema;
     if (typeof key === "string") {
@@ -842,7 +857,7 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
     }
     forEachChild(current, (child, name, many) => {
       const path = childPath(at, name, many);
-      if ((name || many) && found.indexOf(path) === -1) found.push(path);
+      if (name || many) found.add(path);
       inside(child, path, seen, found);
     });
   };
@@ -863,11 +878,11 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
         current.required.indexOf(name) !== -1 &&
         rewritten.indexOf(at) === -1 &&
         !takesNull(child, resolve);
-      if (name && !always && holdsObject(child)) {
-        const fields = ownFields(child, seen).map((field) => joinKey(path, field));
-        const found: string[] = [];
+      if (name && !always && canHoldObject(child)) {
+        const fields = Array.from(ownFields(child, seen), (field) => joinKey(path, field));
+        const found = new Set<string>();
         inside(child, path, seen, found);
-        for (const read of found) for (const field of fields) add(read, field);
+        found.forEach((read) => fields.forEach((field) => add(read, field)));
       }
       optionals(child, path, seen);
     });
@@ -878,17 +893,19 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, strin
   for (const { reads, target } of entries) {
     for (const read of reads) add(read, target);
     for (const [changed, fields] of shaped)
-      if (fields.some((field) => reads.indexOf(field) !== -1)) add(changed, target);
+      if (reads.some((read) => fields.has(read))) add(changed, target);
   }
   // Rules read an excluded field as absent, so what decides that decides what they answer too,
   // through as many fields as exclude one another in turn.
-  const size = () => Array.from(index.values()).reduce((sum, { length }) => sum + length, 0);
+  const size = () => Array.from(index.values()).reduce((sum, targets) => sum + targets.size, 0);
   for (let before = -1; hides.length > 0 && before !== size(); ) {
     before = size();
-    for (const { by, field } of hides)
+    for (const { by, field } of hides) {
+      const [dot, bracket] = [`${field}.`, `${field}[`];
       for (const [read, fields] of Array.from(index.entries()))
-        if (read === field || read.startsWith(`${field}.`) || read.startsWith(`${field}[`))
-          fields.slice().forEach((target) => add(by, target));
+        if (read === field || read.startsWith(dot) || read.startsWith(bracket))
+          Array.from(fields).forEach((target) => add(by, target));
+    }
   }
   return index;
 }
@@ -945,23 +962,6 @@ export interface Progress {
   readonly missing: ReadonlyArray<string>;
 }
 
-/**
- * The fields required now in a value, by dots with each row's index, with
- * each node's matching mutations applied for the value at it, inside the
- * objects and rows the value holds, and those of them without a value. A
- * field with `undefined` is absent, as validation reads it.
- */
-/** Whether a field holds an object: its own, a schema's it references, a nullable one or one with variants. */
-function holdsObject(field: unknown, resolve: Resolve): boolean {
-  const node = resolveNode(field, resolve);
-  return Boolean(
-    node &&
-    (isObjectNode(node) ||
-      variantsOf(node, resolve) !== undefined ||
-      isObjectNode(nonNullBranch(node, resolve))),
-  );
-}
-
 function isEmptyList(value: unknown): boolean {
   return Array.isArray(value) && value.length === 0;
 }
@@ -978,6 +978,12 @@ function isChoice(field: unknown, value: unknown, resolve: Resolve): boolean {
   return Array.isArray(value) ? value.some(offered) : offered(value);
 }
 
+/**
+ * The fields required now in a value, by dots with each row's index, with
+ * each node's matching mutations applied for the value at it, inside the
+ * objects and rows the value holds, and those of them without a value. A
+ * field with `undefined` is absent, as validation reads it.
+ */
 export function progressOf(
   node: unknown,
   value: unknown,

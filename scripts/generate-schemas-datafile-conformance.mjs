@@ -1408,6 +1408,125 @@ const paths = [
   return { schema: "subscription", field, path: handle.path, name: handle.name };
 });
 
+// What a request can make a schema do, on a datafile of its own, where a schema leads to itself.
+// Nothing here nests in the file, since some languages' JSON readers stop at a hundred levels: a
+// runner puts each value `levels` deep under `under`, and reports how deep the read value is.
+const limits = (() => {
+  const branch = (properties, required = []) => ({ type: "object", properties, required });
+  const datafile = {
+    schemaVersion: "4",
+    revision: "1",
+    segments: {},
+    features: {},
+    schemas: {
+      // Every branch leads back to the schema, so trying each at every level doubles the work.
+      rule: {
+        hash: "r1",
+        oneOf: [
+          branch({ not: { schema: "rule" }, a: { type: "string" } }),
+          branch({ not: { schema: "rule" }, b: { type: "string", trim: true } }, ["b"]),
+        ],
+      },
+      // Branches that a value beside the field tells apart, in a list of rows holding equal values.
+      rows: {
+        hash: "r2",
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            size: { type: "string" },
+            tags: {
+              oneOf: [
+                {
+                  type: "array",
+                  items: { type: "string" },
+                  maxItems: {
+                    lookup: { table: { small: 1, large: 2 } },
+                    key: { input: "size" },
+                  },
+                },
+                { type: "array", items: { type: "string" }, minItems: 9 },
+              ],
+            },
+          },
+        },
+      },
+      nest: {
+        hash: "n1",
+        type: "object",
+        properties: { a: { schema: "nest" }, b: { type: "string" }, c: { type: "string" } },
+        mutations: [
+          {
+            key: "both",
+            conditions: [{ input: "b", operator: "exists" }],
+            operations: [{ op: "append", path: ["required"], value: "c" }],
+          },
+        ],
+      },
+    },
+  };
+  const instance = () => createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }));
+  const nest = (value, under, levels) => {
+    for (let level = 0; level < levels; level++) value = { [under]: value };
+    return value;
+  };
+  const depthOf = (value, under) => {
+    let depth = 0;
+    for (; value && value[under] !== undefined; value = value[under]) depth++;
+    return depth;
+  };
+  const issues = (result) => plain(result.issues || []);
+  const values = [
+    ["rule", { a: "x" }, "not", 40],
+    ["rule", { c: 1 }, "not", 40],
+    [
+      "rows",
+      [
+        { size: "large", tags: ["a", "b"] },
+        { size: "small", tags: ["a", "b"] },
+        { size: "large", tags: ["a", "b"] },
+      ],
+      "not",
+      0,
+    ],
+  ].map(([schema, value, under, levels]) => ({
+    schema,
+    value,
+    under,
+    levels,
+    issues: issues(instance().validate(schema, nest(value, under, levels))),
+  }));
+  // A name is read up to 256 steps, whatever comes after it, so what comes back is that deep or nothing.
+  const names = [
+    [100, "b"],
+    [255, "b"],
+    [256, "b"],
+    [20000, "b"],
+  ].map(([times, last]) => {
+    const value = instance()
+      .get("nest")
+      .fromFormData([[`${"a.".repeat(times)}${last}`, "x"]]);
+    return { schema: "nest", repeat: "a.", times, last, under: "a", depth: depthOf(value, "a") };
+  });
+  // A field's path past the limit is judged alone, and nothing depends on it.
+  const fields = [3, 300, 20000].map((times) => {
+    const path = `${"a.".repeat(times)}b`;
+    const handle = instance().get("nest");
+    const view = handle.withInput({ b: "x" });
+    return {
+      schema: "nest",
+      input: { b: "x" },
+      repeat: "a.",
+      times,
+      last: "b",
+      value: 1,
+      issues: issues(view.field(path).validate(1)),
+      dependents: times > 256 ? [...view.dependents(path)] : undefined,
+    };
+  });
+  return { datafile, values, names, fields };
+})();
+
 const fixture = {
   kind: "featurevisor.schemas-datafile",
   schemaVersion: 1,
@@ -1427,6 +1546,7 @@ const fixture = {
   translations,
   updates,
   codes,
+  limits,
 };
 const text = `${JSON.stringify(fixture, null, 2)}\n`;
 

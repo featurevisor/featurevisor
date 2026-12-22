@@ -1107,6 +1107,16 @@ these behaviours sit beside them:
   closed with a `refineError` issue and a `schema_reference_depth`
   diagnostic. A loop of references at one value, which lint rejects, reaches
   the limit too.
+- What a request can make a validation do is bounded by its size. A branch of
+  a `oneOf` judges a value once per validation, whichever branches lead to it,
+  so a schema whose branches lead back to it takes as long as the value is
+  big, not twice as long with every level. A path of more than 256 steps
+  reaches nothing a form holds: `fromFormData` skips a longer name, a field
+  with a longer path is judged alone, whatever the view holds, and has no
+  `dependents`. An issue's place is found among many others without comparing
+  the two lists, and a package keeps the rules of at most 256 combinations of
+  a node's mutations, since a value chooses the combination. `limits` in
+  `schemas-datafile.json` pins what each answers, in the time a test has.
 - A `type` the package does not know fails every value with a `type` issue.
 - A field's handle given no value, `undefined` in JavaScript, reads the field
   as absent. It passes unless the object around the field requires it, and
@@ -1285,6 +1295,12 @@ true`, is a field no rule judges: `field` gives its handle, which takes any
   it refuses. Its diagnostic is `schema_keyword_unsupported` with `keyword:
 "conditions"` and the construct in words. The SDK's module API says which
   construct, through `findUnsupportedCondition`.
+- What a handle or a view answered is kept while the datafile, the context,
+  the sticky values and the modules stay as they are. The SDK's module API
+  counts their changes, through `getGeneration`, and counts one before any
+  listener hears of it. So a listener for `datafile_set`, `context_set` or a
+  sticky event that the application registered before the package was created
+  reads the new rules from a handle it holds, as one registered later does.
 - A schema that fails values closed says why with an `error` diagnostic, once
   per datafile revision: a pattern that does not compile
   (`schema_pattern_unsupported`), a keyword or format it does not read

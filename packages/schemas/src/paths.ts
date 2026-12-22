@@ -55,6 +55,13 @@ export type PathStep =
 // An index is at most nine digits, so every SDK holds it in a 32 bit integer, and a longer number is a key.
 const INDEX = /^(0|[1-9][0-9]{0,8})$/;
 
+/**
+ * The most steps of a path a form name or a field can place a value by, twice
+ * what a value can nest through references, so a name a request makes up never
+ * runs the stack out.
+ */
+export const MAX_PATH_STEPS = 256;
+
 /** Whether `parsePath` reads a key as that one key, so `2fa` does and `2`, `*` and `a.b` do not. */
 export function readsAsKey(key: string): boolean {
   return key !== "" && key !== "*" && !INDEX.test(key) && !/[.[\]]/.test(key);
@@ -213,6 +220,39 @@ export function isAtOrInside(
     if (String(inner[index]) !== String(outer[index])) return false;
   }
   return true;
+}
+
+/**
+ * Paths by their steps, which says whether any of them sits at or inside a
+ * place without looking at each, since a long list can have as many issues as
+ * it has places to ask about.
+ */
+export class PathTree {
+  private readonly root: PathPart = { inside: new Map() };
+  private any = false;
+
+  add(path: ReadonlyArray<PathKey>): void {
+    let part = this.root;
+    this.any = true;
+    for (const step of path) {
+      const key = String(step);
+      let next = part.inside.get(key);
+      if (!next) part.inside.set(key, (next = { inside: new Map() }));
+      part = next;
+    }
+  }
+
+  /** Whether a path added is `path`, or one inside it. */
+  reaches(path: ReadonlyArray<PathKey>): boolean {
+    let part: PathPart | undefined = this.root;
+    for (let index = 0; part && index < path.length; index++)
+      part = part.inside.get(String(path[index]));
+    return this.any && !!part;
+  }
+}
+
+interface PathPart {
+  readonly inside: Map<string, PathPart>;
 }
 
 /** Whether a concrete path matches a path with `[]` and `*` steps, at or inside it. */

@@ -45,8 +45,10 @@ import {
   hasOwn,
   isAtOrInside,
   matchesSteps,
+  MAX_PATH_STEPS,
   ownValue,
   parsePath,
+  PathTree,
   readsAsKey,
   setOwn,
   type PathStep,
@@ -100,7 +102,7 @@ const NO_CHECKS: Check[] = [];
 const unchanged: Adjust = (node) => node;
 
 /** How many field handles a handle keeps for the paths asked of it. */
-const MAX_FIELD_HANDLES = 1024;
+const MAX_FIELD_HANDLES = 4096;
 
 /** How many lists of dependents an instance keeps, since each row a path names can have its own. */
 const MAX_LISTS = 10_000;
@@ -118,6 +120,20 @@ function copied(value: unknown): unknown {
   const copy: Record<string, unknown> = {};
   for (const key of Object.keys(value)) setOwn(copy, key, copied(value[key]));
   return copy;
+}
+
+/** Whether a value is an object or a list, which a caller could change once it is handed on. */
+function isObject(value: unknown): boolean {
+  return typeof value === "object" && value !== null;
+}
+
+/** Whether two contexts hold the same values. */
+function sameValues(one: Context, other: Context): boolean {
+  const keys = Object.keys(one);
+  return (
+    keys.length === Object.keys(other).length &&
+    keys.every((key) => hasOwn(other, key) && Object.is(one[key], other[key]))
+  );
 }
 
 const NO_PROGRESS: Progress = Object.freeze({ required: EMPTY_LIST, missing: EMPTY_LIST });
@@ -152,6 +168,20 @@ interface ViewShared {
   readonly adjusted: Adjusted;
   /** The values as the rules read them, once a handle has asked. */
   read?: { readonly values: unknown };
+  judged?: Judged;
+}
+
+/**
+ * What validating the fields of a view needs of its own values, worked out
+ * once while each field is validated with the value the view holds for it, as
+ * a form's are, and kept for the context the rules were answered with.
+ */
+interface Judged {
+  readonly context: Context;
+  /** The values as validating reads them. */
+  readonly values: unknown;
+  /** Where the issue entries report in them, once a field has asked. */
+  entries?: PathTree;
 }
 
 /** Where a field sits, and how its value is read there. */
@@ -180,6 +210,8 @@ interface Whole {
   readonly at: Position;
   /** The field's path from the view's root. */
   readonly inside: PathKey[];
+  /** What is kept of the input, where the field's value is the one the view holds. */
+  readonly judged?: Judged;
 }
 
 /** What a handle describes: its node, in a view resolved, and where its field stands. */
@@ -505,24 +537,30 @@ function validationAnswer(
 }
 
 /**
- * A schema's handle, or a field's. Everything it does reads the current
- * datafile when it is used, so it stays right for the life of an application.
- */
-/**
  * The issues a field's own node cannot report: those the entries of the
  * objects around it report about the field, or a field inside it, judged on
  * the view's whole input. Their paths start at the field, as its own do.
  */
-function entriesAround({ validate, value, at, inside }: Whole, run: Run): void {
-  const around: Run = {
+function entriesAround({ validate, value, at, inside, judged }: Whole, run: Run): void {
+  const own: Run = {
     ...run,
     issues: [],
     failed: false,
     shapes: undefined,
     depth: undefined,
     following: undefined,
-    entriesAbove: inside.length,
   };
+  // Every field of a form asks for the same input, so where its entries report is found once,
+  // and only the fields they report about word them.
+  if (judged) {
+    if (!judged.entries) {
+      const entries = new PathTree();
+      validate(value, { ...own, entries }, at);
+      judged.entries = entries;
+    }
+    if (!judged.entries.reaches(inside)) return;
+  }
+  const around: Run = { ...own, entriesAbove: inside.length };
   validate(value, around, at);
   for (const issue of around.issues) {
     if (issue.code !== "refine" || !isAtOrInside(issue.path, inside)) continue;
@@ -531,6 +569,10 @@ function entriesAround({ validate, value, at, inside }: Whole, run: Run): void {
   }
 }
 
+/**
+ * A schema's handle, or a field's. Everything it does reads the current
+ * datafile when it is used, so it stays right for the life of an application.
+ */
 export class SchemaHandleImpl {
   readonly key: string;
   private shownPath?: string;
@@ -558,6 +600,8 @@ export class SchemaHandleImpl {
     private readonly view?: View,
     /** The context around a hook's handle, for what its keywords read outside a view, which holds its own. */
     private readonly scope?: () => Context | undefined,
+    /** The handle a field was asked from, the schema's or a view's. */
+    private readonly base?: SchemaHandleImpl,
   ) {
     this.key = key;
     this.steps = steps;
@@ -604,13 +648,16 @@ export class SchemaHandleImpl {
     const inside = view ? steps.slice(view.from) : [];
     // A row far past the end of its list, as a request can name, is judged alone rather than placed.
     const placeable = !!view && canPlace(view.values, inside);
-    const values =
-      view &&
-      this.readView(
-        root.node,
-        placeable ? place(view.values, inside, value) : view.values,
-        reading,
-      );
+    const given = placeable ? place(view.values, inside, value) : view && view.values;
+    const holdsEntries = placeable && store.holdsEntries(this.key);
+    // Reading the input and judging its entries cost as much as the whole form, so the fields that
+    // hold the view's values share them. A field's own object is handed on to the caller, which can
+    // change it, so it is read for itself.
+    const judged =
+      view && (reading || holdsEntries) && given === view.values && !isObject(value)
+        ? this.judgedOf(view, run.sources.info.context, root.node, reading)
+        : undefined;
+    const values = judged ? judged.values : view && this.readView(root.node, given, reading);
     const walk = view
       ? { value: values, from: view.from, adjust: adjuster(run.match, true, run.matched) }
       : this.plainWalk(run.match, true, run.matched);
@@ -627,10 +674,10 @@ export class SchemaHandleImpl {
     const { node } = field;
     // A path that names one place in a view has been read there. Any other is read alone.
     const placed = placeable && inside.every(({ kind }) => kind === "key" || kind === "index");
-    const read = !reading ? value : placed ? field.value : readAlone(node, value, steps, reading);
+    const own = !reading ? value : placed ? field.value : readAlone(node, value, steps, reading);
     // The entries of the objects around a field judge the view's whole input, as validating it would.
     const start =
-      placed && inside.length > 0 && store.holdsEntries(this.key)
+      holdsEntries && placed && inside.length > 0
         ? view.from === 0
           ? { node: root.node, mpath: [], scopes: [] }
           : locate(store.resolve, root.node, steps.slice(0, view.from))
@@ -642,6 +689,7 @@ export class SchemaHandleImpl {
       inside: inside.map((step) =>
         step.kind === "index" ? step.index : (step as { key: string }).key,
       ),
+      judged,
     };
     return {
       validate: store.resolve.compile(node),
@@ -654,8 +702,8 @@ export class SchemaHandleImpl {
       dependentOn: field.dependentOn,
       around: field.around,
       excluded: field.excluded,
-      value: read,
-      input: this.inRootView() ? values : read,
+      value: own,
+      input: this.inRootView() ? values : own,
       whole,
       listTitle,
     };
@@ -771,6 +819,19 @@ export class SchemaHandleImpl {
     if (!view.shared || view.shared.entry !== entry || view.shared.version !== version)
       view.shared = { entry, version, adjusted: new WeakMap() };
     return view.shared;
+  }
+
+  /** What a view keeps of its own values for validating, made again when a module gives another context. */
+  private judgedOf(
+    view: View,
+    context: Context,
+    root: unknown,
+    reading: Reading | undefined,
+  ): Judged {
+    const shared = this.sharedOf(view);
+    const { judged } = shared;
+    if (judged && sameValues(judged.context, context)) return judged;
+    return (shared.judged = { context, values: this.readView(root, view.values, reading) });
   }
 
   /** A view's values as its rules read them, read once for all its handles. */
@@ -1100,7 +1161,11 @@ export class SchemaHandleImpl {
     // as they would validating the schema, and the issues of the fields they read hold them back.
     const whole = this.inRootView();
     const { input } = located;
-    const readIssues = whole ? this.rootRuleIssues(input, options.context) : ruleIssues;
+    let found: SchemaIssue[] | undefined;
+    const readIssues = () =>
+      (found ||= whole ? this.rootRuleIssues(input, options.context) : ruleIssues);
+    const refused = new PathTree();
+    for (const issue of ruleIssues) refused.add(issue.path);
     // Each check's issues keep their place, whatever order answers arrive in.
     const slots: SchemaIssue[][] = [];
     const pending: Promise<void>[] = [];
@@ -1129,11 +1194,11 @@ export class SchemaHandleImpl {
       ) as CheckFunction;
       const check = this.wrapCheck ? this.wrapCheck(owner, own) : own;
       // An issue in a field the check reads holds back every target, so it is looked for once.
-      if (reads.some((read) => readIssues.some((issue) => matchesSteps(issue.path, read))))
+      if (reads.some((read) => readIssues().some((issue) => matchesSteps(issue.path, read))))
         continue;
       // A check sees what the rules do, so none runs for a field that is excluded or blank.
       for (const target of located.excluded ? [] : expand(located.value, steps)) {
-        if (ruleIssues.some((issue) => isAtOrInside(issue.path, target.path))) continue;
+        if (refused.reaches(target.path)) continue;
         if (!applies(target.path)) continue;
 
         const slot: SchemaIssue[] = [];
@@ -1404,20 +1469,34 @@ export class SchemaHandleImpl {
   private handle(id: string, steps: () => PathStep[]): SchemaHandleImpl {
     let field = this.handles.get(id);
     if (!field) {
-      field = new SchemaHandleImpl(
-        this.shared,
-        this.key,
-        this.getOptions,
-        [...this.steps, ...steps()],
-        this.wrapCheck,
-        this.view,
-        this.scope,
-      );
-      // A long lived handle can be asked for any row a request names, so what it keeps is bounded.
-      if (this.handles.size >= MAX_FIELD_HANDLES) this.handles.clear();
-      this.handles.set(id, field);
+      const base = this.base || this;
+      const own = [...this.steps, ...steps()];
+      // The handle the fields are asked from keeps each by its path, so `field("rows").field(1)`
+      // is the one `field("rows.1")` gives.
+      const path = formatSteps(own.slice(base.steps.length));
+      field = base.handles.get(path);
+      if (!field) {
+        field = new SchemaHandleImpl(
+          this.shared,
+          this.key,
+          this.getOptions,
+          own,
+          this.wrapCheck,
+          this.view,
+          this.scope,
+          base,
+        );
+        base.keep(path, field);
+      }
+      this.keep(id, field);
     }
     return field;
+  }
+
+  /** Keeps a field's handle. One handle can be asked for any row a request names, so what it keeps is bounded. */
+  private keep(id: string, field: SchemaHandleImpl): void {
+    if (this.handles.size >= MAX_FIELD_HANDLES) this.handles.clear();
+    this.handles.set(id, field);
   }
 
   /** Its own key in the object it sits in, such as `city`, or an empty string for the schema itself. */
@@ -1523,16 +1602,21 @@ export class SchemaHandleImpl {
    * field's prop.
    */
   dependents(path: string): ReadonlyArray<string> {
+    const own = parsePath(path);
+    // No form holds a field so deep, so a path a request makes up costs nothing.
+    if (own.length > MAX_PATH_STEPS) return EMPTY_LIST;
     const index = this.derive(
       "dependents",
       (_node, resolve) => dependentsOf(this.written(), resolve),
       false,
     );
-    const own = parsePath(path);
     const { path: read, indexes } = canonicalRead(own);
-    const found = ((index && index.get(read)) || []).map((dependent) =>
-      placeIndexes(dependent, read, indexes),
-    );
+    const found: string[] = [];
+    const addTo = (list: string[], key: string) => {
+      const targets = index && index.get(key);
+      if (targets) targets.forEach((target) => list.push(placeIndexes(target, key, indexes)));
+    };
+    addTo(found, read);
     // What a check in code or an option source reads makes its field one to validate again. A
     // check reads every row its reads name, so its field stays every row's, and one that reads
     // its own field across rows, such as a unique email, makes the other rows' fields dependents.
@@ -1557,24 +1641,21 @@ export class SchemaHandleImpl {
     const around: string[] = [];
     for (let length = own.length - 1; length > 0; length--) {
       const key = canonicalRead(own.slice(0, length)).path;
-      if (index)
-        ((index.get(key) as string[] | undefined) || []).forEach((dependent) =>
-          around.push(placeIndexes(dependent, key, indexes)),
-        );
+      addTo(around, key);
       for (const { read: at, target } of checks)
         if (at === key && (target !== key || target.indexOf("[]") !== -1)) around.push(target);
     }
     const inner: string[] = [];
     if (index)
-      index.forEach((dependents, key) => {
-        if (within(key))
-          dependents.forEach((dependent) => inner.push(placeIndexes(dependent, key, indexes)));
+      index.forEach((_targets, key) => {
+        if (within(key)) addTo(inner, key);
       });
     for (const { read: key, target } of checks)
       if (within(key) && (target !== key || target.indexOf("[]") !== -1)) inner.push(target);
-    const list = [...found, ...checked, ...around.filter(outside), ...inner.filter(outside)].filter(
-      (dependent, at, all) => all.indexOf(dependent) === at,
+    const list = Array.from(
+      new Set([...found, ...checked, ...around.filter(outside), ...inner.filter(outside)]),
     );
+    if (list.length === 0) return EMPTY_LIST;
     const { lists } = this.shared;
     const key = JSON.stringify(list);
     const kept = lists.get(key);

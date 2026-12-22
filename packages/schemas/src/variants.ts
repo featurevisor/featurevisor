@@ -4,9 +4,11 @@ import {
   followNode,
   isNode,
   isPlainObject,
+  resolveNode,
   sameJson,
   type Resolve,
 } from "./engine.js";
+import { isObjectNode, nonNullBranch } from "./derived.js";
 import { assignOwn, compareNames, hasOwn, setOwn } from "./paths.js";
 
 type Node = Record<string, unknown>;
@@ -80,6 +82,17 @@ function knownOf(node: Node, resolve: Resolve): Known | undefined {
     known.set(node, entry);
   }
   return entry;
+}
+
+/** Whether a field holds an object: its own, a schema's it references, a nullable one or one with variants. */
+export function holdsObject(field: unknown, resolve: Resolve): boolean {
+  const node = resolveNode(field, resolve);
+  return Boolean(
+    node &&
+    (isObjectNode(node) ||
+      variantsOf(node, resolve) !== undefined ||
+      isObjectNode(nonNullBranch(node, resolve))),
+  );
 }
 
 /** The variants a node has, or undefined for one that has none. */

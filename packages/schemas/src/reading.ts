@@ -1,4 +1,3 @@
-import { isObjectNode, nonNullBranch } from "./derived.js";
 import {
   childOf,
   isNode,
@@ -12,7 +11,7 @@ import {
   type Resolve,
 } from "./engine.js";
 import { assignOwn, hasOwn, setOwn } from "./paths.js";
-import { ofVariant, strayFields, variantFor, variantsOf } from "./variants.js";
+import { holdsObject, ofVariant, strayFields, variantFor, variantsOf } from "./variants.js";
 import { someNode, writesOf, type Adjust } from "./view.js";
 
 type Node = Record<string, unknown>;
@@ -33,17 +32,6 @@ function isExcluded(node: unknown): boolean {
 /** Whether a node's own keywords change how a value is read. */
 function readsDifferently(node: Node): boolean {
   return node.excluded !== undefined || node.blank === "absent" || node.trim === true;
-}
-
-/** Whether a field holds an object: its own, a schema's it references, or a nullable one's. */
-function holdsObject(field: unknown, resolve: Resolve): boolean {
-  const node = resolveNode(field, resolve);
-  return Boolean(
-    node &&
-    (isObjectNode(node) ||
-      variantsOf(node, resolve) !== undefined ||
-      isObjectNode(nonNullBranch(node, resolve))),
-  );
 }
 
 /** Whether a node has a field that holds an object, which is absent when it is left with no values. */

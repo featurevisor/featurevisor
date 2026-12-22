@@ -8,7 +8,7 @@ import {
   type Resolve,
 } from "./engine.js";
 import { describeKeywords, readKeywords, type Reader } from "./keywords.js";
-import { hasOwn, ownValue, parsePath, setOwn, type PathStep } from "./paths.js";
+import { hasOwn, MAX_PATH_STEPS, ownValue, parsePath, setOwn, type PathStep } from "./paths.js";
 import { locate, type Walk } from "./store.js";
 import { variantFor } from "./variants.js";
 import type { Adjust } from "./view.js";
@@ -422,6 +422,7 @@ export function readEntries(
     let steps = parsePath(name);
     if (
       steps.length === 0 ||
+      steps.length > MAX_PATH_STEPS ||
       steps.some((step) => step.kind === "key" && UNSAFE_KEYS.indexOf(step.key) !== -1)
     )
       continue;

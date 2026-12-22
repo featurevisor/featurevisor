@@ -21,7 +21,7 @@ import {
   type MessageScope,
   type MessageSources,
 } from "./messages.js";
-import { assignOwn, compareNames, hasOwn, isAtOrInside, ownValue } from "./paths.js";
+import { assignOwn, compareNames, hasOwn, isAtOrInside, ownValue, type PathTree } from "./paths.js";
 import type { IssueCode, PathKey, SchemaIssue, SchemasOptions } from "./types.js";
 import { variantFor, variantsOf } from "./variants.js";
 
@@ -114,9 +114,13 @@ export interface Run {
   readonly translate?: NonNullable<SchemasOptions["translate"]>;
   /** Counting `oneOf` branches only notes whether a branch failed, without wording anything. */
   readonly trial?: boolean;
+  /** What each branch tried said of a value, by the branch and the value. */
+  trials?: Map<unknown, Map<unknown, Trial[]>>;
   failed: boolean;
   /** The paths of the issues of shape found so far, which hold back the `issues` entries that read them. */
   shapes?: Array<ReadonlyArray<PathKey>>;
+  /** With it, a validation only notes where an issue entry reports, without wording anything. */
+  readonly entries?: PathTree;
   /** How many references the walk follows at this point, which only a value nested as deep can need. */
   depth?: number;
   /**
@@ -148,6 +152,17 @@ export interface Run {
 }
 
 export type Validate = (value: unknown, run: Run, at: Position) => void;
+
+/** Whether a branch of a `oneOf` took a value, and what beside the value its answer can depend on. */
+interface Trial {
+  readonly around: unknown;
+  readonly level: number;
+  readonly depth: number;
+  readonly followed: string;
+  readonly failed: boolean;
+  /** The value as the branch read it. */
+  readonly read: unknown;
+}
 
 /** How a schema whose fields can be excluded, blank or trimmed reads a value, before its rules see it. */
 export interface Reading {
@@ -343,6 +358,10 @@ export function report(
   run.failed = true;
   if (SHAPE_CODES.indexOf(code) !== -1) (run.shapes || (run.shapes = [])).push(at.path);
   if (run.trial) return;
+  if (run.entries) {
+    if (code === "refine") run.entries.add(at.path);
+    return;
+  }
   // The field's title, so a message can say `{title} is required`, or for an item without one its list's.
   const title = at.title ?? at.listTitle;
   if (title !== undefined) params = { ...params, title };
@@ -602,7 +621,7 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
   const fixed = branchNodes.every((branch) => childOf(branch, "schema") === undefined);
   if (fixed && isConstList(node, resolve)) return compileConstList(node, resolve);
   const constList = fixed ? undefined : compileConstList(node, resolve);
-  const branches = branchNodes.map((branch) => compileNode(branch, resolve));
+  const branches = branchNodes.map((branch) => resolve.compile(branch));
   let cached: OneOfKinds | undefined;
 
   // The kinds each branch takes, kept until a branch's reference resolves to another schema.
@@ -647,20 +666,71 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
 
     let matches = 0;
     let taken: { branch: unknown; read: unknown } | undefined;
-    const { reading } = run;
     for (let index = 0; index < branches.length; index++) {
-      const trial: Run = { ...run, issues: [], trial: true, failed: false, shapes: [] };
-      // Each branch can exclude, trim or leave blank other fields than the next.
-      const branch = branchNodes[index];
-      const read = reading ? reading.read(branch, value) : value;
-      branches[index](read, trial, at);
-      if (trial.failed) continue;
+      const { failed, read } = tryBranch(node, index, branches[index], value, run, at, resolve);
+      if (failed) continue;
       matches++;
-      taken = { branch, read };
+      taken = { branch: branchNodes[index], read };
     }
     if (matches !== 1) report(run, at, "oneOf", { matches });
-    else if (reading) reading.took(node, value, taken!.branch, taken!.read);
+    else if (run.reading) run.reading.took(node, value, taken!.branch, taken!.read);
   };
+}
+
+/** Whether a branch can read what is beside its value, as a limit looked up by a field there does. */
+function looksBeside(branch: unknown, resolve: Resolve): boolean {
+  const node = resolveNode(branch, resolve);
+  return !!node && (!!node.oneOf || !!node.mutations || readKeywords(node).length > 0);
+}
+
+/**
+ * Whether a branch takes a value. Branches that lead to the same schema again,
+ * as a filter's or a tree's do, try what is inside the value once for each
+ * branch around it, twice as often with every level, so an object or a list is
+ * tried once by each branch, and answers the same from then on.
+ */
+function tryBranch(
+  node: Node,
+  index: number,
+  validate: Validate,
+  value: unknown,
+  run: Run,
+  at: Position,
+  resolve: Resolve,
+): Trial {
+  const branch = (node.oneOf as unknown[])[index];
+  const around = looksBeside(branch, resolve) ? at.around : undefined;
+  const depth = run.depth || 0;
+  const level = depthOf(at);
+  // A reference followed at this very value is one the branch cannot come back to.
+  const { following = [] } = run;
+  let followed = "";
+  for (let last = following.length - 2; last >= 0 && following[last + 1] === level; last -= 2)
+    followed += `${JSON.stringify(following[last])},`;
+  const nests = typeof value === "object" && value !== null;
+  let kept: Trial[] | undefined;
+  if (nests) {
+    const trials = run.trials || (run.trials = new Map());
+    let byValue = trials.get(branch);
+    if (!byValue) trials.set(branch, (byValue = new Map()));
+    kept = byValue.get(value);
+    if (!kept) byValue.set(value, (kept = []));
+    for (const trial of kept)
+      if (
+        trial.around === around &&
+        trial.level === level &&
+        trial.depth === depth &&
+        trial.followed === followed
+      )
+        return trial;
+  }
+  // Each branch can exclude, trim or leave blank other fields than the next.
+  const read = run.reading ? run.reading.read(branch, value) : value;
+  const own: Run = { ...run, issues: [], trial: true, failed: false, shapes: [] };
+  validate(read, own, at);
+  const trial = { around, level, depth, followed, failed: own.failed, read };
+  if (kept) kept.push(trial);
+  return trial;
 }
 
 /**
@@ -778,7 +848,7 @@ function compileArray(node: Node, resolve: Resolve): ValidateTyped {
     maxItems: numberIn(rules, "maxItems"),
   }));
   const unique = node.uniqueItems === true;
-  const items = node.items !== undefined ? compileNode(node.items, resolve) : undefined;
+  const items = node.items !== undefined ? resolve.compile(node.items) : undefined;
   return (value, run, at, rules) => {
     const list = value as unknown[];
     const { minItems, maxItems } = counts(rules);
@@ -854,7 +924,7 @@ function compileObject(node: Node, resolve: Resolve): Validate {
   const compiledProperties = new Map<string, Validate>();
   if (properties) {
     for (const key of Object.keys(properties))
-      compiledProperties.set(key, compileNode(properties[key], resolve));
+      compiledProperties.set(key, resolve.compile(properties[key]));
   }
   // Without `dependentRequired`, what an object requires is the same for every value, and
   // what does not apply is never asked for.
@@ -866,9 +936,7 @@ function compileObject(node: Node, resolve: Resolve): Validate {
   // A plain object inherits only `Object.prototype`'s names, so any other key it lacks reads undefined.
   const inherited = required && required.map((key) => key in Object.prototype);
   const additional = node.additionalProperties;
-  const compiledAdditional = isPlainObject(additional)
-    ? compileNode(additional, resolve)
-    : undefined;
+  const compiledAdditional = isPlainObject(additional) ? resolve.compile(additional) : undefined;
 
   const missing = (key: string, dependentOn: string | undefined, run: Run, at: Position) =>
     report(
@@ -1194,6 +1262,13 @@ function reaches(operation: ReadonlyArray<unknown>, rule: ReadonlyArray<PathKey>
 
 const mutated = new WeakMap<object, Map<string, Node>>();
 
+/**
+ * How many combinations of matching mutations a node keeps, since values
+ * choose them and their number doubles with each mutation. Another one starts
+ * again, and shares the validators of every field its mutations leave alone.
+ */
+const MAX_COMBINATIONS = 256;
+
 /** The indexes of the mutations an id such as `0,2,` names, in order. */
 function matchedOf(id: string): number[] {
   return id.split(",").filter(Boolean).map(Number);
@@ -1352,6 +1427,7 @@ export function mutatedRules(node: Node, id: string): Node {
     rules = assignOwn({}, node) as Node;
     delete rules.mutations;
     for (const index of matchedOf(id)) rules = applyMutation(rules, mutations[index]);
+    if (byId.size >= MAX_COMBINATIONS) byId.clear();
     byId.set(id, rules);
   }
   return rules;
@@ -1360,7 +1436,7 @@ export function mutatedRules(node: Node, id: string): Node {
 /**
  * A node whose rules change under conditions: each value is validated against
  * the node with every mutation whose conditions match applied, in order. Each
- * combination of matches compiles once and is kept for the node. An issue
+ * combination of matches compiles once while the node keeps it. An issue
  * whose rule a matching mutation set or changed names the last such mutation.
  */
 function compileMutations(node: Node, resolve: Resolve): Validate {
@@ -1373,10 +1449,11 @@ function compileMutations(node: Node, resolve: Resolve): Validate {
       try {
         const rules = mutatedRules(node, id);
         const matched = matchedOf(id);
-        variant = [compileNode(rules, resolve), rules, matched];
+        variant = [resolve.compile(rules), rules, matched];
       } catch (error) {
         variant = { error };
       }
+      if (variants.size >= MAX_COMBINATIONS) variants.clear();
       variants.set(id, variant);
     }
     if (!Array.isArray(variant)) {

@@ -10680,5 +10680,298 @@
       "object",
       "list"
     ]
+  },
+  "limits": {
+    "datafile": {
+      "schemaVersion": "4",
+      "revision": "1",
+      "segments": {},
+      "features": {},
+      "schemas": {
+        "rule": {
+          "hash": "r1",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "not": {
+                  "schema": "rule"
+                },
+                "a": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            {
+              "type": "object",
+              "properties": {
+                "not": {
+                  "schema": "rule"
+                },
+                "b": {
+                  "type": "string",
+                  "trim": true
+                }
+              },
+              "required": [
+                "b"
+              ]
+            }
+          ]
+        },
+        "rows": {
+          "hash": "r2",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "size": {
+                "type": "string"
+              },
+              "tags": {
+                "oneOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": {
+                      "lookup": {
+                        "table": {
+                          "small": 1,
+                          "large": 2
+                        }
+                      },
+                      "key": {
+                        "input": "size"
+                      }
+                    }
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 9
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "nest": {
+          "hash": "n1",
+          "type": "object",
+          "properties": {
+            "a": {
+              "schema": "nest"
+            },
+            "b": {
+              "type": "string"
+            },
+            "c": {
+              "type": "string"
+            }
+          },
+          "mutations": [
+            {
+              "key": "both",
+              "conditions": [
+                {
+                  "input": "b",
+                  "operator": "exists"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "append",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "c"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "values": [
+      {
+        "schema": "rule",
+        "value": {
+          "a": "x"
+        },
+        "under": "not",
+        "levels": 40,
+        "issues": []
+      },
+      {
+        "schema": "rule",
+        "value": {
+          "c": 1
+        },
+        "under": "not",
+        "levels": 40,
+        "issues": [
+          {
+            "message": "Value does not match any of the allowed shapes.",
+            "path": [],
+            "code": "oneOf",
+            "params": {
+              "matches": 0
+            },
+            "schema": "rule"
+          }
+        ]
+      },
+      {
+        "schema": "rows",
+        "value": [
+          {
+            "size": "large",
+            "tags": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "size": "small",
+            "tags": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "size": "large",
+            "tags": [
+              "a",
+              "b"
+            ]
+          }
+        ],
+        "under": "not",
+        "levels": 0,
+        "issues": [
+          {
+            "message": "Value at \"1.tags\" does not match any of the allowed shapes.",
+            "path": [
+              1,
+              "tags"
+            ],
+            "code": "oneOf",
+            "params": {
+              "matches": 0
+            },
+            "schema": "rows"
+          }
+        ]
+      }
+    ],
+    "names": [
+      {
+        "schema": "nest",
+        "repeat": "a.",
+        "times": 100,
+        "last": "b",
+        "under": "a",
+        "depth": 100
+      },
+      {
+        "schema": "nest",
+        "repeat": "a.",
+        "times": 255,
+        "last": "b",
+        "under": "a",
+        "depth": 255
+      },
+      {
+        "schema": "nest",
+        "repeat": "a.",
+        "times": 256,
+        "last": "b",
+        "under": "a",
+        "depth": 0
+      },
+      {
+        "schema": "nest",
+        "repeat": "a.",
+        "times": 20000,
+        "last": "b",
+        "under": "a",
+        "depth": 0
+      }
+    ],
+    "fields": [
+      {
+        "schema": "nest",
+        "input": {
+          "b": "x"
+        },
+        "repeat": "a.",
+        "times": 3,
+        "last": "b",
+        "value": 1,
+        "issues": [
+          {
+            "message": "Value must be a string (got number).",
+            "path": [],
+            "code": "type",
+            "params": {
+              "type": "string",
+              "received": "number"
+            },
+            "schema": "nest"
+          }
+        ]
+      },
+      {
+        "schema": "nest",
+        "input": {
+          "b": "x"
+        },
+        "repeat": "a.",
+        "times": 300,
+        "last": "b",
+        "value": 1,
+        "issues": [
+          {
+            "message": "Value must be a string (got number).",
+            "path": [],
+            "code": "type",
+            "params": {
+              "type": "string",
+              "received": "number"
+            },
+            "schema": "nest"
+          }
+        ],
+        "dependents": []
+      },
+      {
+        "schema": "nest",
+        "input": {
+          "b": "x"
+        },
+        "repeat": "a.",
+        "times": 20000,
+        "last": "b",
+        "value": 1,
+        "issues": [
+          {
+            "message": "Value must be a string (got number).",
+            "path": [],
+            "code": "type",
+            "params": {
+              "type": "string",
+              "received": "number"
+            },
+            "schema": "nest"
+          }
+        ],
+        "dependents": []
+      }
+    ]
   }
 }

@@ -45,7 +45,6 @@ export interface Store {
   readonly api: FeaturevisorModuleApi;
   /** A schema of the current datafile, compiled, or undefined when the datafile has none. */
   readonly resolve: Resolve;
-  /** A node's validator, compiled once per node object for every handle of the SDK instance. */
   /** The entry as the datafile holds it. */
   entry(key: string): DatafileSchema | undefined;
   /** The keys of the schemas the datafile holds. */
@@ -78,7 +77,7 @@ export interface Store {
    * A number that changes when the SDK instance's context or sticky values do,
    * which a view's conditions read, and with every datafile it accepts, since
    * one that keeps its revision can still change a segment or a variable they
-   * read. It counts from its first call.
+   * read. It only ever grows.
    */
   contextVersion(): number;
   /** Reports `schema_not_found` once per key and datafile. */
@@ -421,7 +420,9 @@ export function getStore(f: Featurevisor): Store {
     },
     followsContext: (key) => fact("context", key, followsContext),
     contextVersion() {
-      // Listening from the first view on, so an instance without one never makes the SDK work out what changed.
+      if (api.getGeneration) return api.getGeneration();
+      // An SDK before it counted is listened to from the first view on, so an instance without one
+      // never makes it work out what changed.
       if (!watching) {
         watching = true;
         for (const event of [...CONTEXT_EVENTS, "datafile_set"] as const)
