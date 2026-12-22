@@ -39,6 +39,29 @@ export function hasTitle(
   return hasTitle(schemas[key], schemas, [...seen, key]);
 }
 
+/** What issues at a node take from around it when it does not say itself. */
+export interface Around {
+  /** Whether a title does: that of the list an item is in, or of the node a `oneOf` branch is of. */
+  titled: boolean;
+  /** Whether the node is an open object's value, whose issues carry its key as `{key}`. */
+  keyed: boolean;
+}
+
+export const NOTHING_AROUND: Around = { titled: false, keyed: false };
+
+/** What issues at a node's child, under one of the node's keywords, take from around it. */
+export function aroundChild(
+  node: unknown,
+  keyword: string | number,
+  around: Around,
+  schemas: Record<string, Schema>,
+): Around {
+  if (keyword !== "items" && keyword !== "oneOf")
+    return { titled: false, keyed: keyword === "additionalProperties" };
+  const titled = around.titled || hasTitle(node, schemas);
+  return { titled, keyed: around.keyed && keyword === "oneOf" };
+}
+
 /** Codes that need a value of one type, so a message for them on a field of another never shows. */
 const CODE_TYPES: Record<string, string[]> = {
   minLength: ["string"],
@@ -167,7 +190,13 @@ export function getMessageWarnings(
   type Enclosing = { messages: Node; fieldPath: string[] };
 
   /** `written` is the node as written, whose own title an issue at it carries, beside the schema it references. */
-  const checkMap = (owner: Node | undefined, written: unknown, messages: Node, path: Path) => {
+  const checkMap = (
+    owner: Node | undefined,
+    written: unknown,
+    messages: Node,
+    path: Path,
+    around: Around,
+  ) => {
     for (const [key, value] of Object.entries(messages)) {
       if (typeof value === "string") {
         const reason = neverShown(key, owner, schemas);
@@ -181,6 +210,7 @@ export function getMessageWarnings(
           owner &&
           SCHEMA_ISSUE_PARAMS[key]?.includes("title") &&
           getMessagePlaceholders(value).includes("title") &&
+          !around.titled &&
           !hasTitle(written, schemas)
         ) {
           warnings.push({
@@ -190,10 +220,13 @@ export function getMessageWarnings(
           });
         }
       } else if (isSchemaNode(value)) {
-        checkMap(field(owner, key, schemas), writtenField(owner, key, schemas), value, [
-          ...path,
-          key,
-        ]);
+        checkMap(
+          field(owner, key, schemas),
+          writtenField(owner, key, schemas),
+          value,
+          [...path, key],
+          aroundChild(written, key === "[]" ? "items" : "properties", around, schemas),
+        );
       }
     }
   };
@@ -204,12 +237,13 @@ export function getMessageWarnings(
     fieldPath: string[],
     enclosing: Enclosing[],
     inUnselectableBranch: boolean,
+    around: Around,
   ) => {
     if (!isSchemaNode(node)) return;
     const messages = isSchemaNode(node.messages) ? node.messages : undefined;
 
     if (messages) {
-      checkMap(resolveSchemaNode(node, schemas), node, messages, [...path, "messages"]);
+      checkMap(resolveSchemaNode(node, schemas), node, messages, [...path, "messages"], around);
       for (const [code, value] of Object.entries(messages)) {
         if (typeof value !== "string") continue;
         if (inUnselectableBranch) {
@@ -246,15 +280,23 @@ export function getMessageWarnings(
       Array.isArray(node.oneOf) && !isChoiceList(node, schemas) && typeSelectsBranch(node, schemas);
     forEachSchemaChild(node, (child, part) => {
       const [keyword, key] = part;
+      const inside = aroundChild(node, keyword, around, schemas);
       if (keyword === "oneOf") {
-        visit(child, [...path, ...part], fieldPath, inner, inUnselectableBranch || !selects);
+        visit(
+          child,
+          [...path, ...part],
+          fieldPath,
+          inner,
+          inUnselectableBranch || !selects,
+          inside,
+        );
         return;
       }
       const name = keyword === "properties" ? String(key) : keyword === "items" ? "[]" : "*";
-      visit(child, [...path, ...part], [...fieldPath, name], inner, false);
+      visit(child, [...path, ...part], [...fieldPath, name], inner, false, inside);
     });
   };
 
-  visit(root, [], [], [], false);
+  visit(root, [], [], [], false, NOTHING_AROUND);
   return warnings;
 }

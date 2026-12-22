@@ -912,6 +912,79 @@ issues:
     ]);
   });
 
+  test("a title around a node fills {title}, and an open object's key fills {key}", async () => {
+    const taken = (message: string, indent = "      ") =>
+      [
+        "issues:",
+        "  - key: taken",
+        "    conditions:",
+        "      input: name",
+        "      operator: equals",
+        '      value: "1"',
+        `    message: "${message}"`,
+      ]
+        .map((line) => `\n${indent}${line}`)
+        .join("");
+    const files = (message: string) => ({
+      "schemas/order.yml": `description: An order
+
+type: object
+
+properties:
+  lines:
+    type: array
+    annotations:
+      title: Lines
+    items:
+      type: object
+      properties:
+        name:
+          type: string
+      messages:
+        type: "{title} holds something else"${taken("{title} is taken")}
+  codes:
+    type: array
+    annotations:
+      title: Codes
+    items:
+      type: string
+      minLength: 2
+  person:
+    annotations:
+      title: Person
+    oneOf:
+      - type: object
+        properties:
+          name:
+            type: string${taken("{title} is taken", "        ")}
+      - const: null
+  labels:
+    type: object
+    annotations:
+      title: Labels
+    additionalProperties:
+      type: object
+      properties:
+        name:
+          type: string${taken(message)}
+
+messages:
+  codes:
+    "[]":
+      minLength: "{title} needs two letters"
+`,
+    });
+
+    expect(await lintWarnings(files("{key} is taken"))).toEqual([]);
+    // The title of an open object is not that of its values.
+    expect(await lintWarnings(files("{title} is taken"))).toEqual([
+      {
+        code: "message_without_title",
+        at: "properties.labels.additionalProperties.issues.0.message",
+      },
+    ]);
+  });
+
   test("annotations that fit their vocabularies lint clean", async () => {
     const warnings = await lintWarnings({
       "schemas/formAnnotations.yml": `description: What our forms say about a field

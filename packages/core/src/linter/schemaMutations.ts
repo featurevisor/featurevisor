@@ -30,6 +30,7 @@ import {
   forEachEntry,
   type MutationFinding,
 } from "./schemaEntries";
+import { aroundChild, NOTHING_AROUND, type Around } from "./messageWarnings";
 import { checkIssues, takesIssues } from "./schemaIssues";
 import { createResolvedChecks, readable, step, withNode, type PathPart } from "./schemaResolved";
 
@@ -560,18 +561,23 @@ export function getSchemaMutationFindings(
   };
 
   // Mutations and issues under conditions, at any node, applied when validating.
-  const visitNode = (node: unknown, whole: Node, path: Path) => {
+  const visitNode = (node: unknown, whole: Node, path: Path, around: Around) => {
     if (!isSchemaNode(node)) return;
     visitLists(node, path, "mutations", (list, at) => checkMutations(node, whole, path, list, at));
     if (node.issues !== undefined && takesIssues(node, path, context))
       visitLists(node, path, "issues", (list, at) =>
-        checkIssues(node, whole, path, list, at, context),
+        checkIssues(node, whole, path, list, at, context, around),
       );
     forEachSchemaChild(node, (child, part) =>
-      visitNode(child, wholeChild(whole, child, part, schemasByKey), [...path, ...part]),
+      visitNode(
+        child,
+        wholeChild(whole, child, part, schemasByKey),
+        [...path, ...part],
+        aroundChild(node, part[0], around, schemasByKey),
+      ),
     );
   };
-  visitNode(root, root as Node, []);
+  visitNode(root, root as Node, [], NOTHING_AROUND);
 
   return findings;
 }

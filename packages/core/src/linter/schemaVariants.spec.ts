@@ -71,6 +71,14 @@ describe("variants of a schema", () => {
       payment({ oneOf: [{ schema: "card" }, { schema: "bank" }] }),
     ],
     [
+      "a field of every variant, required beside the `oneOf`",
+      payment({
+        required: ["amount", "method"],
+        dependentRequired: { amount: ["method"] },
+        oneOf: [{ schema: "card" }, branch("bank", { iban: text })],
+      }),
+    ],
+    [
       "words for the choice itself",
       payment({
         properties: {
@@ -360,6 +368,11 @@ describe("variants of a schema", () => {
         ],
       }),
       /^oneOf\.1\.required\.2: Unknown required field "bic"\. A variant takes no keys beyond its own `properties` and those beside the `oneOf`, so no value could have it\. Fields: method, iban, amount\.$/,
+    ],
+    [
+      "a node that requires a field of one variant alone",
+      payment({ required: ["method", "iban"] }),
+      /^required\.1: Unknown required field "iban"\. This object takes no keys beyond its `properties`, so no value could have it\. Fields: amount, method\.$/,
     ],
     [
       "a variant that requires another variant's field",

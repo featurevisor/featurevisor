@@ -1,6 +1,6 @@
 import { isSchemaNode, withEveryField, type SchemaNode } from "../schemaNodes";
 import { getMessagePlaceholders } from "./messagePlaceholders";
-import { hasTitle, UNTITLED_MESSAGE } from "./messageWarnings";
+import { hasTitle, UNTITLED_MESSAGE, type Around } from "./messageWarnings";
 import {
   checkConditions,
   checkKey,
@@ -37,6 +37,7 @@ export function checkIssues(
   list: unknown[],
   at: (string | number)[],
   context: EntryContext,
+  around: Around,
 ) {
   const { schemasByKey, findings } = context;
   // Keys are unique across the whole tree, since each is an issue's `params.refine`.
@@ -103,8 +104,10 @@ export function checkIssues(
         });
       }
       if (typeof entry.message === "string") {
-        // Every issue carries `refine` and `title`, and an entry's issue its own params too.
-        const names = ["refine", "title", ...Object.keys(params || {})];
+        // Every issue carries `refine` and `title`, one about an open object's value its key, and an
+        // entry's issue its own params too.
+        const own = around.keyed && paths === undefined ? ["key"] : [];
+        const names = ["refine", "title", ...own, ...Object.keys(params || {})];
         const placeholders = getMessagePlaceholders(entry.message);
         for (const placeholder of placeholders) {
           if (names.includes(placeholder)) continue;
@@ -118,7 +121,7 @@ export function checkIssues(
           ? paths.map((fieldPath) =>
               typeof fieldPath === "string" ? fieldAt(whole, fieldPath, schemasByKey) : undefined,
             )
-          : [node];
+          : [around.titled ? undefined : node];
         if (
           placeholders.includes("title") &&
           targets.some((target) => target && !hasTitle(target, schemasByKey))

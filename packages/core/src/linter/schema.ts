@@ -1,6 +1,12 @@
 import type { Schema, SchemaKey, SchemaMessages, Value } from "@featurevisor/types";
 import { isRead } from "@featurevisor/schemas/internal";
-import { branchesOf, isSchemaNode, schemaPathEnd, type SchemaNode } from "../schemaNodes";
+import {
+  branchesOf,
+  isSchemaNode,
+  resolveSchemaNode,
+  schemaPathEnd,
+  type SchemaNode,
+} from "../schemaNodes";
 import { mutationEntries } from "../builder/mutationEntries";
 import { compileVariableMutation } from "../builder/variableOverrideProgram";
 import { refineReadingKeywords } from "./schemaReading";
@@ -375,6 +381,15 @@ export function refineStringLengthPattern(
   }
 }
 
+/** The fields that every branch of a node's `oneOf` has, which any value of the node can hold. */
+function heldByEveryBranch(schema: SchemaLike, schemasByKey: Record<string, Schema>): string[] {
+  const [first, ...rest] = (Array.isArray(schema.oneOf) ? schema.oneOf : []).map((branch) => {
+    const properties = resolveSchemaNode(branch, schemasByKey)?.properties;
+    return properties && typeof properties === "object" ? Object.keys(properties) : [];
+  });
+  return (first || []).filter((name) => rest.every((names) => names.includes(name)));
+}
+
 /**
  * In a schema file, an object that takes no keys beyond its `properties`, as
  * objects are by default, can require only those: a value could never hold
@@ -386,6 +401,7 @@ export function refineStringLengthPattern(
 export function refineRequiredInClosedObject(
   schema: SchemaLike & { required?: unknown },
   ctx: z.RefinementCtx,
+  schemasByKey: Record<string, Schema>,
   builtIns: readonly string[] = [],
   /** For a variant, the fields beside its `oneOf`, which a value read by it has too, and where it is. */
   variant?: { shared: readonly string[]; path: (string | number)[] },
@@ -400,8 +416,13 @@ export function refineRequiredInClosedObject(
     (schema.additionalProperties !== undefined && schema.additionalProperties !== false)
   )
     return;
-  const own = Object.keys(properties);
-  const fields = [...own, ...(variant?.shared || []).filter((name) => !own.includes(name))];
+  const fields = Array.from(
+    new Set([
+      ...Object.keys(properties),
+      ...(variant?.shared || []),
+      ...heldByEveryBranch(schema, schemasByKey),
+    ]),
+  );
   schema.required.forEach((name, index) => {
     if (typeof name !== "string" || fields.includes(name) || builtIns.includes(name)) return;
     const suggestion = suggestKey(name, [...fields, ...builtIns], { transpositions: true });
@@ -437,7 +458,7 @@ export function refineVariantFields(
     const branch = value as SchemaLike;
     const at = [...path, "oneOf", index];
     const names = Object.keys(shared);
-    refineRequiredInClosedObject(branch, ctx, [], { shared: names, path: at });
+    refineRequiredInClosedObject(branch, ctx, schemasByKey, [], { shared: names, path: at });
     refineDependentRequired(branch, at, ctx, names);
     refineSchemaMessages(branch, ctx, schemasByKey, shared, at);
     refineVariantFields(branch, ctx, schemasByKey, shared, at);
@@ -1350,7 +1371,7 @@ export function getSchemaZodSchema(
         refineNumberKeywords(plain, [], ctx);
         // A schema file's variants are checked from outside them, knowing the fields they share.
         const sharing = variant && !!projectConfig;
-        if (!sharing) refineDependentRequired(data, [], ctx);
+        if (!sharing) refineDependentRequired(data, [], ctx, heldByEveryBranch(data, schemasByKey));
         if (projectConfig) {
           refineReadingKeywords(data, ctx, root, schemasByKey);
           refineVariants(data, ctx, schemasByKey);
@@ -1365,7 +1386,7 @@ export function getSchemaZodSchema(
       .superRefine((data, ctx) => {
         if (!projectConfig) return;
         if (variant) return;
-        refineRequiredInClosedObject(data, ctx, builtIns);
+        refineRequiredInClosedObject(data, ctx, schemasByKey, builtIns);
         refineVariantFields(data, ctx, schemasByKey);
       })
       .check(
