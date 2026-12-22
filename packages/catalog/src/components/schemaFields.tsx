@@ -484,6 +484,8 @@ function Branches(props: { branches: Node[]; setKey?: string }) {
 /** Fields shown together: an object's, each item's, or those of one variant. */
 interface FieldGroup {
   label?: string;
+  /** A variant's rules that no one field's row holds. */
+  rules?: React.ReactNode[];
   fields: Field[];
 }
 
@@ -626,13 +628,14 @@ function groupsOf(node: Node, prefix = "", scopes?: Node[], label?: string): Fie
       );
       return {
         label: `When ${key} is ${formatValue(value)}`,
+        rules: rulesOf({ dependentRequired: branch.dependentRequired }),
         fields: fieldsOf({ ...branch, properties }, prefix, [
           ...(scopes ?? messagesOf(node)),
           ...messagesOf(branch),
         ]),
       };
     }),
-  ].filter(({ fields }) => fields.length > 0);
+  ].filter((group: FieldGroup) => group.fields.length > 0 || Boolean(group.rules?.length));
 }
 
 /** Annotations shown in the grid: not the title, which leads, `options`, which the choices show, or `order`, which the fields follow. */
@@ -705,12 +708,17 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
         <NameValueGrid entries={field.messages} label="When it fails" />
         <FieldChanges links={changesOf(field, changes)} />
         {description && <p className="text-[13px] text-muted">{description}</p>}
-        {field.children?.map(({ label, fields }, index) => (
+        {field.children?.map(({ label, rules, fields }, index) => (
           <div key={index}>
             {label && (
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
                 {label}
               </p>
+            )}
+            {rules && rules.length > 0 && (
+              <div className="mb-1.5">
+                <RuleChips rules={rules} />
+              </div>
             )}
             <ul className="divide-y divide-border rounded-lg border border-border">
               {fields.map((child) => (
@@ -867,12 +875,17 @@ export function SchemaFields(props: { schema: Node; setKey?: string }) {
           <RuleChips rules={rootRules} />
         </div>
       )}
-      {groups.map(({ label, fields }, index) => (
+      {groups.map(({ label, rules, fields }, index) => (
         <React.Fragment key={index}>
           {label && (
             <p className="border-y border-border bg-surface px-5 py-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
               {label}
             </p>
+          )}
+          {rules && rules.length > 0 && (
+            <div className="border-b border-border px-5 py-3">
+              <RuleChips rules={rules} />
+            </div>
           )}
           {fields.length > 0 && (
             <ul className="divide-y divide-border">

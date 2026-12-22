@@ -136,7 +136,10 @@ describe("a schema's structure on its Overview", () => {
       required: ["amount"],
       messages: { iban: { pattern: "Check the account number" } },
       oneOf: [
-        branch("card", "Card", { cardToken: { type: "string" } }, ["cardToken"]),
+        {
+          ...branch("card", "Card", { cardToken: { type: "string" } }, ["cardToken"]),
+          dependentRequired: { cardToken: ["amount"] },
+        },
         branch("bank", "Bank transfer", { iban: { type: "string", pattern: "^NL" } }, []),
       ],
       mutations: [
@@ -151,7 +154,9 @@ describe("a schema's structure on its Overview", () => {
 
     expect(fields).toMatch(/method required .*card Card .*bank Bank transfer/);
     expect(fields).toMatch(/amount required integer at least 1/);
-    expect(fields).toMatch(/When method is card cardToken required string/);
+    expect(fields).toMatch(
+      /When method is card amount required with cardToken cardToken required string/,
+    );
     expect(fields).toMatch(
       /When method is bank iban string matches \^NL When it fails pattern Check the account number Changes under big/,
     );
