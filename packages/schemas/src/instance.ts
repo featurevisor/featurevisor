@@ -2,8 +2,8 @@ import type { Featurevisor } from "@featurevisor/sdk";
 import type { Context } from "@featurevisor/types";
 
 import { SchemaHandleImpl, type CheckWrapper, type HandleShared } from "./handle.js";
-import { getStore } from "./store.js";
-import type { HandleOptions, Schemas, SchemasOptions } from "./types.js";
+import { CONTEXT_EVENTS, getStore } from "./store.js";
+import type { HandleOptions, Schemas, SchemasOptions, ValidateOptions } from "./types.js";
 
 /** An instance's internals, for its framework entries. */
 export interface SchemasInternals {
@@ -12,12 +12,37 @@ export interface SchemasInternals {
     key: string,
     getOptions: () => HandleOptions<any, any> | undefined,
     wrapCheck?: CheckWrapper,
+    scope?: () => Context | undefined,
   ): SchemaHandleImpl;
-  /** Calls back on every datafile the SDK instance accepts, until the returned function is called. */
+  /**
+   * Calls back on every datafile the SDK instance accepts, and on every change
+   * of its context or sticky values, until the returned function is called.
+   * `version` says whether any of it concerns a schema.
+   */
   subscribe(callback: () => void): () => void;
-  /** What a datafile holds for a key, which changes when the schema does. */
+  /**
+   * What a datafile holds for a key, which changes when the schema does, and
+   * with the context for a schema whose keywords or conditions read it.
+   */
   version(key: string): unknown;
+  /** Whether what a schema says or accepts follows the context. */
+  followsContext(key: string): boolean;
+  /**
+   * Reports a schema the datafile lacks, as validating with it does, for a
+   * form that waits for it and so never validates: at once when the instance
+   * has a datafile, and after each one it accepts, until the returned function
+   * is called.
+   */
+  expectSchema(key: string): () => void;
+  /**
+   * Reads every value as it is written, for lint, whose values are a file's
+   * own and not what someone enters: nothing is blank, trimmed or left over.
+   */
+  readAsWritten(): void;
 }
+
+/** The revision of an instance no datafile has reached. */
+const NO_REVISION = "unknown";
 
 const INTERNALS = Symbol.for("@featurevisor/schemas/internals");
 
@@ -34,18 +59,23 @@ const INTERNALS = Symbol.for("@featurevisor/schemas/internals");
 export function createSchemas<
   TSchemas extends object = Record<string, unknown>,
   TVocabularies extends object = Record<string, unknown>,
->(f: Featurevisor, options: SchemasOptions = {}): Schemas<TSchemas, TVocabularies> {
+  TContext extends Context = Context,
+>(f: Featurevisor, options: SchemasOptions = {}): Schemas<TSchemas, TVocabularies, TContext> {
   const store = getStore(f);
   const unsubscribes = new Set<() => void>();
-  const listen = (callback: () => void) => {
-    const stop = f.on("datafile_set", () => callback());
-    unsubscribes.add(stop);
-    return () => {
-      unsubscribes.delete(stop);
-      stop();
+  const listenTo =
+    (events: ReadonlyArray<Parameters<Featurevisor["on"]>[0]>) => (callback: () => void) => {
+      const stops = events.map((event) => f.on(event, () => callback()));
+      const stop = () => stops.forEach((unsubscribe) => unsubscribe());
+      unsubscribes.add(stop);
+      return () => {
+        unsubscribes.delete(stop);
+        stop();
+      };
     };
-  };
-  const shared: HandleShared = { store, options, listen };
+  const listen = listenTo(["datafile_set", ...CONTEXT_EVENTS]);
+  const listenToDatafiles = listenTo(["datafile_set"]);
+  const shared: HandleShared = { sdk: f, store, options, listen, lists: new Map() };
   const plain = new Map<string, SchemaHandleImpl>();
   const withOptions = new WeakMap<object, Map<string, SchemaHandleImpl>>();
 
@@ -62,20 +92,31 @@ export function createSchemas<
   };
 
   const internals: SchemasInternals = {
-    createHandle: (key, getOptions, wrapCheck) =>
-      new SchemaHandleImpl(shared, key, getOptions, [], wrapCheck),
-    subscribe: listen,
-    version: (key) => store.version(key),
+    createHandle: (key, getOptions, wrapCheck, scope) =>
+      new SchemaHandleImpl(shared, key, getOptions, [], wrapCheck, undefined, scope),
+    subscribe: listenTo(["datafile_set", ...CONTEXT_EVENTS]),
+    version: (key) => store.contextualVersion(key),
+    followsContext: (key) => store.followsContext(key),
+    expectSchema: (key) => {
+      const report = () => {
+        // Before the first datafile, a form is waiting and nothing is missing yet.
+        if (f.getRevision() !== NO_REVISION && !store.entry(key)) store.reportMissing(key);
+      };
+      report();
+      return listenToDatafiles(report);
+    },
+    readAsWritten: () => store.readAsWritten(),
   };
 
   const schemas = {
     get,
-    validate: (key: string, value: unknown, validationContext?: Context) =>
-      get(key).validate(value, { context: validationContext }),
-    isValid: (key: string, value: unknown, validationContext?: Context) =>
-      get(key).isValid(value, { context: validationContext }),
-    parse: (key: string, value: unknown, validationContext?: Context) =>
-      get(key).parse(value, { context: validationContext }),
+    // Options as a handle's methods take them, which refuse a context passed in their place.
+    validate: (key: string, value: unknown, options?: ValidateOptions) =>
+      get(key).validate(value, options),
+    isValid: (key: string, value: unknown, options?: ValidateOptions) =>
+      get(key).isValid(value, options),
+    parse: (key: string, value: unknown, options?: ValidateOptions) =>
+      get(key).parse(value, options),
     keys: () => store.keys(),
     has: (key: string) => Boolean(store.entry(key)),
     close() {

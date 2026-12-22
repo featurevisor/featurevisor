@@ -1,6 +1,6 @@
 {
   "kind": "featurevisor.sdk-package-conditions",
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "datafile": {
     "schemaVersion": "4",
     "revision": "1",
@@ -65,6 +65,33 @@
       "maxGuests": {
         "type": "integer",
         "defaultValue": 4
+      },
+      "minimumOrderTotal": {
+        "type": "integer",
+        "defaultValue": 1000,
+        "overrides": [
+          {
+            "key": "dutch",
+            "conditions": [{ "attribute": "country", "operator": "equals", "value": "nl" }],
+            "value": 1500
+          }
+        ]
+      },
+      "limits": {
+        "type": "object",
+        "defaultValue": { "deposit": { "max": 500 }, "names": ["a", "b"], "none": null }
+      },
+      "empty": { "type": "integer", "defaultValue": null },
+      "loop": {
+        "type": "integer",
+        "defaultValue": 1,
+        "overrides": [
+          {
+            "key": "self",
+            "conditions": [{ "variable": "loop", "operator": "equals", "value": 1 }],
+            "value": 2
+          }
+        ]
       }
     }
   },
@@ -898,5 +925,21 @@
         }
       ]
     }
+  ],
+  "reads": [
+    {"name": "an attribute of the instance's context", "source": {"attribute": "country"}, "expected": "nl"},
+    {"name": "an attribute of the call's context over the instance's", "source": {"attribute": "country"}, "context": {"country": "de"}, "expected": "de"},
+    {"name": "an attribute a module's beforeEvaluation sets", "source": {"attribute": "country"}, "module": {"context": {"country": "fr"}}, "expected": "fr"},
+    {"name": "a nested attribute", "source": {"attribute": "account.plan"}, "context": {"account": {"plan": "paid"}}, "expected": "paid"},
+    {"name": "a null attribute is there", "source": {"attribute": "limit"}, "context": {"limit": null}, "expected": null},
+    {"name": "a list is read as it is", "source": {"attribute": "allowed"}, "context": {"allowed": ["a", "b"]}, "expected": ["a", "b"]},
+    {"name": "a missing attribute has no value", "source": {"attribute": "limit"}, "missing": true},
+    {"name": "a global variable, with the override the context matches", "source": {"variable": "minimumOrderTotal"}, "expected": 1500},
+    {"name": "a global variable with the call's context", "source": {"variable": "minimumOrderTotal"}, "context": {"country": "de"}, "expected": 1000},
+    {"name": "a path inside a variable, as a list", "source": {"variable": "limits", "path": ["deposit", "max"]}, "expected": 500},
+    {"name": "a path inside a variable, through a list", "source": {"variable": "limits", "path": ["names", 1]}, "expected": "b"},
+    {"name": "a path a variable does not have has no value", "source": {"variable": "limits", "path": ["deposit", "min"]}, "missing": true},
+    {"name": "a variable the datafile lacks has no value", "source": {"variable": "nothing"}, "missing": true},
+    {"name": "a variable that reads itself has no value, and is reported", "source": {"variable": "loop"}, "missing": true, "diagnostics": ["evaluation_error"]}
   ]
 }

@@ -1,0 +1,79 @@
+schema: address
+
+assertions:
+  - description: An address needs all four parts
+    value: {}
+    expectedIssues:
+      - path:
+          - country
+        code: required
+      - path:
+          - street
+        code: required
+      - path:
+          - postcode
+        code: required
+      - path:
+          - city
+        code: required
+
+  - description: A street has two characters or more
+    value:
+      country: be
+      street: A
+      postcode: "1000"
+      city: Amsterdam
+    expectedIssues:
+      - path:
+          - street
+        code: minLength
+
+  - description: A Dutch postcode has digits and letters
+    value:
+      country: nl
+      street: Damrak 1
+      postcode: "1012"
+      city: Amsterdam
+    expectedIssues:
+      - path:
+          - postcode
+        mutation: dutchPostcode
+        message: Enter a postcode such as 1012 LG
+
+  - description: A Dutch postcode may have a space
+    value:
+      country: nl
+      street: Damrak 1
+      postcode: 1012 LG
+      city: Amsterdam
+    expectedToBeValid: true
+
+  - description: A German postcode has five digits
+    value:
+      country: de
+      street: Damrak 1
+      postcode: "1012"
+      city: Amsterdam
+    expectedIssues:
+      - path:
+          - postcode
+        mutation: germanPostcode
+
+  - description: A Belgian postcode has four digits
+    value:
+      country: be
+      street: Damrak 1
+      postcode: "10115"
+      city: Amsterdam
+    expectedIssues:
+      - path:
+          - postcode
+        mutation: fourDigitPostcode
+
+  - description: A Swiss postcode has four digits
+    value:
+      country: ch
+      street: Damrak 1
+      postcode: "8001"
+      city: Amsterdam
+    expectedToBeValid: true

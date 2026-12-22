@@ -63,9 +63,10 @@ when their files are nested under `tests/features/`. Scenario patterns match
 the derived scenario identity. Native runners must not discard a selected spec
 by applying the same pattern again to its storage key.
 
-`_test` contains source, set and entityType. Expanded assertions carry `_case`
+`_test` contains source, set and entityType, and `refusal` for a spec lint
+refuses, as [Specs lint refuses](#specs-lint-refuses) says. Expanded assertions carry `_case`
 with an opaque rerun id, authored assertion index, optional matrix index and
-matrix values. Preserve ids exactly; do not interpret them as regular expressions.
+matrix values, and in a refused spec the case's own `refusal`. Preserve ids exactly; do not interpret them as regular expressions.
 The TypeScript definitions in `packages/types/src/test.d.ts` describe these fields.
 
 Machine reports retain structured argument arrays and zero based paths. Human
@@ -174,6 +175,80 @@ their existing false predicate result. See
 [array list membership](runtime.md#array-list-membership) for strict equality
 and the separate runtime fallback behaviour.
 
+## Specs lint refuses
+
+Node holds each listed spec to lint's own rules for specs, the same ones
+`featurevisor lint` reports, and lints nothing else. A spec it refuses is still
+listed, with its assertions expanded and given `_case` as any spec's, and its
+`_test` gains `refusal`, a nonempty array of what lint says, each at a zero
+based path in the spec as written. Each expanded assertion's `_case` gains
+`refusal` too, the refusals that belong to that case: those under its own
+authored assertion, `["assertions", <assertionIndex>, ...]`, and those of the
+spec itself, at any path not under an assertion, in the order of `_test`. A
+case with none of either, in a spec refused only for its other assertions,
+gets one refusal at `["assertions", <assertionIndex>]` whose message says
+where lint refuses the spec, such as `Not run, since lint refuses this spec at
+assertions.0.description`, since nothing of it runs:
+
+```json
+{
+  "segment": "paid",
+  "assertions": [
+    {
+      "description": "The ${{ row.plan }} plan",
+      "_case": {
+        "id": "...",
+        "assertionIndex": 0,
+        "refusal": [
+          { "path": ["assertions", 0, "description"], "message": "Unknown matrix value \"row.plan\"" }
+        ]
+      }
+    },
+    {
+      "description": "The free plan",
+      "_case": {
+        "id": "...",
+        "assertionIndex": 1,
+        "refusal": [
+          {
+            "path": ["assertions", 1],
+            "message": "Not run, since lint refuses this spec at assertions.0.description"
+          }
+        ]
+      }
+    }
+  ],
+  "_test": {
+    "source": "tests/segments/paidMatrix.spec.yml",
+    "set": null,
+    "entityType": "segment",
+    "refusal": [
+      { "path": ["assertions", 0, "description"], "message": "Unknown matrix value \"row.plan\"" }
+    ]
+  }
+}
+```
+
+A runner fails every case of such a spec without building anything for it,
+reading its references or invoking a getter, and runs the other specs as
+usual. Each failed case carries one error per refusal in its `_case.refusal`,
+or in `_test.refusal` when the case has none, as in a listing from before the
+field, whose message is the source, a comma and the path joined with dots, a
+colon and lint's message, such as `tests/segments/paidMatrix.spec.yml,
+assertions.0.description: Unknown matrix value "row.plan"`, with no path part
+when the path is empty. The JavaScript runner gives these errors the type
+`spec`, the path in the spec as their report path, and `details.code`
+`invalid_test_spec`. A spec without an expanded assertion fails as one case,
+with every refusal in `_test.refusal`. The run fails when any spec is refused.
+
+Both fields are additive, so the envelope stays version 1. A runner from
+before `_test.refusal` still fails a refused spec whose references are invalid
+through its own preflight, but runs a spec lint refuses for another reason,
+such as a matrix value it does not have. A runner from before `_case.refusal`
+fails every case with every refusal, so a case names another assertion's
+mistake. Node leaves both out of an inflated run, whose specs may name
+definitions only the build adds.
+
 ## Schema specs
 
 A runner with a schemas package asks for schema specs too:
@@ -190,20 +265,94 @@ rejection, never a message that echoes the command line. A runner that lists
 schema specs but cannot load its schemas package fails each schema case saying
 what is missing. A schema spec's owner is `schema`, and its
 `_test.entityType` is `schema`. Each assertion has an optional `environment`,
-`target` and `context`, the `value` to validate, and `expectedToBeValid`,
-`expectedIssues` or both, with `_case` as other assertions have.
+`target`, `context`, `stickyFeatures` and `stickyVariables`, the `value` to
+validate, and one or more of `expectedToBeValid`, `expectedIssues`,
+`expectedConstraints` and `expectedExcluded`, with `_case` as other assertions
+have.
 
 Select the datafile of the assertion's environment and Target as for feature
-assertions, and fail the case when it is missing. A datafile without the schema
-in its `schemas` section fails the case with `Target "<target>" does not
-deliver schema "<schema>"`. Otherwise create an SDK instance from that datafile
-with the assertion's context, a schemas instance on it, and validate the value.
+assertions, and fail the case when it is missing. `build --json` without
+`--target` prints one that holds every schema, as it does every feature. A datafile without the schema
+in its `schemas` section fails the case, with
+`Target "<target>" does not deliver schema "<schema>". Tag the schema for it, or list it in its includeSchemas.`
+for a target, `Target "<target>" builds datafiles with schema "2", which carry no schemas. Test schema "<schema>" without a target, or with one that builds schema "4".`
+for a target of schema "2", and
+`The datafile for environment "<environment>" lacks schema "<schema>", since its file could not be read. Run lint to see why.`
+without a target, leaving out `for environment "<environment>"` without an
+environment. Otherwise create an SDK instance from that datafile
+with the assertion's context and sticky values, a schemas instance on it, and
+validate the value.
+
+Report the spec with `type: "schema"`, and each failed comparison as an error of
+type `schema`, in the order of the sections below. Schema specs select no
+features or variables for coverage. Every JSON value and path in a message is
+written compactly, with no spaces, and each line under a header is indented by
+seven spaces.
+
+### `expectedToBeValid` and `expectedIssues`
+
 `expectedToBeValid` compares with whether the value has no issues. Each expected
 issue pairs with one issue found that has every field it gives: the `path`
 exactly, `code`, `mutation`, `message`, and each of its `params` by JSON
-equality. Every issue found must be expected. Report the spec with `type:
-"schema"`, and each failed comparison as an error of type `schema`. Schema specs
-select no features or variables for coverage.
+equality. Every issue found must be expected.
+
+### `expectedConstraints`
+
+Each entry names a field by `path`, a list of keys as text and rows as numbers,
+with the constraints to compare with what the schema's handle says of that field
+once `withInput` has the value: `required`, `minLength`, `maxLength`, `min`,
+`max`, `step`, `multiple`, `minItems` and `maxItems`. Only those it names are
+compared, numbers by value, and `required: false` matches a field nothing
+requires.
+
+Every step of a `path` must name something, or the entry fails. Walk the path
+from the handle and the value together, a key with `child` and a row with
+`field`. A step names something when:
+
+- the value there holds it: a key of an object, or a row of a list
+- it is a key that the handle there lists in `fieldKeys`
+- it is a key whose own handle has a `renderAs`, such as one another variant
+  declares or one a schema under `additionalProperties` describes
+- it is a row, zero or more, where the handle renders as `list` or
+  `multiselect`, held by the value or not, since a form can add it
+
+An empty path is the value itself and always names it. Any other step names
+nothing, such as a misspelt field, a key of a string or a key that
+`additionalProperties: true` allows and the value does not hold.
+
+Read the constraints of a named path from the handle of the object that holds
+the field, by the field's key, reached with `field` for each row and `child` for
+each key on the way. A path that ends in a row has none. An empty path reads the
+value's own handle, and an object, whose constraints are listed by field, has
+none of its own.
+
+Fail once for all entries, with `The constraints differ from
+expectedConstraints:` and a line for each difference, entry by entry in the order
+the spec lists them, and within an entry in the order of the names above. A line
+is the path as JSON, the name, then `expected` and `found`, such as
+`["taxId"] required: expected true, found false`, with `undefined` for a
+constraint the field does not have. An entry whose path names nothing gives one
+line instead, `["nmae"] names no field`, and compares nothing.
+
+### `expectedExcluded`
+
+A list of paths that must be every field the view leaves out, and no other, in
+any order. Find them by walking the handle `withInput` gives for the value:
+
+- A list, the value itself or one it holds, is walked row by row in order where
+  the handle renders as `list`, reaching each row that is an object or a list
+  with `field`. A row is never listed itself.
+- At the value itself when it is no such list, and at every object the value
+  holds, take each key in `fieldKeys` of its handle, then each other key the
+  value holds there, in the value's order. Reach each with `child`.
+- A field whose handle is `excluded` is listed, and nothing inside it is walked,
+  whether the value holds it or not. Any other field is walked when the value
+  holds an object or a list there.
+
+Compare paths by their JSON text. Fail with `The excluded fields differ from
+expectedExcluded:`, a line `missing: <path>` for each expected path not found,
+in the order the spec lists them, then a line `unexpected: <path>` for each found
+path not expected, in the order of the walk.
 
 ## Evolution and verification
 

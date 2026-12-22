@@ -39,11 +39,22 @@ export interface TestExecutionDocument {
   tests: Test[];
 }
 
+/** What lint refuses in a spec, at a path in its file, such as `[assertions, 1, description]`. */
+export interface TestSpecRefusal {
+  path: (string | number)[];
+  message: string;
+}
+
 /** Added only to normalized test specs when execution metadata is requested. */
 export interface TestExecutionMetadata {
   source: string;
   set: string | null;
   entityType: TestEntityType;
+  /**
+   * What lint refuses in the spec, when it refuses it. A runner fails each of
+   * the spec's cases with it and evaluates nothing for them.
+   */
+  refusal?: TestSpecRefusal[];
 }
 
 /** Added only to normalized, expanded assertions when execution metadata is requested. */
@@ -52,6 +63,12 @@ export interface TestCaseExecutionMetadata {
   assertionIndex: number;
   matrixIndex: number | null;
   matrixValues: Record<string, AssertionMatrixValue>;
+  /**
+   * In a spec lint refuses, what the case fails with: the refusals under its
+   * own authored assertion and those of the spec itself, or one at its
+   * assertion saying where lint refuses the spec when there are none.
+   */
+  refusal?: TestSpecRefusal[];
 }
 
 export interface ExpectedEvaluation {
@@ -345,6 +362,27 @@ export interface ExpectedSchemaIssue {
   params?: { [name: string]: unknown };
 }
 
+/**
+ * The constraints expected at one field, as a form reads them through
+ * `withInput(value, { context })`. Only the members named are compared, and
+ * `required: false` matches a field nothing requires.
+ */
+export interface ExpectedSchemaConstraints {
+  /** Object keys and array indices, such as `[address, city]`. */
+  path: (string | number)[];
+  required?: boolean;
+  minLength?: number;
+  maxLength?: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  multiple?: boolean;
+  /** The fewest items a list takes, as its constraints give it, a read one included. */
+  minItems?: number;
+  /** The most items a list takes, as its constraints give it, a read one included. */
+  maxItems?: number;
+}
+
 export interface SchemaAssertion {
   _case?: TestCaseExecutionMetadata;
   key?: string;
@@ -355,6 +393,10 @@ export interface SchemaAssertion {
   environment?: EnvironmentKey;
   /** A target whose datafile delivers the schema. */
   target?: TargetKey;
+  /** Results the schema's conditions read in place of a feature's own, such as a flag a stricter rule waits for. */
+  stickyFeatures?: StickyFeatures;
+  /** Values its conditions and limits read in place of a global variable's own, such as a kill switch turned off. */
+  stickyVariables?: StickyVariables;
   /** The context a schema's conditions read. */
   context?: Context;
   /** The value validated. */
@@ -362,6 +404,14 @@ export interface SchemaAssertion {
   expectedToBeValid?: boolean;
   /** Every issue the value has, in any order. */
   expectedIssues?: ExpectedSchemaIssue[];
+  /** The constraints fields have for the value and context, such as which a stage requires. */
+  expectedConstraints?: ExpectedSchemaConstraints[];
+  /**
+   * Every field the view of the value leaves out, in any order, each as object
+   * keys and array indices, such as `[guests, 0, passportNumber]`. A field
+   * inside an excluded one is not listed. An empty list expects none.
+   */
+  expectedExcluded?: (string | number)[][];
 }
 
 /** A spec for a schema applications validate data against. */
@@ -379,7 +429,8 @@ export type Test = TestSegment | TestFeature | TestVariable | TestScenario | Tes
  * Used by test runner
  */
 export interface TestResultAssertionError {
-  type: "flag" | "variation" | "variable" | "segment" | "evaluation" | "check" | "schema";
+  /** `spec` for what lint refuses in the spec, which then evaluates nothing. */
+  type: "flag" | "variation" | "variable" | "segment" | "evaluation" | "check" | "schema" | "spec";
   expected: unknown;
   actual: unknown;
   message?: string;

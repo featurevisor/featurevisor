@@ -43,6 +43,10 @@ accents, CJK and an emoji. Run them on every platform the SDK compiles for:
 Dart's web build multiplied 32-bit values as doubles and bucketed every
 rollout differently, which only rollouts below 100 percent show.
 
+Version 17 lets `before` and `after` read a date alone, `YYYY-MM-DD`, as
+midnight UTC on either side. It changes the answer of one case, which expected
+no match, and adds seven, bringing `conditionCases` to 196.
+
 ## Unified conditions and the native release gate
 
 The v4 CLI emits `schemaVersion: "4"`. The v4 SDK also reads v3 datafiles.
@@ -298,7 +302,7 @@ unordered. The native copy guard requires this file in every native SDK.
 ## Package conditions
 
 `sdk-package-conditions.json` uses `kind: "featurevisor.sdk-package-conditions"`
-and `schemaVersion: 2`, for SDKs with the module API's `read`, the method
+and `schemaVersion: 3`, for SDKs with the module API's `read`, the method
 named `evaluate` until the evaluation contract. For each case,
 create an instance from the fixture's `datafile` and `context`. When the case
 gives `module`, first add a module whose `beforeEvaluation` merges its
@@ -326,6 +330,13 @@ each reading `input`. Without `readers`, pass `input` when the case gives
 answer with the call's `expected`, and what the call alone reports with its
 `reports`. `runtime.md` describes what the cases pin, under "Package
 conditions".
+
+Version 3 adds `reads`, for the scope's `read`, and the global variables they
+name. For each, create an instance as for a case, with its `module` and the
+read's `context`, and read `source` once. Compare the value with `expected`, or
+check it has none, `undefined` in JavaScript, when the read is `missing`, which
+differs from an `expected` of null. Every diagnostic at `warn` or above must be
+in its `diagnostics`, none when it is absent. Read it again and compare the two.
 
 ## Observations
 
@@ -391,13 +402,14 @@ diagnostic codes with `diagnostics`, none when it is absent.
 
 ## Conditions today
 
-`conditions-today.json` version 1 pins how every operator answers a comparison
+`conditions-today.json` version 2 pins how every operator answers a comparison
 with a literal `value`, with the attribute present and matching, present and
 not matching, of another type, missing and null, plus a few values an operator
 reads specially, such as empty lists and plain dates. Run each case with the
 SDK's condition matcher, as `sdk-v3.json` runs `conditionCases`, and compare
 the answer with `expected`. These answers never change: a comparison with a
-literal keeps them whatever is added beside it. A literal `notEquals` matches a
+literal keeps them whatever is added beside it, and version 2 changed only a
+date alone, which `before` and `after` now read. A literal `notEquals` matches a
 missing attribute, while `notIn`, `notIncludes`, `notContains`,
 `notIncludesAny` and `notMatches` do not. Pass this fixture before changing
 anything else in a condition engine. `scripts/generate-conditions-conformance.mjs`
@@ -438,7 +450,7 @@ not at all, since whether to warn is each SDK's choice.
 ## Schemas validation
 
 `schemas-validation.json` uses `kind: "featurevisor.schemas-validation"` and
-`schemaVersion: 2`. Each case has a datafile's `schemas` section, the key to
+`schemaVersion: 3`. Each case has a datafile's `schemas` section, the key to
 validate, a value, and the expected issues, each with its `code`, `path` and
 `params`. An empty list means the value passes. Validate every case twice and
 compare issues as an unordered list. Messages are not part of the contract.
@@ -455,15 +467,41 @@ changed its rule, and an issue entry reports `code: "refine"` with its key in
 Preserve the raw `2.0` and `1.0` spellings, which check that numbers compare
 by value, and the emoji, whose lengths count code points.
 
+Version 3 adds `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
+`dependentRequired` and the format `date`, as `runtime.md` describes them, an
+entry's `params`, and keywords that read their value. A case can give the global
+`variables` its schemas read, as a datafile carries them.
+
+Version 3 also adds how a value is read, `excluded`, `blank` and `trim`, and
+an optional object that holds no value once read, which is not there. A case
+can give `payload`: compare it with the payload of a view of the case's value,
+with numbers compared by value. A case without issues answers with that
+payload too, or with `validated` where the case gives one, for a `oneOf` whose
+branch only judging the value tells, or with the value itself where it gives
+neither. Compare both `validate`'s value and what `parse` returns. JSON has no `NaN`, so cover it in a test of
+your own: a number field with `blank: absent` that holds one is absent.
+
 A case can give `diagnostics`, the codes of the error diagnostics validating it
 reports, each once however often it is validated. Compare them unordered when a
 case gives them. They name a schema that fails values closed: a pattern that
 does not compile with JavaScript's `u` flag (`schema_pattern_unsupported`), a
 mutation whose operations cannot be applied (`schema_mutation_error`, with a
 `refineError` issue), and a value nested more than 128 references deep
-(`schema_reference_depth`, with a `refineError` issue). A check in code that
+(`schema_reference_depth`, with a `refineError` issue), a keyword, a format or a
+source this release does not read, or conditions holding a construct the SDK
+does not read (`schema_keyword_unsupported`), and a limit
+that is missing (`schema_read_missing`) or of a type its keyword cannot use
+(`schema_read_invalid`), each with a `refineError` issue. A check in code that
 throws reports `schema_check_error` in the same way, though no case gives one,
-since cases carry no code. Other cases pin
+since cases carry no code. The mutations that cannot be applied are one the SDK
+refuses, and one whose path reaches nothing, as `runtime.md` says: a `set`
+under a field that is not there, past a list's end or by a selector that finds
+nothing, an `append` or a `removeValue` to a list that is not there, an
+`append` to what is not a list, a `remove` of a key that is not there, a
+`remove` or a `before` past a list's end, and a path past a reference that
+reaches nothing in that use. Two cases beside them
+pass: a mutation that does not match the value fails nothing, and a `set` adds
+a key or an item at a list's end that a later operation reaches. Other cases pin
 patterns read with `u` and the `$`, `\s` and `.` rules in `runtime.md`, `-0`
 equal to `0`, numbers as doubles, `format` holding issue entries back,
 `additionalProperties` other than `true` or a schema taking no extra key,
@@ -471,7 +509,7 @@ conditions as JSON text, titles in params, and the rules JavaScript ignores,
 such as rules beside a reference.
 
 `@featurevisor/schemas` runs every case. Lint runs those without mutations,
-issue entries or diagnostics, through both its checks: the yes or no check,
+issue entries, values that are read or diagnostics, through both its checks: the yes or no check,
 which validates with the package's engine, and the check that words issues for
 variable values, which must pass and fail alike. Lint reports a schema that
 fails closed as an error of the schema, reads a pattern that compiles only
@@ -517,10 +555,128 @@ cycle, failing the value closed with one `refineError` at the root and one
 `scripts/fixtures/schemas-datafile-project`, with conditions as JSON text, as
 Core writes them by default. Each case validates its `value` against `schema`
 with an instance created with its `context`, and compares the issues in order,
-messages included. `members` records what the handles of three schemas and
-their fields describe: `path`, the field keys in order, `constraints`,
-`options`, `kind`, `reads` and `annotations`. After building the packages,
-regenerate it with:
+messages included, the default ones too. `members` records what handles of its
+schemas, their fields and views with an input describe: `path`, the field keys
+in order, `constraints`, `options`, `renderAs`, `reads`, `annotations`, `hash`,
+`dependents` by each read, `progress`, `excluded`, `payload` and
+`startingValues`, with null for what there is none of. `starts` gives what a form
+starts with from a `saved` value, or none, in a `context`: compare
+`startingValues`, and check the saved value is as it was. `forms` gives what
+`fromFormData` reads from `data`, the names and texts a browser posts in order.
+`paths` gives the `path` and `name` of the handle `field` gives for a path as a
+form writes it, quoted keys included, and the path written back quotes a key
+a path would read otherwise.
+
+Every SDK answers the same in the sections that follow too, each in its own
+idiom.
+
+- A case's `issues` are also the JSON every SDK writes for an issue, with
+  `mutation` left out when no mutation named it, and `flattened` is what
+  flattening them gives, `formErrors` and `fieldErrors`, as JSON too.
+- A `forms` entry's `body` is the same form as a raw
+  `application/x-www-form-urlencoded` body, decoded as `URLSearchParams`
+  decodes it: a plus is a space, a bad escape stays as written, bytes that are
+  not UTF-8 read as U+FFFD, and an empty pair names no field. An SDK that
+  reads a raw body checks it gives `value`.
+- `merged` puts a server's own issues, `extra`, each built from a path, a code
+  and a message, before the issues validating `value` finds, orders them all
+  by the schema's handle, which keeps that order between issues at one field,
+  and gives the order as `[path, code]` pairs and what flattening them gives.
+- `farIndexes` validates `value` with the field handle `field` names in a view
+  of `input`, for an index far past the end of its list too, which is judged
+  alone, and at once.
+- `viewFields` validates `value` in the same way, where the objects around
+  the field have `issues` entries: an entry whose `path` is the field, or lies
+  inside it, judges the view's whole input with `value` in the field's place,
+  waits for the issues of shape of the fields it reads, as validating the
+  whole value does, and reports at a path that starts at the field. An entry
+  about another field reports nothing there. A field handle outside a view runs
+  no entry of the objects around it, since it has no input to judge one on.
+  An entry reports at a field that is empty too, and a field an optional object
+  requires is asked for only once that object holds a value.
+- `formsUnderMutations` has a `datafile` of its own, whose variants mutations
+  append for a segment and for a field's value. Each case reads its raw `body`
+  with `fromFormData` on the handle of `schema`, given `{ context }`, and
+  compares `value`: a variant's fields are read once the context, or what was
+  read, says the variant applies, and are names the schema lacks otherwise.
+- `openKeys` has a `datafile` of its own with an open object that requires a
+  key. A case without `field` validates `value` with the handle of `schema`,
+  and one with it validates `value`, or nothing where it has none, with the
+  handle `field` names, in a view of `input` where it has one. Compare
+  `issues`, messages included: a key the object requires is worded by its own
+  key in `messages`, and a value by `"*"`, alike in both.
+- `diagnostics` holds schemas a build never writes, and ones whose reads have
+  no value. Create an instance for each case with the `first` datafile and
+  `context`. Validate the case's `value` with `schema` twice, and once more
+  after setting the `second` datafile, which holds the same schemas. Compare
+  the diagnostics whose code starts with `schema_` each time, by level, code
+  and details and as an unordered list, with `first`, `again` and `renewed`,
+  and the `issues`, which are the same every time. A failure is told once for
+  each datafile, so one an SDK keeps with the rules it compiled is told again
+  after the next, and a limit left out is told every time.
+- `byValue` has a `datafile` of its own. Its `forms` read each raw `body`
+  with `fromFormData` on the handle of `schema`, or on a view of `input` where
+  the case gives one, and compare `value`, then validate it and compare
+  `issues`, messages included. They pin what reading by the value says: a
+  row and an open object's value read under the mutations their own value
+  brings, a gift line's message and unticked card included, with rows posted
+  under far indexes and out of order found by their places; a field several
+  variants share read by the variant the value chooses, so `0042` stays text
+  for a bank and is 42 for a card; an all empty row of nullable objects kept;
+  an optional object nothing was posted for left out, and one something was
+  posted for read whole; the keys of an object that allows any value read as
+  text; a box read as false and a yes or no question left missing; quoted
+  keys; and readings that go round ending at the first reading seen again,
+  the same from every view. Its `fields` describe the handle `field` names,
+  in a view of `input` where the case gives one, in an instance with
+  `context`: compare `path`, `renderAs`, `constraints`, `annotations`,
+  `reads`, `dependents` by each read and `progress`, and where the case gives
+  a `value`, the `issues` validating it finds. They pin a box against a
+  question, a field of an object that allows any value, `readOnly` reaching
+  the fields inside an object, a choice a lookup took away counting as
+  missing, quoted keys in every path, and a missing field that tells
+  variants apart naming a mutation only where it changes which branches
+  there are, never one inside a branch, with `mutation` left out of an issue
+  no mutation named. Its `starts` compare
+  `startingValues` from `saved`, where an optional object saved with no value
+  at all starts as one nothing was saved for, and one that holds only an
+  excluded field's value starts from it. Its `dependents` give, for a `path`
+  of `schema`, the list of paths its `dependents` returns, in order: a group, a
+  nested group, a list, a row of a list, a field inside a row, a key of an open
+  object, and a path the schema lacks, where what reads inside a group or a
+  list counts and the paths at or inside it do not.
+- `keptRevision` sets each step's `datafile` in turn, all with revision `1`,
+  on one instance created with the first and `context`, and keeps one handle
+  of `schema` from the start. After each step, compare `versionChanged`,
+  whether the handle's version differs from the one before the step, since
+  the version's text is each SDK's own, then `constraints`, and the `issues`
+  validating `value` finds. A datafile that changes the segment a mutation
+  reads changes both, and one with the same content changes neither.
+- `translations` validates `value` with an instance whose last wording step,
+  `translate`, answers `code|message` for every issue but `required`, for
+  which it answers nothing, and gives the messages, compared as an unordered
+  list like the issues they word.
+- `updates` sets each step's `datafile` in turn on one instance, every one with
+  the same revision, and validates `value` with one handle kept from the
+  start, which must read each datafile's own schema.
+- `codes` lists every issue code and every kind a field renders as, which an
+  SDK's constants name, no more and no fewer.
+- `checks` has a `datafile` of its own, and runs checks in code. Each case makes
+  the handle of `schema` with its `refine`, each a check with a `key`, a `path`,
+  and maybe `reads` and a `message`, that answers `answer` whatever it is given:
+  `true`, `false` or `{ params }`. Its `optionSources` are the same with a
+  `lookup` that finds a choice, or none, as `finds` says, or with only a
+  `search` where it says nothing. Validate `value`, or with a `field`, that
+  field's, in a view of `input` where it has one. Compare `issues` in order,
+  messages included, and `asked`, the key of each check that ran with the value
+  it was given, as an unordered list. `reads` is the handle's, as an unordered
+  list, and `dependents` gives what the handle answers for each path, in order.
+  They pin what is asked and what holds a check back, that one place stops at
+  its first failure, that params never replace `refine` or `title`, that an
+  issue names a list's item and an open object's value as a rule's does, and
+  which checks to ask again when a field changes.
+
+After building the packages, regenerate it with:
 
 ```sh
 node scripts/generate-schemas-datafile-conformance.mjs
@@ -528,6 +684,45 @@ node scripts/generate-schemas-datafile-conformance.mjs
 
 and check it is current with `--check`. Native validators run it as their
 differential test against JavaScript.
+
+## Random schemas
+
+`schemas-agreement.json` uses `kind: "featurevisor.schemas-agreement"` and
+`schemaVersion: 2`. Its `segments` and `variables` are in the datafile of every
+case. Each case adds its `schemas`, a `form` drawn at random and the `shared`
+one its fields can reference, and the instance's `context`. The last cases are
+written by hand instead, for what random schemas seldom hold, and say what they
+are `about`, which a test can name them by. `reads` is what the form's handle
+answers, and `values` holds a few values, with what JavaScript answers for each:
+
+- `issues` with their messages, and for a value with any, `flat`, as
+  `flattenIssues` gives them, and `ordered`, the paths of the issues as
+  `orderIssues` puts them, each once. A value it takes has `validated`, what
+  validating it answers with.
+- `payload` and `progress` of the view that holds the value, and
+  `startingValues` with the value as the saved record.
+- `post`, the pairs a browser would post for the value, and `posted`, what
+  `fromFormData` reads from them.
+- `fields` by path, each a field of that view: its `annotations`,
+  `constraints`, `options`, `renderAs`, `excluded`, the `issues` of validating
+  its own value there, and its `dependents`, which the form's handle gives. What
+  is empty, `false` or without an answer is left out.
+
+Compare `reads`, `dependents` and issues unordered, also inside `flat`, and
+numbers by value. Elsewhere null stands for no answer. After building the
+packages, regenerate it with:
+
+```sh
+node scripts/generate-schemas-agreement-conformance.mjs
+```
+
+It is small, so every SDK runs it with the rest of its tests. While porting or
+changing a validator, write a longer one and point the port's test at it, with
+the path in `FEATUREVISOR_SCHEMAS_AGREEMENT`:
+
+```sh
+node scripts/generate-schemas-agreement-conformance.mjs --seed=7 --schemas=2000 --out=/tmp/agreement.json
+```
 
 ## Native CLI runner contract
 
@@ -540,7 +735,9 @@ npx featurevisor list --tests --execution-protocol
 ```
 
 They must validate the envelope before building datafiles and preflight all root
-and child references before invoking any SDK getter. Ordinary
+and child references before invoking any SDK getter. A spec whose `_test` holds
+a `refusal` fails each case with the `refusal` of its own `_case` and evaluates
+nothing, as `test-execution.md` says under "Specs lint refuses". Ordinary
 `list --tests --json` output is not a compatibility fallback.
 
 ## Authored mutation parity

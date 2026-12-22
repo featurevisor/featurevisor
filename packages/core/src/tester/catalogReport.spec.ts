@@ -71,17 +71,23 @@ describe("Core report to Catalog input provenance", () => {
       'module.exports = { parser: "json", namespaceCharacter: "/" };',
     );
     write("variables/limit.json", { type: "integer", defaultValue: 10 });
+    // A spec keys all its assertions or none, as lint asks, so the unkeyed ones have a spec of their own.
     write("tests/limit.spec.json", {
       variable: "limit",
       assertions: [
         { key: "named", expectedValue: 10 },
-        { expectedValue: 10 },
         {
           key: "matrix",
           matrix: { country: ["gb", "nl"] },
           context: { country: "${{ country }}" },
           expectedValue: 10,
         },
+      ],
+    });
+    write("tests/unkeyed/limit.spec.json", {
+      variable: "limit",
+      assertions: [
+        { expectedValue: 10 },
         {
           matrix: { country: ["gb", "nl"] },
           context: { country: "${{ country }}" },
@@ -104,10 +110,14 @@ describe("Core report to Catalog input provenance", () => {
     expect(manifest.testReport.verification).toBe("current");
     expect(index.entities.test[0].testPassed).toBe(true);
     expect(tests[0].report.cases[0].assertionKey).toBe("named");
-    const matched = expandTestAssertions(tests[0].entity).map((expanded) =>
-      findTestReportCase(tests[0].report, tests[0].entity, expanded),
+    const matched = tests.flatMap((test) =>
+      expandTestAssertions(test.entity).map((expanded) =>
+        findTestReportCase(test.report, test.entity, expanded),
+      ),
     );
-    expect(matched.map((item) => item?.id)).toEqual(report.results[0].cases.map((item) => item.id));
+    expect(matched.map((item) => item?.id).sort()).toEqual(
+      report.results.flatMap((result) => result.cases.map((item) => item.id)).sort(),
+    );
     expect(new Set(matched).size).toBe(6);
     expect(load(manifest.paths.projectHistory).entries).toEqual([]);
     expect(load(`${tests[0].historyPath}/page-1.json`).entries).toEqual([]);

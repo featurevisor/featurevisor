@@ -1,0 +1,15 @@
+description: Show cookie banner to users from the Netherlands
+
+tags:
+  - web
+
+bucketBy: userId
+
+rules:
+  - key: nl
+    conditions: netherlands
+    percentage: 100
+
+  - key: everyone
+    conditions: "*"
+    percentage: 0

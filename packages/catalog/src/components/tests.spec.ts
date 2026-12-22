@@ -481,27 +481,88 @@ describe("catalog test presentation", () => {
     },
   );
 
-  it("shows a malformed schema assertion's expected issues as written instead of crashing", () => {
-    const render = (assertion: Record<string, unknown>) =>
-      renderToStaticMarkup(
-        React.createElement(
-          MemoryRouter,
-          {},
-          React.createElement(EntityTests, {
-            tests: [{ schema: "signUp", assertions: [{ value: {}, ...assertion }] }] as never,
-          }),
-        ),
-      );
+  const renderSchemaAssertion = (assertion: Record<string, unknown>, times = 1) =>
+    renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        {},
+        React.createElement(EntityTests, {
+          tests: [
+            { schema: "signUp", assertions: Array(times).fill({ value: {}, ...assertion }) },
+          ] as never,
+        }),
+      ),
+    );
 
-    expect(render({ expectedIssues: "required" })).toContain("required");
-    expect(render({ expectedIssues: { code: "required" } })).toContain("required");
-    const html = render({
+  it("shows the constraints a schema assertion expects, and the sticky values it is under", () => {
+    const html = renderSchemaAssertion({
+      stickyFeatures: { strictNames: { enabled: true } },
+      stickyVariables: { longestName: 2 },
+      expectedConstraints: [{ path: ["guests", 0, "name"], required: true, maxLength: 2 }],
+    });
+    expect(html).toContain("guests.0.name · required true, maxLength 2");
+    expect(html).toContain("Sticky features");
+    expect(html).toContain("longestName");
+    // It says nothing of the value itself, so neither does Catalog.
+    expect(html).not.toMatch(/invalid/i);
+    const expectedConstraints = [{ path: [], multiple: true }];
+    expect(renderSchemaAssertion({ expectedConstraints })).toContain("(the value) · multiple true");
+    // A long spec shows a line for each case.
+    expect(renderSchemaAssertion({ expectedConstraints }, 40)).toContain("expects constraints");
+    expect(renderSchemaAssertion({ expectedToBeValid: true, expectedConstraints }, 40)).toContain(
+      "expects valid, constraints",
+    );
+  });
+
+  it("shows the fields a schema assertion expects the view to leave out, beside its constraints", () => {
+    const html = renderSchemaAssertion({
+      expectedConstraints: [{ path: ["companyName"], required: true }],
+      expectedExcluded: [["taxId"], ["guests", 0, "passportNumber"]],
+    });
+    expect(html).toContain("companyName · required true");
+    expect(html).toContain("taxId · excluded");
+    expect(html).toContain("guests.0.passportNumber · excluded");
+    // An empty list expects none.
+    expect(renderSchemaAssertion({ expectedExcluded: [] })).toContain("Nothing excluded");
+    // A long spec shows a line for each case.
+    expect(
+      renderSchemaAssertion({ expectedConstraints: [], expectedExcluded: [["taxId"]] }, 40),
+    ).toContain("expects constraints, excluded fields");
+    expect(renderSchemaAssertion({ expectedExcluded: [] }, 40)).toContain(
+      "expects nothing excluded",
+    );
+    // As written before lint says otherwise.
+    expect(renderSchemaAssertion({ expectedExcluded: ["taxId"] })).toContain("taxId");
+  });
+
+  it("names a key a path would read otherwise quoted, as issues and handles write it", () => {
+    const html = renderSchemaAssertion({
+      expectedIssues: [{ path: ["labels", "member.joined"], code: "required" }],
+      expectedConstraints: [{ path: ["labels", "2024", "since"], required: true }],
+      expectedExcluded: [
+        ["labels", "*"],
+        ["rows", 0, "a[b]"],
+        ["labels", "007"],
+      ],
+    });
+    expect(html).toContain("labels[&quot;member.joined&quot;] · required");
+    expect(html).toContain("labels[&quot;2024&quot;].since · required true");
+    expect(html).toContain("labels[&quot;*&quot;] · excluded");
+    expect(html).toContain("rows.0[&quot;a[b]&quot;] · excluded");
+    // Digits with a leading zero read as a key, so they stay as written.
+    expect(html).toContain("labels.007 · excluded");
+  });
+
+  it("shows a malformed schema assertion's expected issues as written instead of crashing", () => {
+    expect(renderSchemaAssertion({ expectedIssues: "required" })).toContain("required");
+    expect(renderSchemaAssertion({ expectedIssues: { code: "required" } })).toContain("required");
+    const html = renderSchemaAssertion({
       expectedIssues: [{ path: "email", code: "pattern", params: "x" }, null, { code: "min" }],
     });
     expect(html).toContain("&quot;email&quot; · pattern");
     expect(html).toContain("min");
-    expect(render({ expectedIssues: [{ path: ["a", "b"], code: "required" }] })).toContain(
-      "a.b · required",
-    );
+    expect(
+      renderSchemaAssertion({ expectedIssues: [{ path: ["a", "b"], code: "required" }] }),
+    ).toContain("a.b · required");
   });
 });

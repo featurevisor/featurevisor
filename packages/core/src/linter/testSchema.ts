@@ -599,6 +599,17 @@ export function getTestAuthoringShapes(
               description: z.string().optional(),
               context: z.record(z.string(), z.unknown()),
               environment: environmentZodSchema(false),
+              target: refineWithMessage(
+                z.string(),
+                (value) => {
+                  if (value.indexOf("${{") === 0) {
+                    return true;
+                  }
+
+                  return availableTargetKeys.includes(value);
+                },
+                (value) => `Unknown target "${value}"`,
+              ).optional(),
               at: atZodSchema.optional(),
               stickyFeatures: stickyFeaturesZodSchema.optional(),
               stickyVariables: stickyVariablesZodSchema.optional(),
@@ -986,10 +997,46 @@ export function getTestAuthoringShapes(
                 (value) => value.indexOf("${{") === 0 || availableTargetKeys.includes(value),
                 (value) => `Unknown target "${value}"`,
               ).optional(),
+              stickyFeatures: stickyFeaturesZodSchema.optional(),
+              stickyVariables: stickyVariablesZodSchema.optional(),
               context: z.record(z.string(), z.unknown()).optional(),
               value: z.unknown().optional(),
               expectedToBeValid: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
               expectedIssues: z.array(expectedSchemaIssueZodSchema).optional(),
+              expectedConstraints: z
+                .array(
+                  z
+                    .object({
+                      path: z.array(z.union([z.string(), z.number()]), {
+                        error:
+                          "A `path` in expectedConstraints is a list, such as [address, city].",
+                      }),
+                      required: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
+                      minLength: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      maxLength: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      min: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      max: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      step: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      multiple: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
+                      minItems: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      maxItems: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                    })
+                    .strict()
+                    .refine(
+                      (expected) => Object.keys(expected).length > 1,
+                      "Name at least one constraint to compare, such as `required: true`.",
+                    ),
+                )
+                .optional(),
+              expectedExcluded: z
+                .array(
+                  z
+                    .array(z.union([z.string(), z.number()]), {
+                      error: "Write each excluded field as a list, such as [address, city].",
+                    })
+                    .min(1, "An excluded field's path names at least one key."),
+                )
+                .optional(),
             })
             .strict()
             .superRefine((assertion, ctx) => {
@@ -1001,6 +1048,12 @@ export function getTestAuthoringShapes(
                 "environment",
                 ctx,
               );
+              validateStickyFeatureMatrixValues(
+                assertion.stickyFeatures,
+                assertion.matrix,
+                ["stickyFeatures"],
+                ctx,
+              );
               if (!Object.prototype.hasOwnProperty.call(assertion, "value")) {
                 ctx.addIssue({
                   code: "custom",
@@ -1008,18 +1061,25 @@ export function getTestAuthoringShapes(
                   message: "Add the `value` to validate.",
                 });
               }
-              if (assertion.expectedToBeValid === undefined && !assertion.expectedIssues) {
+              if (
+                assertion.expectedToBeValid === undefined &&
+                !assertion.expectedIssues &&
+                !assertion.expectedConstraints &&
+                !assertion.expectedExcluded
+              ) {
                 ctx.addIssue({
                   code: "custom",
                   path: ["expectedToBeValid"],
-                  message: "Add `expectedToBeValid` or `expectedIssues`.",
+                  message:
+                    "Add `expectedToBeValid`, `expectedIssues`, `expectedConstraints` or `expectedExcluded`.",
                 });
               }
               if (assertion.expectedToBeValid === true && assertion.expectedIssues?.length) {
                 ctx.addIssue({
                   code: "custom",
                   path: ["expectedIssues"],
-                  message: "A value expected to be valid has no issues to expect.",
+                  message:
+                    "`expectedToBeValid: true` leaves no issue to expect. Remove one of the two.",
                 });
               }
             }),

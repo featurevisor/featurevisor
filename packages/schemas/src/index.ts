@@ -1,14 +1,21 @@
 export { createSchemas } from "./instance.js";
-export { flattenIssues } from "./flatten.js";
+export { flattenIssues, orderIssues } from "./flatten.js";
 export type { FlattenedIssues } from "./flatten.js";
 export { SchemaError } from "./errors.js";
 export { formAction, initialFormState } from "./formAction.js";
-export type { FormActionInfo, FormActionOptions, FormActionState } from "./formAction.js";
+export type {
+  FormAction,
+  FormActionInfo,
+  FormActionIssues,
+  FormActionOptions,
+  FormActionState,
+} from "./formAction.js";
 export type { StandardSchemaV1 } from "./standard.js";
 export type {
-  AnnotationsOf,
   BuiltInAnnotations,
+  CheckAnswer,
   CheckInfo,
+  CheckResult,
   ChoiceOf,
   CodeMessages,
   ConstraintsOf,
@@ -16,26 +23,23 @@ export type {
   FieldMessages,
   FieldPath,
   FieldValue,
+  FormMessages,
   HandleOptions,
   InferSchema,
   IssueCode,
   IsAsync,
   Message,
   MessageInfo,
-  OptionFieldsOf,
   OptionSource,
-  OptionsOf,
   PathKey,
   Refinement,
   RenderAs,
-  SchemaFailure,
   SchemaHandle,
-  SchemaHandleBase,
-  SyncSchemaHandle,
-  AsyncSchemaHandle,
+  StartingValues,
   SchemaIssue,
   SchemaKey,
   SchemaOption,
+  SchemaProgress,
   SchemaEvaluation,
   SchemaEvaluationDetails,
   SchemaEvaluationReason,
@@ -46,10 +50,8 @@ export type {
   SearchInfo,
   SearchOnlyOptions,
   SearchOptions,
-  SourceOption,
   ValidateOptions,
   ViewOptions,
   Vocabulary,
-  VocabularyOf,
   VocabularyAt,
 } from "./types.js";

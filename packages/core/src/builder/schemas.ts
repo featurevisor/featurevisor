@@ -2,12 +2,14 @@ import type {
   Conditions,
   DatafileSchema,
   Schema,
+  SchemaAnnotations,
   SchemaIssueEntry,
   SchemaMutation,
   VariableMutationOperation,
   VariableMutations,
 } from "@featurevisor/types";
 import { applyVariableOperations } from "@featurevisor/sdk";
+import { isDefaultRead, pastReference, READ_KEYWORDS } from "@featurevisor/schemas/internal";
 
 import { compileConditions, getConditionReferences } from "../datasource/conditions";
 import {
@@ -18,13 +20,16 @@ import {
 } from "../datasource/dependencies";
 import { visitConditionLocations } from "../datasource/conditionLocations";
 import {
+  canBeBlank,
   hasEmbed,
   isSchemaNode,
   mapSchemaChildren,
   schemaPathEnd,
   writtenSchemaNodes,
 } from "../schemaNodes";
+import { compileSchemaRead, getSchemaReadSources, writtenRead } from "../schemaReads";
 import { getSchemaClosure, getSchemaReferences } from "../targeting";
+import type { SchemaInputConfig } from "../config";
 import { resolveForEnvironment, type InheritConfig } from "./environments";
 import { generateHashFromString } from "./hashes";
 import { mutationEntries } from "./mutationEntries";
@@ -43,6 +48,12 @@ const MAINTAINER_FIELDS = ["description", "promotable", "optionSchema"];
  */
 const ROOT_ONLY_FIELDS = ["metadata", "tags", "annotationsSchema", "embed"];
 
+/** Every key a schema file may hold that no datafile delivers, at the root or below it. */
+export const AUTHORING_ONLY_FIELDS: ReadonlyArray<string> = [
+  ...MAINTAINER_FIELDS,
+  ...ROOT_ONLY_FIELDS,
+];
+
 /**
  * The order a datafile writes a schema's keys in, whatever order its file has,
  * with any others after them in sorted order. Formatting a schema file then
@@ -58,6 +69,9 @@ const DATAFILE_KEY_ORDER = [
   "const",
   "minimum",
   "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
   "minLength",
   "maxLength",
   "pattern",
@@ -67,7 +81,11 @@ const DATAFILE_KEY_ORDER = [
   "uniqueItems",
   "properties",
   "required",
+  "dependentRequired",
   "additionalProperties",
+  "excluded",
+  "blank",
+  "trim",
   "messages",
   "annotations",
   "mutations",
@@ -82,11 +100,25 @@ function datafileKeys(node: Record<string, unknown>): string[] {
   ];
 }
 
+/**
+ * Annotations a datafile keeps when it leaves the rest out, since a server
+ * relies on them: `readOnly` locks a field, and `order` lists issues in the
+ * order the form shows its fields.
+ */
+const KEPT_ANNOTATIONS = ["readOnly", "order"];
+
 export interface DatafileSchemaOptions {
-  /** False leaves `annotations` out at every depth, for a target that only serves a backend. */
+  /**
+   * False leaves `annotations` out at every depth, for a target that only
+   * serves a backend, all but `readOnly` and `order`.
+   */
   annotations?: boolean;
   /** Writes mutations' conditions as JSON text, as features' are with the project's `stringify`. */
   stringify?: boolean;
+  /** How fields read what people enter where they do not say, from the project's `schemaInput`. */
+  input?: SchemaInputConfig;
+  /** The project's schemas, for what a field's branches reference. */
+  schemasByKey?: Record<string, Schema>;
 }
 
 /** A `mutate` map or list compiled into the operations the SDK applies, in order. */
@@ -289,6 +321,14 @@ function flattenSchemaIssues(
   );
 }
 
+/** An entry's params, each read among them as a datafile carries it. */
+function compileParams(params: SchemaIssueEntry["params"]): SchemaIssueEntry["params"] {
+  if (!isSchemaNode(params)) return params;
+  return Object.fromEntries(
+    Object.entries(params).map(([name, param]) => [name, compileSchemaRead(param)]),
+  ) as SchemaIssueEntry["params"];
+}
+
 /** An issue with the fields a datafile carries, in their order, under the given conditions. */
 function compileIssueEntry<C>(
   entry: SchemaIssueEntry,
@@ -298,6 +338,7 @@ function compileIssueEntry<C>(
     key: entry.key,
     conditions,
     ...(entry.path !== undefined ? { path: entry.path } : {}),
+    ...(entry.params !== undefined ? { params: compileParams(entry.params) } : {}),
     message: entry.message,
   } as Omit<SchemaIssueEntry, "conditions"> & { conditions: C };
 }
@@ -320,7 +361,9 @@ export function flattenSchemaEntries<T>(node: T): T {
  * A node with the mutations that always apply, those whose conditions are `*`
  * before any whose conditions can fail, applied to its rules, so a datafile
  * holds the changed rules and handles read them as the base. The rest stay
- * mutations, applied in order when a value is validated.
+ * mutations, applied in order when a value is validated, and so does every one
+ * from the first that goes on past a reference, since the schema it changes for
+ * this use is another entry of the datafile.
  */
 export function applyAlwaysMutations<T>(node: T): T {
   const record = node as Record<string, unknown> | undefined;
@@ -330,7 +373,10 @@ export function applyAlwaysMutations<T>(node: T): T {
       : undefined;
   if (!mutations) return node;
   let count = 0;
-  while (count < mutations.length && mutations[count]?.conditions === "*") count++;
+  const applies = (mutation: SchemaMutation | undefined) =>
+    mutation?.conditions === "*" &&
+    !compileMutate(mutation.mutate ?? {}).some(({ path }) => pastReference(record, path));
+  while (count < mutations.length && applies(mutations[count])) count++;
   if (count === 0) return node;
   const base: Record<string, unknown> = { ...record };
   delete base.mutations;
@@ -354,9 +400,9 @@ export function getSchemaConditions(schema: unknown): Conditions[] {
 export type SchemaReadKind = "segment" | "feature" | "variable";
 
 /**
- * What a schema's conditions read, at any node, by kind and key: segments,
- * features for their flags and variables, and global variables, as a
- * feature's hash follows its conditions.
+ * What a schema reads, at any node, in its conditions, its keywords and its
+ * issues' params, by kind and key: segments, features for their flags and
+ * variables, and global variables, as a feature's hash follows its conditions.
  */
 function getSchemaReads(schema: unknown): [SchemaReadKind, string][] {
   const reads: [SchemaReadKind, string][] = [];
@@ -366,12 +412,16 @@ function getSchemaReads(schema: unknown): [SchemaReadKind, string][] {
     references.features.forEach((key) => reads.push(["feature", key]));
     references.variables.forEach((key) => reads.push(["variable", key]));
   }
+  for (const { feature, variable } of getSchemaReadSources(schema)) {
+    if (typeof feature === "string") reads.push(["feature", feature]);
+    else if (typeof variable === "string") reads.push(["variable", variable]);
+  }
   return reads;
 }
 
 /**
- * The dependency roots a schema's conditions read: segments, flags, feature
- * variables and global variables, in the order its conditions list them.
+ * The dependency roots a schema reads: segments, flags, feature variables and
+ * global variables, those of its conditions first, in the order it lists them.
  */
 export function getSchemaDependencyRoots(schema: unknown): string[] {
   const roots: string[] = [];
@@ -384,41 +434,64 @@ export function getSchemaDependencyRoots(schema: unknown): string[] {
     );
     references.variables.forEach((ref) => roots.push(variableNode(ref)));
   }
+  for (const { feature, variable } of getSchemaReadSources(schema)) {
+    if (typeof variable !== "string") continue;
+    roots.push(
+      typeof feature === "string" ? featureVariableNode(feature, variable) : variableNode(variable),
+    );
+  }
   return roots;
 }
 
-/** The keys a datafile leaves out of a node: the root's own as well at the root, and annotations when off. */
-function removedKeys(options: DatafileSchemaOptions, root: boolean): string[] {
-  return [
-    ...MAINTAINER_FIELDS,
-    ...(root ? ROOT_ONLY_FIELDS : []),
-    ...(options.annotations === false ? ["annotations"] : []),
-  ];
+/** The keys a datafile leaves out of a node: the root's own as well at the root. */
+function removedKeys(root: boolean): string[] {
+  return [...MAINTAINER_FIELDS, ...(root ? ROOT_ONLY_FIELDS : [])];
+}
+
+/** A node's annotations as a datafile without them carries them: `readOnly` and `order` alone. */
+function keptAnnotations(annotations: unknown): Record<string, unknown> {
+  const kept: Record<string, unknown> = {};
+  if (!isSchemaNode(annotations)) return kept;
+  for (const key of KEPT_ANNOTATIONS) if (key in annotations) kept[key] = annotations[key];
+  return kept;
 }
 
 /**
  * Whether an operation's path goes through a key the datafile leaves out of
- * the node it reaches, so applying it would deliver what was left out. A
- * field, a message or an annotation of that name is no such key. A root's own
- * keys count only at the root itself.
+ * the node it reaches, so applying it would deliver what was left out: a
+ * maintainer's field, a root's own key at the root itself, or with
+ * annotations off, an annotation other than `readOnly` and `order`. A field,
+ * a message or an annotation named like one of these is no such key.
  */
 function writesRemovedKey(
   path: VariableMutationOperation["path"],
   options: DatafileSchemaOptions,
   root: boolean,
 ): boolean {
-  return path.some(
-    (part, index) =>
-      typeof part === "string" &&
-      removedKeys(options, root && index === 0).includes(part) &&
-      schemaPathEnd(path.slice(0, index)) === "node",
-  );
+  return path.some((part, index) => {
+    if (typeof part !== "string" || schemaPathEnd(path.slice(0, index)) !== "node") return false;
+    if (removedKeys(root && index === 0).includes(part)) return true;
+    // Writing a node's annotations whole stays, and writes only what a datafile keeps of them.
+    const annotation = path[index + 1];
+    return (
+      part === "annotations" &&
+      options.annotations === false &&
+      annotation !== undefined &&
+      !KEPT_ANNOTATIONS.includes(String(annotation))
+    );
+  });
+}
+
+/** Whether an operation writes a node's `annotations` whole, which a datafile without them trims. */
+function writesAnnotations(path: VariableMutationOperation["path"]): boolean {
+  return path[path.length - 1] === "annotations" && schemaPathEnd(path.slice(0, -1)) === "node";
 }
 
 /**
  * A value a mutation writes, with the schema nodes it holds as a datafile
- * carries them and everything else as written, such as a message map or an
- * annotation's `default`, whose keys may be named like maintainer fields.
+ * carries them, a read it writes at a keyword or a `default` too, and
+ * everything else as written, such as a message map, whose keys may be named
+ * like maintainer fields.
  */
 function compileWrittenValue(
   path: VariableMutationOperation["path"],
@@ -426,7 +499,12 @@ function compileWrittenValue(
   options: DatafileSchemaOptions,
 ): unknown {
   const written = writtenSchemaNodes(schemaPathEnd(path), value);
-  if (written.length === 0) return value;
+  if (written.length === 0) {
+    const found = writtenRead(path, value);
+    if (!found) return value;
+    const read = compileSchemaRead(found.read);
+    return found.within.length === 0 ? read : { ...(value as object), [found.within[0]]: read };
+  }
   // The value is a node itself, or a branch appended, unless it holds fields or branches.
   if (written[0].path.length === 0) return stripNode(written[0].node, options);
   const nodes = written.map(({ node, path: [part] }) => [part, stripNode(node, options)] as const);
@@ -436,8 +514,8 @@ function compileWrittenValue(
 /**
  * Mutations compiled, as variable overrides are, so applications apply
  * operations and parse no notation. Operations that write a key the datafile
- * leaves out of a node, such as a `description`, or annotations when they are
- * off, are left out, and a mutation left with none is left out with them.
+ * leaves out of a node, such as a `description`, or an annotation when they
+ * are off, are left out, and a mutation left with none is left out with them.
  */
 function compileSchemaMutations(
   mutations: SchemaMutation[],
@@ -449,9 +527,14 @@ function compileSchemaMutations(
     const operations = compiled
       .filter((operation) => !writesRemovedKey(operation.path, options, root))
       .map((operation) =>
-        "value" in operation
-          ? { ...operation, value: compileWrittenValue(operation.path, operation.value, options) }
-          : operation,
+        !("value" in operation)
+          ? operation
+          : options.annotations === false && writesAnnotations(operation.path)
+            ? { ...operation, value: keptAnnotations(operation.value) }
+            : {
+                ...operation,
+                value: compileWrittenValue(operation.path, operation.value, options),
+              },
       );
     if (operations.length === 0 && compiled.length > 0) return [];
     return [
@@ -465,45 +548,129 @@ function compileSchemaMutations(
 }
 
 /** Issues with conditions written as features' are, and no maintainer's description. */
+/**
+ * A node's issues as a datafile carries them: an entry whose `path` is a list
+ * becomes one entry per path, sharing its key, conditions, params and
+ * message, so every runtime reports it at each field, released ones too.
+ */
 function compileSchemaIssues(entries: SchemaIssueEntry[], options: DatafileSchemaOptions) {
-  return entries.map((entry) =>
-    compileIssueEntry(entry, compileConditions(entry.conditions, options.stringify)),
-  );
+  return entries.flatMap((entry) => {
+    const conditions = compileConditions(entry.conditions, options.stringify);
+    if (!Array.isArray(entry.path)) return [compileIssueEntry(entry, conditions)];
+    return entry.path.map((path) => compileIssueEntry({ ...entry, path }, conditions));
+  });
 }
 
-/** A node as a datafile carries it, without the keys `removedKeys` names, at any depth. */
+/**
+ * A node as a datafile carries it, without the keys `removedKeys` names, and
+ * with annotations off, with only the annotations `keptAnnotations` keeps, at
+ * any depth. A node that had annotations keeps the object, empty or not.
+ */
 function stripNode(node: unknown, options: DatafileSchemaOptions, root = false): unknown {
   if (Array.isArray(node)) return node.map((item) => stripNode(item, options));
   if (!isSchemaNode(node)) return node;
   const record = mapSchemaChildren(applyAlwaysMutations(flattenSchemaEntries(node)), (child) =>
     stripNode(child, options),
   );
-  const removed = removedKeys(options, root);
+  const removed = removedKeys(root);
   const result: Record<string, unknown> = {};
   for (const key of datafileKeys(record)) {
     const value = record[key];
     if (removed.includes(key)) continue;
-    if (key === "mutations" && Array.isArray(value)) {
+    if (key === "annotations" && options.annotations === false) {
+      // Kept even when empty, since an operation that writes a lock there must reach it: one
+      // whose path reaches nothing fails every value closed.
+      result[key] = keptAnnotations(value);
+    } else if (key === "mutations" && Array.isArray(value)) {
       const mutations = compileSchemaMutations(value as SchemaMutation[], options, root);
       // Mutations that wrote only annotations leave nothing to apply.
       if (mutations.length > 0 || value.length === 0) result[key] = mutations;
     } else if (key === "issues" && Array.isArray(value))
       result[key] = compileSchemaIssues(value as SchemaIssueEntry[], options);
+    else if (READ_KEYWORDS.includes(key)) result[key] = compileSchemaRead(value);
+    else if (key === "annotations" && isDefaultRead(record))
+      result[key] = {
+        ...(value as object),
+        default: compileSchemaRead((value as SchemaAnnotations).default),
+      };
     else result[key] = value;
   }
   return result;
 }
 
 /**
+ * A stripped node with how its fields read what people enter written on each:
+ * `blank: absent` and `trim: true`, its own or the project's, and neither when
+ * a value is read as given, which is what a runtime does without them. A
+ * runtime then knows no setting, and a node reads the same wherever it is
+ * referenced from.
+ */
+function withReading(node: unknown, options: DatafileSchemaOptions, field: boolean): unknown {
+  if (!isSchemaNode(node)) return node;
+  const { blank: blankByDefault, trim: trimByDefault } = options.input || {};
+  const copy: Record<string, unknown> = { ...node };
+  const isText = node.type === "string";
+  if (node.trim === undefined ? trimByDefault === true && isText : node.trim) copy.trim = true;
+  else delete copy.trim;
+  // Only a field can be absent, so a list's items and a `oneOf`'s branches are left alone.
+  const blank =
+    node.blank ??
+    (field && canBeBlank(node, options.schemasByKey || {}) ? blankByDefault : undefined);
+  if (blank === "absent") copy.blank = "absent";
+  else delete copy.blank;
+
+  /** A node a mutation writes, which is a field when its path ends at one. */
+  const written = (child: unknown, path: ReadonlyArray<unknown>) => {
+    const [before, last] = path.slice(-2);
+    return withReading(child, options, before === "properties" || last === "additionalProperties");
+  };
+  if (isSchemaNode(node.properties))
+    copy.properties = Object.fromEntries(
+      Object.entries(node.properties).map(([key, child]) => [
+        key,
+        withReading(child, options, true),
+      ]),
+    );
+  if (isSchemaNode(node.additionalProperties))
+    copy.additionalProperties = withReading(node.additionalProperties, options, true);
+  if (isSchemaNode(node.items)) copy.items = withReading(node.items, options, false);
+  if (Array.isArray(node.oneOf))
+    copy.oneOf = node.oneOf.map((branch) => withReading(branch, options, false));
+  if (Array.isArray(node.mutations))
+    copy.mutations = (node.mutations as { operations: VariableMutationOperation[] }[]).map(
+      (mutation) => ({
+        ...mutation,
+        operations: mutation.operations.map((operation) => {
+          if (!("value" in operation)) return operation;
+          const { path, value } = operation;
+          const nodesIn = writtenSchemaNodes(schemaPathEnd(path), value);
+          if (nodesIn.length === 0) return operation;
+          if (nodesIn[0].path.length === 0)
+            return { ...operation, value: written(nodesIn[0].node, path) };
+          const nodes = nodesIn.map(
+            ({ node: each, path: [part] }) => [part, written(each, [...path, part])] as const,
+          );
+          return {
+            ...operation,
+            value: Array.isArray(value) ? nodes.map(([, each]) => each) : Object.fromEntries(nodes),
+          };
+        }),
+      }),
+    );
+  return Object.fromEntries(datafileKeys(copy).map((key) => [key, copy[key]]));
+}
+
+/**
  * A schema as a datafile carries it: rules, `schema` references, `messages`
  * and `annotations` as authored, without `description`, `promotable`,
- * `metadata`, `tags` and the vocabularies.
+ * `metadata`, `tags` and the vocabularies, and with how each field reads
+ * what people enter.
  */
 export function toDatafileSchema(
   schema: Schema,
   options: DatafileSchemaOptions = {},
 ): DatafileSchema {
-  return stripNode(schema, options, true) as DatafileSchema;
+  return withReading(stripNode(schema, options, true), options, true) as DatafileSchema;
 }
 
 /**
@@ -525,7 +692,8 @@ export function buildSchemasSection(
   hashOf: (kind: SchemaReadKind, key: string) => string = () => "",
 ): Record<string, DatafileSchema> {
   const entries: Record<string, DatafileSchema> = {};
-  for (const key of schemaKeys) entries[key] = toDatafileSchema(schemasByKey[key], options);
+  for (const key of schemaKeys)
+    entries[key] = toDatafileSchema(schemasByKey[key], { schemasByKey, ...options });
   return hashSchemasSection(entries, hashOf);
 }
 

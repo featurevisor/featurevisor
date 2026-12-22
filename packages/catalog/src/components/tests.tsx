@@ -14,6 +14,7 @@ import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent } from "
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import { TestReferences } from "./testNavigation";
 import { CheckSentence, getCheckLogic } from "./checkSentence";
+import { formatFieldPath } from "./valueFormat";
 import type { CatalogEntityType, TestReportResult } from "../types";
 import {
   expandTestAssertions,
@@ -350,24 +351,82 @@ function SegmentAssertionContent(props: { assertion: SegmentAssertion }) {
   );
 }
 
+/**
+ * A path in a value as a list, written as issues and handles write it, or,
+ * before lint says otherwise, as anything else.
+ */
+function describeExpectedPath(path: unknown) {
+  return Array.isArray(path)
+    ? formatFieldPath(path) || "(the value)"
+    : path
+      ? JSON.stringify(path)
+      : "";
+}
+
+/** What an issue's params or a field's constraints hold, such as `minLength 2, required true`. */
+function describeExpectedMembers(members: unknown) {
+  return (
+    members &&
+    typeof members === "object" &&
+    Object.entries(members)
+      .map(([name, value]) => `${name} ${JSON.stringify(value)}`)
+      .join(", ")
+  );
+}
+
 /** An issue a schema assertion expects, by the fields it gives, as `path · code` and the rest. */
 function describeExpectedIssue(issue: NonNullable<SchemaAssertion["expectedIssues"]>[number]) {
   return [
-    Array.isArray(issue.path)
-      ? issue.path.join(".") || "(the value)"
-      : issue.path
-        ? JSON.stringify(issue.path)
-        : undefined,
+    describeExpectedPath(issue.path),
     issue.code,
     issue.mutation && `from ${issue.mutation}`,
-    issue.params &&
-      typeof issue.params === "object" &&
-      Object.entries(issue.params)
-        .map(([name, value]) => `${name} ${JSON.stringify(value)}`)
-        .join(", "),
+    describeExpectedMembers(issue.params),
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** The constraints a schema assertion expects a field to have, as `path · required true`. */
+function describeExpectedConstraints(
+  expected: NonNullable<SchemaAssertion["expectedConstraints"]>[number],
+) {
+  const { path, ...constraints } = expected;
+  return [describeExpectedPath(path), describeExpectedMembers(constraints)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** A field a schema assertion expects the view to leave out, as `path · excluded`. */
+function describeExpectedExcluded(path: unknown) {
+  return `${describeExpectedPath(path)} · excluded`;
+}
+
+/** What a schema assertion expects, one thing an item, or the value as it is before lint says otherwise. */
+function ExpectedList<T>(props: {
+  expected: T[];
+  describe: (expected: NonNullable<T>) => string;
+  message?: (expected: T) => string | undefined;
+}) {
+  if (!Array.isArray(props.expected)) return <ValueDisplay value={props.expected} />;
+  return (
+    <ul className="space-y-1.5">
+      {props.expected.map((expected, index) => {
+        const message = props.message?.(expected);
+        return (
+          <li key={index} className="rounded-lg border border-border bg-elevated px-3 py-2">
+            {expected && typeof expected === "object" ? (
+              <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">
+                {props.describe(expected)}
+              </code>
+            ) : (
+              <ValueDisplay value={expected} />
+            )}
+            {message && <p className="mt-1 text-xs text-muted">{message}</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 function SchemaAssertionContent(props: { assertion: SchemaAssertion }) {
@@ -383,33 +442,42 @@ function SchemaAssertionContent(props: { assertion: SchemaAssertion }) {
       {assertion.context && Object.keys(assertion.context).length > 0 && (
         <TestDataPanel title="Context" value={assertion.context} />
       )}
+      {assertion.stickyFeatures && (
+        <TestDataPanel title="Sticky features" value={assertion.stickyFeatures} />
+      )}
+      {assertion.stickyVariables && (
+        <TestDataPanel title="Sticky variables" value={assertion.stickyVariables} />
+      )}
       <TestDataPanel title="Value" value={assertion.value} />
-      <section>
-        <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
-          Expected
-        </h4>
-        {assertion.expectedIssues && !Array.isArray(assertion.expectedIssues) ? (
-          <ValueDisplay value={assertion.expectedIssues} />
-        ) : assertion.expectedIssues ? (
-          <ul className="space-y-1.5">
-            {assertion.expectedIssues.map((issue, index) => (
-              <li key={index} className="rounded-lg border border-border bg-elevated px-3 py-2">
-                {issue && typeof issue === "object" ? (
-                  <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">
-                    {describeExpectedIssue(issue)}
-                  </code>
-                ) : (
-                  <ValueDisplay value={issue} />
-                )}
-                {issue?.message && <p className="mt-1 text-xs text-muted">{issue.message}</p>}
-              </li>
-            ))}
-          </ul>
-        ) : (
+      <section className="space-y-2">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-faint">Expected</h4>
+        {assertion.expectedToBeValid !== undefined && !assertion.expectedIssues && (
           <Badge tone={assertion.expectedToBeValid ? "success" : "neutral"}>
             {assertion.expectedToBeValid ? "Valid" : "Invalid"}
           </Badge>
         )}
+        {assertion.expectedIssues && (
+          <ExpectedList
+            expected={assertion.expectedIssues}
+            describe={describeExpectedIssue}
+            message={(issue) => issue?.message}
+          />
+        )}
+        {assertion.expectedConstraints && (
+          <ExpectedList
+            expected={assertion.expectedConstraints}
+            describe={describeExpectedConstraints}
+          />
+        )}
+        {assertion.expectedExcluded &&
+          (Array.isArray(assertion.expectedExcluded) && assertion.expectedExcluded.length === 0 ? (
+            <Badge tone="neutral">Nothing excluded</Badge>
+          ) : (
+            <ExpectedList
+              expected={assertion.expectedExcluded}
+              describe={describeExpectedExcluded}
+            />
+          ))}
       </section>
     </div>
   );
@@ -678,15 +746,23 @@ export function getAssertionSummary(
     );
   } else if ("schema" in test) {
     const schema = assertion as SchemaAssertion;
-    parts.push(
-      schema.expectedIssues
-        ? Array.isArray(schema.expectedIssues)
-          ? `expects ${pluralize(schema.expectedIssues.length, "issue")}`
-          : "expects issues"
-        : schema.expectedToBeValid
-          ? "expects valid"
-          : "expects invalid",
-    );
+    const expects: string[] = [];
+    if (schema.expectedIssues)
+      expects.push(
+        Array.isArray(schema.expectedIssues)
+          ? pluralize(schema.expectedIssues.length, "issue")
+          : "issues",
+      );
+    else if (schema.expectedToBeValid !== undefined)
+      expects.push(schema.expectedToBeValid ? "valid" : "invalid");
+    if (schema.expectedConstraints) expects.push("constraints");
+    if (schema.expectedExcluded)
+      expects.push(
+        Array.isArray(schema.expectedExcluded) && schema.expectedExcluded.length === 0
+          ? "nothing excluded"
+          : "excluded fields",
+      );
+    if (expects.length) parts.push(`expects ${expects.join(", ")}`);
   } else {
     const variable = assertion as VariableAssertion;
     if (hasValue(variable.expectedValue))

@@ -29,7 +29,7 @@ const requiredFeaturesConformanceCases = conformance.requiredFeatures
 
 describe("portable prerequisite evaluation reasons", () => {
   it("requires the complete versioned reason contract", () => {
-    expect(conformance.version).toBe(16);
+    expect(conformance.version).toBe(17);
     expect(conformance.requiredFeatures.evaluationCases).toHaveLength(9);
   });
 
@@ -450,7 +450,7 @@ describe("requiredFeatures", () => {
   });
 
   it.each(requiredFeaturesConformanceCases)("conformance: $name", (testCase) => {
-    expect(conformance.version).toBe(16);
+    expect(conformance.version).toBe(17);
     const sdk = createFeaturevisor({
       datafile: conformance.requiredFeatures.datafile,
       logLevel: "fatal",

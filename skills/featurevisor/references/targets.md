@@ -63,7 +63,7 @@ includeSchemas:
 excludeSchemas:
   - legacyAddress
 
-includeAnnotations: false # for a backend that renders nothing
+includeAnnotations: false # for a backend that renders nothing, keeps readOnly and order
 ```
 
 - A target with only feature or variable selectors delivers no schemas.

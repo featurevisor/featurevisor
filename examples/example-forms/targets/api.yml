@@ -1,0 +1,9 @@
+description: The server's validation
+
+tag: web
+
+excludeFeatures: "*"
+
+excludeVariables: "*"
+
+includeAnnotations: false

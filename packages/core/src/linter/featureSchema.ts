@@ -41,6 +41,7 @@ import {
   refineSchemaFormat,
   schemaFormatZodSchema,
   refineArrayItems,
+  additionalPropertiesZodSchema,
 } from "./schema";
 import { refineWithMessage, UNKNOWN_REFERENCE } from "./zodHelpers";
 import { suggestKey } from "./diagnostics";
@@ -50,7 +51,7 @@ import {
   refineRemovedConditionFields,
   refineRequiredConditions,
 } from "./removedConditionFields";
-import { hasEmbed } from "../schemaNodes";
+import { branchesOf, hasEmbed, type SchemaNode } from "../schemaNodes";
 
 // Weights have up to three decimals, so compare without floating point noise.
 function weightsSumTo100(weights: number[]): boolean {
@@ -505,6 +506,7 @@ function refineVariableValueObject(
     properties?: Record<string, unknown>;
     additionalProperties?: unknown;
     required?: string[];
+    dependentRequired?: Record<string, string[]>;
     type: string;
   },
   variableValue: Record<string, unknown>,
@@ -531,6 +533,19 @@ function refineVariableValueObject(
         message: mutation
           ? `${subject} is missing required property "${key}".`
           : `Missing required property "${key}" in variable "${getVariableLabel(variableSchema, variableKey, path)}"`,
+        path: [...path, key],
+      });
+    }
+  }
+
+  for (const [trigger, brings] of Object.entries(variableSchema.dependentRequired || {})) {
+    if (!Object.prototype.hasOwnProperty.call(variableValue, trigger)) continue;
+    for (const key of brings) {
+      if (requiredKeys.includes(key) || Object.prototype.hasOwnProperty.call(variableValue, key))
+        continue;
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${subject} is missing property "${key}", which \`dependentRequired\` asks for beside "${trigger}".`,
         path: [...path, key],
       });
     }
@@ -684,8 +699,9 @@ export function superRefineVariableValue(
 
   const effectiveOneOf = (effectiveSchema as { oneOf?: unknown[] }).oneOf;
   if (effectiveOneOf !== undefined && Array.isArray(effectiveOneOf) && effectiveOneOf.length > 0) {
-    const matchCount = effectiveOneOf.filter((branch) =>
-      valueMatchesSchema(branch as { [k: string]: unknown }, variableValue, schemasByKey),
+    const matchCount = branchesOf(effectiveSchema as SchemaNode, schemasByKey || {}).filter(
+      (branch) =>
+        valueMatchesSchema(branch as { [k: string]: unknown }, variableValue, schemasByKey),
     ).length;
     if (matchCount === 0) {
       ctx.addIssue({
@@ -808,6 +824,23 @@ export function superRefineVariableValue(
     return;
   }
 
+  const refineExclusiveAndMultiple = (type: "integer" | "number") => {
+    const value = variableValue as number;
+    const { exclusiveMinimum, exclusiveMaximum, multipleOf } = effectiveSchema as Schema;
+    const add = (rule: string) =>
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${typedSubject(subject, type, mutation)} must be ${rule}, but got ${value}.`,
+        path,
+      });
+    if (exclusiveMinimum !== undefined && value <= exclusiveMinimum)
+      add(`> exclusiveMinimum (${exclusiveMinimum})`);
+    if (exclusiveMaximum !== undefined && value >= exclusiveMaximum)
+      add(`< exclusiveMaximum (${exclusiveMaximum})`);
+    if (multipleOf !== undefined && value % multipleOf !== 0)
+      add(`a multiple of multipleOf (${multipleOf})`);
+  };
+
   // integer — only integer number allowed (no NaN, no Infinity, no float)
   if (expectedType === "integer") {
     if (typeof variableValue !== "number") {
@@ -850,6 +883,7 @@ export function superRefineVariableValue(
         path,
       });
     }
+    refineExclusiveAndMultiple("integer");
     return;
   }
 
@@ -887,6 +921,7 @@ export function superRefineVariableValue(
         path,
       });
     }
+    refineExclusiveAndMultiple("number");
     return;
   }
 
@@ -1734,7 +1769,7 @@ export function getFeatureZodSchema(
               type: z.union([z.literal("json"), propertyTypeEnum]).optional(),
               items: schemaZodSchema.optional(),
               properties: z.record(z.string(), schemaZodSchema).optional(),
-              additionalProperties: z.union([z.literal(true), schemaZodSchema]).optional(),
+              additionalProperties: additionalPropertiesZodSchema(schemaZodSchema),
               required: z.array(z.string()).optional(),
               enum: z.array(variableValueOrNullZodSchema).optional(),
               const: variableValueOrNullZodSchema.optional(),

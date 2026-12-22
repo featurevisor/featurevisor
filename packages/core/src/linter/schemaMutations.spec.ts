@@ -9,6 +9,7 @@ import { Datasource } from "../datasource";
 import { getCustomDatafile } from "../builder/buildDatafile";
 import { generateTypeScriptCodeForProject } from "../generate-code/typescript";
 import { lintProject } from "./lintProject";
+import { schemaVaries } from "./schemaMutations";
 
 const signUp = `description: A sign up form
 
@@ -256,8 +257,7 @@ defaultValue:
       "form schema",
       "broken mutations.qa",
       "broken mutations.dev.0.mutate.properties.nam.minLength",
-      // A maxLength below minLength fails twice, once for each bound.
-      "broken mutations.staging.0",
+      // A maxLength below minLength, which two checks find, is said once.
       "broken mutations.staging.0",
       "broken mutations.production.0.conditions.input",
       "broken mutations.production.0.mutate.properties.age.type",
@@ -268,7 +268,7 @@ defaultValue:
     expect(messages).toEqual(
       expect.arrayContaining([
         'Unknown environment "qa". Environments: dev, staging, production.',
-        "`properties.nam.minLength` reaches nothing: `properties.nam` is not there. A mutation changes what exists, and creates no objects on the way.",
+        '`properties.nam.minLength` reaches nothing: `properties.nam` is not there. Did you mean "name"? A mutation changes what exists, and creates no objects on the way.',
         "`input('agee')` names no field of this node, whose fields are name, age. Paths are relative to the node a mutation or an issue sits on.",
         expect.stringContaining("A mutation cannot change a `type`"),
         'Mutation key "older" is used twice in this node.',
@@ -822,6 +822,185 @@ issues:
     }
   });
 
+  test("an entry on several fields with params lints, and builds one datafile entry per path", async () => {
+    const files = {
+      "schemas/contact.yml": `description: How to reach someone
+
+tags:
+  - web
+
+type: object
+
+properties:
+  email:
+    type: string
+  phone:
+    type: string
+  name:
+    type: string
+
+issues:
+  - key: contactMissing
+    conditions:
+      - input: email
+        operator: notExists
+      - input: phone
+        operator: notExists
+    path: [email, phone]
+    params:
+      name:
+        input: name
+      group: contact
+    message: Give {name} a phone number or an email
+`,
+    };
+    expect(await lint(files)).toEqual([]);
+
+    const { root, projectConfig, datasource } = createProject(files);
+    try {
+      const datafile = await getCustomDatafile({
+        projectConfig,
+        datasource,
+        environment: "production",
+        tag: "web",
+        revision: "1",
+      });
+      const entries = (datafile.schemas!.contact as any).issues;
+      expect(
+        entries.map(({ key, path, params, message }: any) => [key, path, params, message]),
+      ).toEqual([
+        [
+          "contactMissing",
+          "email",
+          { name: { input: "name" }, group: "contact" },
+          "Give {name} a phone number or an email",
+        ],
+        [
+          "contactMissing",
+          "phone",
+          { name: { input: "name" }, group: "contact" },
+          "Give {name} a phone number or an email",
+        ],
+      ]);
+
+      // Released runtimes report each copy, and this one fills the params.
+      const f = createFeaturevisor({ datafile, logLevel: "fatal" });
+      const result = createSchemas(f).validate("contact", { name: "Ada" });
+      expect(result.issues!.map(({ path, message, params }) => [path, message, params])).toEqual([
+        [
+          ["email"],
+          "Give Ada a phone number or an email",
+          { name: "Ada", group: "contact", refine: "contactMissing" },
+        ],
+        [
+          ["phone"],
+          "Give Ada a phone number or an email",
+          { name: "Ada", group: "contact", refine: "contactMissing" },
+        ],
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("lint checks an entry's path list and params", async () => {
+    const errors = await lint({
+      "schemas/contact.yml": `description: How to reach someone
+
+type: object
+
+properties:
+  email:
+    type: string
+  phone:
+    type: string
+
+issues:
+  - key: unknownField
+    conditions: input('email') == null
+    path: [email, fax]
+    message: Unknown
+  - key: unknownRead
+    conditions: input('email') == null
+    params:
+      who:
+        input: nme
+    message: Hello {who}
+  - key: unknownPlaceholder
+    conditions: input('email') == null
+    message: Hello {nobody}, see {refine}
+  - key: grouping
+    conditions: input('phone') == null
+    params:
+      group: contact
+    issues:
+      - key: nested
+        conditions: input('email') == null
+        message: Nested
+`,
+      "schemas/reserved.yml": `description: Params a schema cannot set
+
+type: object
+
+properties:
+  email:
+    type: string
+
+issues:
+  - key: twice
+    conditions: input('email') == null
+    path: [email, email]
+    message: Twice
+  - key: reserved
+    conditions: input('email') == null
+    params:
+      title: Mine
+    message: Reserved
+  - key: named
+    conditions: input('email') == null
+    params:
+      $price: 5
+    message: Named
+`,
+    });
+    const byFile = (file: string) =>
+      errors.filter(({ key }) => key === file).map(({ at, message }) => [at, message]);
+    expect(byFile("contact")).toEqual(
+      expect.arrayContaining([
+        [
+          "issues.0.path.1",
+          "`fax` names no field of this node, whose fields are email, phone. An issue's path is relative to the node it sits on.",
+        ],
+        [
+          "issues.1.params.who.input",
+          "`nme` names no field of this node, whose fields are email, phone. A param reads a field relative to the node the issue sits on.",
+        ],
+        [
+          "issues.2.message",
+          'Placeholder "{nobody}" is neither a param of this issue nor one every issue carries. Use {refine}, {title}, add it to `params`, or write {{ and }} for literal braces.',
+        ],
+        [
+          "issues.3.params",
+          "An issue's `params` fill its `message`, so an entry that only groups others takes none. Set them on the entries it groups.",
+        ],
+      ]),
+    );
+    expect(byFile("reserved")).toEqual(
+      expect.arrayContaining([
+        ["issues.0.path.1", "`email` is listed twice. Each field is named once."],
+        [
+          "issues.1.params.title",
+          "`title` is a param every issue carries already, so an entry cannot set it. Give the value another name.",
+        ],
+        // A placeholder is an identifier, as message definitions will write them too.
+        [
+          "issues.2.params.$price",
+          'Param "$price" must be a name a message can write as a placeholder, such as `price`, with letters, digits and underscores.',
+        ],
+      ]),
+    );
+  });
+
   test("lint checks every issue entry", async () => {
     const errors = await lint({
       "schemas/broken.yml": `description: Broken issues
@@ -1066,10 +1245,37 @@ ${indent(conditions)}
       [`${at}.value`, 'Operator "greaterThan" can only be used with integer or number fields.'],
     ]);
     expect(await found("      input: age\n      operator: equals\n      value: x")).toEqual([
-      [`${at}.value`, 'Value does not match the schema of field "age".'],
+      [
+        `${at}.value`,
+        'Value does not match the schema of field "age", which takes a whole number.',
+      ],
     ]);
     expect(await found("      input: name\n      operator: includes\n      value: a")).toEqual([
       [`${at}.value`, 'Operator "includes" can only be used with array fields.'],
+    ]);
+    // Text that is not a date never matches before or after, so a rule written so would report every value or none.
+    expect(
+      await found("      input: name\n      operator: after\n      value: 2026-01-01"),
+    ).toEqual([
+      [`${at}.value`, 'Operator "after" can only be used with fields of format date or date-time.'],
+    ]);
+    expect(
+      await found(
+        "      input: name\n      operator: before\n      valueFrom:\n        input: end",
+      ),
+    ).toEqual([
+      [
+        `${at}.value`,
+        'Operator "before" can only be used with fields of format date or date-time.',
+      ],
+    ]);
+    expect(
+      await found("      input: end\n      operator: after\n      valueFrom:\n        input: name"),
+    ).toEqual([
+      [
+        `${at}.valueFrom.input`,
+        'Field "name" is of another type, so "after" cannot compare "end" with it.',
+      ],
     ]);
     expect(
       await found(
@@ -1520,6 +1726,90 @@ mutations:
     ]);
   });
 
+  test("a mutation that reaches nothing once the others have applied, or past a list's end, is reported", async () => {
+    const errors = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  name:
+    type: string
+    pattern: ^[a-z]+$
+  plan:
+    oneOf:
+      - const: a
+      - const: b
+
+required: [name]
+
+mutations:
+  production:
+    - key: relaxed
+      conditions: input('name') exists
+      mutate:
+        properties.name.pattern:remove: true
+    - key: stricter
+      conditions: input('name') exists
+      mutate:
+        properties.name.pattern: ^[a-z]{2,}$
+    - key: farItem
+      conditions: input('name') exists
+      mutate:
+        required[2]: plan
+    - key: nextItem
+      conditions: input('name') exists
+      mutate:
+        required[1]: plan
+`,
+    });
+    expect(errors.filter(({ key }) => key === "form")).toEqual([
+      {
+        key: "form",
+        at: "mutations.production.2.mutate.required[2]",
+        message:
+          "`required[2]` reaches nothing: `required[2]` is not there. The list has 1 item, so a new one goes at `required[1]`. A mutation changes what exists, and creates no objects on the way.",
+      },
+    ]);
+  });
+
+  test("a mutation that reaches what another took away, with every mutation applied, is reported", async () => {
+    const errors = await lint({
+      "schemas/form.yml": `description: A form
+
+type: object
+
+properties:
+  name:
+    type: string
+    pattern: ^[a-z]+$
+
+mutations:
+  production:
+    - key: relaxed
+      conditions: input('name') exists
+      mutate:
+        properties.name.pattern:remove: true
+    - key: lengthOnly
+      conditions: input('name') exists
+      mutate:
+        properties.name:remove: true
+    - key: stricter
+      conditions: input('name') exists
+      mutate:
+        properties.name.minLength: 2
+`,
+    });
+    expect(errors.filter(({ key }) => key === "form")).toEqual([
+      {
+        key: "form",
+        at: "mutations.production.2.mutate",
+        message:
+          'With every mutation applied, `properties.name.minLength` of mutation "stricter" cannot apply, since `properties.name` is not there.',
+      },
+    ]);
+  });
+
   test("a list of mutations that is not one says so", async () => {
     const errors = await lint({
       "schemas/form.yml": `description: A form
@@ -1776,7 +2066,7 @@ issues:
       expect(s.validate("checkout", shipping).issues).toBeUndefined();
       expect(
         s
-          .validate("checkout", shipping, { country: "nl" })
+          .validate("checkout", shipping, { context: { country: "nl" } })
           .issues!.map(({ params }) => params.refine),
       ).toEqual(["shipsElsewhere"]);
     } finally {
@@ -1833,7 +2123,7 @@ issues:
       ],
       [
         "mutations.production.0.mutations.1.mutate.properties.nickame.maxLength",
-        "`properties.nickame.maxLength` reaches nothing: `properties.nickame` is not there. A mutation changes what exists, and creates no objects on the way.",
+        '`properties.nickame.maxLength` reaches nothing: `properties.nickame` is not there. Did you mean "nickname"? A mutation changes what exists, and creates no objects on the way.',
       ],
       [
         "mutations.production.0.mutations.2.mutate",
@@ -2114,6 +2404,8 @@ type: object
 properties:
   city:
     type: string
+  postcode:
+    type: string
 
 required: [city]
 `;
@@ -2138,7 +2430,8 @@ required: [city]
         undefined,
       );
       expect(
-        (s.validate("profile", { country: "de", address: {} }).issues || []).map(
+        // An optional object with nothing in it is not there, so the address holds a postcode.
+        (s.validate("profile", { country: "de", address: { postcode: "10115" } }).issues || []).map(
           (issue) => issue.code,
         ),
       ).toEqual(["required"]);
@@ -2188,5 +2481,392 @@ mutations:
     ).toEqual([
       'With mutation "short", the `default` at properties.a.properties.b.annotations.default does not pass its field\'s rules.',
     ]);
+  });
+});
+
+describe("what a referenced schema already says", () => {
+  const vocabulary =
+    "description: Words\n\ntype: object\n\nproperties:\n  autocomplete:\n    type: string\n";
+  const address = `description: An address
+
+annotationsSchema:
+  schema: words
+
+type: object
+
+properties:
+  city:
+    type: string
+    annotations:
+      autocomplete: city
+      default: 12
+  floor:
+    type: number
+    messages:
+      maxLength: Too long
+  size:
+    type: number
+    minLength: 2
+  limit:
+    type: number
+    maximum:
+      attribute: plan
+
+required:
+  - city
+`;
+  const order = (mutate: string) => `description: An order
+
+tags:
+  - web
+
+type: object
+
+properties:
+  billing:
+    schema: address
+
+mutations:
+  production:
+    - key: change
+      conditions: "*"
+      mutate:
+${mutate
+  .split("\n")
+  .map((line) => `        ${line}`)
+  .join("\n")}
+`;
+  const withAddress = (mutate: string) => ({
+    "schemas/words.yml": vocabulary,
+    "schemas/address.yml": address,
+    "schemas/order.yml": order(mutate),
+  });
+  /** What lint says of the order, errors and warnings, and of every file with its key. */
+  const blamed = async (mutate: string) => {
+    const { root, projectConfig, datasource } = createProject(withAddress(mutate));
+    try {
+      const deps = { rootDirectoryPath: root, projectConfig, datasource, options: {} };
+      const result = await lintProject(deps as any, { json: true });
+      return [...result.errors, ...result.warnings]
+        .filter(({ key }) => key === "order")
+        .map(({ message }) => message);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  test("a mutation is not blamed for the content of a schema it goes into", async () => {
+    // The address has faults of its own, which its own file reports: a default, a read, a rule and a message.
+    expect(await blamed("properties.billing.required: []")).toEqual([]);
+  });
+
+  test("a mutation that writes a fault into a schema it goes into is still blamed", async () => {
+    const messages = await blamed(
+      "properties.billing.properties.city.annotations.help: Where\nproperties.billing.properties.city.annotations.title: 5",
+    );
+    expect(messages).toEqual([
+      expect.stringContaining("Unknown annotation `help`"),
+      expect.stringContaining("`title` must be text"),
+    ]);
+  });
+});
+
+describe("whose words a mutation may write inside a schema it goes into", () => {
+  const words = (names: string[], required: string[] = []) =>
+    `description: Words\n\ntype: object\n\nproperties:\n${names
+      .map((name) => `  ${name}:\n    type: string\n`)
+      .join("")}${required.length > 0 ? `\nrequired: [${required.join(", ")}]\n` : ""}`;
+  const address = (vocabulary: string) => `description: An address
+${vocabulary}
+type: object
+
+properties:
+  city:
+    type: string
+    annotations:
+      autocomplete: city
+`;
+  const order = (mutate: string) => `description: An order
+
+tags:
+  - web
+
+annotationsSchema:
+  schema: outerWords
+
+type: object
+
+properties:
+  billing:
+    schema: address
+    annotations:
+      tone: plain
+
+mutations:
+  production:
+    - key: change
+      conditions: "*"
+      mutate:
+        ${mutate}
+`;
+  const blamed = async (address: string, mutate: string, vocabularies = {}) => {
+    const { root, projectConfig, datasource } = createProject({
+      "schemas/outerWords.yml": words(["tone"]),
+      "schemas/innerWords.yml": words(["autocomplete", "hint"]),
+      "schemas/needsWords.yml": words(["autocomplete"], ["autocomplete"]),
+      "schemas/address.yml": address,
+      "schemas/order.yml": order(mutate),
+      ...vocabularies,
+    });
+    try {
+      const deps = { rootDirectoryPath: root, projectConfig, datasource, options: {} };
+      const result = await lintProject(deps as any, { json: true });
+      return [...(result.errors || []), ...(result.warnings || [])]
+        .filter(({ key }) => key === "order")
+        .map(({ message }) => message);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const own = address("\nannotationsSchema:\n  schema: innerWords\n");
+
+  test("a word the referenced schema declares passes, and one only the outer file declares does not", async () => {
+    expect(await blamed(own, "properties.billing.properties.city.annotations.hint: Where")).toEqual(
+      [],
+    );
+    expect(await blamed(own, "properties.billing.properties.city.annotations.tone: loud")).toEqual([
+      expect.stringContaining("Unknown annotation `tone`. `annotationsSchema` declares"),
+    ]);
+  });
+
+  test("the reference itself keeps the outer file's words", async () => {
+    expect(await blamed(own, "properties.billing.annotations.tone: loud")).toEqual([]);
+  });
+
+  test("what the referenced schema's vocabulary requires is asked of what a mutation writes", async () => {
+    const needs = `description: An address
+
+annotationsSchema:
+  schema: needsWords
+
+type: object
+
+annotations:
+  autocomplete: address
+
+properties:
+  city:
+    type: string
+    annotations:
+      autocomplete: city
+`;
+    expect(
+      await blamed(needs, "properties.billing.properties.city.annotations.tone: loud"),
+    ).toEqual([expect.stringContaining("Unknown annotation `tone`")]);
+    expect(await blamed(needs, "properties.billing.properties.zip: { type: string }")).toEqual([
+      expect.stringContaining("`annotationsSchema` requires `autocomplete`"),
+    ]);
+  });
+
+  test("a schema without a vocabulary is named", async () => {
+    expect(
+      await blamed(address(""), "properties.billing.properties.city.annotations.tone: loud"),
+    ).toEqual([expect.stringContaining("schema `address` has no `annotationsSchema`")]);
+  });
+});
+
+describe("a condition that compares with a value a mutation allows", () => {
+  const order = (value: string, field = "method") => ({
+    "schemas/order.yml": `description: An order
+
+type: object
+
+properties:
+  method:
+    type: string
+    enum: [card, bank]
+  size:
+    type: integer
+    maximum: 5
+  note:
+    schema: word
+  plan:
+    type: string
+    enum: [free, paid]
+
+mutations:
+  production:
+    - key: more
+      conditions: "*"
+      mutate:
+        properties.method.enum:append: cash
+        properties.size.maximum: 9
+        properties.note.enum:append: two
+
+issues:
+  - key: odd
+    conditions:
+      - input: ${field}
+        operator: equals
+        value: ${value}
+    message: No
+`,
+    "schemas/word.yml": "description: A word\n\ntype: string\nenum: [one]\n",
+  });
+  const messages = async (files: Record<string, string>) =>
+    (await lint(files)).map(({ message }) => message);
+
+  test("passes, as does one above a limit a mutation raises", async () => {
+    expect(await messages(order("cash"))).toEqual([]);
+    expect(await messages(order("8", "size"))).toEqual([]);
+    expect(await messages(order("two", "note"))).toEqual([]);
+  });
+
+  test("still has to be of the field's type", async () => {
+    expect(await messages(order("3"))).toEqual([
+      expect.stringContaining('Value does not match the schema of field "method"'),
+    ]);
+  });
+
+  test("is checked in full where no mutation writes the field", async () => {
+    expect(await messages(order("fere", "plan"))).toEqual([
+      expect.stringContaining('Value does not match the schema of field "plan"'),
+    ]);
+  });
+});
+
+describe("what lint says to common mistakes", () => {
+  const messages = async (body: string) =>
+    (
+      await lint({
+        "schemas/order.yml": `description: An order\n\ntype: object\n\n${body}`,
+      })
+    ).map(({ message }) => message);
+  const fields =
+    "properties:\n  method:\n    type: string\n    enum: [card, bank]\n  size:\n    type: integer\n    maximum: 5\n  code:\n    type: string\n    minLength: 2\n";
+  const issue = (input: string, value: string, operator = "equals") =>
+    `${fields}issues:\n  - key: odd\n    conditions:\n      - input: ${input}\n        operator: ${operator}\n        value: ${value}\n    message: No\n`;
+  const mismatch = (field: string, taken: string) => [
+    `Value does not match the schema of field "${field}", which takes ${taken}.`,
+  ];
+
+  test("a value the field never takes names the rule and what it takes", async () => {
+    expect(await messages(issue("method", "cash"))).toEqual(mismatch("method", '"card" or "bank"'));
+    expect(await messages(issue("size", "9"))).toEqual(mismatch("size", "at most 5"));
+    expect(await messages(issue("size", "x"))).toEqual(mismatch("size", "a whole number"));
+    expect(await messages(issue("code", "x"))).toEqual(mismatch("code", "at least 2 characters"));
+    expect(await messages(issue("method", "[card, cash]", "in"))).toEqual([
+      'Value at index 1 does not match the schema of field "method", which takes "card" or "bank".',
+    ]);
+  });
+
+  test("many choices are cut to a few", async () => {
+    const many = "properties:\n  country:\n    type: string\n    enum: [a, b, c, d, e, f, g, h]\n";
+    expect(
+      await messages(
+        `${many}issues:\n  - key: odd\n    conditions:\n      - input: country\n        operator: equals\n        value: x\n    message: No\n`,
+      ),
+    ).toEqual(mismatch("country", '"a", "b", "c", "d", "e" or 3 more'));
+  });
+
+  test("a mutation or an issue without its dash is told it is a list", async () => {
+    expect(
+      await messages(
+        `${fields}mutations:\n  key: a\n  conditions: "*"\n  mutate:\n    properties.size.maximum: 9\n`,
+      ),
+    ).toEqual(["`mutations` is a list. Start each mutation with `- key:`."]);
+    expect(
+      await messages(`${fields}issues:\n  key: a\n  conditions: "*"\n  message: No\n`),
+    ).toEqual(["`issues` is a list. Start each issue with `- key:`."]);
+  });
+
+  test("`required` on a field, or among the fields, is told where it goes", async () => {
+    expect(await messages("properties:\n  a:\n    type: string\n    required: true\n")).toEqual([
+      "`required` goes on the object, as a list of its field names, such as `required: [a]`.",
+    ]);
+    for (const keyword of ["required", "issues", "mutations"])
+      expect(await messages(`properties:\n  a:\n    type: string\n  ${keyword}: [a]\n`)).toEqual([
+        `\`${keyword}\` is read as a field here, since it sits under \`properties\`. Move it out one level.`,
+      ]);
+  });
+
+  test("an entry without conditions, and an unknown operation, say what to write", async () => {
+    expect(await messages(`${fields}issues:\n  - key: a\n    message: No\n`)).toEqual([
+      'Missing required `conditions`. Add them, or `"*"` to apply to everyone.',
+    ]);
+    expect(
+      await messages(
+        `${fields}mutations:\n  - key: a\n    conditions: "*"\n    mutate:\n      required:push: size\n`,
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        'Invalid mutation notation: required:push. An operation is ":append", ":prepend", ":appendUnique", ":removeValue", ":before", ":after" or ":remove"',
+      ),
+    ]);
+  });
+
+  test("other ways to say a value can be null are pointed at `oneOf`", async () => {
+    const hint = "To let a value be null, write `oneOf` with a branch `const: null`.";
+    for (const rules of [
+      "type: string\n    nullable: true",
+      'type: [string, "null"]',
+      'type: "null"',
+      "anyOf:\n      - type: string\n      - type: integer",
+    ])
+      expect((await messages(`properties:\n  a:\n    ${rules}\n`)).join(" ")).toContain(hint);
+  });
+
+  test("fields beside a choice with null are told how to nest", async () => {
+    const branch =
+      "  - type: object\n    properties:\n      kind:\n        type: string\n        const: a\n";
+    expect(
+      (
+        await messages(`properties:\n  x:\n    type: string\noneOf:\n${branch}  - const: null\n`)
+      ).join(" "),
+    ).toContain(
+      "For a value that can be null, nest them: `oneOf: [{ properties, oneOf }, { const: null }]`.",
+    );
+  });
+});
+
+describe("schemaVaries", () => {
+  const to = (...keys: string[]) => ({
+    type: "object",
+    properties: Object.fromEntries(keys.map((key) => [key, { schema: key }])),
+  });
+
+  test("answers each schema of a loop the same, whichever is asked first", () => {
+    const schemas = () =>
+      ({
+        a: to("b", "c"),
+        b: to("a"),
+        c: { type: "string", mutations: [{}] },
+        d: to("e"),
+        e: to("d"),
+      }) as never;
+    for (const order of [
+      ["a", "b", "d", "e"],
+      ["b", "a", "e", "d"],
+    ]) {
+      const set = schemas();
+      expect(order.map((key) => [key, schemaVaries(key, set)])).toEqual(
+        order.map((key) => [key, key === "a" || key === "b"]),
+      );
+    }
+  });
+
+  test("walks each schema once for a set of schemas", () => {
+    let reads = 0;
+    const chain = Object.fromEntries(
+      Array.from({ length: 100 }, (_, index) => [
+        `s${index}`,
+        to(...(index ? [`s${index - 1}`] : [])),
+      ]),
+    );
+    const counted = new Proxy(chain, {
+      get: (target, key: string) => (reads++, target[key]),
+    }) as never;
+    for (const key of Object.keys(chain)) schemaVaries(key, counted);
+    expect(reads).toBe(100);
   });
 });

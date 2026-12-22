@@ -24,6 +24,7 @@ import {
   variableNode,
 } from "../datasource/dependencies";
 import { getSchemaConditions, getSchemaDependencyRoots } from "../builder/schemas";
+import { getSchemaReadSources } from "../schemaReads";
 import { listTestSpecs } from "../list/scenarios";
 import { getCheckReferences } from "../tester/checks";
 import {
@@ -242,9 +243,9 @@ export interface UsageInSchemas {
 }
 
 /**
- * What each schema's conditions read, in its mutations and issues at any
- * node: segments, attributes, features and global variables, with what those
- * read in turn. Conditions on the value validated, `input`, read none of them.
+ * What each schema reads, in the conditions of its mutations and issues, its
+ * keywords and its issues' params, at any node: segments, attributes, features
+ * and global variables, with what those read in turn. Conditions on the value validated, `input`, read none of them.
  */
 export async function findAllUsageInSchemas(deps: Dependencies): Promise<UsageInSchemas> {
   const result: UsageInSchemas = {};
@@ -267,6 +268,11 @@ export async function findAllUsageInSchemas(deps: Dependencies): Promise<UsageIn
     };
     for (const conditions of getSchemaConditions(schema))
       addConditionUsage(usage, conditionLeaves(conditions));
+    for (const { attribute, feature, variable } of getSchemaReadSources(schema)) {
+      if (typeof attribute === "string") usage.attributes.add(attribute.split(".")[0]);
+      else if (typeof feature === "string") usage.features.add(feature);
+      else if (typeof variable === "string") usage.variables.add(variable);
+    }
     const roots = getSchemaDependencyRoots(schema);
     if (roots.length > 0) {
       const structural = await collectDependencyClosure(deps.datasource, roots, { graph });
@@ -511,7 +517,12 @@ async function findVariableReferenceSites(
         continue;
       }
       if (
-        getSchemaConditions(schema).some((conditions) => requiresVariable(conditions, variableKey))
+        getSchemaConditions(schema).some((conditions) =>
+          requiresVariable(conditions, variableKey),
+        ) ||
+        getSchemaReadSources(schema).some(
+          ({ feature, variable }) => feature === undefined && variable === variableKey,
+        )
       )
         requiredBySchemas.add(key);
     }
@@ -645,7 +656,7 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
       ? `${key} ${colorize("(archived)", CLI_COLOR_DIM)}`
       : key;
 
-  /** Lists the schemas whose conditions read what is asked about, with their authors when asked. */
+  /** Lists the schemas that read what is asked about, with their authors when asked. */
   const printSchemas = async (subject: string, schemaKeys: string[]) => {
     if (schemaKeys.length === 0) return;
     console.log(CLI_FORMAT_BOLD, `${subject} is used in these schemas`);
@@ -717,7 +728,7 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
         Array.from(requiredByVariables, (key) => mark("variable", key)),
         false,
       ],
-      ["Conditions in schemas", Array.from(requiredBySchemas), false],
+      ["Schemas", Array.from(requiredBySchemas), false],
       [
         "Conditions in segments",
         Array.from(requiredBySegments, (key) => mark("segment", key)),

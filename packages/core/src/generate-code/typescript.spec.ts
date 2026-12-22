@@ -33,7 +33,12 @@ function getGeneratedTypeScriptDiagnostics(
       "@featurevisor/vue": [path.join(repositoryPath, "packages/vue/src/index.ts")],
       "@featurevisor/types": [path.join(repositoryPath, "packages/types/src/index.d.ts")],
       "@featurevisor/schemas": [path.join(repositoryPath, "packages/schemas/src/index.ts")],
-      "@featurevisor/schemas/react": [path.join(repositoryPath, "packages/schemas/src/react.tsx")],
+      "@featurevisor/schemas/internal": [
+        path.join(repositoryPath, "packages/schemas/src/internal.ts"),
+      ],
+      "@featurevisor/schemas-react": [
+        path.join(repositoryPath, "packages/schemas-react/src/index.tsx"),
+      ],
     },
     skipLibCheck: true,
     strict: true,
@@ -718,6 +723,21 @@ const incomplete: Root = { enabled: true };
     },
   );
 
+  it("gives a project without attributes a module its index can export from", async () => {
+    const projectConfig = getProjectConfig(tempProjectPath);
+    const datasource = new Datasource(projectConfig, tempProjectPath);
+    jest.spyOn(datasource, "listAttributes").mockResolvedValue([]);
+
+    await generateTypeScriptCodeForProject(
+      { rootDirectoryPath: tempProjectPath, projectConfig, datasource, options: {} } as any,
+      outputPath,
+      {},
+    );
+
+    expect(fs.readFileSync(path.join(outputPath, "attributes.ts"), "utf8")).toBe("export {};\n");
+    expect(fs.readFileSync(path.join(outputPath, "index.ts"), "utf8")).toContain("./attributes");
+  });
+
   it("generates schema-aware context types for attributes", async () => {
     const projectConfig = getProjectConfig(tempProjectPath);
     const datasource = new Datasource(projectConfig, tempProjectPath);
@@ -1349,6 +1369,157 @@ export { every, some };
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 
+  it("lists each variant once when a mutation adds one, written in place or by reference", async () => {
+    const write = (name: string, lines: string[]) =>
+      fs.writeFileSync(path.join(tempProjectPath, "schemas", `${name}.yml`), lines.join("\n"));
+    const branch = (method: string, field: string) => [
+      "type: object",
+      `properties:\n  method:\n    type: string\n    const: ${method}\n  ${field}:\n    type: string`,
+      `required:\n  - method\n  - ${field}`,
+    ];
+    write("card", ["description: Card", ...branch("card", "cardToken")]);
+    write("payment", [
+      "description: A payment",
+      "tags:",
+      "  - sign-up",
+      "type: object",
+      "properties:",
+      "  reference:",
+      "    type: string",
+      "oneOf:",
+      "  - schema: card",
+      ...branch("bank", "iban")
+        .join("\n")
+        .split("\n")
+        .map((line, index) => `${index === 0 ? "  - " : "    "}${line}`),
+      "mutations:",
+      "  production:",
+      "    - key: invoice",
+      "      conditions:",
+      "        - attribute: country",
+      "          operator: equals",
+      "          value: nl",
+      "      mutate:",
+      "        oneOf:append:",
+      ...branch("invoice", "company")
+        .join("\n")
+        .split("\n")
+        .map((line) => `          ${line}`),
+    ]);
+    const projectConfig = getProjectConfig(tempProjectPath);
+    const datasource = new Datasource(projectConfig, tempProjectPath);
+
+    await generateTypeScriptCodeForProject(
+      { rootDirectoryPath: tempProjectPath, projectConfig, datasource, options: {} } as any,
+      outputPath,
+      { tag: "sign-up", schemas: true },
+    );
+
+    const content = fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8");
+    const type = /export type PaymentSchema = (.*);/.exec(content)![1];
+    // Each has the field they share, the one written by reference too.
+    expect(type.split(" | ").map((part) => /method: "(\w+)"/.exec(part)![1])).toEqual([
+      "card",
+      "bank",
+      "invoice",
+    ]);
+    expect(type.match(/reference\?: string/g)).toHaveLength(3);
+    // It still has its tag, so it is one of the schemas `createSchemas` knows.
+    expect(content).toContain("  payment: PaymentSchema;");
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
+  it("keeps a schema's vocabularies when a mutation adds a branch", async () => {
+    const write = (name: string, lines: string[]) =>
+      fs.writeFileSync(path.join(tempProjectPath, "schemas", `${name}.yml`), lines.join("\n"));
+    write("paymentAnnotations", [
+      "description: What a payment form says about itself",
+      "type: object",
+      "properties:",
+      "  input:",
+      "    type: string",
+    ]);
+    write("payment", [
+      "description: A payment",
+      "tags:",
+      "  - sign-up",
+      "annotationsSchema:",
+      "  schema: paymentAnnotations",
+      "type: object",
+      "properties:",
+      "  reference:",
+      "    type: string",
+      "  speed:",
+      "    oneOf:",
+      "      - const: standard",
+      "      - const: express",
+      "    optionSchema:",
+      "      type: object",
+      "      properties:",
+      "        days:",
+      "          type: integer",
+      "oneOf:",
+      "  - type: object",
+      "    properties:",
+      "      method:",
+      "        type: string",
+      "        const: card",
+      "    required: [method]",
+      "  - type: object",
+      "    properties:",
+      "      method:",
+      "        type: string",
+      "        const: bank",
+      "    required: [method]",
+      "mutations:",
+      "  - key: invoice",
+      "    conditions:",
+      "      - attribute: country",
+      "        operator: equals",
+      "        value: nl",
+      "    mutate:",
+      "      oneOf:append:",
+      "        type: object",
+      "        properties:",
+      "          method:",
+      "            type: string",
+      "            const: invoice",
+      "        required: [method]",
+      "      properties.speed.oneOf:append:",
+      "        const: sameDay",
+    ]);
+    const projectConfig = getProjectConfig(tempProjectPath);
+    const datasource = new Datasource(projectConfig, tempProjectPath);
+
+    await generateTypeScriptCodeForProject(
+      { rootDirectoryPath: tempProjectPath, projectConfig, datasource, options: {} } as any,
+      outputPath,
+      { tag: "sign-up", schemas: true },
+    );
+
+    const content = fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8");
+    expect(content).toContain(
+      '  payment: { annotations: PaymentAnnotationsSchema; options: {}; fields: { "speed": { days?: number } } };',
+    );
+    fs.writeFileSync(
+      path.join(outputPath, "usage.ts"),
+      [
+        'import type { Featurevisor } from "@featurevisor/sdk";',
+        'import { createSchemas } from "./index.js";',
+        "",
+        "export function read(f: Featurevisor) {",
+        '  const payment = createSchemas(f).get("payment");',
+        "  const input: string | undefined = payment.annotations.input;",
+        '  const days: number | undefined = payment.field("speed").option("sameDay")?.days;',
+        "  return [input, days];",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
   it("types each list of choices by its own vocabulary, a referenced list by the referenced schema's", async () => {
     fs.writeFileSync(
       path.join(tempProjectPath, "schemas", "order.yml"),
@@ -1554,7 +1725,7 @@ export { every, some };
       'export interface SchemaVocabularies {\n  money: { annotations: {}; options: {} };\n  signUp: { annotations: FormAnnotationsSchema; options: {}; fields: { "country": { flag?: string } } };\n}',
     );
     expect(schemasContent).toContain(
-      "return createSchemasBase<SchemaTypes, SchemaVocabularies>(f, options);",
+      "return createSchemasBase<SchemaTypes, SchemaVocabularies, Context>(f, options);",
     );
     expect(fs.existsSync(path.join(outputPath, "schemas-react.ts"))).toBe(true);
     expect(fs.readFileSync(path.join(outputPath, "index.ts"), "utf8")).toContain(
@@ -1605,6 +1776,44 @@ export { every, some };
         "  return options.map((option) => option.value);",
         "}",
         "",
+        "export function useChecks(f: Featurevisor) {",
+        "  // Checks that answer at once, with params, keep a handle synchronous, as s.get does.",
+        '  const now = useSchema("signUp", {',
+        "    refine: [",
+        "      {",
+        '        key: "present",',
+        '        path: "email",',
+        "        check: (email) => (email ? true : { params: { email } }),",
+        "      },",
+        "    ],",
+        "  });",
+        '  const result = now.validate({ email: "user-1@example.com" });',
+        "  // @ts-expect-error a synchronous handle's result is no promise",
+        "  const notPending: Promise<unknown> = result;",
+        "  // A check that answers later beside one that answers at once makes it asynchronous.",
+        '  const later = useSchema("signUp", {',
+        "    refine: [",
+        '      { key: "present", path: "email", check: () => true },',
+        '      { key: "free", path: "email", check: async () => ({ params: { taken: true } }) },',
+        "    ],",
+        "  });",
+        '  const waiting = later.validate({ email: "user-1@example.com" });',
+        "  // @ts-expect-error an asynchronous handle's result can be a promise",
+        "  const answered: typeof result = waiting;",
+        "  // The context is the project's, in the instance, a hook's handle and a view.",
+        '  createSchemas(f).validate("signUp", {}, { context: { country: "nl" } });',
+        "  // @ts-expect-error an attribute of the wrong type",
+        '  createSchemas(f).validate("signUp", {}, { context: { country: 1 } });',
+        "  // @ts-expect-error a context where the options belong",
+        '  createSchemas(f).validate("signUp", {}, { country: "nl" });',
+        "  // @ts-expect-error an attribute of the wrong type",
+        "  now.withInput({}, { context: { country: 1 } });",
+        "  useValidation(now, {});",
+        "  // @ts-expect-error a key, which would skip the form's own checks",
+        '  useValidation("signUp", {});',
+        "  void [notPending, answered];",
+        "}",
+        "",
       ].join("\n"),
       "utf8",
     );
@@ -1634,7 +1843,8 @@ describe("generate-code/typescript for a project with schemas only", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("compiles with tsc, though no feature or global variable gives getVariable a key", async () => {
+  /** Generates the project's code, and returns where it is. */
+  async function generate() {
     const outputPath = path.join(root, "generated");
     fs.mkdirSync(outputPath, { recursive: true });
     const projectConfig = getProjectConfig(root);
@@ -1649,7 +1859,236 @@ describe("generate-code/typescript for a project with schemas only", () => {
     } finally {
       log.mockRestore();
     }
+    return outputPath;
+  }
 
+  const addSchema = (key: string, body: string) =>
+    fs.writeFileSync(
+      path.join(root, `schemas/${key}.yml`),
+      `description: ${key}\ntags: [web]\n${body}`,
+    );
+
+  it("compiles a key that starts with a digit, and an object that takes other keys beside its own", async () => {
+    addSchema(
+      "2fa",
+      `type: object
+properties:
+  code: { type: string }
+  digits: { type: integer }
+required: [code]
+additionalProperties: { type: boolean }
+`,
+    );
+    const outputPath = await generate();
+    expect(fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8")).toContain(
+      "export type _2faSchema = { code: string; digits?: number; [key: string]: boolean | string | number | undefined };",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
+  it("writes each member of a union once", async () => {
+    addSchema(
+      "localizedText",
+      `type: object
+properties:
+  en: { type: string, minLength: 1 }
+required: [en]
+additionalProperties: { type: string }
+`,
+    );
+    addSchema(
+      "when",
+      `oneOf:
+  - { type: string, format: date }
+  - { type: string, format: date-time }
+  - { type: integer }
+`,
+    );
+    const outputPath = await generate();
+    const written = fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8");
+    expect(written).toContain(
+      "export type LocalizedTextSchema = { en: string; [key: string]: string };",
+    );
+    expect(written).toContain("export type WhenSchema = string | number;");
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
+  it("types the keys an open object requires, and names them by quoted paths", async () => {
+    addSchema(
+      "club",
+      `type: object
+properties:
+  labels:
+    type: object
+    required: [member.joined, "2024"]
+    additionalProperties: { type: boolean }
+  extra:
+    type: object
+    required: [any.key]
+    additionalProperties: true
+required: [labels]
+`,
+    );
+    const outputPath = await generate();
+    expect(fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8")).toContain(
+      'export type ClubSchema = { labels: { "member.joined": boolean; "2024": boolean; [key: string]: boolean }; extra?: { "any.key": unknown; [key: string]: unknown } };',
+    );
+    fs.writeFileSync(
+      path.join(outputPath, "paths.ts"),
+      [
+        'import { createFeaturevisor } from "@featurevisor/sdk";',
+        'import { createSchemas } from "./index.js";',
+        'import type { ClubSchema } from "./schemas.js";',
+        "",
+        "export function check() {",
+        "  const s = createSchemas(createFeaturevisor({}));",
+        '  const club = s.get("club");',
+        "  // A key a path would read otherwise is named quoted, as issues and handles write it.",
+        "  club.field('labels[\"member.joined\"]');",
+        "  club.field('labels[\"2024\"]');",
+        '  s.get("club", { messages: { \'labels["member.joined"]\': { required: "Say when they joined" } } });',
+        "  // The value a form checks has every key the object requires.",
+        '  const joined: boolean = club.parse({ labels: { "member.joined": true, "2024": false } }).labels["member.joined"];',
+        "  // @ts-expect-error a key the object requires is missing",
+        '  const missing: ClubSchema = { labels: { "2024": false } };',
+        "  void [joined, missing];",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
+  it("types a list that is read by every value it can let through", async () => {
+    const addVariable = (key: string, more: string) =>
+      fs.writeFileSync(
+        path.join(root, "variables", `${key}.yml`),
+        `description: Choices\ntags: [web]\n${more}`,
+      );
+    fs.mkdirSync(path.join(root, "variables"), { recursive: true });
+    const list = "type: array\nitems: { type: string }\ndefaultValue: [a]\nconditions: '*'\n";
+    addVariable("gated", `${list}disabledValue: [b]\n`);
+    addVariable("gatedDefault", `${list}useDefaultWhenDisabled: true\n`);
+    addVariable("gatedNothing", `${list}disabledValue: null\n`);
+    addVariable(
+      "gatedTable",
+      "type: object\nadditionalProperties: { type: array, items: { type: string } }\ndefaultValue: { nl: [passport] }\ndisabledValue: { nl: [idCard], de: [visa] }\n",
+    );
+    const table = "lookup: { table: { nl: [passport], de: [idCard] } }, key:";
+    const papers = (key: string, more = "") =>
+      `{ type: string, enum: { ${table} { input: ${key} }${more} } }`;
+    addSchema(
+      "gate",
+      `type: object
+properties:
+  list: { type: string, enum: { variable: gated } }
+  default: { type: string, enum: { variable: gatedDefault } }
+  nothing: { type: string, enum: { variable: gatedNothing } }
+  table: { type: string, enum: { lookup: { variable: gatedTable }, key: { attribute: country } } }
+`,
+    );
+    addSchema(
+      "papers",
+      `type: object
+properties:
+  country: { type: string }
+  given: { type: string }
+  nullable: { oneOf: [{ type: string }, { const: null }] }
+  address:
+    type: object
+    properties:
+      country: { type: string }
+      town: { type: string }
+    required: [country]
+  waits: ${papers("country")}
+  closed: ${papers("given")}
+  byNull: ${papers("nullable")}
+  deep: ${papers("address.country")}
+  deepWaits: ${papers("address.town")}
+  instead: ${papers("country", ", ifMissing: { value: [other] }")}
+  skips: ${papers("given", ", ifMissing: skip")}
+  many: { type: array, items: ${papers("given")} }
+  manyWait: { type: array, items: ${papers("country")} }
+required: [given, nullable, address]
+`,
+    );
+    // A mutation that can make the key optional leaves the list to wait for it.
+    addSchema(
+      "loosened",
+      `type: object
+properties:
+  given: { type: string }
+  closed: ${papers("given")}
+required: [given]
+mutations:
+  - key: guests
+    conditions: "*"
+    mutate:
+      required:removeValue: given
+`,
+    );
+    addSchema(
+      "variant",
+      `type: object
+properties:
+  given: { type: string }
+required: [given]
+oneOf:
+  - type: object
+    properties: { kind: { const: a }, closed: ${papers("given")} }
+    required: [kind]
+  - type: object
+    properties: { kind: { const: b }, town: { type: string }, waits: ${papers("town")} }
+    required: [kind]
+`,
+    );
+
+    const outputPath = await generate();
+    const written = fs.readFileSync(path.join(outputPath, "schemas.ts"), "utf8");
+    const typeOf = (name: string) =>
+      new RegExp(`export type ${name}Schema = (.*);`).exec(written)?.[1];
+    expect(typeOf("Gate")).toBe(
+      '{ list?: "a" | "b"; default?: "a"; nothing?: "a"; table?: "passport" | "idCard" | "visa" }',
+    );
+    const closed = '"passport" | "idCard"';
+    expect(typeOf("Papers")).toBe(
+      `{ country?: string; given: string; nullable: string | null; address: { country: string; town?: string }; waits?: string; closed?: ${closed}; byNull?: string; deep?: ${closed}; deepWaits?: string; instead?: ${closed} | "other"; skips?: string; many?: (${closed})[]; manyWait?: string[] }`,
+    );
+    expect(typeOf("Loosened")).toBe("{ given?: string; closed?: string }");
+    expect(typeOf("Variant")).toContain(`closed?: ${closed}`);
+    expect(typeOf("Variant")).toContain("waits?: string");
+    fs.writeFileSync(
+      path.join(outputPath, "values.ts"),
+      [
+        'import type { GateSchema, PapersSchema } from "./schemas.js";',
+        "",
+        "// Each of these passes: the variable is disabled, and no country is given yet.",
+        'export const gate: GateSchema = { list: "b" };',
+        "export const papers: PapersSchema = {",
+        '  given: "nl",',
+        "  nullable: null,",
+        '  address: { country: "nl" },',
+        '  waits: "other",',
+        "};",
+        "// @ts-expect-error a list keyed by a required field has its own choices alone",
+        'export const closed: PapersSchema = { ...papers, closed: "other" };',
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
+  });
+
+  it("fails when two keys would share a type, rather than typing one as the other", async () => {
+    addSchema("sign_up", "type: string\n");
+    await expect(generate()).rejects.toThrow(
+      'Schemas "signUp" and "sign_up" would both generate the type SignUpSchema. Rename one of them.',
+    );
+  });
+
+  it("compiles with tsc, though no feature or global variable gives getVariable a key", async () => {
+    const outputPath = await generate();
     expect(fs.readFileSync(path.join(outputPath, "functions.ts"), "utf8")).toContain(
       "  featureKeyOrVariableKey: string,",
     );

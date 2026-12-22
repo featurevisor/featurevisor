@@ -10,7 +10,7 @@ import { getComparisonReads } from "@featurevisor/expressions";
 import { z } from "zod";
 import { getPortableTimestamp, isValidVersion } from "@featurevisor/sdk";
 import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
-import { getSchemaKind, valueMatchesFormat } from "./schemaFormats";
+import { DATE_OPERAND, getSchemaKind, valueMatchesFormat } from "./schemaFormats";
 
 import { ProjectConfig } from "../config";
 import { refineWithMessage, UNKNOWN_REFERENCE } from "./zodHelpers";
@@ -64,10 +64,6 @@ type ResolvedLeaf =
   | { kind: "schema"; schema: SchemaNode }
   | { kind: "flat-object-property" }
   | { kind: "flat-array-item" };
-
-function isIsoDateString(value: string): boolean {
-  return getPortableTimestamp(value) !== null;
-}
 
 function isPrimitiveAttributeValue(value: unknown): boolean {
   return (
@@ -262,7 +258,7 @@ export function matchesSchemaValue(
   }
 
   const isDateTime = getSchemaKind(resolved) === "date-time";
-  if (isDateTime && nativeDates && value instanceof Date) {
+  if (isDateTime && resolved.format !== "date" && nativeDates && value instanceof Date) {
     const timestamp = getPortableTimestamp(value);
     if (timestamp === null) return false;
     if (resolved.const !== undefined && getPortableTimestamp(resolved.const) !== timestamp) {
@@ -276,8 +272,8 @@ export function matchesSchemaValue(
     }
     return true;
   }
-  // Enum and const constrain a valid timestamp; they must not bypass its type.
-  if (isDateTime && (typeof value !== "string" || !isIsoDateString(value))) {
+  // Enum and const constrain a valid date or timestamp; they must not bypass its type.
+  if (isDateTime && !valueMatchesFormat(resolved.format, value)) {
     return false;
   }
 
@@ -425,6 +421,69 @@ export function matchesSchemaValue(
   return true;
 }
 
+/** Choices as a sentence lists them, cut to a few where there are many. */
+function listChoices(choices: unknown[]): string {
+  const shown = choices.slice(0, 5).map((choice) => JSON.stringify(choice));
+  if (choices.length > shown.length) return `${shown.join(", ")} or ${choices.length - 5} more`;
+  return shown.length > 1
+    ? `${shown.slice(0, -1).join(", ")} or ${shown[shown.length - 1]}`
+    : shown[0];
+}
+
+const TYPE_WORDS: Record<string, string> = {
+  string: "text",
+  integer: "a whole number",
+  number: "a number",
+  boolean: "true or false",
+  object: "an object",
+  array: "a list",
+};
+
+const LIMIT_WORDS = [
+  ["minLength", "at least", " characters"],
+  ["maxLength", "at most", " characters"],
+  ["minimum", "at least", ""],
+  ["maximum", "at most", ""],
+] as const;
+
+/**
+ * What a field takes instead of a value it refused, in words that name the rule
+ * the value failed, or an empty text where no one rule can be named.
+ */
+function describeTaken(
+  schema: SchemaNode,
+  value: unknown,
+  schemasByKey: Record<string, Schema>,
+): string {
+  const rules = resolveSchemaRefs(schema, schemasByKey) as Record<string, any>;
+  if (Array.isArray(rules.oneOf)) {
+    const branches = rules.oneOf.map(
+      (branch: SchemaNode) => resolveSchemaRefs(branch, schemasByKey) as Record<string, any>,
+    );
+    if (branches.every((branch) => branch.const !== undefined))
+      return listChoices(branches.map((branch) => branch.const));
+    // The one branch a value could have been meant for is what it failed.
+    const meant = branches.filter((branch) => branch.const !== null);
+    return meant.length === 1 ? describeTaken(meant[0] as SchemaNode, value, schemasByKey) : "";
+  }
+  const choices: unknown[] | undefined = rules.const !== undefined ? [rules.const] : rules.enum;
+  if (
+    choices?.length &&
+    !choices.some((choice) => JSON.stringify(choice) === JSON.stringify(value))
+  )
+    return listChoices(choices);
+  if (rules.type && !matchesSchemaValue({ type: rules.type } as SchemaNode, value, schemasByKey))
+    return TYPE_WORDS[rules.type] ?? "";
+  if (rules.format) return `a ${rules.format}`;
+  for (const [keyword, bound, unit] of LIMIT_WORDS) {
+    const limit = rules[keyword];
+    const size = keyword.endsWith("Length") ? String(value).length : (value as number);
+    if (typeof limit === "number" && (bound === "at least" ? size < limit : size > limit))
+      return `${bound} ${limit}${unit}`;
+  }
+  return rules.pattern ? `text matching /${rules.pattern}/` : "";
+}
+
 function matchesLeafValue(
   leaf: ResolvedLeaf,
   value: unknown,
@@ -519,6 +578,14 @@ function samePath(a: unknown, b: unknown): boolean {
   );
 }
 
+/** The format a schema of dates declares, for messages. A `oneOf` goes by its first branch. */
+function describeDateFormat(schema: SchemaNode, schemasByKey: Record<string, Schema>): string {
+  const resolved = resolveSchemaRefs(schema, schemasByKey);
+  const branch = resolved.oneOf?.[0];
+  if (branch) return describeDateFormat(branch as SchemaNode, schemasByKey);
+  return resolved.format === "date" ? "date" : "date-time";
+}
+
 function getDateOperatorError(
   attribute: string,
   operator: string,
@@ -541,9 +608,10 @@ function getDateOperatorError(
   ) {
     return null;
   }
+  const format = describeDateFormat(leaf.schema, schemasByKey);
   return emptinessOperators.includes(operator)
-    ? `Operator "${operator}" cannot be used with date-time attribute "${attribute}". Use exists or notNull to check that a date was sent.`
-    : `Operator "${operator}" cannot be used with date-time attribute "${attribute}". Compare dates with before or after. To compare it as text too, declare it as a plain string without a format.`;
+    ? `Operator "${operator}" cannot be used with ${format} attribute "${attribute}". Use exists or notNull to check that a date was sent.`
+    : `Operator "${operator}" cannot be used with ${format} attribute "${attribute}". Compare dates with before or after. To compare it as text too, declare it as a plain string without a format.`;
 }
 
 function validateAttributeAwareCondition(
@@ -637,16 +705,38 @@ function validateLeafCondition(
     return;
   }
 
+  // A field's text that is not a date never matches before or after, so it must say it holds one.
+  if (
+    dateOperators.includes(data.operator) &&
+    noun === "field" &&
+    !leafTypes.includes("date-time")
+  ) {
+    addIssue(
+      context,
+      `Operator "${data.operator}" can only be used with fields of format date or date-time.`,
+    );
+    return;
+  }
+
   if (
     dateOperators.includes(data.operator) &&
     !leafTypes.some((type) => ["string", "date-time"].includes(type))
   ) {
     addIssue(
       context,
-      `Operator "${data.operator}" can only be used with string ${noun}s, including format: date-time.`,
+      `Operator "${data.operator}" can only be used with string ${noun}s, including format: date and date-time.`,
     );
     return;
   }
+
+  // A field's rules are the file's own, so they are named. An attribute's are read in its file.
+  const taken = (leaf: ResolvedLeaf, value: unknown) => {
+    const words =
+      noun === "field" && leaf.kind === "schema"
+        ? describeTaken(leaf.schema, value, schemasByKey)
+        : "";
+    return words && `, which takes ${words}`;
+  };
 
   if (arrayMembershipOperators.includes(data.operator)) {
     if (!supportsMembership(leafTypes)) {
@@ -667,7 +757,7 @@ function validateLeafCondition(
         entryIssue = true;
         addIssue(
           context,
-          `Value at index ${index} does not match the schema of ${noun} "${data.name}".`,
+          `Value at index ${index} does not match the schema of ${noun} "${data.name}"${taken(resolvedLeaf, entry)}.`,
           ["value", index],
         );
       }
@@ -708,7 +798,7 @@ function validateLeafCondition(
             entryIssue = true;
             addIssue(
               context,
-              `Value at index ${index} does not match the item schema of ${noun} "${data.name}".`,
+              `Value at index ${index} does not match the item schema of ${noun} "${data.name}"${taken(itemLeaf, value)}.`,
               ["value", index],
             );
           }
@@ -716,7 +806,10 @@ function validateLeafCondition(
       const mixed = !entryIssue && getMixedListMessage(data.operator, data.value);
       if (mixed) addWarning(context, mixed, "mixed_list");
     } else if (!matchesLeafValue(itemLeaf, data.value, schemasByKey)) {
-      addIssue(context, `Value does not match the item schema of ${noun} "${data.name}".`);
+      addIssue(
+        context,
+        `Value does not match the item schema of ${noun} "${data.name}"${taken(itemLeaf, data.value)}.`,
+      );
     }
 
     return;
@@ -728,7 +821,10 @@ function validateLeafCondition(
     }
 
     if (!matchesLeafValue(resolvedLeaf, data.value, schemasByKey)) {
-      addIssue(context, `Value does not match the schema of ${noun} "${data.name}".`);
+      addIssue(
+        context,
+        `Value does not match the schema of ${noun} "${data.name}"${taken(resolvedLeaf, data.value)}.`,
+      );
     }
   }
 }
@@ -858,21 +954,15 @@ function refineLeafValue(
     if (typeof data.value === "undefined" || data.value === null || data.value === "") {
       addIssue(context, `when operator is "${data.operator}", value must be provided`);
     } else if (typeof data.value === "string") {
-      if (!isIsoDateString(data.value)) {
-        addIssue(
-          context,
-          `when operator is "${data.operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-        );
+      if (getPortableTimestamp(data.value, true) === null) {
+        addIssue(context, `when operator is "${data.operator}", ${DATE_OPERAND}`);
       }
     } else if (data.value instanceof Date) {
       if (getPortableTimestamp(data.value) === null) {
         addIssue(context, `when operator is "${data.operator}", value is a Date but invalid`);
       }
     } else {
-      addIssue(
-        context,
-        `when operator is "${data.operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-      );
+      addIssue(context, `when operator is "${data.operator}", ${DATE_OPERAND}`);
     }
   }
 

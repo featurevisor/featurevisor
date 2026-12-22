@@ -619,20 +619,20 @@ describe("SQL habits in FQL", () => {
     expect(messages("FROM features\nSELECT feature(key) AS type")).toEqual([]);
   });
 
-  it("asks for a time and a timezone with a date, which would otherwise match nothing", () => {
-    expect(errorsOf("FROM features\nWHERE deadline before '2027-01-01'")).toEqual([
+  it("refuses a date conditions could not compare, which would match nothing", () => {
+    expect(errorsOf("FROM features\nWHERE deadline before '2027-01-01T09:00'")).toEqual([
       {
         message:
-          "A date takes a time and a timezone, as conditions write it, such as '2027-01-01T00:00:00Z'.",
+          "A date is a day, such as '2027-01-01', or a time with a timezone, such as '2027-01-01T00:00:00Z'.",
         line: 2,
         column: 23,
         start: 36,
-        end: 48,
+        end: 54,
       },
     ]);
-    expect(messages("FROM features\nWHERE deadline after 'soon'")).toEqual([
-      "A date takes a time and a timezone, as conditions write it, such as '2027-01-01T00:00:00Z'.",
-    ]);
+    expect(messages("FROM features\nWHERE deadline after 'soon'")).toHaveLength(1);
+    expect(messages("FROM features\nWHERE deadline after '2027-02-30'")).toHaveLength(1);
+    expect(messages("FROM features\nWHERE deadline before '2027-01-01'")).toEqual([]);
     expect(messages("FROM features\nWHERE deadline before '2027-01-01T00:00:00Z'")).toEqual([]);
   });
 

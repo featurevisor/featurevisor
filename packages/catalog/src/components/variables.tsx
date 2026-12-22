@@ -109,6 +109,10 @@ function getSchemaConstraintLines(schema: SchemaLike) {
     lines.push(`maximum: ${schema.maximum}`);
   }
 
+  for (const keyword of ["exclusiveMinimum", "exclusiveMaximum", "multipleOf"]) {
+    if (typeof schema[keyword] === "number") lines.push(`${keyword}: ${schema[keyword]}`);
+  }
+
   if (typeof schema.minLength === "number") {
     lines.push(`minLength: ${schema.minLength}`);
   }

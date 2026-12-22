@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Context, DatafileContent } from "@featurevisor/types";
 
 import { createFeaturevisor } from "./index";
-import type { FeaturevisorModuleApi } from "./modules";
+import type { FeaturevisorModuleApi, PackageRead } from "./modules";
 
 interface Report {
   entityType: string;
@@ -37,6 +37,18 @@ interface Case {
   calls?: Call[];
 }
 
+/** One value a package's evaluation reads: what it gives, or that it has none. */
+interface Read {
+  name: string;
+  source: PackageRead;
+  context?: Context;
+  module?: { context: Context };
+  expected?: unknown;
+  missing?: true;
+  /** The codes of what reading it once reports at `warn` or above. */
+  diagnostics?: string[];
+}
+
 const fixture = JSON.parse(
   readFileSync(resolve(__dirname, "../../../conformance/sdk-package-conditions.json"), "utf8"),
 ) as {
@@ -45,12 +57,13 @@ const fixture = JSON.parse(
   datafile: DatafileContent;
   context: Context;
   cases: Case[];
+  reads: Read[];
 };
 
 describe("portable package conditions", () => {
   test("is the version this runner knows", () => {
     expect(fixture.kind).toBe("featurevisor.sdk-package-conditions");
-    expect(fixture.schemaVersion).toBe(2);
+    expect(fixture.schemaVersion).toBe(3);
     expect(fixture.cases.length).toBeGreaterThan(0);
   });
 
@@ -121,5 +134,35 @@ describe("portable package conditions", () => {
     // Conditions given as objects answer the same as the JSON text Core would write for them.
     if (!testCase.calls && typeof testCase.conditions === "object")
       run(testCase, JSON.stringify(testCase.conditions));
+  });
+
+  test.each(fixture.reads)("reads $name", ({ source, context, module, ...answer }) => {
+    const diagnostics: string[] = [];
+    const f = createFeaturevisor({
+      datafile: fixture.datafile,
+      context: fixture.context,
+      logLevel: "warn",
+      onDiagnostic: (diagnostic) => diagnostics.push(diagnostic.code),
+    });
+    if (module)
+      f.addModule({
+        name: "context",
+        beforeEvaluation: (options) => ({
+          ...options,
+          context: { ...options.context, ...module.context },
+        }),
+      });
+    let api: FeaturevisorModuleApi | undefined;
+    f.addModule({ name: "package", setup: (moduleApi) => void (api = moduleApi) });
+    const read = () =>
+      api!.read({ type: "schema", key: "subject", context: context || {} }, (scope) =>
+        scope.read(source),
+      );
+
+    const value = read();
+    expect(diagnostics).toEqual(answer.diagnostics || []);
+    if (answer.missing) expect(value).toBeUndefined();
+    else expect(value).toEqual(answer.expected);
+    expect(read()).toEqual(value);
   });
 });

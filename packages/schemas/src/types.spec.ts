@@ -1,5 +1,5 @@
 import { createFeaturevisor } from "@featurevisor/sdk";
-import type { DatafileContent } from "@featurevisor/types";
+import type { AttributeValue, DatafileContent } from "@featurevisor/types";
 
 import { createSchemas, formAction } from "./index";
 import type {
@@ -32,6 +32,25 @@ type IsExact<TActual, TExpected> =
 function expectExactType<T extends true>(value: T): void {
   expect(value).toBe(true);
 }
+
+/** As generated code types variants: a union of objects that share a field with a value of its own in each. */
+type Payment =
+  | { amount: number; method: "card"; cardToken: string }
+  | { amount: number; method: "bank"; iban: string; holder?: { name: string } | null };
+
+test("a field's path reaches every variant's fields, and into an object that can be null", () => {
+  expectExactType<
+    IsExact<
+      FieldPath<Payment>,
+      "amount" | "method" | "cardToken" | "iban" | "holder" | "holder.name"
+    >
+  >(true);
+  expectExactType<IsExact<FieldValue<Payment, "method">, "card" | "bank">>(true);
+  expectExactType<IsExact<FieldValue<Payment, "iban">, string>>(true);
+  expectExactType<IsExact<FieldValue<Payment, "holder.name">, string>>(true);
+  // Objects that nothing tells apart are one value, where `field` stops.
+  expectExactType<IsExact<FieldPath<{ a: { b: string } | { c: string } }>, "a">>(true);
+});
 
 /** As generated code types a schema, with an optional key, a nullable one, arrays and an open object. */
 type SignUp = {
@@ -205,6 +224,51 @@ describe("typed field paths", () => {
     expectExactType<IsExact<FieldPath<string>, never>>(true);
   });
 
+  test("a key a path would read otherwise is quoted, and its unquoted form names nothing", () => {
+    type Club = {
+      labels: { "member.joined": boolean; "2024": boolean; plain: boolean };
+      tags: Record<string, number>;
+    };
+    expectExactType<
+      IsExact<
+        Extract<FieldPath<Club>, `labels${string}`>,
+        "labels" | 'labels["member.joined"]' | "labels.2024" | 'labels["2024"]' | "labels.plain"
+      >
+    >(true);
+    const quoted: FieldPath<Club> = 'tags["a.b"]';
+    const dotted: FieldPath<Club> = "tags.colour";
+    // @ts-expect-error a dotted key reads as two steps
+    const wrong: FieldPath<Club> = "labels.member.joined";
+    void [quoted, dotted, wrong];
+    expectExactType<IsExact<FieldValue<Club, 'labels["member.joined"]'>, boolean>>(true);
+
+    // field checks a literal path step by step, so an open object's dotted key is refused too.
+    type Open = {
+      labels: { "member.joined": boolean; [key: string]: boolean };
+      rows: { tags: Record<string, string> }[];
+      note?: string | null;
+    };
+    const typedField = (handle: SchemaHandle<Open>) => {
+      expectExactType<
+        IsExact<ReturnType<typeof handle.field<'labels["member.joined"]'>>, SchemaHandle<boolean>>
+      >(true);
+      handle.field("labels.colour");
+      handle.field('labels["a.b"]');
+      handle.field("labels.*");
+      handle.field("rows.0.tags.x");
+      handle.field("rows[].tags");
+      handle.field('rows[0].tags["x.y"]');
+      handle.field("note");
+      // @ts-expect-error a key that holds a dot reads as two steps, the second into a leaf
+      handle.field("labels.member.joined");
+      // @ts-expect-error a step into an open object's value, which is a leaf
+      handle.field("rows.0.tags.x.y");
+      // @ts-expect-error a step into text
+      handle.field("note.length");
+    };
+    void typedField;
+  });
+
   test("an untyped handle takes any path", () => {
     const f = createFeaturevisor({ logLevel: "fatal" });
     const handle = createSchemas(f).get("signUp");
@@ -255,6 +319,118 @@ describe("typed field paths", () => {
       // @ts-expect-error reads are field paths too
       refine: [{ key: "typo", path: "email", reads: ["emial"], check: () => true }],
     });
+  });
+
+  test("a handle holds checks that answer at once beside some that answer later, and checks can give params", () => {
+    const s = typed();
+
+    const mixed = s.get("signUp", {
+      refine: [
+        { key: "promo", path: "displayName", check: async (name) => name.length > 0 },
+        { key: "cards", path: "tags", check: (tags) => tags.length < 5 },
+      ],
+    });
+    expectExactType<IsExact<typeof mixed, SchemaHandle<SignUp, true>>>(true);
+    const reversed = s.get("signUp", {
+      refine: [
+        { key: "cards", path: "tags", check: (tags) => tags.length < 5 },
+        { key: "promo", path: "displayName", check: async (name) => name.length > 0 },
+      ],
+    });
+    expectExactType<IsExact<typeof reversed, SchemaHandle<SignUp, true>>>(true);
+    // A failure with params, at once or later, beside a plain answer.
+    const params = s.get("signUp", {
+      refine: [
+        { key: "typo", path: "displayName", check: (name) => (name ? true : { params: { name } }) },
+        {
+          key: "free",
+          path: "email",
+          check: async (email) => (email ? true : { params: { email } }),
+        },
+        { key: "plain", path: "email", check: async () => false },
+      ],
+    });
+    expectExactType<IsExact<typeof params, SchemaHandle<SignUp, true>>>(true);
+    const sync = s.get("signUp", {
+      refine: [{ key: "typo", path: "displayName", check: (name) => ({ params: { name } }) }],
+    });
+    expectExactType<IsExact<typeof sync, SchemaHandle<SignUp>>>(true);
+    s.get("signUp", {
+      // @ts-expect-error params are a map
+      refine: [{ key: "typo", path: "displayName", check: () => ({ params: "name" }) }],
+    });
+    void [mixed, reversed, params, sync];
+  });
+
+  test("a form's messages are typed by its schema, nested or written out", () => {
+    const s = typed();
+    s.get("signUp", {
+      messages: {
+        required: "Fill this in",
+        displayName: { minLength: "Use at least {minLength} characters" },
+        address: { city: { required: "Which city?" } },
+        "address.city": { required: "Which city?" },
+        items: { "[]": { quantity: { minimum: "Order at least {minimum}" } } },
+        "items[].name": { required: "Name it" },
+        labels: { "*": { maxLength: "Shorter" } },
+      },
+    });
+    s.get("signUp", {
+      messages: {
+        // @ts-expect-error a field the schema lacks
+        displayNam: { minLength: "x" },
+      },
+    });
+    s.get("signUp", {
+      messages: {
+        // @ts-expect-error an issue code that does not exist
+        displayName: { minLenght: "x" },
+      },
+    });
+    s.get("signUp", {
+      messages: {
+        // @ts-expect-error a code nested under a field it does not have
+        address: { citty: { required: "x" } },
+      },
+    });
+  });
+
+  test("the context a validation takes is typed by the instance's", () => {
+    // As generated code types the context: its attributes, and any other key.
+    interface Context {
+      plan?: "free" | "paid";
+      country?: string;
+      [key: string]: AttributeValue;
+    }
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: {},
+        variables: {},
+        schemas: {},
+      } as DatafileContent,
+      logLevel: "fatal",
+    });
+    const s = createSchemas<SchemaTypes, Record<string, unknown>, Context>(f);
+    const run = () => {
+      s.validate("coupon", "x", { context: { plan: "paid" } });
+      // @ts-expect-error a value the attribute does not take
+      s.validate("coupon", "x", { context: { plan: "gold" } });
+      // @ts-expect-error the context goes in { context }, as a handle's methods take it
+      s.validate("coupon", "x", { plan: "paid" });
+      const signUp = s.get("signUp");
+      signUp.validate({}, { context: { country: "nl" } });
+      // @ts-expect-error a value the attribute does not take, on a handle
+      signUp.validate({}, { context: { plan: "gold" } });
+      const email = signUp.withInput({}).field("email");
+      // @ts-expect-error and on a field's handle from a view
+      email.validate("a", { context: { plan: "gold" } });
+      // @ts-expect-error and when making a view
+      signUp.withInput({}, { context: { plan: "gold" } });
+    };
+    void run;
   });
 
   test("option sources are typed by their path, and a lookup makes the handle asynchronous", () => {

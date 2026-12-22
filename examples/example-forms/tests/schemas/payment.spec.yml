@@ -1,0 +1,68 @@
+schema: payment
+
+assertions:
+  - description: A bank transfer needs an IBAN and its holder
+    value:
+      method: bank
+    expectedIssues:
+      - path:
+          - iban
+        code: required
+      - path:
+          - holder
+        code: required
+
+  - description: A card needs its token
+    value:
+      method: card
+    expectedIssues:
+      - path:
+          - cardToken
+        code: required
+
+  - description: A transfer keeps its limits
+    value:
+      method: bank
+      iban: NL91
+      holder: A
+      reference: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    expectedIssues:
+      - path:
+          - iban
+        code: pattern
+      - path:
+          - holder
+        code: minLength
+      - path:
+          - reference
+        code: maxLength
+
+  - description: A free plan cannot pay by invoice
+    context:
+      plan: free
+    value:
+      method: invoice
+      company: Acme
+    expectedIssues:
+      - path:
+          - method
+        code: enum
+
+  - description: A paying account can pay by invoice
+    context:
+      plan: paid
+    value:
+      method: invoice
+      company: Acme
+    expectedToBeValid: true
+
+  - description: An invoice names a company
+    context:
+      plan: enterprise
+    value:
+      method: invoice
+      company: A
+    expectedIssues:
+      - path:
+          - company
+        code: minLength

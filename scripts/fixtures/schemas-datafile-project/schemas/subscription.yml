@@ -1,0 +1,118 @@
+description: A subscription, whose form starts with a lot filled in
+
+tags:
+  - web
+
+type: object
+
+properties:
+  country:
+    type: string
+    enum:
+      - nl
+      - us
+    annotations:
+      title: Country
+      default: nl
+
+  language:
+    type: string
+    annotations:
+      title: Language
+
+  greeting:
+    type: string
+    annotations:
+      title: Greeting
+
+  amount:
+    type: integer
+    annotations:
+      title: Amount
+      default:
+        variable: minimumOrderTotal
+
+  newsletter:
+    type: boolean
+    annotations:
+      title: Newsletter
+      default: true
+
+  topics:
+    type: array
+    items:
+      type: string
+      enum:
+        - news
+        - offers
+    annotations:
+      title: Topics
+      default:
+        - news
+
+  notify:
+    type: object
+    properties:
+      email:
+        type: boolean
+        annotations:
+          default: true
+      sms:
+        type: boolean
+    annotations:
+      title: Notify me
+
+  address:
+    type: object
+    properties:
+      street:
+        type: string
+    annotations:
+      title: Address
+
+  readers:
+    type: array
+    items:
+      type: object
+      properties:
+        email:
+          type: string
+        role:
+          type: string
+          annotations:
+            default: reader
+      required:
+        - email
+    maxItems: 2
+    annotations:
+      title: Readers
+
+  referrer:
+    oneOf:
+      - type: string
+        minLength: 2
+      - const: null
+    annotations:
+      title: Referrer
+
+  labels:
+    type: object
+    additionalProperties:
+      type: string
+    annotations:
+      title: Labels
+
+required:
+  - country
+  - amount
+
+mutations:
+  - key: dutch
+    conditions: input('country') == 'nl'
+    mutate:
+      properties.language.annotations.default: dutch
+
+  - key: dutchGreeting
+    conditions: input('language') == 'dutch'
+    mutate:
+      properties.greeting.annotations.default: Hallo

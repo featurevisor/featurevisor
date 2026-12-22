@@ -1,0 +1,8 @@
+description: The account's plan
+
+type: string
+
+enum:
+  - free
+  - paid
+  - enterprise

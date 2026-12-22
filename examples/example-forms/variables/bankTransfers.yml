@@ -1,0 +1,5 @@
+description: Whether bank transfers work at the moment
+
+type: boolean
+
+defaultValue: true

@@ -14,6 +14,25 @@ export const ENGINE_CONSTRUCTS = {
     since: "4.16",
     label: "`valueFrom` reading an input beside an attribute or a variable",
   },
+  "condition.date": { since: "next", label: "a date alone in `before` or `after`" },
+  "schema.issueParams": { since: "next", label: "`params` on a schema's issue" },
+  "schema.readAttribute": { since: "next", label: "a keyword reading an attribute in a schema" },
+  "schema.readVariable": { since: "next", label: "a keyword reading a variable in a schema" },
+  "schema.lookup": { since: "next", label: "`lookup` in a schema" },
+  "schema.exclusiveBounds": {
+    since: "next",
+    label: "`exclusiveMinimum` or `exclusiveMaximum` in a schema",
+  },
+  "schema.multipleOf": { since: "next", label: "`multipleOf` in a schema" },
+  "schema.dependentRequired": { since: "next", label: "`dependentRequired` in a schema" },
+  "schema.referenceOverride": {
+    since: "next",
+    label: "a mutation past a `schema` reference",
+  },
+  "schema.variants": { since: "next", label: "fields beside a `oneOf` in a schema" },
+  "schema.excluded": { since: "next", label: "`excluded` in a schema" },
+  "schema.trim": { since: "next", label: "`trim` in a schema" },
+  "schema.format.date": { since: "next", label: "`format: date` in a schema" },
 } as const;
 
 export type EngineConstructId = keyof typeof ENGINE_CONSTRUCTS;

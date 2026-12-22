@@ -1,6 +1,6 @@
 import type { Schema, SchemaFormat } from "@featurevisor/types";
 import { z } from "zod";
-import { getPortableTimestamp, isValidVersion } from "@featurevisor/sdk";
+import { matchesFormat } from "@featurevisor/schemas/internal";
 
 /**
  * A string's length in code points, as JSON Schema counts `minLength` and
@@ -25,8 +25,12 @@ export function codePointLength(value: string): number {
 /** Types shared by attributes, reusable schemas and variables, in authoring order. */
 export const SCHEMA_TYPES = ["boolean", "string", "integer", "number", "object", "array"] as const;
 
-/** Semantic string formats. Each one drives operator rules, so unknown formats are errors. */
-export const SCHEMA_FORMATS: readonly SchemaFormat[] = ["date-time", "semver"];
+/**
+ * Semantic string formats. Each one drives operator rules, so unknown formats are
+ * errors. What an email address or a link may look like is a project's own choice,
+ * which it writes as a `pattern`.
+ */
+export const SCHEMA_FORMATS: readonly SchemaFormat[] = ["date", "date-time", "semver"];
 
 /** Earlier types, accepted only to report how to migrate them. */
 export const REMOVED_SCHEMA_TYPES: Record<string, string> = {
@@ -54,9 +58,7 @@ export function schemaTypeZodSchema<T extends string = (typeof SCHEMA_TYPES)[num
 
 export const schemaFormatZodSchema = z.enum(SCHEMA_FORMATS as [SchemaFormat, ...SchemaFormat[]], {
   error: (issue) =>
-    issue.input === "date"
-      ? 'Unsupported format "date". Use `format: date-time`, a timestamp with a timezone.'
-      : `Unsupported format "${String(issue.input)}". Featurevisor supports format: ${SCHEMA_FORMATS.join(" and ")}.`,
+    `Unsupported format "${String(issue.input)}". Featurevisor supports format: ${SCHEMA_FORMATS.slice(0, -1).join(", ")} and ${SCHEMA_FORMATS[SCHEMA_FORMATS.length - 1]}. Write any other shape of text as a \`pattern\`.`,
 });
 
 /** Report a removed type at this node only. Nested schemas run their own refinement. */
@@ -73,23 +75,31 @@ export function refineRemovedSchemaType(
   });
 }
 
+/** What `before` and `after` take as a literal, in every place that writes one. */
+export const DATE_OPERAND =
+  "use a date YYYY-MM-DD, which is midnight UTC, or an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z";
+
 /** Whether a literal satisfies a format. Callers check the string type separately. */
 export function valueMatchesFormat(format: unknown, value: unknown): boolean {
-  if (format === "date-time")
-    return typeof value === "string" && getPortableTimestamp(value) !== null;
-  if (format === "semver") return isValidVersion(value);
-  return true;
+  // The package's own check, so lint and the applications that validate with it agree.
+  return typeof value === "string" && matchesFormat(format, value);
 }
 
+const FORMAT_VALUE_MESSAGES: Record<SchemaFormat, string> = {
+  date: "Value is not a calendar date for format: date. Use YYYY-MM-DD, such as 2026-11-27, for a day that exists.",
+  "date-time":
+    "Value is not a valid portable timestamp for format: date-time. Use YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm.",
+  semver: "Value is not a version the version operators can compare, such as 5.5.0, 5.5 or v5.5.0.",
+};
+
 export function formatValueMessage(format: unknown): string {
-  return format === "semver"
-    ? "Value is not a version the version operators can compare, such as 5.5.0, 5.5 or v5.5.0."
-    : "Value is not a valid portable timestamp for format: date-time. Use YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm.";
+  return FORMAT_VALUE_MESSAGES[format as SchemaFormat] ?? FORMAT_VALUE_MESSAGES["date-time"];
 }
 
 /**
  * What a schema node means for condition operators: its type, refined by format.
- * A date-time string is "date-time" and a version string is "semver".
+ * A date-time string is "date-time", as is a date alone, since both compare as
+ * times, and a version string is "semver".
  */
 export type SchemaKind =
   | "boolean"
@@ -106,7 +116,8 @@ export function getSchemaKind(schema: {
   type?: unknown;
   format?: unknown;
 }): SchemaKind | undefined {
-  if (schema.type === "string" && schema.format === "date-time") return "date-time";
+  if (schema.type === "string" && (schema.format === "date-time" || schema.format === "date"))
+    return "date-time";
   if (schema.type === "string" && schema.format === "semver") return "semver";
   return typeof schema.type === "string" ? (schema.type as SchemaKind) : undefined;
 }

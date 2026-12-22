@@ -1,6 +1,6 @@
 import type { Metadata } from "./metadata";
 import type { Tag, VariableMutations } from "./feature";
-import type { Conditions } from "./condition";
+import type { Conditions, ValueFrom } from "./condition";
 import type { VariableMutationOperation } from "./variable";
 export type SchemaKey = string;
 
@@ -16,8 +16,12 @@ export type Value =
 
 export type SchemaType = "boolean" | "string" | "integer" | "number" | "object" | "array";
 
-/** Semantic string formats. `semver` is Featurevisor's portable version grammar. */
-export type SchemaFormat = "date-time" | "semver";
+/**
+ * Semantic string formats, each one text that operators compare: a day such as
+ * `2026-01-31`, a timestamp, or a version in Featurevisor's portable grammar.
+ * Any other shape of text is a `pattern`.
+ */
+export type SchemaFormat = "date" | "date-time" | "semver";
 
 /**
  * Messages for a schema node's issues. A text value is a message template for
@@ -32,9 +36,9 @@ export interface SchemaMessages {
 
 /**
  * Values beside a node's rules, for forms and anything else that presents a
- * schema, which validation never reads. `title`, `default`, `examples`, `order`
- * and `options` are built in, and a schema's `annotationsSchema` declares the
- * rest.
+ * schema, which validation never reads. `title`, `default`, `examples`,
+ * `readOnly`, `deprecated`, `order` and `options` are built in, and a schema's
+ * `annotationsSchema` declares the rest.
  */
 export interface SchemaAnnotations {
   /** A field's or a form's name for people. */
@@ -43,6 +47,10 @@ export interface SchemaAnnotations {
   default?: Value;
   /** Values the field could hold, each checked against its own rules. */
   examples?: Value[];
+  /** The field is shown and not changed here, such as in a record that is locked. Its value still validates. */
+  readOnly?: boolean;
+  /** The field is on its way out, so nothing new should fill it in. */
+  deprecated?: boolean;
   /** The order of an object's fields. Fields it leaves out come last. */
   order?: string[];
   /** Beside an `enum`: what each choice carries, keyed by its value, or a value's JSON text. */
@@ -75,6 +83,31 @@ export interface DatafileSchemaMutation {
   operations: VariableMutationOperation[];
 }
 
+/** A value outside the schema: an attribute, a global variable, or a feature's variable. */
+export type SchemaSource = Exclude<ValueFrom, { input: string }>;
+
+/**
+ * An entry of a table by a key: the table is a source that holds a map, or a
+ * map written in place, and the key a source, or a field of the object around
+ * the one that looks it up.
+ */
+export interface SchemaLookup {
+  lookup: SchemaSource | { table: { [key: string]: Value } };
+  key: SchemaSource | { input: string };
+}
+
+/**
+ * A value read when validating, in place of one written in the schema. In a
+ * schema file and in a datafile, a field's bounds, lengths, counts and `enum`
+ * can each be one, and so can its `default` annotation, though `Schema` types
+ * them as the literals a variable's schema and lint's own checks hold.
+ * `ifMissing` says what a keyword does when there is none: `fail` every value,
+ * the default, `skip` the keyword, or use a `value` instead.
+ */
+export type SchemaRead = (SchemaSource | SchemaLookup) & {
+  ifMissing?: "fail" | "skip" | { value: Value };
+};
+
 /**
  * An issue an object reports when its conditions match, as authored: after
  * the node's own rules, unless an issue of shape sits at or inside its `path`,
@@ -88,12 +121,36 @@ export interface SchemaIssueEntry {
   description?: string;
   /** Context attributes, segments, features and variables, and `input` leaves over the value validated. */
   conditions: Conditions;
-  /** The field the issue belongs to, by dots relative to the node, or the node itself when absent. */
-  path?: string;
+  /**
+   * The field the issue belongs to, by dots relative to the node, or the node
+   * itself when absent. A list reports the issue at each of its fields, with
+   * the same key, as one entry per path in a datafile.
+   */
+  path?: string | string[];
+  /** Values the message can show beside `refine` and `title`, by name, such as `{price}`. */
+  params?: SchemaIssueParams;
   /** The schema's message for the issue, as a template. An entry with nested `issues` can leave it out, to group them. */
   message?: string;
   /** Entries checked only once this one's conditions match, each joining them with its own. */
   issues?: SchemaIssueEntry[];
+}
+
+/**
+ * One of an `issues` entry's params: a literal, such as `class: deferred`, or a
+ * value read when the entry reports and left out when there is none: a field
+ * of the entry's node by dots, a source outside the schema, or a lookup.
+ */
+export type SchemaIssueParam =
+  | string
+  | number
+  | boolean
+  | { input: string }
+  | SchemaSource
+  | SchemaLookup;
+
+/** An `issues` entry's params, by name. */
+export interface SchemaIssueParams {
+  [name: string]: SchemaIssueParam;
 }
 
 /**
@@ -104,6 +161,7 @@ export interface DatafileSchemaIssueEntry {
   key: string;
   conditions: Conditions;
   path?: string;
+  params?: SchemaIssueParams;
   message: string;
 }
 
@@ -160,6 +218,12 @@ export interface Schema {
   // Numeric validation keywords (when type is "integer" or "number")
   maximum?: number;
   minimum?: number;
+  /** A number the value stays below, and never equals. */
+  exclusiveMaximum?: number;
+  /** A number the value stays above, and never equals. */
+  exclusiveMinimum?: number;
+  /** An integer the value divides by evenly, for `type: integer` only. */
+  multipleOf?: number;
 
   // String validation keywords (when type is "string")
   maxLength?: number;
@@ -175,9 +239,28 @@ export interface Schema {
 
   // Object validation keywords
   required?: string[];
+  /** Keys required once another is there, such as `street: [city, postcode]`. */
+  dependentRequired?: { [key: string]: string[] };
   properties?: { [key: string]: Schema };
   /** A schema for every key not in `properties`, or `true` for any key with any value. */
   additionalProperties?: Schema | true;
+
+  // How a value is read before the rules see it, which never changes the value itself
+  /**
+   * On a field in `properties`: it does not apply, so nothing about it is
+   * judged, other rules read it as absent, and a form leaves it out of what it
+   * sends. Usually set by a mutation.
+   */
+  excluded?: boolean;
+  /**
+   * On a field that holds one value: whether `null`, `NaN`, and text that is
+   * empty or all white space are `absent`, as if the field were not there, or a
+   * `value` like any other. The project's `schemaInput` sets it where a field
+   * does not.
+   */
+  blank?: "absent" | "value";
+  /** On text: the rules read it, and a form sends it, without the white space around it. */
+  trim?: boolean;
 
   // when referencing another Schema by name
   schema?: SchemaKey;

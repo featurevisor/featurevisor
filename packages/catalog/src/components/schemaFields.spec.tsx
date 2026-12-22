@@ -96,6 +96,135 @@ describe("a schema's structure on its Overview", () => {
     ).toBe(true);
   });
 
+  test("limits that are read, exclusive bounds, multiples, formats and keys that go together, in words", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        total: { type: "integer", minimum: { variable: "minimumOrderTotal" }, multipleOf: 5 },
+        rate: { type: "number", exclusiveMinimum: 0, exclusiveMaximum: { attribute: "topRate" } },
+        name: { type: "string", format: "semver", maxLength: { attribute: "limits.name" } },
+        kind: {
+          type: "string",
+          enum: { lookup: { variable: "documentKinds" }, key: { input: "country" } },
+        },
+        address: {
+          type: "object",
+          properties: { street: { type: "string" }, city: { type: "string" } },
+          dependentRequired: { street: ["city"] },
+        },
+      },
+    };
+    const fields = text(render(<SchemaFields schema={schema} />));
+
+    expect(fields).toContain("at least variable minimumOrderTotal a multiple of 5");
+    expect(fields).toContain("below attribute topRate above 0");
+    expect(fields).toContain("up to attribute limits.name characters a version");
+    expect(fields).toContain("one of variable documentKinds by field country");
+    expect(fields).toContain("city required with street");
+  });
+
+  test("variants show the choice with the fields they share, then each one's own", () => {
+    const branch = (value: string, title: string, properties: object, required: string[]) => ({
+      type: "object",
+      annotations: { title },
+      properties: { method: { const: value }, ...properties },
+      required: ["method", ...required],
+    });
+    const payment = {
+      type: "object",
+      properties: { amount: { type: "integer", minimum: 1 } },
+      required: ["amount"],
+      messages: { iban: { pattern: "Check the account number" } },
+      oneOf: [
+        {
+          ...branch("card", "Card", { cardToken: { type: "string" } }, ["cardToken"]),
+          dependentRequired: { cardToken: ["amount"] },
+        },
+        branch("bank", "Bank transfer", { iban: { type: "string", pattern: "^NL" } }, []),
+      ],
+      mutations: [
+        {
+          key: "big",
+          conditions: "*",
+          mutate: { "oneOf[1].properties.iban.minLength": 10 },
+        },
+      ],
+    };
+    const fields = text(render(<SchemaFields schema={payment} />));
+
+    expect(fields).toMatch(/method required .*card Card .*bank Bank transfer/);
+    expect(fields).toMatch(/amount required integer at least 1/);
+    expect(fields).toMatch(
+      /When method is card amount required with cardToken cardToken required string/,
+    );
+    expect(fields).toMatch(
+      /When method is bank iban string matches \^NL When it fails pattern Check the account number Changes under big/,
+    );
+
+    const nested = text(
+      render(<SchemaFields schema={{ type: "object", properties: { payment } }} />),
+    );
+    expect(nested).toMatch(/payment .*amount.*When method is card.*When method is bank/);
+    expect(generateSchemaExample(payment, () => undefined)).toEqual({
+      amount: 1,
+      method: "card",
+      cardToken: "example",
+    });
+  });
+
+  test("a change to one use of a schema shows at that use", () => {
+    const fields = text(
+      render(
+        <SchemaFields
+          schema={{
+            type: "object",
+            properties: {
+              holder: { schema: "person" },
+              guests: { type: "array", items: { schema: "person" } },
+            },
+            mutations: [
+              {
+                key: "guestRules",
+                conditions: "*",
+                mutate: {
+                  "properties.guests.items.properties.contact.enum": ["email"],
+                  "properties.guests.items.required": ["name"],
+                  "properties.guests.items.properties.name.maxLength": 40,
+                },
+              },
+            ],
+          }}
+        />,
+      ),
+    );
+
+    expect(fields.match(/Changes under guestRules/g)).toHaveLength(1);
+    expect(fields.indexOf("guests")).toBeLessThan(fields.indexOf("Changes under"));
+  });
+
+  test("says which fields are left out, and how one reads what people enter", () => {
+    const fields = text(
+      render(
+        <SchemaFields
+          schema={{
+            type: "object",
+            properties: {
+              company: { type: "string", minLength: 2, excluded: true, trim: true },
+              password: { type: "string", blank: "value" },
+              city: { type: "string", blank: "absent", excluded: false, trim: false },
+            },
+          }}
+        />,
+      ),
+    );
+
+    expect(fields).toContain(
+      "at least 2 characters left out until a mutation includes it white space around it ignored",
+    );
+    expect(fields).toContain("empty counts as entered");
+    expect(fields.match(/left out|white space|empty counts/g)).toHaveLength(3);
+  });
+
   test("nested objects and the items of a list show their fields inside, by their own names", () => {
     const fields = text(render(<SchemaFields schema={profileForm} />));
 
@@ -365,6 +494,25 @@ describe("a schema's structure on its Overview", () => {
         () => undefined,
       ),
     ).toEqual({ name: "Ada", email: "example" });
+  });
+
+  test("the example value leaves out what does not apply, and a default only an application can read", () => {
+    expect(
+      generateSchemaExample(
+        {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["personal", "business"] },
+            company: { type: "string", excluded: true },
+            country: {
+              type: "string",
+              annotations: { default: { attribute: "country" }, examples: ["nl"] },
+            },
+          },
+        },
+        () => undefined,
+      ),
+    ).toEqual({ kind: "personal", country: "nl" });
   });
 
   test("a variable's table keeps its four columns", () => {

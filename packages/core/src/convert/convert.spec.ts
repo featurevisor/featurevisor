@@ -819,6 +819,24 @@ describe("convert", () => {
     expect(plan.conflicts).toHaveLength(1);
   });
 
+  it("gives a schema's spec the environments, and takes them away again", async () => {
+    write("featurevisor.config.js", 'module.exports = {\n  tags: ["all"],\n};\n');
+    write("targets/all.yml", "description: Everything\nincludeSchemas: '*'\n");
+    write("schemas/name.yml", "description: A name\n\ntype: string\n");
+    write(
+      "tests/schemas/name.spec.yml",
+      "schema: name\n\nassertions:\n  - value: Ada\n    expectedToBeValid: true\n",
+    );
+
+    expect(await run({ to: "environments", environments: "staging,production", apply: true })).toBe(
+      0,
+    );
+    expect(read("tests/schemas/name.spec.yml")).toContain("environment: ${{ environment }}");
+
+    expect(await run({ to: "flat", keep: "production", apply: true })).toBe(0);
+    expect(read("tests/schemas/name.spec.yml")).not.toContain("environment");
+  });
+
   describe("environments that inherit", () => {
     const settings = [
       "module.exports = {",
@@ -1063,6 +1081,25 @@ describe("convert", () => {
         'Lint after converting: sets/staging/tests/scenarios/dutch.spec.yml checks: Unknown feature "checkout".',
       ]);
     });
+
+    it.each([path.parse(__dirname).root, os.tmpdir(), __dirname])(
+      "names a file by its place in the project when the command runs in %s",
+      async (directory) => {
+        environmentsProject();
+        const { config, plan } = planned();
+        plan.writes.delete(path.join(root, "sets/staging/features/checkout.yml"));
+        const from = process.cwd();
+        process.chdir(directory);
+        try {
+          const [problem] = (await checkPlan(plan, root, config)).problems;
+          expect(problem).toBe(
+            'Lint after converting: sets/staging/tests/checkout.spec.yml feature: Unknown feature "checkout".',
+          );
+        } finally {
+          process.chdir(from);
+        }
+      },
+    );
 
     it("catch a lost feature that no test reads", async () => {
       environmentsProject();

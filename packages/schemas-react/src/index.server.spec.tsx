@@ -7,7 +7,7 @@ import { createFeaturevisor } from "@featurevisor/sdk";
 import { FeaturevisorProvider } from "@featurevisor/react";
 import type { DatafileContent } from "@featurevisor/types";
 
-import { useSchema, useSearch, useValidation } from "./react";
+import { useSchema, useSearch, useValidation } from "./index";
 
 const datafile = {
   schemaVersion: "4",
@@ -52,9 +52,9 @@ test("useSchema and useValidation render on the server, answering rules and runn
   };
   function Form() {
     const handle = useSchema("signUp", options);
-    const short = useValidation(handle.field("username"), "fa");
-    const free = useValidation(handle.field("username"), "fahad");
-    const whole = useValidation("signUp", { city: "Utrecht" });
+    const short = useValidation(handle.field("username"), "ad");
+    const free = useValidation(handle.field("username"), "adalace");
+    const whole = useValidation(handle, { city: "Utrecht" });
     const search = useSearch(handle.field("city"), "Ams");
     const shown = [
       handle.field("username").constraints.minLength,

@@ -23,12 +23,14 @@ const LIFECYCLE = ["archived", "deprecated", "promotable"];
 const SCHEMA_KEYS = [
   "type",
   "schema",
-  "oneOf",
   "format",
   "enum",
   "const",
   "minimum",
   "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
   "minLength",
   "maxLength",
   "pattern",
@@ -38,7 +40,13 @@ const SCHEMA_KEYS = [
   "uniqueItems",
   "properties",
   "required",
+  "dependentRequired",
   "additionalProperties",
+  // After the fields its variants share, which lead up to them.
+  "oneOf",
+  "excluded",
+  "blank",
+  "trim",
 ];
 
 export const HOUSE_STYLE = {
@@ -191,7 +199,7 @@ export const HOUSE_STYLE = {
     /** A mutation in a schema's mutations, at any node, with the mutations nested under it last */
     schemaMutation: ["key", "description", "conditions", "mutate", "mutations"],
     /** An entry in a schema's issues, at any object node, with the entries nested under it last */
-    schemaIssue: ["key", "description", "conditions", "path", "message", "issues"],
+    schemaIssue: ["key", "description", "conditions", "path", "params", "message", "issues"],
     target: [
       "promotable",
       "description",
@@ -243,6 +251,8 @@ export const HOUSE_STYLE = {
       "expectedEvaluation",
       "expectedToBeValid",
       "expectedIssues",
+      "expectedConstraints",
+      "expectedExcluded",
       "checks",
       "children",
     ],

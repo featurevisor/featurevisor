@@ -29,7 +29,7 @@ Lint compares each operator with the declared attribute or variable type:
 
 - `in` and `notIn` on attributes need a `string`, `integer` or `number` attribute, including nested paths, and a list of its own type: strings for a string, numbers for an integer or a number. A boolean attribute takes `equals`. In variable conditions the list may also hold numbers and `null`, never booleans. Compare booleans with `equals`.
 - Numeric operators need `integer` or `number`. Text operators need `string`.
-- A `string` with `format: date-time` takes only `before`, `after`, `exists`, `notExists`, `isNull` and `notNull`. To compare a timestamp as text too, declare a plain `string`.
+- A `string` with `format: date-time` or `format: date` takes only `before`, `after`, `exists`, `notExists`, `isNull` and `notNull`. To compare a timestamp as text too, declare a plain `string`.
 - `semver*` values must be versions the operators can compare.
 - `includesAny` and `notIncludesAny` on attributes need a string array, and each candidate must match the item constraints, including enums.
 - Values must satisfy the attribute's schema, so a misspelled enum value fails lint instead of never matching.

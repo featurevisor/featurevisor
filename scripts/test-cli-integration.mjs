@@ -389,7 +389,7 @@ function testDateContexts(projectDirectoryPath) {
     runJson(projectDirectoryPath, [...args, "--explain", "--json"], (result) => {
       assert.equal(result.warnings.length, 1);
       assert.equal(result.warnings[0].attribute, "date");
-      assert.match(result.warnings[0].message, /before and after operators do not match/);
+      assert.match(result.warnings[0].message, /is a date alone, and its attribute is a timestamp/);
       assert.match(result.warnings[0].message, /Context value "2026-01-01"/);
       if (selection[0].startsWith("--feature")) assert.equal(result.flag.enabled, false);
       else assert.equal(result.variableValue, "2026-11-27T00:00:00Z");

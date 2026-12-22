@@ -1,0 +1,19 @@
+description: The kinds of identity document each country accepts
+
+tags:
+  - web
+
+type: object
+
+additionalProperties:
+  type: array
+  items:
+    type: string
+
+defaultValue:
+  nl:
+    - passport
+    - idCard
+  us:
+    - passport
+    - driversLicense

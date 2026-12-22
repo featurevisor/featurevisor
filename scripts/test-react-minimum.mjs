@@ -46,7 +46,7 @@ try {
   // Consume existing output only. Building here could disrupt another consumer.
   const dependencies = { react: "16.8.0", "react-test-renderer": "16.8.0" };
   const overrides = {};
-  for (const name of ["types", "sdk", "signals", "react", "schemas"]) {
+  for (const name of ["types", "sdk", "signals", "react", "schemas", "schemas-react"]) {
     const directory = join(root, "packages", name);
     const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
     if (!existsSync(join(directory, manifest.main))) {
@@ -57,7 +57,7 @@ try {
     );
     dependencies[manifest.name] = `file:${join(temporary, filename)}`;
     // Each package resolves to its own tarball through a peer range too, so a range
-    // naming the version being released, as the schemas package's on
+    // naming the version being released, as the schemas React package's on
     // @featurevisor/react does, installs before it is published.
     overrides[manifest.name] = `$${manifest.name}`;
   }
@@ -90,7 +90,7 @@ try {
   );
   console.log(run(process.execPath, ["minimum-snapshots.cjs"]).trim());
   copyFileSync(
-    join(root, "packages", "schemas", "test", "minimum-react.cjs"),
+    join(root, "packages", "schemas-react", "test", "minimum-react.cjs"),
     join(temporary, "schemas-minimum.cjs"),
   );
   console.log(run(process.execPath, ["schemas-minimum.cjs"]).trim());

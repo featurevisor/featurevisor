@@ -8,7 +8,9 @@ import type {
 
 import { getComparisonReads } from "@featurevisor/expressions";
 
+import { visitConditionLocations } from "../datasource/conditionLocations";
 import { walkConditionLeaves } from "../datasource/conditions";
+import { forEachSchemaRead } from "../schemaReads";
 
 type Path = (string | number)[];
 
@@ -31,6 +33,7 @@ export type ReferringEntityType =
   | "segment"
   | "feature"
   | "variable"
+  | "schema"
   | "test"
   | "scenario"
   | "target";
@@ -129,6 +132,22 @@ export function collectReferences(
 
   if (entityType === "segment") {
     visitConditions(definition.conditions, ["conditions"]);
+  }
+
+  if (entityType === "schema") {
+    visitConditionLocations("schema", definition, (_location, conditions, path) =>
+      visitConditions(conditions, path),
+    );
+    // What its keywords, defaults and messages read, a lookup's table and key included.
+    const addSource = (source: unknown, path: Path) => {
+      if (!isObject(source)) return;
+      if (typeof source.attribute === "string")
+        add("attribute", source.attribute.split(".")[0], [...path, "attribute"]);
+      else addFeatureOrVariable(source, path);
+      addSource(source.lookup, [...path, "lookup"]);
+      addSource(source.key, [...path, "key"]);
+    };
+    forEachSchemaRead(definition, ({ read, path }) => addSource(read, path));
   }
 
   if (entityType === "feature") {
@@ -274,7 +293,7 @@ export function getArchivedReferenceIssues(
  * get a warning for each reference, so they move off before it becomes an error.
  */
 export function getDeprecatedReferenceWarnings(
-  entityType: "segment" | "feature" | "variable",
+  entityType: "segment" | "feature" | "variable" | "schema",
   definition: unknown,
   index: ReferenceIndex,
 ): ReferenceIssue[] {

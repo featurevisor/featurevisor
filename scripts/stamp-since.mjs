@@ -5,6 +5,10 @@
 // the number. The publish job built Core before Lerna ran, so Core is built again here, and
 // npm receives the stamped table.
 //
+// It also writes the schemas package's version into the range `@featurevisor/schemas-react`
+// takes it with as a peer, since Lerna leaves peer ranges alone and the React package reads
+// what only the release published with it, or a later one, exports for it.
+//
 // `--check` fails when the table, as written or as built, still has "next". The publish
 // script runs it first.
 import { execFileSync } from "node:child_process";
@@ -15,6 +19,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 export const CONSTRUCTS_PATH = "packages/core/src/engines/constructs.ts";
+const SCHEMAS_REACT_PATH = "packages/schemas-react/package.json";
 const BUILT_PATH = "packages/core/lib/engines/constructs.js";
 
 // A construct's `since: "next"` in the table, and not the same words in a comment.
@@ -34,6 +39,13 @@ export function stampSince(source, version) {
 
 export function hasUnstamped(source) {
   return UNSTAMPED.test(source);
+}
+
+/** Takes `@featurevisor/schemas` as a peer from the given version, in a manifest's text. */
+export function stampSchemasPeer(manifest, version) {
+  const json = JSON.parse(manifest);
+  json.peerDependencies["@featurevisor/schemas"] = `^${version}`;
+  return JSON.stringify(json, null, 2) + "\n";
 }
 
 /** The constructs Core's built table, the one npm receives, still marks as unreleased. */
@@ -72,6 +84,18 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         stdio: "inherit",
       });
       console.log(`Stamped constructs with ${releaseOf(version)} and built Core.`);
+    }
+
+    const schemas = JSON.parse(
+      readFileSync(new URL("packages/schemas/package.json", root), "utf8"),
+    );
+    const manifest = new URL(SCHEMAS_REACT_PATH, root);
+    const before = readFileSync(manifest, "utf8");
+    const after = stampSchemasPeer(before, schemas.version);
+    if (after !== before) {
+      writeFileSync(manifest, after);
+      execFileSync("git", ["add", SCHEMAS_REACT_PATH], { cwd: root, stdio: "inherit" });
+      console.log(`Stamped the schemas React package's range with ^${schemas.version}.`);
     }
   }
 }

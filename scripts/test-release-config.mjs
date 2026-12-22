@@ -49,7 +49,8 @@ async function main() {
   // into Core's table of constructs for engines on targets.
   const root = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(root.scripts.version, "node scripts/stamp-since.mjs");
-  const { stampSince, hasUnstamped, releaseOf } = await import("./stamp-since.mjs");
+  const { stampSince, hasUnstamped, releaseOf, stampSchemasPeer } =
+    await import("./stamp-since.mjs");
   const table = readFileSync(
     new URL("../packages/core/src/engines/constructs.ts", import.meta.url),
     "utf8",
@@ -65,6 +66,18 @@ async function main() {
   assert.equal(stampSince('// writes `since: "next"`', "4.16.0"), '// writes `since: "next"`');
   assert.equal(stampSince('{ since: "next", id }', "4.16.0"), '{ since: "4.16", id }');
   console.log("The release version script stamps constructs for engines.");
+
+  // And the version of the schemas package its React package works with, and nothing else.
+  const manifest = readFileSync(
+    new URL("../packages/schemas-react/package.json", import.meta.url),
+    "utf8",
+  );
+  const range = JSON.parse(manifest).peerDependencies["@featurevisor/schemas"];
+  assert.equal(
+    stampSchemasPeer(manifest, "4.99.1"),
+    manifest.replace(`"@featurevisor/schemas": "${range}"`, '"@featurevisor/schemas": "^4.99.1"'),
+  );
+  console.log("The release version script stamps the schemas React package's peer range.");
 }
 
 main().catch((error) => {

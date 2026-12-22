@@ -104,6 +104,12 @@ const definitions: Record<string, CLIOptionDefinitions> = {
       choices: ["text", "diff"],
       description: "text (default), or diff for a diff code block that colours lines in a comment",
     },
+    failOn: {
+      type: "string",
+      choices: ["widening"],
+      description:
+        "exit with 1 when a schema a target delivers may accept values it rejected before, after printing every change",
+    },
   },
   query: {
     ...outputOptions,
@@ -173,6 +179,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     importSdkPath: { type: "string", hidden: true },
     importReactPath: { type: "string", hidden: true },
     importSchemasPath: { type: "string", hidden: true },
+    importSchemasReactPath: { type: "string", hidden: true },
   },
   fmt: {
     ...outputOptions,
@@ -310,10 +317,17 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     case: { type: "string", description: "select an exact expanded test case", hidden: true },
     ...outputOptions,
     ...setOption,
-    datafiles: { type: "boolean", description: "list built datafiles and their sizes" },
+    datafiles: {
+      type: "boolean",
+      description: "list built datafiles with their sizes, and what schemas add to them",
+    },
     features: { type: "boolean", description: "list features" },
     segments: { type: "boolean", description: "list segments" },
     schemas: { type: "boolean", description: "list reusable schemas" },
+    messages: {
+      type: "boolean",
+      description: "with --schemas, list every message they hold, and the params each may use",
+    },
     attributes: { type: "boolean", description: "list context attributes" },
     targets: { type: "boolean", description: "list build targets" },
     queries: { type: "boolean", description: "list queries kept in the project" },

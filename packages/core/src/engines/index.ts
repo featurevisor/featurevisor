@@ -1,4 +1,5 @@
 import { getComparisonReads } from "@featurevisor/expressions";
+import { getPortableTimestamp } from "@featurevisor/sdk";
 import type { Target } from "@featurevisor/types";
 
 import type { ProjectConfig } from "../config";
@@ -16,8 +17,10 @@ import {
   parseEnginesFloor,
 } from "./constructs";
 import type { EngineConstructId } from "./constructs";
+import { findSchemaConstructs } from "./schemaConstructs";
 
 export * from "./constructs";
+export { findSchemaConstructs } from "./schemaConstructs";
 
 export interface EnginesIssue {
   entityType: "feature" | "segment" | "variable" | "schema";
@@ -29,13 +32,27 @@ export interface EnginesIssue {
 
 type Kind = EnginesIssue["entityType"];
 
-/** The constructs with a release one comparison uses, through what its `valueFrom` reads. */
-function constructsOf(leaf: unknown): EngineConstructId[] {
+/**
+ * The constructs with a release one comparison uses, through what its `valueFrom` reads or the
+ * date alone it compares with, and the key that holds each. A date alone that arrives when a
+ * comparison is evaluated cannot be seen here.
+ */
+function constructsOf(
+  leaf: unknown,
+): Array<{ construct: EngineConstructId; at: "value" | "valueFrom" }> {
+  const { operator, value } = leaf as { operator?: unknown; value?: unknown };
+  if (
+    (operator === "before" || operator === "after") &&
+    typeof value === "string" &&
+    getPortableTimestamp(value) === null &&
+    getPortableTimestamp(value, true) !== null
+  )
+    return [{ construct: "condition.date", at: "value" }];
   const reads = getComparisonReads(leaf);
   const other = reads.find((read) => read.side === "other");
   // An input compared with an input is as old as schemas.
   if (!other || (other.kind === "input" && reads[0].kind === "input")) return [];
-  return [VALUE_FROM_CONSTRUCTS[other.kind]];
+  return [{ construct: VALUE_FROM_CONSTRUCTS[other.kind], at: "valueFrom" }];
 }
 
 /** Every construct with a release in a definition, and where it sits. */
@@ -46,10 +63,12 @@ export function findEngineConstructs(
   const found: Array<{ path: ConditionPath; construct: EngineConstructId }> = [];
   visitConditionLocations(entityType, definition, (_location, conditions, path) =>
     walkConditionLeaves(conditions as never, (leaf, leafPath) => {
-      for (const construct of constructsOf(leaf))
-        found.push({ path: [...path, ...leafPath, "valueFrom"], construct });
+      for (const { construct, at } of constructsOf(leaf))
+        found.push({ path: [...path, ...leafPath, at], construct });
     }),
   );
+  if (entityType === "schema")
+    findSchemaConstructs(definition, (construct, path) => found.push({ path, construct }));
   return found;
 }
 
@@ -58,8 +77,9 @@ export function findEngineConstructs(
  * as JSON text. What the build folded away or copied in, such as a schema's `embed`, is as
  * the datafile delivers it.
  */
-export function findBuiltConstructs(entry: unknown): Set<EngineConstructId> {
+export function findBuiltConstructs(entry: unknown, entityType?: Kind): Set<EngineConstructId> {
   const found = new Set<EngineConstructId>();
+  if (entityType === "schema") findSchemaConstructs(entry, (construct) => found.add(construct));
   const visit = (value: unknown): void => {
     if (typeof value === "string") {
       if (/^\s*[[{]/.test(value))
@@ -73,8 +93,8 @@ export function findBuiltConstructs(entry: unknown): Set<EngineConstructId> {
     if (Array.isArray(value)) return value.forEach(visit);
     if (!value || typeof value !== "object") return;
     const record = value as Record<string, unknown>;
-    if (typeof record.operator === "string" && record.valueFrom !== undefined)
-      for (const construct of constructsOf(record)) found.add(construct);
+    if (typeof record.operator === "string" && ("valueFrom" in record || "value" in record))
+      for (const { construct } of constructsOf(record)) found.add(construct);
     for (const child of Object.values(record)) visit(child);
   };
   visit(entry);
@@ -129,7 +149,7 @@ export async function findEnginesIssues(
       ];
       for (const [kind, entries] of sections)
         for (const [key, entry] of Object.entries(entries || {}))
-          for (const construct of findBuiltConstructs(entry)) {
+          for (const construct of findBuiltConstructs(entry, kind)) {
             if (!isNewerThan(ENGINE_CONSTRUCTS[construct].since, floor)) continue;
             const id = JSON.stringify([kind, key, construct]);
             const list = delivered.get(id) || [];

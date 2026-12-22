@@ -129,6 +129,16 @@ describe("formatYml", () => {
     );
   });
 
+  it("keeps the comment after an inline list on its key's line, and stays stable after it", () => {
+    const source = "required: [a]   # why\n# below\nproperties: {a: {type: string}} # fields\n";
+    const once = formatYml(source, layout);
+    expect(once).toBe(
+      "required: # why\n  - a\n\n# below\nproperties: # fields\n  a:\n    type: string\n",
+    );
+    expect(formatYml(once, layout)).toBe(once);
+    expect(listYmlComments(once)).toEqual(listYmlComments(source));
+  });
+
   it("writes flow collections as blocks, but keeps empty ones inline", () => {
     expect(formatYml("tags: [web, ios]\nvalue: { a: 1 }\nnone: []\nempty: {}\n", top)).toBe(
       "tags:\n  - web\n  - ios\n\nvalue:\n  a: 1\n\nnone: []\n\nempty: {}\n",

@@ -78,6 +78,18 @@ describe("key order", () => {
     expect(getKeyOrder(entityType, at, ["b", "a"])).toBeUndefined();
   });
 
+  it("writes the fields variants share before the variants", () => {
+    const keys = ["oneOf", "required", "properties", "type", "mutations", "description"];
+    expect(getKeyOrder("schema", [], keys)).toEqual([
+      "description",
+      "type",
+      "properties",
+      "required",
+      "oneOf",
+      "mutations",
+    ]);
+  });
+
   it("orders a parsed value as it orders keys, and keeps the author's keys", () => {
     const value = {
       rules: [{ percentage: 100, key: "everyone", conditions: "*" }],

@@ -12,7 +12,8 @@ import type {
 import { Dependencies } from "../dependencies";
 import { FeaturevisorCLIError } from "../error";
 import { resolveSchemaEnvironment, variesByEnvironment } from "../builder/schemas";
-import { isSchemaNode } from "../schemaNodes";
+import { branchesOf, isSchemaNode, type SchemaNode } from "../schemaNodes";
+import { withReadEnums } from "./readEnums";
 import { widenSchemaMutations } from "./widenMutations";
 import {
   buildDependencyGraph,
@@ -41,15 +42,46 @@ export interface TypeScriptGenerationOptions {
   importSdkPath?: string;
   importReactPath?: string;
   importSchemasPath?: string;
+  /** Where the schema hooks come from, `@featurevisor/schemas-react` by default. */
+  importSchemasReactPath?: string;
 }
 
 const DEFAULT_SDK_IMPORT_PATH = "@featurevisor/sdk";
 const DEFAULT_REACT_IMPORT_PATH = "@featurevisor/react";
 const DEFAULT_SCHEMAS_IMPORT_PATH = "@featurevisor/schemas";
+const DEFAULT_SCHEMAS_REACT_IMPORT_PATH = "@featurevisor/schemas-react";
 
 function shouldWrapArrayItemType(typeName: string): boolean {
   const trimmed = typeName.trim();
   return trimmed.includes("|") || trimmed.includes("&");
+}
+
+/** A type's members at its top level, such as `"a"`, `{ b: 1 | 2 }` and `null` for `"a" | { b: 1 | 2 } | null`. */
+function unionMembers(type: string): string[] {
+  const members: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let start = 0;
+  for (let index = 0; index < type.length; index++) {
+    const character = type[index];
+    if (quoted) {
+      if (character === "\\") index++;
+      else if (character === '"') quoted = false;
+    } else if (character === '"') quoted = true;
+    else if ("([{<".includes(character)) depth++;
+    else if (")]}>".includes(character)) depth--;
+    else if (character === "|" && depth === 0) {
+      members.push(type.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  members.push(type.slice(start).trim());
+  return members.filter(Boolean);
+}
+
+/** A union of types with each member written once, in the order they come. */
+function unionOf(types: string[]): string {
+  return [...new Set(types.flatMap(unionMembers))].join(" | ");
 }
 
 function formatObjectKey(key: string): string {
@@ -76,33 +108,53 @@ function buildObjectTypeFromSchema(
   // Each listed property as `name: type`, with `?` when it is not required.
   const propertyEntries = () => {
     const requiredSet = new Set(schema.required || []);
-    return Object.entries(props as Record<string, Schema>).map(([k, v]) => {
+    return Object.entries((props || {}) as Record<string, Schema>).map(([k, v]) => {
       const propType = schemaToTypeScriptType(v as Schema, schemasByKey, schemaTypeNames, position);
       return requiredSet.has(k)
         ? `${formatObjectKey(k)}: ${propType}`
         : `${formatObjectKey(k)}?: ${propType}`;
     });
   };
+  // The keys an open object requires without listing them, each with the type of its values, so
+  // a value promises them and a path names each as `labels["member.joined"]` where it must.
+  const requiredOpenKeys = (valueType: string) =>
+    (schema.required || [])
+      .filter((key) => !props || !Object.prototype.hasOwnProperty.call(props, key))
+      .map((key) => `${formatObjectKey(key)}: ${valueType}`);
 
   // `additionalProperties: true` allows any other key with any value.
   if (additional === true) {
-    if (!hasProps) return "Record<string, unknown>";
-    return `{ ${propertyEntries().join("; ")}; [key: string]: unknown }`;
+    const entries = [...propertyEntries(), ...requiredOpenKeys("unknown")];
+    if (entries.length === 0) return "Record<string, unknown>";
+    return `{ ${entries.join("; ")}; [key: string]: unknown }`;
   }
 
-  if (hasProps && hasAdditional) {
-    const propEntries = propertyEntries();
-    const propUnion = Object.entries(props as Record<string, Schema>)
-      .map(([, v]) => schemaToTypeScriptType(v as Schema, schemasByKey, schemaTypeNames, position))
-      .join(" | ");
+  if (hasAdditional && !hasProps) {
     const additionalType = schemaToTypeScriptType(
       additional as Schema,
       schemasByKey,
       schemaTypeNames,
       position,
     );
-    const indexType = [additionalType, propUnion].filter(Boolean).join(" | ");
-    return `{ ${propEntries.join("; ")}; [key: string]: ${indexType} }`;
+    const entries = requiredOpenKeys(additionalType);
+    if (entries.length > 0) return `{ ${entries.join("; ")}; [key: string]: ${additionalType} }`;
+  }
+
+  if (hasProps && hasAdditional) {
+    const propEntries = propertyEntries();
+    const propTypes = Object.entries(props as Record<string, Schema>).map(([, v]) =>
+      schemaToTypeScriptType(v as Schema, schemasByKey, schemaTypeNames, position),
+    );
+    const additionalType = schemaToTypeScriptType(
+      additional as Schema,
+      schemasByKey,
+      schemaTypeNames,
+      position,
+    );
+    // TypeScript asks that each property fits the index, so one that can be missing needs it to be, too.
+    const optional = Object.keys(props).some((key) => !(schema.required || []).includes(key));
+    const indexType = unionOf([additionalType, ...propTypes, ...(optional ? ["undefined"] : [])]);
+    return `{ ${[...propEntries, ...requiredOpenKeys(additionalType)].join("; ")}; [key: string]: ${indexType} }`;
   }
 
   if (hasProps) return `{ ${propertyEntries().join("; ")} }`;
@@ -200,10 +252,10 @@ function schemaToTypeScriptType(
   }
   const resolved = resolveSchema(schema, schemasByKey);
   if (resolved.oneOf && Array.isArray(resolved.oneOf) && resolved.oneOf.length > 0) {
-    const parts = resolved.oneOf.map((branch) =>
+    const parts = branchesOf(resolved as SchemaNode, schemasByKey).map((branch) =>
       schemaToTypeScriptType(branch as Schema, schemasByKey, schemaTypeNames, position),
     );
-    return parts.join(" | ");
+    return unionOf(parts);
   }
   const literalFromConst = resolved.const !== undefined ? constToLiteralType(resolved.const) : null;
   const unionFromEnum =
@@ -266,6 +318,28 @@ function getPascalCase(str) {
   const pascalCased = words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("");
 
   return pascalCased;
+}
+
+/**
+ * The type each key generates, such as `SignUpSchema` for `signUp`. A name
+ * cannot start with a digit, and two keys cannot share one, since only the
+ * last would have a type and code would read the wrong one.
+ */
+function getTypeNames(keys: string[], suffix: "Schema" | "Attribute"): Record<string, string> {
+  const names: Record<string, string> = {};
+  const keyByName = new Map<string, string>();
+  for (const key of keys) {
+    const name = `${getPascalCase(key).replace(/^(?=\d)/, "_")}${suffix}`;
+    const other = keyByName.get(name);
+    if (other !== undefined)
+      throw new FeaturevisorCLIError(
+        `${suffix}s "${other}" and "${key}" would both generate the type ${name}. Rename one of them.`,
+        { code: "generated_type_conflict", details: { type: name, keys: [other, key] } },
+      );
+    keyByName.set(name, key);
+    names[key] = name;
+  }
+  return names;
 }
 
 function getRelativePath(from, to) {
@@ -349,15 +423,14 @@ function generateSchemasFileContent(
     importSchemasPath: string;
   },
 ): string {
-  const schemaTypeNames: Record<string, string> = {};
-  for (const k of schemaKeys) {
-    schemaTypeNames[k] = getPascalCase(k) + "Schema";
-  }
+  const schemaTypeNames = getTypeNames(schemaKeys, "Schema");
   const lines: string[] = [];
   if (options.createSchemas) {
     lines.push(
       `import { createSchemas as createSchemasBase, type SchemasOptions } from ${JSON.stringify(options.importSchemasPath)};`,
       `import type { Featurevisor } from ${JSON.stringify(options.importSdkPath)};`,
+      "",
+      'import type { Context } from "./context.js";',
       "",
     );
   }
@@ -384,9 +457,11 @@ function generateSchemasFileContent(
   );
   const typeOf = (vocabularies: Schema[]) =>
     vocabularies.length > 0
-      ? vocabularies
-          .map((vocabulary) => schemaToTypeScriptType(vocabulary, schemasByKey, schemaTypeNames))
-          .join(" | ")
+      ? unionOf(
+          vocabularies.map((vocabulary) =>
+            schemaToTypeScriptType(vocabulary, schemasByKey, schemaTypeNames),
+          ),
+        )
       : "{}";
   for (const key of options.keys) {
     const schema = schemasByKey[key];
@@ -411,9 +486,9 @@ function generateSchemasFileContent(
   if (options.createSchemas) {
     lines.push(
       "",
-      "/** createSchemas from @featurevisor/schemas, with keys, values, annotations and options typed. */",
+      "/** createSchemas from @featurevisor/schemas, with keys, values, annotations, options and the context typed. */",
       "export function createSchemas(f: Featurevisor, options?: SchemasOptions) {",
-      "  return createSchemasBase<SchemaTypes, SchemaVocabularies>(f, options);",
+      "  return createSchemasBase<SchemaTypes, SchemaVocabularies, Context>(f, options);",
       "}",
     );
   }
@@ -464,7 +539,9 @@ function getChoiceVocabularies(
  * the root's own choices', which for a form is none. Keyed by canonical path,
  * as `VocabularyAt` in @featurevisor/schemas reads it: `plan`,
  * `address.country`, `items[].size`, `labels.*`, and a multiple select by its
- * own path.
+ * own path. The fields of a variant are at their own paths too, and a field
+ * every variant has, as one a mutation's branch widens into each, is listed
+ * once, with each vocabulary it can have.
  */
 function getFieldVocabularies(
   root: Schema,
@@ -474,18 +551,26 @@ function getFieldVocabularies(
   const own = getChoiceVocabularies(root, schemasByKey) || [];
   const same = (vocabularies: Schema[]) =>
     vocabularies.length === own.length && vocabularies.every((each, index) => each === own[index]);
+  const add = (path: string, vocabularies: Schema[]) => {
+    const entry = found.find(([at]) => at === path);
+    if (!entry) return void found.push([path, vocabularies]);
+    const known = entry[1].map((each) => JSON.stringify(each));
+    for (const vocabulary of vocabularies)
+      if (!known.includes(JSON.stringify(vocabulary))) entry[1].push(vocabulary);
+  };
   const join = (path: string, step: string) => (path === "" ? step : `${path}.${step}`);
-  const walk = (node: unknown, path: string, seen: Set<string>) => {
+  const walk = (node: unknown, path: string, seen: Set<string>, branch = false) => {
     if (!isSchemaNode(node)) return;
     if (typeof node.schema === "string") {
       const referenced = schemasByKey[node.schema];
       if (!referenced || seen.has(node.schema)) return;
-      walk(referenced, path, new Set([...seen, node.schema]));
+      walk(referenced, path, new Set([...seen, node.schema]), branch);
       return;
     }
-    if (path !== "") {
+    // A branch's own choices are its node's, which getChoiceVocabularies has read.
+    if (path !== "" && !branch) {
       const vocabularies = getChoiceVocabularies(node, schemasByKey, seen);
-      if (vocabularies && !same(vocabularies)) found.push([path, vocabularies]);
+      if (vocabularies && !same(vocabularies)) add(path, vocabularies);
     }
     if (isSchemaNode(node.properties))
       for (const [key, property] of Object.entries(node.properties))
@@ -493,12 +578,16 @@ function getFieldVocabularies(
     if (isSchemaNode(node.items)) walk(node.items, `${path}[]`, seen);
     if (isSchemaNode(node.additionalProperties))
       walk(node.additionalProperties, join(path, "*"), seen);
+    if (Array.isArray(node.oneOf)) for (const each of node.oneOf) walk(each, path, seen, true);
   };
   walk(root, "", new Set());
   return found;
 }
 
-function generateSchemasReactFileContent(importSchemasPath: string): string {
+function generateSchemasReactFileContent(
+  importSchemasPath: string,
+  importSchemasReactPath: string,
+): string {
   return `
 import {
   useSchema as useSchemaBase,
@@ -506,65 +595,62 @@ import {
   useValidation as useValidationBase,
   type ValidationOptions,
   type ValidationResult,
-} from ${JSON.stringify(`${importSchemasPath}/react`)};
+} from ${JSON.stringify(importSchemasReactPath)};
 import type {
+  CheckAnswer,
+  CheckResult,
   HandleOptions,
-  IsAsync,
   SchemaHandle,
   Schemas,
   SearchOnlyOptions,
 } from ${JSON.stringify(importSchemasPath)};
 
+import type { Context } from "./context.js";
 import type { SchemaTypes, SchemaVocabularies } from "./schemas.js";
 
-export { useSearch, type SearchHookOptions, type SearchState } from ${JSON.stringify(`${importSchemasPath}/react`)};
+export { useSearch, type SearchHookOptions, type SearchState } from ${JSON.stringify(importSchemasReactPath)};
 
-/** useSchema from @featurevisor/schemas/react, with keys, values, annotations and options typed. */
-export function useSchema<
-  K extends keyof SchemaTypes & string,
-  TResult extends boolean | Promise<boolean> = boolean,
->(
+/**
+ * useSchema from @featurevisor/schemas-react, with keys, values, annotations, options and the
+ * context typed. Checks that all answer at once, and option sources that only search, keep the
+ * handle synchronous in its types, as s.get does.
+ */
+export function useSchema<K extends keyof SchemaTypes & string>(
   key: K,
-  options?: SearchOnlyOptions<SchemaTypes[K], TResult>,
-): SchemaHandle<SchemaTypes[K], IsAsync<TResult>, SchemaVocabularies[K]>;
-/** A lookup can answer later, so a handle with one validates asynchronously in its types. */
-export function useSchema<
-  K extends keyof SchemaTypes & string,
-  TResult extends boolean | Promise<boolean> = boolean,
->(
+  options?: SearchOnlyOptions<SchemaTypes[K], CheckAnswer>,
+): SchemaHandle<SchemaTypes[K], false, SchemaVocabularies[K], Context>;
+/**
+ * A check that can answer later, or a lookup, makes the handle validate asynchronously in its
+ * types, and a handle can hold checks that answer at once beside those that answer later.
+ */
+export function useSchema<K extends keyof SchemaTypes & string>(
   key: K,
-  options: HandleOptions<SchemaTypes[K], TResult>,
-): SchemaHandle<SchemaTypes[K], true, SchemaVocabularies[K]>;
+  options: HandleOptions<SchemaTypes[K], CheckResult>,
+): SchemaHandle<SchemaTypes[K], true, SchemaVocabularies[K], Context>;
 export function useSchema(
   key: keyof SchemaTypes & string,
-  options?: HandleOptions<unknown>,
+  options?: HandleOptions<unknown, CheckResult>,
 ): SchemaHandle<unknown, boolean, unknown> {
   // Typed by this wrapper's own signatures, which the base hook cannot relate for an open K.
   return useSchemaBase(key, options as never) as never;
 }
 
-/** useSchemas from @featurevisor/schemas/react, with keys, values, annotations and options typed. */
-export function useSchemas(): Schemas<SchemaTypes, SchemaVocabularies> {
-  return useSchemasBase<SchemaTypes, SchemaVocabularies>();
+/** useSchemas from @featurevisor/schemas-react, with keys, values, annotations, options and the context typed. */
+export function useSchemas(): Schemas<SchemaTypes, SchemaVocabularies, Context> {
+  return useSchemasBase<SchemaTypes, SchemaVocabularies>() as Schemas<
+    SchemaTypes,
+    SchemaVocabularies,
+    Context
+  >;
 }
 
-/** useValidation from @featurevisor/schemas/react, with keys and values typed, for a schema's key or any handle, such as a field's. */
-export function useValidation<K extends keyof SchemaTypes & string>(
-  key: K,
-  value: unknown,
-  options?: ValidationOptions,
-): ValidationResult<SchemaTypes[K]>;
+/** useValidation from @featurevisor/schemas-react, with values typed by the handle, such as useSchema's or a field's. */
 export function useValidation<T>(
   handle: SchemaHandle<T, boolean>,
   value: unknown,
   options?: ValidationOptions,
-): ValidationResult<T>;
-export function useValidation(
-  keyOrHandle: string | SchemaHandle<unknown, boolean>,
-  value: unknown,
-  options?: ValidationOptions,
-): ValidationResult<unknown> {
-  return useValidationBase(keyOrHandle, value, options);
+): ValidationResult<T> {
+  return useValidationBase(handle, value, options);
 }
 `.trimStart();
 }
@@ -572,6 +658,7 @@ export function useValidation(
 function generateAttributesFileContent(
   attributes: Array<Attribute & { key: string; typescriptType: string }>,
   schemaTypeNames: Record<string, string>,
+  attributeTypeNames: Record<string, string>,
 ): string {
   const schemaTypesUsed = new Set<string>();
 
@@ -584,10 +671,9 @@ function generateAttributesFileContent(
   }
 
   const importLine = formatTypeImport(Array.from(schemaTypesUsed).sort(), "./schemas.js");
-  const lines = attributes.map((attribute) => {
-    const typeName = `${getPascalCase(attribute.key)}Attribute`;
-    return `export type ${typeName} = ${attribute.typescriptType};`;
-  });
+  const lines = attributes.map(
+    ({ key, typescriptType }) => `export type ${attributeTypeNames[key]} = ${typescriptType};`,
+  );
 
   return `${importLine}${lines.join("\n")}\n`;
 }
@@ -694,18 +780,23 @@ export async function generateTypeScriptCodeForProject(
     }
   }
   // Any mutation can match when a value is validated, so types hold whatever one widens.
+  const written = { ...schemasByKey };
   for (const key of Object.keys(schemasByKey)) {
-    schemasByKey[key] = widenSchemaMutations(schemasByKey[key]);
+    schemasByKey[key] = widenSchemaMutations(schemasByKey[key], written);
   }
+  Object.assign(schemasByKey, await withReadEnums(schemasByKey, datasource));
   const schemaKeys = Object.keys(schemasByKey);
   const hasSchemasFile = schemaKeys.length > 0 || Boolean(options.schemas);
   const importSchemasPath = options.importSchemasPath || DEFAULT_SCHEMAS_IMPORT_PATH;
-  // Schemas the selected targets deliver, or those with a selected tag, or every schema.
+  const importSchemasReactPath =
+    options.importSchemasReactPath || DEFAULT_SCHEMAS_REACT_IMPORT_PATH;
+  // Schemas the selected targets deliver, or those with a selected tag, or every schema. Read as
+  // written, since one widened to a union of variants has no tags of its own.
   const deliveredSchemaKeys =
     selectedTargets.length > 0
-      ? getTargetsSchemaKeys(selectedTargets, schemaKeys, schemasByKey)
+      ? getTargetsSchemaKeys(selectedTargets, schemaKeys, written)
       : selectedTags.length > 0
-        ? getTargetSchemaKeys({ tags: { or: selectedTags } }, schemaKeys, schemasByKey)
+        ? getTargetSchemaKeys({ tags: { or: selectedTags } }, schemaKeys, written)
         : schemaKeys;
   if (hasSchemasFile) {
     const schemasContent = generateSchemasFileContent(schemaKeys, schemasByKey, {
@@ -721,10 +812,7 @@ export async function generateTypeScriptCodeForProject(
     );
   }
 
-  const schemaTypeNames: Record<string, string> = {};
-  for (const k of schemaKeys) {
-    schemaTypeNames[k] = getPascalCase(k) + "Schema";
-  }
+  const schemaTypeNames = getTypeNames(schemaKeys, "Schema");
 
   // instance
   const instanceFilePath = path.join(outputPath, "instance.ts");
@@ -733,7 +821,6 @@ export async function generateTypeScriptCodeForProject(
 
   // attributes
   const attributes: (Attribute & { typescriptType: string })[] = [];
-  const attributeTypeNames: Record<string, string> = {};
 
   for (const attributeKey of attributeFiles) {
     const parsedAttribute = await datasource.readAttribute(attributeKey);
@@ -754,15 +841,23 @@ export async function generateTypeScriptCodeForProject(
       key: attributeKey,
       typescriptType,
     });
-    attributeTypeNames[attributeKey] = `${getPascalCase(attributeKey)}Attribute`;
   }
 
+  const attributeTypeNames = getTypeNames(
+    attributes.map(({ key }) => key),
+    "Attribute",
+  );
   const attributesFileContent = generateAttributesFileContent(
     attributes as Array<Attribute & { key: string; typescriptType: string }>,
     hasSchemasFile ? schemaTypeNames : {},
+    attributeTypeNames,
   );
   const attributesFilePath = path.join(outputPath, "attributes.ts");
-  fs.writeFileSync(attributesFilePath, attributesFileContent);
+  // A project without attributes still gets a module, which `index.ts` exports from.
+  fs.writeFileSync(
+    attributesFilePath,
+    attributes.length > 0 ? attributesFileContent : "export {};\n",
+  );
   console.log(
     `Attributes type file written at: ${getRelativePath(rootDirectoryPath, attributesFilePath)}`,
   );
@@ -1133,7 +1228,10 @@ export function useVariable(
   const shouldGenerateSchemasReact = Boolean(options.schemas) && shouldGenerateReact;
   if (shouldGenerateSchemasReact) {
     const schemasReactFilePath = path.join(outputPath, "schemas-react.ts");
-    fs.writeFileSync(schemasReactFilePath, generateSchemasReactFileContent(importSchemasPath));
+    fs.writeFileSync(
+      schemasReactFilePath,
+      generateSchemasReactFileContent(importSchemasPath, importSchemasReactPath),
+    );
     console.log(
       `Schemas React file written at: ${getRelativePath(rootDirectoryPath, schemasReactFilePath)}`,
     );

@@ -62,7 +62,7 @@ f.isEnabled('checkout', context)
 
 Attribute names and types must match the project's `attributes/`. Check with `npx featurevisor list --attributes --json` instead of guessing. The SDK does not validate context, so a wrong type silently fails to match.
 
-- **Timestamps** for `format: date-time` attributes: pass a `Date` or a full ISO 8601 string with a timezone, such as `'2026-11-28T10:00:00Z'`. A date only string makes `before` and `after` false.
+- **Timestamps** for `format: date-time` attributes: pass a `Date` or a full ISO 8601 string with a timezone, such as `'2026-11-28T10:00:00Z'`. A day alone, such as `'2026-11-28'`, reads as midnight UTC, so pass one only where days are compared with days.
 - **Versions**: pass strings such as `'5.5.0'`.
 - **Objects**: pass the object, such as `account: { seats: 60 }`, for dotted attribute paths such as `account.seats`.
 

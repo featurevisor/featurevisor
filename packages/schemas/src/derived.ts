@@ -1,12 +1,14 @@
 import {
   annotationsOf,
+  childOf,
   isConstList,
-  isPlainObject,
+  isNode,
+  numbersOf,
   optionEntry,
   resolveNode,
   type Resolve,
 } from "./engine.js";
-import { assignOwn, setOwn } from "./paths.js";
+import { assignOwn, compareNames, hasOwn, joinKey, setOwn } from "./paths.js";
 import type { FieldConstraints, RenderAs, SchemaOption } from "./types.js";
 
 type Node = Record<string, unknown>;
@@ -19,19 +21,28 @@ export const EMPTY_LIST: ReadonlyArray<never> = Object.freeze([] as never[]);
  * The branch a nullable field's rules come from: a `oneOf` whose other branches
  * only allow `null`, such as `oneOf: [{ type: string, maxLength: 40 }, { const: null }]`.
  */
-export function nonNullBranch(node: Node, resolve: Resolve): Node | undefined {
+export function nonNullBranch(node: Node, resolve: Resolve, value?: unknown): Node | undefined {
   if (!Array.isArray(node.oneOf)) return node;
   const branches = node.oneOf
-    .map((branch) => resolveNode(branch, resolve))
+    .map((branch) => resolveNode(branch, resolve, value))
     .filter((branch): branch is NonNullable<typeof branch> => Boolean(branch))
     .filter((branch) => !("const" in branch && branch.const === null));
   return branches.length === 1 ? (branches[0] as Node) : undefined;
 }
 
+/** The branch that holds the rules of a nullable node, or undefined for a node that is not one. */
+export function nullableOf(node: Node, resolve: Resolve, value?: unknown): Node | undefined {
+  return Array.isArray(node.oneOf) ? nonNullBranch(node, resolve, value) : undefined;
+}
+
+/** The node a field's rules are read from: what it references, and a nullable one's other branch. */
+function rulesOf(node: unknown, resolve: Resolve): Node | undefined {
+  const resolved = resolveNode(node, resolve);
+  return resolved && nonNullBranch(resolved, resolve);
+}
+
 export function isObjectNode(node: Node | undefined): boolean {
-  return Boolean(
-    node && (node.type === "object" || (!node.type && isPlainObject(node.properties))),
-  );
+  return Boolean(node && (node.type === "object" || (!node.type && isNode(node.properties))));
 }
 
 /**
@@ -56,26 +67,70 @@ export function takesNull(node: unknown, resolve: Resolve, seen = new Set<unknow
   );
 }
 
-/** Whether a choice is between booleans, such as `const: true` for accepting terms. */
-function isBooleanChoice(values: unknown[] | undefined): values is boolean[] {
+/**
+ * Whether choices are a box to tick: booleans, null aside, with one answer,
+ * such as `const: true` for accepting terms. Two answers, `true` and `false`,
+ * are a yes or no question, which no unticked box can answer.
+ */
+function isBox(values: unknown[] | undefined): values is boolean[] {
   return Boolean(
     values &&
     values.some((value) => typeof value === "boolean") &&
-    values.every((value) => typeof value === "boolean" || value === null),
+    values.every((value) => typeof value === "boolean" || value === null) &&
+    (values.indexOf(true) === -1 || values.indexOf(false) === -1),
   );
 }
 
 /**
  * Whether an input left empty fails a field's rules, as `required` tells a
  * browser. An unchecked box reads as `false` and a required list with nothing
- * chosen as `[]`, so each passes unless its rules say otherwise. A nullable
- * field, which reads it as `null`, never reaches here.
+ * chosen as `[]`, so each passes unless its rules say otherwise, while a
+ * question nobody answered is missing. A nullable field, which reads it as
+ * `null`, never reaches here.
  */
 function emptyFails(rules: Node, resolve: Resolve): boolean {
-  if (rules.type === "boolean") return false;
   if (rules.type === "array") return Number(rules.minItems) > 0;
   const values = valuesOf(rules, resolve);
-  return !isBooleanChoice(values) || values.indexOf(false) < 0;
+  if (!values) return rules.type !== "boolean";
+  return !isBox(values) || values.indexOf(false) < 0;
+}
+
+/**
+ * A number's `min`, `max` and `step`. An integer above an exclusive bound starts
+ * at the next one, and a multiple at the next multiple, since a browser counts
+ * steps from `min`. A decimal has no next value, so its exclusive bound stays.
+ */
+function rangeOf(rules: Node): Pick<FieldConstraints, "min" | "max" | "step"> {
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = numbersOf(rules);
+  const integer = rules.type === "integer";
+  if (exclusiveMinimum === undefined && exclusiveMaximum === undefined && !multipleOf && !integer)
+    return {
+      ...(minimum === undefined ? {} : { min: minimum }),
+      ...(maximum === undefined ? {} : { max: maximum }),
+    };
+  const step = integer ? multipleOf || 1 : undefined;
+  const limit = (
+    bound: number | undefined,
+    exclusive: number | undefined,
+    round: (value: number) => number,
+    towards: 1 | -1,
+  ) => {
+    const limits: number[] = [];
+    if (bound !== undefined) limits.push(bound);
+    if (exclusive !== undefined)
+      limits.push(integer && Number.isInteger(exclusive) ? exclusive + towards : exclusive);
+    if (limits.length === 0) return undefined;
+    const tightest = towards === 1 ? Math.max(...limits) : Math.min(...limits);
+    // Adding zero turns the -0 that rounding up a negative can give into 0.
+    return step === undefined ? tightest : round(tightest / step) * step + 0;
+  };
+  const min = limit(minimum, exclusiveMinimum, Math.ceil, 1);
+  const max = limit(maximum, exclusiveMaximum, Math.floor, -1);
+  return {
+    ...(min === undefined ? {} : { min }),
+    ...(max === undefined ? {} : { max }),
+    ...(step === undefined ? {} : { step }),
+  };
 }
 
 function attributesOf(node: unknown, required: boolean, resolve: Resolve): FieldConstraints {
@@ -89,11 +144,12 @@ function attributesOf(node: unknown, required: boolean, resolve: Resolve): Field
     if (typeof rules.minLength === "number") constraints.minLength = rules.minLength;
     if (typeof rules.maxLength === "number") constraints.maxLength = rules.maxLength;
   } else if (rules.type === "integer" || rules.type === "number") {
-    if (typeof rules.minimum === "number") constraints.min = rules.minimum;
-    if (typeof rules.maximum === "number") constraints.max = rules.maximum;
-    if (rules.type === "integer") constraints.step = 1;
+    Object.assign(constraints, rangeOf(rules));
   } else if (rules.type === "array") {
     constraints.multiple = true;
+    // So an add button can stop at the limit and a counter say "3 of 20".
+    if (typeof rules.minItems === "number") constraints.minItems = rules.minItems;
+    if (typeof rules.maxItems === "number") constraints.maxItems = rules.maxItems;
   }
   return Object.freeze(constraints);
 }
@@ -114,15 +170,16 @@ function byPath<T>(
   const visit = (current: Node, prefix: string): void => {
     if (seen.has(current)) return;
     seen.add(current);
-    const properties = isPlainObject(current.properties) ? current.properties : {};
+    const properties = isNode(current.properties) ? current.properties : {};
     const required = Array.isArray(current.required) ? current.required : [];
     for (const key of Object.keys(properties)) {
-      const path = prefix + key;
+      // A key a path would read otherwise is quoted, as a handle's path writes it.
+      const path = joinKey(prefix, key);
       const found = read(properties[key], required.indexOf(key) !== -1);
       // An own key, so a field named `__proto__` stays a field.
       if (found !== undefined) setOwn(result, path, found);
-      const child = resolveNode(properties[key], resolve);
-      if (child && isObjectNode(child)) visit(child, `${path}.`);
+      const child = rulesOf(properties[key], resolve);
+      if (child && isObjectNode(child)) visit(child, path);
     }
     seen.delete(current);
   };
@@ -137,7 +194,7 @@ export function getConstraints(
   /** Whether the object a field sits in requires it, so a field's own match its entry in that object's. */
   required = false,
 ): Record<string, FieldConstraints> | FieldConstraints {
-  const resolved = resolveNode(node, resolve);
+  const resolved = rulesOf(node, resolve);
   if (resolved && isObjectNode(resolved))
     return byPath(resolved, resolve, (property, isRequired) =>
       attributesOf(property, isRequired, resolve),
@@ -193,35 +250,24 @@ function optionsOf(node: unknown, resolve: Resolve): ReadonlyArray<SchemaOption>
   return choices && Object.freeze(choices);
 }
 
-/**
- * Orders names by their Unicode code points, which every SDK can do whatever
- * its strings' encoding, where JavaScript's own sort compares UTF-16 units.
- */
-function compareNames(a: string, b: string): number {
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    const x = a.codePointAt(i)!;
-    const y = b.codePointAt(j)!;
-    if (x !== y) return x - y;
-    i += x > 0xffff ? 2 : 1;
-    j += y > 0xffff ? 2 : 1;
-  }
-  return (i < a.length ? 1 : 0) - (j < b.length ? 1 : 0);
-}
-
 /** An object's field names, frozen: those its `order` lists, then the rest in name order. */
 export function fieldKeys(node: unknown, resolve: Resolve): ReadonlyArray<string> {
-  const resolved = resolveNode(node, resolve);
-  if (!resolved || !isPlainObject(resolved.properties)) return Object.freeze([]);
-  const keys = Object.keys(resolved.properties);
-  const order = annotationsOf(node, resolve)?.order;
-  const first = Array.isArray(order)
-    ? order.filter((key, index) => keys.indexOf(key) !== -1 && order.indexOf(key) === index)
-    : [];
-  return Object.freeze(
-    first.concat(keys.filter((key) => first.indexOf(key) === -1).sort(compareNames)),
+  const resolved = rulesOf(node, resolve);
+  if (!resolved || !isNode(resolved.properties)) return Object.freeze([]);
+  const { properties } = resolved;
+  const order = annotationsOf(node, resolve)?.order ?? childOf(resolved.annotations, "order");
+  const first = new Set<string>(
+    Array.isArray(order) ? order.filter((key) => hasOwn(properties, key)) : [],
   );
+  const rest = Object.keys(properties).filter((key) => !first.has(key));
+  return Object.freeze(Array.from(first).concat(rest.sort(compareNames)));
+}
+
+/** Whether an object takes keys its `properties` do not list: any, for one without `properties`. */
+export function allowsOtherKeys(node: unknown, resolve: Resolve): boolean {
+  const resolved = rulesOf(node, resolve);
+  if (!resolved) return false;
+  return Boolean(resolved.additionalProperties) || !isNode(resolved.properties);
 }
 
 /** A node's annotations, over those of a schema it references, frozen. */
@@ -234,7 +280,7 @@ export function getOptions(
   node: unknown,
   resolve: Resolve,
 ): Readonly<Record<string, ReadonlyArray<SchemaOption>>> | ReadonlyArray<SchemaOption> {
-  const resolved = resolveNode(node, resolve);
+  const resolved = rulesOf(node, resolve);
   if (resolved && isObjectNode(resolved))
     return byPath(resolved, resolve, (property) => optionsOf(property, resolve));
   return optionsOf(node, resolve) || EMPTY_LIST;
@@ -251,15 +297,15 @@ export function getRenderAs(
   if (!resolved || seen.indexOf(resolved) !== -1) return undefined;
   seen = seen.concat([resolved]);
   if (Array.isArray(resolved.enum) || "const" in resolved || isConstList(resolved, resolve))
-    return isBooleanChoice(valuesOf(resolved, resolve)) ? "boolean" : "select";
+    return isBox(valuesOf(resolved, resolve)) ? "boolean" : "select";
   if (Array.isArray(resolved.oneOf)) {
     // A nullable field is what its other branch is.
     const rules = nonNullBranch(resolved, resolve);
     return rules ? getRenderAs(rules, resolve, seen) : undefined;
   }
   if (resolved.type === "string")
-    return resolved.format === "date-time"
-      ? "date-time"
+    return resolved.format === "date" || resolved.format === "date-time"
+      ? resolved.format
       : resolved.format === "semver"
         ? "version"
         : "text";

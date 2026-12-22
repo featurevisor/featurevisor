@@ -1,7 +1,14 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 
-import { isNode, mutateEntries, walkSchemaNodes } from "./schemaNodes";
+import {
+  describeRead,
+  isNode,
+  mutateEntries,
+  mutationPath,
+  READ_KEYWORDS,
+  walkSchemaNodes,
+} from "./schemaNodes";
 import { OverviewSection } from "./ui";
 import { getEntityRoute } from "../entityTypes";
 import {
@@ -64,9 +71,28 @@ function isChoiceList(node: Node): boolean {
   );
 }
 
-/** The branches of a `oneOf` that is neither a list of choices nor a nullable value. */
+/** A node's variants: branches that are objects, each giving one field a constant of its own. */
+function variantsOf(node: Node): { key: string; branches: [unknown, Node][] } | undefined {
+  const branches = Array.isArray(node.oneOf) ? node.oneOf.filter(isNode) : [];
+  if (branches.length < 2 || !branches.every((branch) => isNode(branch.properties)))
+    return undefined;
+  const constantAt = (branch: Node, key: string) => {
+    const field = (branch.properties as Node)[key];
+    return isNode(field) ? field.const : undefined;
+  };
+  const key = Object.keys(branches[0].properties as Node).find((each) => {
+    const values = branches.map((branch) => constantAt(branch, each));
+    return !values.includes(undefined) && new Set(values).size === values.length;
+  });
+  return key === undefined
+    ? undefined
+    : { key, branches: branches.map((branch) => [constantAt(branch, key), branch]) };
+}
+
+/** The branches of a `oneOf` that is neither a list of choices, nor a nullable value, nor variants. */
 function branchesOf(node: Node): Node[] | undefined {
-  if (!Array.isArray(node.oneOf) || isChoiceList(node) || nullableOf(node)) return undefined;
+  if (!Array.isArray(node.oneOf) || isChoiceList(node) || nullableOf(node) || variantsOf(node))
+    return undefined;
   return node.oneOf.filter(isNode);
 }
 
@@ -135,21 +161,7 @@ const RuleLinkBaseContext = React.createContext<string | undefined>(undefined);
 function changedFields(mutate: unknown): string[] {
   const changed = new Set<string>();
   for (const [notation, value] of mutateEntries(mutate)) {
-    const parts = notation.replace(/:[A-Za-z]+$/, "").split(".");
-    const field: string[] = [];
-    let index = 0;
-    for (;;) {
-      if (parts[index] === "properties" && index + 1 < parts.length) {
-        field.push(parts[index + 1]);
-        index += 2;
-      } else if (parts[index] === "items") {
-        index += 1;
-      } else if (parts[index] === "additionalProperties") {
-        field.push("*");
-        index += 1;
-      } else break;
-    }
-    const rest = parts.slice(index);
+    const { field, rest } = mutationPath(notation);
     if (rest[0] === "required") {
       for (const name of Array.isArray(value) ? value : [value])
         if (typeof name === "string") changed.add([...field, name].join("."));
@@ -327,6 +339,26 @@ function TypeLabel(props: { node: Node; setKey?: string }) {
   return null;
 }
 
+/** What each keyword asks with what it reads, as `range` words a written one: `at least variable minimumOrderTotal`. */
+const READ_RULES: Record<(typeof READ_KEYWORDS)[number], (read: string) => string> = {
+  minimum: (read) => `at least ${read}`,
+  maximum: (read) => `at most ${read}`,
+  exclusiveMinimum: (read) => `above ${read}`,
+  exclusiveMaximum: (read) => `below ${read}`,
+  minLength: (read) => `at least ${read} characters`,
+  maxLength: (read) => `up to ${read} characters`,
+  minItems: (read) => `at least ${read} items`,
+  maxItems: (read) => `up to ${read} items`,
+  enum: (read) => `one of ${read}`,
+};
+
+/** What each `format` asks of text, as a person reads it. */
+const FORMAT_RULES: Record<string, string> = {
+  date: "a date",
+  "date-time": "a timestamp",
+  semver: "a version",
+};
+
 /** A node's rules as a person reads them, rather than as keywords. */
 function rulesOf(node: Node): React.ReactNode[] {
   const rules: React.ReactNode[] = [];
@@ -334,6 +366,13 @@ function rulesOf(node: Node): React.ReactNode[] {
   if (length) rules.push(length);
   const bounds = range(node.minimum, node.maximum);
   if (bounds) rules.push(bounds);
+  for (const keyword of READ_KEYWORDS) {
+    const read = describeRead(node[keyword]);
+    if (read) rules.push(READ_RULES[keyword](read));
+  }
+  if (typeof node.exclusiveMinimum === "number") rules.push(`above ${node.exclusiveMinimum}`);
+  if (typeof node.exclusiveMaximum === "number") rules.push(`below ${node.exclusiveMaximum}`);
+  if (typeof node.multipleOf === "number") rules.push(`a multiple of ${node.multipleOf}`);
   if (typeof node.pattern === "string") {
     rules.push(
       <>
@@ -341,8 +380,8 @@ function rulesOf(node: Node): React.ReactNode[] {
       </>,
     );
   }
-  if (node.format === "date-time") rules.push("a timestamp");
-  if (node.format === "semver") rules.push("a version");
+  const format = typeof node.format === "string" ? FORMAT_RULES[node.format] : undefined;
+  if (format) rules.push(format);
   const count = range(node.minItems, node.maxItems, "item");
   if (count) rules.push(count);
   if (node.uniqueItems === true) rules.push("no item twice");
@@ -352,6 +391,14 @@ function rulesOf(node: Node): React.ReactNode[] {
         always <code className="font-mono text-[11px] text-text">{JSON.stringify(node.const)}</code>
       </>,
     );
+  }
+  // How a form reads the field: only what differs from the usual, an empty input that counts as missing.
+  if (node.excluded === true) rules.push("left out until a mutation includes it");
+  if (node.trim === true) rules.push("white space around it ignored");
+  if (node.blank === "value") rules.push("empty counts as entered");
+  if (isNode(node.dependentRequired)) {
+    for (const [key, brings] of Object.entries(node.dependentRequired))
+      if (Array.isArray(brings)) rules.push(`${brings.join(" and ")} required with ${key}`);
   }
   if (node.additionalProperties === true) rules.push("any other keys too");
   // Without `properties` or `additionalProperties`, an object holds flat values only.
@@ -434,6 +481,14 @@ function Branches(props: { branches: Node[]; setKey?: string }) {
  * ------------------------------------------------------------------------- */
 
 /** A field of an object, with what it shows and the fields inside it. */
+/** Fields shown together: an object's, each item's, or those of one variant. */
+interface FieldGroup {
+  label?: string;
+  /** A variant's rules that no one field's row holds. */
+  rules?: React.ReactNode[];
+  fields: Field[];
+}
+
 interface Field {
   name: string;
   /** Its dot path from the schema's root, with list items adding nothing, as mutations name fields. */
@@ -448,7 +503,7 @@ interface Field {
   messages: [string, string][];
   /** The items of a list, when it is one. */
   items?: Node;
-  children?: { label?: string; fields: Field[] };
+  children?: FieldGroup[];
 }
 
 /** A node's own messages by issue code, leaving out those keyed by field. */
@@ -479,12 +534,9 @@ function toField(name: string, path: string, node: Node, required: boolean, scop
   for (const scope of [...scopes].reverse())
     for (const [code, text] of codeMessages(scope)) messages.set(code, text);
   const inner = [...scopes, ...messagesOf(details)];
-  const own = isNode(details.properties) ? fieldsOf(details, path, inner) : undefined;
+  const own = isNode(details.properties) || variantsOf(details);
   const itemScopes = inner.flatMap((scope) => (isNode(scope["[]"]) ? [scope["[]"] as Node] : []));
-  const each =
-    items && isNode(items.properties)
-      ? fieldsOf(items, path, [...itemScopes, ...messagesOf(items)])
-      : undefined;
+  const each = items && (isNode(items.properties) || variantsOf(items));
   return {
     name,
     path,
@@ -494,7 +546,11 @@ function toField(name: string, path: string, node: Node, required: boolean, scop
     annotations,
     messages: [...messages],
     items,
-    children: own ? { fields: own } : each ? { label: "Each item", fields: each } : undefined,
+    children: own
+      ? groupsOf(details, path, inner)
+      : each
+        ? groupsOf(items, path, [...itemScopes, ...messagesOf(items)], "Each item")
+        : undefined,
   };
 }
 
@@ -537,11 +593,74 @@ function fieldsOf(node: Node, prefix = "", scopes?: Node[]): Field[] {
   return fields;
 }
 
+/**
+ * An object's fields, and for one with variants, its shared fields with the
+ * choice of variant, then each variant's own.
+ */
+function groupsOf(node: Node, prefix = "", scopes?: Node[], label?: string): FieldGroup[] {
+  const variants = variantsOf(node);
+  if (!variants) return [{ label, fields: fieldsOf(node, prefix, scopes) }];
+  const { key, branches } = variants;
+  const shared = isNode(node.properties) ? node.properties : {};
+  const options = Object.fromEntries(
+    branches.map(([value, branch]) => {
+      const said = { ...getSchemaAnnotations(branch) };
+      delete said.order;
+      return [String(value), said];
+    }),
+  );
+  const own = isNode(shared[key]) ? shared[key] : {};
+  const choice = {
+    enum: branches.map(([value]) => value),
+    ...own,
+    annotations: { options, ...getSchemaAnnotations(own) },
+  };
+  const common = {
+    ...node,
+    properties: { [key]: choice, ...shared, ...(isNode(shared[key]) ? { [key]: choice } : {}) },
+    required: [key, ...(Array.isArray(node.required) ? node.required : [])],
+  };
+  return [
+    { label, fields: fieldsOf(common, prefix, scopes) },
+    ...branches.map(([value, branch]) => {
+      const properties = Object.fromEntries(
+        Object.entries(branch.properties as Node).filter(([name]) => name !== key),
+      );
+      return {
+        label: `When ${key} is ${formatValue(value)}`,
+        rules: rulesOf({ dependentRequired: branch.dependentRequired }),
+        fields: fieldsOf({ ...branch, properties }, prefix, [
+          ...(scopes ?? messagesOf(node)),
+          ...messagesOf(branch),
+        ]),
+      };
+    }),
+  ].filter((group: FieldGroup) => group.fields.length > 0 || Boolean(group.rules?.length));
+}
+
 /** Annotations shown in the grid: not the title, which leads, `options`, which the choices show, or `order`, which the fields follow. */
 function gridAnnotations(annotations: Node): [string, unknown][] {
   return Object.entries(annotations).filter(
     ([name]) => name !== "title" && name !== "options" && name !== "order",
   );
+}
+
+/**
+ * What changes a field, or a field inside the schema it references, whose own
+ * fields have no rows here to say so.
+ */
+function changesOf(field: Field, changes: Changes): RuleLink[] {
+  const own = changes.get(field.path) || [];
+  if (typeof field.details.schema !== "string" && typeof field.items?.schema !== "string")
+    return own;
+  const inside = [...changes]
+    .filter(([path]) => path.startsWith(`${field.path}.`))
+    .flatMap(([, links]) => links)
+    .filter(
+      (link, index, all) =>
+        all.findIndex((other) => other.key === link.key && other.kind === link.kind) === index,
+    );
+  return [...own, ...inside.filter((link) => !own.some((other) => other.key === link.key))];
 }
 
 function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
@@ -587,22 +706,27 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
         <Vocabulary label="Choices follow" schema={vocabulary} setKey={props.setKey} />
         <NameValueGrid entries={gridAnnotations(field.annotations)} />
         <NameValueGrid entries={field.messages} label="When it fails" />
-        <FieldChanges links={changes.get(field.path) || []} />
+        <FieldChanges links={changesOf(field, changes)} />
         {description && <p className="text-[13px] text-muted">{description}</p>}
-        {field.children && (
-          <div>
-            {field.children.label && (
+        {field.children?.map(({ label, rules, fields }, index) => (
+          <div key={index}>
+            {label && (
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-                {field.children.label}
+                {label}
               </p>
             )}
+            {rules && rules.length > 0 && (
+              <div className="mb-1.5">
+                <RuleChips rules={rules} />
+              </div>
+            )}
             <ul className="divide-y divide-border rounded-lg border border-border">
-              {field.children.fields.map((child) => (
+              {fields.map((child) => (
                 <FieldRow key={child.name} field={child} setKey={props.setKey} nested />
               ))}
             </ul>
           </div>
-        )}
+        ))}
       </div>
     </li>
   );
@@ -701,7 +825,10 @@ const NO_PATH = "\u0000item";
 
 /** Every field path a list of fields shows, nested ones included. */
 function pathsOf(fields: Field[]): string[] {
-  return fields.flatMap((field) => [field.path, ...pathsOf(field.children?.fields || [])]);
+  return fields.flatMap((field) => [
+    field.path,
+    ...(field.children || []).flatMap((group) => pathsOf(group.fields)),
+  ]);
 }
 
 /** The card every schema view sits in: its header, with what changes or checks the fields in `changes`. */
@@ -734,11 +861,12 @@ export function SchemaFields(props: { schema: Node; setKey?: string }) {
   const rootRules = rulesOf(schema);
   const isList = schema.type === "array" && isNode(schema.items);
   const items = isList ? (schema.items as Node) : undefined;
-  const fields = items
-    ? isNode(items.properties)
-      ? fieldsOf(items)
-      : [toField("each item", NO_PATH, items, false, [])]
-    : fieldsOf(schema);
+  const groups: FieldGroup[] = items
+    ? isNode(items.properties) || variantsOf(items)
+      ? groupsOf(items)
+      : [{ fields: [toField("each item", NO_PATH, items, false, [])] }]
+    : groupsOf(schema);
+  const fields = groups.flatMap((group) => group.fields);
 
   return (
     <SchemaCard schema={schema} setKey={props.setKey} fieldPaths={pathsOf(fields)}>
@@ -747,13 +875,27 @@ export function SchemaFields(props: { schema: Node; setKey?: string }) {
           <RuleChips rules={rootRules} />
         </div>
       )}
-      {fields.length > 0 && (
-        <ul className="divide-y divide-border">
-          {fields.map((field) => (
-            <FieldRow key={field.path || field.name} field={field} setKey={props.setKey} />
-          ))}
-        </ul>
-      )}
+      {groups.map(({ label, rules, fields }, index) => (
+        <React.Fragment key={index}>
+          {label && (
+            <p className="border-y border-border bg-surface px-5 py-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
+              {label}
+            </p>
+          )}
+          {rules && rules.length > 0 && (
+            <div className="border-b border-border px-5 py-3">
+              <RuleChips rules={rules} />
+            </div>
+          )}
+          {fields.length > 0 && (
+            <ul className="divide-y divide-border">
+              {fields.map((field) => (
+                <FieldRow key={field.path || field.name} field={field} setKey={props.setKey} />
+              ))}
+            </ul>
+          )}
+        </React.Fragment>
+      ))}
     </SchemaCard>
   );
 }

@@ -185,7 +185,7 @@ mutations:
         hash: expect.any(String),
         type: "object",
         properties: {
-          displayName: { type: "string", maxLength: 60 },
+          displayName: { type: "string", maxLength: 60, blank: "absent" },
           address: { schema: "address" },
         },
       });
@@ -193,7 +193,7 @@ mutations:
       expect(dev.schemas!.legacy).toEqual({ hash: expect.any(String), schema: "address" });
       expect(Object.keys(production.schemas!).sort()).toEqual(["legacy", "signUp", "signUp.v1"]);
       expect(production.schemas!.signUp.properties).toEqual({
-        displayName: { type: "string", maxLength: 40 },
+        displayName: { type: "string", maxLength: 40, blank: "absent" },
       });
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

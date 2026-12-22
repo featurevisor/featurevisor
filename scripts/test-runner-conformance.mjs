@@ -351,13 +351,13 @@ function schemaSpecsFixture() {
   write(project, "attributes/plan.json", { description: "Plan", type: "string" });
   write(project, "targets/forms.json", {
     description: "Forms",
-    includeSchemas: ["signUp", "address"],
+    includeSchemas: ["signUp", "address", "team"],
   });
   write(project, "schemas/address.json", {
     description: "An address",
     tags: ["all"],
     type: "object",
-    properties: { city: { type: "string", minLength: 1 } },
+    properties: { street: { type: "string" }, city: { type: "string", minLength: 1 } },
     required: ["city"],
   });
   write(project, "schemas/signUp.json", {
@@ -392,7 +392,148 @@ function schemaSpecsFixture() {
       },
     ],
   });
+  // Read from a flag and a variable, which a spec's sticky values stand in for.
+  write(project, "attributes/userId.json", { description: "User", type: "string" });
+  write(project, "variables/longestName.json", {
+    description: "How long a name can be",
+    type: "integer",
+    defaultValue: 5,
+  });
+  write(project, "features/strictNames.json", {
+    description: "Asks for longer names",
+    tags: ["all"],
+    bucketBy: "userId",
+    rules: { production: [{ key: "everyone", conditions: "*", percentage: 0 }] },
+  });
+  write(project, "schemas/team.json", {
+    description: "A team and its members",
+    tags: ["all"],
+    type: "object",
+    properties: {
+      name: { type: "string", maxLength: { variable: "longestName" }, blank: "absent", trim: true },
+      members: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            email: { type: "string" },
+            role: { type: "string", enum: ["owner", "member"] },
+            phone: { type: "string" },
+          },
+          required: ["email"],
+          mutations: [
+            {
+              key: "owner",
+              conditions: [{ input: "role", operator: "equals", value: "owner" }],
+              mutate: { "required:appendUnique": "phone" },
+            },
+          ],
+        },
+      },
+    },
+    required: ["name"],
+    mutations: [
+      {
+        key: "strict",
+        conditions: [{ feature: "strictNames" }],
+        mutate: { "properties.name.minLength": 4 },
+      },
+    ],
+  });
   const forms = { environment: "production", target: "forms" };
+  write(project, "tests/team.spec.json", {
+    schema: "team",
+    assertions: [
+      {
+        ...forms,
+        description: "The variable's own limit, for a name as it is read",
+        value: { name: "  Ada  " },
+        expectedToBeValid: true,
+        expectedConstraints: [{ path: ["name"], required: true, maxLength: 5 }],
+      },
+      {
+        ...forms,
+        description: "Sticky values",
+        stickyFeatures: { strictNames: { enabled: true } },
+        stickyVariables: { longestName: 2 },
+        value: { name: "Ada" },
+        expectedIssues: [
+          { path: ["name"], code: "minLength", mutation: "strict" },
+          { path: ["name"], code: "maxLength", params: { maxLength: 2 } },
+        ],
+      },
+      {
+        ...forms,
+        description: "Each row's own constraints",
+        value: { name: "", members: [{ role: "owner" }, { role: "member", email: "a@b.co" }] },
+        expectedConstraints: [
+          { path: ["members", 0, "phone"], required: true },
+          { path: ["members", 1, "phone"], required: false },
+        ],
+        expectedIssues: [
+          { path: ["name"], code: "required" },
+          { path: ["members", 0, "email"], code: "required" },
+          { path: ["members", 0, "phone"], code: "required", mutation: "owner" },
+        ],
+      },
+      {
+        ...forms,
+        description: "A wrong constraint fails",
+        value: {},
+        expectedConstraints: [{ path: ["name"], step: 1, maxLength: 4, required: false }],
+      },
+      {
+        ...forms,
+        description: "A path that names nothing fails, and a row a form can add does not",
+        value: { name: "Ada" },
+        expectedConstraints: [
+          { path: ["members", 3, "phone"], required: false },
+          { path: ["nmae"], required: false },
+          { path: ["members", 0, "phnoe"], multiple: false },
+        ],
+      },
+      {
+        environment: "production",
+        description: "Every schema is there without a target",
+        value: { name: "Ada" },
+        expectedToBeValid: true,
+      },
+    ],
+  });
+  write(project, "schemas/guests.json", {
+    description: "The guests of a booking, a list itself",
+    type: "array",
+    items: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["adult", "child"] },
+        age: { type: "integer", excluded: true },
+      },
+      mutations: [
+        {
+          key: "child",
+          conditions: [{ input: "kind", operator: "equals", value: "child" }],
+          mutate: { "properties.age.excluded": false },
+        },
+      ],
+    },
+  });
+  write(project, "tests/guests.spec.json", {
+    schema: "guests",
+    assertions: [
+      {
+        environment: "production",
+        value: [{ kind: "child", age: 7 }, { kind: "adult" }],
+        expectedExcluded: [[1, "age"]],
+      },
+      {
+        environment: "production",
+        description: "A row's excluded field nobody expected fails",
+        value: [{ kind: "adult" }, { kind: "adult" }],
+        expectedExcluded: [[1, "age"]],
+      },
+    ],
+  });
   write(project, "tests/signUp.spec.json", {
     schema: "signUp",
     assertions: [
@@ -429,7 +570,11 @@ function schemaSpecsFixture() {
       {
         ...forms,
         matrix: { accountType: ["personal", "other"] },
-        value: { accountType: "${{ accountType }}", displayName: "Grace", address: {} },
+        value: {
+          accountType: "${{ accountType }}",
+          displayName: "Grace",
+          address: { street: "Main" },
+        },
         expectedIssues: [{ path: ["address", "city"], code: "required" }],
       },
       {
@@ -846,11 +991,13 @@ try {
   const schemaProject = schemaSpecsFixture();
   const schemaBaseline = execute("javascript", schemaProject, []);
   assert.equal(schemaBaseline.passed, false);
-  const schemaSpec = schemaBaseline.results.find((spec) => spec.type === "schema");
-  assert.deepEqual(
-    schemaSpec.cases.map((testCase) => testCase.passed),
-    [true, true, true, true, true, false, false],
-  );
+  const schemaCases = (key) =>
+    schemaBaseline.results
+      .find((spec) => spec.type === "schema" && spec.key === key)
+      .cases.map((testCase) => testCase.passed);
+  assert.deepEqual(schemaCases("signUp"), [true, true, true, true, true, false, false]);
+  assert.deepEqual(schemaCases("team"), [true, true, true, false, false, true]);
+  assert.deepEqual(schemaCases("guests"), [true, false]);
   const baseline = execute("javascript", project, ["--coverage", "--uncovered"]);
   assert.equal(baseline.passed, false);
   assert.deepEqual(baseline.summary.assertions, { passed: 4, failed: 2 });

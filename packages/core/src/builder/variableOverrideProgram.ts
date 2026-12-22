@@ -9,6 +9,24 @@ import { mutationEntries } from "./mutationEntries";
 
 const forbidden = (key: string) => ["__proto__", "prototype", "constructor"].includes(key);
 
+const OPERATIONS = [
+  "append",
+  "prepend",
+  "appendUnique",
+  "removeValue",
+  "before",
+  "after",
+  "remove",
+];
+
+/** What to add to "Invalid mutation notation" where the notation names an operation there is none of. */
+export function operationHint(notation: string): string {
+  const [, operation] = notation.trim().match(/:(\w+)$/) || [];
+  if (!operation || OPERATIONS.includes(operation)) return "";
+  const names = OPERATIONS.map((each) => `":${each}"`);
+  return `. An operation is ${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}, and a path without one sets its value.`;
+}
+
 /** A strict compiler for the existing notation, not a runtime expression parser. */
 export function compileVariableMutation(
   notation: string,
@@ -20,7 +38,7 @@ export function compileVariableMutation(
   if (suffix) source = source.slice(0, -suffix[0].length);
   const path: VariableMutationPathPart[] = [];
   const invalid = () => {
-    throw new Error(`Invalid mutation notation: ${notation}`);
+    throw new Error(`Invalid mutation notation: ${notation}${operationHint(notation)}`);
   };
   let i = 0;
   while (i < source.length) {

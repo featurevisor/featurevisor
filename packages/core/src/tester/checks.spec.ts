@@ -306,7 +306,7 @@ describe("core: portable variable checks", () => {
     "2026-09-13T12:00:00z",
   ])("rejects the nonportable timestamp %s", (timestamp) => {
     expect(() => parsePortableTimestamp(timestamp)).toThrow(
-      "Date comparisons require portable timestamps",
+      "Date comparisons require dates or portable timestamps",
     );
   });
 
@@ -386,7 +386,10 @@ describe("core: portable variable checks", () => {
     ["backtracking regex", [{ variable: "label", operator: "matches", value: "^(h+)+$" }]],
     ["structured equality", [{ variable: "settings", operator: "equals", value: { min: 2 } }]],
     ["nonfinite number", [{ variable: "limit", operator: "greaterThan", value: Infinity }]],
-    ["date without timezone", [{ variable: "timestamp", operator: "before", value: "2026-09-14" }]],
+    [
+      "date without timezone",
+      [{ variable: "timestamp", operator: "before", value: "2026-09-14T00:00:00" }],
+    ],
   ])("validates %s before evaluating", (_name, checks) => {
     expect(() => getCheckReferences(checks)).toThrow();
   });

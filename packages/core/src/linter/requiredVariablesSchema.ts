@@ -2,7 +2,12 @@ import type { ParsedFeature, ParsedVariable, Schema } from "@featurevisor/types"
 import { z } from "zod";
 import { suggestKey } from "./diagnostics";
 import { getPortableTimestamp, isValidVersion } from "@featurevisor/sdk";
-import { formatValueMessage, getSchemaKind, valueMatchesFormat } from "./schemaFormats";
+import {
+  DATE_OPERAND,
+  formatValueMessage,
+  getSchemaKind,
+  valueMatchesFormat,
+} from "./schemaFormats";
 import { getBacktrackingError } from "./regexSafety";
 
 import { resolveVariableSchema } from "./featureSchema";
@@ -374,11 +379,12 @@ function validateOperand(
   const type = schemaType(schema);
   const kind = getSchemaKind(schema);
   if (kind === "date-time" && !dateTimeOperators.includes(operator)) {
+    const dateFormat = schema.format === "date" ? "date" : "date-time";
     addValueIssue(
       ctx,
       emptinessOperators.includes(operator)
-        ? `Operator "${operator}" cannot be used with a date-time variable. Use exists or notNull to check that a date was set.`
-        : `Operator "${operator}" cannot be used with a date-time variable. Compare dates with before or after. To compare it as text too, declare it as a plain string without a format.`,
+        ? `Operator "${operator}" cannot be used with a ${dateFormat} variable. Use exists or notNull to check that a date was set.`
+        : `Operator "${operator}" cannot be used with a ${dateFormat} variable. Compare dates with before or after. To compare it as text too, declare it as a plain string without a format.`,
       ["operator"],
     );
     return;
@@ -421,11 +427,8 @@ function validateOperand(
       );
   } else if (dateOperators.includes(operator)) {
     if (type !== "string") addValueIssue(ctx, `Operator "${operator}" requires a string variable.`);
-    if (typeof value !== "string" || getPortableTimestamp(value) === null)
-      addValueIssue(
-        ctx,
-        `when operator is "${operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-      );
+    if (typeof value !== "string" || getPortableTimestamp(value, true) === null)
+      addValueIssue(ctx, `when operator is "${operator}", ${DATE_OPERAND}`);
   } else if (membershipOperators.includes(operator)) {
     if (["object", "array", "boolean"].includes(type || ""))
       addValueIssue(
@@ -525,12 +528,9 @@ function validateUnknownOperand(
     );
   } else if (
     dateOperators.includes(operator) &&
-    (typeof value !== "string" || getPortableTimestamp(value) === null)
+    (typeof value !== "string" || getPortableTimestamp(value, true) === null)
   ) {
-    addValueIssue(
-      ctx,
-      `when operator is "${operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-    );
+    addValueIssue(ctx, `when operator is "${operator}", ${DATE_OPERAND}`);
   } else if (arrayListOperators.includes(operator)) {
     if (!Array.isArray(value))
       addValueIssue(

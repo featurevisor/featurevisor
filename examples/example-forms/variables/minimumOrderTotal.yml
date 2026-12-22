@@ -1,0 +1,10 @@
+description: The smallest order we deliver, in cents
+
+type: integer
+
+defaultValue: 1000
+
+overrides:
+  - key: netherlands
+    conditions: netherlands
+    value: 1500

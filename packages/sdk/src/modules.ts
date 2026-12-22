@@ -1,4 +1,4 @@
-import type { BucketBy, Conditions, Context, FeatureKey } from "@featurevisor/types";
+import type { BucketBy, Conditions, Context, FeatureKey, ValueFrom } from "@featurevisor/types";
 
 import type { ConditionReaders, Evaluation, EvaluationOptions } from "./evaluate.js";
 import type { BucketKey, BucketValue } from "./bucketer.js";
@@ -152,10 +152,27 @@ export interface PackageEvaluationScope {
     conditions: Conditions | string,
     options?: { readers?: ConditionReaders },
   ) => boolean;
+  /**
+   * Reads a value as a condition's `valueFrom` does, in the same session: an
+   * attribute of that context, or a global or feature's variable with sticky
+   * values and modules, as `dependencyOf: { type, key }`. Undefined when it has
+   * no value.
+   */
+  read: (source: PackageRead) => unknown;
 }
+
+/** What a package's evaluation can read: `valueFrom`'s sources, apart from a package's own. */
+export type PackageRead = Exclude<ValueFrom, { input: string }>;
 
 export interface FeaturevisorModuleApi {
   getRevision: () => string;
+  /**
+   * A number that grows whenever what evaluations read can have changed: the
+   * datafile, the context, sticky values or the modules. It grows before any
+   * listener hears of the change, so what a package keeps under it is never
+   * older than what a listener sees, whichever of the two came first.
+   */
+  getGeneration?: () => number;
   onDiagnostic: (
     handler: FeaturevisorDiagnosticHandler,
     options?: FeaturevisorModuleDiagnosticOptions,
@@ -193,6 +210,18 @@ export interface FeaturevisorModuleApi {
     context: Context,
     options?: { type?: string; key?: string; readers?: ConditionReaders },
   ) => boolean;
+  /**
+   * The first construct in conditions this SDK does not know, such as an
+   * operator from a newer release, in words, or undefined when it knows them
+   * all, with the leaves `readers` name known too. Conditions given as text
+   * are parsed. `matchConditions` answers such conditions as not matching, so
+   * a package whose conditions tighten what it accepts asks this first, to
+   * fail closed instead.
+   */
+  findUnsupportedCondition?: (
+    conditions: Conditions | string,
+    options?: { readers?: ConditionReaders },
+  ) => string | undefined;
   /**
    * Evaluates a package's entry as a getter evaluates a flag, through every
    * phase. The request's context is merged over the instance's, then every

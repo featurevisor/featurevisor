@@ -1093,7 +1093,11 @@ export async function buildDatafile(
     datafileContent.schemas = buildSchemasSection(
       deliveredSchemaKeys,
       schemasByKey,
-      { annotations: options.includeAnnotations, stringify: projectConfig.stringify },
+      {
+        annotations: options.includeAnnotations,
+        stringify: projectConfig.stringify,
+        input: projectConfig.schemaInput,
+      },
       createDatafileHasher(datafileContent),
     );
   }

@@ -1,10 +1,24 @@
 import type { Schema, SchemaKey, SchemaMessages, Value } from "@featurevisor/types";
+import { isRead } from "@featurevisor/schemas/internal";
+import {
+  branchesOf,
+  isSchemaNode,
+  resolveSchemaNode,
+  schemaPathEnd,
+  type SchemaNode,
+} from "../schemaNodes";
+import { mutationEntries } from "../builder/mutationEntries";
+import { compileVariableMutation } from "../builder/variableOverrideProgram";
+import { refineReadingKeywords } from "./schemaReading";
+import { refineVariants } from "./schemaVariants";
 import { z } from "zod";
 
 import type { ProjectConfig } from "../config";
 import { refineWithMessage } from "./zodHelpers";
-import { suggestKey } from "./diagnostics";
-import { FIELD_BUILT_INS, OPTION_BUILT_INS } from "./schemaAnnotations";
+import { diagnosticParseOptions, suggestKey } from "./diagnostics";
+import { FIELD_BUILT_INS, OPTION_BUILT_INS } from "./schemaVocabulary";
+import { paramReadZodSchema, readable, withoutReads } from "./schemaReadShapes";
+import { getMessagePlaceholders } from "./messagePlaceholders";
 import { schemaVaries } from "./schemaMutations";
 import { getMetadataZodSchema, requiredMetadataChecks } from "./metadataSchema";
 import { compileSchemaPattern, toUnicodePattern } from "./schemaPatterns";
@@ -56,6 +70,10 @@ type SchemaLike = {
   minLength?: number;
   maxLength?: number;
   pattern?: string;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
+  multipleOf?: number;
+  dependentRequired?: Record<string, unknown>;
   format?: string;
   minItems?: number;
   maxItems?: number;
@@ -67,8 +85,9 @@ type SchemaLike = {
 };
 
 /**
- * Recursively validates that when a schema has both `type` and `enum`, every enum value matches the type.
- * Also recurses into oneOf branches.
+ * Validates that when a schema has both `type` and `enum`, every enum value
+ * matches the type. Each node it is called on: a schema's child nodes run it
+ * themselves, so an error is reported once.
  */
 export function refineEnumMatchesType(
   schema: SchemaLike,
@@ -90,37 +109,11 @@ export function refineEnumMatchesType(
       }
     }
   }
-  if (schema.items && typeof schema.items === "object") {
-    refineEnumMatchesType(schema.items as SchemaLike, [...pathPrefix, "items"], ctx);
-  }
-  if (schema.properties && typeof schema.properties === "object") {
-    for (const k of Object.keys(schema.properties)) {
-      refineEnumMatchesType(
-        schema.properties[k] as SchemaLike,
-        [...pathPrefix, "properties", k],
-        ctx,
-      );
-    }
-  }
-  if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-    refineEnumMatchesType(
-      schema.additionalProperties as SchemaLike,
-      [...pathPrefix, "additionalProperties"],
-      ctx,
-    );
-  }
-  if (schema.oneOf && Array.isArray(schema.oneOf)) {
-    schema.oneOf.forEach((branch, i) => {
-      if (branch && typeof branch === "object") {
-        refineEnumMatchesType(branch as SchemaLike, [...pathPrefix, "oneOf", i], ctx);
-      }
-    });
-  }
 }
 
 /**
  * Validates that when a schema has type "integer" or "number", minimum <= maximum when both set,
- * and const/enum values (if present) fall within the range.
+ * and const/enum values (if present) fall within the range. Child nodes run it themselves.
  */
 export function refineMinimumMaximum(
   schema: SchemaLike,
@@ -179,32 +172,6 @@ export function refineMinimumMaximum(
         }
       }
     }
-  }
-  if (schema.items && typeof schema.items === "object") {
-    refineMinimumMaximum(schema.items as SchemaLike, [...pathPrefix, "items"], ctx);
-  }
-  if (schema.properties && typeof schema.properties === "object") {
-    for (const k of Object.keys(schema.properties)) {
-      refineMinimumMaximum(
-        schema.properties[k] as SchemaLike,
-        [...pathPrefix, "properties", k],
-        ctx,
-      );
-    }
-  }
-  if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-    refineMinimumMaximum(
-      schema.additionalProperties as SchemaLike,
-      [...pathPrefix, "additionalProperties"],
-      ctx,
-    );
-  }
-  if (schema.oneOf && Array.isArray(schema.oneOf)) {
-    schema.oneOf.forEach((branch, i) => {
-      if (branch && typeof branch === "object") {
-        refineMinimumMaximum(branch as SchemaLike, [...pathPrefix, "oneOf", i], ctx);
-      }
-    });
   }
 }
 
@@ -308,7 +275,8 @@ export function refineSchemaFormat(
 }
 
 /**
- * Validate string lengths, patterns and their literal values recursively.
+ * Validate string lengths, patterns and their literal values at one node, as
+ * its child nodes run it themselves, so an error is reported once.
  * Patterns compile with the `u` flag, as `@featurevisor/schemas` reads them. A
  * pattern that compiles only without it is an error in a schema file, and a
  * warning in a variable's schema until the next major version, which lint
@@ -411,44 +379,15 @@ export function refineStringLengthPattern(
       }
     }
   }
-  if (schema.items && typeof schema.items === "object") {
-    refineStringLengthPattern(
-      schema.items as SchemaLike,
-      [...pathPrefix, "items"],
-      ctx,
-      withoutUnicode,
-    );
-  }
-  if (schema.properties && typeof schema.properties === "object") {
-    for (const k of Object.keys(schema.properties)) {
-      refineStringLengthPattern(
-        schema.properties[k] as SchemaLike,
-        [...pathPrefix, "properties", k],
-        ctx,
-        withoutUnicode,
-      );
-    }
-  }
-  if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-    refineStringLengthPattern(
-      schema.additionalProperties as SchemaLike,
-      [...pathPrefix, "additionalProperties"],
-      ctx,
-      withoutUnicode,
-    );
-  }
-  if (schema.oneOf && Array.isArray(schema.oneOf)) {
-    schema.oneOf.forEach((branch, i) => {
-      if (branch && typeof branch === "object") {
-        refineStringLengthPattern(
-          branch as SchemaLike,
-          [...pathPrefix, "oneOf", i],
-          ctx,
-          withoutUnicode,
-        );
-      }
-    });
-  }
+}
+
+/** The fields that every branch of a node's `oneOf` has, which any value of the node can hold. */
+function heldByEveryBranch(schema: SchemaLike, schemasByKey: Record<string, Schema>): string[] {
+  const [first, ...rest] = (Array.isArray(schema.oneOf) ? schema.oneOf : []).map((branch) => {
+    const properties = resolveSchemaNode(branch, schemasByKey)?.properties;
+    return properties && typeof properties === "object" ? Object.keys(properties) : [];
+  });
+  return (first || []).filter((name) => rest.every((names) => names.includes(name)));
 }
 
 /**
@@ -462,7 +401,10 @@ export function refineStringLengthPattern(
 export function refineRequiredInClosedObject(
   schema: SchemaLike & { required?: unknown },
   ctx: z.RefinementCtx,
+  schemasByKey: Record<string, Schema>,
   builtIns: readonly string[] = [],
+  /** For a variant, the fields beside its `oneOf`, which a value read by it has too, and where it is. */
+  variant?: { shared: readonly string[]; path: (string | number)[] },
 ): void {
   const properties = schema.properties;
   if (
@@ -474,20 +416,52 @@ export function refineRequiredInClosedObject(
     (schema.additionalProperties !== undefined && schema.additionalProperties !== false)
   )
     return;
-  const fields = Object.keys(properties);
+  const fields = Array.from(
+    new Set([
+      ...Object.keys(properties),
+      ...(variant?.shared || []),
+      ...heldByEveryBranch(schema, schemasByKey),
+    ]),
+  );
   schema.required.forEach((name, index) => {
-    if (
-      typeof name !== "string" ||
-      Object.prototype.hasOwnProperty.call(properties, name) ||
-      builtIns.includes(name)
-    )
-      return;
+    if (typeof name !== "string" || fields.includes(name) || builtIns.includes(name)) return;
     const suggestion = suggestKey(name, [...fields, ...builtIns], { transpositions: true });
+    const takes = variant
+      ? "A variant takes no keys beyond its own `properties` and those beside the `oneOf`"
+      : "This object takes no keys beyond its `properties`";
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: `Unknown required field "${name}".${suggestion} This object takes no keys beyond its \`properties\`, so no value could have it. Fields: ${fields.join(", ") || "none"}.`,
-      path: ["required", index],
+      message: `Unknown required field "${name}".${suggestion} ${takes}, so no value could have it. Fields: ${fields.join(", ") || "none"}.`,
+      path: [...(variant?.path || []), "required", index],
     });
+  });
+}
+
+/**
+ * The rules of each variant written in place that name fields: `required`,
+ * `dependentRequired` and `messages`. Each may name the variant's own fields
+ * and those beside every `oneOf` it sits in, since a value is read by its
+ * variant with the shared fields. A variant's own check leaves these to the
+ * node outside every `oneOf`.
+ */
+export function refineVariantFields(
+  schema: SchemaLike & { oneOf?: unknown[] },
+  ctx: z.RefinementCtx,
+  schemasByKey: Record<string, Schema>,
+  outer: Record<string, unknown> = {},
+  path: (string | number)[] = [],
+): void {
+  if (!Array.isArray(schema.oneOf)) return;
+  const shared: Record<string, unknown> = { ...outer, ...schema.properties };
+  schema.oneOf.forEach((value, index) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return;
+    const branch = value as SchemaLike;
+    const at = [...path, "oneOf", index];
+    const names = Object.keys(shared);
+    refineRequiredInClosedObject(branch, ctx, schemasByKey, [], { shared: names, path: at });
+    refineDependentRequired(branch, at, ctx, names);
+    refineSchemaMessages(branch, ctx, schemasByKey, shared, at);
+    refineVariantFields(branch, ctx, schemasByKey, shared, at);
   });
 }
 
@@ -514,7 +488,7 @@ function valueDeepEqualForRefine(a: unknown, b: unknown): boolean {
 
 /**
  * Validates that when a schema has type "array", minItems <= maxItems when both set,
- * and const/enum array values (if present) satisfy length and uniqueItems.
+ * and const/enum array values (if present) satisfy length and uniqueItems. Child nodes run it themselves.
  */
 export function refineArrayItems(
   schema: SchemaLike,
@@ -573,26 +547,130 @@ export function refineArrayItems(
       if (Array.isArray(v)) checkArray(v, [...pathPrefix, "enum", i]);
     }
   }
-  if (schema.items && typeof schema.items === "object") {
-    refineArrayItems(schema.items as SchemaLike, [...pathPrefix, "items"], ctx);
+}
+
+/** `multipleOf` divides integers evenly, which fractions cannot do alike in every language. */
+export const multipleOfZodSchema = z
+  .number()
+  .int(
+    "`multipleOf` takes an integer, since a fraction divides differently in different languages. Count in smaller units, such as cents.",
+  )
+  .positive("`multipleOf` takes an integer above 0.");
+
+export const dependentRequiredZodSchema = z.record(
+  z.string(),
+  z.array(z.string()).min(1, "List at least one key that this one brings, or leave it out."),
+);
+
+/** The literal values of a node, each with where it sits: its `const`, and each value of its `enum`. */
+function literalsOf(schema: SchemaLike): [unknown, (string | number)[]][] {
+  return [
+    ...(schema.const === undefined ? [] : [[schema.const, ["const"]] as [unknown, string[]]]),
+    ...(schema.enum || []).map(
+      (value, index) => [value, ["enum", index]] as [unknown, (string | number)[]],
+    ),
+  ];
+}
+
+/**
+ * Exclusive bounds and `multipleOf` at one node: the type they need, that they
+ * leave some value between them, and the node's own literal values.
+ */
+export function refineNumberKeywords(
+  schema: SchemaLike,
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+): void {
+  const { type, minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = schema;
+  const add = (message: string, at: (string | number)[]) =>
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [...path, ...at] });
+  const numeric = type === "integer" || type === "number";
+  for (const keyword of ["exclusiveMinimum", "exclusiveMaximum"] as const) {
+    if (schema[keyword] !== undefined && !numeric)
+      add(`\`${keyword}\` goes with \`type: integer\` or \`type: number\`.`, [keyword]);
   }
-  if (schema.properties && typeof schema.properties === "object") {
-    for (const k of Object.keys(schema.properties)) {
-      refineArrayItems(schema.properties[k] as SchemaLike, [...pathPrefix, "properties", k], ctx);
-    }
-  }
-  if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-    refineArrayItems(
-      schema.additionalProperties as SchemaLike,
-      [...pathPrefix, "additionalProperties"],
-      ctx,
+  if (multipleOf !== undefined && type !== "integer")
+    add("`multipleOf` goes with `type: integer`.", ["multipleOf"]);
+  if (!numeric) return;
+
+  // The tightest of each side, and whether it takes its own value.
+  const low =
+    exclusiveMinimum !== undefined && (minimum === undefined || exclusiveMinimum >= minimum)
+      ? { keyword: "exclusiveMinimum", value: exclusiveMinimum, open: true }
+      : { keyword: "minimum", value: minimum, open: false };
+  const high =
+    exclusiveMaximum !== undefined && (maximum === undefined || exclusiveMaximum <= maximum)
+      ? { keyword: "exclusiveMaximum", value: exclusiveMaximum, open: true }
+      : { keyword: "maximum", value: maximum, open: false };
+  if (
+    low.value !== undefined &&
+    high.value !== undefined &&
+    // Two plain bounds are refineMinimumMaximum's to compare.
+    (low.open || high.open) &&
+    low.value >= high.value
+  )
+    add(
+      `No value is ${low.open ? "above" : "at least"} \`${low.keyword}\` (${low.value}) and ${high.open ? "below" : "at most"} \`${high.keyword}\` (${high.value}).`,
+      [low.keyword],
     );
+
+  for (const [value, at] of literalsOf(schema)) {
+    if (typeof value !== "number") continue;
+    if (exclusiveMinimum !== undefined && value <= exclusiveMinimum)
+      add(`${value} is not above \`exclusiveMinimum\` (${exclusiveMinimum}).`, at);
+    if (exclusiveMaximum !== undefined && value >= exclusiveMaximum)
+      add(`${value} is not below \`exclusiveMaximum\` (${exclusiveMaximum}).`, at);
+    if (multipleOf && value % multipleOf !== 0)
+      add(`${value} is not a multiple of \`multipleOf\` (${multipleOf}).`, at);
   }
-  if (schema.oneOf && Array.isArray(schema.oneOf)) {
-    schema.oneOf.forEach((branch, i) => {
-      if (branch && typeof branch === "object") {
-        refineArrayItems(branch as SchemaLike, [...pathPrefix, "oneOf", i], ctx);
-      }
+}
+
+/**
+ * `dependentRequired` at one node: it goes on an object, each key and each one it
+ * brings is a field of an object that takes no others, and none brings itself
+ * or the same key twice.
+ */
+export function refineDependentRequired(
+  schema: SchemaLike,
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+  /** For a variant, the fields beside its `oneOf`. */
+  shared: readonly string[] = [],
+): void {
+  const { dependentRequired, properties } = schema;
+  if (!dependentRequired || typeof dependentRequired !== "object") return;
+  const add = (message: string, at: (string | number)[]) =>
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message,
+      path: [...path, "dependentRequired", ...at],
+    });
+  if (schema.type !== undefined && schema.type !== "object") {
+    add("`dependentRequired` goes with `type: object`.", []);
+    return;
+  }
+  const closed =
+    !!properties &&
+    typeof properties === "object" &&
+    (schema.additionalProperties === undefined || schema.additionalProperties === false);
+  const own = closed ? Object.keys(properties) : [];
+  const fields = closed ? [...own, ...shared.filter((name) => !own.includes(name))] : [];
+  const check = (name: string, at: (string | number)[]) => {
+    if (!closed || fields.includes(name)) return;
+    add(
+      `Unknown field "${name}".${suggestKey(name, fields, { transpositions: true })} This object takes no keys beyond its \`properties\`. Fields: ${fields.join(", ") || "none"}.`,
+      at,
+    );
+  };
+  for (const [trigger, brings] of Object.entries(dependentRequired)) {
+    check(trigger, [trigger]);
+    if (!Array.isArray(brings)) continue;
+    brings.forEach((name, index) => {
+      if (typeof name !== "string") return;
+      if (name === trigger) add(`\`${name}\` cannot bring itself.`, [trigger, index]);
+      else if (brings.indexOf(name) !== index)
+        add(`\`${name}\` is listed twice.`, [trigger, index]);
+      else check(name, [trigger, index]);
     });
   }
 }
@@ -609,6 +687,9 @@ export const SCHEMA_ISSUE_PARAMS: Record<string, readonly string[]> = {
   enum: ["options", "titles", "title"],
   minimum: ["minimum", "value", "title"],
   maximum: ["maximum", "value", "title"],
+  exclusiveMinimum: ["exclusiveMinimum", "value", "title"],
+  exclusiveMaximum: ["exclusiveMaximum", "value", "title"],
+  multipleOf: ["multipleOf", "value", "title"],
   minLength: ["minLength", "length", "title"],
   maxLength: ["maxLength", "length", "title"],
   pattern: ["pattern", "title"],
@@ -616,23 +697,19 @@ export const SCHEMA_ISSUE_PARAMS: Record<string, readonly string[]> = {
   minItems: ["minItems", "count", "title"],
   maxItems: ["maxItems", "count", "title"],
   uniqueItems: ["index", "title"],
-  required: ["key", "title"],
+  // `dependentOn` when another field brings it, through `dependentRequired`.
+  required: ["key", "dependentOn", "title"],
   additionalProperties: ["key"],
   oneOf: ["matches", "title"],
   refine: ["refine", "title"],
   refineError: ["refine", "title"],
 };
 
-/** The placeholders of a message template: `{name}`, with `{{` and `}}` for literal braces. */
-export function getMessagePlaceholders(template: string): string[] {
-  const names: string[] = [];
-  const pattern = /\{\{|\}\}|\{([^{}]*)\}/g;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(template))) {
-    if (match[1] !== undefined) names.push(match[1]);
-  }
-  return names;
-}
+/** The params of an issue about a value an open object allows, which names the value's `key` too. */
+export const withOpenKey = (params: readonly string[]): readonly string[] =>
+  params.includes("key") ? params : [...params, "key"];
+
+export { getMessagePlaceholders } from "./messagePlaceholders";
 
 const schemaMessagesZodSchema: z.ZodType<SchemaMessages> = z.lazy(() =>
   z.record(
@@ -658,22 +735,144 @@ function resolveMessageNode(
   return schema;
 }
 
-/** The nodes a field of `node` can be, through `schema` references and `oneOf` branches. */
+/** The keys mutations require of objects, by the object, which they add to its `required` or `dependentRequired`. */
+type MutationRequired = Map<object, Set<string>>;
+
+/** Every text a value holds at any depth, as a list or a map's values: the keys it names. */
+function collectKeys(value: unknown, into: Set<string>): void {
+  if (typeof value === "string") into.add(value);
+  else if (Array.isArray(value)) value.forEach((each) => collectKeys(each, into));
+  else if (value && typeof value === "object")
+    Object.values(value).forEach((each) => collectKeys(each, into));
+}
+
+/**
+ * The keys a node's mutations require of the objects at or below it, at any
+ * depth of nesting and in any environment, through `required` or
+ * `dependentRequired`, so its messages can word them missing as they word a
+ * key the object requires itself. A mutation that does not compile is lint's
+ * to report elsewhere.
+ */
+function getMutationRequired(
+  node: SchemaLike & { mutations?: unknown },
+  schemasByKey: Record<string, Schema>,
+): MutationRequired {
+  const found: MutationRequired = new Map();
+  const { mutations } = node;
+  const lists = Array.isArray(mutations)
+    ? [mutations]
+    : mutations && typeof mutations === "object"
+      ? Object.values(mutations).filter(Array.isArray)
+      : [];
+  const visit = (list: unknown[]) => {
+    for (const mutation of list) {
+      if (!mutation || typeof mutation !== "object") continue;
+      const { mutate, mutations: nested } = mutation as { mutate?: unknown; mutations?: unknown };
+      if (Array.isArray(nested)) visit(nested);
+      if (!mutate || typeof mutate !== "object") continue;
+      let entries: [string, unknown][];
+      try {
+        entries = mutationEntries(mutate as never);
+      } catch {
+        continue;
+      }
+      for (const [notation, value] of entries) {
+        let operation: ReturnType<typeof compileVariableMutation>;
+        try {
+          operation = compileVariableMutation(notation, value);
+        } catch {
+          continue;
+        }
+        if (!["set", "append", "prepend", "appendUnique", "before", "after"].includes(operation.op))
+          continue;
+        const { path } = operation;
+        const at = path.findIndex(
+          (part, index) =>
+            (part === "required" || part === "dependentRequired") &&
+            schemaPathEnd(path.slice(0, index)) === "node",
+        );
+        if (at === -1) continue;
+        // The object it requires keys of, through the references on the way.
+        let target: unknown = node;
+        for (const part of path.slice(0, at)) {
+          const resolved = resolveMessageNode(target, schemasByKey);
+          target =
+            resolved && (typeof part === "string" || typeof part === "number")
+              ? (resolved as Record<string | number, unknown>)[part]
+              : undefined;
+        }
+        const object = resolveMessageNode(target, schemasByKey);
+        if (!object || !("value" in operation)) continue;
+        const keys = found.get(object) || new Set<string>();
+        collectKeys(operation.value, keys);
+        found.set(object, keys);
+      }
+    }
+  };
+  lists.forEach(visit);
+  return found;
+}
+
+/**
+ * Whether an open object asks for a key its `properties` do not list, through
+ * `required` or `dependentRequired`, its own or what a mutation adds to them:
+ * one of the node whose messages are checked, or the object's own.
+ */
+function requiresOpenKey(
+  node: SchemaLike,
+  key: string,
+  schemasByKey: Record<string, Schema>,
+  mutationRequired?: MutationRequired,
+): boolean {
+  if (!node.additionalProperties) return false;
+  if (node.properties && Object.prototype.hasOwnProperty.call(node.properties, key)) return false;
+  const brought = Object.values(node.dependentRequired || {}).flatMap((keys) =>
+    Array.isArray(keys) ? keys : [],
+  );
+  const { required } = node as { required?: unknown };
+  return (
+    (Array.isArray(required) && required.includes(key)) ||
+    brought.includes(key) ||
+    !!mutationRequired?.get(node)?.has(key) ||
+    !!getMutationRequired(node, schemasByKey).get(node)?.has(key)
+  );
+}
+
+/**
+ * The nodes a field of `node` can be, through `schema` references and `oneOf`
+ * branches, and whether it is a key an open object requires without listing
+ * it, which is worded under its own key when it is missing.
+ */
 function messageFieldNodes(
   node: SchemaLike | undefined,
   field: string,
   schemasByKey: Record<string, Schema>,
-): { found: boolean; nodes: SchemaLike[] } {
+  mutationRequired?: MutationRequired,
+): { found: boolean; nodes: SchemaLike[]; openKey?: boolean } {
   const resolved = resolveMessageNode(node, schemasByKey);
   if (!resolved) return { found: false, nodes: [] };
+  // A node with variants shares the fields beside its `oneOf` with every one of them.
   const branches = Array.isArray(resolved.oneOf)
-    ? resolved.oneOf.map((branch) => resolveMessageNode(branch, schemasByKey))
+    ? branchesOf(resolved as SchemaNode, schemasByKey).map((branch) =>
+        resolveMessageNode(branch, schemasByKey),
+      )
     : [resolved];
   let found = false;
+  let openKey = false;
   const nodes: SchemaLike[] = [];
   for (const branch of branches) {
     if (!branch) continue;
-    if (field === "[]") {
+    if (
+      field !== "[]" &&
+      field !== "*" &&
+      (requiresOpenKey(branch, field, schemasByKey, mutationRequired) ||
+        // A mutation that requires a key of a variant writes into the node with them.
+        (branch !== resolved &&
+          !!branch.additionalProperties &&
+          !!mutationRequired?.get(resolved)?.has(field)))
+    ) {
+      found = openKey = true;
+    } else if (field === "[]") {
       if (branch.type !== "array") continue;
       found = true;
       const items = resolveMessageNode(branch.items, schemasByKey);
@@ -692,7 +891,7 @@ function messageFieldNodes(
       if (property) nodes.push(property);
     }
   }
-  return { found, nodes };
+  return { found, nodes, ...(openKey ? { openKey } : {}) };
 }
 
 /**
@@ -705,19 +904,47 @@ export function refineSchemaMessages(
   node: SchemaLike & { messages?: unknown },
   ctx: z.RefinementCtx,
   schemasByKey: Record<string, Schema> = {},
+  /** For a variant, the fields beside its `oneOf`, and where it is. */
+  shared: Record<string, unknown> = {},
+  at: (string | number)[] = [],
 ): void {
   const messages = node.messages;
   if (!messages || typeof messages !== "object" || Array.isArray(messages)) return;
+  // What the node's mutations require, which its messages word as what it requires itself.
+  const mutationRequired = getMutationRequired(node, schemasByKey);
 
+  /**
+   * `within` says what the map words besides fields: the values an open object
+   * allows, under `"*"`, which are never missing, or a key it requires without
+   * listing it, whose own messages word only it missing.
+   */
   const visit = (
     owners: SchemaLike[],
     entries: Record<string, unknown>,
     path: (string | number)[],
+    within?: { values: true } | { openKey: string },
   ) => {
     for (const [key, value] of Object.entries(entries)) {
+      if (within && "openKey" in within && (typeof value !== "string" || key !== "required")) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `"${within.openKey}" is a key the object requires, so its own messages word only \`required\`. Word its value under "*".`,
+          path: [...path, key],
+        });
+        continue;
+      }
+      if (within && "values" in within && key === "required" && typeof value === "string") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            'A missing key is worded under its own key, such as `nl: { required: ... }`, never under "*", which words the values the object allows.',
+          path: [...path, key],
+        });
+        continue;
+      }
       if (typeof value === "string") {
-        const params = SCHEMA_ISSUE_PARAMS[key];
-        if (!params) {
+        const own = SCHEMA_ISSUE_PARAMS[key];
+        if (!own) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             message: `Unknown issue code "${key}". A text message is keyed by the code of the issue it words, such as "minLength", and a field takes a map of messages. Codes: ${Object.keys(SCHEMA_ISSUE_PARAMS).join(", ")}.`,
@@ -725,6 +952,7 @@ export function refineSchemaMessages(
           });
           continue;
         }
+        const params = within && "values" in within ? withOpenKey(own) : own;
         for (const placeholder of getMessagePlaceholders(value)) {
           if (!params.includes(placeholder)) {
             ctx.addIssue({
@@ -742,9 +970,11 @@ export function refineSchemaMessages(
       if (owners.length === 0) continue;
       const children: SchemaLike[] = [];
       let found = false;
+      let openKey = false;
       for (const owner of owners) {
-        const field = messageFieldNodes(owner, key, schemasByKey);
+        const field = messageFieldNodes(owner, key, schemasByKey, mutationRequired);
         if (field.found) found = true;
+        if (field.openKey) openKey = true;
         children.push(...field.nodes);
       }
       if (!found) {
@@ -755,17 +985,27 @@ export function refineSchemaMessages(
               ? '"[]" holds the messages of an array\'s items, and this node is not an array.'
               : key === "*"
                 ? '"*" holds the messages of the values `additionalProperties` allows, and this node allows none.'
-                : `Unknown field "${key}" in messages. A map in \`messages\` is a field of the node, such as one of its \`properties\`, "[]" for an array's items or "*" for an open object's values.`,
+                : `Unknown field "${key}" in messages. A map in \`messages\` is a field of the node, such as one of its \`properties\`, a key an open object requires, "[]" for an array's items or "*" for an open object's values.`,
           path: [...path, key],
         });
         continue;
       }
-      visit(children, value as Record<string, unknown>, [...path, key]);
+      visit(
+        children,
+        value as Record<string, unknown>,
+        [...path, key],
+        openKey && children.length === 0
+          ? { openKey: key }
+          : key === "*"
+            ? { values: true }
+            : undefined,
+      );
     }
   };
 
   const self = resolveMessageNode(node, schemasByKey);
-  visit(self ? [self] : [], messages as Record<string, unknown>, ["messages"]);
+  const beside = { type: "object", properties: shared } as SchemaLike;
+  visit(self ? [self, beside] : [], messages as Record<string, unknown>, [...at, "messages"]);
 }
 
 // Recursive schema for Value: boolean | string | number | ObjectValue | Value[]
@@ -833,10 +1073,74 @@ interface IssueShape {
   key: string;
   description?: string;
   conditions?: unknown;
-  path?: string;
+  path?: string | string[];
+  params?: Record<string, unknown>;
   message?: string;
   issues?: IssueShape[];
 }
+
+/** The params every entry's issue carries, which its own `params` cannot replace. */
+const RESERVED_ENTRY_PARAMS = ["refine", "title"];
+
+const literalParamZodSchema = z.union(
+  [z.string(), z.number().refine(Number.isFinite, "A param's number must be finite."), z.boolean()],
+  {
+    error: "A param is text, a number, true or false, or a value it reads, such as `input: price`.",
+  },
+);
+const inputParamZodSchema = z.object({ input: z.string().min(1) }).strict();
+
+/** One of an entry's params: a literal, `{ input }`, a field of its node, or what a keyword can read. */
+const issueParamZodSchema = z.unknown().superRefine((value, ctx) => {
+  const schema = !isRead(value)
+    ? literalParamZodSchema
+    : "input" in value
+      ? inputParamZodSchema
+      : paramReadZodSchema;
+  const result = schema.safeParse(value, diagnosticParseOptions);
+  if (!result.success)
+    for (const issue of result.error.issues) ctx.addIssue({ ...issue, continue: false } as never);
+});
+
+const issueParamsZodSchema = z
+  .record(z.string(), issueParamZodSchema)
+  .superRefine((params, context) => {
+    for (const name of Object.keys(params)) {
+      if (RESERVED_ENTRY_PARAMS.includes(name)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [name],
+          message: `\`${name}\` is a param every issue carries already, so an entry cannot set it. Give the value another name.`,
+        });
+      } else if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [name],
+          message: `Param "${name}" must be a name a message can write as a placeholder, such as \`price\`, with letters, digits and underscores.`,
+        });
+      }
+    }
+  });
+
+/** An entry's `path`: one field, or a list of distinct fields it reports at each of. */
+const issuePathZodSchema = z.union([
+  z.string().min(1),
+  z
+    .array(z.string().min(1))
+    .min(1, "A list of paths needs at least one.")
+    .superRefine((paths, context) => {
+      paths.forEach((path, index) => {
+        if (paths.indexOf(path) !== index) {
+          context.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [index],
+            message: `\`${path}\` is listed twice. Each field is named once.`,
+          });
+        }
+      });
+    }),
+]);
+
 const issueListZodSchema: z.ZodType<IssueShape[]> = z.lazy(() =>
   z.array(
     z
@@ -844,7 +1148,8 @@ const issueListZodSchema: z.ZodType<IssueShape[]> = z.lazy(() =>
         key: z.string().min(1),
         description: z.string().optional(),
         conditions: z.unknown(),
-        path: z.string().min(1).optional(),
+        path: issuePathZodSchema.optional(),
+        params: issueParamsZodSchema.optional(),
         // Required unless the entry nests others, which schemaMutations.ts says.
         message: z.string().min(1).optional(),
         issues: issueListZodSchema.optional(),
@@ -852,6 +1157,32 @@ const issueListZodSchema: z.ZodType<IssueShape[]> = z.lazy(() =>
       .strict(),
   ),
 );
+
+/**
+ * A node's `mutations` or `issues`: a list, or a list per environment. One entry
+ * written without its dash reads as environments, so it is told apart first,
+ * rather than reported once for each of its keys.
+ */
+function entriesZodSchema<T>(keyword: string, noun: string, list: z.ZodType<T>) {
+  const either = z.union([list, z.record(z.string(), list)], {
+    // A list that fails in its entries reports them, through the union's branches.
+    error: (issue) =>
+      issue.input === null || typeof issue.input !== "object"
+        ? `\`${keyword}\` must be a list of ${keyword}, or at a schema's root a list per environment.`
+        : undefined,
+  });
+  return z
+    .preprocess((value, ctx) => {
+      const entry = isSchemaNode(value) ? (value.key ?? value.conditions) : undefined;
+      if (entry === undefined || Array.isArray(entry)) return value;
+      ctx.addIssue({
+        code: "custom",
+        message: `\`${keyword}\` is a list. Start each ${noun} with \`- key:\`.`,
+      });
+      return z.NEVER;
+    }, either)
+    .optional();
+}
 
 /**
  * A reference to a schema by key. A variable's schema stays the same
@@ -875,6 +1206,18 @@ export function getSchemaReferenceZodSchema(
   });
 }
 
+/** Whether an object takes keys beyond its `properties`: `true`, or the schema of their values. */
+export function additionalPropertiesZodSchema<T extends z.ZodTypeAny>(values: T) {
+  return z
+    .union([z.literal(true), values], {
+      error: (issue) =>
+        issue.input === false
+          ? "Leave `additionalProperties: false` out, since an object with `properties` takes no other keys already. To allow others, give `true` or a schema."
+          : undefined,
+    })
+    .optional();
+}
+
 export function getSchemaZodSchema(
   schemaKeys: SchemaKey[] = [],
   schemasByKey: Record<string, Schema> = {},
@@ -883,8 +1226,21 @@ export function getSchemaZodSchema(
   /** For a definition other files reference as a vocabulary, the built in names its root may require. */
   vocabularyBuiltIns: readonly string[] = [],
 ) {
-  /** `builtIns` are the names a vocabulary's root may require without listing them. */
-  const node = (root: boolean, builtIns: readonly string[] = []): z.ZodType<Schema> =>
+  // Only a schema file's keywords can read their value. A variable's schema is the same for everyone.
+  const orRead = <T extends z.ZodTypeAny>(literal: T): T =>
+    projectConfig ? (readable(literal) as unknown as T) : literal;
+  // Checks of what is written pass over what is read, whose own checks need the whole project (schemaReads.ts).
+  const withoutReadValues = <T>(data: T): T => (projectConfig ? withoutReads(data) : data);
+  /**
+   * `builtIns` are the names a vocabulary's root may require without listing
+   * them, and `variant` says the node is a `oneOf` branch, whose rules that name
+   * fields are checked from outside it, knowing the fields beside its `oneOf`.
+   */
+  const node = (
+    root: boolean,
+    builtIns: readonly string[] = [],
+    variant = false,
+  ): z.ZodType<Schema> =>
     z
       .object({
         description: z.string().optional(),
@@ -917,49 +1273,64 @@ export function getSchemaZodSchema(
           : {}),
         type: propertyTypeEnum.optional(),
         // `null` is how a nullable value's `oneOf` branch is written: `const: null`.
-        enum: z.array(z.union([valueZodSchema, z.null()])).optional(),
+        enum: orRead(z.array(z.union([valueZodSchema, z.null()]))).optional(),
         const: z.union([valueZodSchema, z.null()]).optional(),
-        minimum: z.number().optional(),
-        maximum: z.number().optional(),
-        minLength: countZodSchema.optional(),
-        maxLength: countZodSchema.optional(),
+        minimum: orRead(z.number()).optional(),
+        maximum: orRead(z.number()).optional(),
+        exclusiveMinimum: orRead(z.number()).optional(),
+        exclusiveMaximum: orRead(z.number()).optional(),
+        multipleOf: multipleOfZodSchema.optional(),
+        minLength: orRead(countZodSchema).optional(),
+        maxLength: orRead(countZodSchema).optional(),
         pattern: z.string().optional(),
         format: schemaFormatZodSchema.optional(),
         items: schemaZodSchema.optional(),
-        minItems: countZodSchema.optional(),
-        maxItems: countZodSchema.optional(),
+        minItems: orRead(countZodSchema).optional(),
+        maxItems: orRead(countZodSchema).optional(),
         uniqueItems: z.boolean().optional(),
-        required: z.array(z.string()).optional(),
+        required: z
+          .array(z.string(), {
+            error: (issue) =>
+              typeof issue.input === "boolean"
+                ? "`required` goes on the object, as a list of its field names, such as `required: [a]`."
+                : undefined,
+          })
+          .optional(),
+        dependentRequired: dependentRequiredZodSchema.optional(),
+        // How a schema file's fields are read. A variable's values are read as written.
+        ...(projectConfig
+          ? {
+              excluded: z.boolean().optional(),
+              blank: z
+                .enum(["absent", "value"], {
+                  error:
+                    "`blank` is `absent`, so a field left empty counts as missing, or `value`.",
+                })
+                .optional(),
+              trim: z.boolean().optional(),
+            }
+          : {}),
         properties: z.record(z.string(), schemaZodSchema).optional(),
-        additionalProperties: z.union([z.literal(true), schemaZodSchema]).optional(),
+        additionalProperties: additionalPropertiesZodSchema(schemaZodSchema),
         messages: schemaMessagesZodSchema.optional(),
         // Annotations: default?: Value; examples?: Value[];
 
         // Inside a variable's schema, nothing it references may vary.
         schema: getSchemaReferenceZodSchema(schemaKeys, schemasByKey, !!projectConfig).optional(),
-        oneOf: z.array(schemaZodSchema).min(2).optional(),
+        oneOf: z
+          .array(variantZodSchema)
+          .min(2, {
+            error:
+              "`oneOf` takes a value that matches exactly one of its branches, so it needs two or more. With one, write its rules on the node itself.",
+          })
+          .optional(),
         // Schema files change their rules and report issues under conditions, checked by schemaMutations.ts.
         ...(projectConfig
           ? {
               // A list, or at the root a list per environment instead, which schemaMutations.ts
               // says, rather than a type error where a field has a map.
-              mutations: z
-                .union([mutationListZodSchema, z.record(z.string(), mutationListZodSchema)], {
-                  // A list that fails in its entries reports them, through the union's branches.
-                  error: (issue) =>
-                    issue.input === null || typeof issue.input !== "object"
-                      ? "`mutations` must be a list of mutations, or at a schema's root a list per environment."
-                      : undefined,
-                })
-                .optional(),
-              issues: z
-                .union([issueListZodSchema, z.record(z.string(), issueListZodSchema)], {
-                  error: (issue) =>
-                    issue.input === null || typeof issue.input !== "object"
-                      ? "`issues` must be a list of issues, or at a schema's root a list per environment."
-                      : undefined,
-                })
-                .optional(),
+              mutations: entriesZodSchema("mutations", "mutation", mutationListZodSchema),
+              issues: entriesZodSchema("issues", "issue", issueListZodSchema),
             }
           : {}),
       })
@@ -992,24 +1363,38 @@ export function getSchemaZodSchema(
           });
         }
       })
-      .superRefine((data, ctx) => refineEnumMatchesType(data, [], ctx))
-      .superRefine((data, ctx) => refineMinimumMaximum(data, [], ctx))
-      // Schema files are new, so their patterns compile with `u` from the start.
-      .superRefine((data, ctx) =>
-        refineStringLengthPattern(data, [], ctx, projectConfig ? "error" : "warning"),
-      )
-      .superRefine((data, ctx) => refineSchemaFormat(data, [], ctx, schemasByKey))
-      .superRefine((data, ctx) => refineArrayItems(data, [], ctx))
-      .superRefine((data, ctx) => refineSchemaMessages(data, ctx, schemasByKey))
+      .superRefine((data, ctx) => {
+        // Read once for every check of what is written, since it walks the whole node.
+        const plain = withoutReadValues(data);
+        refineEnumMatchesType(plain, [], ctx);
+        refineMinimumMaximum(plain, [], ctx);
+        refineNumberKeywords(plain, [], ctx);
+        // A schema file's variants are checked from outside them, knowing the fields they share.
+        const sharing = variant && !!projectConfig;
+        if (!sharing) refineDependentRequired(data, [], ctx, heldByEveryBranch(data, schemasByKey));
+        if (projectConfig) {
+          refineReadingKeywords(data, ctx, root, schemasByKey);
+          refineVariants(data, ctx, schemasByKey);
+        }
+        // Schema files are new, so their patterns compile with `u` from the start.
+        refineStringLengthPattern(plain, [], ctx, projectConfig ? "error" : "warning");
+        refineSchemaFormat(plain, [], ctx, schemasByKey);
+        refineArrayItems(plain, [], ctx);
+        if (!sharing) refineSchemaMessages(data, ctx, schemasByKey);
+      })
       // Variables check their schemas' `required` names with their values (featureSchema.ts).
       .superRefine((data, ctx) => {
-        if (projectConfig) refineRequiredInClosedObject(data, ctx, builtIns);
+        if (!projectConfig) return;
+        if (variant) return;
+        refineRequiredInClosedObject(data, ctx, schemasByKey, builtIns);
+        refineVariantFields(data, ctx, schemasByKey);
       })
       .check(
         ...requiredMetadataChecks(root ? projectConfig : undefined, "schemas"),
       ) as unknown as z.ZodType<Schema>;
 
   const schemaZodSchema: z.ZodType<Schema> = z.lazy(() => node(false));
+  const variantZodSchema: z.ZodType<Schema> = z.lazy(() => node(false, [], true));
   const fieldVocabularyZodSchema: z.ZodType<Schema> = z.lazy(() => node(false, FIELD_BUILT_INS));
   const optionVocabularyZodSchema: z.ZodType<Schema> = z.lazy(() => node(false, OPTION_BUILT_INS));
 

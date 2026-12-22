@@ -1,0 +1,14 @@
+description: The smallest order a market accepts, in cents
+
+tags:
+  - web
+
+type: integer
+
+defaultValue: 1000
+
+overrides:
+  production:
+    - key: nl
+      conditions: country == 'nl'
+      value: 1500

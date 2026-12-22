@@ -10,14 +10,13 @@ import { build } from "vite";
 
 const rootDir = process.cwd();
 
+// A budget is Terser plus gzip bytes, about five percent above what the package measured when it
+// was set. Raise one deliberately, with the reason in the commit.
 const packages = [
   {
     name: "@featurevisor/sdk",
     entry: path.join(rootDir, "packages/sdk/src/index.ts"),
     fileName: "featurevisor-sdk",
-    // Terser plus gzip bytes. Raise deliberately, with the reason in the commit.
-    // About five percent above the measured size after the evaluation contract:
-    // observeEvaluation, read kinds, key and evaluateEntry.
     budget: 18_850,
     external: [],
   },
@@ -80,18 +79,23 @@ const packages = [
     name: "@featurevisor/schemas",
     entry: path.join(rootDir, "packages/schemas/src/index.ts"),
     fileName: "featurevisor-schemas",
-    // About five percent above the measured size, as the other budgets, after
-    // mutations by environment, nested rules, option schemas and sources, schema
-    // conditions evaluated with modules, and validations as observed evaluations.
-    budget: 14_350,
+    budget: 32_900,
     external: ["@featurevisor/sdk"],
   },
   {
-    name: "@featurevisor/schemas/react",
-    entry: path.join(rootDir, "packages/schemas/src/react.tsx"),
+    name: "@featurevisor/schemas-react",
+    entry: path.join(rootDir, "packages/schemas-react/src/index.tsx"),
     fileName: "featurevisor-schemas-react",
-    budget: 15_650,
-    external: ["react", "react-dom", "@featurevisor/sdk", "@featurevisor/react"],
+    // The hooks alone, since applications install @featurevisor/schemas beside them.
+    budget: 7_300,
+    external: [
+      "react",
+      "react-dom",
+      "@featurevisor/sdk",
+      "@featurevisor/react",
+      "@featurevisor/schemas",
+      "@featurevisor/schemas/internal",
+    ],
   },
   {
     name: "@featurevisor/openfeature-provider-web",

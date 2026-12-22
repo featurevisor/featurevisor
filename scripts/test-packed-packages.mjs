@@ -13,6 +13,7 @@ const packageDirectories = [
   "expressions",
   "sdk",
   "schemas",
+  "schemas-react",
   "signals",
   "react",
   "vue",
@@ -104,7 +105,7 @@ const vue = require("@featurevisor/vue");
 const core = require("@featurevisor/core");
 const nodeProvider = require("@featurevisor/openfeature-provider-node");
 const schemas = require("@featurevisor/schemas");
-const schemasReact = require("@featurevisor/schemas/react");
+const schemasReact = require("@featurevisor/schemas-react");
 
 for (const [name, value] of Object.entries({
   createFeaturevisor: sdk.createFeaturevisor,
@@ -129,7 +130,7 @@ import { FeaturevisorProvider, useVariable as useReactVariable } from "@featurev
 import { setupApp, useVariable as useVueVariable } from "@featurevisor/vue";
 import { FeaturevisorOpenFeatureProvider } from "@featurevisor/openfeature-provider-web";
 import { createSchemas } from "@featurevisor/schemas";
-import { useSchema } from "@featurevisor/schemas/react";
+import { useSchema } from "@featurevisor/schemas-react";
 
 for (const [name, value] of Object.entries({
   createFeaturevisor,

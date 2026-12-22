@@ -1,8 +1,10 @@
 import type { Featurevisor, FeaturevisorModule, FeaturevisorModuleApi } from "@featurevisor/sdk";
 import type { Schema } from "@featurevisor/types";
 import { createSchemas, type Schemas } from "@featurevisor/schemas";
+import { getInternals, isRead, READ_KEYWORDS } from "@featurevisor/schemas/internal";
 
-import { hasOwn, isSchemaNode, mapSchemaChildren } from "../schemaNodes";
+import { AUTHORING_ONLY_FIELDS } from "../builder/schemas";
+import { compiledMutations, hasOwn, isSchemaNode, mapSchemaChildren } from "../schemaNodes";
 import { toUnicodePattern } from "./schemaPatterns";
 
 /** The key the node being checked goes under, which no schema file can have. */
@@ -21,13 +23,23 @@ const noSchemas: Record<string, Schema> = {};
  * holding JSON, which schema files cannot. A pattern that compiles only
  * without the u flag reads as its rewrite, which lint warns about, and one
  * that does not compile is left out, since it has an error of its own and
- * values are not blamed for it.
+ * values are not blamed for it. Keys no datafile delivers, such as
+ * `description`, are left out, as the build leaves them out, since the
+ * package fails closed on any key it does not read, and so is a keyword whose
+ * value is read, which only an application's context answers. Mutations are
+ * compiled, as a datafile carries them, since the package applies operations.
  */
 function forEngine(node: unknown): unknown {
   if (!isSchemaNode(node)) return node;
   const copy: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(mapSchemaChildren(node, forEngine))) {
-    if (key === "type" && value === "json") copy[key] = "string";
+  for (const [key, value] of Object.entries(mapSchemaChildren(node, (child) => forEngine(child)))) {
+    if (AUTHORING_ONLY_FIELDS.includes(key)) continue;
+    // Whether a field applies is a form's, so a file's value gives every field its schema requires.
+    if (key === "excluded") continue;
+    // A limit read when validating is none lint can hold a value to.
+    if (READ_KEYWORDS.includes(key) && isRead(value)) continue;
+    if (key === "mutations") copy[key] = compiledMutations(value);
+    else if (key === "type" && value === "json") copy[key] = "string";
     else if (key === "pattern" && typeof value === "string") {
       const unicode = toUnicodePattern(value);
       if (unicode !== undefined) copy[key] = unicode;
@@ -71,7 +83,10 @@ function engineFor(schemasByKey: Record<string, Schema>): Engine {
     on: () => () => {},
     getContext: () => ({}),
   } as unknown as Featurevisor;
-  const engine = { entries, s: createSchemas(f) };
+  const s = createSchemas(f);
+  // Lint holds what a file writes to the rules, as it is written. How input is read is a form's.
+  getInternals(s).readAsWritten();
+  const engine = { entries, s };
   engines.set(schemasByKey, engine);
   return engine;
 }

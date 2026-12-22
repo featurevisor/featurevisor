@@ -1,0 +1,22 @@
+description: How to reach someone, by an email address or a phone number
+
+tags:
+  - web
+
+type: object
+
+properties:
+  email:
+    type: string
+  phone:
+    type: string
+
+issues:
+  - key: unreachable
+    conditions:
+      - input: email
+        operator: notExists
+      - input: phone
+        operator: notExists
+    path: phone
+    message: Give an email address or a phone number

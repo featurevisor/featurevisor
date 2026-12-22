@@ -50,6 +50,7 @@ export type {
   PackageEvaluationOptions,
   PackageEvaluationRequest,
   PackageEvaluationScope,
+  PackageRead,
   PackageEvaluationType,
   PackageEvaluations,
 } from "./modules.js";

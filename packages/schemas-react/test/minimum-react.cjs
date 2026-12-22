@@ -6,12 +6,12 @@ const React = require("react");
 const renderer = require("react-test-renderer");
 const { createFeaturevisor } = require("@featurevisor/sdk");
 const { FeaturevisorProvider } = require("@featurevisor/react");
-const { useSchema, useValidation } = require("@featurevisor/schemas/react");
+const { useSchema, useValidation } = require("@featurevisor/schemas-react");
 
 assert.equal(React.version, "16.8.0");
 // Without it, the hooks read while rendering and listen in an effect.
 assert.equal(React.useSyncExternalStore, undefined);
-const schemasRequire = createRequire(require.resolve("@featurevisor/schemas/react"));
+const schemasRequire = createRequire(require.resolve("@featurevisor/schemas-react"));
 assert.equal(schemasRequire("react"), React);
 assert.equal(schemasRequire("@featurevisor/react"), require("@featurevisor/react"));
 
@@ -62,7 +62,7 @@ async function main() {
       assert.ok(++renders <= 40, "hooks failed to settle");
       const signUp = useSchema("signUp");
       const field = useValidation(signUp.field("username"), username);
-      const coupon = useValidation("coupon", "ABCD1234");
+      const coupon = useValidation(useSchema("coupon"), "ABCD1234");
       return React.createElement(
         "output",
         null,
@@ -108,7 +108,7 @@ async function main() {
       await Promise.resolve();
       assert.equal(listeners.active, 0, "unmount must release every datafile listener");
       console.log(
-        `@featurevisor/schemas/react on React ${React.version} passed (StrictMode=${strict}, ${renders} renders)`,
+        `@featurevisor/schemas-react on React ${React.version} passed (StrictMode=${strict}, ${renders} renders)`,
       );
     } finally {
       if (view) {

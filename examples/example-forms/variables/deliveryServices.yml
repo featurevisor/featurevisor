@@ -1,0 +1,27 @@
+description: The delivery services each country offers
+
+type: object
+
+additionalProperties:
+  type: array
+  items:
+    type: string
+
+defaultValue:
+  nl:
+    - standard
+    - express
+    - sameDay
+  de:
+    - standard
+    - express
+  be:
+    - standard
+  ch:
+    - standard
+
+overrides:
+  - key: payingAccounts
+    conditions: payingAccounts
+    mutate:
+      ch:append: express

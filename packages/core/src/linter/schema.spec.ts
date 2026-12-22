@@ -113,7 +113,7 @@ describe("portable timestamp format", () => {
     },
   );
 
-  it.each(["email", "date", "", 42, null, true, {}])("rejects format %j", (format) => {
+  it.each(["phone", "", 42, null, true, {}])("rejects format %j", (format) => {
     expect(getSchemaZodSchema().safeParse({ type: "string", format }).success).toBe(false);
   });
 
@@ -257,14 +257,17 @@ describe("schema.ts :: valueZodSchema and propertyTypeEnum", () => {
       }
     });
 
-    it.each([
-      ["date", "Use `format: date-time`"],
-      ["email", "Featurevisor supports format: date-time and semver."],
-    ])("rejects unsupported format %s", (format, message) => {
-      const result = getSchemaZodSchema().safeParse({ type: "string", format });
-      expect(result.success).toBe(false);
-      if (!result.success) expect(result.error.issues[0].message).toContain(message);
-    });
+    it.each(["phone", "email", "uri", "uuid"])(
+      "sends unsupported format %s to a pattern",
+      (format) => {
+        const result = getSchemaZodSchema().safeParse({ type: "string", format });
+        expect(result.success).toBe(false);
+        if (!result.success)
+          expect(result.error.issues[0].message).toBe(
+            `Unsupported format "${format}". Featurevisor supports format: date, date-time and semver. Write any other shape of text as a \`pattern\`.`,
+          );
+      },
+    );
 
     it("checks semver literals against the version grammar", () => {
       const ok = getSchemaZodSchema().safeParse({
@@ -327,7 +330,7 @@ describe("schema.ts :: refineEnumMatchesType", () => {
     expect(issues.some((i) => issueMessage(i).includes("index 1"))).toBe(true);
   });
 
-  it("recurses into items and adds issue for enum mismatch in items", () => {
+  it("leaves items to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineEnumMatchesType(
       {
@@ -337,11 +340,10 @@ describe("schema.ts :: refineEnumMatchesType", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["items", "enum", 1]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into properties and adds issue for enum mismatch in property", () => {
+  it("leaves properties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineEnumMatchesType(
       {
@@ -353,11 +355,10 @@ describe("schema.ts :: refineEnumMatchesType", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["properties", "level", "enum", 2]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into oneOf branches", () => {
+  it("leaves oneOf branches to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineEnumMatchesType(
       {
@@ -369,11 +370,10 @@ describe("schema.ts :: refineEnumMatchesType", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["oneOf", 1, "enum", 1]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into additionalProperties", () => {
+  it("leaves additionalProperties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineEnumMatchesType(
       {
@@ -383,8 +383,7 @@ describe("schema.ts :: refineEnumMatchesType", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["additionalProperties", "enum", 1]);
+    expect(issues).toHaveLength(0);
   });
 
   it("does nothing when schema is null or not an object", () => {
@@ -447,7 +446,7 @@ describe("schema.ts :: refineMinimumMaximum", () => {
     expect(issues).toHaveLength(0);
   });
 
-  it("recurses into items", () => {
+  it("leaves items to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineMinimumMaximum(
       {
@@ -457,11 +456,10 @@ describe("schema.ts :: refineMinimumMaximum", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["items", "minimum"]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into additionalProperties", () => {
+  it("leaves additionalProperties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineMinimumMaximum(
       {
@@ -471,8 +469,7 @@ describe("schema.ts :: refineMinimumMaximum", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["additionalProperties", "minimum"]);
+    expect(issues).toHaveLength(0);
   });
 });
 
@@ -532,7 +529,7 @@ describe("schema.ts :: refineStringLengthPattern", () => {
     expect(issueMessage(issues[0])).toContain("index 1");
   });
 
-  it("recurses into items and properties", () => {
+  it("leaves items and properties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineStringLengthPattern(
       {
@@ -544,11 +541,10 @@ describe("schema.ts :: refineStringLengthPattern", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["properties", "code", "minLength"]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into additionalProperties", () => {
+  it("leaves additionalProperties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineStringLengthPattern(
       {
@@ -558,8 +554,7 @@ describe("schema.ts :: refineStringLengthPattern", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["additionalProperties", "minLength"]);
+    expect(issues).toHaveLength(0);
   });
 });
 
@@ -617,7 +612,7 @@ describe("schema.ts :: refineArrayItems", () => {
     expect(issues[0].path).toEqual(["enum", 1]);
   });
 
-  it("recurses into items", () => {
+  it("leaves items to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineArrayItems(
       {
@@ -627,11 +622,10 @@ describe("schema.ts :: refineArrayItems", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["items", "minItems"]);
+    expect(issues).toHaveLength(0);
   });
 
-  it("recurses into additionalProperties", () => {
+  it("leaves additionalProperties to the child node, which runs it itself", () => {
     const { issues, ctx } = createRefinementCtx();
     refineArrayItems(
       {
@@ -646,8 +640,7 @@ describe("schema.ts :: refineArrayItems", () => {
       [],
       ctx,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["additionalProperties", "minItems"]);
+    expect(issues).toHaveLength(0);
   });
 });
 
@@ -934,5 +927,76 @@ describe("schema.ts :: getSchemaZodSchema", () => {
         .join(" ");
       expect(messages).toMatch(/unrecognized|invalidKey/i);
     });
+  });
+});
+
+describe("numbers and keys that belong together", () => {
+  const problems = (schema: object) => {
+    const result = getSchemaZodSchema().safeParse(schema);
+    return result.success
+      ? []
+      : result.error.issues.map(({ path, message }) => [path.join("."), message]);
+  };
+
+  it("takes exclusive bounds, multiples and dependentRequired", () => {
+    expect(
+      problems({
+        type: "object",
+        properties: {
+          deposit: { type: "integer", exclusiveMinimum: 0, multipleOf: 5, enum: [5, 10] },
+          rating: { type: "number", minimum: 0, exclusiveMaximum: 5 },
+        },
+        dependentRequired: { deposit: ["rating"], rating: ["deposit"] },
+      }),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [{ type: "string", exclusiveMinimum: 1 }, "exclusiveMinimum", "goes with `type: integer`"],
+    [{ type: "number", multipleOf: 5 }, "multipleOf", "goes with `type: integer`"],
+    [{ type: "integer", multipleOf: 0.5 }, "multipleOf", "takes an integer, since a fraction"],
+    [{ type: "integer", multipleOf: 0 }, "multipleOf", "above 0"],
+    [{ type: "integer", exclusiveMinimum: 5, maximum: 5 }, "exclusiveMinimum", "No value is above"],
+    [{ type: "number", minimum: 5, exclusiveMaximum: 5 }, "minimum", "No value is at least"],
+    [{ type: "integer", exclusiveMinimum: 5, const: 5 }, "const", "5 is not above"],
+    [{ type: "integer", exclusiveMaximum: 5, enum: [4, 5] }, "enum.1", "5 is not below"],
+    [{ type: "integer", multipleOf: 5, enum: [5, 6] }, "enum.1", "6 is not a multiple of"],
+  ])("refuses %j", (schema, path, message) => {
+    expect(problems(schema)).toEqual([[path, expect.stringContaining(message)]]);
+  });
+
+  it("refuses keys an object cannot have, and a key that brings itself or one twice", () => {
+    const object = (dependentRequired: object, rest: object = {}) => ({
+      type: "object",
+      properties: { street: { type: "string" }, city: { type: "string" } },
+      dependentRequired,
+      ...rest,
+    });
+    expect(
+      problems(object({ stret: ["city"], street: ["street", "city", "city", "cty"] })),
+    ).toEqual([
+      [
+        "dependentRequired.stret",
+        expect.stringContaining('Unknown field "stret". Did you mean "street"?'),
+      ],
+      ["dependentRequired.street.0", "`street` cannot bring itself."],
+      ["dependentRequired.street.2", "`city` is listed twice."],
+      ["dependentRequired.street.3", expect.stringContaining('Unknown field "cty"')],
+    ]);
+    // An object open to other keys can name ones it does not describe.
+    expect(problems(object({ other: ["more"] }, { additionalProperties: true }))).toEqual([]);
+    expect(problems(object({ street: [] }))).toEqual([
+      ["dependentRequired.street", expect.stringContaining("List at least one key")],
+    ]);
+    expect(problems({ type: "string", dependentRequired: { a: ["b"] } })).toEqual([
+      ["dependentRequired", "`dependentRequired` goes with `type: object`."],
+    ]);
+  });
+
+  it("checks literals of format: date", () => {
+    expect(problems({ type: "string", format: "date", const: "2026-02-28" })).toEqual([]);
+    expect(
+      problems({ type: "string", format: "date", enum: ["2026-02-28", "2026-02-30"] }),
+    ).toEqual([["enum.1", expect.stringContaining("format: date")]]);
   });
 });

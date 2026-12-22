@@ -15,6 +15,17 @@ function createFeatureFixture(overrides: Partial<ParsedFeature> = {}): ParsedFea
   };
 }
 
+/** What lint reads of a project to hold specs to its rules, which listing for native runners does. */
+function definitionsFor(segments: string[]) {
+  return {
+    listFeatures: async () => [],
+    listSegments: async () => segments,
+    listTargets: async () => [],
+    listVariables: async () => [],
+    listSchemas: async () => [],
+  };
+}
+
 describe("core: list", function () {
   test.each([false, true])(
     "marks compositions only in text output (pretty: %s)",
@@ -122,6 +133,7 @@ describe("core: list", function () {
   });
   test("versions execution output without changing ordinary listings", async () => {
     const datasource = {
+      ...definitionsFor(["nl", "de"]),
       listTests: async () => [],
       listScenarios: async () => ["journeys.audience"],
       readScenario: async () => ({
@@ -241,6 +253,7 @@ describe("core: list", function () {
       };
       const before = JSON.stringify(definitions);
       const datasource = {
+        ...definitionsFor(Object.keys(definitions)),
         listTests: async () => (entityType === "segment" ? ["audience"] : []),
         readTest: async () => ({
           segment: "audience",
@@ -293,6 +306,7 @@ describe("core: list", function () {
         projectConfig: {} as any,
         options: { applyMatrix: true, executionProtocol: true },
         datasource: {
+          ...definitionsFor(["a", "b"]),
           listTests: async () => ["a"],
           listScenarios: async () => [],
           readTest: async () => ({
@@ -306,7 +320,8 @@ describe("core: list", function () {
       "test",
     );
     expect(Object.keys(test._segments)).toEqual(["a", "b"]);
-    expect(readSegment).toHaveBeenCalledTimes(2);
+    // Once each to hold the spec to lint's rules, and once each to discover them.
+    expect(readSegment).toHaveBeenCalledTimes(4);
   });
   test("excludes features with missing tags when tag filter is provided", async function () {
     const datasource = {
@@ -1552,5 +1567,49 @@ describe("core: list", function () {
     expect(output).toContain("\u001b[33mB\u001b[0m");
     expect(output).toContain("\u001b[32mmB\u001b[0m");
     log.mockRestore();
+  });
+
+  test("shows what schemas add to each datafile once one delivers any", async function () {
+    const log = jest.spyOn(console, "log").mockImplementation();
+    const schemas = {
+      count: 1,
+      size: 900,
+      gzipSize: 300,
+      byKey: [{ key: "signUp", size: 900, gzipSize: 310 }],
+    };
+    const datasource = {
+      listDatafiles: async () => [
+        { path: "featurevisor-web.json", size: 2048, gzipSize: 800, schemas },
+        { path: "featurevisor-worker.json", size: 1024, gzipSize: 512 },
+      ],
+    };
+
+    await listProject({
+      rootDirectoryPath: "",
+      projectConfig: {} as any,
+      datasource: datasource as any,
+      options: { datafiles: true },
+    });
+
+    const output = log.mock.calls
+      .map(([message]) => message)
+      .join("\n")
+      .replace(/\u001b\[[0-9;]*m/g, "");
+    expect(output).toMatch(/Size\s+Gzip\s+Schemas \(gzip\)/);
+    expect(output).toMatch(/featurevisor-web\.json\s+2\.00 kB\s+800\.00  B\s+300\.00  B/);
+    expect(output).toMatch(/featurevisor-worker\.json\s+1\.00 kB\s+512\.00  B\n/);
+    expect(output).toMatch(/Largest schemas \(gzip\)\n\s+signUp\s+310\.00 B/);
+    log.mockRestore();
+  });
+
+  test("lists messages with --schemas alone", async function () {
+    await expect(
+      listProject({
+        rootDirectoryPath: "",
+        projectConfig: {} as any,
+        datasource: {} as any,
+        options: { features: true, messages: true },
+      }),
+    ).rejects.toThrow("Option --messages can only be used with --schemas.");
   });
 });

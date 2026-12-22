@@ -9,6 +9,7 @@ import type {
   Test,
   DatafileContent,
   TestResult,
+  TestSpecRefusal,
 } from "@featurevisor/types";
 import type { Evaluation } from "@featurevisor/sdk";
 
@@ -31,6 +32,7 @@ import { FeaturevisorCLIError, formatFeaturevisorCLIError } from "../error";
 import { createCoverageCollector } from "./coverage";
 import { getTestDatafileKey } from "./datafileKey";
 import { createTestInputSnapshot, getTestInputFingerprint } from "./provenance";
+import { describeSpecRefusal } from "../list/specRefusals";
 import {
   createTestReport,
   createReportSpec,
@@ -71,6 +73,44 @@ export interface ExecutionResult {
 }
 
 export type DatafileContentByKey = Map<string, DatafileContent>;
+
+/**
+ * A spec lint refuses, as a result: each of its cases fails with what lint
+ * says of its own assertion and of the spec, at its place in the file, and
+ * nothing is evaluated. A spec without a case still fails, with one, and
+ * with every refusal.
+ */
+function getRefusedTestResult(
+  test: Test,
+  type: TestResult["type"],
+  key: string,
+  refusal: TestSpecRefusal[],
+): TestResult {
+  const source = test._test?.source || test.key || "";
+  const errorsOf = (refusals: TestSpecRefusal[]) =>
+    refusals.map((each) => ({
+      type: "spec" as const,
+      expected: "a spec lint takes",
+      actual: each.message,
+      message: describeSpecRefusal(source, each),
+      details: { code: "invalid_test_spec", specPath: each.path },
+    }));
+  const assertions = Array.isArray(test.assertions) ? test.assertions : [];
+  return {
+    type,
+    key,
+    passed: false,
+    duration: 0,
+    assertions: (assertions.length > 0 ? assertions : [{}]).map(
+      (assertion: { description?: string; _case?: { refusal?: TestSpecRefusal[] } }) => ({
+        description: assertion.description || "Refused by lint",
+        duration: 0,
+        passed: false,
+        errors: errorsOf(assertion._case?.refusal || refusal),
+      }),
+    ),
+  };
+}
 
 export function filterTestForTargets(test: Test, selectedTargetKeys?: string[]): Test | undefined {
   if (!selectedTargetKeys) return test;
@@ -189,8 +229,11 @@ export async function executeTest(
     return executionResult;
   }
 
-  let testResult;
-  if (type === "schema") {
+  let testResult: TestResult;
+  const refusal = test._test?.refusal;
+  if (refusal) {
+    testResult = getRefusedTestResult(test, type, key, refusal);
+  } else if (type === "schema") {
     testResult = await testSchema(datasource, tAsSchema, options, datafileContentByKey);
   } else if (type === "segment") {
     testResult = await testSegment(datasource, tAsSegment, options, datafileContentByKey);
@@ -310,12 +353,19 @@ export async function testProject(
   }
 
   // Validate and select cases before building datafiles, including when searching sets.
+  // The builder inflates by deps.options, so the listing knows specs may name what it adds.
   const tests = await listEntities<Test>(
     {
       rootDirectoryPath,
       projectConfig,
       datasource,
-      options: { ...options, applyMatrix: true, executionMetadata: true },
+      options: {
+        ...options,
+        inflate: deps.options.inflate || options.inflate,
+        refuseInvalidSpecs: true,
+        applyMatrix: true,
+        executionMetadata: true,
+      },
     },
     "test",
   );

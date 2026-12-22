@@ -140,6 +140,23 @@ describe("project build selections", () => {
       ),
     ).toBe(true);
   });
+  it("prints every schema without a target, and only a target's with one", async () => {
+    const deps = project();
+    write("schemas/guest.json", { description: "A guest", type: "string", tags: ["web"] });
+    write("schemas/order.json", { description: "An order", type: "string" });
+    write("targets/web.json", { description: "Web", tag: "web" });
+    const printed = async (options: object) => {
+      const print = console.log as jest.Mock;
+      print.mockClear();
+      await buildProjectSets(deps, { json: true, ...options });
+      return Object.keys(JSON.parse(print.mock.calls[0][0]).schemas || {});
+    };
+
+    expect(await printed({})).toEqual(["guest", "order"]);
+    expect(await printed({ target: ["web"] })).toEqual(["guest"]);
+    expect(await printed({ target: ["all"] })).toEqual([]);
+    expect(await printed({ feature: "ready" })).toEqual([]);
+  });
   it("requires a configured environment for single datafile operations", async () => {
     const deps = project(["staging", "production"]);
     await expect(buildProjectSets(deps, { json: true })).rejects.toMatchObject({

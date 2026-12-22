@@ -165,6 +165,40 @@ describe("Featurevisor public API: modules and diagnostics", () => {
     expect(getRevision?.()).toBe("next");
   });
 
+  it("counts every change before a listener hears of it", () => {
+    let getGeneration = () => 0;
+    const heard: Array<[string, number]> = [];
+    const sdk = createFeaturevisor({ logLevel: "fatal", datafile });
+    const events = [
+      "datafile_set",
+      "context_set",
+      "sticky_features_set",
+      "sticky_variables_set",
+    ] as const;
+    // Registered before the module, so none of them waits for it.
+    for (const event of events) sdk.on(event, () => heard.push([event, getGeneration()]));
+    sdk.addModule({ name: "count", setup: (api) => (getGeneration = api.getGeneration!) });
+
+    const changes = [
+      () => sdk.setDatafile(createDatafile({ revision: "modules" })),
+      () => sdk.setContext({ country: "nl" }),
+      () => sdk.setStickyFeatures({ experiment: { enabled: true } }),
+      () => sdk.setStickyVariables({ title: "Hello" }),
+    ];
+    let last = getGeneration();
+    changes.forEach((change, at) => {
+      change();
+      expect(heard[at]).toEqual([events[at], getGeneration()]);
+      expect(getGeneration()).toBeGreaterThan(last);
+      last = getGeneration();
+    });
+    sdk.isEnabled("experiment");
+    expect(getGeneration()).toBe(last);
+    expect(heard).toHaveLength(4);
+    sdk.addModule({ name: "another" });
+    expect(getGeneration()).toBeGreaterThan(last);
+  });
+
   it("removes named modules through both removeModule and addModule unsubscribe", async () => {
     let calls = 0;
     const closed: string[] = [];

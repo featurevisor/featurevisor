@@ -135,6 +135,50 @@
             ]
           }
         ]
+      },
+      "contact": {
+        "hash": "s4",
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          }
+        },
+        "issues": [
+          {
+            "key": "contactMissing",
+            "conditions": [
+              {
+                "input": "email",
+                "operator": "notExists"
+              },
+              {
+                "input": "phone",
+                "operator": "notExists"
+              }
+            ],
+            "path": "email",
+            "message": "Give a phone number or an email"
+          },
+          {
+            "key": "contactMissing",
+            "conditions": [
+              {
+                "input": "email",
+                "operator": "notExists"
+              },
+              {
+                "input": "phone",
+                "operator": "notExists"
+              }
+            ],
+            "path": "phone",
+            "message": "Give a phone number or an email"
+          }
+        ]
       }
     }
   },
@@ -368,6 +412,46 @@
             "valid": true,
             "hash": "s1",
             "issues": []
+          }
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "an issues entry's issue is observed with the entry's key, so two entries at one path are told apart",
+      "schema": "contact",
+      "value": {},
+      "issues": [
+        {
+          "path": ["email"],
+          "code": "refine"
+        },
+        {
+          "path": ["phone"],
+          "code": "refine"
+        }
+      ],
+      "observations": [
+        {
+          "type": "schema",
+          "key": "contact",
+          "source": "application",
+          "reason": "invalid",
+          "value": {
+            "valid": false,
+            "hash": "s4",
+            "issues": [
+              {
+                "path": ["email"],
+                "code": "refine",
+                "refine": "contactMissing"
+              },
+              {
+                "path": ["phone"],
+                "code": "refine",
+                "refine": "contactMissing"
+              }
+            ]
           }
         }
       ],

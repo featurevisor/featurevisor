@@ -448,7 +448,9 @@ first read for schema "4" and on loading for schema "2", so evaluations pay
 nothing. Report `condition_unsupported` at warn level once per entity load,
 with details holding entityType, entityKey, construct, a free text description
 of the first construct found, and featurevisorVersion when the datafile has
-one. Package conditions are checked the first time each conditions object is
+one. A description that lists an object's keys lists them in order of code
+points, and of several keys a kind does not list it names the first in that
+order, since several languages keep no written order of a map's keys. Package conditions are checked the first time each conditions object is
 matched with each set of reader names, since a leaf only a reader answers is
 unknown without that reader, and report the same code with the package's
 type, and its key when given, as entityType and entityKey. Each entry
@@ -602,14 +604,20 @@ three digits, without rounding, for millisecond precision. Invalid
 operands make both `before` and `after` false; they must not roll into another
 month. CLI validation uses the same format for authored operands and test checks.
 
+`before` and `after` also read a date alone, exactly `YYYY-MM-DD` for a day that
+exists, on either side, as midnight UTC of that day. Two dates then compare as
+calendar days, and a date with a timestamp as that midnight against the instant.
+Nothing else reads one: a value with `format: date-time` is a timestamp, and one
+with `format: date` a date alone.
+
 Native date values are accepted only when they represent an instant, with a time
 and an offset or UTC. They use the same calendar range and millisecond precision
 as strings, including fractions before the Unix epoch. Where a native type
 retains a local year or explicit offset, the written year must also be within
 0001 to 9999 and the offset magnitude must not exceed 14 hours. Native offset
 precision is retained when converting to UTC, before truncating milliseconds.
-Date only or timezone
-free values are not timestamps. Plain Ruby `Date`, Python `date` and naive
+Native values without a time or a timezone
+are not timestamps, and a date alone is read from text only. Plain Ruby `Date`, Python `date` and naive
 `datetime`, Java `LocalDate` and `LocalDateTime`, .NET `DateOnly` and unspecified
 `DateTime`, and Elixir `Date` and `NaiveDateTime` do not match date comparisons.
 
@@ -630,7 +638,7 @@ free values are not timestamps. Plain Ruby `Date`, Python `date` and naive
 Go's zero `time.Time` is the valid instant at the start of year 0001, not a
 missing date. Omit the context entry or use a nil pointer for an unknown date.
 
-Authoring lint restricts date only attribute schemas to `before`, `after`,
+Authoring lint restricts date and timestamp attribute schemas to `before`, `after`,
 `exists`, `notExists`, `isNull` and `notNull`. It validates date enum and const
 literals as timestamps. Variable schemas may constrain strings with
 `format: date-time`; this remains an authoring constraint, not a datafile field.
@@ -972,17 +980,22 @@ evaluates a flag. The request's context is merged over the instance's, then
 every module's `beforeEvaluation` runs in registration order with the
 package's `type`, such as `schema`, its entry's `key` and that context, so a
 module that adds or changes context does so for every condition the package
-answers, as it does for flags. The callback gets the resulting context and a
-`matchConditions` bound to it and to one dependency session, whose requester is
-the entry. `bucketKey` and `bucketValue` do not run. `evaluate` answers for
-the entry, as "The evaluation contract" describes. `read` reads without
-answering, such as describing a form field: the callback's result is returned
-as it is, `afterEvaluation` and `observeEvaluation` do not run, and a condition
-that fails only fails itself. A feature or variable leaf is evaluated as itself, with
-its own modules, never with the package's key or readers. `matchConditions`
-called outside an evaluation runs no module phases. `sdk-package-conditions.json`
-pins these answers for every SDK with a package, each case answered in a
-package evaluation, some with a module that adds context.
+answers, as it does for flags. The callback gets the resulting context, and a
+`matchConditions` and a `read` bound to it and to one dependency session, whose
+requester is the entry. The scope's `read(source)` gives what a condition's
+`valueFrom` reads, an attribute or a global or feature's variable with its path,
+and nothing for one with no value, which differs from null. A read that fails,
+such as a dependency cycle, fails as a condition does: the whole of `evaluate`,
+and in `read` only itself, as no value with an `evaluation_error`. `bucketKey`
+and `bucketValue` do not run. `evaluate` answers for the entry, as "The
+evaluation contract" describes. `read` reads without answering, such as
+describing a form field: the callback's result is returned as it is,
+`afterEvaluation` and `observeEvaluation` do not run, and a condition that fails
+only fails itself. A feature or variable leaf is evaluated as itself, with its
+own modules, never with the package's key or readers. `matchConditions` called
+outside an evaluation runs no module phases. `sdk-package-conditions.json` pins
+these answers for every SDK with a package, each case answered in a package
+evaluation, some with a module that adds context.
 
 ## The evaluation contract
 
@@ -1094,13 +1107,212 @@ these behaviours sit beside them:
   closed with a `refineError` issue and a `schema_reference_depth`
   diagnostic. A loop of references at one value, which lint rejects, reaches
   the limit too.
+- What a request can make a validation do is bounded by its size. A branch of
+  a `oneOf` judges a value once per validation, whichever branches lead to it,
+  so a schema whose branches lead back to it takes as long as the value is
+  big, not twice as long with every level. A path of more than 256 steps
+  reaches nothing a form holds: `fromFormData` skips a longer name, a field
+  with a longer path is judged alone, whatever the view holds, and has no
+  `dependents`. An issue's place is found among many others without comparing
+  the two lists, and a package keeps the rules of at most 256 combinations of
+  a node's mutations, since a value chooses the combination. `limits` in
+  `schemas-datafile.json` pins what each answers, in the time a test has.
 - A `type` the package does not know fails every value with a `type` issue.
 - A field's handle given no value, `undefined` in JavaScript, reads the field
   as absent. It passes unless the object around the field requires it, and
   then reports `required` with the params validating the whole value gives.
+- A value is read before any rule sees it, and every rule, condition, lookup,
+  entry and check in code sees what was read. Reading never changes the value
+  given, and shares with it whatever it leaves as it is, the value itself where
+  that is all of it. Reading does three things, at any depth:
+  - A field whose node says `excluded: true`, beside a reference too, is not
+    there. It is also never required, whatever lists it, and no entry reports
+    on it or on a field inside it. `excluded` is set on a field in
+    `properties` only.
+  - A field whose node, or the schema it references, says `blank: absent` is
+    not there when it holds null, a number that is not one (`NaN`), or text
+    that is empty or all white space. The value itself and a list's items are
+    never absent, so they are read as given.
+  - Text whose node says `trim: true` has no white space around it, a list's
+    items included. Text left empty is a value unless `blank` says otherwise.
+  - A field in `properties` that holds an object, its own, through a reference,
+    a nullable one or one with variants, is not there when, read, it holds no
+    value at all and the object it sits in does not require it, by `required`
+    or by `dependentRequired`. So an optional group nobody filled in asks for
+    none of its fields. A value that is `false` or `0` is a value. A list's
+    rows and an open object's values are values, so they are never absent.
+  - In a view, a field whose object the input does not hold, or holds with no
+    value once read, is not asked for, as validating the whole input does not
+    ask for it, though its constraints still say what the object requires.
+- White space is U+0009 to U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A,
+  U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF, the set `\s` matches.
+- A `oneOf` has **variants** when every branch is an object, through a reference
+  too, and one field has a `const` in each that no other has, a text, a number or
+  a boolean. Of several such fields, which lint refuses, take the first by name.
+  The node is then one object for a value: the fields, `required` and
+  `dependentRequired` beside the `oneOf`, with those of the branch whose `const`
+  the value holds, under the branch's messages, mutations and issues. A branch's
+  mutation changes what is the branch's own, so one that sets `required` leaves
+  the shared keys required.
+  - The field that tells variants apart is always required, and takes any
+    variant's `const`: a missing one is a `required` issue, and one no branch has an
+    `enum` issue with every `const` as its options, titled by each branch's
+    `title`. What the node says of the field beside its `oneOf`, such as a title of
+    its own, goes with it. Until it is chosen, only the shared fields are judged,
+    and no key is an extra one.
+  - A field that only variants the value is not have is not there, as an
+    excluded one is not: it is left over from another choice, or was filled in
+    before one was made. A view gives its handle `excluded: true`, and no entry
+    reports on it.
+  - A variant can have variants of its own.
+- An object that can be null, a `oneOf` of the object and `const: null`, has the
+  object's fields, whether the value is null now or not.
+- Under any other `oneOf`, a value is read as the one branch that takes its kind says. A
+  value whose kind several branches take is left as given, and each branch
+  then judges it as that branch reads it. Validating answers with it as the one
+  branch that took it read it.
+- A node's mutations match the value as it is read, and can change how it is
+  read. Reading starts with the mutations that match the value given, and
+  reads that value again, from the start, with those that match what was read,
+  until the same ones match, at most once per mutation and once more. The last
+  of those readings stands, settled or not. Lint refuses a mutation that undoes
+  what it matched: one that takes a field away because it is there, by
+  `excluded` or by changing which variants there are, or asks for an object
+  because it is absent. What is left are mutations that write one list in turn.
+- A value without issues answers with what was read, so nothing in it went
+  unchecked: `validate`'s value, what `parse` returns and a Standard Schema's
+  output are one and the same. Read it once, when validating, rather than again
+  for the answer, since a datafile or a context can change while a check waits.
+  A field's handle answers with its part, which is nothing for one that is not
+  there. Reading a branch's part for the answer matches no mutation again: what
+  matched when judging the value still does.
+- `withInput(input)` on a field's handle from a view, whose path names one
+  place in the view's input, keeps the view's whole input and replaces that
+  field's value with `input`, so the mutations of the objects around it still
+  read the rest. On any other field's handle the view starts at the field, and
+  having no input for what is around it, nothing around it makes the field
+  excluded, so it is judged rather than let through.
+- A field's handle from a view, whose path names one place in the view's
+  input, validates its value in that place: its own node's rules, then the
+  `issues` entries of the objects above it, from the view's root down, whose
+  `path` is the field or lies inside it, judged on the view's whole input as
+  validating it would, with their paths starting at the field. A field's
+  handle outside a view runs only its own node's entries.
+- A view's `payload` is its input as read, before anything judges it, and a
+  field's is its part of that, or nothing for one that is not there. Reading it
+  again gives the same. A handle's `excluded` is whether the field, or one it sits
+  in, does not apply. Its constraints and options describe it as if it did,
+  and `progress` leaves it out. `progress` counts the fields that take a value,
+  never an object: a required object's own required fields count instead,
+  whether it holds a value yet or not. A field is missing when it has no value,
+  when it is a list with nothing in it, or when its value, or every item of a
+  list of choices, is no longer one of its choices, those a keyword reads
+  included, such as a list a lookup gives for the country chosen. `progress` lists an
+  object's keys in the order `required` lists them, then those
+  `dependentRequired` brings, and then what the objects in it ask for and what
+  the fields hold, by field name in order of code points, rows by index, and
+  after the fields `properties` lists, the values of an open object's other
+  keys, in the same order. A schema that holds itself counts at every depth its
+  value reaches, as validation asks for it there, down to the depth where
+  validation stops. No SDK needs the order a datafile's maps were written in.
+- A key an open object requires, which `properties` does not list, is worded
+  by its own key in `messages`, and its value's rules by `"*"`, alike when the
+  whole value is validated and when a field's handle validates the key, and a
+  form's messages, in the same shape, win over the schema's. An issue about a
+  value of an open object carries its key as `params.key`, never over a
+  `key` the issue has of its own, so a message can name it, alike in both and
+  for a rule, an entry and a check.
+- A key of an open object that allows any value, `additionalProperties:
+true`, is a field no rule judges: `field` gives its handle, which takes any
+  value and has no constraints, and form data reads its text as it is. Before
+  a value chooses one of a node's variants, any key is allowed, but only the
+  keys the variants have are fields.
+- A list's constraints are `multiple: true`, with its `minItems` and
+  `maxItems` as numbers where it has them, read ones included, so a form can
+  stop adding rows at the limit and count them.
+- `exclusiveMinimum` and `exclusiveMaximum` refuse their own value.
+  `multipleOf` holds an integer above 0 and judges the remainder of dividing
+  two doubles, which is exact for integers up to 2^53.
+- `dependentRequired` requires each key listed for a key the object has. A key
+  whose value is null is there. Each missing key is one `required` issue, with
+  the first key by name, in order of code points, that brings it as
+  `params.dependentOn`, and without it when `required` lists the key itself.
+- A `format` names text that operators compare, and there are three. `date` is
+  `YYYY-MM-DD` for a day that exists, in years 0001 to 9999. `date-time` and
+  `semver` are what date comparisons and version operators read. Any other shape
+  of text, such as an email address, is a project's own `pattern`.
+- A bound, a length, a count or an `enum` can hold a map in place of its value,
+  which is read when validating, in the schema's evaluation, as `valueFrom`
+  reads: `{ attribute }`, `{ variable, path }` or `{ feature, variable, path }`.
+  `{ lookup, key }` gives a table's entry: `lookup` is one of those or a `table`
+  written in place, and `key` one of those or `{ input }`, a field of the object
+  around the field, whose text, number or boolean names the entry, through own
+  keys only. A missing value, null included, fails the field with a
+  `refineError` issue and a `schema_read_missing` diagnostic, or leaves the
+  keyword out when `ifMissing` is `skip`, with a `schema_read_skipped`
+  diagnostic at `debug` each time, or uses `ifMissing`'s `value`. While the
+  field a lookup's `key` reads through `input` has no value, null included,
+  the form is not filled in yet, so the keyword is left out and nothing is
+  reported, whatever `ifMissing` says, unless it gives a `value`, which is
+  used. A key the table lacks is missing as before. A value the
+  keyword cannot use fails the field with `schema_read_invalid`, whatever
+  `ifMissing` says: a bound is a finite number, a length or a count a whole one
+  of 0 or more, and an `enum` a list. An issue's params hold the value read.
+- A mutation's path can go on past a `schema` reference, as
+  `properties.guests.items.properties.contact.enum` does where the items are a
+  reference. It changes that use of the schema alone: keep the rest of the path
+  with the reference, and follow it as the schema with one more mutation, last
+  in its list, that always applies. The schema's own mutations then apply
+  first, and the issue names the mutation the path belongs to. `schema`,
+  `messages`, `annotations` and `excluded` beside a reference are the use's
+  own, so a path to one of them stops there. Keep no copy of the schema past
+  the datafile that holds it, since it can change on its own.
+- A mutation's operations apply in order, and each must reach what it
+  changes: every part of its path is there once the operations before it have
+  applied, but for a `set` that adds a key to an object or an item at a list's
+  end. A path past a reference must reach into that use of the schema. An
+  operation that reaches nothing, such as a `set` under a field that is not
+  there, an `append` to a list that is not there or a `remove` past a list's
+  end, cannot be applied, as an operation the SDK refuses cannot. The value
+  then fails closed at the node with a `refineError` issue and a
+  `schema_mutation_error` diagnostic, and a view keeps the node as it is. The
+  SDK applies a variable's operations that reach nothing as if they did, which
+  stays so. Lint refuses such a mutation, so only a datafile lint never
+  checked holds one.
+- A handle outside a view describes a schema with the mutations whose
+  conditions read no input, `*` and those that read only the context, answered
+  in the schema's evaluation with the instance's context, so a rollout's or a
+  country's rules show without an input. A mutation whose conditions read the
+  input applies only in a view. The build applies the `*` mutations it can to
+  the rules, and leaves one that goes on past a reference, with every one
+  after it.
+- An annotation's `default` can be read the same way on a field that is no
+  object, and an entry's `params` too. Without a value, each is left out.
+- A delivered node whose keys, or whose `format`, this release does not read
+  carries a rule from a newer one, so it fails every value closed with a
+  `refineError` issue. So does a source, or an `ifMissing`, it does not know, a
+  lookup's table and key included, whatever its `ifMissing` says, a map in a
+  keyword that reads nothing, anything but a list in `required`, `oneOf`,
+  `mutations`, `issues` or an entry of `dependentRequired`, and a value of
+  `excluded`, `blank` or `trim` not named here. Keys under `annotations` and
+  `messages` are never rules. So does a node whose mutations' or issue
+  entries' conditions hold a construct the SDK does not read, such as an
+  operator or a key from a newer release, since such conditions would not
+  match and a rule that tightens what the node accepts would let through what
+  it refuses. Its diagnostic is `schema_keyword_unsupported` with `keyword:
+"conditions"` and the construct in words. The SDK's module API says which
+  construct, through `findUnsupportedCondition`.
+- What a handle or a view answered is kept while the datafile, the context,
+  the sticky values and the modules stay as they are. The SDK's module API
+  counts their changes, through `getGeneration`, and counts one before any
+  listener hears of it. So a listener for `datafile_set`, `context_set` or a
+  sticky event that the application registered before the package was created
+  reads the new rules from a handle it holds, as one registered later does.
 - A schema that fails values closed says why with an `error` diagnostic, once
   per datafile revision: a pattern that does not compile
-  (`schema_pattern_unsupported`), a mutation that cannot be applied
+  (`schema_pattern_unsupported`), a keyword or format it does not read
+  (`schema_keyword_unsupported`), a limit with no value or one it cannot use
+  (`schema_read_missing`, `schema_read_invalid`), a mutation that cannot be applied
   (`schema_mutation_error`), references nested too deep
   (`schema_reference_depth`), and a check in code or an option source's
   lookup that throws or rejects (`schema_check_error`). The last carries
@@ -1111,7 +1323,285 @@ these behaviours sit beside them:
   per key and datafile revision. A field that a schema in the datafile lacks
   reports none, only its `schemaNotFound` issue.
 - The application's message translator runs last, once mutations have named
-  the issues whose rules they set or changed, so it sees `mutation`.
+  the issues whose rules they set or changed, so it sees `mutation`. An error
+  the application's own code throws while wording an issue, a message function
+  of the form's or the application's or the translator, reaches whoever
+  validates, thrown or as a rejection, for a rule's issue and a check's alike.
+  It never becomes an issue or a `schema_check_error`, since no rule and no
+  check failed.
+- An issue in JSON is `path`, `code`, `message`, `params` and `schema`, with
+  `mutation` where one set the rule, the same in every SDK, so a server can
+  return the issues it found and any client can place them. `path` is a list
+  of keys as text and indexes as numbers, empty for the whole value, `code` is
+  the keyword that failed, and `params` holds JSON values only. A server's own
+  findings take the same shape with codes of their own, which helpers that
+  place issues accept.
+- `reads` are the fields, relative to a node, that its rules read beside the
+  one they judge: those its mutations' and issues' conditions name, those a
+  lookup's key names, and those that bring others through `dependentRequired`,
+  in what the node holds and in what its mutations write, whether they match
+  now or not. On the schema's handle, a field that a check in code or an option
+  source names in its `reads` is one too, whether the source looks values up or
+  only searches.
+- `dependents` of a field are those to validate again when it changes. A form
+  that validates them, and the field itself, is left with no issue that is
+  wrong. Every rule below counts whether its conditions match now or not, and
+  counts what a mutation writes as what the schema lists: a field or a group it
+  adds, whole or inside another, and a variant it puts among a `oneOf`'s, in
+  place of one or beside them, with that variant's own fields.
+  - The fields a mutation that reads it changes, and every field a list of
+    `required` or `dependentRequired` can hold when a mutation sets or removes
+    it.
+  - The fields that look their value up by it, that it brings through
+    `dependentRequired`, or that the variants it tells apart hold.
+  - Where an entry that reads it reports, its `params` included.
+  - Where an entry reports that waits for it. An entry waits while a field it
+    reads, or the one it reports at, is malformed. So it follows whatever is
+    listed above for those fields and for what is inside them. It follows what
+    is listed for a field around one of them only where that field's own rules
+    change, since a group that is merely asked for changes nothing inside it.
+  - What another field's dependents are, where it decides whether that one is
+    excluded, since rules read an excluded field as absent. So are the
+    dependents of what is inside that field, and of each object that holds it,
+    which can be left empty.
+  - The dependents of an object it only asks for, since an empty object is there
+    once it is asked for, and the fields that object requires, by its own
+    `required` or a mutation's, since an empty one then asks for them. This and
+    the rule above go on through as many fields as decide about one another.
+  - The fields of an optional object it is inside, at any depth, since it
+    decides whether the object holds a value and so whether they are asked for.
+    Those are the names in the object's `properties` and `required`, and those a
+    mutation requires in it. Not for an object its parent always requires: the
+    parent's own `required` names it, it cannot be null, and no mutation writes
+    the parent's `required` or the parent as a whole. Objects inside a required
+    one still follow from any optional object around them.
+  - What holds it and tells of what is inside: a list with `uniqueItems`, a
+    `oneOf` that nothing tells apart (one shape beside `null` is no choice), and
+    a field an entry reports at.
+- `dependents(path)` compares paths by step, and gives each field once, in this
+  order. A path the schema lacks has none.
+  1. What reads the path itself, bar the path.
+  2. What reads around it, for each prefix of the path, the nearest first and
+     never the empty one. So a mutation that asks whether `other` exists is a
+     dependent of `other.city`.
+  3. What reads a field inside the path, since a change to a group or a list
+     changes everything inside it. Groups 2 and 3 leave out what is at or inside
+     the path, which validating it covers.
+  4. On the schema's handle, the fields of option sources and then of checks in
+     code, each named as the check names it, bar those at or inside the path. A
+     check is listed where one of its `reads`, or its own field, leads to, around
+     or inside the path (its own only from inside), with `[]` as every index and
+     `*` as every key. It is also listed where it waits for a field listed so
+     far, as an entry does. So a check that reads `lines` is a dependent of
+     `lines.0.qty`, and a unique email that reads its own field across rows makes
+     `invites[].email` a dependent of each row's email and of `invites.0`. Asked
+     for `invites[].email`, it still lists it, since that names the other rows.
+- Indexes of the path, and keys of an open object, are placed in the dependents
+  of groups 1 to 3 where the two paths are alike up to them: `items.2.room` gives
+  `items.2.price`, and `labels.nl.text`, read as `labels.*.text`, gives
+  `labels.nl.note`. The order inside a group is the SDK's own where its maps keep
+  no order.
+- A reference that comes back to a schema already being followed, at the same
+  place in the value, fails closed at once, with `refineError` and the
+  `schema_reference_depth` diagnostic, so branches that each lead back cannot
+  multiply. A reference back to its schema deeper in the value is a tree, which
+  validates.
+- Text compares by code points, never by how it would be shown, in choices,
+  constants, repeats and keys alike, so `é` and `e` with a combining accent
+  differ.
+- No schema or value a datafile can hold runs a walk without end or out of
+  stack. A field's path that leads through a nullable branch back to where it
+  started names no field, a `oneOf` that is a branch of itself has no variants,
+  and two values more than 1,024 levels deep are the same to `uniqueItems`.
+  Lint refuses each of these schemas, and a hostile value fails another rule.
+- A field's path reads a step of digits as an index when it is `0`, or at most
+  nine digits without a leading zero, so every SDK holds it in a 32 bit
+  integer. Any other step is a key, such as `01` or `1000000000`. A key in
+  quotes in brackets is that key, whatever it holds: `labels["member.joined"]`,
+  `labels["2024"]`, and with double quotes the text reads as a JSON string, so
+  `\"` is a quote, while a backslash in single quotes escapes the character
+  after it. Where no bracket follows the closing quote, the brackets hold the
+  key with one quote taken off each end, as before.
+- Every path an SDK writes is written one way: keys by dots, indexes by dots,
+  `[]` for every item and `*` for every value, with a key a path would read
+  otherwise quoted in brackets as a JSON string, `labels["member.joined"]`. A
+  key is quoted when it is empty, is `*`, holds a dot or a bracket, or is
+  digits that read as an index. So a handle's `path`, an issue's
+  `params.field`, the keys of flattened issues and of a form action's errors,
+  `reads`, `dependents`, `progress` and the keys of an object's constraints
+  and options read back, through `field`, as the same field. Default messages
+  name the path so written.
+  `farIndexes` in `schemas-datafile.json` pins both. Where a language lets a
+  handle's `field` take a number, a whole number from 0 to 999999999 is a
+  row's index, the same handle as its digits give, and any other number is
+  refused with an error, never read as the handle itself.
+- An object whose annotations say `readOnly: true`, its own, beside a
+  reference or from a mutation, makes every field inside it read only, as
+  `excluded` reaches the fields inside an object: their handles' annotations
+  say `readOnly: true`, whatever their own say.
+- A `title` that is empty or all white space is no title, so it words nothing
+  and is no part of params.
+- A handle's `version` is text that changes whenever the same value could
+  validate otherwise: with the schema's `hash`, and, when its keywords,
+  defaults, entries' params or conditions read anything but the value, with a
+  digest of what that reads answers in the handle's context. Each leaf of a
+  condition that reads outside the value counts alone, and so does each
+  attribute, variable or table a keyword, a default or a param reads, and the
+  side a field is compared with. So a context change that changes none of
+  them, such as a locale nothing reads, keeps the version, and the version
+  holds no attribute's value in clear. Its text is opaque, so every SDK may
+  write its own. A new datafile that keeps its revision, as tests often set,
+  is a new datafile all the same: what the version digests is answered again,
+  so a segment, a flag or a variable it changes changes the version, and what
+  a handle describes follows. A handle's `subscribe`, where a package has
+  one, calls back when its version changes, so it hears of a context or a
+  sticky value its rules read as well as of a datafile.
+- `reads` has the field that tells variants apart, whose `dependents` are every
+  variant's fields.
+- An issue names the last mutation that matched and set or changed its rule. One
+  that adds a key to `required`, or takes one out, is named for that key alone,
+  and the choice of a variant never names one. A missing field that tells
+  variants apart names only a mutation that changes which branches there are,
+  by writing the `oneOf` or one of its branches whole, never one that changes
+  something inside a branch. The rule of a list of consts'
+  `enum` issue is its `oneOf`, so a mutation that changes, adds or removes a
+  branch is named.
+- An issue's params carry the field's `title`. A list's item without a title of
+  its own takes the list's, the nearest list's where lists nest, in a whole
+  value and a field's handle alike, and for a rule, an entry and a check. A
+  row's own fields keep their own, or none.
+- An issue no message words has a default one, the same text in every SDK. Where
+  the field has a `title`, and the issue is not at the schema's own root, it is
+  in the form's words:
+  `Amount must be at most 5.`
+  It names no path and not what was found, which the params hold. A type is
+  "text", "a whole number", "a number" or "yes or no", and an object, a list or
+  a `oneOf` that does not fit "is not valid". A `const` of `true` is a box to
+  tick, which "is required". Without a title it is for whoever wrote the code:
+  `Value at "amount" must be at most 5 (got 9).`
+  With no path it starts with "Value" alone. `schemas-datafile.json` has both.
+- A handle's `fromFormData(data, { context })` reads names and texts in the
+  order a browser posts them, each by the type of the field its name leads to,
+  under the mutations that match in the context. It reads first with no input
+  at the handle's own place, whatever a view holds there, so a body reads the
+  same however it is reached, though around a field of a view the view's input
+  stays. Where the schema has mutations or variants, it reads again under a
+  view of what it read, with the same context, until a reading comes back that it has read
+  before, which it answers with, ten readings in all at most, so the fields a
+  mutation brings, such as a variant it appends, are read, and readings that
+  go round end alike. Each reading finds a name's field as validating walks
+  to it in the reading before, so a row and an open object's value are read
+  under the mutations their own value brings, such as a gift line's message,
+  with each row found by the place it has once its list is numbered from 0,
+  and a field several variants share is read by the variant the value
+  chooses, so a bank's account number `0042` stays text where a card's number
+  would be a number.
+  `forms` and `formsUnderMutations` in `schemas-datafile.json` pin it.
+  - A name is a path as a handle's `field` takes one, `a.0.b` or `a[0].b`, and
+    `a[]` adds an item. The same name given again adds an item to a list, and
+    takes the place of the value before for any other field. A name the schema
+    has no field for is left out.
+  - Text for an `integer` is one when it is a sign and digits, white space
+    around them aside, and a safe integer holds it. Text for a `number` is one
+    when it is a decimal, with a point and an exponent as number inputs post
+    them, and a double holds it. Any other text stays text, so `55.000` or
+    `1e3` in an integer field and an ID of twenty digits fail rather than
+    change. `on` and `true` are true and `false` is false. Any other text stays
+    as it is.
+  - A name with a `__proto__`, `prototype` or `constructor` step is left out,
+    so no form reaches an object's prototype. A key a path would read
+    otherwise is quoted in brackets, `labels["member.joined"]`, as `field`
+    takes it.
+  - An empty text leaves its field out, or makes it null where the field takes
+    null and is no list. A file with no name and nothing in it, which a
+    browser posts for a file input nobody used, is an empty text. An item of a
+    list of values named by its index is a value, so an empty one is an empty
+    string and keeps its place. The row of objects an empty text sits in, one
+    that can be null too, is still there, as an empty object when all its
+    texts were empty.
+  - A list's rows come in index order and are numbered from 0, so a form that
+    removed a row reads the rest in order, and a far index is one row. Each name
+    looks its row up and never searches the list, nor copies what is kept for
+    the rows before it, so reading a body takes time that grows with its length
+    and no faster. Rows that
+    `[]` or a name given again add come after them, in the order posted. Every
+    row posted stays, so rows are never more than the names posted.
+  - Last, a checkbox nobody ticked is false and a required list with nothing
+    chosen is empty, at every depth, inside a required object nothing was sent
+    for too. A checkbox is a field that renders as `boolean`: `type: boolean`,
+    or a choice of one boolean, such as `const: true`. A choice of both `true`
+    and `false` is a yes or no question, which renders as `select`, so one
+    nobody answered stays missing, and its constraints say `required` where
+    its object requires it. An optional object nothing was sent for stays
+    absent, whatever it requires, as a form that never touched it leaves it,
+    and a required one is never filled in inside itself, where a schema comes
+    back to itself.
+- A form action, where a package has one, takes what `fromFormData` takes, a
+  raw body and pairs included, and hands them on as the form data they
+  decode to. The issues its function answers with are worded as validation's
+  are: their params carry the title of the field at their path, a list's item
+  without one taking the nearest list's, their `{placeholders}` are filled
+  from those params, and the translator words them last.
+- Checks in code run after the rules, an option source's lookups first and
+  then the refinements, each in the order given. A check runs only for a
+  field the value's rules have now, under the mutations that match, so none
+  runs for a field of a variant the context does not offer, as none runs
+  behind a rule issue. A refinement passes with
+  `true` and fails with `false` or `{ params }`, whose params join its issue's
+  and fill its message, never over `refine` or `title`. The checks that reach
+  one place run in that order and stop at the first that fails, waiting for one
+  that answers later before the next starts, so a typo one finds is never sent
+  to the API the next asks. Places run side by side, and each issue keeps the
+  place its check and target give it. A validation whose signal has already
+  aborted calls no check that can answer later and rejects with the signal's
+  reason, while one whose checks all answer at once answers as ever. The
+  params a check gives hold JSON values only: text, numbers that are finite,
+  booleans, null, and lists and objects of them. Any other value, such as a
+  date, a function or `undefined`, fails the check closed as a check that
+  throws does, with `refineError` and `schema_check_error`, whose error names
+  the param.
+- A field's handle runs the checks at or inside it. Outside a view taken at
+  the schema's root it runs a check with `reads` only when every read lies
+  inside what the handle holds: the read starts with the handle's steps, each
+  the same, a key with the same key, an index with the same index and `[]` with
+  `[]`. A read of `[]` against a handle at an index names the other rows, so it
+  lies outside. The reads it runs are relative to the handle, as the check's
+  path is, since the issues it matches them against are. A check with a read
+  outside is left out, since it may need fields the handle cannot see. In a view
+  from the root every check runs and nothing changes.
+- A handle's methods refuse options they do not take, such as a context
+  passed where `{ context }` belongs, with an error naming the shape they take,
+  since ignoring a key could turn a server's rules off without a word. Where a
+  language types its options, the compiler refuses them instead. The
+  instance's own `validate`, `isValid` and `parse` by a schema's key take the
+  same options as a handle's, `{ context, signal }`, and refuse others alike.
+- A handle's `startingValues(saved)` is what a form starts with. A field takes
+  its saved value, or its `default` where the saved object lacks the key. Saved
+  as null it is left out, and never takes its default. An object is read field
+  by field and a list row by row, each row under its own index. A key the object
+  does not allow is left out, at every depth, and an object nothing was found
+  for and nothing was saved for is left out too, except the handle's own value,
+  which is then empty. An object the object around it does not require, and
+  nothing was saved for, is left out even where defaults inside it would fill
+  it, so an optional group starts only from a saved record. One saved with no
+  value at all, such as `{}` or only blank text where its fields say
+  `blank: absent`, as a form keeps a group nobody opened, is one nothing was
+  saved for, as validating reads it as absent, so a restored draft validates
+  as it did. Exclusion plays no part here: the value of an excluded field, or
+  of a variant's field the value has not chosen, is a value, so an object that
+  holds only such values starts from them. Anything saved that is not an object or a list where the
+  schema says so is kept as it is. An excluded field starts with its value like
+  any other, for when it applies, and one that only other variants have is left
+  out. A schema that comes back to itself where nothing is saved starts no
+  deeper than once, and what a default holds of it is left as written. A default is read with the mutations that
+  match, so it is read again under the values it gave until it gives the same,
+  ten times in all at most. What comes back shares nothing with the datafile. A
+  schema the datafile lacks gives an empty object. A record that is null is no
+  record, so the form starts from the defaults.
+- Validation promises no order of issues. `orderIssues` puts them in the order
+  of the form: those about the whole value first, then by each object's
+  fields in their order, depth first, rows by index, keys the schema does not
+  describe last, and issues at one place in the order they came.
 
 ## SDK implementation sequence
 

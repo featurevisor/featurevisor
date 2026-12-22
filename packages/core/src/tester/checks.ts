@@ -224,9 +224,11 @@ function portableRegex(pattern: string, flags = "") {
 }
 
 export function parsePortableTimestamp(value: string): number {
-  const timestamp = getPortableTimestamp(value);
+  const timestamp = getPortableTimestamp(value, true);
   if (timestamp === null) {
-    throw new Error("Date comparisons require portable timestamps within years 0001 to 9999 UTC");
+    throw new Error(
+      "Date comparisons require dates or portable timestamps within years 0001 to 9999 UTC",
+    );
   }
 
   return timestamp;

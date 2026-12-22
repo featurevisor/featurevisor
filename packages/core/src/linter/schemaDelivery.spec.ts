@@ -160,6 +160,202 @@ messages:
     ]);
   });
 
+  test("a message for an open object's values can name the key each is about", async () => {
+    const translations = (messages: string) => `description: Text by locale
+
+type: object
+
+additionalProperties:
+  type: object
+  properties:
+    text:
+      type: string
+      maxLength: 20
+
+messages:
+  "*":
+    ${messages}
+`;
+
+    expect(await lint({ "schemas/label.yml": translations('type: "{key} needs a text"') })).toEqual(
+      [],
+    );
+    // What sits inside a value is told by its own field, so only the value itself has a key.
+    expect(
+      (
+        await lint({
+          "schemas/label.yml": translations('text:\n      maxLength: "{key} is too long"'),
+        })
+      ).map(({ message }) => message),
+    ).toEqual([expect.stringContaining('Placeholder "{key}" is not a param of "maxLength"')]);
+  });
+
+  test("an open object words a key it requires under the key, and its values under *", async () => {
+    const localizedText = (messages: string) => `description: Text in several languages
+
+type: object
+
+properties:
+  en:
+    type: string
+
+additionalProperties:
+  type: string
+  maxLength: 20
+
+required:
+  - en
+  - nl
+
+dependentRequired:
+  nl:
+    - de
+
+messages:
+${messages}`;
+    const lintMessages = async (messages: string) =>
+      (await lint({ "schemas/localizedText.yml": localizedText(messages) })).map(
+        ({ message, at }) => [at.join("."), message],
+      );
+
+    expect(
+      await lintMessages(`  en:
+    required: Write it in English
+  nl:
+    required: Write it in Dutch too
+  de:
+    required: German comes with Dutch
+  "*":
+    maxLength: Keep it under {maxLength} characters
+`),
+    ).toEqual([]);
+    expect(
+      await lintMessages(`  "*":
+    required: Write every language
+  nl:
+    maxLength: Shorter
+`),
+    ).toEqual([
+      [
+        "messages.*.required",
+        'A missing key is worded under its own key, such as `nl: { required: ... }`, never under "*", which words the values the object allows.',
+      ],
+      [
+        "messages.nl.maxLength",
+        '"nl" is a key the object requires, so its own messages word only `required`. Word its value under "*".',
+      ],
+    ]);
+    // A key it does not require has no messages of its own.
+    expect(await lintMessages(`  fr:\n    required: French\n`)).toEqual([
+      [
+        "messages.fr",
+        'Unknown field "fr" in messages. A map in `messages` is a field of the node, such as one of its `properties`, a key an open object requires, "[]" for an array\'s items or "*" for an open object\'s values.',
+      ],
+    ]);
+  });
+
+  test("an open object words a key only a mutation requires under the key, in the messages above it too", async () => {
+    const localizedText = `description: Text in several languages
+
+type: object
+
+properties:
+  en:
+    type: string
+
+additionalProperties:
+  type: string
+
+required:
+  - en
+
+messages:
+  en:
+    required: Write it in English
+  nl:
+    required: Write it in Dutch too
+  de:
+    required: German comes with Dutch
+
+mutations:
+  - key: dutchMarketplace
+    conditions:
+      - attribute: userId
+        operator: equals
+        value: nl
+    mutate:
+      required:appendUnique: nl
+
+  - key: dach
+    conditions:
+      - attribute: userId
+        operator: equals
+        value: de
+    mutate:
+      dependentRequired:
+        nl:
+          - de
+`;
+    // A schema around it, whose own mutation requires a key of a field's open object.
+    const listing = (messages: string) => `description: A listing
+
+type: object
+
+properties:
+  title:
+    schema: localizedText
+
+  labels:
+    type: object
+    additionalProperties:
+      type: boolean
+
+mutations:
+  - key: anniversary
+    conditions:
+      - attribute: userId
+        operator: equals
+        value: "1"
+    mutate:
+      properties.labels.required:
+        - member.joined
+
+messages:
+${messages}`;
+    const lintListing = async (messages: string) =>
+      (
+        await lint({
+          "schemas/localizedText.yml": localizedText,
+          "schemas/listing.yml": listing(messages),
+        })
+      ).map(({ message, at }) => [at.join("."), message]);
+
+    expect(
+      await lintListing(`  title:
+    nl:
+      required: Write the title in Dutch too
+  labels:
+    member.joined:
+      required: Say when they joined
+`),
+    ).toEqual([]);
+    // It still words only the key missing, and a key no mutation requires has no messages.
+    expect(
+      await lintListing(`  labels:
+    member.joined:
+      type: Tick it or leave it
+    member.left:
+      required: Say when they left
+`),
+    ).toEqual([
+      [
+        "messages.labels.member.joined.type",
+        '"member.joined" is a key the object requires, so its own messages word only `required`. Word its value under "*".',
+      ],
+      ["messages.labels.member.left", expect.stringContaining('Unknown field "member.left"')],
+    ]);
+  });
+
   test("an empty message is an error", async () => {
     const errors = await lint({
       "schemas/coupon.yml": 'description: A coupon\n\ntype: string\n\nmessages:\n  pattern: " "\n',
@@ -629,6 +825,166 @@ messages:
     ]);
   });
 
+  test("warns about {title} in a message where no title fills it", async () => {
+    const warnings = await lintWarnings({
+      "schemas/address.yml": `description: An address
+
+type: object
+
+annotations:
+  title: Address
+
+properties:
+  city:
+    type: string
+
+required: [city]
+`,
+      "schemas/order.yml": `description: An order
+
+type: object
+
+properties:
+  quantity:
+    type: integer
+    minimum: 1
+    messages:
+      minimum: "{title} starts at {minimum}"
+  note:
+    type: string
+    maxLength: 10
+    annotations:
+      title: Note
+    messages:
+      maxLength: "{title} is too long"
+  billing:
+    schema: address
+    messages:
+      required: "{title} is needed"
+  shipping:
+    schema: address
+  labels:
+    type: object
+    additionalProperties:
+      type: string
+      minLength: 2
+
+required: [billing]
+
+messages:
+  note:
+    minLength: "{title} is too short"
+  shipping:
+    required: "{title} please"
+  labels:
+    "*":
+      minLength: "{title} needs two letters"
+
+issues:
+  - key: noteHoldsQuantity
+    conditions:
+      input: note
+      operator: equals
+      value: "1"
+    path: note
+    message: "{title} is not a quantity"
+  - key: quantityTooHigh
+    conditions:
+      input: quantity
+      operator: greaterThan
+      value: 99
+    path: quantity
+    message: "{title} is too high"
+  - key: emptyOrder
+    conditions:
+      input: quantity
+      operator: notExists
+    message: "{title} has nothing in it"
+`,
+    });
+
+    // A title of its own, or of the schema a field references, fills it. None at all leaves it empty.
+    expect(warnings).toEqual([
+      { code: "message_without_title", at: "issues.1.message" },
+      { code: "message_without_title", at: "issues.2.message" },
+      { code: "message_without_title", at: "messages.labels.*.minLength" },
+      { code: "message_without_title", at: "properties.quantity.messages.minimum" },
+    ]);
+  });
+
+  test("a title around a node fills {title}, and an open object's key fills {key}", async () => {
+    const taken = (message: string, indent = "      ") =>
+      [
+        "issues:",
+        "  - key: taken",
+        "    conditions:",
+        "      input: name",
+        "      operator: equals",
+        '      value: "1"',
+        `    message: "${message}"`,
+      ]
+        .map((line) => `\n${indent}${line}`)
+        .join("");
+    const files = (message: string) => ({
+      "schemas/order.yml": `description: An order
+
+type: object
+
+properties:
+  lines:
+    type: array
+    annotations:
+      title: Lines
+    items:
+      type: object
+      properties:
+        name:
+          type: string
+      messages:
+        type: "{title} holds something else"${taken("{title} is taken")}
+  codes:
+    type: array
+    annotations:
+      title: Codes
+    items:
+      type: string
+      minLength: 2
+  person:
+    annotations:
+      title: Person
+    oneOf:
+      - type: object
+        properties:
+          name:
+            type: string${taken("{title} is taken", "        ")}
+      - const: null
+  labels:
+    type: object
+    annotations:
+      title: Labels
+    additionalProperties:
+      type: object
+      properties:
+        name:
+          type: string${taken(message)}
+
+messages:
+  codes:
+    "[]":
+      minLength: "{title} needs two letters"
+`,
+    });
+
+    expect(await lintWarnings(files("{key} is taken"))).toEqual([]);
+    // The title of an open object is not that of its values.
+    expect(await lintWarnings(files("{title} is taken"))).toEqual([
+      {
+        code: "message_without_title",
+        at: "properties.labels.additionalProperties.issues.0.message",
+      },
+    ]);
+  });
+
   test("annotations that fit their vocabularies lint clean", async () => {
     const warnings = await lintWarnings({
       "schemas/formAnnotations.yml": `description: What our forms say about a field
@@ -899,6 +1255,64 @@ mutations:
       "Default A does not pass the field's own rules.",
       'With mutation "unknown", the `default` at properties.newsletter.annotations.default does not pass its field\'s rules.',
       'With mutation "belgian", the `default` at properties.country.annotations.default does not pass its field\'s rules.',
+    ]);
+  });
+
+  test("readOnly and deprecated are true or false, without a vocabulary or beside one", async () => {
+    const schema = (vocabulary: string, phone: string) => `description: A sign up form
+
+tags:
+  - web
+
+type: object
+${vocabulary}
+properties:
+  locked:
+    type: boolean
+  email:
+    type: string
+    annotations:
+      readOnly: false
+  phone:
+    type: string
+    annotations:
+${phone}
+
+mutations:
+  - key: lock
+    conditions:
+      input: locked
+      operator: equals
+      value: true
+    mutate:
+      properties.email.annotations.readOnly: true
+`;
+
+    expect(
+      await lint({
+        "schemas/signUp.yml": schema("", "      readOnly: true\n      deprecated: true"),
+      }),
+    ).toEqual([]);
+
+    // A project that declared them before they were built in, as booleans, changes nothing.
+    const declared = `
+annotationsSchema:
+  type: object
+  properties:
+    readOnly:
+      type: boolean
+    deprecated:
+      type: string
+`;
+    const errors = await lint({
+      "schemas/signUp.yml": schema(declared, "      readOnly: 'yes'"),
+    });
+    expect(errors.map(({ at, message }) => [at.join("."), message])).toEqual([
+      [
+        "annotationsSchema.properties.deprecated",
+        "`deprecated` is built in as true or false, so `annotationsSchema` can declare it as a boolean only. Give anything else another name.",
+      ],
+      ["properties.phone.annotations.readOnly", "`readOnly` must be true or false."],
     ]);
   });
 

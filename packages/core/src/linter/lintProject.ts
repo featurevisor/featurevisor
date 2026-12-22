@@ -22,7 +22,9 @@ import { getFeatureZodSchema } from "./featureSchema";
 import { assertNoLegacyDatasourceGroups } from "../config/removedGroups";
 import { getSchemaZodSchema } from "./schema";
 import { getMessageWarnings } from "./messageWarnings";
-import { getSchemaAnnotationFindings, getVocabularyBuiltIns } from "./schemaAnnotations";
+import { findMergeKeys, isMergeKeyIssue, MERGE_KEY_MESSAGE } from "./mergeKeys";
+import { getSchemaAnnotationFindings } from "./schemaAnnotations";
+import { getVocabularyBuiltIns } from "./schemaVocabulary";
 import { getSchemaMutationFindings } from "./schemaMutations";
 import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
 import { getSchemaPatternError, getSchemaPatterns } from "./schemaPatterns";
@@ -35,7 +37,10 @@ import {
   mergeViewFindings,
   type SchemaLintView,
 } from "./schemaEmbed";
+import { getSchemaExclusionFindings } from "./schemaReading";
+import { getOneOfRuleFindings, getSchemaRuleFindings } from "./schemaRules";
 import { getEmbeddedSchemaKey } from "../builder/schemas";
+import { getSchemaMessages, getSchemaTitles } from "../schemaMessages";
 import { hasEmbed } from "../schemaNodes";
 import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
@@ -236,11 +241,42 @@ function collectExplicitAttributePaths(
   visit(attributeKey, attribute);
 }
 
+/** The reads of definitions that several passes of one run ask for. */
+const READS = [
+  "readAttribute",
+  "readFeature",
+  "readSchema",
+  "readSegment",
+  "readVariable",
+] as const;
+
+/**
+ * A datasource for one run of lint that reads and parses each definition once.
+ * Every pass gets the same object for a definition, so none may change it.
+ */
+function readingOnce(datasource: Dependencies["datasource"]): Dependencies["datasource"] {
+  const once = Object.create(datasource);
+  for (const name of READS) {
+    const kept = new Map<string, Promise<unknown>>();
+    once[name] = (key: string) => {
+      let read = kept.get(key);
+      if (!read)
+        kept.set(
+          key,
+          (read = (datasource[name] as (key: string) => Promise<unknown>).call(datasource, key)),
+        );
+      return read;
+    };
+  }
+  return once;
+}
+
 export async function lintProject(
   deps: Dependencies,
   options: LintProjectOptions = {},
 ): Promise<LintResult> {
-  const { projectConfig, datasource } = deps;
+  const { projectConfig } = deps;
+  const datasource = readingOnce(deps.datasource);
   await assertNoLegacyDatasourceGroups(datasource);
 
   const isJsonMode = options.json === true;
@@ -794,7 +830,10 @@ export async function lintProject(
     error: ZodError,
     { ignoreUnknownReferences = false }: { ignoreUnknownReferences?: boolean } = {},
   ) {
-    const issues = getLintIssuesFromZodError(error).filter(
+    // `<<` is reported by `reportMergeKeys`, in its own words.
+    const issues = getLintIssuesFromZodError(
+      new ZodError(error.issues.filter((issue) => !isMergeKeyIssue(issue))),
+    ).filter(
       (issue) =>
         !(ignoreUnknownReferences && issue.unknownReference) &&
         // An expression that did not compile is reported once, as itself.
@@ -945,6 +984,7 @@ export async function lintProject(
         if (!result.success && "error" in result) {
           await reportZodValidationError("attribute", key, fullPath, result.error);
         }
+        await reportMergeKeys("attribute", key, fullPath, parsed);
         await reportDeadlines("attribute", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("attribute", key, fullPath, error);
@@ -1032,6 +1072,25 @@ export async function lintProject(
     }
   }
 
+  /** A YAML merge key, which YAML 1.2 reads as a key named `<<`, so a value silently lacks what it meant to merge. */
+  async function reportMergeKeys(
+    entityType: LintEntityType,
+    key: string,
+    fullPath: string,
+    definition: unknown,
+  ) {
+    for (const at of findMergeKeys(definition)) {
+      await reportSimpleError({
+        entityType,
+        key,
+        fullPath,
+        message: MERGE_KEY_MESSAGE,
+        pathParts: at,
+        code: "yaml_merge_key",
+      });
+    }
+  }
+
   /** Open deadlines that are overdue or due today warn, and never fail lint */
   async function reportDeadlines(
     entityType: LintEntityType,
@@ -1052,7 +1111,7 @@ export async function lintProject(
   }
 
   async function reportDeprecatedReferences(
-    entityType: "segment" | "feature" | "variable",
+    entityType: "segment" | "feature" | "variable" | "schema",
     key: string,
     fullPath: string,
     definition: unknown,
@@ -1162,6 +1221,7 @@ export async function lintProject(
         await reportArchivedReferences("segment", key, fullPath, parsed);
         await reportConditionKinds("segment", key, fullPath, parsed);
         await reportDeprecatedReferences("segment", key, fullPath, parsed);
+        await reportMergeKeys("segment", key, fullPath, parsed);
         await reportDeadlines("segment", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("segment", key, fullPath, error);
@@ -1267,10 +1327,25 @@ export async function lintProject(
           await reportZodValidationError("feature", key, fullPath, result.error, {
             ignoreUnknownReferences: archived,
           });
+        } else if (result.success && !archived) {
+          for (const [name, schema] of Object.entries(parsed.variablesSchema || {})) {
+            for (const warning of getOneOfRuleFindings(schema, schemasByKey, [
+              "variablesSchema",
+              name,
+            ])) {
+              await reportWarning({
+                ...(warning as LintErrorItem),
+                filePath: path.relative(process.cwd(), fullPath),
+                entityType: "feature",
+                key,
+              });
+            }
+          }
         }
         await reportArchivedReferences("feature", key, fullPath, parsed);
         await reportConditionKinds("feature", key, fullPath, parsed);
         await reportDeprecatedReferences("feature", key, fullPath, parsed);
+        await reportMergeKeys("feature", key, fullPath, parsed);
         await reportDeadlines("feature", key, fullPath, parsed);
         if (options.v3MutationOrder) {
           for (const change of getMutationOrderChanges(parsed)) {
@@ -1382,6 +1457,7 @@ export async function lintProject(
         await reportArchivedReferences("variable", key, fullPath, parsed);
         await reportConditionKinds("variable", key, fullPath, parsed);
         await reportDeprecatedReferences("variable", key, fullPath, parsed);
+        await reportMergeKeys("variable", key, fullPath, parsed);
         await reportDeadlines("variable", key, fullPath, parsed);
 
         if (!result.success && "error" in result) {
@@ -1389,9 +1465,12 @@ export async function lintProject(
             ignoreUnknownReferences: archived,
           });
         } else if (result.success && !archived) {
-          for (const warning of getCompositionWarnings(result.data)) {
+          for (const warning of [
+            ...getCompositionWarnings(result.data),
+            ...getOneOfRuleFindings(parsed, schemasByKey),
+          ]) {
             await reportWarning({
-              ...warning,
+              ...(warning as LintErrorItem),
               filePath: path.relative(process.cwd(), fullPath),
               entityType: "variable",
               key,
@@ -1431,6 +1510,9 @@ export async function lintProject(
       );
     return vocabularyZodSchemas.get(id)!;
   };
+  const schemaMessagePattern = projectConfig.schemaMessagePattern
+    ? new RegExp(projectConfig.schemaMessagePattern, "u")
+    : undefined;
   // Conditions as features take them, with `input` leaves over the value a schema validates.
   const schemaConditionsZodSchema = getConditionsZodSchema(
     projectConfig,
@@ -1536,10 +1618,22 @@ export async function lintProject(
             const annotationFindings = getSchemaAnnotationFindings(parsed, view.schemasByKey);
             // A loop of references at the same value fails every value closed in applications.
             const loop = findReferenceLoop(key, view.schemasByKey);
+            const exclusionFindings = getSchemaExclusionFindings(
+              parsed,
+              view.schemasByKey,
+              Array.isArray(projectConfig.environments) ? projectConfig.environments : undefined,
+            );
+            // Rules that do nothing, and those no value can meet, in the file as it is written.
+            const ruleFindings = getSchemaRuleFindings(
+              parsed,
+              view.schemasByKey,
+              loop ? undefined : key,
+            );
+            const ofRules = [...ruleFindings, ...mutationFindings, ...exclusionFindings];
             return {
               errors: [
                 ...annotationFindings.errors,
-                ...mutationFindings.filter((finding) => !finding.warning),
+                ...ofRules.filter((finding) => !finding.warning),
               ] as Finding[],
               loops: loop
                 ? [
@@ -1550,7 +1644,7 @@ export async function lintProject(
                     },
                   ]
                 : [],
-              mutationWarnings: mutationFindings.filter((finding) => finding.warning),
+              mutationWarnings: ofRules.filter((finding) => finding.warning),
               annotationWarnings: annotationFindings.warnings,
               messageWarnings: getMessageWarnings(parsed, view.schemasByKey),
             };
@@ -1576,6 +1670,23 @@ export async function lintProject(
               checked.map((view) => view.loops),
             ),
           ];
+          // Written as text once for a whole project, such as its translation keys, and titles with them.
+          if (schemaMessagePattern) {
+            const reported = new Set<string>();
+            const check = (kind: string, text: string, at: (string | number)[]) => {
+              const place = JSON.stringify(at);
+              if (schemaMessagePattern.test(text) || reported.has(place)) return;
+              reported.add(place);
+              errors.push({
+                path: at,
+                message: `${kind} ${JSON.stringify(text)} does not match the project's schemaMessagePattern, ${schemaMessagePattern.source}`,
+                code: "schema_message_pattern",
+              });
+            };
+            for (const { message, path: at } of getSchemaMessages(parsed))
+              check("Message", message, at);
+            for (const { title, path: at } of getSchemaTitles(parsed)) check("Title", title, at);
+          }
           if (errors.length > 0) {
             await reportZodValidationError(
               "schema",
@@ -1635,6 +1746,9 @@ export async function lintProject(
             });
           }
         }
+        await reportArchivedReferences("schema", key, fullPath, parsed);
+        await reportDeprecatedReferences("schema", key, fullPath, parsed);
+        await reportMergeKeys("schema", key, fullPath, parsed);
         await reportDeadlines("schema", key, fullPath, parsed);
         await reportConditionKinds("schema", key, fullPath, parsed);
       } catch (error) {
@@ -1685,6 +1799,7 @@ export async function lintProject(
         } else {
           parsedTargets.set(key, parsed);
         }
+        await reportMergeKeys("target", key, fullPath, parsed);
         await reportDeadlines("target", key, fullPath, parsed);
         await reportArchivedReferences("target", key, fullPath, parsed);
       } catch (error) {
@@ -1972,7 +2087,7 @@ export async function lintProject(
           features: featureVariables,
           variables,
           attributes,
-          // Their values compare only with a time and a timezone, as FQL then checks
+          // Their values take a time and a timezone, as FQL then checks
           timestamps: attributes.filter((key) => attributesByKey[key]?.format === "date-time"),
         },
       };
@@ -2027,6 +2142,7 @@ export async function lintProject(
             await printExpressionError(item, fullPath);
           }
         }
+        await reportMergeKeys("query", key, fullPath, parsed);
         await reportDeadlines("query", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("query", key, fullPath, error);
@@ -2092,6 +2208,7 @@ export async function lintProject(
         if (!result.success && "error" in result) {
           await reportZodValidationError("test", key, fullPath, result.error);
         }
+        await reportMergeKeys("test", key, fullPath, parsed);
         await reportArchivedReferences("test", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("test", key, fullPath, error);
@@ -2157,6 +2274,7 @@ export async function lintProject(
         if (!result.success && "error" in result) {
           await reportZodValidationError("scenario", key, fullPath, result.error);
         }
+        await reportMergeKeys("scenario", key, fullPath, parsed);
         await reportArchivedReferences("scenario", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("scenario", key, fullPath, error);

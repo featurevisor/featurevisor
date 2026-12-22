@@ -21,6 +21,7 @@ export interface GenerateCodeCLIOptions {
   importSdkPath?: string;
   importReactPath?: string;
   importSchemasPath?: string;
+  importSchemasReactPath?: string;
 }
 
 export async function generateCodeForProject(
@@ -65,6 +66,7 @@ export async function generateCodeForProject(
       importSdkPath: cliOptions.importSdkPath,
       importReactPath: cliOptions.importReactPath,
       importSchemasPath: cliOptions.importSchemasPath,
+      importSchemasReactPath: cliOptions.importSchemasReactPath,
     });
   }
 
@@ -101,6 +103,7 @@ export const generateCodePlugin: Plugin = {
           importSdkPath: parsed.importSdkPath,
           importReactPath: parsed.importReactPath,
           importSchemasPath: parsed.importSchemasPath,
+          importSchemasReactPath: parsed.importSchemasReactPath,
         },
       );
     }
