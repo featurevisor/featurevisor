@@ -46,8 +46,10 @@ function sdk() {
   });
 }
 
-function wait(ms: number) {
-  return new Promise((done) => setTimeout(done, ms));
+/** In steps, so that a timer or a promise chained meanwhile has its turn on a busy machine too. */
+async function wait(ms: number) {
+  for (let step = 0; step < Math.max(ms, 1); step++)
+    await new Promise((resolve) => setTimeout(resolve, 1));
 }
 
 describe("useSchema", () => {
@@ -1194,7 +1196,6 @@ describe("views in React", () => {
         plainView: codes(useValidation(s.get("team").withInput({}, free).field("seats"), 20)),
         hookHandle: codes(useValidation(handle, { seats: 20 })),
         plainHandle: codes(useValidation(s.get("team"), { seats: 20 })),
-        key: codes(useValidation("team", { seats: 20 })),
       };
       return null;
     }
@@ -1212,7 +1213,6 @@ describe("views in React", () => {
       plainView: ["maximum"],
       hookHandle: [],
       plainHandle: [],
-      key: [],
     });
   });
 });
@@ -1630,7 +1630,7 @@ describe("useValidation", () => {
     function CouponField() {
       const [code, setter] = React.useState("x");
       setCode = setter;
-      latest = useValidation("coupon", code);
+      latest = useValidation(useSchema("coupon"), code);
       return null;
     }
     render(
@@ -2997,7 +2997,11 @@ describe("concurrent rendering", () => {
   /** Suspends while `gate.pending` is set and its value is the one asked for. */
   const gate: { pending?: Promise<void>; release?: () => void; when?: unknown } = {};
   function Gate({ value }: { value: unknown }) {
-    if (gate.pending && value === gate.when) (React as any).use(gate.pending);
+    if (gate.pending && value === gate.when) {
+      // React 18 has no `use`, and suspends on a promise thrown.
+      if (!(React as any).use) throw gate.pending;
+      (React as any).use(gate.pending);
+    }
     return null;
   }
   function hold(when: unknown) {
@@ -3282,7 +3286,7 @@ describe("StrictMode and older React", () => {
       let latest: any;
       function UsernameField(props: { name: string }) {
         const handle = hooks.useSchema("signUp");
-        latest = hooks.useValidation("signUp", { username: props.name });
+        latest = hooks.useValidation(handle, { username: props.name });
         return <span data-testid="old">{handle.field("username").constraints.minLength}</span>;
       }
       const tree = (name: string) => (
@@ -3712,5 +3716,333 @@ describe("peer dependencies", () => {
   test("the schemas package is the application's own, never a dependency", () => {
     expect(manifest.dependencies["@featurevisor/schemas"]).toBeUndefined();
     expect(manifest.peerDependencies["@featurevisor/schemas"]).toMatch(/^\^4\./);
+  });
+});
+
+describe("what an application changes, and what a kept answer cannot tell apart", () => {
+  const passwords: DatafileSchema = {
+    hash: "p1",
+    type: "object",
+    properties: { password: { type: "string" }, confirm: { type: "string" } },
+  };
+  const upload: DatafileSchema = {
+    hash: "u1",
+    type: "object",
+    properties: { avatar: {}, name: { type: "string" } },
+  };
+
+  function forms(content = datafile({ signUp, passwords, upload })) {
+    return createFeaturevisor({ datafile: content, logLevel: "fatal" });
+  }
+
+  function mountHandle(key: string, options: any) {
+    const found: { handle?: any } = {};
+    function Form() {
+      found.handle = useSchema(key, options);
+      return null;
+    }
+    render(
+      <React.StrictMode>
+        <FeaturevisorProvider instance={forms()}>
+          <Form />
+        </FeaturevisorProvider>
+      </React.StrictMode>,
+    );
+    return () => found.handle;
+  }
+
+  const codes = (result: any) => (result.issues || []).map((issue: any) => issue.code);
+  const matches = {
+    key: "matches",
+    path: "confirm",
+    check: (confirm: string, { input }: { input: any }) => confirm === input.password,
+  };
+
+  test("React Hook Form's live values, changed in place, are asked about again", async () => {
+    const handle = mountHandle("passwords", { refine: [matches] });
+    // React Hook Form hands its resolver its own values, and changes them as people type.
+    const values = { password: "abc", confirm: "abc" };
+    const resolve = async () => codes(await handle()["~standard"].validate(values));
+
+    expect(await resolve()).toEqual([]);
+    values.password = "zzz";
+    expect(await resolve()).toEqual(["refine"]);
+    // Twice without waiting in between, too.
+    values.password = "abc";
+    expect(codes(handle().validate(values))).toEqual([]);
+    values.password = "zzz";
+    expect(codes(handle().validate(values))).toEqual(["refine"]);
+  });
+
+  test("an input changed while a check waits keeps no answer for either", async () => {
+    const answers: Array<() => void> = [];
+    let asked = 0;
+    const handle = mountHandle("passwords", {
+      refine: [
+        {
+          key: "later",
+          path: "confirm",
+          // Reads the input after waiting, so it judges what is there by then.
+          check: async (confirm: string, info: { input: any }) => {
+            asked++;
+            await new Promise<void>((done) => answers.push(done));
+            return confirm === info.input.password;
+          },
+        },
+      ],
+    });
+    const values = { password: "abc", confirm: "abc" };
+    const first = handle().validate(values);
+    values.password = "zzz";
+    answers.shift()!();
+    expect(codes(await first)).toEqual(["refine"]);
+
+    values.password = "abc";
+    const second = handle().validate(values);
+    expect(asked).toBe(2);
+    answers.shift()!();
+    expect(codes(await second)).toEqual([]);
+  });
+
+  test("another file is asked about, and the same file is not", async () => {
+    const asked: string[] = [];
+    const handle = mountHandle("upload", {
+      refine: [
+        {
+          key: "small",
+          path: "avatar",
+          check: async (file: File) => {
+            asked.push(file.name);
+            return file.name !== "big.png";
+          },
+        },
+      ],
+    });
+    const ok = new File(["a"], "ok.png");
+    expect(codes(await handle().validate({ avatar: ok }))).toEqual([]);
+    expect(codes(await handle().validate({ avatar: ok }))).toEqual([]);
+    const big = new File(["bbbb"], "big.png");
+    expect(codes(await handle().validate({ avatar: big }))).toEqual(["refine"]);
+    expect(asked).toEqual(["ok.png", "big.png"]);
+  });
+
+  test("a Set and a date are keyed by what they are, at any depth", () => {
+    let asked = 0;
+    const handle = mountHandle("upload", {
+      refine: [
+        {
+          key: "any",
+          path: "name",
+          // Reads the input, which holds what the rules refuse at another field.
+          check: (_: string, info: { input: unknown }) => {
+            asked++;
+            return info.input !== null;
+          },
+        },
+      ],
+    });
+    const validate = (avatar: unknown) => void handle().validate({ name: "a", avatar });
+
+    validate({ tags: new Set(["a"]) });
+    validate({ tags: new Set(["b"]) });
+    expect(asked).toBe(2);
+    // The same instant is the same date, however often it is made, and no text.
+    validate([new Date(0)]);
+    validate([new Date(0)]);
+    expect(asked).toBe(3);
+    validate(["1970-01-01T00:00:00.000Z"]);
+    expect(asked).toBe(4);
+  });
+
+  test("a message function written inline renders nothing again, and words with the newest", async () => {
+    let renders = 0;
+    let handle: any;
+    let setName: (name: string) => void = () => {};
+    function Form() {
+      renders++;
+      const [name, setter] = React.useState("first");
+      setName = setter;
+      handle = useSchema("signUp", {
+        messages: { username: { minLength: () => `${name}: too short` } },
+      });
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={forms()}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
+    act(() => setName("second"));
+    await act(() => wait(5));
+
+    expect(renders).toBe(2);
+    expect(handle.validate({ username: "a" }).issues[0].message).toBe("second: too short");
+  });
+
+  test("a form moved to another instance asks that one", async () => {
+    const asked: string[] = [];
+    const options = (account: string) => ({
+      refine: [
+        {
+          key: "free",
+          path: "username",
+          check: async () => (asked.push(account), account === "a"),
+        },
+      ],
+      optionSources: [{ key: "cities", path: "city", search: async () => [`from ${account}`] }],
+    });
+    const first = forms();
+    const second = forms();
+    let shown: unknown;
+    function Form({ account }: { account: string }) {
+      const handle = useSchema("signUp", options(account));
+      const name = useValidation(handle.field("username"), "adalace");
+      const cities = useSearch(handle.field("city"), "Am");
+      shown = [codes(name), cities.options.map((option) => option.value)];
+      return null;
+    }
+    const page = (account: string) => (
+      <React.StrictMode>
+        <FeaturevisorProvider instance={account === "a" ? first : second}>
+          <Form account={account} />
+        </FeaturevisorProvider>
+      </React.StrictMode>
+    );
+    const view = render(page("a"));
+    await act(() => wait(10));
+    expect(shown).toEqual([[], ["from a"]]);
+
+    view.rerender(page("b"));
+    await act(() => wait(10));
+    expect(asked).toEqual(["a", "b"]);
+    expect(shown).toEqual([["refine"], ["from b"]]);
+  });
+
+  function mountConfirm(
+    check: (confirm: string, info: { input: any }) => Promise<boolean>,
+    memoized = false,
+  ) {
+    const options = { refine: [{ key: "matches", path: "confirm", check }] };
+    let type: (password: string) => void = () => {};
+    const seen: { latest?: any } = {};
+    const Confirm = ({ field }: { field: any }) => {
+      seen.latest = useValidation(field, "abc");
+      return null;
+    };
+    const Field = memoized ? React.memo(Confirm) : Confirm;
+    function Form() {
+      const [password, setter] = React.useState("abc");
+      type = setter;
+      const view = useSchema("passwords", options).withInput({ password, confirm: "abc" });
+      return <Field field={view.field("confirm")} />;
+    }
+    render(
+      <FeaturevisorProvider instance={forms()}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
+    return {
+      type: (password: string) => act(() => type(password)),
+      shown: () => [codes(seen.latest), seen.latest.validating],
+    };
+  }
+
+  test.each([
+    ["before it waits", false, false],
+    ["after it has waited", true, false],
+    ["before it waits, in a memoized field", false, true],
+    ["after it has waited, in a memoized field", true, true],
+  ])("useValidation follows the input a check reads %s, without reads", async (_, waits, memo) => {
+    let asked = 0;
+    const form = mountConfirm(async (confirm, info) => {
+      asked++;
+      if (waits) await wait(1);
+      return confirm === info.input.password;
+    }, memo);
+    await act(() => wait(15));
+    expect([...form.shown(), asked]).toEqual([[], false, 1]);
+
+    form.type("zzz");
+    await act(() => wait(15));
+    expect([...form.shown(), asked]).toEqual([["refine"], false, 2]);
+    // An input seen before is answered from what was kept.
+    form.type("abc");
+    await act(() => wait(15));
+    expect([...form.shown(), asked]).toEqual([[], false, 2]);
+  });
+
+  test("useValidation asks again for an input changed before the first answer", async () => {
+    const answers: Array<() => void> = [];
+    const form = mountConfirm(async (confirm, { input }) => {
+      const same = confirm === input.password;
+      await new Promise<void>((done) => answers.push(done));
+      return same;
+    });
+    await act(() => wait(5));
+    form.type("zzz");
+    await act(() => wait(5));
+    await act(async () => void answers.shift()!());
+    await act(() => wait(5));
+    await act(async () => answers.splice(0).forEach((done) => done()));
+    await act(() => wait(5));
+
+    expect(form.shown()).toEqual([["refine"], false]);
+  });
+
+  test("useValidation refuses a key, which would skip the form's own checks", () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    function Form() {
+      useValidation("signUp" as never, {});
+      return null;
+    }
+    expect(() =>
+      render(
+        <FeaturevisorProvider instance={forms()}>
+          <Form />
+        </FeaturevisorProvider>,
+      ),
+    ).toThrow("useValidation takes a handle");
+    error.mockRestore();
+  });
+
+  test("a typed handle's constraints and options take its field paths alone", () => {
+    type Account = {
+      city: "a" | "b";
+      address: { line: string };
+      rows: Array<{ size: "s" | "m" }>;
+      labels: Record<string, string>;
+      "member.joined"?: string;
+    };
+    function Form() {
+      const { constraints, options } = useSchema<Account>("signUp");
+      void [
+        constraints.city,
+        constraints["address.line"],
+        constraints["rows.0.size"],
+        constraints["rows[].size"],
+        constraints["labels.team"],
+        constraints["labels.*"],
+        constraints['["member.joined"]'],
+        options.city?.[0].value,
+      ];
+      // @ts-expect-error a key the schema lacks
+      void constraints.citty;
+      // @ts-expect-error a nested key the schema lacks, asked of the keys, as the repository is not strict
+      const path: keyof typeof constraints = "address.lines";
+      // @ts-expect-error a key the schema lacks
+      void options.citty;
+      const size: "s" | "m" | undefined = options["rows.0.size"]?.[0].value;
+      // @ts-expect-error an option keeps its field's type
+      const wrong: number | undefined = options.city?.[0].value;
+      const open = useSchema<Record<string, string>>("signUp");
+      const untyped = useSchema("signUp");
+      void [path, size, wrong, open.constraints.anything, untyped.constraints.anything];
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={forms()}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
   });
 });

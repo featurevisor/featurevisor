@@ -319,19 +319,51 @@ describe("sending a form", () => {
     const { asked, type, submit, says } = open();
     await type("displayName", "Grace");
     await submit();
+    expect(says("Sending…")).toBe(true);
     await submit();
     expect(asked).toHaveLength(1);
 
     await type("displayName", "Hopper");
     asked[0].answer(taken("Grace"));
     await pass();
-    expect(says("is taken")).toBe(false);
+    expect([says("is taken"), says("Sending…")]).toEqual([false, false]);
 
     await submit();
     asked[1].answer(taken("Hopper"));
     await pass();
     expect(says("Hopper is taken")).toBe(true);
     expect((document.activeElement as HTMLInputElement).name).toBe("displayName");
+  });
+
+  test("keeps what was typed while a datafile is without its schema, the draft too", async () => {
+    const { EditProfile } = shop("components/EditProfile.jsx");
+    const f = instance();
+    const onSave = jest.fn();
+    const form = <EditProfile record={record} onSave={onSave} />;
+    const { type, submit, input, says } = on(render(within(form, f)).container);
+    const stored = () => JSON.parse(localStorage.getItem("draft:profile:7") || "null")?.values;
+    await type("displayName", "Grace");
+    await pass(PAUSE);
+
+    const without = JSON.parse(JSON.stringify({ ...datafile, revision: "next" }));
+    delete without.schemas.profile;
+    await act(async () => void f.setDatafile(without, true));
+    await pass(PAUSE);
+    expect(input("displayName")).toBeNull();
+    expect(stored().displayName).toBe("Grace");
+
+    await submit();
+    expect(says('Schema "profile" was not found.')).toBe(true);
+    expect(onSave).not.toHaveBeenCalled();
+
+    await act(async () => void f.setDatafile({ ...datafile, revision: "last" }, true));
+    await pass();
+    expect(input("displayName").value).toBe("Grace");
+  });
+
+  test("translates a choice that is a number, and a title that is missing", () => {
+    const { t } = shop("i18n.js");
+    expect([t("en-GB", 5), t("nl-NL", undefined)]).toEqual(["5", ""]);
   });
 
   test("words its messages in another language, and keeps the server's", async () => {
@@ -366,6 +398,32 @@ describe("the sign up in steps", () => {
     await pass();
   };
 
+  test("asks the API for the username, and waits for a pause to say what rules do", async () => {
+    const { SignUpWizard } = shop("components/SignUpWizard.jsx");
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ free: false }),
+    })) as never;
+    const { type, submit, says } = on(
+      render(within(<SignUpWizard onSubmit={() => {}} />)).container,
+    );
+
+    await type("username", "A");
+    expect(says("you typed 1")).toBe(false);
+    await pass(700);
+    expect(says("you typed 1")).toBe(true);
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    await type("email", "user-2@example.com");
+    await type("username", "grace");
+    await type("password", "correct horse");
+    await type("confirmPassword", "correct horse");
+    await submit(700);
+    expect(global.fetch).toHaveBeenCalled();
+    expect([says("Step 1"), says("That username is taken")]).toEqual([true, true]);
+  });
+
   test("goes back to the step of a problem that a new datafile brings", async () => {
     const { SignUpWizard } = shop("components/SignUpWizard.jsx");
     const f = instance();
@@ -396,6 +454,35 @@ describe("the sign up in steps", () => {
     await fillIn(page);
     await page.submit(500);
     expect([page.says("Grace"), page.says("correct horse")]).toEqual([true, false]);
+    // The result takes the focus, so it is read out.
+    expect(document.activeElement).toBe(container.querySelector("pre"));
+  });
+});
+
+describe("a sign up the server accepts", () => {
+  test("moves the focus to the result", async () => {
+    const { SignUp } = shop("SignUp.jsx");
+    global.fetch = (async () => ({ ok: true, status: 201, json: async () => ({}) })) as never;
+    const { container } = render(within(<SignUp />));
+    const page = on(container);
+    await page.type("email", "user-2@example.com");
+    await page.type("username", "grace_h");
+    await page.type("password", "correct horse");
+    await page.type("confirmPassword", "correct horse");
+    await page.type("displayName", "Grace");
+    await page.type("birthDate", "1990-12-09");
+    fireEvent.click(page.input("acceptTerms"));
+    await page.submit();
+    expect(document.activeElement!.textContent).toBe("Welcome, Grace");
+  });
+});
+
+describe("the city field", () => {
+  test("asks for what the rules ask", () => {
+    const { CityField } = shop("components/CityField.jsx");
+    const values = { deliveryAddress: { country: "nl" } };
+    const { container } = render(within(<CityField values={values} onChange={() => {}} />));
+    expect(on(container).input("deliveryAddress.city").required).toBe(true);
   });
 });
 

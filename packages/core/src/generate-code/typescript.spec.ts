@@ -1809,6 +1809,8 @@ export { every, some };
         "  // @ts-expect-error an attribute of the wrong type",
         "  now.withInput({}, { context: { country: 1 } });",
         "  useValidation(now, {});",
+        "  // @ts-expect-error a key, which would skip the form's own checks",
+        '  useValidation("signUp", {});',
         "  void [notPending, answered];",
         "}",
         "",

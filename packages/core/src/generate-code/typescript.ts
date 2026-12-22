@@ -644,23 +644,13 @@ export function useSchemas(): Schemas<SchemaTypes, SchemaVocabularies, Context> 
   >;
 }
 
-/** useValidation from @featurevisor/schemas-react, with keys and values typed, for a schema's key or any handle, such as a field's. */
-export function useValidation<K extends keyof SchemaTypes & string>(
-  key: K,
-  value: unknown,
-  options?: ValidationOptions,
-): ValidationResult<SchemaTypes[K]>;
+/** useValidation from @featurevisor/schemas-react, with values typed by the handle, such as useSchema's or a field's. */
 export function useValidation<T>(
   handle: SchemaHandle<T, boolean>,
   value: unknown,
   options?: ValidationOptions,
-): ValidationResult<T>;
-export function useValidation(
-  keyOrHandle: string | SchemaHandle<unknown, boolean>,
-  value: unknown,
-  options?: ValidationOptions,
-): ValidationResult<unknown> {
-  return useValidationBase(keyOrHandle, value, options);
+): ValidationResult<T> {
+  return useValidationBase(handle, value, options);
 }
 `.trimStart();
 }

@@ -564,18 +564,16 @@ export type StartingValues<T> = unknown extends T
 type Awaitable<TAsync extends boolean, T> = TAsync extends true ? T | Promise<T> : T;
 
 /**
- * An object's constraints are by field path, and any other value's are its own,
- * a nullable object's too. Untyped handles allow both, since only the datafile
- * knows the schema's type.
+ * An object's constraints are by field path, as `field` takes one, and any
+ * other value's are its own, a nullable object's too. Untyped handles allow
+ * both, since only the datafile knows the schema's type.
  */
 export type ConstraintsOf<T> = unknown extends T
   ? any
   : [T] extends [readonly unknown[]]
     ? FieldConstraints
     : [T] extends [object]
-      ? { readonly [K in keyof T & string]?: FieldConstraints } & Readonly<
-          Record<string, FieldConstraints>
-        >
+      ? { readonly [P in FieldPath<T>]?: FieldConstraints }
       : FieldConstraints;
 
 /**
@@ -720,10 +718,10 @@ export type OptionsOf<T, V = unknown> = unknown extends T
     ? ReadonlyArray<SchemaOption<ChoiceOf<T>, V>>
     : [T] extends [object]
       ? {
-          readonly [K in keyof T & string]?: ReadonlyArray<
-            SchemaOption<ChoiceOf<Exclude<T[K], undefined>>, VocabularyAt<V, K>>
+          readonly [E in FieldEntries<T, "", 6> as E["path"]]?: ReadonlyArray<
+            SchemaOption<ChoiceOf<E["value"]>, VocabularyAt<V, E["path"]>>
           >;
-        } & Readonly<Record<string, ReadonlyArray<SchemaOption<unknown, V>>>>
+        }
       : ReadonlyArray<SchemaOption<T, V>>;
 
 /**

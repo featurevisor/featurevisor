@@ -54,7 +54,7 @@ test("useSchema and useValidation render on the server, answering rules and runn
     const handle = useSchema("signUp", options);
     const short = useValidation(handle.field("username"), "ad");
     const free = useValidation(handle.field("username"), "adalace");
-    const whole = useValidation("signUp", { city: "Utrecht" });
+    const whole = useValidation(handle, { city: "Utrecht" });
     const search = useSearch(handle.field("city"), "Ams");
     const shown = [
       handle.field("username").constraints.minLength,
