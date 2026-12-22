@@ -11,76 +11,29 @@ import {
   withEveryField,
 } from "../schemaNodes";
 import { valueMatchesSchema } from "./featureSchema";
+import {
+  checkNamed,
+  createScopes,
+  FIELD_BUILT_INS,
+  FIELD_FLAGS,
+  OPTION_BUILT_INS,
+  readVocabulary,
+  requiredOf,
+  type AnnotationCheck,
+  type AnnotationFinding,
+  type Scope,
+  type WrittenReference,
+} from "./schemaVocabulary";
+
+export type { AnnotationFinding, WrittenReference };
 
 type Node = SchemaNode;
 type Path = (string | number)[];
-
-export interface AnnotationFinding {
-  path: Path;
-  message: string;
-  /** A `default` its field's own rules reject, which mutation lint words its own way. */
-  failingDefault?: true;
-  /** The choice an `options` entry names that the `enum` beside it does not list. */
-  unlistedChoice?: string;
-}
 
 export interface AnnotationFindings {
   errors: AnnotationFinding[];
   /** Choices of one field where some have a `title` and others do not, `option_without_title`. */
   warnings: AnnotationFinding[];
-}
-
-/**
- * JSON Schema's own words for a field that is shown and not changed, and one on
- * its way out, each true or false. Projects named them in vocabularies before
- * they were built in, so one that declares them as booleans still may.
- */
-const FIELD_FLAGS: readonly string[] = ["readOnly", "deprecated"];
-/** Annotations Featurevisor uses itself, which no vocabulary can declare, apart from the flags. */
-export const FIELD_BUILT_INS: readonly string[] = [
-  "title",
-  "default",
-  "examples",
-  ...FIELD_FLAGS,
-  "order",
-  "options",
-];
-/** What every choice can carry, `title`, and the name `options` gives the choice's own value. */
-export const OPTION_BUILT_INS: readonly string[] = ["title", "value"];
-
-/**
- * The built in names each schema that files reference as a vocabulary may
- * require without listing them, by key: those of annotations for an
- * `annotationsSchema`, those of a choice for an `optionSchema`, through any
- * chain of references. A vocabulary written inline is read where it sits.
- */
-export function getVocabularyBuiltIns(
-  schemasByKey: Record<string, Schema>,
-): Record<string, readonly string[]> {
-  const found: Record<string, Set<string>> = {};
-  const add = (vocabulary: unknown, names: readonly string[]) => {
-    const seen = new Set<string>();
-    let current = vocabulary;
-    while (isSchemaNode(current) && typeof current.schema === "string") {
-      const key = current.schema;
-      if (seen.has(key)) break;
-      seen.add(key);
-      found[key] = found[key] || new Set();
-      names.forEach((name) => found[key].add(name));
-      current = hasOwn(schemasByKey, key) ? schemasByKey[key] : undefined;
-    }
-  };
-  const visit = (node: unknown) => {
-    if (!isSchemaNode(node)) return;
-    add(node.optionSchema, OPTION_BUILT_INS);
-    forEachSchemaChild(node, visit);
-  };
-  for (const schema of Object.values(schemasByKey)) {
-    if (!isSchemaNode(schema)) continue;
-    add(schema.annotationsSchema, FIELD_BUILT_INS);
-    visit(schema);
-  }
-  return Object.fromEntries(Object.entries(found).map(([key, names]) => [key, [...names]]));
 }
 
 /** How a value is shown in a message, and how a choice's value is written as a key of `options`: itself for text, its JSON text otherwise. */
@@ -89,14 +42,162 @@ export function showChoice(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-/**
- * A place in a schema where a reference was written out, so what sits strictly
- * inside it came from the schema `schema` and is judged by its vocabulary, the
- * innermost one when references nest.
- */
-export interface WrittenReference {
-  path: ReadonlyArray<unknown>;
-  schema: string;
+/** What the checks of one file's annotations share. */
+interface FileCheck extends AnnotationCheck {
+  warnings: AnnotationFinding[];
+}
+
+function checkTitle(value: unknown, path: Path, { errors }: AnnotationCheck) {
+  if (typeof value !== "string" || value.trim() === "") {
+    errors.push({ path, message: "`title` must be text." });
+  }
+}
+
+/** A choice's own annotations: its `title` and what the `optionSchema` of its list declares. */
+function checkChoice(
+  entry: Node,
+  path: Path,
+  optionVocabulary: Node | undefined,
+  check: AnnotationCheck,
+) {
+  for (const [name, value] of Object.entries(entry)) {
+    if (name === "title") checkTitle(value, [...path, name], check);
+    else if (name === "value") {
+      check.errors.push({
+        path: [...path, name],
+        message: "`value` is the choice's own value, so a choice cannot set it.",
+      });
+    } else checkNamed(optionVocabulary, "optionSchema", name, value, [...path, name], check);
+  }
+}
+
+/** Warns when some choices have a `title` and others do not. */
+function checkTitles(
+  choices: { value: unknown; entry: unknown }[],
+  path: Path,
+  { warnings }: FileCheck,
+) {
+  const untitled = choices.filter(
+    (choice) => !(isSchemaNode(choice.entry) && typeof choice.entry.title === "string"),
+  );
+  if (untitled.length === 0 || untitled.length === choices.length) return;
+  warnings.push({
+    path,
+    message: `Some choices have a \`title\` and ${untitled.map((choice) => showChoice(choice.value)).join(", ")} ${untitled.length === 1 ? "has" : "have"} none, so a list would show titles beside raw values. Give every choice a title, or none.`,
+  });
+}
+
+function checkOrder(
+  node: Node,
+  value: unknown,
+  at: Path,
+  shared: Node,
+  { schemas, errors }: AnnotationCheck,
+) {
+  const object = withEveryField(node, schemas);
+  const own = object && isSchemaNode(object.properties) ? object.properties : undefined;
+  const properties: Node | undefined = own && { ...own, ...shared };
+  if (!properties) {
+    errors.push({
+      path: at,
+      message: "`order` lists an object's fields, and this node has no `properties`.",
+    });
+    return;
+  }
+  if (!Array.isArray(value)) {
+    errors.push({ path: at, message: "`order` must be a list of field names." });
+    return;
+  }
+  const seen = new Set<unknown>();
+  value.forEach((field, index) => {
+    if (typeof field !== "string" || !hasOwn(properties, field)) {
+      errors.push({
+        path: [...at, index],
+        message: `\`order\` names ${showChoice(field)}, which is not a field here. Fields: ${Object.keys(properties).join(", ")}.`,
+      });
+    } else if (seen.has(field)) {
+      errors.push({ path: [...at, index], message: `\`order\` names ${field} twice.` });
+    }
+    seen.add(field);
+  });
+}
+
+function checkOptions(
+  node: Node,
+  value: unknown,
+  at: Path,
+  optionVocabulary: Node | undefined,
+  check: FileCheck,
+) {
+  const { errors } = check;
+  // A list that is read when validating can hold any value, so nothing says an entry names none.
+  const read = isRead(node.enum);
+  if (!Array.isArray(node.enum) && !read) {
+    errors.push({
+      path: at,
+      message:
+        "`options` goes beside an `enum`, keyed by its values. A `oneOf` of consts gives each choice its annotations in its own branch.",
+    });
+    return;
+  }
+  if (!isSchemaNode(value)) {
+    errors.push({
+      path: at,
+      message: "`options` must be a map from each choice's value to what it carries.",
+    });
+    return;
+  }
+  if (read) {
+    for (const [key, entry] of Object.entries(value)) {
+      if (isSchemaNode(entry)) checkChoice(entry, [...at, key], optionVocabulary, check);
+      else
+        errors.push({
+          path: [...at, key],
+          message: "A choice's entry must be a map, such as `{ title: ... }`.",
+        });
+    }
+    return;
+  }
+  const values = node.enum as unknown[];
+  const named = new Map<string, unknown[]>();
+  for (const choice of values) {
+    const key = showChoice(choice);
+    named.set(key, [...(named.get(key) || []), choice]);
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    const choices = named.get(key);
+    if (!choices) {
+      errors.push({
+        path: [...at, key],
+        message: `${key} is not one of the \`enum\`'s values: ${values.map(showChoice).join(", ")}.`,
+        unlistedChoice: key,
+      });
+      continue;
+    }
+    if (choices.length > 1) {
+      errors.push({
+        path: [...at, key],
+        message: `${key} names ${choices.map((choice) => JSON.stringify(choice)).join(" and ")} at once, so it cannot say which.`,
+      });
+      continue;
+    }
+    if (!isSchemaNode(entry)) {
+      errors.push({
+        path: [...at, key],
+        message: "A choice's entry must be a map, such as `{ title: ... }`.",
+      });
+      continue;
+    }
+    checkChoice(entry, [...at, key], optionVocabulary, check);
+  }
+  checkTitles(
+    values.map((choice) => ({
+      value: choice,
+      entry: hasOwn(value, showChoice(choice)) ? value[showChoice(choice)] : undefined,
+    })),
+    at,
+    check,
+  );
 }
 
 /**
@@ -117,150 +218,16 @@ export function getSchemaAnnotationFindings(
   const errors: AnnotationFinding[] = [];
   const warnings: AnnotationFinding[] = [];
   if (!isSchemaNode(root)) return { errors, warnings };
-
-  const vocabulary = (
-    owner: Node,
-    at: Path,
-    field: "annotationsSchema" | "optionSchema",
-    reserved: readonly string[],
-  ) => {
-    const given = owner[field];
-    if (given === undefined) return undefined;
-    const resolved = resolveSchemaNode(given, schemas);
-    if (!resolved || resolved.type !== "object") {
-      errors.push({
-        path: [...at, field],
-        message: `\`${field}\` must be an object schema, whose properties are the names ${field === "annotationsSchema" ? "annotations" : "a choice"} can have.`,
-      });
-      return undefined;
-    }
-    const properties = isSchemaNode(resolved.properties) ? resolved.properties : {};
-    for (const name of reserved) {
-      if (!hasOwn(properties, name)) continue;
-      const flag = field === "annotationsSchema" && FIELD_FLAGS.includes(name);
-      if (flag && resolveSchemaNode(properties[name], schemas)?.type === "boolean") continue;
-      errors.push({
-        // A vocabulary written inline is reported where the name is, and a referenced one at the reference.
-        path:
-          isSchemaNode(given) && given.schema === undefined
-            ? [...at, field, "properties", name]
-            : [...at, field],
-        message:
-          name === "value"
-            ? "`value` holds each choice's own value, so `optionSchema` cannot declare it."
-            : flag
-              ? `\`${name}\` is built in as true or false, so \`${field}\` can declare it as a boolean only. Give anything else another name.`
-              : `\`${name}\` is built in, so \`${field}\` cannot declare it.`,
-      });
-    }
-    return resolved;
-  };
-  const fieldVocabulary = vocabulary(root, [], "annotationsSchema", FIELD_BUILT_INS);
-
-  /** The vocabulary and requirements that judge a node: the file's, or those of the schema a written out reference came from. */
-  interface Scope {
-    owner?: string;
-    vocabulary: Node | undefined;
-    required: string[];
-  }
-  const scopes: Record<string, Scope> = {};
-  const scopeAt = (path: Path): Scope => {
-    let nearest: WrittenReference | undefined;
-    for (const place of written) {
-      if (path.length <= place.path.length || !place.path.every((part, at) => part === path[at]))
-        continue;
-      if (!nearest || place.path.length > nearest.path.length) nearest = place;
-    }
-    if (!nearest) return rootScope;
-    const key = nearest.schema;
-    if (!hasOwn(scopes, key)) {
-      // Its own file reports a vocabulary that is not an object schema.
-      const owner = schemas[key] as unknown;
-      const resolved =
-        isSchemaNode(owner) && owner.annotationsSchema !== undefined
-          ? resolveSchemaNode(owner.annotationsSchema, schemas)
-          : undefined;
-      const vocabulary = resolved && resolved.type === "object" ? resolved : undefined;
-      scopes[key] = { owner: key, vocabulary, required: requiredOf(vocabulary) };
-    }
-    return scopes[key];
-  };
-
-  /** One name a vocabulary declares, checked against its rules. */
-  const checkNamed = (
-    vocab: Node | undefined,
-    field: "annotationsSchema" | "optionSchema",
-    name: string,
-    value: unknown,
-    path: Path,
-    owner?: string,
-  ) => {
-    const what = field === "annotationsSchema" ? "annotation" : "choice field";
-    if (!vocab) {
-      const whose =
-        field === "optionSchema"
-          ? "its list"
-          : owner === undefined
-            ? "this schema"
-            : `schema \`${owner}\``;
-      errors.push({
-        path,
-        message: `\`${name}\` is not a built in ${what}, and ${whose} has no \`${field}\` to declare it.`,
-      });
-      return;
-    }
-    const properties = isSchemaNode(vocab.properties) ? vocab.properties : {};
-    const rule = hasOwn(properties, name) ? properties[name] : vocab.additionalProperties;
-    if (rule === undefined) {
-      const known = Object.keys(properties);
-      errors.push({
-        path,
-        message: `Unknown ${what} \`${name}\`. \`${field}\` declares ${known.length > 0 ? known.map((key) => `\`${key}\``).join(", ") : "none"}.`,
-      });
-      return;
-    }
-    if (rule !== true && !valueMatchesSchema(rule as Node, value, schemas)) {
-      errors.push({
-        path,
-        message: `\`${name}\` does not match what \`${field}\` declares for it.`,
-      });
-    }
-  };
+  const check: FileCheck = { schemas, errors, warnings };
+  const scopeAt = createScopes(
+    readVocabulary(root, [], "annotationsSchema", FIELD_BUILT_INS, check),
+    written,
+    schemas,
+  );
 
   /** Whether a vocabulary has rules of its own for a name. */
   const declares = (vocab: Node | undefined, name: string) =>
     isSchemaNode(vocab?.properties) && hasOwn(vocab.properties, name);
-
-  const checkTitle = (value: unknown, path: Path) => {
-    if (typeof value !== "string" || value.trim() === "") {
-      errors.push({ path, message: "`title` must be text." });
-    }
-  };
-
-  /** A choice's own annotations: its `title` and what the `optionSchema` of its list declares. */
-  const checkChoice = (entry: Node, path: Path, optionVocabulary: Node | undefined) => {
-    for (const [name, value] of Object.entries(entry)) {
-      if (name === "title") checkTitle(value, [...path, name]);
-      else if (name === "value") {
-        errors.push({
-          path: [...path, name],
-          message: "`value` is the choice's own value, so a choice cannot set it.",
-        });
-      } else checkNamed(optionVocabulary, "optionSchema", name, value, [...path, name]);
-    }
-  };
-
-  /** Warns when some choices have a `title` and others do not. */
-  const checkTitles = (choices: { value: unknown; entry: unknown }[], path: Path) => {
-    const untitled = choices.filter(
-      (choice) => !(isSchemaNode(choice.entry) && typeof choice.entry.title === "string"),
-    );
-    if (untitled.length === 0 || untitled.length === choices.length) return;
-    warnings.push({
-      path,
-      message: `Some choices have a \`title\` and ${untitled.map((choice) => showChoice(choice.value)).join(", ")} ${untitled.length === 1 ? "has" : "have"} none, so a list would show titles beside raw values. Give every choice a title, or none.`,
-    });
-  };
 
   const checkDefault = (node: Node, value: unknown, at: Path) => {
     // One that is read is checked with the keywords that are (schemaReads.ts).
@@ -289,110 +256,6 @@ export function getSchemaAnnotationFindings(
     });
   };
 
-  const checkOrder = (node: Node, value: unknown, at: Path, shared: Node) => {
-    const object = withEveryField(node, schemas);
-    const own = object && isSchemaNode(object.properties) ? object.properties : undefined;
-    const properties: Node | undefined = own && { ...own, ...shared };
-    if (!properties) {
-      errors.push({
-        path: at,
-        message: "`order` lists an object's fields, and this node has no `properties`.",
-      });
-      return;
-    }
-    if (!Array.isArray(value)) {
-      errors.push({ path: at, message: "`order` must be a list of field names." });
-      return;
-    }
-    const seen = new Set<unknown>();
-    value.forEach((field, index) => {
-      if (typeof field !== "string" || !hasOwn(properties, field)) {
-        errors.push({
-          path: [...at, index],
-          message: `\`order\` names ${showChoice(field)}, which is not a field here. Fields: ${Object.keys(properties).join(", ")}.`,
-        });
-      } else if (seen.has(field)) {
-        errors.push({ path: [...at, index], message: `\`order\` names ${field} twice.` });
-      }
-      seen.add(field);
-    });
-  };
-
-  const checkOptions = (
-    node: Node,
-    value: unknown,
-    at: Path,
-    optionVocabulary: Node | undefined,
-  ) => {
-    // A list that is read when validating can hold any value, so nothing says an entry names none.
-    const read = isRead(node.enum);
-    if (!Array.isArray(node.enum) && !read) {
-      errors.push({
-        path: at,
-        message:
-          "`options` goes beside an `enum`, keyed by its values. A `oneOf` of consts gives each choice its annotations in its own branch.",
-      });
-      return;
-    }
-    if (!isSchemaNode(value)) {
-      errors.push({
-        path: at,
-        message: "`options` must be a map from each choice's value to what it carries.",
-      });
-      return;
-    }
-    if (read) {
-      for (const [key, entry] of Object.entries(value)) {
-        if (isSchemaNode(entry)) checkChoice(entry, [...at, key], optionVocabulary);
-        else
-          errors.push({
-            path: [...at, key],
-            message: "A choice's entry must be a map, such as `{ title: ... }`.",
-          });
-      }
-      return;
-    }
-    const values = node.enum as unknown[];
-    const named = new Map<string, unknown[]>();
-    for (const choice of values) {
-      const key = showChoice(choice);
-      named.set(key, [...(named.get(key) || []), choice]);
-    }
-    for (const [key, entry] of Object.entries(value)) {
-      const choices = named.get(key);
-      if (!choices) {
-        errors.push({
-          path: [...at, key],
-          message: `${key} is not one of the \`enum\`'s values: ${values.map(showChoice).join(", ")}.`,
-          unlistedChoice: key,
-        });
-        continue;
-      }
-      if (choices.length > 1) {
-        errors.push({
-          path: [...at, key],
-          message: `${key} names ${choices.map((choice) => JSON.stringify(choice)).join(" and ")} at once, so it cannot say which.`,
-        });
-        continue;
-      }
-      if (!isSchemaNode(entry)) {
-        errors.push({
-          path: [...at, key],
-          message: "A choice's entry must be a map, such as `{ title: ... }`.",
-        });
-        continue;
-      }
-      checkChoice(entry, [...at, key], optionVocabulary);
-    }
-    checkTitles(
-      values.map((choice) => ({
-        value: choice,
-        entry: hasOwn(value, showChoice(choice)) ? value[showChoice(choice)] : undefined,
-      })),
-      at,
-    );
-  };
-
   /** A field's or an object's own annotations, with the `optionSchema` its `options` follow. */
   const checkField = (
     node: Node,
@@ -404,27 +267,20 @@ export function getSchemaAnnotationFindings(
   ) => {
     for (const [name, value] of Object.entries(annotations)) {
       const at = [...path, name];
-      if (name === "title") checkTitle(value, at);
+      if (name === "title") checkTitle(value, at, check);
       else if (name === "default") checkDefault(node, value, at);
       else if (name === "examples") checkExamples(node, value, at);
       else if (FIELD_FLAGS.includes(name)) {
         if (typeof value !== "boolean") {
           errors.push({ path: at, message: `\`${name}\` must be true or false.` });
         } else if (declares(scope.vocabulary, name)) {
-          checkNamed(scope.vocabulary, "annotationsSchema", name, value, at, scope.owner);
+          checkNamed(scope.vocabulary, "annotationsSchema", name, value, at, check, scope.owner);
         }
-      } else if (name === "order") checkOrder(node, value, at, shared);
-      else if (name === "options") checkOptions(node, value, at, optionVocabulary);
-      else checkNamed(scope.vocabulary, "annotationsSchema", name, value, at, scope.owner);
+      } else if (name === "order") checkOrder(node, value, at, shared, check);
+      else if (name === "options") checkOptions(node, value, at, optionVocabulary, check);
+      else checkNamed(scope.vocabulary, "annotationsSchema", name, value, at, check, scope.owner);
     }
   };
-
-  /** The names a vocabulary lists in `required`, which every node or choice it covers must carry. */
-  const requiredOf = (vocab: Node | undefined): string[] =>
-    vocab && Array.isArray(vocab.required)
-      ? vocab.required.filter((name): name is string => typeof name === "string")
-      : [];
-  const rootScope: Scope = { vocabulary: fieldVocabulary, required: requiredOf(fieldVocabulary) };
 
   /** The annotation names a node carries, its own and, beside a reference, the referenced schema's. */
   const carried = (node: Node, seen = new Set<string>()): Set<string> => {
@@ -461,7 +317,7 @@ export function getSchemaAnnotationFindings(
     let optionVocabulary: Node | undefined;
     if (node.optionSchema !== undefined) {
       if (Array.isArray(node.enum) || isRead(node.enum) || choiceList) {
-        optionVocabulary = vocabulary(node, path, "optionSchema", OPTION_BUILT_INS);
+        optionVocabulary = readVocabulary(node, path, "optionSchema", OPTION_BUILT_INS, check);
       } else {
         errors.push({
           path: [...path, "optionSchema"],
@@ -514,7 +370,7 @@ export function getSchemaAnnotationFindings(
       const at = [...path, "annotations"];
       if (!isSchemaNode(node.annotations)) {
         errors.push({ path: at, message: "`annotations` must be a map of names to values." });
-      } else if (choice) checkChoice(node.annotations, at, list);
+      } else if (choice) checkChoice(node.annotations, at, list, check);
       else checkField(node, node.annotations, at, optionVocabulary, scope, shared);
     }
 
@@ -540,7 +396,7 @@ export function getSchemaAnnotationFindings(
             });
           }
         });
-        checkTitles(choices, [...path, "oneOf"]);
+        checkTitles(choices, [...path, "oneOf"], check);
         if (requiredOptionFields.length > 0) {
           node.oneOf.forEach((branch, index) => {
             if (!isSchemaNode(branch)) return;

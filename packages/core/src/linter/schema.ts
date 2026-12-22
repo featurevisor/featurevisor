@@ -1,6 +1,6 @@
 import type { Schema, SchemaKey, SchemaMessages, Value } from "@featurevisor/types";
 import { isRead } from "@featurevisor/schemas/internal";
-import { branchesOf, schemaPathEnd, type SchemaNode } from "../schemaNodes";
+import { branchesOf, isSchemaNode, schemaPathEnd, type SchemaNode } from "../schemaNodes";
 import { mutationEntries } from "../builder/mutationEntries";
 import { compileVariableMutation } from "../builder/variableOverrideProgram";
 import { refineReadingKeywords } from "./schemaReading";
@@ -10,7 +10,7 @@ import { z } from "zod";
 import type { ProjectConfig } from "../config";
 import { refineWithMessage } from "./zodHelpers";
 import { diagnosticParseOptions, suggestKey } from "./diagnostics";
-import { FIELD_BUILT_INS, OPTION_BUILT_INS } from "./schemaAnnotations";
+import { FIELD_BUILT_INS, OPTION_BUILT_INS } from "./schemaVocabulary";
 import { paramReadZodSchema, readable, withoutReads } from "./schemaReadShapes";
 import { getMessagePlaceholders } from "./messagePlaceholders";
 import { schemaVaries } from "./schemaMutations";
@@ -684,6 +684,10 @@ export const SCHEMA_ISSUE_PARAMS: Record<string, readonly string[]> = {
   refineError: ["refine", "title"],
 };
 
+/** The params of an issue about a value an open object allows, which names the value's `key` too. */
+export const withOpenKey = (params: readonly string[]): readonly string[] =>
+  params.includes("key") ? params : [...params, "key"];
+
 export { getMessagePlaceholders } from "./messagePlaceholders";
 
 const schemaMessagesZodSchema: z.ZodType<SchemaMessages> = z.lazy(() =>
@@ -918,8 +922,8 @@ export function refineSchemaMessages(
         continue;
       }
       if (typeof value === "string") {
-        const params = SCHEMA_ISSUE_PARAMS[key];
-        if (!params) {
+        const own = SCHEMA_ISSUE_PARAMS[key];
+        if (!own) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             message: `Unknown issue code "${key}". A text message is keyed by the code of the issue it words, such as "minLength", and a field takes a map of messages. Codes: ${Object.keys(SCHEMA_ISSUE_PARAMS).join(", ")}.`,
@@ -927,6 +931,7 @@ export function refineSchemaMessages(
           });
           continue;
         }
+        const params = within && "values" in within ? withOpenKey(own) : own;
         for (const placeholder of getMessagePlaceholders(value)) {
           if (!params.includes(placeholder)) {
             ctx.addIssue({
@@ -1133,6 +1138,32 @@ const issueListZodSchema: z.ZodType<IssueShape[]> = z.lazy(() =>
 );
 
 /**
+ * A node's `mutations` or `issues`: a list, or a list per environment. One entry
+ * written without its dash reads as environments, so it is told apart first,
+ * rather than reported once for each of its keys.
+ */
+function entriesZodSchema<T>(keyword: string, noun: string, list: z.ZodType<T>) {
+  const either = z.union([list, z.record(z.string(), list)], {
+    // A list that fails in its entries reports them, through the union's branches.
+    error: (issue) =>
+      issue.input === null || typeof issue.input !== "object"
+        ? `\`${keyword}\` must be a list of ${keyword}, or at a schema's root a list per environment.`
+        : undefined,
+  });
+  return z
+    .preprocess((value, ctx) => {
+      const entry = isSchemaNode(value) ? (value.key ?? value.conditions) : undefined;
+      if (entry === undefined || Array.isArray(entry)) return value;
+      ctx.addIssue({
+        code: "custom",
+        message: `\`${keyword}\` is a list. Start each ${noun} with \`- key:\`.`,
+      });
+      return z.NEVER;
+    }, either)
+    .optional();
+}
+
+/**
  * A reference to a schema by key. A variable's schema stays the same
  * everywhere and for everyone, so unless `mayVary`, nothing it references may
  * vary by environment or under conditions.
@@ -1178,7 +1209,7 @@ export function getSchemaZodSchema(
   const orRead = <T extends z.ZodTypeAny>(literal: T): T =>
     projectConfig ? (readable(literal) as unknown as T) : literal;
   // Checks of what is written pass over what is read, whose own checks need the whole project (schemaReads.ts).
-  const written = <T>(data: T): T => (projectConfig ? withoutReads(data) : data);
+  const withoutReadValues = <T>(data: T): T => (projectConfig ? withoutReads(data) : data);
   /**
    * `builtIns` are the names a vocabulary's root may require without listing
    * them, and `variant` says the node is a `oneOf` branch, whose rules that name
@@ -1236,7 +1267,14 @@ export function getSchemaZodSchema(
         minItems: orRead(countZodSchema).optional(),
         maxItems: orRead(countZodSchema).optional(),
         uniqueItems: z.boolean().optional(),
-        required: z.array(z.string()).optional(),
+        required: z
+          .array(z.string(), {
+            error: (issue) =>
+              typeof issue.input === "boolean"
+                ? "`required` goes on the object, as a list of its field names, such as `required: [a]`."
+                : undefined,
+          })
+          .optional(),
         dependentRequired: dependentRequiredZodSchema.optional(),
         // How a schema file's fields are read. A variable's values are read as written.
         ...(projectConfig
@@ -1270,23 +1308,8 @@ export function getSchemaZodSchema(
           ? {
               // A list, or at the root a list per environment instead, which schemaMutations.ts
               // says, rather than a type error where a field has a map.
-              mutations: z
-                .union([mutationListZodSchema, z.record(z.string(), mutationListZodSchema)], {
-                  // A list that fails in its entries reports them, through the union's branches.
-                  error: (issue) =>
-                    issue.input === null || typeof issue.input !== "object"
-                      ? "`mutations` must be a list of mutations, or at a schema's root a list per environment."
-                      : undefined,
-                })
-                .optional(),
-              issues: z
-                .union([issueListZodSchema, z.record(z.string(), issueListZodSchema)], {
-                  error: (issue) =>
-                    issue.input === null || typeof issue.input !== "object"
-                      ? "`issues` must be a list of issues, or at a schema's root a list per environment."
-                      : undefined,
-                })
-                .optional(),
+              mutations: entriesZodSchema("mutations", "mutation", mutationListZodSchema),
+              issues: entriesZodSchema("issues", "issue", issueListZodSchema),
             }
           : {}),
       })
@@ -1321,7 +1344,7 @@ export function getSchemaZodSchema(
       })
       .superRefine((data, ctx) => {
         // Read once for every check of what is written, since it walks the whole node.
-        const plain = written(data);
+        const plain = withoutReadValues(data);
         refineEnumMatchesType(plain, [], ctx);
         refineMinimumMaximum(plain, [], ctx);
         refineNumberKeywords(plain, [], ctx);

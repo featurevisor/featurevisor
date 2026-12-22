@@ -160,6 +160,36 @@ messages:
     ]);
   });
 
+  test("a message for an open object's values can name the key each is about", async () => {
+    const translations = (messages: string) => `description: Text by locale
+
+type: object
+
+additionalProperties:
+  type: object
+  properties:
+    text:
+      type: string
+      maxLength: 20
+
+messages:
+  "*":
+    ${messages}
+`;
+
+    expect(await lint({ "schemas/label.yml": translations('type: "{key} needs a text"') })).toEqual(
+      [],
+    );
+    // What sits inside a value is told by its own field, so only the value itself has a key.
+    expect(
+      (
+        await lint({
+          "schemas/label.yml": translations('text:\n      maxLength: "{key} is too long"'),
+        })
+      ).map(({ message }) => message),
+    ).toEqual([expect.stringContaining('Placeholder "{key}" is not a param of "maxLength"')]);
+  });
+
   test("an open object words a key it requires under the key, and its values under *", async () => {
     const localizedText = (messages: string) => `description: Text in several languages
 

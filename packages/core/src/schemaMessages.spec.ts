@@ -333,6 +333,32 @@ describe("listSchemaMessages", () => {
     expect(listed).toHaveLength(12);
   });
 
+  it("names the choice of a variant written in a file of its own", () => {
+    const variant = (kind: string) => ({
+      type: "object",
+      annotations: { title: `plan.${kind}` },
+      properties: { kind: { type: "string", const: kind } },
+      required: ["kind"],
+    });
+    const listed = listSchemaMessages([
+      { key: "company", ...variant("company") },
+      {
+        key: "form",
+        type: "object",
+        oneOf: [variant("person"), { schema: "company", annotations: { title: "plan.company" } }],
+      },
+    ] as never);
+
+    expect(
+      listed
+        .filter(({ schema }) => schema === "form")
+        .map(({ choice, message }) => [choice, message]),
+    ).toEqual([
+      ["person", "plan.person"],
+      ["company", "plan.company"],
+    ]);
+  });
+
   it("gives the params each message may use", () => {
     const listed = listSchemaMessages([{ key: "signUp", ...signUp } as never]);
 

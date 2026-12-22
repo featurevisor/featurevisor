@@ -7,11 +7,12 @@ import { Datasource } from "../datasource";
 import { lintProject } from "./lintProject";
 
 /** Lints a project of schemas, by key, and returns what it says of each, as `<path> <message>`. */
-async function lint(schemas: Record<string, string>) {
+async function lint(schemas: Record<string, string>, others: Record<string, string> = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-schema-rules-"));
   const files: Record<string, string> = {
     "featurevisor.config.js": 'module.exports = { tags: ["web"], conditionExpressions: true };',
     "attributes/country.yml": "description: Country\ntype: string\n",
+    ...others,
     ...Object.fromEntries(
       Object.entries(schemas).map(([key, text]) => [
         `schemas/${key}.yml`,
@@ -253,6 +254,75 @@ mutations:
       "properties.accessibility.dependentRequired.note: `note` is a box, and form data reads one left unticked as `false`, which is a value, so `dependentRequired` asks every form posted for `room`. Require it in a mutation whose conditions are `input('note') == true` instead.",
       "properties.accessibility.dependentRequired.consent: `consent` is a box, and form data reads one left unticked as `false`, which is a value, so `dependentRequired` asks every form posted for `room`. Require it in a mutation whose conditions are `input('consent') == true` instead.",
       "mutations.0: With mutation \"dutch\": `hearingLoop` is a box, and form data reads one left unticked as `false`, which is a value, so `dependentRequired` asks every form posted for `room`. Require it in a mutation whose conditions are `input('hearingLoop') == true` instead. (at properties.accessibility.dependentRequired.hearingLoop)",
+    ]);
+  });
+});
+
+describe("rules beside a `oneOf`, which judges a value by its branch alone", () => {
+  const nullableText = "oneOf:\n  - type: string\n  - const: null\n";
+
+  it("warns of them once for the node, saying where they go", async () => {
+    const result = await lint({
+      code: `type: string\nminLength: 2\nmaxLength: 4\n${nullableText}`,
+      method: `type: object
+oneOf:
+  - type: object
+    properties: { kind: { type: string, const: card } }
+    required: [kind]
+  - type: object
+    properties: { kind: { type: string, const: bank } }
+    required: [kind]
+enum: [{ kind: card }]
+`,
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      "type: `type`, `minLength` and `maxLength` beside `oneOf` do nothing, since a value is judged by the branch it matches. Move them into the branches they are meant for, or remove them.",
+      "enum: `enum` beside `oneOf` does nothing, since a value is judged by the branch it matches. Move it into the branches it is meant for, or remove it.",
+    ]);
+    expect(result.codes).toEqual(["rule_without_effect"]);
+  });
+
+  it("says nothing of a `type` every branch is of", async () => {
+    expect(
+      await lint({
+        size: "type: number\noneOf:\n  - const: 1\n  - const: 2.5\n",
+        word: "type: string\noneOf:\n  - enum: [a, b]\n  - type: string\n    minLength: 3\n",
+      }),
+    ).toEqual(clean);
+  });
+
+  it("warns of them in variables, global and of a feature, without failing", async () => {
+    const result = await lint(
+      {},
+      {
+        "variables/code.yml": `description: Code
+tags: [web]
+maxLength: 4
+oneOf:
+  - type: string
+  - const: null
+defaultValue: abcdef
+`,
+        "features/checkout.yml": `description: Checkout
+tags: [web]
+bucketBy: userId
+variablesSchema:
+  code:
+    maxLength: 4
+    oneOf:
+      - type: string
+      - const: null
+    defaultValue: abcdef
+rules: []
+`,
+        "attributes/userId.yml": "description: User\ntype: string\n",
+      },
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      expect.stringMatching(/^variablesSchema\.code\.maxLength: `maxLength` beside `oneOf`/),
+      expect.stringMatching(/^maxLength: `maxLength` beside `oneOf`/),
     ]);
   });
 });

@@ -1,7 +1,13 @@
 import type { Schema } from "@featurevisor/types";
 import { BESIDE_REFERENCE } from "@featurevisor/schemas/internal";
 
-import { ABOUT_KEYS, forEachSchemaChild, isSchemaNode, type SchemaNode } from "../schemaNodes";
+import {
+  ABOUT_KEYS,
+  forEachSchemaChild,
+  isSchemaNode,
+  resolveSchemaNode,
+  type SchemaNode,
+} from "../schemaNodes";
 
 type Path = (string | number)[];
 
@@ -71,11 +77,106 @@ function isBox(
   return node.type === "boolean";
 }
 
+/** The keywords a `oneOf` beside them reads nothing of, which its branches hold. */
+const BRANCH_RULES = [
+  "type",
+  "enum",
+  "const",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "format",
+  "items",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+];
+
+/** Whether every value a schema can take is of a type, as far as its rules tell. */
+function takesOnly(
+  node: unknown,
+  type: string,
+  schemasByKey: Record<string, Schema>,
+  seen: readonly unknown[] = [],
+): boolean {
+  const rules = resolveSchemaNode(node, schemasByKey);
+  // One that leads nowhere, or back to itself, is reported as that.
+  if (!rules || seen.includes(rules)) return true;
+  if (Array.isArray(rules.oneOf))
+    return rules.oneOf.every((branch) => takesOnly(branch, type, schemasByKey, [...seen, rules]));
+  const of = (value: unknown) =>
+    value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+  const is = (value: unknown) =>
+    type === "integer" ? Number.isInteger(value) : of(value) === type;
+  if ("const" in rules) return is(rules.const);
+  if (typeof rules.type === "string")
+    return rules.type === type || (type === "number" && rules.type === "integer");
+  return Array.isArray(rules.enum) ? rules.enum.every(is) : true;
+}
+
+/**
+ * Rules written beside a `oneOf`, which judges a value by the branch it matches
+ * alone. A `type` every branch keeps to says nothing wrong, so it passes, as do
+ * the rules another warning already says do nothing beside that `type`.
+ */
+function findIgnoredByOneOf(
+  node: SchemaNode,
+  path: Path,
+  schemasByKey: Record<string, Schema>,
+): RuleFinding | undefined {
+  const { oneOf, type } = node;
+  if (!Array.isArray(oneOf)) return undefined;
+  const ignored = BRANCH_RULES.filter((rule) => {
+    if (node[rule] === undefined) return false;
+    if (rule === "type")
+      return (
+        typeof type !== "string" || !oneOf.every((branch) => takesOnly(branch, type, schemasByKey))
+      );
+    return typeof type !== "string" || !RULE_TYPES[rule] || RULE_TYPES[rule].includes(type);
+  });
+  if (ignored.length === 0) return undefined;
+  const many = ignored.length > 1;
+  return {
+    path: [...path, ignored[0]],
+    message: `${listNames(ignored)} beside \`oneOf\` ${many ? "do" : "does"} nothing, since a value is judged by the branch it matches. Move ${many ? "them" : "it"} into the branches ${many ? "they are" : "it is"} meant for, or remove ${many ? "them" : "it"}.`,
+    code: "rule_without_effect",
+    warning: true,
+  };
+}
+
+/** The same warnings for a whole schema, such as a variable's, which is checked for nothing else here. */
+export function getOneOfRuleFindings(
+  node: unknown,
+  schemasByKey: Record<string, Schema>,
+  path: Path = [],
+): RuleFinding[] {
+  if (!isSchemaNode(node)) return [];
+  const found = findIgnoredByOneOf(node, path, schemasByKey);
+  const findings = found ? [found] : [];
+  forEachSchemaChild(node, (child, parts) =>
+    findings.push(...getOneOfRuleFindings(child, schemasByKey, [...path, ...parts])),
+  );
+  return findings;
+}
+
 /** What an `enum` without a value says, which several mutations can leave between them. */
 export const NO_CHOICE = "`enum` lists no value, so nothing passes.";
 
 const list = (types: readonly string[]) => types.map((type) => `\`type: ${type}\``).join(" or ");
 const show = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+
+/** Names as a sentence lists them, such as "`a`, `b` and `c`". */
+function listNames(names: string[]): string {
+  const quoted = names.map((name) => `\`${name}\``);
+  return quoted.length > 1
+    ? `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`
+    : quoted[0];
+}
 
 /** What a branch says of a value, without what it says about it, as text to compare. */
 function rulesText(value: unknown): string {
@@ -172,17 +273,14 @@ export function getSchemaRuleFindings(
           !ABOUT_KEYS.includes(name),
       );
       if (ignored.length > 0) {
-        const names = ignored.map((name) => `\`${name}\``);
-        const listed =
-          names.length > 1
-            ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
-            : names[0];
         idle(
           [...path, ignored[0]],
-          `${listed} beside \`schema\` ${names.length > 1 ? "do" : "does"} nothing, since the rules are those of schema \`${node.schema}\`.`,
+          `${listNames(ignored)} beside \`schema\` ${ignored.length > 1 ? "do" : "does"} nothing, since the rules are those of schema \`${node.schema}\`.`,
         );
       }
     }
+    const ignoredByOneOf = findIgnoredByOneOf(node, path, schemasByKey);
+    if (ignoredByOneOf) findings.push(ignoredByOneOf);
     const { type } = node;
     if (typeof type === "string")
       for (const [rule, types] of Object.entries(RULE_TYPES))
@@ -205,14 +303,9 @@ export function getSchemaRuleFindings(
     if (isSchemaNode(node.dependentRequired) && isSchemaNode(node.properties))
       for (const [trigger, brings] of Object.entries(node.dependentRequired)) {
         if (!isBox(node.properties[trigger], schemasByKey) || !Array.isArray(brings)) continue;
-        const keys = brings.map((key) => `\`${show(key)}\``);
-        const listed =
-          keys.length > 1
-            ? `${keys.slice(0, -1).join(", ")} and ${keys[keys.length - 1]}`
-            : keys[0];
         findings.push({
           path: [...path, "dependentRequired", trigger],
-          message: `\`${trigger}\` is a box, and form data reads one left unticked as \`false\`, which is a value, so \`dependentRequired\` asks every form posted for ${listed}. Require ${keys.length > 1 ? "them" : "it"} in a mutation whose conditions are \`input('${trigger}') == true\` instead.`,
+          message: `\`${trigger}\` is a box, and form data reads one left unticked as \`false\`, which is a value, so \`dependentRequired\` asks every form posted for ${listNames(brings.map(show))}. Require ${brings.length > 1 ? "them" : "it"} in a mutation whose conditions are \`input('${trigger}') == true\` instead.`,
           code: "dependent_required_boolean",
           warning: true,
         });

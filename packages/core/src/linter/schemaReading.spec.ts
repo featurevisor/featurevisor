@@ -505,7 +505,9 @@ describe("reading what people enter", () => {
     expect(widening({}, { excluded: true })).toEqual([
       "name is excluded, so nothing about it is judged",
     ]);
-    expect(widening({ excluded: true }, {})).toEqual([]);
+    expect(widening({ excluded: true }, {})).toEqual([
+      expect.stringMatching(/^name is no longer excluded, so /),
+    ]);
     expect(widening({}, { blank: "absent" })).toEqual(["name reads an empty value as missing"]);
     expect(widening({ trim: true }, {})).toEqual(["name reads text as given"]);
   });

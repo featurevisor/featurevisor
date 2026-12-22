@@ -1,6 +1,6 @@
 import type { Schema } from "@featurevisor/types";
 
-import { SCHEMA_ISSUE_PARAMS } from "../linter/schema";
+import { SCHEMA_ISSUE_PARAMS, withOpenKey } from "../linter/schema";
 import { getSchemaMessages, getSchemaTitles } from "../schemaMessages";
 import {
   CLI_COLOR_CYAN,
@@ -34,6 +34,7 @@ export interface ListedSchemaMessage {
  */
 export function listSchemaMessages(schemas: (Schema & { key: string })[]): ListedSchemaMessage[] {
   const listed: ListedSchemaMessage[] = [];
+  const schemasByKey = Object.fromEntries(schemas.map((schema) => [schema.key, schema]));
   for (const schema of schemas) {
     const byIdentity = new Map<string, ListedSchemaMessage>();
     const add = (item: ListedSchemaMessage, environment: string | undefined) => {
@@ -53,7 +54,8 @@ export function listSchemaMessages(schemas: (Schema & { key: string })[]): Liste
     };
     for (const found of getSchemaMessages(schema)) {
       const { field, code, entry, mutation, environment, message } = found;
-      const params = [...(SCHEMA_ISSUE_PARAMS[code] || []), ...(found.params || [])];
+      const own = SCHEMA_ISSUE_PARAMS[code] || [];
+      const params = [...(field.endsWith("*") ? withOpenKey(own) : own), ...(found.params || [])];
       add(
         {
           schema: schema.key,
@@ -67,7 +69,10 @@ export function listSchemaMessages(schemas: (Schema & { key: string })[]): Liste
         environment,
       );
     }
-    for (const { field, choice, mutation, environment, title } of getSchemaTitles(schema)) {
+    for (const { field, choice, mutation, environment, title } of getSchemaTitles(
+      schema,
+      schemasByKey,
+    )) {
       add(
         {
           schema: schema.key,

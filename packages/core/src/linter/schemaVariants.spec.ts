@@ -275,7 +275,7 @@ describe("variants of a schema", () => {
           },
         ],
       }),
-      /^issues\.0\.conditions\.0\.value: Value does not match the schema of field "method"\./,
+      /^issues\.0\.conditions\.0\.value: Value does not match the schema of field "method", which takes "card" or "bank"\./,
     ],
     [
       "a condition on a field no variant has",
@@ -332,7 +332,7 @@ describe("variants of a schema", () => {
           ),
         ],
       }),
-      /^oneOf\.1\.issues\.0\.conditions\.0\.value: Value does not match the schema of field "amount"\./,
+      /^oneOf\.1\.issues\.0\.conditions\.0\.value: Value does not match the schema of field "amount", which takes /,
     ],
     [
       "a variant in a schema of its own that reads the fields of one that uses it",

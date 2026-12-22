@@ -421,6 +421,69 @@ export function matchesSchemaValue(
   return true;
 }
 
+/** Choices as a sentence lists them, cut to a few where there are many. */
+function listChoices(choices: unknown[]): string {
+  const shown = choices.slice(0, 5).map((choice) => JSON.stringify(choice));
+  if (choices.length > shown.length) return `${shown.join(", ")} or ${choices.length - 5} more`;
+  return shown.length > 1
+    ? `${shown.slice(0, -1).join(", ")} or ${shown[shown.length - 1]}`
+    : shown[0];
+}
+
+const TYPE_WORDS: Record<string, string> = {
+  string: "text",
+  integer: "a whole number",
+  number: "a number",
+  boolean: "true or false",
+  object: "an object",
+  array: "a list",
+};
+
+const LIMIT_WORDS = [
+  ["minLength", "at least", " characters"],
+  ["maxLength", "at most", " characters"],
+  ["minimum", "at least", ""],
+  ["maximum", "at most", ""],
+] as const;
+
+/**
+ * What a field takes instead of a value it refused, in words that name the rule
+ * the value failed, or an empty text where no one rule can be named.
+ */
+function describeTaken(
+  schema: SchemaNode,
+  value: unknown,
+  schemasByKey: Record<string, Schema>,
+): string {
+  const rules = resolveSchemaRefs(schema, schemasByKey) as Record<string, any>;
+  if (Array.isArray(rules.oneOf)) {
+    const branches = rules.oneOf.map(
+      (branch: SchemaNode) => resolveSchemaRefs(branch, schemasByKey) as Record<string, any>,
+    );
+    if (branches.every((branch) => branch.const !== undefined))
+      return listChoices(branches.map((branch) => branch.const));
+    // The one branch a value could have been meant for is what it failed.
+    const meant = branches.filter((branch) => branch.const !== null);
+    return meant.length === 1 ? describeTaken(meant[0] as SchemaNode, value, schemasByKey) : "";
+  }
+  const choices: unknown[] | undefined = rules.const !== undefined ? [rules.const] : rules.enum;
+  if (
+    choices?.length &&
+    !choices.some((choice) => JSON.stringify(choice) === JSON.stringify(value))
+  )
+    return listChoices(choices);
+  if (rules.type && !matchesSchemaValue({ type: rules.type } as SchemaNode, value, schemasByKey))
+    return TYPE_WORDS[rules.type] ?? "";
+  if (rules.format) return `a ${rules.format}`;
+  for (const [keyword, bound, unit] of LIMIT_WORDS) {
+    const limit = rules[keyword];
+    const size = keyword.endsWith("Length") ? String(value).length : (value as number);
+    if (typeof limit === "number" && (bound === "at least" ? size < limit : size > limit))
+      return `${bound} ${limit}${unit}`;
+  }
+  return rules.pattern ? `text matching /${rules.pattern}/` : "";
+}
+
 function matchesLeafValue(
   leaf: ResolvedLeaf,
   value: unknown,
@@ -666,6 +729,15 @@ function validateLeafCondition(
     return;
   }
 
+  // A field's rules are the file's own, so they are named. An attribute's are read in its file.
+  const taken = (leaf: ResolvedLeaf, value: unknown) => {
+    const words =
+      noun === "field" && leaf.kind === "schema"
+        ? describeTaken(leaf.schema, value, schemasByKey)
+        : "";
+    return words && `, which takes ${words}`;
+  };
+
   if (arrayMembershipOperators.includes(data.operator)) {
     if (!supportsMembership(leafTypes)) {
       addIssue(
@@ -685,7 +757,7 @@ function validateLeafCondition(
         entryIssue = true;
         addIssue(
           context,
-          `Value at index ${index} does not match the schema of ${noun} "${data.name}".`,
+          `Value at index ${index} does not match the schema of ${noun} "${data.name}"${taken(resolvedLeaf, entry)}.`,
           ["value", index],
         );
       }
@@ -726,7 +798,7 @@ function validateLeafCondition(
             entryIssue = true;
             addIssue(
               context,
-              `Value at index ${index} does not match the item schema of ${noun} "${data.name}".`,
+              `Value at index ${index} does not match the item schema of ${noun} "${data.name}"${taken(itemLeaf, value)}.`,
               ["value", index],
             );
           }
@@ -734,7 +806,10 @@ function validateLeafCondition(
       const mixed = !entryIssue && getMixedListMessage(data.operator, data.value);
       if (mixed) addWarning(context, mixed, "mixed_list");
     } else if (!matchesLeafValue(itemLeaf, data.value, schemasByKey)) {
-      addIssue(context, `Value does not match the item schema of ${noun} "${data.name}".`);
+      addIssue(
+        context,
+        `Value does not match the item schema of ${noun} "${data.name}"${taken(itemLeaf, data.value)}.`,
+      );
     }
 
     return;
@@ -746,7 +821,10 @@ function validateLeafCondition(
     }
 
     if (!matchesLeafValue(resolvedLeaf, data.value, schemasByKey)) {
-      addIssue(context, `Value does not match the schema of ${noun} "${data.name}".`);
+      addIssue(
+        context,
+        `Value does not match the schema of ${noun} "${data.name}"${taken(resolvedLeaf, data.value)}.`,
+      );
     }
   }
 }

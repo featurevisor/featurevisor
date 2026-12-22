@@ -9,6 +9,7 @@ import { Datasource } from "../datasource";
 import { getCustomDatafile } from "../builder/buildDatafile";
 import { generateTypeScriptCodeForProject } from "../generate-code/typescript";
 import { lintProject } from "./lintProject";
+import { schemaVaries } from "./schemaMutations";
 
 const signUp = `description: A sign up form
 
@@ -1244,7 +1245,10 @@ ${indent(conditions)}
       [`${at}.value`, 'Operator "greaterThan" can only be used with integer or number fields.'],
     ]);
     expect(await found("      input: age\n      operator: equals\n      value: x")).toEqual([
-      [`${at}.value`, 'Value does not match the schema of field "age".'],
+      [
+        `${at}.value`,
+        'Value does not match the schema of field "age", which takes a whole number.',
+      ],
     ]);
     expect(await found("      input: name\n      operator: includes\n      value: a")).toEqual([
       [`${at}.value`, 'Operator "includes" can only be used with array fields.'],
@@ -2668,5 +2672,201 @@ properties:
     expect(
       await blamed(address(""), "properties.billing.properties.city.annotations.tone: loud"),
     ).toEqual([expect.stringContaining("schema `address` has no `annotationsSchema`")]);
+  });
+});
+
+describe("a condition that compares with a value a mutation allows", () => {
+  const order = (value: string, field = "method") => ({
+    "schemas/order.yml": `description: An order
+
+type: object
+
+properties:
+  method:
+    type: string
+    enum: [card, bank]
+  size:
+    type: integer
+    maximum: 5
+  note:
+    schema: word
+  plan:
+    type: string
+    enum: [free, paid]
+
+mutations:
+  production:
+    - key: more
+      conditions: "*"
+      mutate:
+        properties.method.enum:append: cash
+        properties.size.maximum: 9
+        properties.note.enum:append: two
+
+issues:
+  - key: odd
+    conditions:
+      - input: ${field}
+        operator: equals
+        value: ${value}
+    message: No
+`,
+    "schemas/word.yml": "description: A word\n\ntype: string\nenum: [one]\n",
+  });
+  const messages = async (files: Record<string, string>) =>
+    (await lint(files)).map(({ message }) => message);
+
+  test("passes, as does one above a limit a mutation raises", async () => {
+    expect(await messages(order("cash"))).toEqual([]);
+    expect(await messages(order("8", "size"))).toEqual([]);
+    expect(await messages(order("two", "note"))).toEqual([]);
+  });
+
+  test("still has to be of the field's type", async () => {
+    expect(await messages(order("3"))).toEqual([
+      expect.stringContaining('Value does not match the schema of field "method"'),
+    ]);
+  });
+
+  test("is checked in full where no mutation writes the field", async () => {
+    expect(await messages(order("fere", "plan"))).toEqual([
+      expect.stringContaining('Value does not match the schema of field "plan"'),
+    ]);
+  });
+});
+
+describe("what lint says to common mistakes", () => {
+  const messages = async (body: string) =>
+    (
+      await lint({
+        "schemas/order.yml": `description: An order\n\ntype: object\n\n${body}`,
+      })
+    ).map(({ message }) => message);
+  const fields =
+    "properties:\n  method:\n    type: string\n    enum: [card, bank]\n  size:\n    type: integer\n    maximum: 5\n  code:\n    type: string\n    minLength: 2\n";
+  const issue = (input: string, value: string, operator = "equals") =>
+    `${fields}issues:\n  - key: odd\n    conditions:\n      - input: ${input}\n        operator: ${operator}\n        value: ${value}\n    message: No\n`;
+  const mismatch = (field: string, taken: string) => [
+    `Value does not match the schema of field "${field}", which takes ${taken}.`,
+  ];
+
+  test("a value the field never takes names the rule and what it takes", async () => {
+    expect(await messages(issue("method", "cash"))).toEqual(mismatch("method", '"card" or "bank"'));
+    expect(await messages(issue("size", "9"))).toEqual(mismatch("size", "at most 5"));
+    expect(await messages(issue("size", "x"))).toEqual(mismatch("size", "a whole number"));
+    expect(await messages(issue("code", "x"))).toEqual(mismatch("code", "at least 2 characters"));
+    expect(await messages(issue("method", "[card, cash]", "in"))).toEqual([
+      'Value at index 1 does not match the schema of field "method", which takes "card" or "bank".',
+    ]);
+  });
+
+  test("many choices are cut to a few", async () => {
+    const many = "properties:\n  country:\n    type: string\n    enum: [a, b, c, d, e, f, g, h]\n";
+    expect(
+      await messages(
+        `${many}issues:\n  - key: odd\n    conditions:\n      - input: country\n        operator: equals\n        value: x\n    message: No\n`,
+      ),
+    ).toEqual(mismatch("country", '"a", "b", "c", "d", "e" or 3 more'));
+  });
+
+  test("a mutation or an issue without its dash is told it is a list", async () => {
+    expect(
+      await messages(
+        `${fields}mutations:\n  key: a\n  conditions: "*"\n  mutate:\n    properties.size.maximum: 9\n`,
+      ),
+    ).toEqual(["`mutations` is a list. Start each mutation with `- key:`."]);
+    expect(
+      await messages(`${fields}issues:\n  key: a\n  conditions: "*"\n  message: No\n`),
+    ).toEqual(["`issues` is a list. Start each issue with `- key:`."]);
+  });
+
+  test("`required` on a field, or among the fields, is told where it goes", async () => {
+    expect(await messages("properties:\n  a:\n    type: string\n    required: true\n")).toEqual([
+      "`required` goes on the object, as a list of its field names, such as `required: [a]`.",
+    ]);
+    for (const keyword of ["required", "issues", "mutations"])
+      expect(await messages(`properties:\n  a:\n    type: string\n  ${keyword}: [a]\n`)).toEqual([
+        `\`${keyword}\` is read as a field here, since it sits under \`properties\`. Move it out one level.`,
+      ]);
+  });
+
+  test("an entry without conditions, and an unknown operation, say what to write", async () => {
+    expect(await messages(`${fields}issues:\n  - key: a\n    message: No\n`)).toEqual([
+      'Missing required `conditions`. Add them, or `"*"` to apply to everyone.',
+    ]);
+    expect(
+      await messages(
+        `${fields}mutations:\n  - key: a\n    conditions: "*"\n    mutate:\n      required:push: size\n`,
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        'Invalid mutation notation: required:push. An operation is ":append", ":prepend", ":appendUnique", ":removeValue", ":before", ":after" or ":remove"',
+      ),
+    ]);
+  });
+
+  test("other ways to say a value can be null are pointed at `oneOf`", async () => {
+    const hint = "To let a value be null, write `oneOf` with a branch `const: null`.";
+    for (const rules of [
+      "type: string\n    nullable: true",
+      'type: [string, "null"]',
+      'type: "null"',
+      "anyOf:\n      - type: string\n      - type: integer",
+    ])
+      expect((await messages(`properties:\n  a:\n    ${rules}\n`)).join(" ")).toContain(hint);
+  });
+
+  test("fields beside a choice with null are told how to nest", async () => {
+    const branch =
+      "  - type: object\n    properties:\n      kind:\n        type: string\n        const: a\n";
+    expect(
+      (
+        await messages(`properties:\n  x:\n    type: string\noneOf:\n${branch}  - const: null\n`)
+      ).join(" "),
+    ).toContain(
+      "For a value that can be null, nest them: `oneOf: [{ properties, oneOf }, { const: null }]`.",
+    );
+  });
+});
+
+describe("schemaVaries", () => {
+  const to = (...keys: string[]) => ({
+    type: "object",
+    properties: Object.fromEntries(keys.map((key) => [key, { schema: key }])),
+  });
+
+  test("answers each schema of a loop the same, whichever is asked first", () => {
+    const schemas = () =>
+      ({
+        a: to("b", "c"),
+        b: to("a"),
+        c: { type: "string", mutations: [{}] },
+        d: to("e"),
+        e: to("d"),
+      }) as never;
+    for (const order of [
+      ["a", "b", "d", "e"],
+      ["b", "a", "e", "d"],
+    ]) {
+      const set = schemas();
+      expect(order.map((key) => [key, schemaVaries(key, set)])).toEqual(
+        order.map((key) => [key, key === "a" || key === "b"]),
+      );
+    }
+  });
+
+  test("walks each schema once for a set of schemas", () => {
+    let reads = 0;
+    const chain = Object.fromEntries(
+      Array.from({ length: 100 }, (_, index) => [
+        `s${index}`,
+        to(...(index ? [`s${index - 1}`] : [])),
+      ]),
+    );
+    const counted = new Proxy(chain, {
+      get: (target, key: string) => (reads++, target[key]),
+    }) as never;
+    for (const key of Object.keys(chain)) schemaVaries(key, counted);
+    expect(reads).toBe(100);
   });
 });

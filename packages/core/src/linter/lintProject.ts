@@ -23,7 +23,8 @@ import { assertNoLegacyDatasourceGroups } from "../config/removedGroups";
 import { getSchemaZodSchema } from "./schema";
 import { getMessageWarnings } from "./messageWarnings";
 import { findMergeKeys, isMergeKeyIssue, MERGE_KEY_MESSAGE } from "./mergeKeys";
-import { getSchemaAnnotationFindings, getVocabularyBuiltIns } from "./schemaAnnotations";
+import { getSchemaAnnotationFindings } from "./schemaAnnotations";
+import { getVocabularyBuiltIns } from "./schemaVocabulary";
 import { getSchemaMutationFindings } from "./schemaMutations";
 import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
 import { getSchemaPatternError, getSchemaPatterns } from "./schemaPatterns";
@@ -37,7 +38,7 @@ import {
   type SchemaLintView,
 } from "./schemaEmbed";
 import { getSchemaExclusionFindings } from "./schemaReading";
-import { getSchemaRuleFindings } from "./schemaRules";
+import { getOneOfRuleFindings, getSchemaRuleFindings } from "./schemaRules";
 import { getEmbeddedSchemaKey } from "../builder/schemas";
 import { getSchemaMessages, getSchemaTitles } from "../schemaMessages";
 import { hasEmbed } from "../schemaNodes";
@@ -240,11 +241,42 @@ function collectExplicitAttributePaths(
   visit(attributeKey, attribute);
 }
 
+/** The reads of definitions that several passes of one run ask for. */
+const READS = [
+  "readAttribute",
+  "readFeature",
+  "readSchema",
+  "readSegment",
+  "readVariable",
+] as const;
+
+/**
+ * A datasource for one run of lint that reads and parses each definition once.
+ * Every pass gets the same object for a definition, so none may change it.
+ */
+function readingOnce(datasource: Dependencies["datasource"]): Dependencies["datasource"] {
+  const once = Object.create(datasource);
+  for (const name of READS) {
+    const kept = new Map<string, Promise<unknown>>();
+    once[name] = (key: string) => {
+      let read = kept.get(key);
+      if (!read)
+        kept.set(
+          key,
+          (read = (datasource[name] as (key: string) => Promise<unknown>).call(datasource, key)),
+        );
+      return read;
+    };
+  }
+  return once;
+}
+
 export async function lintProject(
   deps: Dependencies,
   options: LintProjectOptions = {},
 ): Promise<LintResult> {
-  const { projectConfig, datasource } = deps;
+  const { projectConfig } = deps;
+  const datasource = readingOnce(deps.datasource);
   await assertNoLegacyDatasourceGroups(datasource);
 
   const isJsonMode = options.json === true;
@@ -1295,6 +1327,20 @@ export async function lintProject(
           await reportZodValidationError("feature", key, fullPath, result.error, {
             ignoreUnknownReferences: archived,
           });
+        } else if (result.success && !archived) {
+          for (const [name, schema] of Object.entries(parsed.variablesSchema || {})) {
+            for (const warning of getOneOfRuleFindings(schema, schemasByKey, [
+              "variablesSchema",
+              name,
+            ])) {
+              await reportWarning({
+                ...(warning as LintErrorItem),
+                filePath: path.relative(process.cwd(), fullPath),
+                entityType: "feature",
+                key,
+              });
+            }
+          }
         }
         await reportArchivedReferences("feature", key, fullPath, parsed);
         await reportConditionKinds("feature", key, fullPath, parsed);
@@ -1419,9 +1465,12 @@ export async function lintProject(
             ignoreUnknownReferences: archived,
           });
         } else if (result.success && !archived) {
-          for (const warning of getCompositionWarnings(result.data)) {
+          for (const warning of [
+            ...getCompositionWarnings(result.data),
+            ...getOneOfRuleFindings(parsed, schemasByKey),
+          ]) {
             await reportWarning({
-              ...warning,
+              ...(warning as LintErrorItem),
               filePath: path.relative(process.cwd(), fullPath),
               entityType: "variable",
               key,

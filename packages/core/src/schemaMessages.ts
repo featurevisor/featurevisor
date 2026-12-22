@@ -49,9 +49,12 @@ const join = (field: string, key: string) =>
   key === "[]" ? `${field}[]` : field ? `${field}.${key}` : key;
 
 /** The value a `oneOf` branch stands for as a choice: its `const`, or the constant of the variant it is. */
-function branchChoices(node: SchemaNode): (string | undefined)[] {
+function branchChoices(
+  node: SchemaNode,
+  schemasByKey: Record<string, unknown>,
+): (string | undefined)[] {
   const branches = Array.isArray(node.oneOf) ? node.oneOf : [];
-  const variants = variantsOf(node, {});
+  const variants = variantsOf(node, schemasByKey);
   return branches.map((branch, index) => {
     if (isSchemaNode(branch) && "const" in branch) return choiceText(branch.const);
     return variants ? choiceText(variants.branches[index].value) : undefined;
@@ -75,11 +78,17 @@ export function getSchemaMessages(root: unknown): SchemaMessage[] {
  * `options`, and a `oneOf` branch's, which titles the choice it stands for, in
  * what its mutations write too.
  */
-export function getSchemaTitles(root: unknown): SchemaTitle[] {
-  return getSchemaText(root).titles;
+export function getSchemaTitles(
+  root: unknown,
+  schemasByKey: Record<string, unknown> = {},
+): SchemaTitle[] {
+  return getSchemaText(root, schemasByKey).titles;
 }
 
-function getSchemaText(root: unknown): { messages: SchemaMessage[]; titles: SchemaTitle[] } {
+function getSchemaText(
+  root: unknown,
+  schemasByKey: Record<string, unknown> = {},
+): { messages: SchemaMessage[]; titles: SchemaTitle[] } {
   const found: SchemaMessage[] = [];
   const titles: SchemaTitle[] = [];
 
@@ -238,7 +247,7 @@ function getSchemaText(root: unknown): { messages: SchemaMessage[]; titles: Sche
     if (!isSchemaNode(node)) return;
     visitAnnotations(node.annotations, field, choice, [...path, "annotations"], origin);
     visitMessages(node.messages, field, [...path, "messages"], origin);
-    const choices = branchChoices(node as SchemaNode);
+    const choices = branchChoices(node as SchemaNode, schemasByKey);
     forEachSchemaChild(node as SchemaNode, (child, part) => {
       const [keyword, key] = part;
       const inside =

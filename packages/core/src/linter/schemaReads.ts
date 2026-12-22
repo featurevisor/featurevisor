@@ -44,6 +44,124 @@ const keywordKinds = (keyword: string): string[] =>
 
 const SCALARS = ["string", "number", "boolean", "semver", "date-time"];
 
+/** What working out a read's value needs, and where it reports to. */
+interface ReadCheck {
+  schemasByKey: Record<string, Schema>;
+  readOther: ReadOther | undefined;
+  add: (path: Path, message: string, code?: string) => void;
+}
+
+/** A source outside the schema, or undefined when it cannot be known, reported when it does not exist. */
+function sourceOf(
+  source: SchemaNode,
+  path: Path,
+  { readOther, add }: ReadCheck,
+): Known | undefined {
+  const { attribute, feature, variable, path: at } = source;
+  const read = readOther?.({
+    ...(attribute !== undefined ? { attribute } : {}),
+    ...(feature !== undefined ? { feature } : {}),
+    ...(variable !== undefined ? { variable } : {}),
+    ...(at !== undefined ? { path: at } : {}),
+  });
+  if (!read || "stop" in read) return undefined;
+  if ("issue" in read) {
+    add(
+      [...path, ...read.issue.path.slice(1)],
+      read.issue.message.replace(/ To compare with the text .*? in YAML\./, ""),
+      (read.issue.params as { code?: string } | undefined)?.code,
+    );
+    return undefined;
+  }
+  return read.read;
+}
+
+/** The field a lookup's key reads, in the object around the one that looks it up. */
+function inputOf(
+  input: string,
+  owner: SchemaNode | undefined,
+  path: Path,
+  { schemasByKey, add }: ReadCheck,
+): Known | undefined {
+  const label = `field "${input}"`;
+  if (!owner) {
+    add(
+      path,
+      "`input` reads a field of the object around this one, and there is none in this file. Look the value up by an attribute, or write the rule where the object is.",
+    );
+    return undefined;
+  }
+  let current: SchemaNode | undefined = owner;
+  for (const part of input.split(".")) {
+    const properties: unknown = withEveryField(current, schemasByKey)?.properties;
+    if (!isSchemaNode(properties) || !hasOwn(properties, part)) {
+      const fields = withEveryField(owner, schemasByKey)?.properties;
+      add(
+        path,
+        `\`${input}\` names no field beside this one, whose fields are ${isSchemaNode(fields) ? Object.keys(fields).join(", ") : "none"}. A lookup's \`input\` is relative to the object the field sits in.`,
+      );
+      return undefined;
+    }
+    current = properties[part] as SchemaNode;
+  }
+  return { label, schema: current as Schema };
+}
+
+/** What a read gives: its value's type, or every value a table written in place holds. */
+function knownOf(
+  read: SchemaNode,
+  owner: SchemaNode | undefined,
+  path: Path,
+  check: ReadCheck,
+): Known | undefined {
+  const { schemasByKey, add } = check;
+  if (!isSchemaNode(read.lookup)) return sourceOf(read, path, check);
+  const { lookup, key, ifMissing } = read;
+  const by = !isSchemaNode(key)
+    ? undefined
+    : typeof key.input === "string"
+      ? inputOf(key.input, owner, [...path, "key", "input"], check)
+      : sourceOf(key, [...path, "key"], check);
+  const kinds = getKinds(by?.schema, schemasByKey);
+  if (by && kinds.length > 0 && !kinds.some((kind) => SCALARS.includes(kind)))
+    add(
+      [...path, "key"],
+      `${by.label} is ${kinds[0] === "array" ? "a list" : "an object"}, and a table is keyed by text, a number or a boolean.`,
+    );
+
+  const at = [...path, "lookup"];
+  if (isSchemaNode(lookup.table)) {
+    const { table } = lookup;
+    // Every value the key can be has an entry, unless the read says what a missing one does.
+    const choices = by?.schema && resolveSchemaNode(by.schema, schemasByKey)?.enum;
+    if (Array.isArray(choices) && ifMissing === undefined) {
+      const lacking = choices.filter((choice) => !hasOwn(table, String(choice)));
+      if (lacking.length > 0)
+        add(
+          [...at, "table"],
+          `The table has no entry for ${lacking.map((choice) => JSON.stringify(choice)).join(", ")}, which ${by.label} can be, so every value would fail. Add ${lacking.length === 1 ? "it" : "them"}, or say what the keyword does with \`ifMissing\`.`,
+        );
+    }
+    return { label: "the table", values: Object.values(table) };
+  }
+  const source = sourceOf(lookup, at, check);
+  if (!source) return undefined;
+  const tables = getKinds(source.schema, schemasByKey);
+  if (tables.length > 0 && !tables.includes("object")) {
+    add(at, `${source.label} is not an object, so it has no entries to look up.`);
+    return undefined;
+  }
+  const resolved = source.schema && resolveSchemaNode(source.schema, schemasByKey);
+  const entries = [
+    ...Object.values(isSchemaNode(resolved?.properties) ? resolved.properties : {}),
+    ...(isSchemaNode(resolved?.additionalProperties) ? [resolved.additionalProperties] : []),
+  ];
+  const label = `an entry of ${source.label}`;
+  // Entries of one type say what the read gives. Others are left to the runtime.
+  const shared = new Set(entries.map((entry) => getKinds(entry as Schema, schemasByKey).join()));
+  return { label, ...(shared.size === 1 ? { schema: entries[0] as Schema } : {}) };
+}
+
 /**
  * What every value a schema reads can be, checked against the keyword that
  * reads it: each source exists, its type is one the keyword takes, a `key`
@@ -60,102 +178,7 @@ export function getSchemaReadFindings(
   const add = (path: Path, message: string, code?: string) =>
     findings.push({ path, message, ...(code ? { code } : {}) });
   const kindsOf = (schema: Schema | undefined) => getKinds(schema, schemasByKey);
-
-  /** A source outside the schema, or undefined when it cannot be known, reported when it does not exist. */
-  const sourceOf = (source: SchemaNode, path: Path): Known | undefined => {
-    const { attribute, feature, variable, path: at } = source;
-    const read = readOther?.({
-      ...(attribute !== undefined ? { attribute } : {}),
-      ...(feature !== undefined ? { feature } : {}),
-      ...(variable !== undefined ? { variable } : {}),
-      ...(at !== undefined ? { path: at } : {}),
-    });
-    if (!read || "stop" in read) return undefined;
-    if ("issue" in read) {
-      add(
-        [...path, ...read.issue.path.slice(1)],
-        read.issue.message.replace(/ To compare with the text .*? in YAML\./, ""),
-        (read.issue.params as { code?: string } | undefined)?.code,
-      );
-      return undefined;
-    }
-    return read.read;
-  };
-
-  /** The field a lookup's key reads, in the object around the one that looks it up. */
-  const inputOf = (input: string, owner: SchemaNode | undefined, path: Path): Known | undefined => {
-    const label = `field "${input}"`;
-    if (!owner) {
-      add(
-        path,
-        "`input` reads a field of the object around this one, and there is none in this file. Look the value up by an attribute, or write the rule where the object is.",
-      );
-      return undefined;
-    }
-    let current: SchemaNode | undefined = owner;
-    for (const part of input.split(".")) {
-      const properties: unknown = withEveryField(current, schemasByKey)?.properties;
-      if (!isSchemaNode(properties) || !hasOwn(properties, part)) {
-        const fields = withEveryField(owner, schemasByKey)?.properties;
-        add(
-          path,
-          `\`${input}\` names no field beside this one, whose fields are ${isSchemaNode(fields) ? Object.keys(fields).join(", ") : "none"}. A lookup's \`input\` is relative to the object the field sits in.`,
-        );
-        return undefined;
-      }
-      current = properties[part] as SchemaNode;
-    }
-    return { label, schema: current as Schema };
-  };
-
-  /** What a read gives: its value's type, or every value a table written in place holds. */
-  const knownOf = (read: SchemaNode, owner: SchemaNode | undefined, path: Path) => {
-    if (!isSchemaNode(read.lookup)) return sourceOf(read, path);
-    const { lookup, key, ifMissing } = read;
-    const by = !isSchemaNode(key)
-      ? undefined
-      : typeof key.input === "string"
-        ? inputOf(key.input, owner, [...path, "key", "input"])
-        : sourceOf(key, [...path, "key"]);
-    const kinds = kindsOf(by?.schema);
-    if (by && kinds.length > 0 && !kinds.some((kind) => SCALARS.includes(kind)))
-      add(
-        [...path, "key"],
-        `${by.label} is ${kinds[0] === "array" ? "a list" : "an object"}, and a table is keyed by text, a number or a boolean.`,
-      );
-
-    const at = [...path, "lookup"];
-    if (isSchemaNode(lookup.table)) {
-      const { table } = lookup;
-      // Every value the key can be has an entry, unless the read says what a missing one does.
-      const choices = by?.schema && resolveSchemaNode(by.schema, schemasByKey)?.enum;
-      if (Array.isArray(choices) && ifMissing === undefined) {
-        const lacking = choices.filter((choice) => !hasOwn(table, String(choice)));
-        if (lacking.length > 0)
-          add(
-            [...at, "table"],
-            `The table has no entry for ${lacking.map((choice) => JSON.stringify(choice)).join(", ")}, which ${by.label} can be, so every value would fail. Add ${lacking.length === 1 ? "it" : "them"}, or say what the keyword does with \`ifMissing\`.`,
-          );
-      }
-      return { label: "the table", values: Object.values(table) };
-    }
-    const source = sourceOf(lookup, at);
-    if (!source) return undefined;
-    const tables = kindsOf(source.schema);
-    if (tables.length > 0 && !tables.includes("object")) {
-      add(at, `${source.label} is not an object, so it has no entries to look up.`);
-      return undefined;
-    }
-    const resolved = source.schema && resolveSchemaNode(source.schema, schemasByKey);
-    const entries = [
-      ...Object.values(isSchemaNode(resolved?.properties) ? resolved.properties : {}),
-      ...(isSchemaNode(resolved?.additionalProperties) ? [resolved.additionalProperties] : []),
-    ];
-    const label = `an entry of ${source.label}`;
-    // Entries of one type say what the read gives. Others are left to the runtime.
-    const shared = new Set(entries.map((entry) => kindsOf(entry as Schema).join()));
-    return { label, ...(shared.size === 1 ? { schema: entries[0] as Schema } : {}) };
-  };
+  const reading: ReadCheck = { schemasByKey, readOther, add };
 
   /** Whether a written value fits a keyword of a node, in words when it does not. */
   const misfit = (keyword: string, value: unknown, node: SchemaNode): string | undefined => {
@@ -192,7 +215,7 @@ export function getSchemaReadFindings(
       if (wrong)
         add([...path, "ifMissing", "value"], `The value \`${keyword}\` uses instead ${wrong}.`);
     }
-    const known = knownOf(read, owner, path);
+    const known = knownOf(read, owner, path, reading);
     if (!known) return;
     if (known.values) {
       known.values.forEach((value, index) => {
@@ -260,7 +283,7 @@ export function getSchemaReadFindings(
         if (!isSchemaNode(entry)) return;
         for (const [name, param] of Object.entries(isSchemaNode(entry.params) ? entry.params : {}))
           if (isRead(param) && typeof param.input !== "string")
-            knownOf(param, whole, [...at, index, "params", name]);
+            knownOf(param, whole, [...at, index, "params", name], reading);
         if (Array.isArray(entry.issues)) visitIssues(entry.issues, [...at, index, "issues"]);
       });
     for (const { list, path: at } of schemaEntryLists(node.issues))

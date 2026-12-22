@@ -1,6 +1,7 @@
 import type { Schema } from "@featurevisor/types";
 
 import { parseNotation, type MutationOperation, type PathPart } from "../builder/mutator";
+import { operationHint } from "../builder/variableOverrideProgram";
 
 export type { MutationOperation, PathPart };
 export type PathSegment = PathPart;
@@ -231,7 +232,7 @@ export function validateMutationKey(
       pathSegments: [],
       operation: "set",
       valueSchema: null,
-      error: `Invalid mutation notation: "${authoredKey}"`,
+      error: `Invalid mutation notation: "${authoredKey}"${operationHint(authoredKey)}`,
     };
   }
   const { rootKey, pathSegments, operation } = parsed;

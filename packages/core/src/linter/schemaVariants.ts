@@ -30,11 +30,15 @@ export function refineVariants(
   const variants = variantsOf(node, schemasByKey);
   if (!variants) {
     const shared = SHARED.find((keyword) => node[keyword] !== undefined);
-    if (shared)
-      add(
-        `\`${shared}\` beside a \`oneOf\` goes with every branch only when each is an object that gives one field, such as \`method\`, a \`const\` of its own. Write it in each branch, or tell the branches apart.`,
-        [shared],
-      );
+    if (!shared) return;
+    const nullable = node.oneOf.some((branch) => isSchemaNode(branch) && branch.const === null);
+    add(
+      `\`${shared}\` beside a \`oneOf\` goes with every branch only when each is an object that gives one field, such as \`method\`, a \`const\` of its own. Write it in each branch, or tell the branches apart.` +
+        (nullable
+          ? " For a value that can be null, nest them: `oneOf: [{ properties, oneOf }, { const: null }]`."
+          : ""),
+      [shared],
+    );
     return;
   }
 
