@@ -544,6 +544,28 @@ export const WRITTEN: WrittenCase[] = [
     ],
   },
   {
+    about: "a group nobody filled in asks for no other, and one that is asked for does",
+    schema: {
+      form: object(
+        {
+          code: { type: "string", blank: "absent" },
+          home: { schema: "shared" },
+          office: { schema: "shared" },
+          contact: object({ phone: text }, { required: ["phone"] }),
+        },
+        { dependentRequired: { code: ["office"], home: ["office"], office: ["contact"] } },
+      ),
+      shared: address(),
+      context: {},
+    },
+    values: [
+      { home: {}, office: {}, contact: {} },
+      { code: " ", home: {}, office: { city: "a" }, contact: {} },
+      { home: { zip: "1" }, office: {}, contact: {} },
+      { code: "a", home: {}, office: {} },
+    ],
+  },
+  {
     about: "conditions ask about what is read, and a limit of none is a limit",
     schema: {
       form: object(

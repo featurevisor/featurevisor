@@ -43,6 +43,28 @@ function hasObjectField(node: Node, resolve: Resolve): boolean {
   );
 }
 
+/**
+ * Of an object's keys whose own object holds nothing, as a form's untouched
+ * group does, those that nothing asks for, which are not there. One that is
+ * asked for is there, and so can bring others in turn.
+ */
+function notAskedFor(node: Node, value: Node, empty: string[]): string[] {
+  const held = assignOwn({}, value) as Node;
+  for (const key of empty) delete held[key];
+  let left = empty;
+  let before: number;
+  do {
+    before = left.length;
+    const required = requiredKeys(node, held);
+    left = left.filter((key) => {
+      if (!required.has(key)) return true;
+      setOwn(held, key, value[key]);
+      return false;
+    });
+  } while (left.length > 0 && left.length < before);
+  return left;
+}
+
 /** Whether a value is an object with no values, as an optional object nobody filled in is once read. */
 function isEmptyObject(value: unknown): boolean {
   return isPlainObject(value) && Object.keys(value).every((key) => value[key] === undefined);
@@ -123,7 +145,7 @@ export function readingOf(
     const { additionalProperties } = node;
     const properties = isNode(node.properties) ? node.properties : undefined;
     let copy: Node | undefined;
-    let required: Map<string, string | undefined> | undefined;
+    let empty: string[] | undefined;
     const keys = Object.keys(value);
     for (let index = 0; index < keys.length; index++) {
       const key = keys[index];
@@ -131,19 +153,23 @@ export function readingOf(
       const own = properties && hasOwn(properties, key);
       const field = own ? properties![key] : additionalProperties;
       if (given === undefined || !isNode(field)) continue;
-      let absent =
+      const absent =
         (!keepExcluded && isExcluded(field)) ||
         (isBlank(given) && childOf(resolveNode(field, resolve), "blank") === "absent");
       const found = absent ? undefined : read(field, given, depth);
-      // An optional object left with no values, as a form's untouched group is, is not there.
       if (!absent && own && isEmptyObject(found) && holdsObject(field, resolve)) {
-        if (!required) required = requiredKeys(node, value);
-        absent = !required.has(key);
+        if (!empty) empty = [];
+        empty.push(key);
       }
       if (!absent && Object.is(found, given)) continue;
       if (!copy) copy = assignOwn({}, value) as Node;
       if (absent) delete copy[key];
       else setOwn(copy, key, found);
+    }
+    const untouched = empty && notAskedFor(node, copy || value, empty);
+    if (untouched && untouched.length > 0) {
+      if (!copy) copy = assignOwn({}, value) as Node;
+      for (const key of untouched) delete copy[key];
     }
     return copy || value;
   };

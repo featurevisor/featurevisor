@@ -6601,6 +6601,32 @@ describe("what is read before the rules see it", () => {
     expect(s.validate("form", { name: "a", address: {} })).toEqual({ value: { name: "a" } });
   });
 
+  test("a group nobody filled in asks for no other, and one that is asked for does", () => {
+    const group = (field: string) => ({
+      type: "object",
+      properties: { [field]: { type: "string" } },
+      required: [field],
+    });
+    const s = of({
+      type: "object",
+      properties: {
+        code: { type: "string", blank: "absent" },
+        billing: group("name"),
+        shipping: group("street"),
+        contact: group("phone"),
+      },
+      dependentRequired: { code: ["shipping"], billing: ["shipping"], shipping: ["contact"] },
+    });
+    const untouched = { billing: {}, shipping: {}, contact: {} };
+
+    expect(s.validate("form", untouched)).toEqual({ value: {} });
+    expect(s.validate("form", { ...untouched, code: " " })).toEqual({ value: {} });
+    expect(codes(s.validate("form", { ...untouched, billing: { name: "Ada" } }).issues)).toEqual([
+      ["required", "shipping.street"],
+      ["required", "contact.phone"],
+    ]);
+  });
+
   test("a mutation is matched against the value as it is read", () => {
     const s = of({
       type: "object",
