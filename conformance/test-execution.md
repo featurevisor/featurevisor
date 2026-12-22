@@ -271,7 +271,8 @@ validate, and one or more of `expectedToBeValid`, `expectedIssues`,
 have.
 
 Select the datafile of the assertion's environment and Target as for feature
-assertions, and fail the case when it is missing. A datafile without the schema
+assertions, and fail the case when it is missing. `build --json` without
+`--target` prints one that holds every schema, as it does every feature. A datafile without the schema
 in its `schemas` section fails the case, with
 `Target "<target>" does not deliver schema "<schema>". Tag the schema for it, or list it in its includeSchemas.`
 for a target, `Target "<target>" builds datafiles with schema "2", which carry no schemas. Test schema "<schema>" without a target, or with one that builds schema "4".`

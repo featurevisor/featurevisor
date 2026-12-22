@@ -222,7 +222,9 @@ export async function buildProject(deps: Dependencies, cliOptions: BuildCLIOptio
       excludeFeatures: target?.excludeFeatures,
       includeVariables: target?.includeVariables,
       excludeVariables: target?.excludeVariables,
-      includeSchemas: target?.includeSchemas,
+      // Without a target it holds every schema, as it does every feature and variable, so a test
+      // runner in another language finds the schema a spec without a target names.
+      includeSchemas: target ? target.includeSchemas : ["*"],
       excludeSchemas: target?.excludeSchemas,
       withSchemas: target?.schemaVersion !== SCHEMA_V2,
       includeAnnotations: target?.includeAnnotations,
