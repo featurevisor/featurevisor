@@ -6,6 +6,7 @@ import path from "node:path";
 import { getProjectConfig } from "../config";
 import { diffDefinitions, diffPlugin } from "./index";
 import { describeByEnvironment, describeSchemaWidening } from "./schemaWidening";
+import { sidesOf } from "./wideningSides";
 
 const signUp = {
   type: "object",
@@ -212,6 +213,47 @@ describe("describeSchemaWidening", () => {
     expect(pair(named({ iban: text(9) }, []), named({ card: text(9) }, []), named({}, []))).toEqual(
       ["oneOf can match one branch where it matched several"],
     );
+  });
+
+  test("weighs the fields shared by variants where one branch is a reference", () => {
+    const kind = (value: string) => ({
+      type: "object",
+      properties: { kind: { type: "string", const: value } },
+      required: ["kind"],
+    });
+    const form = (size: number) => ({
+      type: "object",
+      properties: { name: { type: "string", maxLength: size } },
+      oneOf: [kind("one"), { schema: "two" }],
+    });
+    const schemas = { two: kind("two") };
+
+    expect(describeSchemaWidening(form(3), form(9), [], sidesOf(schemas, schemas))).toEqual([
+      "oneOf[one].name.maxLength raised from 3 to 9",
+      "oneOf[two].name.maxLength raised from 3 to 9",
+    ]);
+  });
+
+  test("lists a field that is excluded, or no longer is", () => {
+    const rows = (excluded: boolean) => ({
+      type: "array",
+      uniqueItems: true,
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          note: { type: "string", ...(excluded ? { excluded } : {}) },
+        },
+      },
+    });
+
+    expect(describeSchemaWidening(rows(false), rows(true))).toEqual([
+      "[].note is excluded, so nothing about it is judged",
+    ]);
+    // Rows that differ in this field alone were repeats of each other.
+    expect(describeSchemaWidening(rows(true), rows(false))).toEqual([
+      "[].note is no longer excluded, so a condition that reads it, or a list of unique items around it, can let through what it refused",
+    ]);
   });
 
   test("tells variants apart by the type of their constant as well", () => {

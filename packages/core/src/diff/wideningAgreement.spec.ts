@@ -95,14 +95,31 @@ const lookup = ({ below, pick }: Random): Node => ({
   },
 });
 
+/** An object that one constant tells apart. */
+const variant = (kind: string): Node => ({
+  type: "object",
+  properties: { kind: { type: "string", const: kind } },
+  required: ["kind"],
+});
+
 function nodeOf(random: Random, depth: number, refs: string[]): Node {
   const { chance, pick } = random;
   const inside = () => nodeOf(random, depth - 1, refs);
   switch (
-    depth > 0 ? pick(["scalar", "oneOf", "oneOf", "oneOf", "object", "object", "list"]) : ""
+    depth > 0
+      ? pick(["scalar", "oneOf", "oneOf", "oneOf", "object", "object", "list", "variants"])
+      : ""
   ) {
     case "oneOf":
       return { oneOf: Array.from({ length: chance(0.4) ? 3 : 2 }, inside) };
+    // Fields beside variants, of which one can be written in a file of its own.
+    case "variants":
+      return {
+        type: "object",
+        properties: { c: scalar(random, refs) },
+        required: chance(0.4) ? ["c"] : [],
+        oneOf: [variant("one"), chance(0.5) ? { schema: "side" } : variant("two")],
+      };
     case "list":
       return { type: "array", items: inside(), ...(chance(0.4) ? { maxItems: 1 } : {}) };
     case "object": {
@@ -143,6 +160,7 @@ function nodeOf(random: Random, depth: number, refs: string[]): Node {
 const projectOf = (random: Random): Project => ({
   schemas: {
     one: nodeOf(random, 1, []),
+    side: variant("two"),
     two: nodeOf(random, 1, ["one"]),
     form: nodeOf(random, 2, ["one", "two"]),
   },
@@ -216,16 +234,26 @@ function empty(node: Node): Node {
   return node;
 }
 
-/** Whether lint takes a project's mutations: a limit they set never refuses a value a field lists. */
+/**
+ * Whether lint takes a project: fields stand beside a `oneOf` of variants only,
+ * and a limit a mutation sets never refuses a value a field lists.
+ */
 const isLinted = ({ schemas }: Project) =>
   Object.values(schemas)
     .flatMap((schema) => nodesIn(schema))
-    .every((node) =>
-      (node.mutations || []).every(({ mutate }: Node) => {
+    .every((node) => {
+      if (node.oneOf && node.properties) {
+        const kinds = node.oneOf.map(
+          (branch: Node) =>
+            (branch.schema ? schemas[branch.schema] : branch).properties?.kind?.const,
+        );
+        if (kinds.includes(undefined) || new Set(kinds).size < kinds.length) return false;
+      }
+      return (node.mutations || []).every(({ mutate }: Node) => {
         const field = node.properties[Object.keys(mutate)[0].split(".")[1]];
         return field?.type === "string" && !field.enum;
-      }),
-    );
+      });
+    });
 
 const DELIVERED = { annotations: false, input: DEFAULT_SCHEMA_INPUT } as const;
 
@@ -286,7 +314,14 @@ const validatorOf = (project: Project) => {
 function valueFor(random: Random, node: Node, schemas: Record<string, Node>): unknown {
   const { chance, pick } = random;
   if (node.schema) return valueFor(random, schemas[node.schema], schemas);
-  if (node.oneOf) return valueFor(random, pick(node.oneOf), schemas);
+  if (node.oneOf) {
+    const value = valueFor(random, pick(node.oneOf), schemas);
+    if (!node.properties) return value;
+    return {
+      ...(value as Node),
+      ...(valueFor(random, { ...node, oneOf: undefined }, schemas) as Node),
+    };
+  }
   if (node.type === "array")
     return Array.from({ length: random.below(3) }, () => valueFor(random, node.items, schemas));
   if (node.type === "object")
@@ -303,8 +338,8 @@ function valueFor(random: Random, node: Node, schemas: Record<string, Node>): un
 /** The schemas one leads to, itself included. */
 const REACHED: Record<string, string[]> = {
   one: ["one"],
-  two: ["two", "one"],
-  form: ["form", "two", "one"],
+  two: ["two", "one", "side"],
+  form: ["form", "two", "one", "side"],
 };
 
 test("a value that passes since a change comes with a reason", () => {

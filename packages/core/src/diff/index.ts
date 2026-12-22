@@ -28,8 +28,8 @@ import { formatFeaturevisorCLIError } from "../error";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import { getTargetSchemaKeys } from "../targeting";
 import { readsChanged, weighReadWidening, type ReadSide } from "./readWidening";
+import { changesTypes } from "./schemaTypes";
 import {
-  changesTypes,
   describeByEnvironment,
   describeInputWidening,
   describeSchemaWidening,

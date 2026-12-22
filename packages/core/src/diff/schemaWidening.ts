@@ -1,14 +1,23 @@
 import {
   branchesOf,
-  compiledMutations,
   forEachSchemaChild,
   hasOwn,
   isChoiceList,
   isSchemaNode,
-  resolveSchemaNode,
   variantsOf,
   type SchemaNode,
 } from "../schemaNodes";
+
+import {
+  ANY,
+  isGroup,
+  neverMeet,
+  otherKeysRule,
+  PRIMITIVE,
+  REJECTED,
+  ruleFor,
+  type Rule,
+} from "./branchOverlap";
 
 type Node = SchemaNode;
 
@@ -98,28 +107,6 @@ function describeRead(was: unknown, now: unknown, at: string): string[] {
 
 const STRINGS = { type: "string" };
 
-const ANY = "any";
-const REJECTED = "rejected";
-const PRIMITIVE = "primitive";
-type Rule = Node | typeof ANY | typeof REJECTED | typeof PRIMITIVE;
-
-/** What an object schema does with the value of a key it does not list. */
-function otherKeysRule(node: Node): Rule {
-  if (node.additionalProperties === true) return ANY;
-  if (isSchemaNode(node.additionalProperties)) return node.additionalProperties;
-  // Without `properties` or `additionalProperties`, an object is flat.
-  return isSchemaNode(node.properties) ? REJECTED : PRIMITIVE;
-}
-
-/** What an object schema does with a key's value. */
-function ruleFor(node: Node, key: string): Rule {
-  const properties = node.properties;
-  if (isSchemaNode(properties) && hasOwn(properties, key)) {
-    return isSchemaNode(properties[key]) ? properties[key] : ANY;
-  }
-  return otherKeysRule(node);
-}
-
 /** How one key's rule widened, from what the schema did with it before to what it does now. */
 function describeRuleWidening(
   was: Rule,
@@ -152,7 +139,7 @@ function describeObjectWidening(
   const afterProperties = isSchemaNode(after.properties) ? after.properties : {};
   const keys = Object.keys(beforeProperties);
   for (const key of Object.keys(afterProperties)) {
-    if (!Object.prototype.hasOwnProperty.call(beforeProperties, key)) keys.push(key);
+    if (!hasOwn(beforeProperties, key)) keys.push(key);
   }
 
   for (const key of keys) {
@@ -213,118 +200,6 @@ function describeBranchWidening(
       closest = reasons;
   }
   return closest ?? [gained];
-}
-
-/** The values a schema lists, as its `const` or `enum`, or undefined for one that lists none. */
-function listedValues(node: Node): unknown[] | undefined {
-  if ("const" in node) return [node.const];
-  return Array.isArray(node.enum) ? node.enum : undefined;
-}
-
-/** Whether a value is of a schema's type, so it could match. */
-function isOfType(value: unknown, type: unknown): boolean {
-  if (type === "integer") return Number.isInteger(value);
-  if (type === "array") return Array.isArray(value);
-  if (type === "object") return isSchemaNode(value);
-  return typeof value === type;
-}
-
-/** Whether a schema could take a value that counts as empty: `null`, or a text of white space. */
-function takesEmpty(node: unknown, schemas: Record<string, unknown>): boolean {
-  const rules = resolveSchemaNode(node, schemas);
-  if (!rules || Array.isArray(rules.oneOf)) return true;
-  const isEmpty = (value: unknown) =>
-    value === null || (typeof value === "string" && value.trim() === "");
-  const listed = listedValues(rules);
-  return listed ? listed.some(isEmpty) : rules.type === undefined || rules.type === "string";
-}
-
-/**
- * Whether a schema is one object, nullable or not, which reads as missing where
- * it holds no value, as a group of a form nobody filled in does.
- */
-function isGroup(node: unknown, schemas: Record<string, unknown>, depth = 0): boolean {
-  const rules = resolveSchemaNode(node, schemas);
-  if (!rules || depth > DEEPEST) return false;
-  if (!Array.isArray(rules.oneOf)) return rules.type === "object";
-  const others = rules.oneOf.filter((branch) => resolveSchemaNode(branch, schemas)?.const !== null);
-  return others.length === 1 && isGroup(others[0], schemas, depth + 1);
-}
-
-/** Limits that come in pairs, of which one value fits both or neither. */
-const RANGES = [
-  ["minimum", "maximum"],
-  ["minLength", "maxLength"],
-  ["minItems", "maxItems"],
-];
-
-/** More schemas inside one another than any two branches need to be told apart. */
-const DEEPEST = 8;
-
-/**
- * Whether no value can match both of two branches, by their types, the values
- * they list, their limits and the keys they require. Anything else, such as
- * two patterns, could meet, so it counts as an overlap.
- */
-function neverMeet(
-  first: unknown,
-  second: unknown,
-  schemas: Record<string, unknown>,
-  depth = 0,
-): boolean {
-  if (depth > DEEPEST) return false;
-  const [one, other] = [first, second].map((each) => resolveSchemaNode(each, schemas));
-  // One that leads nowhere known could meet anything but the `null` written beside it to make it
-  // nullable.
-  if (!one || !other)
-    return Boolean(listedValues(one ?? other ?? {})?.every((value) => value === null));
-  for (const [each, beside] of [
-    [one, other],
-    [other, one],
-  ])
-    if (Array.isArray(each.oneOf))
-      return each.oneOf.every((branch) => neverMeet(branch, beside, schemas, depth + 1));
-  const types = [one.type, other.type];
-  const isNumber = (type: unknown) => type === "integer" || type === "number";
-  if (
-    types.every((type) => typeof type === "string") &&
-    types[0] !== types[1] &&
-    !types.every(isNumber)
-  )
-    return true;
-  // No mutation changes a type, and any other rule can be another under its conditions.
-  if ([one, other].some((each) => Array.isArray(each.mutations) && each.mutations.length > 0))
-    return false;
-  const [values, others] = [listedValues(one), listedValues(other)];
-  if (values && others) {
-    const known = new Set(values.map(show));
-    return !others.some((value) => known.has(show(value)));
-  }
-  const listed = values || others;
-  const beside = values ? other : one;
-  if (listed && typeof beside.type === "string")
-    return !listed.some((value) => isOfType(value, beside.type));
-  for (const [each, next] of [
-    [one, other],
-    [other, one],
-  ]) {
-    for (const [lower, upper] of RANGES)
-      if (Number(each[upper] ?? NaN) < Number(next[lower] ?? NaN)) return true;
-    if (each.type !== "object" || !Array.isArray(each.required)) continue;
-    for (const key of each.required as string[]) {
-      const own = ruleFor(each, key);
-      // A field that does not apply is never required.
-      if (isSchemaNode(own) && own.excluded === true) continue;
-      const rule = ruleFor(next, key);
-      if (rule === REJECTED) return true;
-      if (!isSchemaNode(own) || !isSchemaNode(rule)) continue;
-      // An empty value is one for the branch that takes it, and none where it counts as missing.
-      const mayBeLeftOut = !(next.required as string[] | undefined)?.includes(key);
-      if (mayBeLeftOut && rule.blank === "absent" && takesEmpty(own, schemas)) continue;
-      if (neverMeet(own, rule, schemas, depth + 1)) return true;
-    }
-  }
-  return false;
 }
 
 /**
@@ -419,10 +294,14 @@ function describeEntryChanges(before: Node, after: Node, path: string[]): string
 }
 
 /** A node's variants by the constant each gives the field that tells them apart, as one object each. */
-function variantsByValue(node: Node): Map<unknown, unknown> | undefined {
-  const variants = variantsOf(node, {});
+function variantsByValue(
+  node: Node,
+  schemas: Record<string, unknown>,
+): Map<unknown, unknown> | undefined {
+  // A branch can be a reference, so telling variants apart takes the schemas of its side.
+  const variants = variantsOf(node, schemas);
   if (!variants) return undefined;
-  const objects = branchesOf(node, {});
+  const objects = branchesOf(node, schemas);
   return new Map(variants.branches.map(({ value }, index) => [value, objects[index]]));
 }
 
@@ -431,6 +310,64 @@ function variantName(value: unknown): string {
   return typeof value === "string" && /^(-?[\d.]+|true|false)$/.test(value)
     ? show(value)
     : String(value);
+}
+
+/** How a change to a node with a `oneOf`, before, after or both, widens it. */
+function describeOneOfWidening(
+  before: Node,
+  after: Node,
+  path: string[],
+  sides: Sides | undefined,
+): string[] {
+  const reasons: string[] = [];
+  // Variants are weighed one by one, each with the fields they share, by what tells them apart.
+  const wasVariants = variantsByValue(before, sides?.before ?? {});
+  const nowVariants = variantsByValue(after, sides?.after ?? {});
+  if (wasVariants && nowVariants) {
+    for (const [value, variant] of nowVariants) {
+      const was = wasVariants.get(value);
+      const name = variantName(value);
+      if (was)
+        reasons.push(...describeSchemaWidening(was, variant, [...path, `oneOf[${name}]`], sides));
+      else reasons.push(`${label(path, "oneOf")} gains the variant ${name}`);
+    }
+    return reasons;
+  }
+
+  const beforeBranches = Array.isArray(before.oneOf) ? before.oneOf : undefined;
+  const afterBranches = Array.isArray(after.oneOf) ? after.oneOf : undefined;
+  // A schema without `oneOf` is one branch, so adding or removing `oneOf` compares branches.
+  const was = beforeBranches ?? [before];
+  // Variants are told apart by one field, so no value is two of them, those of other files too.
+  const areVariants = variantsOf(before, sides?.before ?? {});
+  if (!areVariants && losesOverlap(was, afterBranches ?? [after], path, sides))
+    reasons.push(`${label(path, "oneOf")} can match one branch where it matched several`);
+  if (isGroup(after, sides?.after ?? {}) && !isGroup(before, sides?.before ?? {}))
+    reasons.push(`${label(path)} reads an object that holds no value as missing`);
+  if (!afterBranches) {
+    reasons.push(
+      ...describeBranchWidening(
+        was,
+        after,
+        path,
+        `${label(path)} takes a kind of value none of its branches took`,
+        sides,
+      ),
+    );
+    return reasons;
+  }
+  afterBranches.forEach((branch, index) =>
+    reasons.push(
+      ...describeBranchWidening(
+        was,
+        branch,
+        [...path, `oneOf[${index}]`],
+        `${label(path, "oneOf")} gains a branch`,
+        sides,
+      ),
+    ),
+  );
+  return reasons;
 }
 
 /**
@@ -472,6 +409,12 @@ export function describeSchemaWidening(
 
   if (after.excluded === true && before.excluded !== true)
     reasons.push(`${label(path)} is excluded, so nothing about it is judged`);
+  // An excluded field reads as missing. Which conditions and lists of unique rows read this one
+  // cannot be told from here, since a schema that refers to this one can, so it is always listed.
+  if (before.excluded === true && after.excluded !== true)
+    reasons.push(
+      `${label(path)} is no longer excluded, so a condition that reads it, or a list of unique items around it, can let through what it refused`,
+    );
   // Empty input can pass where it failed a length, or fail where it met a requirement, so either is listed.
   for (const [keyword, now, was] of [
     ["blank", "an empty value as missing", "an empty value like any other"],
@@ -480,56 +423,8 @@ export function describeSchemaWidening(
     if (before[keyword] !== after[keyword])
       reasons.push(`${label(path)} reads ${after[keyword] ? now : was}`);
 
-  // Variants are weighed one by one, each with the fields they share, by what tells them apart.
-  const wasVariants = variantsByValue(before);
-  const nowVariants = variantsByValue(after);
-  if (wasVariants && nowVariants) {
-    for (const [value, variant] of nowVariants) {
-      const was = wasVariants.get(value);
-      const name = variantName(value);
-      if (was)
-        reasons.push(...describeSchemaWidening(was, variant, [...path, `oneOf[${name}]`], sides));
-      else reasons.push(`${label(path, "oneOf")} gains the variant ${name}`);
-    }
-    return reasons;
-  }
-
-  const beforeBranches = Array.isArray(before.oneOf) ? before.oneOf : undefined;
-  const afterBranches = Array.isArray(after.oneOf) ? after.oneOf : undefined;
-  if (beforeBranches || afterBranches) {
-    // A schema without `oneOf` is one branch, so adding or removing `oneOf` compares branches.
-    const was = beforeBranches ?? [before];
-    // Variants are told apart by one field, so no value is two of them, those of other files too.
-    const areVariants = variantsOf(before, sides?.before ?? {});
-    if (!areVariants && losesOverlap(was, afterBranches ?? [after], path, sides))
-      reasons.push(`${label(path, "oneOf")} can match one branch where it matched several`);
-    if (isGroup(after, sides?.after ?? {}) && !isGroup(before, sides?.before ?? {}))
-      reasons.push(`${label(path)} reads an object that holds no value as missing`);
-    if (!afterBranches) {
-      reasons.push(
-        ...describeBranchWidening(
-          was,
-          after,
-          path,
-          `${label(path)} takes a kind of value none of its branches took`,
-          sides,
-        ),
-      );
-      return reasons;
-    }
-    afterBranches.forEach((branch, index) =>
-      reasons.push(
-        ...describeBranchWidening(
-          was,
-          branch,
-          [...path, `oneOf[${index}]`],
-          `${label(path, "oneOf")} gains a branch`,
-          sides,
-        ),
-      ),
-    );
-    return reasons;
-  }
+  if (Array.isArray(before.oneOf) || Array.isArray(after.oneOf))
+    return reasons.concat(describeOneOfWidening(before, after, path, sides));
 
   if (before.type !== undefined && before.type !== after.type) {
     // The other type's keywords weigh other values, so the change of type is the whole story.
@@ -698,74 +593,4 @@ export function describeInputWidening(before: unknown, after: unknown): string[]
         names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more fields`] : names;
       return `\`schemaInput.${keyword}\` changes how ${inWords(named)} read`;
     });
-}
-
-/** The keywords generated types are written from. Limits, patterns, formats and wording are not. */
-const TYPED_KEYWORDS = [
-  "type",
-  "const",
-  "enum",
-  "oneOf",
-  "items",
-  "properties",
-  "required",
-  "additionalProperties",
-  "schema",
-  "excluded",
-];
-
-/** The keyword an operation's path writes, or undefined for one that writes whole nodes. */
-function keywordOf(path: ReadonlyArray<unknown>): string | undefined {
-  let inside = false;
-  for (const part of path) {
-    if (inside) {
-      inside = false;
-      continue;
-    }
-    if (part === "properties" || part === "oneOf") inside = true;
-    else if (part !== "items" && part !== "additionalProperties") return String(part);
-  }
-  return undefined;
-}
-
-/**
- * What of a node its generated type is written from: its typed keywords, at
- * every depth, and its mutations' operations on them, whatever their
- * conditions, since a type widens with every mutation that could match.
- */
-function typeShape(node: unknown): unknown {
-  if (Array.isArray(node)) return node.map(typeShape);
-  if (!isSchemaNode(node)) return node;
-  const shape: Node = {};
-  for (const key of Object.keys(node).sort()) {
-    const value = node[key];
-    if (key === "mutations") {
-      const operations = (compiledMutations(value) as unknown[])
-        .flatMap((mutation) =>
-          isSchemaNode(mutation) && Array.isArray(mutation.operations) ? mutation.operations : [],
-        )
-        .filter((operation): operation is Node => {
-          if (!isSchemaNode(operation) || !Array.isArray(operation.path)) return false;
-          const keyword = keywordOf(operation.path);
-          return keyword === undefined || TYPED_KEYWORDS.includes(keyword);
-        })
-        .map(({ op, path, value: written }) => ({ op, path, value: typeShape(written) }));
-      if (operations.length > 0) shape.mutations = operations;
-    } else if (key === "properties" && isSchemaNode(value))
-      shape.properties = Object.fromEntries(
-        Object.entries(value).map(([name, child]) => [name, typeShape(child)]),
-      );
-    else if (key === "required" && Array.isArray(value)) shape.required = [...value].sort();
-    else if (TYPED_KEYWORDS.includes(key)) shape[key] = typeShape(value);
-  }
-  return shape;
-}
-
-/**
- * Whether a change to a delivered schema can change the types generated from
- * it: a choice, a required field, a variant or a shape, rather than a limit, a
- * pattern, a format or an issue, which no type holds.
- */
-export function changesTypes(before: unknown, after: unknown): boolean {
-  return JSON.stringify(typeShape(before)) !== JSON.stringify(typeShape(after));
 }
