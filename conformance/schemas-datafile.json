@@ -11730,14 +11730,17 @@
           "value": null,
           "issues": [
             {
-              "message": "Value at \"contact.by\" must equal \"email\".",
+              "message": "Value at \"contact.by\" must be one of email, phone.",
               "path": [
                 "contact",
                 "by"
               ],
-              "code": "const",
+              "code": "enum",
               "params": {
-                "const": "email"
+                "options": [
+                  "email",
+                  "phone"
+                ]
               },
               "schema": "guest"
             }
@@ -11747,14 +11750,17 @@
           "value": null,
           "issues": [
             {
-              "message": "Value at \"contact.by\" must equal \"email\".",
+              "message": "Value at \"contact.by\" must be one of email, phone.",
               "path": [
                 "contact",
                 "by"
               ],
-              "code": "const",
+              "code": "enum",
               "params": {
-                "const": "email"
+                "options": [
+                  "email",
+                  "phone"
+                ]
               },
               "schema": "guest"
             }
@@ -11823,14 +11829,17 @@
           "value": null,
           "issues": [
             {
-              "message": "Value at \"contact.by\" must equal \"mail\".",
+              "message": "Value at \"contact.by\" must be one of mail, phone.",
               "path": [
                 "contact",
                 "by"
               ],
-              "code": "const",
+              "code": "enum",
               "params": {
-                "const": "mail"
+                "options": [
+                  "mail",
+                  "phone"
+                ]
               },
               "schema": "guest"
             }

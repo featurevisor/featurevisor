@@ -8,6 +8,7 @@ import {
   orderIssues,
   initialFormState,
   SchemaError,
+  type PathKey,
   type SchemaIssue,
   type SchemaResult,
 } from "./index";
@@ -6029,5 +6030,810 @@ describe("a change to a group or a list, and a handle's checks", () => {
     expect(issues.map((issue) => issue.path)).toEqual([[1]]);
     // A row's handle does not hold the other rows that a read of `[]` names, so it runs none of them.
     expect(handle.field("emergencyContacts.1").validate({}).issues).toBeUndefined();
+  });
+});
+
+describe("a path as it is written", () => {
+  const table = {
+    hash: "t1",
+    type: "object",
+    properties: {
+      grid: { type: "array", items: { type: "array", items: { type: "string" } } },
+      labels: { type: "object", additionalProperties: { type: "string" } },
+    },
+  } as DatafileSchema;
+  const rows = {
+    hash: "r1",
+    type: "array",
+    items: { type: "object", properties: { name: { type: "string" } } },
+  } as DatafileSchema;
+  const handles = () => setup({}, datafile({ table, rows })).s;
+
+  test.each([
+    ["grid[1][1]", "grid.1.1"],
+    ["grid[0][1]", "grid.0.1"],
+    ['labels["a.b"]', 'labels["a.b"]'],
+    ["labels['a]b']", 'labels["a]b"]'],
+    ["labels['it\\'s']", "labels.it's"],
+    ["labels['a\\nb']", "labels.anb"],
+    ["labels[ab", "labels.ab"],
+    ["grid[10", "grid.10"],
+  ])("`%s` names the field `%s`", (written, path) => {
+    expect(handles().get("table").field(written).path).toBe(path);
+  });
+
+  test("a list's own rows are written by their index alone", () => {
+    const handle = handles().get("rows");
+    expect(handle.field("[0]").path).toBe("0");
+    expect(handle.field("[0].name").path).toBe("0.name");
+    expect(handle.field("[]").path).toBe("[]");
+  });
+});
+
+describe("a field named like something every object inherits", () => {
+  test("is left out of what is read, as any field is", () => {
+    const form = {
+      hash: "f1",
+      type: "object",
+      properties: {
+        constructor: { type: "string", blank: "absent" },
+        toString: { type: "string", excluded: true },
+      },
+    } as unknown as DatafileSchema;
+    const { s } = setup({}, datafile({ form }));
+
+    expect(s.validate("form", { constructor: " ", toString: "x" })).toEqual({ value: {} });
+  });
+});
+
+describe("names in the order of their code points", () => {
+  const ordered = (keys: string[], annotations?: object) => {
+    const properties = Object.fromEntries(keys.map((key) => [key, { type: "string" }]));
+    const form = { hash: "o1", type: "object", properties, annotations } as DatafileSchema;
+    return setup({}, datafile({ form }))
+      .s.get("form")
+      .fields.map((field) => field.name);
+  };
+
+  test("a name comes before the longer names that start with it", () => {
+    expect(ordered(["ab", "a", "abc"])).toEqual(["a", "ab", "abc"]);
+    expect(ordered(["abc", "ab", "a"])).toEqual(["a", "ab", "abc"]);
+  });
+
+  test("a character beyond the first plane is one character, after every one within it", () => {
+    expect(ordered(["\u{1F600}b", "\u{1F600}a", "\uFF5E"])).toEqual([
+      "\uFF5E",
+      "\u{1F600}a",
+      "\u{1F600}b",
+    ]);
+    expect(ordered(["\u{1F600}a", "\u{1F600}b"])).toEqual(["\u{1F600}a", "\u{1F600}b"]);
+  });
+
+  test("an object that can be null keeps the order its branch gives", () => {
+    const address = {
+      type: "object",
+      properties: { a: { type: "string" }, b: { type: "string" } },
+      annotations: { order: ["b", "a"] },
+    };
+    const form = {
+      hash: "o1",
+      type: "object",
+      properties: { address: { oneOf: [address, { const: null }] } },
+    } as DatafileSchema;
+    const { s } = setup({}, datafile({ form }));
+
+    expect(
+      s
+        .get("form")
+        .field("address")
+        .fields.map((field) => field.name),
+    ).toEqual(["b", "a"]);
+  });
+});
+
+describe("ordering issues at and below one field", () => {
+  const form = {
+    hash: "f1",
+    type: "object",
+    properties: {
+      tags: { type: "array", items: { type: "string" } },
+      email: { type: "string" },
+    },
+  } as DatafileSchema;
+  const ordered = (paths: PathKey[][]) =>
+    orderIssues(
+      paths.map((path, index) => ({ path, index })),
+      setup({}, datafile({ form })).s.get("form"),
+    ).map(({ index }) => index);
+
+  test("a field's issues come before those inside it, and otherwise as they came", () => {
+    expect(ordered([["tags", 0], ["tags"], ["email"], ["email"], []])).toEqual([4, 2, 3, 1, 0]);
+  });
+
+  test("keys under one the schema does not describe stay as they came", () => {
+    expect(
+      ordered([
+        ["extra", "zip"],
+        ["extra", "email"],
+      ]),
+    ).toEqual([0, 1]);
+  });
+});
+
+describe("a check and the fields it reads", () => {
+  const order = {
+    hash: "o1",
+    type: "object",
+    properties: {
+      total: { type: "integer" },
+      note: { type: "string", maxLength: 1 },
+      address: {
+        type: "object",
+        properties: { city: { type: "string" }, zip: { type: "string" } },
+      },
+      lines: {
+        type: "array",
+        maxItems: 2,
+        items: {
+          type: "object",
+          properties: { qty: { type: "integer" }, sku: { type: "string" } },
+        },
+      },
+      labels: { type: "object", additionalProperties: { type: "string" } },
+    },
+  } as DatafileSchema;
+  const runs = (read: string, value: object) => {
+    let asked = 0;
+    const check = () => {
+      asked++;
+      return true;
+    };
+    setup({}, datafile({ order }))
+      .s.get("order", { refine: [{ key: "sum", path: "total", reads: [read], check }] })
+      .validate({ total: 1, ...value });
+    return asked === 1;
+  };
+
+  test.each([
+    ["address", { address: { city: 1 } }],
+    ["address.zip", { address: { zip: 1 } }],
+    ["lines.1.qty", { lines: [{}, { qty: "x" }] }],
+    ["lines[].qty", { lines: [{}, { qty: "x" }] }],
+    ["lines[]", { lines: [{ qty: "x" }] }],
+    ["labels.*", { labels: { a: 1 } }],
+    ["labels.a", { labels: { a: 1 } }],
+  ])("it waits while `%s` has an issue", (read, value) => {
+    expect(runs(read, value)).toBe(false);
+  });
+
+  test.each([
+    ["address.zip", { note: "long" }],
+    ["address.zip", { address: { city: 1 } }],
+    ["lines.1.qty", { lines: [{ qty: "x" }, {}] }],
+    ["lines[].qty", { lines: [{ sku: 1 }] }],
+    ["lines[].qty", { lines: [{}, {}, {}] }],
+    ["address.zip", { labels: { zip: 1 } }],
+    ["lines[]", { lines: [{}, {}, {}] }],
+    ["labels.a", { labels: { b: 1 } }],
+  ])("it runs while the issue is beside or above `%s`", (read, value) => {
+    expect(runs(read, value)).toBe(true);
+  });
+});
+
+describe("messages for places in lists and open objects", () => {
+  const form = {
+    hash: "f1",
+    type: "object",
+    properties: {
+      address: {
+        type: "object",
+        properties: { city: { type: "string" }, zip: { type: "string" } },
+        required: ["city", "zip"],
+      },
+      lines: {
+        type: "array",
+        items: { type: "object", properties: { qty: { type: "integer", minimum: 1 } } },
+      },
+      labels: { type: "object", additionalProperties: { type: "integer" } },
+      tags: { type: "array", items: { type: "string" } },
+    },
+    required: ["address"],
+  } as DatafileSchema;
+  const value = {
+    address: {},
+    lines: [{ qty: 0 }],
+    labels: { a: "x" },
+    tags: [1],
+  };
+
+  test.each([
+    ["lines.0.qty", "labels.*", "tags.0"],
+    ["lines[].qty", "labels.*", "tags[]"],
+  ])("a form names them by path, such as `%s`, `%s` and `%s`", (line, label, tag) => {
+    const { s } = setup({}, datafile({ form }));
+    const messages = {
+      "address.city": { required: "Which city?" },
+      "address.zip": { required: "Which postcode?" },
+      [line]: { minimum: "Order one" },
+      [label]: { type: "Numbers only" },
+      [tag]: { type: "Words only" },
+    };
+
+    expect(
+      s
+        .get("form", { messages })
+        .validate(value)
+        .issues!.map((issue) => issue.message),
+    ).toEqual(["Which city?", "Which postcode?", "Order one", "Numbers only", "Words only"]);
+  });
+
+  test("a function that answers no text leaves the wording to the next in line", () => {
+    const { s } = setup(
+      { messages: { required: () => undefined as never, type: () => 5 as never } },
+      datafile({ form }),
+    );
+    const handle = s.get("form", {
+      messages: { "address.city": { required: () => null as never } },
+    });
+
+    expect(handle.validate({ address: { zip: 1 } }).issues!.map((issue) => issue.message)).toEqual([
+      'Value at "address.city" is required.',
+      'Value at "address.zip" must be a string (got number).',
+    ]);
+  });
+});
+
+describe("the default wording of an untitled field", () => {
+  const form = {
+    hash: "f1",
+    type: "object",
+    properties: {
+      at: { type: "string", format: "date-time" },
+      release: { type: "string", format: "semver" },
+      choice: { enum: [1, 2, null] },
+      none: { type: "string", enum: [] },
+      name: { type: "string" },
+      meta: { type: "object" },
+    },
+  } as DatafileSchema;
+
+  test("names what was expected", () => {
+    const { s } = setup({}, datafile({ form }));
+    const handle = s.get("form", { refine: [{ key: "taken", path: "name", check: () => false }] });
+
+    expect(
+      handle
+        .validate({ at: "x", release: "x", choice: 3, none: "x", name: "x", meta: { a: {} } })
+        .issues!.map((issue) => issue.message),
+    ).toEqual([
+      'Value at "at" must be a timestamp such as 2026-01-31T09:00:00Z.',
+      'Value at "release" must be a version such as 1.2.3.',
+      'Value at "choice" must be one of 1, 2, null.',
+      'Value at "none" is not one of its choices.',
+      'Value at "meta.a" must be a string, number, boolean or null (got object).',
+      'Value at "name" is not valid.',
+    ]);
+  });
+
+  test("a check's params that are not text are written as JSON", () => {
+    const { s } = setup({}, datafile({ form }));
+    const handle = s.get("form", {
+      refine: [
+        {
+          key: "span",
+          path: "name",
+          check: () => ({ params: { range: { from: 1 }, most: 3, open: false, none: null } }),
+          message: "{range} {most} {open} {none}",
+        },
+      ],
+    });
+
+    expect(handle.validate({ name: "x" }).issues![0].message).toBe('{"from":1} 3 false null');
+  });
+});
+
+describe("variants as a form and validation see them", () => {
+  const card = {
+    type: "object",
+    properties: {
+      method: { type: "string", const: "card" },
+      amount: { type: "number", maximum: 5 },
+      token: { type: "string" },
+    },
+    required: ["token"],
+  };
+  const bank = {
+    type: "object",
+    properties: { method: { type: "string", const: "bank" }, iban: { type: "string" } },
+  };
+  const order = (pay: object) =>
+    ({ hash: "o1", type: "object", properties: { pay } }) as unknown as DatafileSchema;
+  const of = (pay: object, more: Record<string, DatafileSchema> = {}) =>
+    setup({}, datafile({ order: order(pay), ...more }));
+  const shared = {
+    type: "object",
+    properties: {
+      method: { type: "string", enum: ["bank", "card"] },
+      amount: { type: "number" },
+    },
+    required: ["method"],
+    additionalProperties: true,
+    oneOf: [card, bank],
+  };
+
+  test("the node's own say of a field stands until a variant is chosen", () => {
+    const handle = of(shared).s.get("order");
+
+    expect(handle.field("pay.method").options).toEqual([{ value: "bank" }, { value: "card" }]);
+    expect(handle.field("pay.amount").constraints).toEqual({});
+    expect(handle.field("pay").field("method").constraints).toEqual({ required: true });
+  });
+
+  test("a field the node and a variant both require is reported once", () => {
+    const { s } = of(shared);
+
+    expect(codes(s.validate("order", { pay: { amount: 1 } }).issues)).toEqual([
+      ["required", "pay.method"],
+    ]);
+  });
+
+  test("a node that allows other keys allows them in every variant", () => {
+    const { s } = of(shared);
+    const value = { pay: { method: "bank", extra: 1 } };
+
+    expect(s.validate("order", value)).toEqual({ value });
+    const chosen = s.get("order").withInput(value);
+    expect(chosen.field("pay.extra").validate("x")).toEqual({ value: "x" });
+    expect(codes(s.get("order").field("pay.extra").validate("x").issues)).toEqual([
+      ["schemaNotFound", ""],
+    ]);
+  });
+
+  test("an optional object with variants that holds nothing is not there", () => {
+    const { s } = of({ oneOf: [card, bank] });
+
+    expect(s.validate("order", { pay: {} })).toEqual({ value: {} });
+  });
+
+  test("two shapes beside null are not variants", () => {
+    const { s } = of({ oneOf: [card, bank, { const: null }] });
+
+    expect(s.validate("order", { pay: null }).issues).toBeUndefined();
+    expect(codes(s.validate("order", { pay: { method: "card" } }).issues)).toEqual([
+      ["oneOf", "pay"],
+    ]);
+    expect(s.get("order").field("pay").fields).toEqual([]);
+  });
+
+  test.each([
+    ["the constant null", null],
+    ["a list as its constant", ["card"]],
+  ])("a field holding %s tells no variants apart", (_name, constant) => {
+    const other = {
+      type: "object",
+      properties: { method: { const: constant }, note: { type: "string" } },
+    };
+    const { s } = of({ oneOf: [other, bank] });
+
+    expect(codes(s.validate("order", { pay: { note: 1 } }).issues)).toEqual([["oneOf", "pay"]]);
+    expect(s.get("order").field("pay").fields).toEqual([]);
+  });
+
+  test("a path into shapes that nothing tells apart names no field", () => {
+    const { s } = of({
+      oneOf: [{ type: "object", properties: { a: { type: "string" } } }, { type: "string" }],
+    });
+
+    expect(codes(s.get("order").field("pay.a").validate("x").issues)).toEqual([
+      ["schemaNotFound", ""],
+    ]);
+  });
+
+  test("variants can be told apart by schemas that hold their constants", () => {
+    const branch = (method: object, field: string) => ({
+      type: "object",
+      properties: { method, [field]: { type: "string" } },
+      required: ["method", field],
+    });
+    const { s } = of(
+      {
+        oneOf: [
+          branch({ schema: "card", messages: { enum: "Pay by card or bank." } }, "token"),
+          branch({ schema: "bank" }, "iban"),
+        ],
+      },
+      {
+        card: { hash: "k1", type: "string", const: "card" },
+        bank: { hash: "k2", type: "string", const: "bank", messages: { required: "Choose." } },
+      } as Record<string, DatafileSchema>,
+    );
+    const said = (pay: object) =>
+      (s.validate("order", { pay }).issues || []).map(({ path, message }) => [
+        path.join("."),
+        message,
+      ]);
+
+    expect(said({ method: "card", token: "t" })).toEqual([]);
+    expect(said({ method: "bank", iban: "i" })).toEqual([]);
+    expect(said({ method: "bank" })).toEqual([["pay.iban", 'Value at "pay.iban" is required.']]);
+    expect(said({ method: "cash" })).toEqual([["pay.method", "Pay by card or bank."]]);
+    expect(s.get("order").field("pay.method").options).toEqual([
+      { value: "card" },
+      { value: "bank" },
+    ]);
+  });
+
+  test("a new datafile that changes one variant's constant is followed", () => {
+    const referred = (kind: string) => ({
+      type: "object",
+      properties: { method: { schema: kind }, token: { type: "string" } },
+    });
+    const pay = { oneOf: [bank, referred("cardKind"), referred("walletKind")] };
+    const kind = (hash: string, value: string) =>
+      ({ hash, type: "string", const: value }) as DatafileSchema;
+    const data = (cardKind: DatafileSchema) =>
+      datafile({ order: order(pay), cardKind, walletKind: kind("w1", "wallet") });
+    const { f, s } = setup({}, data(kind("k1", "card")));
+    const handle = s.get("order");
+    expect(handle.validate({ pay: { method: "card" } }).issues).toBeUndefined();
+
+    // Merged, so the schema of the other constant stays the object it was.
+    f.setDatafile({ ...data(kind("k2", "credit")), schemas: { cardKind: kind("k2", "credit") } });
+    expect(handle.validate({ pay: { method: "credit" } }).issues).toBeUndefined();
+    expect(handle.field("pay.method").options).toEqual([
+      { value: "bank" },
+      { value: "credit" },
+      { value: "wallet" },
+    ]);
+  });
+
+  // A variant's own mutation, over fields the node shares with every variant.
+  const changed = (operations: object[]) =>
+    of({
+      type: "object",
+      properties: {
+        coupon: { type: "string" },
+        note: { type: "string" },
+        memo: { type: "string" },
+      },
+      required: ["coupon"],
+      dependentRequired: { coupon: ["memo"] },
+      oneOf: [
+        {
+          ...card,
+          mutations: [
+            {
+              key: "gift",
+              conditions: [{ input: "note", operator: "equals", value: "gift" }],
+              operations,
+            },
+          ],
+        },
+        bank,
+      ],
+    }).s.get("order");
+  const said = (handle: ReturnType<typeof changed>, value: object) =>
+    (handle.validate({ pay: { method: "card", ...value } }).issues || []).map((issue) => [
+      issue.code,
+      issue.path.join("."),
+      issue.mutation,
+    ]);
+
+  test("a variant's mutation that removes its `required` leaves what the node requires", () => {
+    const handle = changed([{ op: "remove", path: ["required"] }]);
+
+    expect(said(handle, {})).toEqual([
+      ["required", "pay.coupon", undefined],
+      ["required", "pay.token", undefined],
+    ]);
+    expect(said(handle, { note: "gift" })).toEqual([["required", "pay.coupon", undefined]]);
+    expect(handle.dependents("pay.note")).toContain("pay.token");
+  });
+
+  test("a variant's mutation that sets its `required` is named by the fields it lists", () => {
+    const handle = changed([{ op: "set", path: ["required"], value: ["amount"] }]);
+
+    expect(said(handle, { note: "gift" })).toEqual([
+      ["required", "pay.coupon", undefined],
+      ["required", "pay.amount", "gift"],
+    ]);
+    expect(said(handle, {})).toEqual([
+      ["required", "pay.coupon", undefined],
+      ["required", "pay.token", undefined],
+    ]);
+    expect(handle.dependents("pay.note")).toEqual(
+      expect.arrayContaining(["pay.amount", "pay.token"]),
+    );
+  });
+
+  test.each([
+    ["sets", [{ op: "set", path: ["properties"], value: { method: card.properties.method } }]],
+    ["removes", [{ op: "remove", path: ["properties"] }]],
+  ])("a variant's mutation that %s its `properties` keeps the shared fields", (_, ops) => {
+    const handle = changed(ops);
+    const view = handle.withInput({ pay: { method: "card", note: "gift" } });
+
+    expect(view.field("pay").fields.map((field) => field.name)).toContain("coupon");
+    expect(view.field("pay").fields.map((field) => field.name)).not.toContain("token");
+  });
+
+  test("a variant's mutation can require fields together, and close the variant", () => {
+    const together = changed([
+      { op: "set", path: ["dependentRequired"], value: { note: ["amount"] } },
+    ]);
+    expect(said(together, { coupon: "c", token: "t" })).toEqual([
+      ["required", "pay.memo", undefined],
+    ]);
+    expect(said(together, { coupon: "c", note: "gift", token: "t" })).toEqual([
+      ["required", "pay.memo", undefined],
+      ["required", "pay.amount", "gift"],
+    ]);
+
+    const closed = changed([{ op: "set", path: ["additionalProperties"], value: false }]);
+    expect(said(closed, { note: "gift", token: "t", other: 1 })).toEqual([
+      ["required", "pay.coupon", undefined],
+      ["additionalProperties", "pay.other", undefined],
+    ]);
+  });
+});
+
+describe("what is read before the rules see it", () => {
+  const of = (form: object, options?: Parameters<typeof createSchemas>[1], context = {}) => {
+    const made = setup(options, datafile({ form: { hash: "r1", ...form } as DatafileSchema }));
+    made.f.setContext(context);
+    return made.s;
+  };
+  const when = (input: string, value: string, operations: object[]) => ({
+    key: `${input} ${value}`,
+    conditions: [{ input, operator: "equals", value }],
+    operations,
+  });
+
+  test("an optional object nobody filled in is not there beside fields that are no objects", () => {
+    const s = of({
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        address: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
+      },
+    });
+
+    expect(s.validate("form", { name: "a", address: {} })).toEqual({ value: { name: "a" } });
+  });
+
+  test("a mutation is matched against the value as it is read", () => {
+    const s = of({
+      type: "object",
+      properties: { a: { type: "string", trim: true }, b: { type: "string" } },
+      mutations: [
+        when("a", "x", [{ op: "set", path: ["properties", "b", "excluded"], value: true }]),
+      ],
+    });
+
+    expect(s.validate("form", { a: " x ", b: "y" })).toEqual({ value: { a: "x" } });
+  });
+
+  test("a field with mutations is trimmed only where its rules say so", () => {
+    const limited = {
+      key: "limit",
+      conditions: [{ attribute: "plan", operator: "equals", value: "free" }],
+      operations: [{ op: "set", path: ["maxLength"], value: 5 }],
+    };
+    const s = of(
+      {
+        type: "object",
+        properties: {
+          plain: { type: "string", mutations: [limited] },
+          clean: { type: "string", trim: true, mutations: [limited] },
+        },
+      },
+      undefined,
+      { plan: "free" },
+    );
+
+    expect(s.validate("form", { plain: " a ", clean: " a " })).toEqual({
+      value: { plain: " a ", clean: "a" },
+    });
+  });
+
+  test("a field that a mutation brings is trimmed, whichever others come with it", () => {
+    const s = of({
+      type: "object",
+      properties: { kind: { type: "string" } },
+      mutations: [
+        when("kind", "named", [
+          {
+            op: "set",
+            path: ["properties"],
+            value: {
+              kind: { type: "string" },
+              code: { type: "string" },
+              name: { oneOf: [{ type: "string", trim: true }, { const: null }] },
+            },
+          },
+        ]),
+      ],
+    });
+
+    expect(s.validate("form", { kind: "named", name: " a " })).toEqual({
+      value: { kind: "named", name: "a" },
+    });
+  });
+
+  test("a list that nothing changes is the list that was given", () => {
+    const s = of({
+      type: "object",
+      properties: {
+        tags: { type: "array", items: { type: "string", trim: true } },
+        note: { type: "string", trim: true },
+      },
+    });
+    const value = { tags: ["a"], note: " b " };
+
+    const result = s.validate("form", value) as { value: typeof value };
+    expect(result.value.tags).toBe(value.tags);
+  });
+
+  const company = {
+    type: "object",
+    properties: { kind: { type: "string" }, vat: { type: "string" } },
+    mutations: [
+      when("kind", "personal", [
+        { op: "set", path: ["properties", "vat", "excluded"], value: true },
+      ]),
+    ],
+  };
+  const missing = (path: string) => ({
+    key: path,
+    conditions: [{ input: path, operator: "notExists" }],
+    path,
+    message: "Missing",
+  });
+
+  test("an `issues` entry says nothing about a field that is excluded, however deep", () => {
+    const form = {
+      type: "object",
+      properties: { company, firm: { schema: "company" }, kind: { type: "string" } },
+      issues: [missing("company.vat"), missing("firm.vat")],
+    };
+    const made = setup(
+      {},
+      datafile({
+        form: { hash: "r1", ...form } as unknown as DatafileSchema,
+        company: { hash: "c1", ...company } as unknown as DatafileSchema,
+      }),
+    );
+    const paths = (kind: string) =>
+      codes(made.s.validate("form", { company: { kind }, firm: { kind } }).issues);
+
+    expect(paths("personal")).toEqual([]);
+    expect(paths("business")).toEqual([
+      ["refine", "company.vat"],
+      ["refine", "firm.vat"],
+    ]);
+  });
+
+  test("an `issues` entry reports on the chosen variant's fields, and on an open object's keys", () => {
+    const variant = (method: string, field: string) => ({
+      type: "object",
+      properties: { method: { type: "string", const: method }, [field]: { type: "string" } },
+    });
+    const s = of({
+      type: "object",
+      properties: {
+        pay: { type: "object", oneOf: [variant("card", "token"), variant("bank", "iban")] },
+        labels: { type: "object", additionalProperties: { type: "string" } },
+      },
+      issues: [missing("pay.token"), missing("pay.iban"), missing("labels.team")],
+    });
+
+    expect(codes(s.validate("form", { pay: { method: "card" }, labels: {} }).issues)).toEqual([
+      ["refine", "pay.token"],
+      ["refine", "labels.team"],
+    ]);
+  });
+});
+
+describe("the constraints and choices rules imply", () => {
+  const of = (node: object, more: Record<string, object> = {}) =>
+    setup(
+      {},
+      datafile({
+        ...(more as Record<string, DatafileSchema>),
+        form: {
+          hash: "c1",
+          type: "object",
+          properties: { p: node },
+          required: ["p"],
+        } as unknown as DatafileSchema,
+      }),
+    )
+      .s.get("form")
+      .field("p");
+
+  test.each([
+    ["a box that must be ticked", { type: "boolean", const: true }, "boolean", { required: true }],
+    ["a box that must stay empty", { const: false }, "boolean", {}],
+    ["a box that must stay empty, listed", { enum: [false] }, "boolean", {}],
+    ["a box that may be null", { enum: [true, null] }, "boolean", {}],
+    ["a yes or no question", { enum: [true, false] }, "select", { required: true }],
+    ["a choice of a yes and a word", { enum: [true, "later"] }, "select", { required: true }],
+    ["a choice listing null", { type: "string", enum: ["a", null] }, "select", {}],
+  ])("%s", (_name, node, renderAs, constraints) => {
+    const field = of(node);
+
+    expect(field.renderAs).toBe(renderAs);
+    expect(field.constraints).toStrictEqual(constraints);
+  });
+
+  test.each([
+    [{ type: "number", minimum: 1 }, { min: 1 }],
+    [{ type: "number", maximum: 1 }, { max: 1 }],
+    [{ type: "number", exclusiveMinimum: 1 }, { min: 1 }],
+    [{ type: "integer" }, { step: 1 }],
+    [
+      { type: "integer", maximum: 10, exclusiveMaximum: 8 },
+      { max: 7, step: 1 },
+    ],
+    [
+      { type: "integer", multipleOf: 5, exclusiveMinimum: -3 },
+      { min: 0, step: 5 },
+    ],
+    [{ type: "string", maxLength: 3 }, { maxLength: 3 }],
+    [{ type: "string", minLength: 3 }, { minLength: 3 }],
+    [{ type: "array", items: { type: "string" } }, { multiple: true }],
+  ])("%j carries only the attributes it has", (node, attributes) => {
+    // A required list with nothing chosen reads as `[]`, so only the others must be filled in.
+    const required = node.type === "array" ? {} : { required: true };
+
+    expect(of(node).constraints).toStrictEqual({ ...required, ...attributes });
+  });
+
+  test("an empty text is null for a choice that lists null", () => {
+    const form = of({ enum: [1, null] });
+    expect(form.validate(null).issues).toBeUndefined();
+    const { s } = setup(
+      {},
+      datafile({
+        form: {
+          hash: "c1",
+          type: "object",
+          properties: { p: { enum: [1, null] } },
+        } as unknown as DatafileSchema,
+      }),
+    );
+
+    expect(s.get("form").fromFormData("p=")).toEqual({ p: null });
+  });
+
+  test("a constant beside other shapes is not the null of a nullable field", () => {
+    const field = of({ oneOf: [{ const: "none" }, { type: "integer", minimum: 5 }] });
+
+    expect(field.constraints).toEqual({ required: true });
+    expect(field.renderAs).toBeUndefined();
+  });
+
+  test("an object need not say its type", () => {
+    const field = of({ properties: { a: { type: "string" } } });
+
+    expect(field.renderAs).toBe("object");
+    expect(field.fields.map((each) => each.name)).toEqual(["a"]);
+  });
+
+  test("a list of lists of itself has no choices", () => {
+    const { s } = setup(
+      {},
+      datafile({
+        nest: { hash: "n1", type: "array", items: { schema: "nest" } } as DatafileSchema,
+      }),
+    );
+
+    expect(s.get("nest").options).toEqual([]);
+  });
+
+  test("a list's constant item is a choice without the item's annotations", () => {
+    const item = { const: "beta", annotations: { title: "Beta" } };
+
+    expect(of({ type: "array", items: item }).options).toEqual([{ value: "beta" }]);
   });
 });

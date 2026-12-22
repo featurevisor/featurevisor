@@ -692,3 +692,254 @@ describe("a limit looked up by another field", () => {
     expect(s.get("onboarding").withInput({}).field("salary").constraints).toEqual({ step: 1 });
   });
 });
+
+describe("what a keyword may read", () => {
+  const variables = (schemas: object, context: Context = {}) => {
+    const diagnostics: { code: string; details: any }[] = [];
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: {
+          upload: {
+            key: "upload",
+            bucketBy: "userId",
+            variablesSchema: {
+              limit: { type: "integer", defaultValue: 3 },
+              kinds: { type: "object", defaultValue: { nl: ["png"] } },
+              tables: { type: "object", defaultValue: { sizes: { nl: 4 } } },
+            },
+            traffic: [{ key: "all", segments: "*", percentage: 100000 }],
+          },
+        },
+        variables: { sizes: { type: "array", defaultValue: [1, 2] } },
+        schemas,
+      } as unknown as DatafileContent,
+      context,
+      logLevel: "warn",
+      onDiagnostic: ({ code, details }) => diagnostics.push({ code, details }),
+    });
+    return { s: createSchemas(f), diagnostics };
+  };
+  const one = (node: object, context: Context = {}) => {
+    const form = {
+      hash: "k1",
+      type: "object",
+      properties: {
+        country: { type: "string" },
+        owner: { type: "object", additionalProperties: true },
+        p: node,
+      },
+    };
+    const made = variables({ form }, context);
+    const said = (value: unknown, more: object = {}) =>
+      (made.s.validate("form", { ...more, p: value }).issues || [])
+        .filter((issue) => issue.path[0] === "p")
+        .map((issue) => issue.code);
+    return { ...made, said, handle: made.s.get("form") };
+  };
+
+  test.each([
+    ["minimum", { type: "integer" }, 4],
+    ["maximum", { type: "integer" }, 6],
+    ["exclusiveMinimum", { type: "integer" }, 5],
+    ["exclusiveMaximum", { type: "integer" }, 5],
+    ["minLength", { type: "string" }, "abcd"],
+    ["maxLength", { type: "string" }, "abcdef"],
+    ["minItems", { type: "array" }, ["a", "b", "c", "d"]],
+    ["maxItems", { type: "array" }, ["a", "b", "c", "d", "e", "f"]],
+  ])("`%s` reads an attribute", (keyword, node, value) => {
+    const { said } = one({ ...node, [keyword]: { attribute: "limit" } }, { limit: 5 });
+
+    expect(said(value)).toEqual([keyword]);
+  });
+
+  test("a feature's variable gives a limit, and a table", () => {
+    const own = one({ type: "integer", maximum: { feature: "upload", variable: "limit" } });
+    expect(own.said(4)).toEqual(["maximum"]);
+    expect(own.said(3)).toEqual([]);
+
+    const looked = one(
+      {
+        type: "string",
+        enum: { lookup: { feature: "upload", variable: "kinds" }, key: { attribute: "c" } },
+      },
+      { c: "nl" },
+    );
+    expect(looked.said("gif")).toEqual(["enum"]);
+    expect(looked.said("png")).toEqual([]);
+
+    const deep = one(
+      {
+        type: "integer",
+        maximum: {
+          lookup: { feature: "upload", variable: "tables", path: ["sizes"] },
+          key: { attribute: "c" },
+        },
+      },
+      { c: "nl" },
+    );
+    expect(deep.said(5)).toEqual(["maximum"]);
+    expect(deep.said(4)).toEqual([]);
+  });
+
+  test.each([
+    ["a map as `pattern`", { pattern: { attribute: "a" } }],
+    ["a map as `uniqueItems`", { type: "array", uniqueItems: { attribute: "a" } }],
+    ["a map as `type`", { type: { attribute: "a" } }],
+    ["a part it does not know", { maximum: { attribute: "a", sum: 1 } }],
+    ["no source", { maximum: { ifMissing: "skip" } }],
+    ["a feature alone", { maximum: { feature: "upload", ifMissing: "skip" } }],
+    [
+      "a map without a value as `ifMissing`",
+      { maximum: { attribute: "a", ifMissing: { use: 1 } } },
+    ],
+  ])("a field with %s fails closed", (_name, node) => {
+    const { said, diagnostics } = one({ type: "string", ...node }, { a: 10 });
+
+    expect(said("x")).not.toEqual([]);
+    expect(diagnostics.map(({ code }) => code)).toContain("schema_keyword_unsupported");
+  });
+
+  test("a part it does not know is named in the diagnostic", () => {
+    const { said, diagnostics } = one({ type: "integer", maximum: { attribute: "a", sum: 1 } });
+    said(1);
+
+    expect(diagnostics.map(({ details }) => details.keyword)).toEqual(["maximum.sum"]);
+  });
+
+  test.each([
+    ["a bound that is infinite", "maximum", Infinity],
+    ["a length that is not whole", "maxLength", 1.5],
+  ])("%s is no value for a keyword", (_name, keyword, limit) => {
+    const type = keyword === "maximum" ? "integer" : "string";
+    const { said, diagnostics } = one({ type, [keyword]: { attribute: "limit" } }, {
+      limit,
+    } as Context);
+
+    expect(said(type === "integer" ? 1 : "a")).toEqual(["refineError"]);
+    expect(diagnostics.map(({ code }) => code)).toEqual(["schema_read_invalid"]);
+  });
+
+  test("a length or a count read as none is a limit", () => {
+    const length = one({ type: "string", maxLength: { attribute: "limit" } }, { limit: 0 });
+    expect(length.said("a")).toEqual(["maxLength"]);
+    expect(length.said("")).toEqual([]);
+  });
+
+  test("a list is no key of a table", () => {
+    const { said } = one(
+      {
+        type: "integer",
+        maximum: { lookup: { table: { nl: 4 } }, key: { attribute: "countries" } },
+      },
+      { countries: ["nl"] },
+    );
+
+    expect(said(1)).toEqual(["refineError"]);
+  });
+
+  test.each([
+    ["an attribute that has none", { attribute: "table" }],
+    ["a variable that is not there", { variable: "nothing" }],
+  ])("a table from %s fails closed", (_name, table) => {
+    const { said } = one(
+      { type: "integer", maximum: { lookup: table, key: { attribute: "c" } } },
+      { c: "nl" },
+    );
+
+    expect(said(1)).toEqual(["refineError"]);
+  });
+
+  test("a table keyed by an attribute with no value fails closed", () => {
+    const { said } = one({
+      type: "integer",
+      maximum: { lookup: { table: { nl: 4 } }, key: { attribute: "c" } },
+    });
+
+    expect(said(1)).toEqual(["refineError"]);
+  });
+
+  test("a key inside a field that holds no object is no value yet", () => {
+    const node = (path: string) => ({
+      type: "integer",
+      maximum: { lookup: { table: { nl: 4, "3": 4 } }, key: { input: path } },
+    });
+
+    expect(one(node("owner.country")).said(9, { owner: null })).toEqual([]);
+    expect(one(node("country.length")).said(9, { country: "abc" })).toEqual([]);
+  });
+
+  test("a limit a form waits for, or skips, is left out of its choices", () => {
+    const waits = one({
+      type: "string",
+      enum: { lookup: { table: { nl: ["a"] } }, key: { input: "country" } },
+    });
+    expect(waits.said("b")).toEqual([]);
+
+    const skips = one({ type: "string", enum: { attribute: "kinds", ifMissing: "skip" } });
+    expect(skips.said("b")).toEqual([]);
+  });
+
+  test("a form reads the text of a choice by the choices read", () => {
+    const { handle } = one({ type: "string", enum: { variable: "sizes" } });
+    expect(handle.fromFormData("p=2")).toEqual({ p: "2" });
+
+    const untyped = one({ enum: { variable: "sizes" } });
+    expect(untyped.handle.fromFormData("p=2")).toEqual({ p: 2 });
+  });
+
+  test("a broken read is described in words, the first of them alone", () => {
+    const read = (node: object) => {
+      const { said, diagnostics } = one({ type: "integer", ...node });
+      said(1, { country: "nl" });
+      return diagnostics
+        .filter(({ code }) => code.startsWith("schema_"))
+        .map(({ details }) => [details.keyword, details.read]);
+    };
+    const table = { table: { us: 4 } };
+
+    expect(read({ maximum: { attribute: "a" } })).toEqual([["maximum", 'attribute "a"']]);
+    expect(read({ maximum: { variable: "v" } })).toEqual([["maximum", 'variable "v"']]);
+    expect(read({ maximum: { feature: "f", variable: "v" } })).toEqual([
+      ["maximum", 'variable "v" of feature "f"'],
+    ]);
+    expect(read({ maximum: { lookup: table, key: { input: "country" } } })).toEqual([
+      ["maximum", 'the entry of a table for input "country"'],
+    ]);
+    expect(read({ maximum: { lookup: { variable: "v" }, key: { attribute: "a" } } })).toEqual([
+      ["maximum", 'the entry of variable "v" for attribute "a"'],
+    ]);
+    expect(read({ minimum: { variable: "sizes" }, maximum: { variable: "sizes" } })).toEqual([
+      ["minimum", 'variable "sizes"'],
+    ]);
+  });
+
+  test("a `default` can be looked up by another field, and is left out while it has no value", () => {
+    const looked = one({
+      type: "string",
+      annotations: {
+        default: { lookup: { table: { nl: "euro" } }, key: { input: "country" } },
+      },
+    });
+    const field = (value: object) => looked.handle.withInput(value).field("p").annotations;
+    expect(field({ country: "nl" }).default).toBe("euro");
+    expect(field({ country: "us" })).not.toHaveProperty("default");
+
+    const attribute = one({ type: "string", annotations: { default: { attribute: "d" } } }, {
+      d: null,
+    } as never);
+    expect(attribute.handle.field("p").annotations).not.toHaveProperty("default");
+  });
+
+  test("a map that names a source and more is the default itself", () => {
+    const value = { variable: "sizes", unit: "px" };
+    const { handle } = one({
+      oneOf: [{ type: "object" }, { type: "string" }],
+      annotations: { default: value },
+    });
+
+    expect(handle.field("p").annotations.default).toEqual(value);
+  });
+});

@@ -107,6 +107,7 @@ describe("choices written as constants, and lists that can be null", () => {
     ["a nullable list of numbers", nullable({ enum: [1, 2] }), "p=1", 1],
     ["constants in a nullable field", nullable({ oneOf: [{ const: 1 }, { const: 2 }] }), "p=2", 2],
     ["numbers of two kinds", { oneOf: [{ const: 0.5 }, { type: "integer" }] }, "p=3", 3],
+    ["numbers listed beside null", { enum: [1, 2, null] }, "p=1", 1],
     ["a nullable list, by its name again", nullable(list), "p=a&p=b", ["a", "b"]],
     ["a nullable list with one choice", nullable(list), "p=b", ["b"]],
     ["a nullable list, in brackets", nullable(list), "p[]=a&p[]=b", ["a", "b"]],
@@ -131,6 +132,15 @@ describe("choices written as constants, and lists that can be null", () => {
     expect(field({ oneOf: [{ const: "1" }, { const: "2" }] }).fromFormData("p=1")).toEqual({
       p: "1",
     });
+    expect(field({ enum: [1, "1"] }).fromFormData("p=1")).toEqual({ p: "1" });
+    // Which of two list shapes a name fills is for validation to say, so it is read as one text.
+    const shapes = {
+      oneOf: [
+        { ...list, maxItems: 0 },
+        { ...list, minItems: 2 },
+      ],
+    };
+    expect(field(shapes).fromFormData("p=a&p=b")).toEqual({ p: "b" });
   });
 
   test("an empty text is null for a nullable choice, and nothing for a nullable list", () => {
@@ -235,6 +245,42 @@ describe("files in form data", () => {
     const named = new File([], "empty.txt");
     empty.append("name", named);
     expect((s.get("prefs").fromFormData(empty) as { name: unknown }).name).toBe(named);
+  });
+});
+
+describe("text and files by the type they fill", () => {
+  const form = () =>
+    setup({
+      form: {
+        hash: "f1",
+        type: "object",
+        properties: {
+          text: { type: "string" },
+          amount: { type: "number" },
+          count: { type: "integer" },
+        },
+      } as DatafileSchema,
+    }).get("form");
+
+  test("a text field keeps the words a box would read as yes or no", () => {
+    for (const text of ["on", "true", "false"])
+      expect(form().fromFormData(`text=${text}`)).toEqual({ text });
+  });
+
+  test("a number as large as an exponent writes it is read as a number", () => {
+    expect(form().fromFormData("amount=1e300")).toEqual({ amount: 1e300 });
+  });
+
+  test("a file posted to a number field stays a file, for its rules to refuse", () => {
+    const data = new FormData();
+    const file = new File(["1"], "amount.txt");
+    data.append("amount", file);
+    data.append("count", file);
+    const value = form().fromFormData(data) as Record<string, unknown>;
+
+    expect(value.amount).toBe(data.get("amount"));
+    expect(value.count).toBe(data.get("count"));
+    expect(form().validate(value).issues).toHaveLength(2);
   });
 });
 
@@ -359,6 +405,43 @@ describe("rows in form data", () => {
       tags: ["x"],
     });
     expect(state.errors.fieldErrors).toEqual({ email: ['Value at "email" is required.'] });
+  });
+});
+
+describe("rows a name adds or places", () => {
+  const sheet = () =>
+    setup({
+      sheet: {
+        hash: "s1",
+        type: "object",
+        properties: {
+          matrix: { type: "array", items: { type: "array", items: { type: "string" } } },
+          people: {
+            type: "array",
+            items: { type: "object", properties: { email: { type: "string" } } },
+          },
+        },
+      } as DatafileSchema,
+    }).get("sheet");
+
+  test("each name through `[]` adds a row of its own", () => {
+    expect(sheet().fromFormData("people[].email=a&people[].email=b")).toEqual({
+      people: [{ email: "a" }, { email: "b" }],
+    });
+  });
+
+  test("a row of objects named itself with an empty text is kept as an empty row", () => {
+    expect(sheet().fromFormData("people.0=")).toEqual({ people: [{}] });
+  });
+
+  test("an empty text in a list of lists is an item only where its index names one", () => {
+    expect(sheet().fromFormData("matrix.0.0=")).toEqual({ matrix: [[""]] });
+    expect(sheet().fromFormData("matrix.0[]=")).toEqual({});
+  });
+
+  test("a name ending in `[]` adds one row, even to a list of lists", () => {
+    expect(sheet().fromFormData("matrix[]=a")).toEqual({ matrix: ["a"] });
+    expect(sheet().fromFormData("matrix.0=a")).toEqual({ matrix: [["a"]] });
   });
 });
 
@@ -537,6 +620,17 @@ describe("checkboxes in form data", () => {
       code: "const",
       path: ["marketing", "consent"],
     });
+  });
+
+  test("a schema that requires itself is filled in once, rather than without end", () => {
+    const nest = {
+      hash: "n1",
+      type: "object",
+      properties: { agreed: { type: "boolean" }, inner: { schema: "nest" } },
+      required: ["inner"],
+    } as DatafileSchema;
+
+    expect(setup({ nest }).get("nest").fromFormData("")).toEqual({ agreed: false });
   });
 
   test("a schema that references itself is not filled in below itself, in a view too", () => {
@@ -938,6 +1032,50 @@ describe("reading form data again", () => {
     )(new URLSearchParams("lines.0.kind=gift&lines.0.message=Hi&lines.0.wraps=1"));
     expect(state).toMatchObject({ ok: true });
     expect(saved).toEqual([{ lines: [{ kind: "gift", message: "Hi", wraps: 1, card: false }] }]);
+  });
+
+  test("a row inside a row is read by its own value, whatever indexes either was posted under", () => {
+    const line = {
+      type: "object",
+      properties: { kind: { type: "string" }, amount: { type: "string" } },
+      mutations: [
+        {
+          key: "counted",
+          conditions: [{ input: "kind", operator: "equals", value: "count" }],
+          operations: [{ op: "set", path: ["properties", "amount"], value: { type: "integer" } }],
+        },
+      ],
+    };
+    const order = {
+      hash: "o1",
+      type: "object",
+      properties: {
+        boxes: {
+          type: "array",
+          items: { type: "object", properties: { lines: { type: "array", items: line } } },
+        },
+      },
+    } as unknown as DatafileSchema;
+
+    expect(
+      setup({ order })
+        .get("order")
+        .fromFormData(
+          "boxes.3.lines.7.kind=count&boxes.3.lines.7.amount=5" +
+            "&boxes.1.lines.2.kind=note&boxes.1.lines.2.amount=6" +
+            "&boxes.3.lines.4.kind=note&boxes.3.lines.4.amount=7",
+        ),
+    ).toEqual({
+      boxes: [
+        { lines: [{ kind: "note", amount: "6" }] },
+        {
+          lines: [
+            { kind: "note", amount: "7" },
+            { kind: "count", amount: 5 },
+          ],
+        },
+      ],
+    });
   });
 
   test("starts from no input, whatever a view holds, and stops at a reading it has seen before", () => {

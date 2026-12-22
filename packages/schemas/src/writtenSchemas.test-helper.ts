@@ -478,4 +478,107 @@ export const WRITTEN: WrittenCase[] = [
       { pay: {} },
     ],
   },
+  {
+    about:
+      "a schema can hold the constant that tells a variant apart, and more than one can require",
+    schema: {
+      form: object({
+        pay: object(
+          { coupon: text, note: text, memo: text },
+          {
+            required: ["kind"],
+            dependentRequired: { coupon: ["memo"] },
+            oneOf: [
+              object(
+                {
+                  kind: { schema: "shared", messages: { enum: "Pay by card or bank" } },
+                  token: text,
+                  amount: { type: "integer" },
+                },
+                {
+                  required: ["kind", "token"],
+                  mutations: [
+                    change(
+                      "gift",
+                      [input("note", "equals", "gift")],
+                      set(["dependentRequired"], { note: ["amount"] }),
+                      op("remove", ["required"]),
+                    ),
+                    change(
+                      "open",
+                      [input("note", "equals", "open")],
+                      set(["additionalProperties"], true),
+                      set(["required"], ["amount"]),
+                    ),
+                  ],
+                },
+              ),
+              object({ kind: { const: "bank" }, iban: text }, { required: ["kind"] }),
+            ],
+          },
+        ),
+        // With null beside them, these are shapes to choose from, and no variants.
+        last: {
+          oneOf: [
+            object({ kind: { const: "card" }, token: text }, { required: ["kind", "token"] }),
+            object({ kind: { const: "bank" }, iban: text }, { required: ["kind", "iban"] }),
+            { const: null },
+          ],
+        },
+      }),
+      shared: {
+        type: "string",
+        const: "card",
+        messages: { required: "Choose how to pay" },
+        annotations: { title: "Card" },
+      },
+      context: {},
+    },
+    values: [
+      { pay: { kind: "card", token: "a", coupon: "b" }, last: { kind: "card" } },
+      { pay: { kind: "bank", iban: "a", token: "b" }, last: { kind: "bank", iban: "a" } },
+      { pay: { kind: "cash" }, last: null },
+      { pay: { coupon: "a" }, last: { iban: "a" } },
+      { pay: { kind: "card", note: "gift", coupon: "a" } },
+      { pay: { kind: "card", note: "open", iban: "a", other: 1 } },
+    ],
+  },
+  {
+    about: "conditions ask about what is read, and a limit of none is a limit",
+    schema: {
+      form: object(
+        {
+          name: { type: "string", trim: true },
+          note: text,
+          code: { type: "string", maxLength: { attribute: "floor" } },
+          // The attribute holds a list, which is the key of no table.
+          size: {
+            type: "integer",
+            maximum: { lookup: { table: { nl: 4 } }, key: { attribute: "word" } },
+          },
+          level: { enum: [1, 2, null] },
+          // Nobody needs an address whose fields are all left empty.
+          home: { schema: "shared" },
+        },
+        {
+          required: [],
+          mutations: [
+            change(
+              "named",
+              [input("name", "equals", "x")],
+              set(["properties", "note", "excluded"], true),
+              op("append", ["required"], "level"),
+            ),
+          ],
+        },
+      ),
+      shared: address(),
+      context: { floor: 0, word: ["nl"] },
+    },
+    values: [
+      { name: " x ", note: "y", code: "a", size: 1, level: 3, home: {} },
+      { name: "y", note: " y ", code: "", level: null, home: { city: "a" } },
+      { name: " x" },
+    ],
+  },
 ];

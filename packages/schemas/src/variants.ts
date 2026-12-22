@@ -116,12 +116,7 @@ function knownOf(node: Node, resolve: Resolve): Known | undefined {
 /** Whether a field holds an object: its own, a schema's it references, a nullable one or one with variants. */
 export function holdsObject(field: unknown, resolve: Resolve): boolean {
   const node = resolveNode(field, resolve);
-  return Boolean(
-    node &&
-    (isObjectNode(node) ||
-      variantsOf(node, resolve) !== undefined ||
-      isObjectNode(nonNullBranch(node, resolve))),
-  );
+  return Boolean(node && (isObjectNode(node) || isObjectNode(nonNullBranch(node, resolve))));
 }
 
 /** The variants a node has, or undefined for one that has none. */
@@ -152,7 +147,11 @@ function choiceOf(node: Node, { key, branches }: Variants, resolve: Resolve): un
       setOwn(options, typeof value === "string" ? value : JSON.stringify(value), said);
   });
   const own = isPlainObject(shared) ? shared : {};
-  const choice: Node = assignOwn({}, childOf(fieldsOf(branches[0].node), key), own, {
+  // Followed, since a reference left in would lead to the first branch's constant for every branch.
+  const first = fieldsOf(branches[0].node)[key];
+  const rules = followNode(first, resolve);
+  const messages = assignOwn({}, childOf(rules, "messages"), childOf(first, "messages"));
+  const choice: Node = assignOwn({}, rules, { messages }, own, {
     enum: branches.map(({ value }) => value),
     annotations: assignOwn({ options }, own.annotations),
   });
@@ -185,7 +184,7 @@ function settle(node: Node, variants: Variants, index: number, resolve: Resolve)
   for (const keyword of ["oneOf", "messages", "issues"])
     if (branch[keyword] !== undefined) settled[keyword] = branch[keyword];
   if (Array.isArray(branch.mutations)) {
-    const shared = { ...settled, required: listed([variants.key], node.required) };
+    const shared = listed([variants.key], node.required);
     settled.mutations = branch.mutations.map((mutation: Node) => ({
       ...mutation,
       operations: (mutation.operations as Node[]).map((each) => beside(each, node, shared)),
@@ -199,7 +198,7 @@ function settle(node: Node, variants: Variants, index: number, resolve: Resolve)
  * a whole list or map of the branch's, such as its `required`, leaves what the
  * node shares in place, and says which keys are its own.
  */
-function beside(operation: Node, node: Node, { required }: Node): Node {
+function beside(operation: Node, node: Node, required: unknown[]): Node {
   const { op, path, value } = operation;
   if (!Array.isArray(path) || path.length !== 1 || (op !== "set" && op !== "remove"))
     return operation;
@@ -208,7 +207,7 @@ function beside(operation: Node, node: Node, { required }: Node): Node {
     return {
       op: "set",
       path,
-      value: (required as unknown[]).concat(Array.isArray(value) ? value : []),
+      value: required.concat(Array.isArray(value) ? value : []),
       own: Array.isArray(value) ? value : [],
     };
   if (keyword === "properties" || keyword === "dependentRequired")
@@ -233,13 +232,11 @@ export function variantFor(node: Node, value: unknown, resolve: Resolve): Node |
   return settledAt(node, entry, chosen(entry.found, value), resolve);
 }
 
-/** The first variant that has a field, for a path in a schema that no value has chosen a variant of. */
+/** The first variant that has a field the variants do not share, for a path no value has chosen one for. */
 export function variantWith(node: Node, key: string, resolve: Resolve): Node | undefined {
   const entry = knownOf(node, resolve);
   if (!entry || !entry.found) return undefined;
-  const { branches, key: own } = entry.found;
-  const shared = key === own || hasOwn(fieldsOf(node), key);
-  const index = shared ? -1 : branches.findIndex((branch) => hasOwn(fieldsOf(branch.node), key));
+  const index = entry.found.branches.findIndex(({ node: branch }) => hasOwn(fieldsOf(branch), key));
   return settledAt(node, entry, index, resolve);
 }
 
