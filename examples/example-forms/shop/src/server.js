@@ -14,7 +14,7 @@ const datafile = JSON.parse(
 const f = createFeaturevisor({ datafile, logLevel: 'warn' })
 const s = createSchemas(f)
 
-export const signUp = s.get('signUp', {
+const signUp = s.get('signUp', {
   refine: [
     {
       key: 'usernameAvailable',
@@ -40,7 +40,7 @@ const taken = {
   username: 'That username is taken',
 }
 
-export async function createAccount(value) {
+async function createAccount(value) {
   const account = await db.addAccount(value)
   if (account.id) return { accountId: account.id }
 

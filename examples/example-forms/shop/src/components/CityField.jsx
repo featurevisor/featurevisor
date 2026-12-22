@@ -26,6 +26,7 @@ export function CityField({ values, value = '', onChange, error }) {
     <div>
       <label htmlFor={id}>{t(field.annotations.title)}</label>
       <input
+        {...field.constraints}
         id={id}
         name={field.path}
         list={`${id}-suggestions`}

@@ -34,8 +34,10 @@ const FormField = memo(function FormField({ field, value, error, change }) {
 // Waits for the schema, so the form starts with its starting values.
 export function SchemaForm({ schemaKey, ...props }) {
   const { hash } = useSchema(schemaKey)
+  const [ready, setReady] = useState(Boolean(hash))
+  if (hash && !ready) setReady(true)
 
-  return hash ? <Form schemaKey={schemaKey} {...props} /> : <Waiting />
+  return ready ? <Form schemaKey={schemaKey} {...props} /> : <Waiting />
 }
 
 // Says so when the schema does not arrive, instead of waiting for ever.
@@ -231,9 +233,10 @@ function Form({
           <p>{t('form.toFix', { count: toFix })}</p>
         )}
       </div>
-      {onDraft && (
+      {onDraft && form.hash && (
         <Draft view={form} saved={schema.withInput(saved)} keep={onDraft} />
       )}
+      <p role="status">{sending ? t('form.sending') : ''}</p>
       <button type="submit">
         {t(form.annotations.submitLabel ?? 'form.continue')}
       </button>

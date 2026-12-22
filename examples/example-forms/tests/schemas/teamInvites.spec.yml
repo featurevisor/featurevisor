@@ -64,3 +64,66 @@ assertions:
         code: maxItems
         params:
           maxItems: ${{ people }}
+
+  - description: An invite needs an email address and a role
+    value:
+      invites:
+        - {}
+
+    expectedIssues:
+      - path:
+          - invites
+          - 0
+          - email
+        code: required
+      - path:
+          - invites
+          - 0
+          - role
+        code: required
+
+  - description: An invite keeps its limits
+    value:
+      invites:
+        - email: user-2
+          role: owner
+    expectedIssues:
+      - path:
+          - invites
+          - 0
+          - email
+        code: pattern
+        message: errors.email.pattern
+      - path:
+          - invites
+          - 0
+          - role
+        code: enum
+
+  - description: A form nobody added a row to asks for one
+    value: {}
+    expectedIssues:
+      - path:
+          - invites
+        code: required
+        message: teamInvites.invites.minItems
+
+  - description: An empty list asks for one
+    value:
+      invites: []
+    expectedIssues:
+      - path:
+          - invites
+        code: minItems
+        message: teamInvites.invites.minItems
+
+  - description: The note is short
+    value:
+      invites:
+        - email: user-2@example.com
+          role: member
+      note: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    expectedIssues:
+      - path:
+          - note
+        code: maxLength

@@ -69,6 +69,7 @@ required:
 
 messages:
   invites:
+    required: teamInvites.invites.minItems
     minItems: teamInvites.invites.minItems
     maxItems: teamInvites.invites.maxItems
     "[]":

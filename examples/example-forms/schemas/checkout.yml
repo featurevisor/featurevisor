@@ -9,17 +9,6 @@ annotationsSchema:
 type: object
 
 properties:
-  deliveryAddress:
-    schema: address
-    annotations:
-      title: Delivery address
-  billingAddress:
-    schema: address
-    messages:
-      postcode:
-        required: We need the postcode your card is registered to
-    annotations:
-      title: Billing address
   service:
     type: string
     enum:
@@ -45,6 +34,29 @@ properties:
     format: date
     annotations:
       title: Deliver on
+  total:
+    type: integer
+    minimum:
+      variable: minimumOrderTotal
+    annotations:
+      title: Total in cents
+  tip:
+    type: integer
+    minimum: 0
+    multipleOf: 50
+    annotations:
+      title: Tip in cents
+  deliveryAddress:
+    schema: address
+    annotations:
+      title: Delivery address
+  billingAddress:
+    schema: address
+    messages:
+      postcode:
+        required: We need the postcode your card is registered to
+    annotations:
+      title: Billing address
   items:
     type: array
     items:
@@ -68,18 +80,10 @@ properties:
     minItems: 1
     annotations:
       title: Products
-  total:
-    type: integer
-    minimum:
-      variable: minimumOrderTotal
+  payment:
+    schema: payment
     annotations:
-      title: Total in cents
-  tip:
-    type: integer
-    minimum: 0
-    multipleOf: 50
-    annotations:
-      title: Tip in cents
+      title: Payment
   insuredFor:
     type: integer
     minimum: 1
@@ -91,10 +95,6 @@ properties:
     maxLength: 100
     annotations:
       title: What is inside
-  payment:
-    schema: payment
-    annotations:
-      title: Payment
   customsValue:
     type: integer
     minimum: 1
@@ -111,11 +111,11 @@ properties:
       title: Deposit in cents
 
 required:
-  - deliveryAddress
   - service
-  - items
   - total
   - customsValue
+  - deliveryAddress
+  - items
   - payment
 
 dependentRequired:

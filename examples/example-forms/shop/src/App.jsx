@@ -49,6 +49,9 @@ function CompanySettings({ onSubmit }) {
   )
 }
 
+// Takes the focus, so the result is read out.
+const focus = (element) => element?.focus()
+
 // A page for each form, with what its chapter passes to it.
 const pages = {
   // The value holds the password, which no page should show.
@@ -119,7 +122,9 @@ export function App() {
           )}
         </nav>
         {sent ? (
-          <pre>{JSON.stringify(sent, null, 2)}</pre>
+          <pre ref={focus} tabIndex={-1}>
+            {JSON.stringify(sent, null, 2)}
+          </pre>
         ) : (
           <main key={page}>{pages[page](setSent)}</main>
         )}

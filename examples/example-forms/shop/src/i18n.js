@@ -33,6 +33,7 @@ export const translations = {
     'form.moveDown': 'Move down',
     'form.count': '{count} of {maxItems}',
     'form.toFix': '{count} to fix before you go on',
+    'form.sending': 'Sending…',
   },
   'nl-NL': {
     'errors.required': '{title} is verplicht',
@@ -66,12 +67,13 @@ export const translations = {
     'form.moveDown': 'Omlaag',
     'form.count': '{count} van {maxItems}',
     'form.toFix': '{count} te herstellen voordat je verdergaat',
+    'form.sending': 'Versturen…',
   },
 }
 
 // A key nobody translated comes back as it is, and so does text.
-export function t(locale, key, params = {}) {
-  const text = translations[locale]?.[key] ?? key
+export function t(locale, key = '', params = {}) {
+  const text = String(translations[locale]?.[key] ?? key)
 
   return text.replace(/\{(\w+)\}/g, (found, name) =>
     String(params[name] ?? found),
