@@ -10554,6 +10554,103 @@
       }
     ]
   },
+  "keptRevisionMerged": {
+    "schema": "guest",
+    "first": {
+      "schemaVersion": "4",
+      "revision": "1",
+      "segments": {},
+      "features": {},
+      "schemas": {
+        "guest": {
+          "hash": "g1",
+          "type": "object",
+          "properties": {
+            "name": {
+              "schema": "name"
+            }
+          }
+        },
+        "name": {
+          "hash": "n1",
+          "type": "string"
+        }
+      }
+    },
+    "merge": {
+      "schemaVersion": "4",
+      "revision": "1",
+      "segments": {},
+      "features": {},
+      "schemas": {
+        "name": {
+          "hash": "n1",
+          "type": "string",
+          "trim": true,
+          "minLength": 2
+        }
+      }
+    },
+    "values": [
+      {
+        "name": " Ada "
+      },
+      {
+        "name": "A"
+      }
+    ],
+    "before": {
+      "constraints": {
+        "name": {}
+      },
+      "results": [
+        {
+          "value": {
+            "name": " Ada "
+          },
+          "issues": []
+        },
+        {
+          "value": {
+            "name": "A"
+          },
+          "issues": []
+        }
+      ]
+    },
+    "after": {
+      "constraints": {
+        "name": {
+          "minLength": 2
+        }
+      },
+      "results": [
+        {
+          "value": {
+            "name": "Ada"
+          },
+          "issues": []
+        },
+        {
+          "value": null,
+          "issues": [
+            {
+              "message": "Value at \"name\" must be at least 2 characters long (got 1).",
+              "path": [
+                "name"
+              ],
+              "code": "minLength",
+              "params": {
+                "minLength": 2,
+                "length": 1
+              },
+              "schema": "guest"
+            }
+          ]
+        }
+      ]
+    }
+  },
   "translations": [
     {
       "schema": "signUp",

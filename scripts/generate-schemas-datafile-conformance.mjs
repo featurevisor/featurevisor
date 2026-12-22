@@ -1364,6 +1364,35 @@ const keptRevision = (() => {
   return { context, schema: "order", value, steps };
 })();
 
+// A datafile merged into the first that keeps its revision and changes only a schema another one
+// references: a handle kept from the start of the one that references it says and does the new.
+const keptRevisionMerged = (() => {
+  const content = (schemas) => ({
+    schemaVersion: "4",
+    revision: "1",
+    segments: {},
+    features: {},
+    schemas,
+  });
+  const name = (more) => ({ hash: "n1", type: "string", ...more });
+  const properties = { name: { schema: "name" } };
+  const first = content({ guest: { hash: "g1", type: "object", properties }, name: name({}) });
+  const merge = content({ name: name({ trim: true, minLength: 2 }) });
+  const f = createFeaturevisor({ datafile: first, logLevel: "fatal" });
+  const handle = createSchemas(f).get("guest");
+  const values = [{ name: " Ada " }, { name: "A" }];
+  const say = () => ({
+    constraints: plain(handle.constraints),
+    results: values.map((value) => {
+      const { value: read, issues = [] } = handle.validate(value);
+      return plain({ value: read === undefined ? null : read, issues });
+    }),
+  });
+  const before = say();
+  f.setDatafile(merge);
+  return { schema: "guest", first, merge, values, before, after: say() };
+})();
+
 // What every SDK's constants name: each issue code, and each kind a field renders as.
 const typesSource = readFileSync(join(root, "packages", "schemas", "src", "types.ts"), "utf8");
 const unionOf = (name) => {
@@ -1543,6 +1572,7 @@ const fixture = {
   openKeys,
   byValue,
   keptRevision,
+  keptRevisionMerged,
   translations,
   updates,
   codes,

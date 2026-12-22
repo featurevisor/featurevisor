@@ -355,6 +355,23 @@ describe("listeners registered before the schemas instance", () => {
     expect(heard).toEqual([{ handle: [false, true], view: [false, true], issues: [] }]);
   });
 
+  test("a datafile that keeps its revision and changes only a schema another one references", () => {
+    const outer = { hash: "o", type: "object", properties: { in: { schema: "inner" } } };
+    const inner = (more: object) => ({ hash: "i", type: "string", ...more });
+    const f = instance({ outer, inner: inner({}) }) as Featurevisor;
+    const heard: unknown[] = [];
+    let say = () => ({}) as unknown;
+    f.on("datafile_set", () => heard.push(say()));
+    const s = createSchemas(f) as any;
+    const handle = s.get("outer");
+    say = () => [handle.constraints.in, s.validate("outer", { in: " x " })];
+    expect(say()).toEqual([{}, { value: { in: " x " } }]);
+
+    f.setDatafile(datafile({ inner: inner({ minLength: 1, trim: true }) }));
+    const after = [{ minLength: 1 }, { value: { in: "x" } }];
+    expect([...heard, say()]).toEqual([after, after]);
+  });
+
   test("a new datafile, with a revision of its own or the same", () => {
     for (const revision of ["2", "1"]) {
       const { f, heard } = setup("datafile_set");

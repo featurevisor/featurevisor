@@ -71,6 +71,11 @@ export interface Store {
    * an attribute nothing reads changes nothing, and no context is held in clear.
    */
   contextualVersion(key: string, context?: Context): unknown;
+  /**
+   * A number that changes when any schema does, whatever revision the datafile
+   * gives, since what is kept of one schema can rest on those it references.
+   */
+  edition(): number;
   /** Whether what a schema says or accepts follows the context, through what its rules read. */
   followsContext(key: string): boolean;
   /**
@@ -239,11 +244,11 @@ export function getStore(f: Featurevisor): Store {
   const MAX_REPORTED = 1024;
   const reported = new Set<string>();
   const patterns = new Map<string, RegExp | null>();
-  // What a schema's rules say of it, worked out once per datafile, by what it is and the
+  // What a schema's rules say of it, worked out once per edition, by what it is and the
   // schema's key. Asked on every validation, so it makes no text to look one up.
-  // Each is kept with the node it was worked out for, so another datafile with the same
-  // revision, as tests often set, works it out again for its own nodes.
+  // Each is kept with the node it was worked out for, for an SDK that counts no changes.
   const facts = new Map<string, Map<string, { node: unknown; found: boolean }>>();
+  const outside = new Map<string, { node: unknown; reads: OutsideReads }>();
   const fact = (
     name: string,
     key: string,
@@ -261,12 +266,28 @@ export function getStore(f: Featurevisor): Store {
     return found;
   };
   let revision: string | undefined;
+  let generation: number | undefined;
+  let edition = 0;
+  // The schemas of the edition. A datafile can keep its revision and still change one.
+  let entries: unknown[] = [];
   const fresh = () => {
+    if (api.getGeneration) {
+      const now = api.getGeneration();
+      if (now === generation) return;
+      generation = now;
+      const next = api.getEntryKeys(SECTION).map((key) => api.getEntry(SECTION, key));
+      const same =
+        next.length === entries.length && next.every((node, index) => node === entries[index]);
+      if (same && api.getRevision() === revision) return;
+      entries = next;
+    } else if (api.getRevision() === revision) return;
+    edition++;
+    facts.clear();
+    outside.clear();
     if (api.getRevision() === revision) return;
     revision = api.getRevision();
     reported.clear();
     patterns.clear();
-    facts.clear();
   };
   type Diagnostic = Parameters<FeaturevisorModuleApi["reportDiagnostic"]>[0];
   const once = (id: string, diagnostic: Diagnostic) => {
@@ -366,7 +387,6 @@ export function getStore(f: Featurevisor): Store {
   };
 
   // What each schema reads from outside its value, and the version each last made of it.
-  const outside = new Map<string, { node: unknown; reads: OutsideReads }>();
   const fingerprints = new Map<string, { version: string; stamp: string; made: string }>();
 
   const store: Store = {
@@ -382,6 +402,10 @@ export function getStore(f: Featurevisor): Store {
     holdsEntries: (key) => fact("entries", key, holdsEntries),
     contextMutates: (key) => fact("contextMutates", key, contextMutates),
     readsFormAgain: (key) => fact("formAgain", key, readsFormAgain),
+    edition() {
+      fresh();
+      return edition;
+    },
     version(key) {
       const node = entry(key);
       return node ? (node.hash ?? node) : undefined;
@@ -394,6 +418,7 @@ export function getStore(f: Featurevisor): Store {
       const stamp = `${store.contextVersion()} ${api.getRevision()} ${textOf(context)}`;
       const kept = fingerprints.get(key);
       if (kept && kept.version === version && kept.stamp === stamp) return kept.made;
+      fresh();
       const fact = outside.get(key);
       const reads =
         fact && fact.node === entry(key)

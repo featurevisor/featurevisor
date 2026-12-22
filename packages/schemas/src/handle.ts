@@ -549,6 +549,7 @@ function entriesAround({ validate, value, at, inside, judged }: Whole, run: Run)
     shapes: undefined,
     depth: undefined,
     following: undefined,
+    trials: undefined,
   };
   // Every field of a form asks for the same input, so where its entries report is found once,
   // and only the fields they report about word them.
@@ -584,7 +585,7 @@ export class SchemaHandleImpl {
   /** The node, in a view resolved, and what members derived from it, until the datafile, or a view's context, changes. */
   private memo?: {
     entry: unknown;
-    revision: string;
+    edition: number;
     context?: number;
     scope?: Context;
     described?: Described;
@@ -665,7 +666,8 @@ export class SchemaHandleImpl {
     if (!field) return undefined;
     // An item without a title of its own takes its list's, the nearest list's where lists nest.
     let listTitle: string | undefined;
-    for (let end = steps.length - 1; end >= 0 && listTitle === undefined; end--) {
+    const deepest = steps.length > MAX_PATH_STEPS ? -1 : steps.length - 1;
+    for (let end = deepest; end >= 0 && listTitle === undefined; end--) {
       const { kind } = steps[end];
       if (kind !== "index" && kind !== "items") break;
       const list = locate(store.resolve, root.node, steps.slice(0, end), undefined, walk);
@@ -858,7 +860,7 @@ export class SchemaHandleImpl {
     const { store } = this.shared;
     const entry = store.entry(this.key);
     if (!entry) return undefined;
-    const revision = store.api.getRevision();
+    const edition = store.edition();
     const reads = store.readsValues(this.key);
     // A handle outside a view follows the context too where mutations read it alone.
     const follows = reads || store.contextMutates(this.key);
@@ -868,13 +870,13 @@ export class SchemaHandleImpl {
     if (
       !memo ||
       memo.entry !== entry ||
-      memo.revision !== revision ||
+      memo.edition !== edition ||
       memo.context !== context ||
       memo.scope !== scope
     )
       memo = this.memo = {
         entry,
-        revision,
+        edition,
         context,
         scope,
         made: new Map(),
