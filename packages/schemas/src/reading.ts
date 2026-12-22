@@ -109,8 +109,8 @@ export function readsInput(node: unknown, resolve: Resolve): boolean {
  * A node's mutations match the value as it is read, and can change how it is
  * read, so the two are settled together: each round reads the value given
  * under the mutations that matched the round before, until the same ones
- * match. Lint refuses a field whose exclusion depends on itself, which is all
- * that could keep them from settling, and one round per mutation is then enough.
+ * match. One round per mutation is enough, since lint refuses a mutation that
+ * undoes what it matched, such as one that excludes a field because it is there.
  */
 export function readingOf(
   adjust: Adjust,

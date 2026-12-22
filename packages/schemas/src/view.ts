@@ -26,17 +26,15 @@ import {
 import {
   assignOwn,
   compareNames,
-  formatSteps,
   joinKey,
   hasOwn,
   joinPaths,
   MAX_PATH_STEPS,
-  parsePath,
   setOwn,
   type PathStep,
 } from "./paths.js";
 import { holdsObject, variantFor, variantsOf } from "./variants.js";
-import { getOptions, nonNullBranch, takesNull } from "./derived.js";
+import { getOptions } from "./derived.js";
 import type { SchemaOption } from "./types.js";
 
 type Node = Record<string, unknown>;
@@ -259,7 +257,7 @@ type EachChild = (child: unknown, key?: string, many?: string) => unknown;
  * Calls `each` for every child of a node: a property with its key, the items
  * and an open object's values with `[]` and `*`, and a `oneOf` branch with none.
  */
-function forEachChild(node: Node, each: EachChild): void {
+export function forEachChild(node: Node, each: EachChild): void {
   const { properties, items, additionalProperties, oneOf } = node;
   if (isNode(properties)) {
     const keys = Object.keys(properties);
@@ -587,12 +585,12 @@ export function readsOf(node: unknown, resolve: Resolve): string[] {
  * node's path, written as `field` takes paths, a key quoted where a path
  * would read it otherwise.
  */
-function joinDots(at: string, path: string): string {
+export function joinDots(at: string, path: string): string {
   return path === "" ? at : path.split(".").reduce(joinKey, at);
 }
 
 /** The path of a node's child, as `forEachChild` names it: a key, its items or its values, or a branch at its own. */
-function childPath(at: string, name: string | undefined, many: string | undefined): string {
+export function childPath(at: string, name: string | undefined, many: string | undefined): string {
   return name !== undefined
     ? joinKey(at, name)
     : many === "[]"
@@ -603,12 +601,12 @@ function childPath(at: string, name: string | undefined, many: string | undefine
 }
 
 /** A path relative to a node, which may be the node's own or start at its items, joined to the node's. */
-function placed(at: string, path: string): string {
+export function placed(at: string, path: string): string {
   return joinPaths(at, path);
 }
 
 /** The part of a node that a mutation's operation writes. */
-interface Written {
+export interface Written {
   /** The field it writes into, relative to the mutation's node, or an empty path for that node. */
   at: string;
   /** The object that field sits in, when it is not the mutation's node itself. */
@@ -619,9 +617,14 @@ interface Written {
   rest: unknown[];
   /** The field's node as the operation writes it, with nothing but what it writes. */
   part: unknown;
+  /** Whether the field is one branch's of the object's `oneOf`, so choosing another takes it away. */
+  inBranch: boolean;
   /** The schemas its path goes past, each with the field that references it. */
   past: { at: string; node: Node }[];
 }
+
+/** The operations that write one item into a list, where the others write what their path names. */
+const ADDS_ITEM: ReadonlyArray<unknown> = ["append", "prepend", "appendUnique"];
 
 /** Follows an operation's path through `properties`, `items` and references to the field it writes into. */
 function writtenBy(operation: Node, node: Node, resolve: Resolve): Written {
@@ -630,6 +633,8 @@ function writtenBy(operation: Node, node: Node, resolve: Resolve): Written {
   let owner: string | undefined;
   let before: unknown = node;
   let index = 0;
+  let entered = false;
+  let inBranch = false;
   const past: Written["past"] = [];
   while (index < path.length) {
     const next = path[index + 1];
@@ -645,27 +650,31 @@ function writtenBy(operation: Node, node: Node, resolve: Resolve): Written {
       owner = at;
       at = joinKey(at, next);
       before = childOf(childOf(before, "properties"), next);
+      inBranch = entered;
+      entered = false;
       index += 2;
     } else if (path[index] === "items") {
       at = `${at}[]`;
       before = childOf(before, "items");
+      inBranch = entered = false;
       index += 1;
-    } else if (path[index] === "oneOf" && typeof next === "number") {
-      // A branch's fields sit where the node's do.
+    } else if (path[index] === "oneOf" && typeof next === "number" && index + 2 < path.length) {
+      // A branch's fields sit where the node's do. A whole branch is a change to the list.
       const branches = childOf(before, "oneOf");
       before = Array.isArray(branches) ? branches[next] : undefined;
+      entered = true;
       index += 2;
     } else break;
   }
   const rest = path.slice(index);
-  let part = operation.value;
+  let part = ADDS_ITEM.indexOf(operation.op) === -1 ? operation.value : [operation.value];
   for (let step = rest.length - 1; step >= 0; step--) {
     const key = rest[step];
     const inside = part;
     if (typeof key === "string") setOwn((part = {}) as Node, key, inside);
     else part = [inside];
   }
-  return { at, owner, before, rest, part, past };
+  return { at, owner, before, rest, part, inBranch, past };
 }
 
 /** Every operation of a node's mutations, with its mutation and what it writes. */
@@ -685,328 +694,8 @@ export function writesOf(
 }
 
 /** The object around the field an operation writes into, whose fields a lookup there reads. */
-function ownerOf(at: string, written: Written, owner?: string): string | undefined {
+export function ownerOf(at: string, written: Written, owner?: string): string | undefined {
   return written.owner === undefined ? owner : placed(at, written.owner);
-}
-
-/** The names a value lists, a string, strings, or the lists of a map, for a change to what is required. */
-function namesIn(value: unknown, into: string[]): void {
-  if (typeof value === "string") {
-    if (into.indexOf(value) === -1) into.push(value);
-  } else if (Array.isArray(value)) value.forEach((item) => namesIn(item, into));
-  else if (isPlainObject(value)) Object.keys(value).forEach((key) => namesIn(value[key], into));
-}
-
-/** The keywords that list an object's fields, so a change to one changes those fields rather than the object. */
-const LISTS_FIELDS: ReadonlyArray<unknown> = ["required", "dependentRequired"];
-
-/** Whether an operation writes into one of those lists, so the fields it names are asked for or not, and no more. */
-function listsFields({ rest }: Pick<Written, "rest">): boolean {
-  return LISTS_FIELDS.indexOf(rest[0]) !== -1;
-}
-
-/**
- * The fields, relative to a node, that one of its mutation's operations
- * changes: the field it writes into, or for a change to what that object
- * requires, every field it names. One that sets or removes a whole list changes
- * every field the list can hold too, whether the node, another mutation or a
- * schema it reaches into put it there. A change to `messages` changes no rule.
- */
-function changedFields(
-  { op, value }: Node,
-  { at, before, rest, past }: Written,
-  listed: (at: string, keyword: string) => unknown[],
-  resolve: Resolve,
-): string[] {
-  const keyword = rest[0] as string;
-  if (listsFields({ rest })) {
-    const names: string[] = [];
-    namesIn(value, names);
-    if (op === "set" || op === "remove") {
-      namesIn(childOf(before, keyword), names);
-      listed(at, keyword).forEach((other) => namesIn(other, names));
-      // A change to one use of a schema comes after the schema's own, so it undoes those too.
-      for (const { at: from, node } of past)
-        for (const { operation, written } of writesOf(node, resolve))
-          if (placed(from, written.at) === at && written.rest[0] === keyword)
-            namesIn(operation.value, names);
-    }
-    return names.map((name) => joinKey(at, name));
-  }
-  return at ? [at] : [];
-}
-
-/** Whether a path as `readsOf` writes it leads inside what another does. */
-function isInside(path: string, around: string): boolean {
-  const next = path[around.length];
-  return (next === "." || next === "[") && path.startsWith(around);
-}
-
-/** The fields to validate again when another changes, by what that one is read as. */
-export interface Dependents {
-  readonly index: Map<string, Set<string>>;
-  /** Those of them whose rules change inside them too, where the others are only asked for or told of. */
-  readonly reaching: Map<string, Set<string>>;
-}
-
-/**
- * Which fields, relative to a node, to validate again when another changes:
- * for each field the conditions of a mutation or an issue entry read, at any
- * depth and through references, the fields that mutation changes and the
- * field that entry reports at, whether its conditions match now or not, as
- * `readsOf` writes paths. An entry's `params` read too, since its message
- * words what they read. An entry also waits while a field it reads, or its
- * own, is malformed, so what can change the rules there changes the entry's
- * answer, and any rule reads an excluded field as absent.
- */
-export function dependentsOf(node: unknown, resolve: Resolve): Dependents {
-  const index = new Map<string, Set<string>>();
-  const reaching = new Map<string, Set<string>>();
-  const entries: { reads: string[]; target: string }[] = [];
-  // The fields a field excludes or asks for, by that field.
-  const decides: { by: string; field: string; excludes: boolean }[] = [];
-  // The places that hold an object, which is there once it is asked for, even with no value in it.
-  const objects = new Set<string>();
-  // The places whose `required` a mutation writes, and those it writes whole, which can change
-  // what an object always requires.
-  const rewritten: string[] = [];
-  // The fields mutations bring to an object, those they require among them, by the object's place.
-  const brought = new Map<string, string[]>();
-  const put = (into: Map<string, Set<string>>, read: string, target: string) => {
-    const targets = into.get(read);
-    if (targets) targets.add(target);
-    else into.set(read, new Set([target]));
-  };
-  const add = (read: string, target: string, reaches = false) => {
-    if (!target || target === read) return;
-    put(index, read, target);
-    if (reaches) put(reaching, read, target);
-  };
-  // A field told of what is inside it is a dependent of itself, so a change inside finds it.
-  const addSelf = (target: string) => {
-    if (target) put(index, target, target);
-  };
-  const reaches = (read: string, target: string) => Boolean(reaching.get(read)?.has(target));
-  const visit = (current: unknown, at: string, seen: string[], owner?: string): void => {
-    if (!isNode(current)) return;
-    const join = (path: string) => joinDots(at, path);
-    if (owner !== undefined)
-      for (const keyword of readKeywords(current))
-        inputsOfSource(current[keyword], (path) => add(joinDots(owner, path), at));
-    const writes = writesOf(current, resolve);
-    const listed = (field: string, keyword: string) =>
-      writes
-        .filter(({ written }) => written.at === field && written.rest[0] === keyword)
-        .map(({ operation }) => operation.value);
-    for (const { mutation, operation, written } of writes) {
-      const fields = changedFields(operation, written, listed, resolve);
-      // A field written whole is excluded, or not, as what is written says.
-      const excludes = !written.rest.length || childOf(written.part, "excluded") !== undefined;
-      if (!written.rest.length || written.rest[0] === "required")
-        rewritten.push(placed(at, written.at));
-      const names = brought.get(placed(at, written.at)) || [];
-      brought.set(placed(at, written.at), names);
-      namesIn(childOf(written.part, "required"), names);
-      inputsOf(mutation.conditions, (path) =>
-        fields.forEach((field) => {
-          add(join(path), placed(at, field), !listsFields(written));
-          if (excludes || written.rest[0] === "required")
-            decides.push({ by: join(path), field: placed(at, field), excludes });
-        }),
-      );
-      // What it writes reads once the mutation matches, as what the node holds does.
-      visit(written.part, placed(at, written.at), seen, ownerOf(at, written, owner));
-    }
-    if (Array.isArray(current.issues)) {
-      for (const entry of current.issues) {
-        if (!isPlainObject(entry)) continue;
-        const target = typeof entry.path === "string" ? join(entry.path) : at;
-        const reads: string[] = [];
-        inputsOf(entry.conditions, (path) => reads.push(join(path)));
-        const params = entry.params;
-        if (isPlainObject(params)) {
-          for (const name of Object.keys(params)) {
-            const param = params[name];
-            inputsOfSource(param, (path) => reads.push(join(path)));
-          }
-        }
-        entries.push({ reads, target });
-      }
-    }
-    // Choosing another variant takes away the fields of the one before.
-    const variants = variantsOf(current, resolve);
-    // Items that repeat, and a value that fits no shape or several, are told at the list and the choice.
-    if (current.uniqueItems === true || (!variants && !nonNullBranch(current, resolve)))
-      addSelf(at);
-    if (variants) {
-      const by = joinKey(at, variants.key);
-      for (const branch of variants.branches)
-        for (const name of Object.keys(branch.node.properties as Node)) {
-          add(by, joinKey(at, name), true);
-          if (name !== variants.key) decides.push({ by, field: joinKey(at, name), excludes: true });
-        }
-    }
-    if (isNode(current.dependentRequired)) {
-      for (const trigger of Object.keys(current.dependentRequired)) {
-        const names: string[] = [];
-        namesIn(current.dependentRequired[trigger], names);
-        const by = joinKey(at, trigger);
-        for (const name of names) {
-          add(by, joinKey(at, name));
-          decides.push({ by, field: joinKey(at, name), excludes: false });
-        }
-      }
-    }
-    const key = current.schema;
-    if (typeof key === "string" && seen.indexOf(key) === -1)
-      visit(referenceOf(current, resolve), at, [...seen, key], owner);
-    forEachChild(current, (child, name, many) =>
-      visit(child, childPath(at, name, many), seen, name || many === "*" ? at : owner),
-    );
-  };
-  visit(node, "", []);
-  // An optional object left with no values once read is not there, so each field inside one
-  // decides whether its own fields are asked for, at every depth.
-  const canHoldObject = (field: unknown): boolean => {
-    const target =
-      isNode(field) && typeof field.schema === "string" ? referenceOf(field, resolve) : field;
-    return (
-      isNode(target) &&
-      (target.type === "object" || isNode(target.properties) || Array.isArray(target.oneOf))
-    );
-  };
-  const ownFields = (
-    current: unknown,
-    seen: string[],
-    found: Set<string> = new Set(),
-  ): Set<string> => {
-    if (!isNode(current)) return found;
-    const key = current.schema;
-    if (typeof key === "string")
-      return seen.indexOf(key) === -1
-        ? ownFields(referenceOf(current, resolve), [...seen, key], found)
-        : found;
-    if (isNode(current.properties))
-      for (const name of Object.keys(current.properties)) found.add(name);
-    // An open object can require a key it does not list.
-    if (Array.isArray(current.required))
-      for (const name of current.required) found.add(String(name));
-    if (Array.isArray(current.oneOf))
-      for (const branch of current.oneOf) ownFields(branch, seen, found);
-    return found;
-  };
-  const inside = (current: unknown, at: string, seen: string[], found: Set<string>): void => {
-    if (!isNode(current)) return;
-    const key = current.schema;
-    if (typeof key === "string") {
-      if (seen.indexOf(key) === -1)
-        inside(referenceOf(current, resolve), at, [...seen, key], found);
-      return;
-    }
-    forEachChild(current, (child, name, many) => {
-      const path = childPath(at, name, many);
-      if (name || many) found.add(path);
-      inside(child, path, seen, found);
-    });
-  };
-  const optionals = (current: unknown, at: string, seen: string[]): void => {
-    if (!isNode(current)) return;
-    const key = current.schema;
-    if (typeof key === "string") {
-      if (seen.indexOf(key) === -1) optionals(referenceOf(current, resolve), at, [...seen, key]);
-      return;
-    }
-    forEachChild(current, (child, name, many) => {
-      const path = childPath(at, name, many);
-      // An object the parent always requires is there whatever its fields hold, so they decide
-      // nothing about it, unless a mutation can change what the parent requires.
-      const always =
-        isNode(current) &&
-        Array.isArray(current.required) &&
-        current.required.indexOf(name) !== -1 &&
-        rewritten.indexOf(at) === -1 &&
-        !takesNull(child, resolve);
-      const holds = canHoldObject(child);
-      if (holds) objects.add(path);
-      if (name && !always && holds) {
-        const own = ownFields(child, seen);
-        (brought.get(path) || []).forEach((field) => own.add(field));
-        const fields = Array.from(own, (field) => joinKey(path, field));
-        const found = new Set<string>();
-        inside(child, path, seen, found);
-        found.forEach((read) => fields.forEach((field) => add(read, field)));
-      }
-      optionals(child, path, seen);
-    });
-  };
-  optionals(node, "", []);
-  // Entries judge no shape themselves, so one pass over what the rest can change is enough.
-  const shaped = Array.from(index.entries());
-  for (const { reads, target } of entries) {
-    for (const read of reads) add(read, target);
-    addSelf(target);
-    const waitsFor = [...reads, target];
-    for (const [changed, fields] of shaped)
-      if (
-        Array.from(fields).some((field) =>
-          waitsFor.some(
-            (each) =>
-              field === each ||
-              isInside(field, each) ||
-              (isInside(each, field) && reaches(changed, field)),
-          ),
-        )
-      )
-        add(changed, target);
-  }
-  // Rules read an excluded field as absent, and an empty object as there only once it is asked
-  // for, so what decides either decides what they answer too, through as many fields as decide
-  // about one another in turn.
-  const size = () => Array.from(index.values()).reduce((sum, targets) => sum + targets.size, 0);
-  for (let before = -1; decides.length > 0 && before !== size(); ) {
-    before = size();
-    for (const { by, field, excludes } of decides)
-      for (const [read, fields] of Array.from(index.entries()))
-        if (
-          excludes ? read === field || isInside(read, field) : read === field && objects.has(field)
-        )
-          Array.from(fields).forEach((target) => add(by, target, reaches(read, target)));
-  }
-  return { index, reaching };
-}
-
-/** A path as `readsOf` writes it, with `[]` for every index. */
-export function canonicalRead(steps: ReadonlyArray<PathStep>): string {
-  return formatSteps(steps.map((step) => (step.kind === "index" ? { kind: "items" } : step)));
-}
-
-/**
- * A dependent's path for a form library, by the row and the key of the field
- * that changed where the two share a list or an open object, so a row's
- * dependents are that row's: `items[].price` for `items.2.room` is
- * `items.2.price`, and `labels.*.note` for `labels.nl.text` is `labels.nl.note`.
- * What they do not share keeps `[]` and `*`. `read` is what the change was
- * found by, as `readsOf` writes it.
- */
-export function placeDependent(
-  dependent: string,
-  read: string,
-  changed: ReadonlyArray<PathStep>,
-): string {
-  const readSteps = parsePath(read);
-  let shared = true;
-  return formatSteps(
-    parsePath(dependent).map((step, at) => {
-      const other = readSteps[at];
-      shared =
-        shared &&
-        at < changed.length &&
-        !!other &&
-        step.kind === other.kind &&
-        (step.kind !== "key" || step.key === (other as typeof step).key);
-      return shared ? changed[at] : step;
-    }),
-  );
 }
 
 /** What a form has yet to fill: every field required now, and those of them without a value. */

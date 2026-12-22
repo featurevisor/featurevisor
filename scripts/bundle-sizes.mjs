@@ -79,7 +79,7 @@ const packages = [
     name: "@featurevisor/schemas",
     entry: path.join(rootDir, "packages/schemas/src/index.ts"),
     fileName: "featurevisor-schemas",
-    budget: 32_250,
+    budget: 32_900,
     external: ["@featurevisor/sdk"],
   },
   {

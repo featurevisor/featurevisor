@@ -2141,6 +2141,33 @@ const recordChecks = async () => {
         "lines",
       ],
     },
+    // One on a single row or key is named as such, and what is in another row is nothing to it.
+    {
+      refine: [
+        yes("lines.1.qty", { reads: ["total"] }),
+        yes("lines[2]", { reads: ["lines.2.kind"] }),
+        yes("labels.nl", { reads: ["labels.nl", "note"] }),
+      ],
+      value: {},
+      dependents: [
+        "total",
+        "note",
+        "lines.0.kind",
+        "lines.1.kind",
+        "lines.2.kind",
+        "lines.1.qty",
+        "labels.nl",
+        "labels.de",
+        "lines",
+        "labels",
+      ],
+    },
+    // A source that only searches checks nothing, and its field follows what it reads all the same.
+    {
+      optionSources: [{ key: "tags", path: "tags[]", reads: ["email", "from.city"] }],
+      value: { tags: ["a"] },
+      dependents: ["email", "from.city", "from", "tags.0"],
+    },
     // A check waits while its own field or one it reads is malformed, so what changes the rules
     // of either has the check's field among its dependents. A group that is only asked for holds
     // back what reads the group, and not what reads a field inside it.
@@ -2188,7 +2215,9 @@ const recordChecks = async () => {
       refine: refine.map(({ answer, ...check }) => ({ ...check, check: told(check.key, answer) })),
       optionSources: optionSources.map(({ finds, ...source }) => ({
         ...source,
-        lookup: told(source.key, finds ? "found" : undefined),
+        ...(finds === undefined
+          ? { search: () => [] }
+          : { lookup: told(source.key, finds ? "found" : undefined) }),
       })),
     });
     const view = input === undefined ? handle : handle.withInput(input);
@@ -2204,6 +2233,7 @@ const recordChecks = async () => {
       value,
       issues: plain(issues),
       asked,
+      reads: plain(handle.reads),
       dependents: Object.fromEntries(
         dependents.map((path) => [path, plain(handle.dependents(path))]),
       ),

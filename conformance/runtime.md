@@ -1174,8 +1174,11 @@ these behaviours sit beside them:
 - A node's mutations match the value as it is read, and can change how it is
   read. Reading starts with the mutations that match the value given, and
   reads that value again, from the start, with those that match what was read,
-  until the same ones match, at most once per mutation and once more. Lint
-  refuses a field whose exclusion depends on itself, so it always settles.
+  until the same ones match, at most once per mutation and once more. The last
+  of those readings stands, settled or not. Lint refuses a mutation that undoes
+  what it matched: one that takes a field away because it is there, by
+  `excluded` or by changing which variants there are, or asks for an object
+  because it is absent. What is left are mutations that write one list in turn.
 - A value without issues answers with what was read, so nothing in it went
   unchecked: `validate`'s value, what `parse` returns and a Standard Schema's
   output are one and the same. Read it once, when validating, rather than again
@@ -1337,45 +1340,67 @@ true`, is a field no rule judges: `field` gives its handle, which takes any
   one they judge: those its mutations' and issues' conditions name, those a
   lookup's key names, and those that bring others through `dependentRequired`,
   in what the node holds and in what its mutations write, whether they match
-  now or not. `dependents` of a field are those to validate again when it
-  changes: the fields a mutation that reads it changes, every field a list of
-  `required` or `dependentRequired` can hold when a mutation sets or removes it,
-  the fields that look their value up by it or that it brings, where an entry
-  that reads it reports, and where an entry that reads any of those reports,
-  since an entry waits while what it reads is malformed. Where it decides
-  whether another field is excluded, that field's dependents are its own too.
-  A field inside an object held by a field in `properties`, at any depth, has
-  that object's own fields among its dependents, since it decides whether the
-  object holds a value and so whether they are asked for. Those are the names in
-  its `properties` and in its `required`, which can hold a key an open object
-  does not list. Not for an object its
-  parent always requires: the parent's own `required` names it, it cannot be
-  null, and no mutation at any depth writes the parent's `required` or the
-  parent as a whole, since it is there whatever its fields hold. Objects inside
-  a required one still follow from any optional object around them. On the schema's
-  handle, a field a check in code or an option source names in its `reads` is
-  in `reads` too, and has the field that check or source is for among its
-  dependents. A check reads every row its `reads` name, so that field keeps
-  its `[]`, and a check whose `reads` name its own field across rows, such
-  as a unique email, makes `invites[].email` a dependent of each row's email.
-  A change at a path changes everything inside it and what it sits in, so after
-  what reads the path itself, in the order above, `dependents` lists what reads
-  around it: for each prefix of the path, the nearest first and never the empty
-  one, what the index lists for that prefix and then what checks in code read
-  there. So a check that reads `lines` is a dependent of `lines.0.qty`, and a
-  mutation that asks whether `other` exists is one of `other.city`. Then comes
-  what reads a field inside the path, in the order of the index, and then what
-  checks in code read inside it, leaving out every dependent that is at or
-  inside the path, around ones too, since validating that field covers it. The
-  three groups come in this order in every SDK, while the order inside one that
-  comes from the index is the SDK's own, since its maps keep their own order, so
-  the fixture's lists compare as sets. Dependents compare as paths: for
-  `invites.0` the dependent `invites[].email` of a check that reads its own field
-  across rows stays, since it names the other rows, and `invites.0.name` goes. Indexes of the
-  path are placed in the dependents of a read around or inside it, as for a read
-  of the path itself. So is the key of an open object: rules under its values
-  are read as `labels.*.text`, so for `labels.nl.text` the dependents name `nl`
-  where the two paths are alike up to it. A path the schema lacks has none.
+  now or not. On the schema's handle, a field that a check in code or an option
+  source names in its `reads` is one too, whether the source looks values up or
+  only searches.
+- `dependents` of a field are those to validate again when it changes. A form
+  that validates them, and the field itself, is left with no issue that is
+  wrong. Every rule below counts whether its conditions match now or not, and
+  counts what a mutation writes as what the schema lists: a field or a group it
+  adds, whole or inside another, and a variant it puts among a `oneOf`'s, in
+  place of one or beside them, with that variant's own fields.
+  - The fields a mutation that reads it changes, and every field a list of
+    `required` or `dependentRequired` can hold when a mutation sets or removes
+    it.
+  - The fields that look their value up by it, that it brings through
+    `dependentRequired`, or that the variants it tells apart hold.
+  - Where an entry that reads it reports, its `params` included.
+  - Where an entry reports that waits for it. An entry waits while a field it
+    reads, or the one it reports at, is malformed. So it follows whatever is
+    listed above for those fields and for what is inside them. It follows what
+    is listed for a field around one of them only where that field's own rules
+    change, since a group that is merely asked for changes nothing inside it.
+  - What another field's dependents are, where it decides whether that one is
+    excluded, since rules read an excluded field as absent. So are the
+    dependents of what is inside that field, and of each object that holds it,
+    which can be left empty.
+  - The dependents of an object it only asks for, since an empty object is there
+    once it is asked for, and the fields that object requires, by its own
+    `required` or a mutation's, since an empty one then asks for them. This and
+    the rule above go on through as many fields as decide about one another.
+  - The fields of an optional object it is inside, at any depth, since it
+    decides whether the object holds a value and so whether they are asked for.
+    Those are the names in the object's `properties` and `required`, and those a
+    mutation requires in it. Not for an object its parent always requires: the
+    parent's own `required` names it, it cannot be null, and no mutation writes
+    the parent's `required` or the parent as a whole. Objects inside a required
+    one still follow from any optional object around them.
+  - What holds it and tells of what is inside: a list with `uniqueItems`, a
+    `oneOf` that nothing tells apart (one shape beside `null` is no choice), and
+    a field an entry reports at.
+- `dependents(path)` compares paths by step, and gives each field once, in this
+  order. A path the schema lacks has none.
+  1. What reads the path itself, bar the path.
+  2. What reads around it, for each prefix of the path, the nearest first and
+     never the empty one. So a mutation that asks whether `other` exists is a
+     dependent of `other.city`.
+  3. What reads a field inside the path, since a change to a group or a list
+     changes everything inside it. Groups 2 and 3 leave out what is at or inside
+     the path, which validating it covers.
+  4. On the schema's handle, the fields of option sources and then of checks in
+     code, each named as the check names it, bar those at or inside the path. A
+     check is listed where one of its `reads`, or its own field, leads to, around
+     or inside the path (its own only from inside), with `[]` as every index and
+     `*` as every key. It is also listed where it waits for a field listed so
+     far, as an entry does. So a check that reads `lines` is a dependent of
+     `lines.0.qty`, and a unique email that reads its own field across rows makes
+     `invites[].email` a dependent of each row's email and of `invites.0`. Asked
+     for `invites[].email`, it still lists it, since that names the other rows.
+- Indexes of the path, and keys of an open object, are placed in the dependents
+  of groups 1 to 3 where the two paths are alike up to them: `items.2.room` gives
+  `items.2.price`, and `labels.nl.text`, read as `labels.*.text`, gives
+  `labels.nl.note`. The order inside a group is the SDK's own where its maps keep
+  no order.
 - A reference that comes back to a schema already being followed, at the same
   place in the value, fails closed at once, with `refineError` and the
   `schema_reference_depth` diagnostic, so branches that each lead back cannot

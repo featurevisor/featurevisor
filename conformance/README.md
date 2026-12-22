@@ -605,6 +605,15 @@ idiom.
   handle `field` names, in a view of `input` where it has one. Compare
   `issues`, messages included: a key the object requires is worded by its own
   key in `messages`, and a value by `"*"`, alike in both.
+- `diagnostics` holds schemas a build never writes, and ones whose reads have
+  no value. Create an instance for each case with the `first` datafile and
+  `context`. Validate the case's `value` with `schema` twice, and once more
+  after setting the `second` datafile, which holds the same schemas. Compare
+  the diagnostics whose code starts with `schema_` each time, by level, code
+  and details and as an unordered list, with `first`, `again` and `renewed`,
+  and the `issues`, which are the same every time. A failure is told once for
+  each datafile, so one an SDK keeps with the rules it compiled is told again
+  after the next, and a limit left out is told every time.
 - `byValue` has a `datafile` of its own. Its `forms` read each raw `body`
   with `fromFormData` on the handle of `schema`, or on a view of `input` where
   the case gives one, and compare `value`, then validate it and compare
@@ -656,14 +665,16 @@ idiom.
   the handle of `schema` with its `refine`, each a check with a `key`, a `path`,
   and maybe `reads` and a `message`, that answers `answer` whatever it is given:
   `true`, `false` or `{ params }`. Its `optionSources` are the same with a
-  `lookup` that finds a choice, or none, as `finds` says. Validate `value`, or
-  with a `field`, that field's, in a view of `input` where it has one. Compare `issues` in order,
+  `lookup` that finds a choice, or none, as `finds` says, or with only a
+  `search` where it says nothing. Validate `value`, or with a `field`, that
+  field's, in a view of `input` where it has one. Compare `issues` in order,
   messages included, and `asked`, the key of each check that ran with the value
-  it was given, as an unordered list. `dependents` gives what the handle's
-  answers for each path, in order. They pin what is asked and what holds a
-  check back, that one place stops at its first failure, that params never
-  replace `refine` or `title`, and that an issue names a list's item and an
-  open object's value as a rule's does.
+  it was given, as an unordered list. `reads` is the handle's, as an unordered
+  list, and `dependents` gives what the handle answers for each path, in order.
+  They pin what is asked and what holds a check back, that one place stops at
+  its first failure, that params never replace `refine` or `title`, that an
+  issue names a list's item and an open object's value as a rule's does, and
+  which checks to ask again when a field changes.
 
 After building the packages, regenerate it with:
 

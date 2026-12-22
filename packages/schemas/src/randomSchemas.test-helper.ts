@@ -531,16 +531,19 @@ export function fieldsIn(
 ): { path: string; type: string; nullable?: boolean }[] {
   const inside = (node: Node, held: Value, path: string) =>
     fieldsIn({ form: settled(node, shared), shared, context: {} }, held, path);
-  const variant = (form.oneOf || []).find(
-    ({ properties }: Node) => properties.kind.const === value.kind,
+  // The field that tells the variants apart, whose constant a reference can hold.
+  const variants: Node[] = form.oneOf || [];
+  const [kind] = variants.flatMap(({ properties }) =>
+    Object.keys(properties).filter((key) => properties[key].const !== undefined),
   );
+  const variant = variants.find(({ properties }) => properties[kind].const === value[kind]);
   // The keys an open object holds beside those it lists.
   const open = Object.keys(form.additionalProperties ? value : {});
   const fields = {
     ...Object.fromEntries(open.map((key) => [key, form.additionalProperties])),
     ...form.properties,
     ...(variant && variant.properties),
-    ...(form.oneOf && { kind: { type: "string" } }),
+    ...(form.oneOf && { [kind]: { type: "string" } }),
   };
   return Object.entries<Node>(fields).flatMap(([key, written]) => {
     const field = settled(written, shared);

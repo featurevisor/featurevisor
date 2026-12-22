@@ -55,6 +55,9 @@ const places = (): Node => ({
   office: { schema: "shared" },
 });
 
+/** A group nobody has to fill, which asks for one field once it holds another. */
+const pair = (): Node => object({ p: text, q: text }, { required: ["q"] });
+
 const address = (): Node =>
   object({ zip: titled("Zip"), city: text, country: text }, { required: ["zip"] });
 
@@ -659,6 +662,281 @@ export const WRITTEN: WrittenCase[] = [
         pairs: [{ left: "a" }, { left: "a" }],
         third: "a",
       },
+    ],
+  },
+  {
+    about:
+      "what a mutation adds or takes away decides about other fields as what the schema lists does",
+    schema: {
+      form: object(
+        {
+          kind: text,
+          size: text,
+          home: object({ city: text }),
+          group: object({ one: text }, { required: [] }),
+          pay: object(
+            {},
+            {
+              oneOf: [
+                object({ kind: { const: "card" } }, { required: ["kind"] }),
+                object({ kind: { const: "bank" }, iban: text }, { required: ["kind"] }),
+              ],
+            },
+          ),
+          phone: {
+            oneOf: [
+              object({ kind: { const: "home" }, line: text }, { required: ["kind"] }),
+              { const: null },
+            ],
+          },
+          rows: list(object({ left: text, right: text }), { uniqueItems: true }),
+          office: object({ zip: text, floor: text }),
+          last: text,
+        },
+        {
+          required: [],
+          dependentRequired: { office: ["last"] },
+          mutations: [
+            // Fields of an optional group, and optional groups of their own, one inside another.
+            change(
+              "adds",
+              [input("kind", "equals", "more")],
+              set(["properties", "home", "properties", "more"], pair()),
+              set(["properties", "group", "properties", "three"], text),
+              set(["properties", "extra"], object({ inner: pair(), z: text }, { required: ["z"] })),
+            ),
+            change(
+              "asks",
+              [input("size", "equals", "b")],
+              op("append", ["properties", "group", "required"], "one"),
+            ),
+            // Variants beside others and beside the one shape there was, and a field in one there is.
+            change(
+              "offers",
+              [input("kind", "equals", "more")],
+              op(
+                "append",
+                ["properties", "pay", "oneOf"],
+                object(
+                  {
+                    kind: { const: "cash" },
+                    own: pair(),
+                    size: text,
+                    worth: {
+                      type: "string",
+                      maxLength: { lookup: { table: { s: 1 } }, key: { input: "size" } },
+                    },
+                  },
+                  { required: ["kind"] },
+                ),
+              ),
+              set(["properties", "pay", "oneOf", 0, "properties", "holder"], text),
+              op(
+                "append",
+                ["properties", "phone", "oneOf"],
+                object({ kind: { const: "work" }, desk: text }, { required: ["kind", "desk"] }),
+              ),
+            ),
+            // Rows can be alike once a field is out, and a group empty.
+            change(
+              "leaves",
+              [input("kind", "equals", "less")],
+              set(["properties", "rows", "items", "properties", "left", "excluded"], true),
+              set(["properties", "office", "properties"], {
+                zip: { type: "string", excluded: true },
+                floor: text,
+              }),
+            ),
+          ],
+        },
+      ),
+      shared: address(),
+      context: {},
+    },
+    values: [
+      {
+        kind: "more",
+        size: "b",
+        home: { more: { p: "a" } },
+        group: { three: "a" },
+        extra: { inner: { p: "a" } },
+        pay: { kind: "cash", own: { p: "a" }, size: "s", worth: "ab" },
+        phone: { kind: "work" },
+      },
+      { kind: "more", home: { more: {} }, pay: { kind: "card", holder: "a" }, extra: {} },
+      {
+        kind: "less",
+        rows: [
+          { left: "a", right: "a" },
+          { left: "b", right: "a" },
+        ],
+        office: { zip: "a" },
+      },
+      {
+        rows: [
+          { left: "a", right: "a" },
+          { left: "b", right: "a" },
+        ],
+        office: { zip: "a" },
+        phone: { kind: "home" },
+      },
+    ],
+  },
+  {
+    about: "a mutation can put a variant in another's place, write them all, or ask for a group",
+    schema: {
+      form: object(
+        {
+          kind: text,
+          size: text,
+          pay: object(
+            { memo: text },
+            {
+              required: [],
+              oneOf: [
+                object(
+                  { kind: { const: "card" }, holder: text, own: pair() },
+                  { required: ["kind"] },
+                ),
+                object(
+                  {
+                    kind: { const: "bank" },
+                    iban: text,
+                    own: object({ p: text, r: text }, { required: ["r"] }),
+                  },
+                  { required: ["kind", "iban"] },
+                ),
+              ],
+            },
+          ),
+          send: object(
+            {},
+            {
+              oneOf: [
+                object({ by: { const: "post" }, zip: text }, { required: ["by"] }),
+                object({ by: { const: "mail" }, email: text }, { required: ["by"] }),
+              ],
+            },
+          ),
+          group: object({ first: text, second: text }, { required: ["first"] }),
+          note: text,
+        },
+        {
+          required: [],
+          mutations: [
+            change(
+              "replaces",
+              [input("size", "equals", "b")],
+              set(
+                ["properties", "pay", "oneOf", 0],
+                object({ kind: { const: "cash" }, till: text }, { required: ["kind", "till"] }),
+              ),
+            ),
+            // Told apart by another field than the ones before.
+            change(
+              "rewrites",
+              [input("size", "equals", "c")],
+              set(
+                ["properties", "send", "oneOf"],
+                [
+                  object({ via: { const: "app" }, device: text }, { required: ["via"] }),
+                  object({ via: { const: "sms" }, phone: text }, { required: ["via", "phone"] }),
+                ],
+              ),
+            ),
+            change(
+              "asks",
+              [input("kind", "equals", "more")],
+              op("append", ["required"], "group"),
+              op("append", ["properties", "pay", "required"], "own"),
+            ),
+          ],
+          // Waits for the field the group requires, which is asked for once the group is.
+          issues: [
+            {
+              key: "nobody",
+              path: "note",
+              conditions: [input("group.first", "notExists"), input("note", "equals", "a")],
+            },
+          ],
+        },
+      ),
+      shared: address(),
+      context: {},
+    },
+    values: [
+      {
+        size: "b",
+        pay: { kind: "cash", holder: "a" },
+        send: { by: "post", zip: "a", email: "b" },
+        note: "a",
+      },
+      { size: "b", pay: { kind: "card", holder: "a", till: "b" }, group: {}, note: "a" },
+      {
+        size: "c",
+        pay: { kind: "card", till: "b" },
+        send: { via: "sms", device: "a", by: "post" },
+      },
+      { kind: "more", group: {}, note: "a", send: { via: "app", by: "mail", email: "a" } },
+      { kind: "more", group: { second: "a" }, note: "a", pay: { kind: "bank", own: {} } },
+    ],
+  },
+  {
+    about: "a change to a whole list of required fields is one to each field the list can hold",
+    schema: {
+      form: object(
+        {
+          kind: text,
+          rows: list(object({ left: text, right: text }, { required: ["left"] })),
+          pay: object(
+            {},
+            {
+              oneOf: [
+                object({ kind: { const: "card" }, holder: text }, { required: ["kind"] }),
+                object({ kind: { const: "bank" }, iban: text }, { required: ["kind", "iban"] }),
+              ],
+            },
+          ),
+          home: { schema: "shared" },
+          note: text,
+        },
+        {
+          mutations: [
+            // It comes after what the schema's own mutations ask for, so it undoes that too.
+            change(
+              "frees",
+              [input("kind", "equals", "less")],
+              op("remove", [...insideRows, "required"]),
+              set(["properties", "pay", "oneOf", 1, "required"], ["kind"]),
+              op("remove", ["properties", "home", "required"]),
+            ),
+          ],
+          issues: [
+            {
+              key: "nowhere",
+              path: "note",
+              conditions: [input("home.city", "notExists"), input("note", "equals", "a")],
+            },
+          ],
+        },
+      ),
+      shared: {
+        ...address(),
+        mutations: [
+          change("abroad", [input("country", "equals", "b")], op("append", ["required"], "city")),
+        ],
+      },
+      context: {},
+    },
+    values: [
+      {
+        kind: "less",
+        rows: [{ right: "a" }],
+        pay: { kind: "bank" },
+        home: { country: "b" },
+        note: "a",
+      },
+      { rows: [{ right: "a" }], pay: { kind: "bank" }, home: { country: "b" }, note: "a" },
     ],
   },
   {

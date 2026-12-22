@@ -73,14 +73,12 @@ import type {
   ValidateOptions,
   ViewOptions,
 } from "./types.js";
+import { canonicalRead, dependentsOf, placeDependent } from "./dependents.js";
 import {
   adjustOnce,
   adjuster,
   always,
-  canonicalRead,
   contextOnly,
-  dependentsOf,
-  placeDependent,
   canPlace,
   place,
   progressOf,
@@ -1652,10 +1650,10 @@ export class SchemaHandleImpl {
       );
     };
     const list = known ? named(known.index) : [];
-    // What a check in code or an option source reads makes its field one to validate again. Its
-    // field stays every row's and key's, and one that reads its own field across them, such as a
-    // unique email, makes the fields of the others dependents. Its reads can name any one row or
-    // key, which a schema's rules cannot, so they are compared by step.
+    // What a check in code or an option source reads makes its field one to validate again, named
+    // as the check names it. One that reads its own field across rows or keys, such as a unique
+    // email, makes the fields of the others dependents. A check can name any one row or key, which
+    // a schema's rules cannot, so its paths are compared by step.
     const checks = this.checkPaths();
     if (checks.length > 0) {
       const changed = list.map(parsePath);
@@ -1668,7 +1666,7 @@ export class SchemaHandleImpl {
       // Asked for every row or key at once, the field of the others is the field itself.
       const others = own.some(({ kind }) => kind === "items" || kind === "values") && read;
       for (const { steps, reads } of checks) {
-        const target = canonicalRead(steps);
+        const target = formatSteps(steps);
         if (list.indexOf(target) !== -1 || !(outside(target) || target === others)) continue;
         if (
           reads.some((at) => meets(at, own) || waitsFor(at)) ||
