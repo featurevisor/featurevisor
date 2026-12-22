@@ -482,6 +482,56 @@ function schemaSpecsFixture() {
         value: {},
         expectedConstraints: [{ path: ["name"], step: 1, maxLength: 4, required: false }],
       },
+      {
+        ...forms,
+        description: "A path that names nothing fails, and a row a form can add does not",
+        value: { name: "Ada" },
+        expectedConstraints: [
+          { path: ["members", 3, "phone"], required: false },
+          { path: ["nmae"], required: false },
+          { path: ["members", 0, "phnoe"], multiple: false },
+        ],
+      },
+      {
+        environment: "production",
+        description: "Every schema is there without a target",
+        value: { name: "Ada" },
+        expectedToBeValid: true,
+      },
+    ],
+  });
+  write(project, "schemas/guests.json", {
+    description: "The guests of a booking, a list itself",
+    type: "array",
+    items: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["adult", "child"] },
+        age: { type: "integer", excluded: true },
+      },
+      mutations: [
+        {
+          key: "child",
+          conditions: [{ input: "kind", operator: "equals", value: "child" }],
+          mutate: { "properties.age.excluded": false },
+        },
+      ],
+    },
+  });
+  write(project, "tests/guests.spec.json", {
+    schema: "guests",
+    assertions: [
+      {
+        environment: "production",
+        value: [{ kind: "child", age: 7 }, { kind: "adult" }],
+        expectedExcluded: [[1, "age"]],
+      },
+      {
+        environment: "production",
+        description: "A row's excluded field nobody expected fails",
+        value: [{ kind: "adult" }, { kind: "adult" }],
+        expectedExcluded: [[1, "age"]],
+      },
     ],
   });
   write(project, "tests/signUp.spec.json", {
@@ -520,7 +570,11 @@ function schemaSpecsFixture() {
       {
         ...forms,
         matrix: { accountType: ["personal", "other"] },
-        value: { accountType: "${{ accountType }}", displayName: "Grace", address: { street: "Main" } },
+        value: {
+          accountType: "${{ accountType }}",
+          displayName: "Grace",
+          address: { street: "Main" },
+        },
         expectedIssues: [{ path: ["address", "city"], code: "required" }],
       },
       {
@@ -942,7 +996,8 @@ try {
       .find((spec) => spec.type === "schema" && spec.key === key)
       .cases.map((testCase) => testCase.passed);
   assert.deepEqual(schemaCases("signUp"), [true, true, true, true, true, false, false]);
-  assert.deepEqual(schemaCases("team"), [true, true, true, false]);
+  assert.deepEqual(schemaCases("team"), [true, true, true, false, false, true]);
+  assert.deepEqual(schemaCases("guests"), [true, false]);
   const baseline = execute("javascript", project, ["--coverage", "--uncovered"]);
   assert.equal(baseline.passed, false);
   assert.deepEqual(baseline.summary.assertions, { passed: 4, failed: 2 });
