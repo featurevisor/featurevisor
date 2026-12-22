@@ -704,8 +704,10 @@ function tryBranch(
   run: Run,
   at: Position,
   resolve: Resolve,
-): Trial {
+): Pick<Trial, "failed" | "read"> {
   const branch = (node.oneOf as unknown[])[index];
+  // Text, a number or a boolean holds nothing to come back to.
+  if (typeof value !== "object" || value === null) return judge(branch, validate, value, run, at);
   const around = looksBeside(branch, resolve) ? at.around : undefined;
   const depth = run.depth || 0;
   const level = depthOf(at);
@@ -714,30 +716,31 @@ function tryBranch(
   let followed = "";
   for (let last = following.length - 2; last >= 0 && following[last + 1] === level; last -= 2)
     followed += `${JSON.stringify(following[last])},`;
-  const nests = typeof value === "object" && value !== null;
-  let kept: Trial[] | undefined;
-  if (nests) {
-    const trials = run.trials || (run.trials = new Map());
-    let byValue = trials.get(branch);
-    if (!byValue) trials.set(branch, (byValue = new Map()));
-    kept = byValue.get(value);
-    if (!kept) byValue.set(value, (kept = []));
-    for (const trial of kept)
-      if (
-        trial.around === around &&
-        trial.level === level &&
-        trial.depth === depth &&
-        trial.followed === followed
-      )
-        return trial;
-  }
+  const trials = run.trials || (run.trials = new Map());
+  let byValue = trials.get(branch);
+  if (!byValue) trials.set(branch, (byValue = new Map()));
+  let kept = byValue.get(value);
+  if (!kept) byValue.set(value, (kept = []));
+  for (const trial of kept)
+    if (
+      trial.around === around &&
+      trial.level === level &&
+      trial.depth === depth &&
+      trial.followed === followed
+    )
+      return trial;
+  const { failed, read } = judge(branch, validate, value, run, at);
+  const trial = { around, level, depth, followed, failed, read };
+  kept.push(trial);
+  return trial;
+}
+
+function judge(branch: unknown, validate: Validate, value: unknown, run: Run, at: Position) {
   // Each branch can exclude, trim or leave blank other fields than the next.
   const read = run.reading ? run.reading.read(branch, value) : value;
   const own: Run = { ...run, issues: [], trial: true, failed: false, shapes: [] };
   validate(read, own, at);
-  const trial = { around, level, depth, followed, failed: own.failed, read };
-  if (kept) kept.push(trial);
-  return trial;
+  return { failed: own.failed, read };
 }
 
 /**
