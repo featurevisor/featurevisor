@@ -358,6 +358,14 @@ function covers(step: PathStep, own: PathStep): boolean {
   return own.kind === "index" && own.index === step.index;
 }
 
+/** Whether steps lead to, around or inside what others do, where `[]` is every index and `*` every key. */
+function meets(steps: PathStep[], others: PathStep[]): boolean {
+  return steps.every((step, at) => {
+    const other = others[at];
+    return !other || covers(step, other) || covers(other, step);
+  });
+}
+
 /** Whether two steps are the same: the same key, the same index, or `[]` with `[]`. */
 function sameStep(step: PathStep, other: PathStep | undefined): boolean {
   return (
@@ -1549,7 +1557,8 @@ export class SchemaHandleImpl {
         (_node, resolve) => Object.freeze(readsOf(this.written(), resolve)),
         false,
       ) || EMPTY_LIST;
-    const checked = this.checkReads().map(({ read }) => read);
+    const checked: string[] = [];
+    for (const { reads } of this.checkPaths()) checked.push(...reads.map(canonicalRead));
     const extra = checked.filter(
       (read, at) => own.indexOf(read) === -1 && checked.indexOf(read) === at,
     );
@@ -1563,17 +1572,13 @@ export class SchemaHandleImpl {
 
   private readsKept?: { own: ReadonlyArray<string>; key: string; list: ReadonlyArray<string> };
 
-  /** What the checks of the schema's handle read, each beside the field it checks, as canonical paths. */
-  private checkReads(): Array<{ read: string; target: string }> {
+  /** The field each check of the schema's handle is on, and what it says it reads. */
+  private checkPaths(): Array<{ steps: PathStep[]; reads: PathStep[][] }> {
     const options = this.getOptions();
     if (this.steps.length > 0 || !options) return [];
-    const found: Array<{ read: string; target: string }> = [];
-    for (const owner of [...(options.optionSources || []), ...(options.refine || [])]) {
-      const { steps, reads } = parsedPaths(owner as CheckOwner);
-      const target = canonicalRead(steps);
-      for (const read of reads) found.push({ read: canonicalRead(read), target });
-    }
-    return found;
+    return [...(options.optionSources || []), ...(options.refine || [])].map((owner) =>
+      parsedPaths(owner as CheckOwner),
+    );
   }
 
   /**
@@ -1598,9 +1603,10 @@ export class SchemaHandleImpl {
    * The fields, relative to this handle, whose rules read the field at `path`,
    * so a form validates them again when it changes: where a mutation's or an
    * issue entry's conditions read it, the fields that mutation changes and the
-   * field that entry reports at, matching now or not. A row's path, such as
-   * `items.2.room`, gives that row's fields, `items.2.price`, and a key of an
-   * open object that key's. The same frozen
+   * field that entry reports at, matching now or not. A field told of what is
+   * inside it, such as a list whose items may not repeat, is one of what is
+   * inside. A row's path, such as `items.2.room`, gives that row's fields,
+   * `items.2.price`, and a key of an open object that key's. The same frozen
    * list while it says the same, from a view too, so it can be a memoized
    * field's prop.
    */
@@ -1608,31 +1614,13 @@ export class SchemaHandleImpl {
     const own = parsePath(path);
     // No form holds a field so deep, so a path a request makes up costs nothing.
     if (own.length > MAX_PATH_STEPS) return EMPTY_LIST;
-    const index = this.derive(
+    const known = this.derive(
       "dependents",
       (_node, resolve) => dependentsOf(this.written(), resolve),
       false,
     );
-    const { store } = this.shared;
-    const general = withOpenKeys(own, this.written(), store.resolve);
+    const general = withOpenKeys(own, this.written(), this.shared.store.resolve);
     const read = canonicalRead(general);
-    const found: string[] = [];
-    const addTo = (list: string[], key: string) => {
-      const targets = index && index.get(key);
-      if (targets) targets.forEach((target) => list.push(placeDependent(target, key, own)));
-    };
-    addTo(found, read);
-    // What a check in code or an option source reads makes its field one to validate again. A
-    // check reads every row its reads name, so its field stays every row's, and one that reads
-    // its own field across rows, such as a unique email, makes the other rows' fields dependents.
-    const checks = this.checkReads();
-    const checked = checks
-      .filter(
-        ({ read: at, target }) => at === read && (target !== read || target.indexOf("[]") !== -1),
-      )
-      .map(({ target }) => target);
-    // A change here changes everything inside it, so what reads a field inside is a dependent too,
-    // except the fields at or inside this one, which validating it covers.
     const canonical = parsePath(read);
     const within = (inner: string) =>
       inner.length > read.length &&
@@ -1640,26 +1628,56 @@ export class SchemaHandleImpl {
       (inner[read.length] === "." || inner[read.length] === "[") &&
       startsWith(parsePath(inner), canonical);
     const outside = (dependent: string) => !startsWith(parsePath(dependent), own);
-    // A change inside what a rule reads changes what it reads, so what reads around this field
-    // is a dependent too, the nearest first and never the whole value. Only the prefixes are
-    // looked up, not the whole index.
-    const around: string[] = [];
-    for (let length = own.length - 1; length > 0; length--) {
-      const key = canonicalRead(general.slice(0, length));
-      addTo(around, key);
-      for (const { read: at, target } of checks)
-        if (at === key && (target !== key || target.indexOf("[]") !== -1)) around.push(target);
-    }
-    const inner: string[] = [];
-    if (index)
+    const named = (index: Map<string, Set<string>>): string[] => {
+      const at = (key: string) =>
+        Array.from(index.get(key) || [], (target) => placeDependent(target, key, own));
+      // A change inside what a rule reads changes what it reads, so what reads around this field
+      // is a dependent too, the nearest first and never the whole value. Only the prefixes are
+      // looked up, not the whole index.
+      const around: string[] = [];
+      for (let length = own.length - 1; length > 0; length--)
+        around.push(...at(canonicalRead(general.slice(0, length))));
+      // A change here changes everything inside it, so what reads a field inside is a dependent
+      // too, except the fields at or inside this one, which validating it covers.
+      const inner: string[] = [];
       index.forEach((_targets, key) => {
-        if (within(key)) addTo(inner, key);
+        if (within(key)) inner.push(...at(key));
       });
-    for (const { read: key, target } of checks)
-      if (within(key) && (target !== key || target.indexOf("[]") !== -1)) inner.push(target);
-    const list = Array.from(
-      new Set([...found, ...checked, ...around.filter(outside), ...inner.filter(outside)]),
-    );
+      const self = formatSteps(own);
+      return Array.from(
+        new Set([
+          ...at(read).filter((target) => target !== self),
+          ...[...around, ...inner].filter(outside),
+        ]),
+      );
+    };
+    const list = known ? named(known.index) : [];
+    // What a check in code or an option source reads makes its field one to validate again. Its
+    // field stays every row's and key's, and one that reads its own field across them, such as a
+    // unique email, makes the fields of the others dependents. Its reads can name any one row or
+    // key, which a schema's rules cannot, so they are compared by step.
+    const checks = this.checkPaths();
+    if (checks.length > 0) {
+      const changed = list.map(parsePath);
+      const reached = known ? named(known.reaching).map(parsePath) : [];
+      // A check also waits while a field it reads, or its own, is malformed, so what changes the
+      // rules there changes its answer.
+      const waitsFor = (steps: PathStep[]) =>
+        changed.some((field) => field.length >= steps.length && meets(steps, field)) ||
+        reached.some((field) => meets(steps, field));
+      // Asked for every row or key at once, the field of the others is the field itself.
+      const others = own.some(({ kind }) => kind === "items" || kind === "values") && read;
+      for (const { steps, reads } of checks) {
+        const target = canonicalRead(steps);
+        if (list.indexOf(target) !== -1 || !(outside(target) || target === others)) continue;
+        if (
+          reads.some((at) => meets(at, own) || waitsFor(at)) ||
+          (steps.length < own.length && meets(steps, own)) ||
+          waitsFor(steps)
+        )
+          list.push(target);
+      }
+    }
     if (list.length === 0) return EMPTY_LIST;
     const { lists } = this.shared;
     const key = JSON.stringify(list);

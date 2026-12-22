@@ -7175,6 +7175,994 @@
       }
     ]
   },
+  "diagnostics": {
+    "context": {
+      "word": "long"
+    },
+    "first": {
+      "schemaVersion": "4",
+      "revision": "1",
+      "segments": {},
+      "features": {},
+      "variables": {},
+      "schemas": {
+        "patterns": {
+          "hash": "patterns",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "("
+            },
+            "other": {
+              "type": "string",
+              "pattern": "("
+            },
+            "more": {
+              "schema": "pattern"
+            }
+          }
+        },
+        "pattern": {
+          "hash": "pattern",
+          "type": "string",
+          "pattern": "("
+        },
+        "mutation": {
+          "hash": "mutation",
+          "type": "string",
+          "mutations": [
+            {
+              "key": "lost",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "remove",
+                  "path": [
+                    "pattern"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "loop": {
+          "hash": "loop",
+          "schema": "loop"
+        },
+        "keyword": {
+          "hash": "keyword",
+          "type": "string",
+          "startsWith": "a"
+        },
+        "format": {
+          "hash": "format",
+          "type": "string",
+          "format": "duration"
+        },
+        "operator": {
+          "hash": "operator",
+          "type": "string",
+          "mutations": [
+            {
+              "key": "near",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "within",
+                  "value": "eu"
+                }
+              ],
+              "operations": []
+            }
+          ]
+        },
+        "both": {
+          "hash": "both",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string",
+              "startsWith": "a"
+            },
+            "b": {
+              "type": "string",
+              "maxLength": {
+                "attribute": "none"
+              }
+            }
+          }
+        },
+        "gone": {
+          "hash": "gone",
+          "type": "object",
+          "properties": {
+            "home": {
+              "schema": "nowhere"
+            }
+          }
+        },
+        "missing": {
+          "hash": "missing",
+          "type": "string",
+          "maxLength": {
+            "variable": "none"
+          }
+        },
+        "invalid": {
+          "hash": "invalid",
+          "type": "string",
+          "maxLength": {
+            "attribute": "word"
+          }
+        },
+        "lookupNested": {
+          "hash": "lookupNested",
+          "type": "string",
+          "maxLength": {
+            "lookup": {
+              "table": {
+                "a": 1
+              },
+              "key": {
+                "attribute": "word"
+              }
+            }
+          }
+        },
+        "lookupMissing": {
+          "hash": "lookupMissing",
+          "type": "string",
+          "maxLength": {
+            "lookup": {
+              "table": {
+                "a": 1
+              }
+            },
+            "key": {
+              "attribute": "word"
+            }
+          }
+        },
+        "lookupNoKey": {
+          "hash": "lookupNoKey",
+          "type": "string",
+          "maxLength": {
+            "lookup": {
+              "table": {
+                "a": 1
+              }
+            },
+            "key": {
+              "attribute": "none"
+            }
+          }
+        },
+        "fallback": {
+          "hash": "fallback",
+          "type": "string",
+          "maxLength": {
+            "attribute": "none",
+            "ifMissing": {
+              "value": 1
+            }
+          }
+        },
+        "skipped": {
+          "hash": "skipped",
+          "type": "string",
+          "maxLength": {
+            "attribute": "none",
+            "ifMissing": "skip"
+          }
+        }
+      }
+    },
+    "second": {
+      "schemaVersion": "4",
+      "revision": "2",
+      "segments": {},
+      "features": {},
+      "variables": {},
+      "schemas": {
+        "patterns": {
+          "hash": "patterns",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "("
+            },
+            "other": {
+              "type": "string",
+              "pattern": "("
+            },
+            "more": {
+              "schema": "pattern"
+            }
+          }
+        },
+        "pattern": {
+          "hash": "pattern",
+          "type": "string",
+          "pattern": "("
+        },
+        "mutation": {
+          "hash": "mutation",
+          "type": "string",
+          "mutations": [
+            {
+              "key": "lost",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "remove",
+                  "path": [
+                    "pattern"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "loop": {
+          "hash": "loop",
+          "schema": "loop"
+        },
+        "keyword": {
+          "hash": "keyword",
+          "type": "string",
+          "startsWith": "a"
+        },
+        "format": {
+          "hash": "format",
+          "type": "string",
+          "format": "duration"
+        },
+        "operator": {
+          "hash": "operator",
+          "type": "string",
+          "mutations": [
+            {
+              "key": "near",
+              "conditions": [
+                {
+                  "attribute": "country",
+                  "operator": "within",
+                  "value": "eu"
+                }
+              ],
+              "operations": []
+            }
+          ]
+        },
+        "both": {
+          "hash": "both",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string",
+              "startsWith": "a"
+            },
+            "b": {
+              "type": "string",
+              "maxLength": {
+                "attribute": "none"
+              }
+            }
+          }
+        },
+        "gone": {
+          "hash": "gone",
+          "type": "object",
+          "properties": {
+            "home": {
+              "schema": "nowhere"
+            }
+          }
+        },
+        "missing": {
+          "hash": "missing",
+          "type": "string",
+          "maxLength": {
+            "variable": "none"
+          }
+        },
+        "invalid": {
+          "hash": "invalid",
+          "type": "string",
+          "maxLength": {
+            "attribute": "word"
+          }
+        },
+        "lookupNested": {
+          "hash": "lookupNested",
+          "type": "string",
+          "maxLength": {
+            "lookup": {
+              "table": {
+                "a": 1
+              },
+              "key": {
+                "attribute": "word"
+              }
+            }
+          }
+        },
+        "lookupMissing": {
+          "hash": "lookupMissing",
+          "type": "string",
+          "maxLength": {
+            "lookup": {
+              "table": {
+                "a": 1
+              }
+            },
+            "key": {
+              "attribute": "word"
+            }
+          }
+        },
+        "lookupNoKey": {
+          "hash": "lookupNoKey",
+          "type": "string",
+          "maxLength": {
+            "lookup": {
+              "table": {
+                "a": 1
+              }
+            },
+            "key": {
+              "attribute": "none"
+            }
+          }
+        },
+        "fallback": {
+          "hash": "fallback",
+          "type": "string",
+          "maxLength": {
+            "attribute": "none",
+            "ifMissing": {
+              "value": 1
+            }
+          }
+        },
+        "skipped": {
+          "hash": "skipped",
+          "type": "string",
+          "maxLength": {
+            "attribute": "none",
+            "ifMissing": "skip"
+          }
+        }
+      }
+    },
+    "cases": [
+      {
+        "schema": "patterns",
+        "value": {
+          "code": "a",
+          "other": "b",
+          "more": "c"
+        },
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_pattern_unsupported",
+            "details": {
+              "pattern": "("
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_pattern_unsupported",
+            "details": {
+              "pattern": "("
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value at \"code\" does not match the expected pattern.",
+            "path": [
+              "code"
+            ],
+            "code": "pattern",
+            "params": {
+              "pattern": "("
+            },
+            "schema": "patterns"
+          },
+          {
+            "message": "Value at \"other\" does not match the expected pattern.",
+            "path": [
+              "other"
+            ],
+            "code": "pattern",
+            "params": {
+              "pattern": "("
+            },
+            "schema": "patterns"
+          },
+          {
+            "message": "Value at \"more\" does not match the expected pattern.",
+            "path": [
+              "more"
+            ],
+            "code": "pattern",
+            "params": {
+              "pattern": "("
+            },
+            "schema": "patterns"
+          }
+        ]
+      },
+      {
+        "schema": "pattern",
+        "value": "ab",
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_pattern_unsupported",
+            "details": {
+              "pattern": "("
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_pattern_unsupported",
+            "details": {
+              "pattern": "("
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value does not match the expected pattern.",
+            "path": [],
+            "code": "pattern",
+            "params": {
+              "pattern": "("
+            },
+            "schema": "pattern"
+          }
+        ]
+      },
+      {
+        "schema": "mutation",
+        "value": "ab",
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_mutation_error",
+            "details": {
+              "schemaKey": "mutation"
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_mutation_error",
+            "details": {
+              "schemaKey": "mutation"
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value could not be checked.",
+            "path": [],
+            "code": "refineError",
+            "params": {},
+            "schema": "mutation"
+          }
+        ]
+      },
+      {
+        "schema": "loop",
+        "value": "ab",
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_reference_depth",
+            "details": {
+              "schemaKey": "loop"
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_reference_depth",
+            "details": {
+              "schemaKey": "loop"
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value could not be checked.",
+            "path": [],
+            "code": "refineError",
+            "params": {},
+            "schema": "loop"
+          }
+        ]
+      },
+      {
+        "schema": "keyword",
+        "value": "ab",
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_keyword_unsupported",
+            "details": {
+              "schemaKey": "keyword",
+              "keyword": "startsWith"
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_keyword_unsupported",
+            "details": {
+              "schemaKey": "keyword",
+              "keyword": "startsWith"
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value could not be checked.",
+            "path": [],
+            "code": "refineError",
+            "params": {},
+            "schema": "keyword"
+          }
+        ]
+      },
+      {
+        "schema": "format",
+        "value": "ab",
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_keyword_unsupported",
+            "details": {
+              "schemaKey": "format",
+              "keyword": "format",
+              "format": "duration"
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_keyword_unsupported",
+            "details": {
+              "schemaKey": "format",
+              "keyword": "format",
+              "format": "duration"
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value could not be checked.",
+            "path": [],
+            "code": "refineError",
+            "params": {},
+            "schema": "format"
+          }
+        ]
+      },
+      {
+        "schema": "operator",
+        "value": "ab",
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_keyword_unsupported",
+            "details": {
+              "schemaKey": "operator",
+              "keyword": "conditions",
+              "construct": "operator within"
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_keyword_unsupported",
+            "details": {
+              "schemaKey": "operator",
+              "keyword": "conditions",
+              "construct": "operator within"
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value could not be checked.",
+            "path": [],
+            "code": "refineError",
+            "params": {},
+            "schema": "operator"
+          }
+        ]
+      },
+      {
+        "schema": "both",
+        "value": {
+          "a": "a",
+          "b": "b"
+        },
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_keyword_unsupported",
+            "details": {
+              "schemaKey": "both",
+              "keyword": "startsWith"
+            }
+          },
+          {
+            "level": "error",
+            "code": "schema_read_missing",
+            "details": {
+              "schemaKey": "both",
+              "keyword": "maxLength",
+              "read": "attribute \"none\""
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_keyword_unsupported",
+            "details": {
+              "schemaKey": "both",
+              "keyword": "startsWith"
+            }
+          },
+          {
+            "level": "error",
+            "code": "schema_read_missing",
+            "details": {
+              "schemaKey": "both",
+              "keyword": "maxLength",
+              "read": "attribute \"none\""
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value at \"a\" could not be checked.",
+            "path": [
+              "a"
+            ],
+            "code": "refineError",
+            "params": {},
+            "schema": "both"
+          },
+          {
+            "message": "Value at \"b\" could not be checked.",
+            "path": [
+              "b"
+            ],
+            "code": "refineError",
+            "params": {},
+            "schema": "both"
+          }
+        ]
+      },
+      {
+        "schema": "gone",
+        "value": {
+          "home": {}
+        },
+        "first": [],
+        "again": [],
+        "renewed": [],
+        "issues": [
+          {
+            "message": "Schema \"nowhere\" was not found.",
+            "path": [
+              "home"
+            ],
+            "code": "schemaNotFound",
+            "params": {
+              "schema": "nowhere"
+            },
+            "schema": "gone"
+          }
+        ]
+      },
+      {
+        "schema": "missing",
+        "value": "ab",
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_read_missing",
+            "details": {
+              "schemaKey": "missing",
+              "keyword": "maxLength",
+              "read": "variable \"none\""
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_read_missing",
+            "details": {
+              "schemaKey": "missing",
+              "keyword": "maxLength",
+              "read": "variable \"none\""
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value could not be checked.",
+            "path": [],
+            "code": "refineError",
+            "params": {},
+            "schema": "missing"
+          }
+        ]
+      },
+      {
+        "schema": "invalid",
+        "value": "ab",
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_read_invalid",
+            "details": {
+              "schemaKey": "invalid",
+              "keyword": "maxLength",
+              "read": "attribute \"word\""
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_read_invalid",
+            "details": {
+              "schemaKey": "invalid",
+              "keyword": "maxLength",
+              "read": "attribute \"word\""
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value could not be checked.",
+            "path": [],
+            "code": "refineError",
+            "params": {},
+            "schema": "invalid"
+          }
+        ]
+      },
+      {
+        "schema": "lookupNested",
+        "value": "ab",
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_keyword_unsupported",
+            "details": {
+              "schemaKey": "lookupNested",
+              "keyword": "maxLength.lookup.key"
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_keyword_unsupported",
+            "details": {
+              "schemaKey": "lookupNested",
+              "keyword": "maxLength.lookup.key"
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value could not be checked.",
+            "path": [],
+            "code": "refineError",
+            "params": {},
+            "schema": "lookupNested"
+          }
+        ]
+      },
+      {
+        "schema": "lookupMissing",
+        "value": "ab",
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_read_missing",
+            "details": {
+              "schemaKey": "lookupMissing",
+              "keyword": "maxLength",
+              "read": "the entry of a table for attribute \"word\""
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_read_missing",
+            "details": {
+              "schemaKey": "lookupMissing",
+              "keyword": "maxLength",
+              "read": "the entry of a table for attribute \"word\""
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value could not be checked.",
+            "path": [],
+            "code": "refineError",
+            "params": {},
+            "schema": "lookupMissing"
+          }
+        ]
+      },
+      {
+        "schema": "lookupNoKey",
+        "value": "ab",
+        "first": [
+          {
+            "level": "error",
+            "code": "schema_read_missing",
+            "details": {
+              "schemaKey": "lookupNoKey",
+              "keyword": "maxLength",
+              "read": "the entry of a table for attribute \"none\""
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "error",
+            "code": "schema_read_missing",
+            "details": {
+              "schemaKey": "lookupNoKey",
+              "keyword": "maxLength",
+              "read": "the entry of a table for attribute \"none\""
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Value could not be checked.",
+            "path": [],
+            "code": "refineError",
+            "params": {},
+            "schema": "lookupNoKey"
+          }
+        ]
+      },
+      {
+        "schema": "fallback",
+        "value": "ab",
+        "first": [],
+        "again": [],
+        "renewed": [],
+        "issues": [
+          {
+            "message": "Value must be at most 1 character long (got 2).",
+            "path": [],
+            "code": "maxLength",
+            "params": {
+              "maxLength": 1,
+              "length": 2
+            },
+            "schema": "fallback"
+          }
+        ]
+      },
+      {
+        "schema": "skipped",
+        "value": "ab",
+        "first": [
+          {
+            "level": "debug",
+            "code": "schema_read_skipped",
+            "details": {
+              "schemaKey": "skipped",
+              "keyword": "maxLength",
+              "read": "attribute \"none\""
+            }
+          }
+        ],
+        "again": [
+          {
+            "level": "debug",
+            "code": "schema_read_skipped",
+            "details": {
+              "schemaKey": "skipped",
+              "keyword": "maxLength",
+              "read": "attribute \"none\""
+            }
+          }
+        ],
+        "renewed": [
+          {
+            "level": "debug",
+            "code": "schema_read_skipped",
+            "details": {
+              "schemaKey": "skipped",
+              "keyword": "maxLength",
+              "read": "attribute \"none\""
+            }
+          }
+        ],
+        "issues": []
+      },
+      {
+        "schema": "nowhere",
+        "value": "ab",
+        "first": [
+          {
+            "level": "warn",
+            "code": "schema_not_found",
+            "details": {
+              "schemaKey": "nowhere"
+            }
+          }
+        ],
+        "again": [],
+        "renewed": [
+          {
+            "level": "warn",
+            "code": "schema_not_found",
+            "details": {
+              "schemaKey": "nowhere"
+            }
+          }
+        ],
+        "issues": [
+          {
+            "message": "Schema \"nowhere\" was not found.",
+            "path": [],
+            "code": "schemaNotFound",
+            "params": {
+              "schema": "nowhere"
+            },
+            "schema": "nowhere"
+          }
+        ]
+      }
+    ]
+  },
   "byValue": {
     "datafile": {
       "schemaVersion": "4",
@@ -13040,6 +14028,14 @@
                       "annotations": {
                         "title": "Account"
                       }
+                    },
+                    "branch": {
+                      "type": "object",
+                      "properties": {
+                        "city": {
+                          "type": "string"
+                        }
+                      }
                     }
                   },
                   "required": [
@@ -13066,6 +14062,7 @@
               ]
             }
           },
+          "required": [],
           "messages": {
             "email": {
               "refine": "{title} is taken"
@@ -13107,6 +14104,61 @@
                     "excluded"
                   ],
                   "value": true
+                }
+              ]
+            },
+            {
+              "key": "asked",
+              "conditions": [
+                {
+                  "input": "email",
+                  "operator": "equals",
+                  "value": "ask"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "append",
+                  "path": [
+                    "required"
+                  ],
+                  "value": "labels"
+                }
+              ]
+            },
+            {
+              "key": "taken",
+              "conditions": [
+                {
+                  "input": "maybe",
+                  "operator": "equals",
+                  "value": "take"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "from"
+                  ],
+                  "value": {
+                    "schema": "place"
+                  }
+                },
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "labels"
+                  ],
+                  "value": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 4
+                    }
+                  }
                 }
               ]
             }
@@ -13910,6 +14962,130 @@
         "schema": "trip",
         "refine": [
           {
+            "key": "lines[].kind",
+            "path": "lines[].kind",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "lines": [
+            {
+              "kind": "a"
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": "Value at \"lines.0.kind\" is not valid.",
+            "path": [
+              "lines",
+              0,
+              "kind"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].kind"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[].kind",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[].kind",
+            "path": "lines[].kind",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "lines": [
+            {
+              "kind": "a"
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": " is refused",
+            "path": [
+              "lines",
+              0,
+              "kind"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].kind"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[].kind",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[].kind",
+            "path": "lines[].kind",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "lines": [
+            {
+              "kind": "a"
+            }
+          ]
+        },
+        "field": "lines.0",
+        "value": {
+          "kind": "a"
+        },
+        "issues": [
+          {
+            "message": " is refused",
+            "path": [
+              "kind"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].kind"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[].kind",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
             "key": "lines[].words",
             "path": "lines[].words",
             "answer": false
@@ -14325,6 +15501,121 @@
             "params": {
               "refine": "labels.*",
               "key": "nl"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "labels.*",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "labels.*",
+            "path": "labels.*",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "labels": {
+            "*": "a"
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"labels[\\\"*\\\"]\" is not valid.",
+            "path": [
+              "labels",
+              "*"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "labels.*",
+              "key": "*"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "labels.*",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "labels.*",
+            "path": "labels.*",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "labels": {
+            "*": "a"
+          }
+        },
+        "issues": [
+          {
+            "message": " is refused",
+            "path": [
+              "labels",
+              "*"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "labels.*",
+              "key": "*"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "labels.*",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "labels.*",
+            "path": "labels.*",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "labels": {
+            "*": "a"
+          }
+        },
+        "field": "labels[\"*\"]",
+        "value": "a",
+        "issues": [
+          {
+            "message": " is refused",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "labels.*",
+              "key": "*"
             },
             "schema": "trip"
           }
@@ -15986,12 +17277,14 @@
             "total"
           ],
           "email": [
+            "labels",
             "tags[]"
           ],
           "note": [
             "from",
             "from.zip",
-            "from.city"
+            "from.city",
+            "total"
           ],
           "total": []
         }
@@ -16017,6 +17310,226 @@
             "tags[]"
           ],
           "tags": []
+        }
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": true,
+            "reads": [
+              "labels.nl",
+              "lines.1.qty"
+            ]
+          },
+          {
+            "key": "note",
+            "path": "note",
+            "answer": true,
+            "reads": [
+              "labels.*"
+            ]
+          },
+          {
+            "key": "labels.*",
+            "path": "labels.*",
+            "answer": true,
+            "reads": [
+              "labels.*"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {},
+        "issues": [],
+        "asked": [],
+        "dependents": {
+          "labels.nl": [
+            "total",
+            "note",
+            "labels.*"
+          ],
+          "labels.de": [
+            "note",
+            "labels.*"
+          ],
+          "labels[\"*\"]": [
+            "note",
+            "labels.*"
+          ],
+          "labels.*": [
+            "total",
+            "note",
+            "labels.*"
+          ],
+          "labels": [
+            "total",
+            "note"
+          ],
+          "lines.0.qty": [],
+          "lines.1.qty": [
+            "total"
+          ],
+          "lines.1": [
+            "total"
+          ],
+          "lines[].qty": [
+            "total"
+          ],
+          "lines": [
+            "total"
+          ]
+        }
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": true,
+            "reads": [
+              "from.city"
+            ]
+          },
+          {
+            "key": "maybe",
+            "path": "maybe",
+            "answer": true,
+            "reads": [
+              "lines[].words"
+            ]
+          },
+          {
+            "key": "lines",
+            "path": "lines",
+            "answer": true,
+            "reads": [
+              "maybe"
+            ]
+          },
+          {
+            "key": "tags",
+            "path": "tags",
+            "answer": true,
+            "reads": [
+              "labels"
+            ]
+          },
+          {
+            "key": "secret",
+            "path": "secret",
+            "answer": true,
+            "reads": [
+              "labels.nl"
+            ]
+          },
+          {
+            "key": "seats",
+            "path": "seats",
+            "answer": true,
+            "reads": [
+              "pay.branch.city"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {},
+        "issues": [],
+        "asked": [],
+        "dependents": {
+          "note": [
+            "from",
+            "from.zip",
+            "from.city",
+            "total"
+          ],
+          "lines.0.kind": [
+            "lines.0.words",
+            "maybe",
+            "lines"
+          ],
+          "email": [
+            "labels",
+            "tags"
+          ],
+          "maybe": [
+            "from",
+            "labels",
+            "from.zip",
+            "from.city",
+            "total",
+            "lines",
+            "tags",
+            "secret"
+          ],
+          "pay.by": [
+            "pay.number",
+            "pay.branch",
+            "seats"
+          ]
+        }
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[].qty",
+            "path": "lines[].qty",
+            "answer": true,
+            "reads": [
+              "lines[].qty"
+            ]
+          },
+          {
+            "key": "lines[]",
+            "path": "lines[]",
+            "answer": true,
+            "reads": [
+              "total"
+            ]
+          },
+          {
+            "key": "from",
+            "path": "from",
+            "answer": true,
+            "reads": [
+              "total"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {},
+        "issues": [],
+        "asked": [],
+        "dependents": {
+          "lines.0.qty": [
+            "lines[].qty",
+            "lines[]"
+          ],
+          "lines[].qty": [
+            "lines[].qty",
+            "lines[]"
+          ],
+          "lines.0.kind": [
+            "lines.0.words",
+            "lines[]"
+          ],
+          "lines.0": [
+            "lines[].qty"
+          ],
+          "lines": [],
+          "from.city": [
+            "from.zip",
+            "from"
+          ],
+          "from": [],
+          "total": [
+            "lines[]",
+            "from"
+          ]
         }
       }
     ]

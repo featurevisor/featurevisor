@@ -696,6 +696,95 @@ const openKeys = (() => {
   return { datafile, cases };
 })();
 
+// What each schema a build never writes, or one whose reads have no value, reports beside its
+// issues: at the first value, at the same value again and at it once more under a new datafile,
+// since each failure is told once for a datafile and a limit left out every time. Telemetry
+// counts these by code and details, so every SDK words both alike.
+const diagnostics = (() => {
+  const text = { type: "string" };
+  const limited = (maxLength) => ({ ...text, maxLength });
+  const always = (key, ...operations) => ({ key, conditions: "*", operations });
+  const schemas = {
+    // One pattern in two fields and a referenced schema is told once, whichever carries it.
+    patterns: {
+      type: "object",
+      properties: {
+        code: { ...text, pattern: "(" },
+        other: { ...text, pattern: "(" },
+        more: { schema: "pattern" },
+      },
+    },
+    pattern: { ...text, pattern: "(" },
+    mutation: { ...text, mutations: [always("lost", { op: "remove", path: ["pattern"] })] },
+    loop: { schema: "loop" },
+    keyword: { ...text, startsWith: "a" },
+    format: { ...text, format: "duration" },
+    operator: {
+      ...text,
+      mutations: [
+        {
+          key: "near",
+          conditions: [{ attribute: "country", operator: "within", value: "eu" }],
+          operations: [],
+        },
+      ],
+    },
+    // One schema that fails in two ways tells both.
+    both: {
+      type: "object",
+      properties: { a: { ...text, startsWith: "a" }, b: limited({ attribute: "none" }) },
+    },
+    gone: { type: "object", properties: { home: { schema: "nowhere" } } },
+    missing: limited({ variable: "none" }),
+    invalid: limited({ attribute: "word" }),
+    lookupNested: limited({ lookup: { table: { a: 1 }, key: { attribute: "word" } } }),
+    lookupMissing: limited({ lookup: { table: { a: 1 } }, key: { attribute: "word" } }),
+    lookupNoKey: limited({ lookup: { table: { a: 1 } }, key: { attribute: "none" } }),
+    fallback: limited({ attribute: "none", ifMissing: { value: 1 } }),
+    skipped: limited({ attribute: "none", ifMissing: "skip" }),
+  };
+  const datafile = (revision) => ({
+    schemaVersion: "4",
+    revision,
+    segments: {},
+    features: {},
+    variables: {},
+    schemas: Object.fromEntries(
+      Object.entries(schemas).map(([key, schema]) => [key, { hash: key, ...schema }]),
+    ),
+  });
+  const context = { word: "long" };
+  const values = {
+    patterns: { code: "a", other: "b", more: "c" },
+    both: { a: "a", b: "b" },
+    gone: { home: {} },
+  };
+  const cases = [...Object.keys(schemas), "nowhere"].map((schema) => {
+    const value = values[schema] ?? "ab";
+    let told = [];
+    const f = createFeaturevisor({
+      datafile: datafile("1"),
+      context,
+      logLevel: "debug",
+      onDiagnostic: ({ level, code, details }) => {
+        if (code.startsWith("schema_")) told.push({ level, code, details });
+      },
+    });
+    const s = createSchemas(f);
+    let issues;
+    const validate = () => {
+      told = [];
+      issues = plain(s.validate(schema, value).issues || []);
+      return plain(told);
+    };
+    const first = validate();
+    const again = validate();
+    f.setDatafile(datafile("2"));
+    return { schema, value, first, again, renewed: validate(), issues };
+  });
+  return { context, first: datafile("1"), second: datafile("2"), cases };
+})();
+
 // Form data, fields and starts read by the value, on a datafile of its own: rows and an open
 // object's values under their own mutations, a field several variants share, rows of nullable
 // objects, optional groups nobody touched, keys of an object that allows any value, boxes and
@@ -1846,7 +1935,11 @@ const recordChecks = async () => {
               },
               {
                 type: "object",
-                properties: { by: { const: "bank" }, number: text("Account") },
+                properties: {
+                  by: { const: "bank" },
+                  number: text("Account"),
+                  branch: { type: "object", properties: { city: text() } },
+                },
                 required: ["by"],
               },
             ],
@@ -1854,6 +1947,7 @@ const recordChecks = async () => {
           secret: text("Secret", { excluded: true }),
           maybe: { oneOf: [{ type: "string" }, { const: null }] },
         },
+        required: [],
         messages: { email: { refine: "{title} is taken" } },
         mutations: [
           {
@@ -1867,6 +1961,23 @@ const recordChecks = async () => {
             key: "home",
             conditions: [{ input: "note", operator: "equals", value: "home" }],
             operations: [{ op: "set", path: ["properties", "from", "excluded"], value: true }],
+          },
+          {
+            key: "asked",
+            conditions: [{ input: "email", operator: "equals", value: "ask" }],
+            operations: [{ op: "append", path: ["required"], value: "labels" }],
+          },
+          {
+            key: "taken",
+            conditions: [{ input: "maybe", operator: "equals", value: "take" }],
+            operations: [
+              { op: "set", path: ["properties", "from"], value: { schema: "place" } },
+              {
+                op: "set",
+                path: ["properties", "labels"],
+                value: { type: "object", additionalProperties: text(undefined, { maxLength: 4 }) },
+              },
+            ],
           },
         ],
       },
@@ -1883,6 +1994,8 @@ const recordChecks = async () => {
       ["tags[]", { tags: ["a", "b"] }, "tags.1", "b"],
       ["lines[].qty", { lines: [{ qty: 1 }, {}, { qty: 2 }] }, "lines.2.qty", 2],
       ["lines[]", { lines: [{ qty: 1 }] }, "lines.0", { qty: 1 }],
+      // A field inside an item is no item, so the item's own handle lends it no title.
+      ["lines[].kind", { lines: [{ kind: "a" }] }, "lines.0", { kind: "a" }],
       [
         "lines[].words",
         { lines: [{ words: "a" }, { kind: "gift", words: "b" }] },
@@ -1891,6 +2004,7 @@ const recordChecks = async () => {
       ],
       ["from.city", { from: { city: "Delft", zip: "1" } }, "from.city", "Delft"],
       ["labels.*", { labels: { nl: "a", "a.b": "b" } }, "labels.nl", "a"],
+      ["labels.*", { labels: { "*": "a" } }, 'labels["*"]', "a"],
       ["pay.number", { pay: { by: "bank", number: "1" } }, "pay.number", "1"],
     ].flatMap(([path, input, field, value]) => [
       { refine: [no(path)], value: input },
@@ -2006,6 +2120,62 @@ const recordChecks = async () => {
       dependents: ["lines.1.qty", "lines", "from.city", "email", "note", "total"],
     },
     { refine: [yes("tags[]", { reads: ["tags[]"] })], value: {}, dependents: ["tags.0", "tags"] },
+    // One that reads one key or one row follows that one, and one that reads all of them each.
+    {
+      refine: [
+        yes("total", { reads: ["labels.nl", "lines.1.qty"] }),
+        yes("note", { reads: ["labels.*"] }),
+        yes("labels.*", { reads: ["labels.*"] }),
+      ],
+      value: {},
+      dependents: [
+        "labels.nl",
+        "labels.de",
+        'labels["*"]',
+        "labels.*",
+        "labels",
+        "lines.0.qty",
+        "lines.1.qty",
+        "lines.1",
+        "lines[].qty",
+        "lines",
+      ],
+    },
+    // A check waits while its own field or one it reads is malformed, so what changes the rules
+    // of either has the check's field among its dependents. A group that is only asked for holds
+    // back what reads the group, and not what reads a field inside it.
+    {
+      refine: [
+        yes("total", { reads: ["from.city"] }),
+        yes("maybe", { reads: ["lines[].words"] }),
+        yes("lines", { reads: ["maybe"] }),
+        yes("tags", { reads: ["labels"] }),
+        yes("secret", { reads: ["labels.nl"] }),
+        yes("seats", { reads: ["pay.branch.city"] }),
+      ],
+      value: {},
+      dependents: ["note", "lines.0.kind", "email", "maybe", "pay.by"],
+    },
+    // One that reads its own field in every row has the fields of the others among its dependents,
+    // and one on a group or a list is a dependent of what is inside, whatever it says it reads.
+    {
+      refine: [
+        yes("lines[].qty", { reads: ["lines[].qty"] }),
+        yes("lines[]", { reads: ["total"] }),
+        yes("from", { reads: ["total"] }),
+      ],
+      value: {},
+      dependents: [
+        "lines.0.qty",
+        "lines[].qty",
+        "lines.0.kind",
+        "lines.0",
+        "lines",
+        "from.city",
+        "from",
+        "total",
+      ],
+    },
   ];
   const cases = [];
   for (const { refine = [], optionSources = [], value, input, field, dependents = [] } of given) {
@@ -2058,6 +2228,7 @@ async function main() {
     viewFields,
     formsUnderMutations,
     openKeys,
+    diagnostics,
     byValue,
     keptRevision,
     keptRevisionMerged,

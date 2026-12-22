@@ -541,7 +541,152 @@ export const WRITTEN: WrittenCase[] = [
       { pay: { coupon: "a" }, last: { iban: "a" } },
       { pay: { kind: "card", note: "gift", coupon: "a" } },
       { pay: { kind: "card", note: "open", iban: "a", other: 1 } },
+      // A saved record that names no variant keeps the fields of them all.
+      { pay: { iban: "a" } },
     ],
+  },
+  {
+    about: "an entry follows what can change the rules of its own field or one it reads",
+    schema: {
+      form: object(
+        {
+          kind: text,
+          rows: list(object({ note: text }, { required: [] })),
+          home: object({ zip: text }),
+          office: object({ zip: text }),
+          labels: object({}, { required: [], additionalProperties: text }),
+          names: object({}, { required: [], additionalProperties: text }),
+          pay: object(
+            {},
+            {
+              oneOf: [
+                object(
+                  { kind: { const: "card" }, at: object({ zip: text }) },
+                  { required: ["kind"] },
+                ),
+                object(
+                  {
+                    kind: { const: "bank" },
+                    at: object({ zip: { type: "string", maxLength: 1 } }),
+                  },
+                  { required: ["kind"] },
+                ),
+              ],
+            },
+          ),
+          size: {
+            oneOf: [
+              { type: "string", maxLength: 1 },
+              { type: "string", minLength: 3 },
+            ],
+          },
+          codes: list(text, { uniqueItems: true }),
+          pairs: list(object({ left: text, right: text }), { uniqueItems: true }),
+          first: text,
+          second: text,
+          third: text,
+        },
+        {
+          required: [],
+          mutations: [
+            change(
+              "rowNotes",
+              [input("kind", "equals", "a")],
+              set([...insideRows, "properties", "note", "maxLength"], 1),
+            ),
+            change(
+              "homeWhole",
+              [input("kind", "equals", "b")],
+              set(["properties", "home"], object({ zip: { type: "string", maxLength: 1 } })),
+            ),
+            change(
+              "officeAsked",
+              [input("kind", "equals", "c")],
+              op("append", ["required"], "office"),
+            ),
+            // An optional group with no value left asks for nothing, so its other keys decide this one.
+            change(
+              "labelAsked",
+              [input("first", "equals", "a")],
+              op("append", ["properties", "labels", "required"], "nl"),
+            ),
+            change(
+              "nameBrought",
+              [input("first", "equals", "a")],
+              set(["properties", "names", "properties", "nl"], { type: "string", minLength: 2 }),
+            ),
+          ],
+          dependentRequired: { office: ["third"] },
+          issues: [
+            {
+              key: "payTold",
+              conditions: [input("pay.at.zip", "exists")],
+              path: "third",
+              message: "D",
+            },
+            {
+              key: "rowsTold",
+              conditions: [input("second", "exists")],
+              path: "rows",
+              message: "A",
+            },
+            {
+              key: "zipTold",
+              conditions: [input("home.zip", "exists")],
+              path: "first",
+              message: "B",
+            },
+            {
+              key: "officeTold",
+              conditions: [input("office.zip", "exists")],
+              path: "second",
+              message: "C",
+            },
+          ],
+        },
+      ),
+      shared: address(),
+      context: {},
+    },
+    values: [
+      { kind: "a", rows: [{ note: "abc" }, {}], second: "a" },
+      { kind: "b", home: { zip: "123" }, office: { zip: "1" }, first: "b" },
+      { kind: "c", home: { zip: "1" }, labels: { fr: "a" }, first: "a" },
+      { first: "a", labels: {}, names: { fr: "a", nl: "b" } },
+      { pay: { kind: "bank", at: { zip: "12" } }, size: "ab", codes: ["a", "a"] },
+      {
+        pay: { kind: "card", at: { zip: "12" } },
+        pairs: [{ left: "a" }, { left: "a" }],
+        third: "a",
+      },
+    ],
+  },
+  {
+    about: "a node's order and its variant's, one after the other, say which issue comes first",
+    schema: {
+      form: object({
+        pay: object(
+          { amount: text, note: text, memo: text },
+          {
+            required: ["amount", "note", "memo"],
+            annotations: { order: ["note", "kind"] },
+            oneOf: [
+              object(
+                { kind: { const: "card" }, holder: text, token: text },
+                {
+                  required: ["kind", "holder", "token"],
+                  annotations: { order: ["token", "amount"] },
+                },
+              ),
+              object({ kind: { const: "bank" }, iban: text }, { required: ["kind", "iban"] }),
+            ],
+          },
+        ),
+      }),
+      shared: address(),
+      context: {},
+    },
+    values: [{ pay: { kind: "card" } }, { pay: { kind: "bank" } }, { pay: {} }],
   },
   {
     about: "a key somebody added stays, whatever it holds, where a listed group does not",

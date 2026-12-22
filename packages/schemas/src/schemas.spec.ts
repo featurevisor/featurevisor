@@ -6004,19 +6004,156 @@ describe("a change to a group or a list, and a handle's checks", () => {
   });
 
   test("dependents of a group or a list are what reads a field inside it", () => {
-    // What reads a field inside the group, bar the fields inside the group itself.
-    expect(handle.dependents("notifications.sms")).toEqual(["contact", "notifications.phone"]);
-    expect(handle.dependents("notifications")).toEqual(["contact"]);
+    // What reads a field inside the group, bar the fields inside the group itself. The check on
+    // the emergency contacts reads `contact`, so it waits while that one is required and missing.
+    expect(handle.dependents("notifications.sms")).toEqual([
+      "contact",
+      "notifications.phone",
+      "emergencyContacts",
+    ]);
+    expect(handle.dependents("notifications")).toEqual(["contact", "emergencyContacts"]);
     expect(handle.dependents("notifications.phone")).toEqual(["notifications.sms"]);
     // The unique email check names every row, so it stays for a row, and goes for the list.
     expect(handle.dependents("invites")).toEqual(["summary"]);
     expect(handle.dependents("invites.0")).toEqual(["invites[].email", "summary"]);
-    expect(handle.dependents("invites.1.name")).toEqual(["invites.1.email"]);
+    // A name makes its row's email required, which the checks that read every email wait for.
+    expect(handle.dependents("invites.1.name")).toEqual([
+      "invites.1.email",
+      "invites[].email",
+      "summary",
+    ]);
     expect(handle.dependents("invites.1.email")).toEqual(["invites[].email", "summary"]);
     expect(handle.dependents("nothing.here")).toEqual([]);
     // One frozen list while it says the same.
     expect(handle.dependents("invites.1")).toBe(handle.dependents("invites.0"));
     expect(handle.dependents("invites")).toBe(handle.dependents("invites"));
+  });
+
+  test("a check that reads one key or one row follows that one, and one that reads all follows each", () => {
+    const text = { type: "string" };
+    const { s } = setup(
+      undefined,
+      datafile({
+        page: {
+          hash: "p1",
+          type: "object",
+          properties: {
+            total: text,
+            note: text,
+            titles: { type: "object", properties: { en: text }, additionalProperties: text },
+            rows: { type: "array", items: { type: "object", properties: { text } } },
+          },
+        },
+      } as never),
+    );
+    const check = () => true;
+    const page = s.get("page", {
+      refine: [
+        { key: "one", path: "total", reads: ["titles.nl", "rows.1.text"], check },
+        { key: "each", path: "note", reads: ["titles.*"], check },
+        { key: "alike", path: "titles.*", reads: ["titles.*"], check },
+      ],
+    });
+    const of = (path: string) =>
+      page.dependents(path).filter((dependent) => dependent !== "titles.en");
+    expect(of("titles.nl")).toEqual(["total", "note", "titles.*"]);
+    expect(of("titles.en")).toEqual(["note", "titles.*"]);
+    expect(of('titles["*"]')).toEqual(["note", "titles.*"]);
+    expect(of("titles")).toEqual(["total", "note"]);
+    expect(of("rows.1.text")).toEqual(["total"]);
+    expect(of("rows.0.text")).toEqual([]);
+    expect(of("rows")).toEqual(["total"]);
+  });
+
+  test("a check waits for its own field and those it reads, so it follows what changes their rules", () => {
+    const text = { type: "string" };
+    const whenBusiness = (...operations: unknown[]) => ({
+      key: "business",
+      conditions: [{ input: "kind", operator: "equals", value: "business" }],
+      operations,
+    });
+    const { s } = setup(
+      undefined,
+      datafile({
+        order: {
+          hash: "o1",
+          type: "object",
+          required: [],
+          properties: {
+            kind: text,
+            billing: { type: "object", properties: { zip: text } },
+            shipping: { type: "object", properties: { zip: text } },
+            total: text,
+            note: text,
+            gift: text,
+          },
+          mutations: [
+            whenBusiness(
+              { op: "append", path: ["required"], value: "billing" },
+              {
+                op: "set",
+                path: ["properties", "shipping"],
+                value: { type: "object", properties: { zip: { ...text, maxLength: 4 } } },
+              },
+            ),
+          ],
+          issues: [
+            {
+              key: "told",
+              conditions: [{ input: "shipping.zip", operator: "equals", value: "x" }],
+              path: "gift",
+              message: "No",
+            },
+          ],
+        },
+      } as never),
+    );
+    const check = () => true;
+    const order = s.get("order", {
+      refine: [
+        // A missing group is no reason to wait for what reads a field inside it, where a group
+        // whose rules change has rules of that field change too.
+        { key: "billed", path: "total", reads: ["billing.zip"], check },
+        { key: "shipped", path: "note", reads: ["shipping.zip"], check },
+      ],
+    });
+    expect(order.dependents("kind")).toEqual(["billing", "shipping", "gift", "note"]);
+  });
+
+  test("a mutation that requires a key of an optional group makes the other keys matter to it", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        page: {
+          hash: "p2",
+          type: "object",
+          properties: {
+            kind: { type: "string" },
+            titles: {
+              type: "object",
+              required: [],
+              additionalProperties: { type: "string", blank: "absent" },
+            },
+          },
+          mutations: [
+            {
+              key: "local",
+              conditions: [{ input: "kind", operator: "equals", value: "local" }],
+              operations: [
+                { op: "append", path: ["properties", "titles", "required"], value: "nl" },
+              ],
+            },
+          ],
+        },
+      } as never),
+    );
+    const page = s.get("page");
+    const codes = (titles: object) =>
+      (page.validate({ kind: "local", titles }).issues || []).map(({ path }) => path.join("."));
+    // Without a title there are no titles, so none is asked for.
+    expect(codes({ fr: "Bonjour" })).toEqual(["titles.nl"]);
+    expect(codes({ fr: "" })).toEqual([]);
+    expect(page.dependents("titles.fr")).toEqual(["titles.nl"]);
   });
 
   test("a field's handle runs a check that reads only inside the field", () => {

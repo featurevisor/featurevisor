@@ -36,7 +36,7 @@ import {
   type PathStep,
 } from "./paths.js";
 import { holdsObject, variantFor, variantsOf } from "./variants.js";
-import { getOptions, takesNull } from "./derived.js";
+import { getOptions, nonNullBranch, takesNull } from "./derived.js";
 import type { SchemaOption } from "./types.js";
 
 type Node = Record<string, unknown>;
@@ -700,6 +700,11 @@ function namesIn(value: unknown, into: string[]): void {
 /** The keywords that list an object's fields, so a change to one changes those fields rather than the object. */
 const LISTS_FIELDS: ReadonlyArray<unknown> = ["required", "dependentRequired"];
 
+/** Whether an operation writes into one of those lists, so the fields it names are asked for or not, and no more. */
+function listsFields({ rest }: Pick<Written, "rest">): boolean {
+  return LISTS_FIELDS.indexOf(rest[0]) !== -1;
+}
+
 /**
  * The fields, relative to a node, that one of its mutation's operations
  * changes: the field it writes into, or for a change to what that object
@@ -714,7 +719,7 @@ function changedFields(
   resolve: Resolve,
 ): string[] {
   const keyword = rest[0] as string;
-  if (LISTS_FIELDS.indexOf(keyword) !== -1) {
+  if (listsFields({ rest })) {
     const names: string[] = [];
     namesIn(value, names);
     if (op === "set" || op === "remove") {
@@ -731,30 +736,57 @@ function changedFields(
   return at ? [at] : [];
 }
 
+/** Whether a path as `readsOf` writes it leads inside what another does. */
+function isInside(path: string, around: string): boolean {
+  const next = path[around.length];
+  return (next === "." || next === "[") && path.startsWith(around);
+}
+
+/** The fields to validate again when another changes, by what that one is read as. */
+export interface Dependents {
+  readonly index: Map<string, Set<string>>;
+  /** Those of them whose rules change inside them too, where the others are only asked for or told of. */
+  readonly reaching: Map<string, Set<string>>;
+}
+
 /**
  * Which fields, relative to a node, to validate again when another changes:
  * for each field the conditions of a mutation or an issue entry read, at any
  * depth and through references, the fields that mutation changes and the
  * field that entry reports at, whether its conditions match now or not, as
  * `readsOf` writes paths. An entry's `params` read too, since its message
- * words what they read. An entry also waits while a field it reads is
- * malformed, so what can change that field's rules changes the entry's answer,
- * and any rule reads an excluded field as absent.
+ * words what they read. An entry also waits while a field it reads, or its
+ * own, is malformed, so what can change the rules there changes the entry's
+ * answer, and any rule reads an excluded field as absent.
  */
-export function dependentsOf(node: unknown, resolve: Resolve): Map<string, Set<string>> {
+export function dependentsOf(node: unknown, resolve: Resolve): Dependents {
   const index = new Map<string, Set<string>>();
+  const reaching = new Map<string, Set<string>>();
   const entries: { reads: string[]; target: string }[] = [];
-  // The fields whose exclusion a field decides, by that field.
-  const hides: { by: string; field: string }[] = [];
+  // The fields a field excludes or asks for, by that field.
+  const decides: { by: string; field: string; excludes: boolean }[] = [];
+  // The places that hold an object, which is there once it is asked for, even with no value in it.
+  const objects = new Set<string>();
   // The places whose `required` a mutation writes, and those it writes whole, which can change
   // what an object always requires.
   const rewritten: string[] = [];
-  const add = (read: string, target: string) => {
-    if (!target || target === read) return;
-    const targets = index.get(read);
+  // The fields mutations bring to an object, those they require among them, by the object's place.
+  const brought = new Map<string, string[]>();
+  const put = (into: Map<string, Set<string>>, read: string, target: string) => {
+    const targets = into.get(read);
     if (targets) targets.add(target);
-    else index.set(read, new Set([target]));
+    else into.set(read, new Set([target]));
   };
+  const add = (read: string, target: string, reaches = false) => {
+    if (!target || target === read) return;
+    put(index, read, target);
+    if (reaches) put(reaching, read, target);
+  };
+  // A field told of what is inside it is a dependent of itself, so a change inside finds it.
+  const addSelf = (target: string) => {
+    if (target) put(index, target, target);
+  };
+  const reaches = (read: string, target: string) => Boolean(reaching.get(read)?.has(target));
   const visit = (current: unknown, at: string, seen: string[], owner?: string): void => {
     if (!isNode(current)) return;
     const join = (path: string) => joinDots(at, path);
@@ -772,10 +804,14 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, Set<s
       const excludes = !written.rest.length || childOf(written.part, "excluded") !== undefined;
       if (!written.rest.length || written.rest[0] === "required")
         rewritten.push(placed(at, written.at));
+      const names = brought.get(placed(at, written.at)) || [];
+      brought.set(placed(at, written.at), names);
+      namesIn(childOf(written.part, "required"), names);
       inputsOf(mutation.conditions, (path) =>
         fields.forEach((field) => {
-          add(join(path), placed(at, field));
-          if (excludes) hides.push({ by: join(path), field: placed(at, field) });
+          add(join(path), placed(at, field), !listsFields(written));
+          if (excludes || written.rest[0] === "required")
+            decides.push({ by: join(path), field: placed(at, field), excludes });
         }),
       );
       // What it writes reads once the mutation matches, as what the node holds does.
@@ -799,19 +835,26 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, Set<s
     }
     // Choosing another variant takes away the fields of the one before.
     const variants = variantsOf(current, resolve);
+    // Items that repeat, and a value that fits no shape or several, are told at the list and the choice.
+    if (current.uniqueItems === true || (!variants && !nonNullBranch(current, resolve)))
+      addSelf(at);
     if (variants) {
       const by = joinKey(at, variants.key);
       for (const branch of variants.branches)
         for (const name of Object.keys(branch.node.properties as Node)) {
-          add(by, joinKey(at, name));
-          if (name !== variants.key) hides.push({ by, field: joinKey(at, name) });
+          add(by, joinKey(at, name), true);
+          if (name !== variants.key) decides.push({ by, field: joinKey(at, name), excludes: true });
         }
     }
     if (isNode(current.dependentRequired)) {
       for (const trigger of Object.keys(current.dependentRequired)) {
         const names: string[] = [];
         namesIn(current.dependentRequired[trigger], names);
-        for (const name of names) add(joinKey(at, trigger), joinKey(at, name));
+        const by = joinKey(at, trigger);
+        for (const name of names) {
+          add(by, joinKey(at, name));
+          decides.push({ by, field: joinKey(at, name), excludes: false });
+        }
       }
     }
     const key = current.schema;
@@ -883,8 +926,12 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, Set<s
         current.required.indexOf(name) !== -1 &&
         rewritten.indexOf(at) === -1 &&
         !takesNull(child, resolve);
-      if (name && !always && canHoldObject(child)) {
-        const fields = Array.from(ownFields(child, seen), (field) => joinKey(path, field));
+      const holds = canHoldObject(child);
+      if (holds) objects.add(path);
+      if (name && !always && holds) {
+        const own = ownFields(child, seen);
+        (brought.get(path) || []).forEach((field) => own.add(field));
+        const fields = Array.from(own, (field) => joinKey(path, field));
         const found = new Set<string>();
         inside(child, path, seen, found);
         found.forEach((read) => fields.forEach((field) => add(read, field)));
@@ -897,22 +944,35 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, Set<s
   const shaped = Array.from(index.entries());
   for (const { reads, target } of entries) {
     for (const read of reads) add(read, target);
+    addSelf(target);
+    const waitsFor = [...reads, target];
     for (const [changed, fields] of shaped)
-      if (reads.some((read) => fields.has(read))) add(changed, target);
+      if (
+        Array.from(fields).some((field) =>
+          waitsFor.some(
+            (each) =>
+              field === each ||
+              isInside(field, each) ||
+              (isInside(each, field) && reaches(changed, field)),
+          ),
+        )
+      )
+        add(changed, target);
   }
-  // Rules read an excluded field as absent, so what decides that decides what they answer too,
-  // through as many fields as exclude one another in turn.
+  // Rules read an excluded field as absent, and an empty object as there only once it is asked
+  // for, so what decides either decides what they answer too, through as many fields as decide
+  // about one another in turn.
   const size = () => Array.from(index.values()).reduce((sum, targets) => sum + targets.size, 0);
-  for (let before = -1; hides.length > 0 && before !== size(); ) {
+  for (let before = -1; decides.length > 0 && before !== size(); ) {
     before = size();
-    for (const { by, field } of hides) {
-      const [dot, bracket] = [`${field}.`, `${field}[`];
+    for (const { by, field, excludes } of decides)
       for (const [read, fields] of Array.from(index.entries()))
-        if (read === field || read.startsWith(dot) || read.startsWith(bracket))
-          Array.from(fields).forEach((target) => add(by, target));
-    }
+        if (
+          excludes ? read === field || isInside(read, field) : read === field && objects.has(field)
+        )
+          Array.from(fields).forEach((target) => add(by, target, reaches(read, target)));
   }
-  return index;
+  return { index, reaching };
 }
 
 /** A path as `readsOf` writes it, with `[]` for every index. */
