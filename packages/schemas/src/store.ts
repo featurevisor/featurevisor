@@ -389,7 +389,7 @@ export function getStore(f: Featurevisor): Store {
   };
   resolve.compile = compile;
   // A schema that fails values closed says why once per datafile, as an error.
-  resolve.fail = (failure) => {
+  resolve.fail = (failure: Failure) => {
     const { code } = failure;
     const { message, details } = describeFailure(failure);
     // Every validation that runs without a limit says so, for telemetry that counts them.

@@ -322,7 +322,7 @@ describe("what a validation tells an application", () => {
       rows: [1, { by: "entry" }, {}],
       labels: { nl: 1, "a.b": { by: "entry" }, de: {} },
     };
-    const { issues } = handle.validate(value) as { issues: { message: string }[] };
+    const { issues = [] } = handle.validate(value);
     expect(issues.map(({ message }) => message)).toEqual([
       "Rows, rule",
       "Rows, entry",

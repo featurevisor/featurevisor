@@ -212,8 +212,9 @@ export type Failure =
  * A compiled schema by key in the current datafile, for references, or
  * undefined when it has none. `node` reads a schema without compiling it, for
  * what reads a node while compiling, so a schema that references itself
- * compiles, and `compile` compiles any other node, when validating. `fail` reports why a schema fails values closed. `pattern` gives
- * a pattern compiled once per datafile, or null when it does not compile.
+ * compiles, and `compile` compiles any other node, when validating. `fail`
+ * reports why a schema fails values closed. `pattern` gives a pattern compiled
+ * once per datafile, or null when it does not compile.
  */
 export type Resolve = ((
   key: string,

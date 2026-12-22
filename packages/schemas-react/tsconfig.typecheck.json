@@ -3,6 +3,7 @@
   "compilerOptions": {
     "noEmit": true,
     "skipLibCheck": true,
+    "strict": true,
     "types": ["node", "jest"]
   },
   "include": ["./src/**/*.ts", "./src/**/*.tsx"],

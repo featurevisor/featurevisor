@@ -8,6 +8,7 @@ import {
   orderIssues,
   initialFormState,
   SchemaError,
+  type FieldMessages,
   type PathKey,
   type SchemaIssue,
   type SchemaResult,
@@ -1155,7 +1156,8 @@ describe("mutations under conditions", () => {
     });
     const s = createSchemas(f);
     const handle = s.get("payment");
-    const methods = () => handle.field("method").options.map((option) => option.value);
+    const methods = () =>
+      handle.field("method").options.map((option: { value: unknown }) => option.value);
 
     expect(methods()).toEqual(["card", "paypal"]);
     expect(handle.field("note").excluded).toBe(true);
@@ -3247,8 +3249,8 @@ describe("keys and answers nobody waits for", () => {
       const controller = new AbortController();
       controller.abort("gone");
 
-      await expect(city.lookup("Utrecht", { signal: controller.signal })).rejects.toBe("gone");
-      await expect(city.search("Utr", { signal: controller.signal })).rejects.toBe("gone");
+      await expect(city.lookup!("Utrecht", { signal: controller.signal })).rejects.toBe("gone");
+      await expect(city.search!("Utr", { signal: controller.signal })).rejects.toBe("gone");
       await new Promise((resolve) => setTimeout(resolve, 10));
     } finally {
       process.off("unhandledRejection", listener);
@@ -3385,7 +3387,9 @@ describe("modules", () => {
     ]);
     expect(s.get("signUp").withInput({}).field("taxId").constraints.required).toBe(true);
     // One evaluation per validation and per view, each the schema's own.
-    expect(seen.every(([type, key]) => type === "schema" && key === "signUp")).toBe(true);
+    expect(
+      (seen as [string, string][]).every(([type, key]) => type === "schema" && key === "signUp"),
+    ).toBe(true);
   });
 });
 
@@ -6251,7 +6255,7 @@ describe("messages for places in lists and open objects", () => {
     ["lines[].qty", "labels.*", "tags[]"],
   ])("a form names them by path, such as `%s`, `%s` and `%s`", (line, label, tag) => {
     const { s } = setup({}, datafile({ form }));
-    const messages = {
+    const messages: FieldMessages = {
       "address.city": { required: "Which city?" },
       "address.zip": { required: "Which postcode?" },
       [line]: { minimum: "Order one" },

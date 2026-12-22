@@ -649,7 +649,9 @@ describe("several limits on one field", () => {
       ]);
       expect(s.validate("form", { ...value, discount: max }).issues).toBeUndefined();
       expect(view.constraints.discount).toEqual({ max, step: 1 });
-      expect(view.field("shipping").options!.map((option) => option.value)).toEqual(shipping);
+      expect(
+        view.field("shipping").options!.map((option: { value: unknown }) => option.value),
+      ).toEqual(shipping);
     },
   );
 });

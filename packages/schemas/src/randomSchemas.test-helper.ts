@@ -573,7 +573,7 @@ export function randomCase(drawn: Random, count: number): { schema: Schemas; val
 
 /** As JSON holds it, with `null` for what it cannot, such as the `NaN` of an empty number input. */
 export const plain = (value: unknown): Value =>
-  value === undefined ? null : JSON.parse(JSON.stringify(value));
+  JSON.parse(JSON.stringify(value === undefined ? null : value));
 
 /** An object without what is empty, so a recorded case holds only what it says. */
 const told = (object: Record<string, unknown>): Record<string, unknown> =>
