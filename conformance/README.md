@@ -652,6 +652,18 @@ idiom.
   start, which must read each datafile's own schema.
 - `codes` lists every issue code and every kind a field renders as, which an
   SDK's constants name, no more and no fewer.
+- `checks` has a `datafile` of its own, and runs checks in code. Each case makes
+  the handle of `schema` with its `refine`, each a check with a `key`, a `path`,
+  and maybe `reads` and a `message`, that answers `answer` whatever it is given:
+  `true`, `false` or `{ params }`. Its `optionSources` are the same with a
+  `lookup` that finds a choice, or none, as `finds` says. Validate `value`, or
+  with a `field`, that field's, in a view of `input` where it has one. Compare `issues` in order,
+  messages included, and `asked`, the key of each check that ran with the value
+  it was given, as an unordered list. `dependents` gives what the handle's
+  answers for each path, in order. They pin what is asked and what holds a
+  check back, that one place stops at its first failure, that params never
+  replace `refine` or `title`, and that an issue names a list's item and an
+  open object's value as a rule's does.
 
 After building the packages, regenerate it with:
 
@@ -667,9 +679,10 @@ differential test against JavaScript.
 `schemas-agreement.json` uses `kind: "featurevisor.schemas-agreement"` and
 `schemaVersion: 2`. Its `segments` and `variables` are in the datafile of every
 case. Each case adds its `schemas`, a `form` drawn at random and the `shared`
-one its fields can reference, and the instance's `context`. `reads` is what the
-form's handle answers, and `values` holds a few values, with what JavaScript
-answers for each:
+one its fields can reference, and the instance's `context`. The last cases are
+written by hand instead, for what random schemas seldom hold, and say what they
+are `about`, which a test can name them by. `reads` is what the form's handle
+answers, and `values` holds a few values, with what JavaScript answers for each:
 
 - `issues` with their messages, and for a value with any, `flat`, as
   `flattenIssues` gives them, and `ordered`, the paths of the issues as

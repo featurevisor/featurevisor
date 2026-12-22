@@ -1198,6 +1198,55 @@ const byValue = (() => {
         },
         required: ["text"],
       },
+      sheet: {
+        hash: "sh1",
+        type: "object",
+        properties: {
+          grid: { type: "array", items: { type: "array", items: { type: "string" } } },
+          people: {
+            type: "array",
+            items: { type: "object", properties: { email: { type: "string" } } },
+          },
+          boxes: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                lines: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: { kind: { type: "string" }, amount: { type: "string" } },
+                    mutations: [
+                      {
+                        key: "counted",
+                        conditions: [{ input: "kind", operator: "equals", value: "count" }],
+                        operations: [
+                          { op: "set", path: ["properties", "amount"], value: { type: "integer" } },
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+          text: { type: "string" },
+          number: { type: "number" },
+          shapes: {
+            oneOf: [
+              { type: "array", items: { type: "string" }, maxItems: 0 },
+              { type: "array", items: { type: "string" }, minItems: 2 },
+            ],
+          },
+        },
+      },
+      nest: {
+        hash: "ne1",
+        type: "object",
+        properties: { agreed: { type: "boolean" }, inner: { schema: "nest" } },
+        required: ["inner"],
+      },
       partner,
       person: {
         hash: "pe1",
@@ -1260,6 +1309,27 @@ const byValue = (() => {
     ["turns", "a=1&b=2&c=x"],
     ["turns", "a=1&b=2&c=x", { a: 1, b: 2 }],
     ["turns", "a=1&b=2&c=x", { b: 2 }],
+    // A name through `[]` adds a row of its own, an empty text is an item only where its index names
+    // one, and an empty row that is named is kept.
+    ["sheet", "people[].email=a&people[].email=b"],
+    ["sheet", "people.0="],
+    ["sheet", "grid.0.0="],
+    ["sheet", "grid.0[]="],
+    ["sheet", "grid[]=a"],
+    ["sheet", "grid.0=a"],
+    // Rows inside rows are read by their own values, whatever indexes both were posted under.
+    [
+      "sheet",
+      "boxes.3.lines.7.kind=count&boxes.3.lines.7.amount=5&boxes.1.lines.2.kind=note&boxes.1.lines.2.amount=6&boxes.3.lines.4.kind=note&boxes.3.lines.4.amount=7",
+    ],
+    // Text stays the words a box would read, a large number is one, and which of two lists a field
+    // is, is for validation to say.
+    ["sheet", "text=on"],
+    ["sheet", "text=true"],
+    ["sheet", "number=1e300"],
+    ["sheet", "shapes=a&shapes=b"],
+    // A schema that requires itself is filled in once.
+    ["nest", ""],
   ].map(([schema, body, input]) => {
     const handle = instance().get(schema);
     const value = plain(
@@ -1706,34 +1776,307 @@ const limits = (() => {
   return { datafile, values, names, fields };
 })();
 
-const fixture = {
-  kind: "featurevisor.schemas-datafile",
-  schemaVersion: 1,
-  datafile,
-  cases: results,
-  starts,
-  forms,
-  paths,
-  members,
-  merged,
-  farIndexes,
-  viewFields,
-  formsUnderMutations,
-  openKeys,
-  byValue,
-  keptRevision,
-  keptRevisionMerged,
-  translations,
-  updates,
-  codes,
-  limits,
+// Checks in code and lookups, written as data so every SDK runs the same ones: each answers what it is
+// given here, whatever its value, and says that it was asked. They pin which are asked, for which
+// values and in which order, what holds one back, and how its issue is placed, titled and worded.
+const recordChecks = async () => {
+  const text = (title, extra = {}) => ({
+    type: "string",
+    ...(title ? { annotations: { title } } : {}),
+    ...extra,
+  });
+  const datafile = {
+    schemaVersion: "4",
+    revision: "1",
+    segments: {},
+    features: {},
+    schemas: {
+      place: {
+        hash: "p1",
+        type: "object",
+        properties: { city: text("City"), zip: text() },
+        messages: { city: { refine: "No trips to {title}" } },
+      },
+      trip: {
+        hash: "t1",
+        type: "object",
+        properties: {
+          total: { type: "integer" },
+          note: text(undefined, { maxLength: 4 }),
+          email: text("Email"),
+          from: { schema: "place" },
+          seats: {
+            type: "array",
+            annotations: { title: "Seats" },
+            items: { type: "array", items: { type: "string" } },
+          },
+          tags: { type: "array", items: { type: "string" } },
+          lines: {
+            type: "array",
+            maxItems: 3,
+            annotations: { title: "Lines" },
+            items: {
+              type: "object",
+              properties: {
+                kind: { type: "string" },
+                qty: { type: "integer", annotations: { title: "Quantity" } },
+              },
+              mutations: [
+                {
+                  key: "gift",
+                  conditions: [{ input: "kind", operator: "equals", value: "gift" }],
+                  operations: [
+                    { op: "set", path: ["properties", "words"], value: text("Gift words") },
+                  ],
+                },
+              ],
+            },
+          },
+          labels: { type: "object", additionalProperties: { type: "string" } },
+          pay: {
+            oneOf: [
+              {
+                type: "object",
+                properties: { by: { const: "card" }, number: text("Card") },
+                required: ["by"],
+              },
+              {
+                type: "object",
+                properties: { by: { const: "bank" }, number: text("Account") },
+                required: ["by"],
+              },
+            ],
+          },
+          secret: text("Secret", { excluded: true }),
+          maybe: { type: ["string", "null"] },
+        },
+        messages: { email: { refine: "{title} is taken" } },
+        mutations: [
+          {
+            key: "titled",
+            conditions: "*",
+            operations: [
+              { op: "set", path: ["properties", "tags", "annotations"], value: { title: "Tags" } },
+            ],
+          },
+          {
+            key: "home",
+            conditions: [{ input: "note", operator: "equals", value: "home" }],
+            operations: [{ op: "set", path: ["properties", "from", "excluded"], value: true }],
+          },
+        ],
+      },
+    },
+  };
+  const no = (path, more = {}) => ({ key: path || "whole", path, answer: false, ...more });
+  const yes = (path, more = {}) => ({ ...no(path, more), answer: true });
+  const refused = "{title} is refused";
+  const given = [
+    // An item without a title takes its list's, however deep lists nest and whatever wrote the title.
+    ...[
+      ["seats[][]", { seats: [["a"], [], ["b", "c"]] }, "seats.2.1", "c"],
+      ["seats[]", { seats: [["a"]] }, "seats.0", ["a"]],
+      ["tags[]", { tags: ["a", "b"] }, "tags.1", "b"],
+      ["lines[].qty", { lines: [{ qty: 1 }, {}, { qty: 2 }] }, "lines.2.qty", 2],
+      ["lines[]", { lines: [{ qty: 1 }] }, "lines.0", { qty: 1 }],
+      [
+        "lines[].words",
+        { lines: [{ words: "a" }, { kind: "gift", words: "b" }] },
+        "lines.1.words",
+        "b",
+      ],
+      ["from.city", { from: { city: "Delft", zip: "1" } }, "from.city", "Delft"],
+      ["labels.*", { labels: { nl: "a", "a.b": "b" } }, "labels.nl", "a"],
+      ["pay.number", { pay: { by: "bank", number: "1" } }, "pay.number", "1"],
+    ].flatMap(([path, input, field, value]) => [
+      { refine: [no(path)], value: input },
+      { refine: [no(path, { message: refused })], value: input },
+      { refine: [no(path, { message: refused })], input, field, value },
+    ]),
+    // A value of an open object names its key, unless the check gives a param of that name.
+    { refine: [no("labels.*", { message: "{key} is refused" })], value: { labels: { nl: "a" } } },
+    {
+      refine: [
+        no("labels.*", { answer: { params: { key: "mine" } }, message: "{key} is refused" }),
+      ],
+      value: { labels: { nl: "a" } },
+    },
+    // Nothing is asked for a field that is not there, one that is excluded or one of another variant.
+    { refine: [no("email"), no("from.city"), no("lines[].qty")], value: { lines: [] } },
+    { refine: [no("secret"), no("from.zip")], value: { secret: "a", from: { zip: "1" } } },
+    { refine: [no("from"), no("from.zip")], value: { note: "home", from: { zip: "1" } } },
+    { refine: [no("maybe"), no("")], value: { maybe: null } },
+    // A rule's issue at a field holds back its checks, and one a check reads holds that check back,
+    // while one beside it, or above what it reads, does not.
+    { refine: [no("note"), no("email")], value: { note: "a long one", email: "a" } },
+    ...[
+      ["from", { from: { city: 1 } }],
+      ["from.zip", { from: { zip: 1 } }],
+      ["from.zip", { from: { city: 1 } }],
+      ["from.zip", { note: "a long one" }],
+      ["lines.1.qty", { lines: [{}, { qty: "x" }] }],
+      ["lines.1.qty", { lines: [{ qty: "x" }, {}] }],
+      ["lines[].qty", { lines: [{}, { qty: "x" }] }],
+      ["lines[].qty", { lines: [{ kind: 1 }] }],
+      ["lines[].qty", { lines: [{}, {}, {}, {}] }],
+      ["labels.*", { labels: { a: 1 } }],
+      ["labels.a", { labels: { a: 1 } }],
+      ["labels.a", { labels: { b: 1 } }],
+    ].map(([read, value]) => ({
+      refine: [no("total", { reads: [read] })],
+      value: { total: 1, ...value },
+    })),
+    // Checks of one place stop at the first that fails, and those of other places run all the same.
+    {
+      refine: [
+        yes("email", { key: "first" }),
+        no("email", { key: "second" }),
+        no("email", { key: "third" }),
+        no("total"),
+        no(""),
+      ],
+      value: { email: "a", total: 1 },
+    },
+    // Its own message wins over the schema's, and its params fill either, never over `refine` or `title`.
+    { refine: [no("email", { message: "Not {title}, says {refine}" })], value: { email: "a" } },
+    {
+      refine: [
+        no("email", {
+          answer: {
+            params: { title: "mine", refine: "mine", range: { from: 1 }, most: 3, open: false },
+          },
+          message: "{title} {refine} {range} {most} {open} {none}",
+        }),
+      ],
+      value: { email: "a" },
+    },
+    { refine: [no("total", { answer: { params: {} } })], value: { total: 1 } },
+    // One field's checks run for that field alone, those of what is inside it included.
+    {
+      refine: [no("from"), no("from.zip"), no("email"), no("")],
+      input: { email: "a", from: { city: "Delft" } },
+      field: "from",
+      value: { zip: "1" },
+    },
+    // Outside a view it holds its own value alone, so a check that reads anything else is not asked.
+    ...[
+      {},
+      { input: { email: "a", from: { city: "Delft" }, lines: [{ kind: "a" }, { kind: "a" }] } },
+    ].flatMap((view) => [
+      {
+        refine: [
+          yes("from.zip", { key: "inside", reads: ["from.city"] }),
+          yes("from.zip", { key: "outside", reads: ["email"] }),
+          yes("from.zip", { key: "both", reads: ["from.city", "email"] }),
+        ],
+        ...view,
+        field: "from",
+        value: { zip: "1", city: "Delft" },
+      },
+      {
+        refine: [
+          yes("lines[].qty", { key: "itsRow", reads: ["lines[].kind"] }),
+          yes("lines[].qty", { key: "oneRow", reads: ["lines.1.kind"] }),
+          yes("lines.1.qty", { key: "sameRow", reads: ["lines.1.kind"] }),
+        ],
+        ...view,
+        field: "lines.1",
+        value: { kind: "a", qty: 1 },
+      },
+    ]),
+    { refine: [no("lines[].qty")], input: {}, field: "lines", value: [{ qty: 1 }, { qty: 2 }] },
+    // A lookup that finds nothing says the value is none of the choices, and one that finds it says nothing.
+    {
+      optionSources: [
+        { key: "cities", path: "from.city", finds: false },
+        { key: "tags", path: "tags[]", finds: false, message: "No such tag" },
+        { key: "emails", path: "email", finds: true },
+      ],
+      value: { from: { city: "Delft" }, tags: ["a"], email: "a" },
+    },
+    // What a check or a source reads has its field among its dependents, in every row.
+    {
+      refine: [no("total", { reads: ["lines[].qty", "from"] }), no("lines[].words")],
+      optionSources: [{ key: "tags", path: "tags[]", finds: true, reads: ["email"] }],
+      value: {},
+      dependents: ["lines.1.qty", "lines", "from.city", "email", "note", "total"],
+    },
+    { refine: [yes("tags[]", { reads: ["tags[]"] })], value: {}, dependents: ["tags.0", "tags"] },
+  ];
+  const cases = [];
+  for (const { refine = [], optionSources = [], value, input, field, dependents = [] } of given) {
+    const asked = [];
+    const told = (key, answer) => (given) => {
+      asked.push([key, plain(given)]);
+      return answer;
+    };
+    const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" })).get("trip", {
+      refine: refine.map(({ answer, ...check }) => ({ ...check, check: told(check.key, answer) })),
+      optionSources: optionSources.map(({ finds, ...source }) => ({
+        ...source,
+        lookup: told(source.key, finds ? "found" : undefined),
+      })),
+    });
+    const view = input === undefined ? handle : handle.withInput(input);
+    const one = field === undefined ? view : view.field(field);
+    // A handle with a lookup answers with a promise.
+    const { issues = [] } = await one.validate(value);
+    cases.push({
+      schema: "trip",
+      refine,
+      optionSources,
+      ...(input === undefined ? {} : { input }),
+      ...(field === undefined ? {} : { field }),
+      value,
+      issues: plain(issues),
+      asked,
+      dependents: Object.fromEntries(
+        dependents.map((path) => [path, plain(handle.dependents(path))]),
+      ),
+    });
+  }
+  return { datafile, cases };
 };
-const text = `${JSON.stringify(fixture, null, 2)}\n`;
 
-if (process.argv.includes("--check")) {
-  assert.equal(readFileSync(output, "utf8"), text, "conformance/schemas-datafile.json is stale");
-  console.log("conformance/schemas-datafile.json is current");
-} else {
-  writeFileSync(output, text);
-  console.log(`Wrote ${cases.length} cases to conformance/schemas-datafile.json`);
+async function main() {
+  const checks = await recordChecks();
+  const fixture = {
+    kind: "featurevisor.schemas-datafile",
+    schemaVersion: 1,
+    datafile,
+    cases: results,
+    starts,
+    forms,
+    paths,
+    members,
+    merged,
+    farIndexes,
+    viewFields,
+    formsUnderMutations,
+    openKeys,
+    byValue,
+    keptRevision,
+    keptRevisionMerged,
+    translations,
+    updates,
+    codes,
+    limits,
+    checks,
+  };
+  const text = `${JSON.stringify(fixture, null, 2)}\n`;
+
+  if (process.argv.includes("--check")) {
+    assert.equal(readFileSync(output, "utf8"), text, "conformance/schemas-datafile.json is stale");
+    console.log("conformance/schemas-datafile.json is current");
+  } else {
+    writeFileSync(output, text);
+    console.log(
+      `Wrote ${cases.length + checks.cases.length} cases to conformance/schemas-datafile.json`,
+    );
+  }
 }
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

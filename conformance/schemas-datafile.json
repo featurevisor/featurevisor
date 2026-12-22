@@ -8704,6 +8704,117 @@
             "text"
           ]
         },
+        "sheet": {
+          "hash": "sh1",
+          "type": "object",
+          "properties": {
+            "grid": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "people": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "boxes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "lines": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "string"
+                        }
+                      },
+                      "mutations": [
+                        {
+                          "key": "counted",
+                          "conditions": [
+                            {
+                              "input": "kind",
+                              "operator": "equals",
+                              "value": "count"
+                            }
+                          ],
+                          "operations": [
+                            {
+                              "op": "set",
+                              "path": [
+                                "properties",
+                                "amount"
+                              ],
+                              "value": {
+                                "type": "integer"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "text": {
+              "type": "string"
+            },
+            "number": {
+              "type": "number"
+            },
+            "shapes": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 0
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 2
+                }
+              ]
+            }
+          }
+        },
+        "nest": {
+          "hash": "ne1",
+          "type": "object",
+          "properties": {
+            "agreed": {
+              "type": "boolean"
+            },
+            "inner": {
+              "schema": "nest"
+            }
+          },
+          "required": [
+            "inner"
+          ]
+        },
         "partner": {
           "hash": "pa1",
           "type": "object",
@@ -9332,6 +9443,178 @@
           "c": "x"
         },
         "issues": []
+      },
+      {
+        "schema": "sheet",
+        "body": "people[].email=a&people[].email=b",
+        "value": {
+          "people": [
+            {
+              "email": "a"
+            },
+            {
+              "email": "b"
+            }
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "sheet",
+        "body": "people.0=",
+        "value": {
+          "people": [
+            {}
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "sheet",
+        "body": "grid.0.0=",
+        "value": {
+          "grid": [
+            [
+              ""
+            ]
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "sheet",
+        "body": "grid.0[]=",
+        "value": {},
+        "issues": []
+      },
+      {
+        "schema": "sheet",
+        "body": "grid[]=a",
+        "value": {
+          "grid": [
+            "a"
+          ]
+        },
+        "issues": [
+          {
+            "message": "Value at \"grid.0\" must be an array (got string).",
+            "path": [
+              "grid",
+              0
+            ],
+            "code": "type",
+            "params": {
+              "type": "array",
+              "received": "string"
+            },
+            "schema": "sheet"
+          }
+        ]
+      },
+      {
+        "schema": "sheet",
+        "body": "grid.0=a",
+        "value": {
+          "grid": [
+            [
+              "a"
+            ]
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "sheet",
+        "body": "boxes.3.lines.7.kind=count&boxes.3.lines.7.amount=5&boxes.1.lines.2.kind=note&boxes.1.lines.2.amount=6&boxes.3.lines.4.kind=note&boxes.3.lines.4.amount=7",
+        "value": {
+          "boxes": [
+            {
+              "lines": [
+                {
+                  "kind": "note",
+                  "amount": "6"
+                }
+              ]
+            },
+            {
+              "lines": [
+                {
+                  "kind": "note",
+                  "amount": "7"
+                },
+                {
+                  "kind": "count",
+                  "amount": 5
+                }
+              ]
+            }
+          ]
+        },
+        "issues": []
+      },
+      {
+        "schema": "sheet",
+        "body": "text=on",
+        "value": {
+          "text": "on"
+        },
+        "issues": []
+      },
+      {
+        "schema": "sheet",
+        "body": "text=true",
+        "value": {
+          "text": "true"
+        },
+        "issues": []
+      },
+      {
+        "schema": "sheet",
+        "body": "number=1e300",
+        "value": {
+          "number": 1e+300
+        },
+        "issues": []
+      },
+      {
+        "schema": "sheet",
+        "body": "shapes=a&shapes=b",
+        "value": {
+          "shapes": "b"
+        },
+        "issues": [
+          {
+            "message": "Value at \"shapes\" does not match any of the allowed shapes.",
+            "path": [
+              "shapes"
+            ],
+            "code": "oneOf",
+            "params": {
+              "matches": 0
+            },
+            "schema": "sheet"
+          }
+        ]
+      },
+      {
+        "schema": "nest",
+        "body": "",
+        "value": {
+          "agreed": false
+        },
+        "issues": [
+          {
+            "message": "Value at \"inner\" is required.",
+            "path": [
+              "inner"
+            ],
+            "code": "required",
+            "params": {
+              "key": "inner"
+            },
+            "schema": "nest"
+          }
+        ]
       }
     ],
     "fields": [
@@ -12430,6 +12713,3116 @@
           }
         ],
         "dependents": []
+      }
+    ]
+  },
+  "checks": {
+    "datafile": {
+      "schemaVersion": "4",
+      "revision": "1",
+      "segments": {},
+      "features": {},
+      "schemas": {
+        "place": {
+          "hash": "p1",
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string",
+              "annotations": {
+                "title": "City"
+              }
+            },
+            "zip": {
+              "type": "string"
+            }
+          },
+          "messages": {
+            "city": {
+              "refine": "No trips to {title}"
+            }
+          }
+        },
+        "trip": {
+          "hash": "t1",
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "integer"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 4
+            },
+            "email": {
+              "type": "string",
+              "annotations": {
+                "title": "Email"
+              }
+            },
+            "from": {
+              "schema": "place"
+            },
+            "seats": {
+              "type": "array",
+              "annotations": {
+                "title": "Seats"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "lines": {
+              "type": "array",
+              "maxItems": 3,
+              "annotations": {
+                "title": "Lines"
+              },
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "qty": {
+                    "type": "integer",
+                    "annotations": {
+                      "title": "Quantity"
+                    }
+                  }
+                },
+                "mutations": [
+                  {
+                    "key": "gift",
+                    "conditions": [
+                      {
+                        "input": "kind",
+                        "operator": "equals",
+                        "value": "gift"
+                      }
+                    ],
+                    "operations": [
+                      {
+                        "op": "set",
+                        "path": [
+                          "properties",
+                          "words"
+                        ],
+                        "value": {
+                          "type": "string",
+                          "annotations": {
+                            "title": "Gift words"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "pay": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "by": {
+                      "const": "card"
+                    },
+                    "number": {
+                      "type": "string",
+                      "annotations": {
+                        "title": "Card"
+                      }
+                    }
+                  },
+                  "required": [
+                    "by"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "by": {
+                      "const": "bank"
+                    },
+                    "number": {
+                      "type": "string",
+                      "annotations": {
+                        "title": "Account"
+                      }
+                    }
+                  },
+                  "required": [
+                    "by"
+                  ]
+                }
+              ]
+            },
+            "secret": {
+              "type": "string",
+              "annotations": {
+                "title": "Secret"
+              },
+              "excluded": true
+            },
+            "maybe": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "messages": {
+            "email": {
+              "refine": "{title} is taken"
+            }
+          },
+          "mutations": [
+            {
+              "key": "titled",
+              "conditions": "*",
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "tags",
+                    "annotations"
+                  ],
+                  "value": {
+                    "title": "Tags"
+                  }
+                }
+              ]
+            },
+            {
+              "key": "home",
+              "conditions": [
+                {
+                  "input": "note",
+                  "operator": "equals",
+                  "value": "home"
+                }
+              ],
+              "operations": [
+                {
+                  "op": "set",
+                  "path": [
+                    "properties",
+                    "from",
+                    "excluded"
+                  ],
+                  "value": true
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "cases": [
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "seats[][]",
+            "path": "seats[][]",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "seats": [
+            [
+              "a"
+            ],
+            [],
+            [
+              "b",
+              "c"
+            ]
+          ]
+        },
+        "issues": [
+          {
+            "message": "Seats is not valid.",
+            "path": [
+              "seats",
+              0,
+              0
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "seats[][]",
+              "title": "Seats"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Seats is not valid.",
+            "path": [
+              "seats",
+              2,
+              0
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "seats[][]",
+              "title": "Seats"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Seats is not valid.",
+            "path": [
+              "seats",
+              2,
+              1
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "seats[][]",
+              "title": "Seats"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "seats[][]",
+            "a"
+          ],
+          [
+            "seats[][]",
+            "b"
+          ],
+          [
+            "seats[][]",
+            "c"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "seats[][]",
+            "path": "seats[][]",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "seats": [
+            [
+              "a"
+            ],
+            [],
+            [
+              "b",
+              "c"
+            ]
+          ]
+        },
+        "issues": [
+          {
+            "message": "Seats is refused",
+            "path": [
+              "seats",
+              0,
+              0
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "seats[][]",
+              "title": "Seats"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Seats is refused",
+            "path": [
+              "seats",
+              2,
+              0
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "seats[][]",
+              "title": "Seats"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Seats is refused",
+            "path": [
+              "seats",
+              2,
+              1
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "seats[][]",
+              "title": "Seats"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "seats[][]",
+            "a"
+          ],
+          [
+            "seats[][]",
+            "b"
+          ],
+          [
+            "seats[][]",
+            "c"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "seats[][]",
+            "path": "seats[][]",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "seats": [
+            [
+              "a"
+            ],
+            [],
+            [
+              "b",
+              "c"
+            ]
+          ]
+        },
+        "field": "seats.2.1",
+        "value": "c",
+        "issues": [
+          {
+            "message": "Seats is refused",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "seats[][]",
+              "title": "Seats"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "seats[][]",
+            "c"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "seats[]",
+            "path": "seats[]",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "seats": [
+            [
+              "a"
+            ]
+          ]
+        },
+        "issues": [
+          {
+            "message": "Seats is not valid.",
+            "path": [
+              "seats",
+              0
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "seats[]",
+              "title": "Seats"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "seats[]",
+            [
+              "a"
+            ]
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "seats[]",
+            "path": "seats[]",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "seats": [
+            [
+              "a"
+            ]
+          ]
+        },
+        "issues": [
+          {
+            "message": "Seats is refused",
+            "path": [
+              "seats",
+              0
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "seats[]",
+              "title": "Seats"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "seats[]",
+            [
+              "a"
+            ]
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "seats[]",
+            "path": "seats[]",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "seats": [
+            [
+              "a"
+            ]
+          ]
+        },
+        "field": "seats.0",
+        "value": [
+          "a"
+        ],
+        "issues": [
+          {
+            "message": "Seats is refused",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "seats[]",
+              "title": "Seats"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "seats[]",
+            [
+              "a"
+            ]
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "tags[]",
+            "path": "tags[]",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "tags": [
+            "a",
+            "b"
+          ]
+        },
+        "issues": [
+          {
+            "message": "Tags is not valid.",
+            "path": [
+              "tags",
+              0
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "tags[]",
+              "title": "Tags"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Tags is not valid.",
+            "path": [
+              "tags",
+              1
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "tags[]",
+              "title": "Tags"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "tags[]",
+            "a"
+          ],
+          [
+            "tags[]",
+            "b"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "tags[]",
+            "path": "tags[]",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "tags": [
+            "a",
+            "b"
+          ]
+        },
+        "issues": [
+          {
+            "message": "Tags is refused",
+            "path": [
+              "tags",
+              0
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "tags[]",
+              "title": "Tags"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Tags is refused",
+            "path": [
+              "tags",
+              1
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "tags[]",
+              "title": "Tags"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "tags[]",
+            "a"
+          ],
+          [
+            "tags[]",
+            "b"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "tags[]",
+            "path": "tags[]",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "tags": [
+            "a",
+            "b"
+          ]
+        },
+        "field": "tags.1",
+        "value": "b",
+        "issues": [
+          {
+            "message": "Tags is refused",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "tags[]",
+              "title": "Tags"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "tags[]",
+            "b"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[].qty",
+            "path": "lines[].qty",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "lines": [
+            {
+              "qty": 1
+            },
+            {},
+            {
+              "qty": 2
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": "Quantity is not valid.",
+            "path": [
+              "lines",
+              0,
+              "qty"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].qty",
+              "title": "Quantity"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Quantity is not valid.",
+            "path": [
+              "lines",
+              2,
+              "qty"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].qty",
+              "title": "Quantity"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[].qty",
+            1
+          ],
+          [
+            "lines[].qty",
+            2
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[].qty",
+            "path": "lines[].qty",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "lines": [
+            {
+              "qty": 1
+            },
+            {},
+            {
+              "qty": 2
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": "Quantity is refused",
+            "path": [
+              "lines",
+              0,
+              "qty"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].qty",
+              "title": "Quantity"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Quantity is refused",
+            "path": [
+              "lines",
+              2,
+              "qty"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].qty",
+              "title": "Quantity"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[].qty",
+            1
+          ],
+          [
+            "lines[].qty",
+            2
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[].qty",
+            "path": "lines[].qty",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "lines": [
+            {
+              "qty": 1
+            },
+            {},
+            {
+              "qty": 2
+            }
+          ]
+        },
+        "field": "lines.2.qty",
+        "value": 2,
+        "issues": [
+          {
+            "message": "Quantity is refused",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].qty",
+              "title": "Quantity"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[].qty",
+            2
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[]",
+            "path": "lines[]",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "lines": [
+            {
+              "qty": 1
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": "Lines is not valid.",
+            "path": [
+              "lines",
+              0
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[]",
+              "title": "Lines"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[]",
+            {
+              "qty": 1
+            }
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[]",
+            "path": "lines[]",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "lines": [
+            {
+              "qty": 1
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": "Lines is refused",
+            "path": [
+              "lines",
+              0
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[]",
+              "title": "Lines"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[]",
+            {
+              "qty": 1
+            }
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[]",
+            "path": "lines[]",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "lines": [
+            {
+              "qty": 1
+            }
+          ]
+        },
+        "field": "lines.0",
+        "value": {
+          "qty": 1
+        },
+        "issues": [
+          {
+            "message": "Lines is refused",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "lines[]",
+              "title": "Lines"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[]",
+            {
+              "qty": 1
+            }
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[].words",
+            "path": "lines[].words",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "lines": [
+            {
+              "words": "a"
+            },
+            {
+              "kind": "gift",
+              "words": "b"
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": "Value at \"lines.0.words\" is not allowed.",
+            "path": [
+              "lines",
+              0,
+              "words"
+            ],
+            "code": "additionalProperties",
+            "params": {
+              "key": "words"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Gift words is not valid.",
+            "path": [
+              "lines",
+              1,
+              "words"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].words",
+              "title": "Gift words"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[].words",
+            "b"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[].words",
+            "path": "lines[].words",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "lines": [
+            {
+              "words": "a"
+            },
+            {
+              "kind": "gift",
+              "words": "b"
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": "Value at \"lines.0.words\" is not allowed.",
+            "path": [
+              "lines",
+              0,
+              "words"
+            ],
+            "code": "additionalProperties",
+            "params": {
+              "key": "words"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Gift words is refused",
+            "path": [
+              "lines",
+              1,
+              "words"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].words",
+              "title": "Gift words"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[].words",
+            "b"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[].words",
+            "path": "lines[].words",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "lines": [
+            {
+              "words": "a"
+            },
+            {
+              "kind": "gift",
+              "words": "b"
+            }
+          ]
+        },
+        "field": "lines.1.words",
+        "value": "b",
+        "issues": [
+          {
+            "message": "Gift words is refused",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].words",
+              "title": "Gift words"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[].words",
+            "b"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "from.city",
+            "path": "from.city",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "from": {
+            "city": "Delft",
+            "zip": "1"
+          }
+        },
+        "issues": [
+          {
+            "message": "No trips to City",
+            "path": [
+              "from",
+              "city"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "from.city",
+              "title": "City"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "from.city",
+            "Delft"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "from.city",
+            "path": "from.city",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "from": {
+            "city": "Delft",
+            "zip": "1"
+          }
+        },
+        "issues": [
+          {
+            "message": "City is refused",
+            "path": [
+              "from",
+              "city"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "from.city",
+              "title": "City"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "from.city",
+            "Delft"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "from.city",
+            "path": "from.city",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "from": {
+            "city": "Delft",
+            "zip": "1"
+          }
+        },
+        "field": "from.city",
+        "value": "Delft",
+        "issues": [
+          {
+            "message": "City is refused",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "from.city",
+              "title": "City"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "from.city",
+            "Delft"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "labels.*",
+            "path": "labels.*",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "labels": {
+            "nl": "a",
+            "a.b": "b"
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"labels.nl\" is not valid.",
+            "path": [
+              "labels",
+              "nl"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "labels.*",
+              "key": "nl"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Value at \"labels[\\\"a.b\\\"]\" is not valid.",
+            "path": [
+              "labels",
+              "a.b"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "labels.*",
+              "key": "a.b"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "labels.*",
+            "a"
+          ],
+          [
+            "labels.*",
+            "b"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "labels.*",
+            "path": "labels.*",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "labels": {
+            "nl": "a",
+            "a.b": "b"
+          }
+        },
+        "issues": [
+          {
+            "message": " is refused",
+            "path": [
+              "labels",
+              "nl"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "labels.*",
+              "key": "nl"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": " is refused",
+            "path": [
+              "labels",
+              "a.b"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "labels.*",
+              "key": "a.b"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "labels.*",
+            "a"
+          ],
+          [
+            "labels.*",
+            "b"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "labels.*",
+            "path": "labels.*",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "labels": {
+            "nl": "a",
+            "a.b": "b"
+          }
+        },
+        "field": "labels.nl",
+        "value": "a",
+        "issues": [
+          {
+            "message": " is refused",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "labels.*",
+              "key": "nl"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "labels.*",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "pay.number",
+            "path": "pay.number",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "pay": {
+            "by": "bank",
+            "number": "1"
+          }
+        },
+        "issues": [
+          {
+            "message": "Account is not valid.",
+            "path": [
+              "pay",
+              "number"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "pay.number",
+              "title": "Account"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "pay.number",
+            "1"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "pay.number",
+            "path": "pay.number",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "pay": {
+            "by": "bank",
+            "number": "1"
+          }
+        },
+        "issues": [
+          {
+            "message": "Account is refused",
+            "path": [
+              "pay",
+              "number"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "pay.number",
+              "title": "Account"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "pay.number",
+            "1"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "pay.number",
+            "path": "pay.number",
+            "answer": false,
+            "message": "{title} is refused"
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "pay": {
+            "by": "bank",
+            "number": "1"
+          }
+        },
+        "field": "pay.number",
+        "value": "1",
+        "issues": [
+          {
+            "message": "Account is refused",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "pay.number",
+              "title": "Account"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "pay.number",
+            "1"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "labels.*",
+            "path": "labels.*",
+            "answer": false,
+            "message": "{key} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "labels": {
+            "nl": "a"
+          }
+        },
+        "issues": [
+          {
+            "message": "nl is refused",
+            "path": [
+              "labels",
+              "nl"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "labels.*",
+              "key": "nl"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "labels.*",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "labels.*",
+            "path": "labels.*",
+            "answer": {
+              "params": {
+                "key": "mine"
+              }
+            },
+            "message": "{key} is refused"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "labels": {
+            "nl": "a"
+          }
+        },
+        "issues": [
+          {
+            "message": "mine is refused",
+            "path": [
+              "labels",
+              "nl"
+            ],
+            "code": "refine",
+            "params": {
+              "key": "mine",
+              "refine": "labels.*"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "labels.*",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "email",
+            "path": "email",
+            "answer": false
+          },
+          {
+            "key": "from.city",
+            "path": "from.city",
+            "answer": false
+          },
+          {
+            "key": "lines[].qty",
+            "path": "lines[].qty",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "lines": []
+        },
+        "issues": [],
+        "asked": [],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "secret",
+            "path": "secret",
+            "answer": false
+          },
+          {
+            "key": "from.zip",
+            "path": "from.zip",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "secret": "a",
+          "from": {
+            "zip": "1"
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"from.zip\" is not valid.",
+            "path": [
+              "from",
+              "zip"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "from.zip"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "from.zip",
+            "1"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "from",
+            "path": "from",
+            "answer": false
+          },
+          {
+            "key": "from.zip",
+            "path": "from.zip",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "note": "home",
+          "from": {
+            "zip": "1"
+          }
+        },
+        "issues": [],
+        "asked": [],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "maybe",
+            "path": "maybe",
+            "answer": false
+          },
+          {
+            "key": "whole",
+            "path": "",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "maybe": null
+        },
+        "issues": [
+          {
+            "message": "Value at \"maybe\" must be string,null (got null).",
+            "path": [
+              "maybe"
+            ],
+            "code": "type",
+            "params": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "received": "null"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "note",
+            "path": "note",
+            "answer": false
+          },
+          {
+            "key": "email",
+            "path": "email",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "note": "a long one",
+          "email": "a"
+        },
+        "issues": [
+          {
+            "message": "Value at \"note\" must be at most 4 characters long (got 10).",
+            "path": [
+              "note"
+            ],
+            "code": "maxLength",
+            "params": {
+              "maxLength": 4,
+              "length": 10
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Email is taken",
+            "path": [
+              "email"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "email",
+              "title": "Email"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "email",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "from"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "from": {
+            "city": 1
+          }
+        },
+        "issues": [
+          {
+            "message": "City must be text.",
+            "path": [
+              "from",
+              "city"
+            ],
+            "code": "type",
+            "params": {
+              "type": "string",
+              "received": "number",
+              "title": "City"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "from.zip"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "from": {
+            "zip": 1
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"from.zip\" must be a string (got number).",
+            "path": [
+              "from",
+              "zip"
+            ],
+            "code": "type",
+            "params": {
+              "type": "string",
+              "received": "number"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "from.zip"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "from": {
+            "city": 1
+          }
+        },
+        "issues": [
+          {
+            "message": "City must be text.",
+            "path": [
+              "from",
+              "city"
+            ],
+            "code": "type",
+            "params": {
+              "type": "string",
+              "received": "number",
+              "title": "City"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Value at \"total\" is not valid.",
+            "path": [
+              "total"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "total"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "total",
+            1
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "from.zip"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "note": "a long one"
+        },
+        "issues": [
+          {
+            "message": "Value at \"note\" must be at most 4 characters long (got 10).",
+            "path": [
+              "note"
+            ],
+            "code": "maxLength",
+            "params": {
+              "maxLength": 4,
+              "length": 10
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Value at \"total\" is not valid.",
+            "path": [
+              "total"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "total"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "total",
+            1
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "lines.1.qty"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "lines": [
+            {},
+            {
+              "qty": "x"
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": "Quantity must be a whole number.",
+            "path": [
+              "lines",
+              1,
+              "qty"
+            ],
+            "code": "type",
+            "params": {
+              "type": "integer",
+              "received": "string",
+              "title": "Quantity"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "lines.1.qty"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "lines": [
+            {
+              "qty": "x"
+            },
+            {}
+          ]
+        },
+        "issues": [
+          {
+            "message": "Quantity must be a whole number.",
+            "path": [
+              "lines",
+              0,
+              "qty"
+            ],
+            "code": "type",
+            "params": {
+              "type": "integer",
+              "received": "string",
+              "title": "Quantity"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Value at \"total\" is not valid.",
+            "path": [
+              "total"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "total"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "total",
+            1
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "lines[].qty"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "lines": [
+            {},
+            {
+              "qty": "x"
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": "Quantity must be a whole number.",
+            "path": [
+              "lines",
+              1,
+              "qty"
+            ],
+            "code": "type",
+            "params": {
+              "type": "integer",
+              "received": "string",
+              "title": "Quantity"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "lines[].qty"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "lines": [
+            {
+              "kind": 1
+            }
+          ]
+        },
+        "issues": [
+          {
+            "message": "Value at \"lines.0.kind\" must be a string (got number).",
+            "path": [
+              "lines",
+              0,
+              "kind"
+            ],
+            "code": "type",
+            "params": {
+              "type": "string",
+              "received": "number"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Value at \"total\" is not valid.",
+            "path": [
+              "total"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "total"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "total",
+            1
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "lines[].qty"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "lines": [
+            {},
+            {},
+            {},
+            {}
+          ]
+        },
+        "issues": [
+          {
+            "message": "Lines must have at most 3 items.",
+            "path": [
+              "lines"
+            ],
+            "code": "maxItems",
+            "params": {
+              "maxItems": 3,
+              "count": 4,
+              "title": "Lines"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Value at \"total\" is not valid.",
+            "path": [
+              "total"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "total"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "total",
+            1
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "labels.*"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "labels": {
+            "a": 1
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"labels.a\" must be a string (got number).",
+            "path": [
+              "labels",
+              "a"
+            ],
+            "code": "type",
+            "params": {
+              "type": "string",
+              "received": "number",
+              "key": "a"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "labels.a"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "labels": {
+            "a": 1
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"labels.a\" must be a string (got number).",
+            "path": [
+              "labels",
+              "a"
+            ],
+            "code": "type",
+            "params": {
+              "type": "string",
+              "received": "number",
+              "key": "a"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "labels.a"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1,
+          "labels": {
+            "b": 1
+          }
+        },
+        "issues": [
+          {
+            "message": "Value at \"labels.b\" must be a string (got number).",
+            "path": [
+              "labels",
+              "b"
+            ],
+            "code": "type",
+            "params": {
+              "type": "string",
+              "received": "number",
+              "key": "b"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Value at \"total\" is not valid.",
+            "path": [
+              "total"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "total"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "total",
+            1
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "first",
+            "path": "email",
+            "answer": true
+          },
+          {
+            "key": "second",
+            "path": "email",
+            "answer": false
+          },
+          {
+            "key": "third",
+            "path": "email",
+            "answer": false
+          },
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false
+          },
+          {
+            "key": "whole",
+            "path": "",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "email": "a",
+          "total": 1
+        },
+        "issues": [
+          {
+            "message": "Email is taken",
+            "path": [
+              "email"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "second",
+              "title": "Email"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Value at \"total\" is not valid.",
+            "path": [
+              "total"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "total"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Value is not valid.",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "whole"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "first",
+            "a"
+          ],
+          [
+            "second",
+            "a"
+          ],
+          [
+            "total",
+            1
+          ],
+          [
+            "whole",
+            {
+              "email": "a",
+              "total": 1
+            }
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "email",
+            "path": "email",
+            "answer": false,
+            "message": "Not {title}, says {refine}"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "email": "a"
+        },
+        "issues": [
+          {
+            "message": "Not Email, says email",
+            "path": [
+              "email"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "email",
+              "title": "Email"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "email",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "email",
+            "path": "email",
+            "answer": {
+              "params": {
+                "title": "mine",
+                "refine": "mine",
+                "range": {
+                  "from": 1
+                },
+                "most": 3,
+                "open": false
+              }
+            },
+            "message": "{title} {refine} {range} {most} {open} {none}"
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "email": "a"
+        },
+        "issues": [
+          {
+            "message": "Email email {\"from\":1} 3 false ",
+            "path": [
+              "email"
+            ],
+            "code": "refine",
+            "params": {
+              "range": {
+                "from": 1
+              },
+              "most": 3,
+              "open": false,
+              "refine": "email",
+              "title": "Email"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "email",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": {
+              "params": {}
+            }
+          }
+        ],
+        "optionSources": [],
+        "value": {
+          "total": 1
+        },
+        "issues": [
+          {
+            "message": "Value at \"total\" is not valid.",
+            "path": [
+              "total"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "total"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "total",
+            1
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "from",
+            "path": "from",
+            "answer": false
+          },
+          {
+            "key": "from.zip",
+            "path": "from.zip",
+            "answer": false
+          },
+          {
+            "key": "email",
+            "path": "email",
+            "answer": false
+          },
+          {
+            "key": "whole",
+            "path": "",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "email": "a",
+          "from": {
+            "city": "Delft"
+          }
+        },
+        "field": "from",
+        "value": {
+          "zip": "1"
+        },
+        "issues": [
+          {
+            "message": "Value is not valid.",
+            "path": [],
+            "code": "refine",
+            "params": {
+              "refine": "from"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Value at \"zip\" is not valid.",
+            "path": [
+              "zip"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "from.zip"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "from",
+            {
+              "zip": "1"
+            }
+          ],
+          [
+            "from.zip",
+            "1"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "inside",
+            "path": "from.zip",
+            "answer": true,
+            "reads": [
+              "from.city"
+            ]
+          },
+          {
+            "key": "outside",
+            "path": "from.zip",
+            "answer": true,
+            "reads": [
+              "email"
+            ]
+          },
+          {
+            "key": "both",
+            "path": "from.zip",
+            "answer": true,
+            "reads": [
+              "from.city",
+              "email"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "field": "from",
+        "value": {
+          "zip": "1",
+          "city": "Delft"
+        },
+        "issues": [],
+        "asked": [
+          [
+            "inside",
+            "1"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "itsRow",
+            "path": "lines[].qty",
+            "answer": true,
+            "reads": [
+              "lines[].kind"
+            ]
+          },
+          {
+            "key": "oneRow",
+            "path": "lines[].qty",
+            "answer": true,
+            "reads": [
+              "lines.1.kind"
+            ]
+          },
+          {
+            "key": "sameRow",
+            "path": "lines.1.qty",
+            "answer": true,
+            "reads": [
+              "lines.1.kind"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "field": "lines.1",
+        "value": {
+          "kind": "a",
+          "qty": 1
+        },
+        "issues": [],
+        "asked": [
+          [
+            "oneRow",
+            1
+          ],
+          [
+            "sameRow",
+            1
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "inside",
+            "path": "from.zip",
+            "answer": true,
+            "reads": [
+              "from.city"
+            ]
+          },
+          {
+            "key": "outside",
+            "path": "from.zip",
+            "answer": true,
+            "reads": [
+              "email"
+            ]
+          },
+          {
+            "key": "both",
+            "path": "from.zip",
+            "answer": true,
+            "reads": [
+              "from.city",
+              "email"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "email": "a",
+          "from": {
+            "city": "Delft"
+          },
+          "lines": [
+            {
+              "kind": "a"
+            },
+            {
+              "kind": "a"
+            }
+          ]
+        },
+        "field": "from",
+        "value": {
+          "zip": "1",
+          "city": "Delft"
+        },
+        "issues": [],
+        "asked": [
+          [
+            "inside",
+            "1"
+          ],
+          [
+            "outside",
+            "1"
+          ],
+          [
+            "both",
+            "1"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "itsRow",
+            "path": "lines[].qty",
+            "answer": true,
+            "reads": [
+              "lines[].kind"
+            ]
+          },
+          {
+            "key": "oneRow",
+            "path": "lines[].qty",
+            "answer": true,
+            "reads": [
+              "lines.1.kind"
+            ]
+          },
+          {
+            "key": "sameRow",
+            "path": "lines.1.qty",
+            "answer": true,
+            "reads": [
+              "lines.1.kind"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "input": {
+          "email": "a",
+          "from": {
+            "city": "Delft"
+          },
+          "lines": [
+            {
+              "kind": "a"
+            },
+            {
+              "kind": "a"
+            }
+          ]
+        },
+        "field": "lines.1",
+        "value": {
+          "kind": "a",
+          "qty": 1
+        },
+        "issues": [],
+        "asked": [
+          [
+            "itsRow",
+            1
+          ],
+          [
+            "oneRow",
+            1
+          ],
+          [
+            "sameRow",
+            1
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "lines[].qty",
+            "path": "lines[].qty",
+            "answer": false
+          }
+        ],
+        "optionSources": [],
+        "input": {},
+        "field": "lines",
+        "value": [
+          {
+            "qty": 1
+          },
+          {
+            "qty": 2
+          }
+        ],
+        "issues": [
+          {
+            "message": "Quantity is not valid.",
+            "path": [
+              0,
+              "qty"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].qty",
+              "title": "Quantity"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "Quantity is not valid.",
+            "path": [
+              1,
+              "qty"
+            ],
+            "code": "refine",
+            "params": {
+              "refine": "lines[].qty",
+              "title": "Quantity"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "lines[].qty",
+            1
+          ],
+          [
+            "lines[].qty",
+            2
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [],
+        "optionSources": [
+          {
+            "key": "cities",
+            "path": "from.city",
+            "finds": false
+          },
+          {
+            "key": "tags",
+            "path": "tags[]",
+            "finds": false,
+            "message": "No such tag"
+          },
+          {
+            "key": "emails",
+            "path": "email",
+            "finds": true
+          }
+        ],
+        "value": {
+          "from": {
+            "city": "Delft"
+          },
+          "tags": [
+            "a"
+          ],
+          "email": "a"
+        },
+        "issues": [
+          {
+            "message": "City is not one of its choices.",
+            "path": [
+              "from",
+              "city"
+            ],
+            "code": "enum",
+            "params": {
+              "optionSource": "cities",
+              "title": "City"
+            },
+            "schema": "trip"
+          },
+          {
+            "message": "No such tag",
+            "path": [
+              "tags",
+              0
+            ],
+            "code": "enum",
+            "params": {
+              "optionSource": "tags",
+              "title": "Tags"
+            },
+            "schema": "trip"
+          }
+        ],
+        "asked": [
+          [
+            "cities",
+            "Delft"
+          ],
+          [
+            "tags",
+            "a"
+          ],
+          [
+            "emails",
+            "a"
+          ]
+        ],
+        "dependents": {}
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "total",
+            "path": "total",
+            "answer": false,
+            "reads": [
+              "lines[].qty",
+              "from"
+            ]
+          },
+          {
+            "key": "lines[].words",
+            "path": "lines[].words",
+            "answer": false
+          }
+        ],
+        "optionSources": [
+          {
+            "key": "tags",
+            "path": "tags[]",
+            "finds": true,
+            "reads": [
+              "email"
+            ]
+          }
+        ],
+        "value": {},
+        "issues": [],
+        "asked": [],
+        "dependents": {
+          "lines.1.qty": [
+            "total"
+          ],
+          "lines": [
+            "total"
+          ],
+          "from.city": [
+            "from.zip",
+            "total"
+          ],
+          "email": [
+            "tags[]"
+          ],
+          "note": [
+            "from",
+            "from.zip",
+            "from.city"
+          ],
+          "total": []
+        }
+      },
+      {
+        "schema": "trip",
+        "refine": [
+          {
+            "key": "tags[]",
+            "path": "tags[]",
+            "answer": true,
+            "reads": [
+              "tags[]"
+            ]
+          }
+        ],
+        "optionSources": [],
+        "value": {},
+        "issues": [],
+        "asked": [],
+        "dependents": {
+          "tags.0": [
+            "tags[]"
+          ],
+          "tags": []
+        }
       }
     ]
   }
