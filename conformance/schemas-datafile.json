@@ -4,7 +4,7 @@
   "datafile": {
     "schemaVersion": "4",
     "featurevisorVersion": "4.21.0",
-    "revision": "LvkhMTC2TH",
+    "revision": "dQODSlH4BZ",
     "segments": {
       "netherlands": {
         "conditions": "{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}"
@@ -220,6 +220,28 @@
                 "value": "customsDescription"
               }
             ]
+          }
+        ]
+      },
+      "contact": {
+        "hash": "JPMn16TfzK",
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "blank": "absent"
+          },
+          "phone": {
+            "type": "string",
+            "blank": "absent"
+          }
+        },
+        "issues": [
+          {
+            "key": "unreachable",
+            "conditions": "[{\"input\":\"email\",\"operator\":\"notExists\"},{\"input\":\"phone\",\"operator\":\"notExists\"}]",
+            "path": "phone",
+            "message": "Give an email address or a phone number"
           }
         ]
       },
@@ -6705,6 +6727,112 @@
       },
       "field": "fee",
       "value": 11,
+      "issues": []
+    },
+    {
+      "schema": "checkout",
+      "input": {},
+      "field": "billing.city",
+      "value": "",
+      "issues": []
+    },
+    {
+      "schema": "checkout",
+      "input": {},
+      "field": "billing.city",
+      "value": null,
+      "issues": []
+    },
+    {
+      "schema": "checkout",
+      "input": {
+        "billing": {
+          "city": ""
+        }
+      },
+      "field": "billing.city",
+      "value": "",
+      "issues": []
+    },
+    {
+      "schema": "checkout",
+      "input": {
+        "billing": {
+          "country": "NL"
+        }
+      },
+      "field": "billing.city",
+      "value": "",
+      "issues": [
+        {
+          "message": "Value is required.",
+          "path": [],
+          "code": "required",
+          "params": {
+            "key": "city"
+          },
+          "schema": "checkout"
+        }
+      ]
+    },
+    {
+      "schema": "household",
+      "input": {},
+      "field": "home.city",
+      "value": "",
+      "issues": [
+        {
+          "message": "Value is required.",
+          "path": [],
+          "code": "required",
+          "params": {
+            "key": "city"
+          },
+          "schema": "household"
+        }
+      ]
+    },
+    {
+      "schema": "contact",
+      "input": {},
+      "field": "phone",
+      "value": "",
+      "issues": [
+        {
+          "message": "Give an email address or a phone number",
+          "path": [],
+          "code": "refine",
+          "params": {
+            "refine": "unreachable"
+          },
+          "schema": "contact"
+        }
+      ]
+    },
+    {
+      "schema": "contact",
+      "input": {},
+      "field": "phone",
+      "value": null,
+      "issues": [
+        {
+          "message": "Give an email address or a phone number",
+          "path": [],
+          "code": "refine",
+          "params": {
+            "refine": "unreachable"
+          },
+          "schema": "contact"
+        }
+      ]
+    },
+    {
+      "schema": "contact",
+      "input": {
+        "email": "user-1@example.com"
+      },
+      "field": "phone",
+      "value": "",
       "issues": []
     }
   ],

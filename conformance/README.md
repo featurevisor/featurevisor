@@ -592,6 +592,8 @@ idiom.
   whole value does, and reports at a path that starts at the field. An entry
   about another field reports nothing there. A field handle outside a view runs
   no entry of the objects around it, since it has no input to judge one on.
+  An entry reports at a field that is empty too, and a field an optional object
+  requires is asked for only once that object holds a value.
 - `formsUnderMutations` has a `datafile` of its own, whose variants mutations
   append for a segment and for a field's value. Each case reads its raw `body`
   with `fromFormData` on the handle of `schema`, given `{ context }`, and

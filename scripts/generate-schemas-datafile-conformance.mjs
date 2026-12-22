@@ -487,6 +487,16 @@ const viewFields = [
   ["transfer", { currency: "eur", method: "card" }, "amount", 2],
   ["transfer", { amount: 20, currency: "eur", method: "bank" }, "fee", 11],
   ["transfer", { amount: 20, currency: "sek", method: "bank" }, "fee", 11],
+  // An optional object nobody filled in asks for none of its fields, and one with a value for those it requires.
+  ["checkout", {}, "billing.city", ""],
+  ["checkout", {}, "billing.city", null],
+  ["checkout", { billing: { city: "" } }, "billing.city", ""],
+  ["checkout", { billing: { country: "NL" } }, "billing.city", ""],
+  ["household", {}, "home.city", ""],
+  // An entry can report at a field that is empty.
+  ["contact", {}, "phone", ""],
+  ["contact", {}, "phone", null],
+  ["contact", { email: "user-1@example.com" }, "phone", ""],
 ].map(([schema, input, field, value]) => {
   const handle = createSchemas(createFeaturevisor({ datafile, logLevel: "fatal" }))
     .get(schema)
