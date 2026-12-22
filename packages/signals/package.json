@@ -1,7 +1,7 @@
 {
   "name": "@featurevisor/signals",
   "sideEffects": false,
-  "version": "4.19.0",
+  "version": "4.22.0",
   "description": "Reactive values for Featurevisor flags, variables and packages, for any signals library, React and Vue",
   "main": "cjs/index.js",
   "module": "esm/index.js",
@@ -92,7 +92,7 @@
     "url": "https://github.com/featurevisor/featurevisor/issues"
   },
   "dependencies": {
-    "@featurevisor/types": "4.19.0"
+    "@featurevisor/types": "4.22.0"
   },
   "peerDependencies": {
     "@featurevisor/sdk": "^4.13.0",
@@ -117,7 +117,7 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "@featurevisor/sdk": "4.19.0",
+    "@featurevisor/sdk": "4.22.0",
     "@preact/signals-core": "1.14.5",
     "@testing-library/react": "^16.3.2",
     "@vue/test-utils": "^2.4.11",

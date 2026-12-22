@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.22.0](https://github.com/featurevisor/featurevisor/compare/v4.21.0...v4.22.0) (2026-12-22)
+
+**Note:** Version bump only for package @featurevisor/example-sets
+
+
+
+
+
 ## [4.21.0](https://github.com/featurevisor/featurevisor/compare/v4.20.0...v4.21.0) (2026-12-16)
 
 **Note:** Version bump only for package @featurevisor/example-sets

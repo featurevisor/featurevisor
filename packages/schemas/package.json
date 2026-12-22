@@ -1,7 +1,7 @@
 {
   "name": "@featurevisor/schemas",
   "sideEffects": false,
-  "version": "4.19.0",
+  "version": "4.22.0",
   "description": "Validate data against Featurevisor schemas delivered in datafiles, with Standard Schema handles, messages and form helpers",
   "main": "cjs/index.js",
   "module": "esm/index.js",
@@ -62,14 +62,14 @@
     "url": "https://github.com/featurevisor/featurevisor/issues"
   },
   "dependencies": {
-    "@featurevisor/types": "4.19.0"
+    "@featurevisor/types": "4.22.0"
   },
   "peerDependencies": {
     "@featurevisor/sdk": "^4.17.0"
   },
   "license": "MIT",
   "devDependencies": {
-    "@featurevisor/sdk": "4.19.0",
+    "@featurevisor/sdk": "4.22.0",
     "jest-environment-jsdom": "^30.4.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
