@@ -72,6 +72,45 @@ interface ConstraintsWalker {
   child(key: string): ConstraintsWalker;
 }
 
+/** The parts of a handle `namesField` reads. */
+interface NamedWalker {
+  readonly renderAs: unknown;
+  fieldKeys(): ReadonlyArray<string>;
+  field(path: string): NamedWalker;
+  child(key: string): NamedWalker;
+}
+
+/**
+ * Whether each step of a path leads somewhere, so a misspelt one does not read
+ * as a field with no constraints. Text is a key the value holds, a field the
+ * object lists, or a key whose values the schema describes. A number is a row
+ * the value holds, or any row of a list, since a form can add it.
+ */
+function namesField(
+  view: NamedWalker,
+  value: unknown,
+  path: ReadonlyArray<string | number>,
+): boolean {
+  let at = view;
+  let held = value;
+  for (const step of path) {
+    const isRow = typeof step === "number";
+    const container =
+      typeof held === "object" && held !== null && Array.isArray(held) === isRow ? held : undefined;
+    const holds = container !== undefined && Object.prototype.hasOwnProperty.call(container, step);
+    if (isRow && !holds) {
+      const list = at.renderAs === "list" || at.renderAs === "multiselect";
+      if (!list || !Number.isInteger(step) || step < 0) return false;
+    }
+    const next = isRow ? at.field(String(step)) : at.child(String(step));
+    if (!isRow && !holds && !at.fieldKeys().includes(String(step)) && next.renderAs === undefined)
+      return false;
+    held = holds ? (container as Record<string | number, unknown>)[step] : undefined;
+    at = next;
+  }
+  return true;
+}
+
 /**
  * A field's constraints as a form reads them from a view: the object holding
  * it lists them by key, so a row's field reads its row's, and the value
@@ -83,11 +122,6 @@ function constraintsAt(
   view: ConstraintsWalker,
   path: ReadonlyArray<string | number>,
 ): Record<string, unknown> {
-  // Lint says so too, for a spec run before it.
-  if (!Array.isArray(path))
-    throw new Error(
-      `A \`path\` in expectedConstraints is a list, such as [address, city], not ${JSON.stringify(path)}.`,
-    );
   // The value itself, which an object's constraints, listed by field, are not about.
   if (path.length === 0)
     return view.renderAs === "object" ? {} : (view.constraints as Record<string, unknown>) || {};
@@ -127,7 +161,12 @@ function excludedIn(
   found: Array<Array<string | number>> = [],
 ): Array<Array<string | number>> {
   const isObject = typeof value === "object" && value !== null && !Array.isArray(value);
-  if (isObject || path.length === 0) {
+  if (Array.isArray(value) && handle.renderAs === "list")
+    value.forEach((row, index) => {
+      if (typeof row === "object" && row !== null)
+        excludedIn(handle.field(String(index)), row, [...path, index], found);
+    });
+  else if (isObject || path.length === 0) {
     const keys = [...handle.fieldKeys()];
     if (isObject)
       for (const key of Object.keys(value as object)) if (!keys.includes(key)) keys.push(key);
@@ -138,11 +177,6 @@ function excludedIn(
       else if (typeof own === "object" && own !== null)
         excludedIn(child, own, [...path, key], found);
     }
-  } else if (Array.isArray(value) && handle.renderAs === "list") {
-    value.forEach((row, index) => {
-      if (typeof row === "object" && row !== null)
-        excludedIn(handle.field(String(index)), row, [...path, index], found);
-    });
   }
   return found;
 }
@@ -191,6 +225,8 @@ export async function testSchema(
 
     // What a form reads at each expected field, through `withInput`, compared once validated.
     let constraintsFound: Array<Record<string, unknown>> = [];
+    // The expected entries whose path names no field, by their place in the list.
+    const unnamed: boolean[] = [];
     // The fields the view leaves out, compared once validated.
     let excludedFound: Array<Array<string | number>> = [];
 
@@ -226,9 +262,21 @@ export async function testSchema(
           ? s.get(test.schema).withInput(assertion.value)
           : undefined;
       if (view && assertion.expectedConstraints) {
-        constraintsFound = assertion.expectedConstraints.map((expected) =>
-          constraintsAt(view as unknown as ConstraintsWalker, expected.path),
-        );
+        constraintsFound = assertion.expectedConstraints.map((expected, index) => {
+          // Lint says so too, for a spec run before it.
+          if (!Array.isArray(expected.path))
+            throw new Error(
+              `A \`path\` in expectedConstraints is a list, such as [address, city], not ${JSON.stringify(expected.path)}.`,
+            );
+          unnamed[index] = !namesField(
+            view as unknown as NamedWalker,
+            assertion.value,
+            expected.path,
+          );
+          return unnamed[index]
+            ? {}
+            : constraintsAt(view as unknown as ConstraintsWalker, expected.path);
+        });
       }
       if (view && assertion.expectedExcluded)
         excludedFound = excludedIn(view as unknown as ExcludedWalker, assertion.value);
@@ -274,6 +322,10 @@ export async function testSchema(
     if (datafile && assertion.expectedConstraints) {
       const lines: string[] = [];
       assertion.expectedConstraints.forEach((expected, index) => {
+        if (unnamed[index]) {
+          lines.push(`       ${JSON.stringify(expected.path)} names no field`);
+          return;
+        }
         const actual = constraintsFound[index] || {};
         // In one order, whatever order the spec wrote them in, so every runner says the same.
         for (const member of CONSTRAINT_ORDER) {

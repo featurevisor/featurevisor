@@ -380,6 +380,109 @@ assertions:
     expect(result.assertions).toEqual([{ passed: true, errors: [] }]);
   });
 
+  test("expectedConstraints fails on a path that names no field", async () => {
+    const files = {
+      "schemas/order.yml": `description: An order
+
+tags:
+  - web
+
+type: object
+
+properties:
+  name:
+    type: string
+  items:
+    type: array
+    items:
+      type: object
+      properties:
+        note:
+          type: string
+  labels:
+    type: object
+    additionalProperties:
+      type: string
+  extras:
+    type: object
+    additionalProperties: true
+  payment:
+    type: object
+    oneOf:
+      - type: object
+        properties:
+          method:
+            const: card
+          cardToken:
+            type: string
+      - type: object
+        properties:
+          method:
+            const: bank
+          iban:
+            type: string
+`,
+    };
+    const spec = (paths: string[]) => `schema: order
+
+assertions:
+  - environment: production
+    value:
+      name: Ada
+      extras:
+        colour: red
+      payment:
+        method: card
+    expectedConstraints:
+${paths.map((at) => `      - path: ${at}\n        required: false`).join("\n")}
+`;
+
+    const named = await run(
+      spec([
+        "[]",
+        "[name]",
+        "[items, 7, note]",
+        "[labels, any]",
+        "[extras, colour]",
+        "[payment, cardToken]",
+        // Another variant's field, which is excluded now and still a field.
+        "[payment, iban]",
+      ]),
+      files,
+    );
+    expect(named.assertions).toEqual([{ passed: true, errors: [] }]);
+
+    const unnamed = await run(
+      spec([
+        "[nmae]",
+        "[items, 7, nte]",
+        "[name, 0]",
+        "[name, first]",
+        "[items, note]",
+        "[extras, size]",
+        "[payment, nope]",
+      ]),
+      files,
+    );
+    expect(unnamed.assertions).toEqual([
+      {
+        passed: false,
+        errors: [
+          [
+            "The constraints differ from expectedConstraints:",
+            '["nmae"] names no field',
+            '["items",7,"nte"] names no field',
+            '["name",0] names no field',
+            '["name","first"] names no field',
+            '["items","note"] names no field',
+            '["extras","size"] names no field',
+            '["payment","nope"] names no field',
+          ].join("\n       "),
+        ],
+      },
+    ]);
+  });
+
   test("expectedExcluded lists every field the view leaves out, rows and another variant's included", async () => {
     const booking = `description: A booking
 
@@ -497,6 +600,66 @@ assertions:
         'The excluded fields differ from expectedExcluded:\n       missing: ["company"]\n       unexpected: ["guests",0,"passportNumber"]\n       unexpected: ["guests",0,"visa"]',
       ],
     });
+  });
+
+  test("expectedExcluded walks the rows of a schema that is a list", async () => {
+    const result = await run(
+      `schema: guests
+
+assertions:
+  - environment: production
+    value:
+      - kind: child
+        age: 7
+      - kind: adult
+    expectedExcluded:
+      - [1, age]
+
+  - description: Wrong on purpose
+    environment: production
+    value:
+      - kind: adult
+    expectedExcluded: []
+`,
+      {
+        "schemas/guests.yml": `description: The guests of a booking
+
+tags:
+  - web
+
+type: array
+
+items:
+  type: object
+  properties:
+    kind:
+      type: string
+      enum:
+        - adult
+        - child
+    age:
+      type: integer
+      excluded: true
+  mutations:
+    - key: child
+      conditions:
+        - input: kind
+          operator: equals
+          value: child
+      mutate:
+        properties.age.excluded: false
+`,
+      },
+    );
+
+    expect(result.lint).toEqual([]);
+    expect(result.assertions).toEqual([
+      { passed: true, errors: [] },
+      {
+        passed: false,
+        errors: ['The excluded fields differ from expectedExcluded:\n       unexpected: [0,"age"]'],
+      },
+    ]);
   });
 
   test("sticky values say what a flag and a variable the schema reads answer", async () => {

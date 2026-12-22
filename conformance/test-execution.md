@@ -266,8 +266,9 @@ schema specs but cannot load its schemas package fails each schema case saying
 what is missing. A schema spec's owner is `schema`, and its
 `_test.entityType` is `schema`. Each assertion has an optional `environment`,
 `target`, `context`, `stickyFeatures` and `stickyVariables`, the `value` to
-validate, and one or more of `expectedToBeValid`, `expectedIssues` and
-`expectedConstraints`, with `_case` as other assertions have.
+validate, and one or more of `expectedToBeValid`, `expectedIssues`,
+`expectedConstraints` and `expectedExcluded`, with `_case` as other assertions
+have.
 
 Select the datafile of the assertion's environment and Target as for feature
 assertions, and fail the case when it is missing. A datafile without the schema
@@ -280,24 +281,77 @@ without a target, leaving out `for environment "<environment>"` without an
 environment. Otherwise create an SDK instance from that datafile
 with the assertion's context and sticky values, a schemas instance on it, and
 validate the value.
+
+Report the spec with `type: "schema"`, and each failed comparison as an error of
+type `schema`, in the order of the sections below. Schema specs select no
+features or variables for coverage. Every JSON value and path in a message is
+written compactly, with no spaces, and each line under a header is indented by
+seven spaces.
+
+### `expectedToBeValid` and `expectedIssues`
+
 `expectedToBeValid` compares with whether the value has no issues. Each expected
 issue pairs with one issue found that has every field it gives: the `path`
 exactly, `code`, `mutation`, `message`, and each of its `params` by JSON
-equality. Every issue found must be expected. `expectedConstraints` lists fields by `path`, each with
-the constraints to compare with what the schema's handle says of that field once
-`withInput` has the value, rows by index and an empty path for the value itself:
-`required`, `minLength`, `maxLength`, `min`, `max`, `step` and `multiple`. Only
-those it names are compared, numbers by value, and `required: false` matches a
-field nothing requires. Fail once for them all, with `The constraints differ from
-expectedConstraints:` and a line for each that differs, field by field in the
-order the spec lists them, and within a field in the order above, indented by seven spaces
-as the issues' lines are: the path as JSON, the name, then `expected` and `found`.
-An empty path is the value itself, and an object, whose constraints are listed by
-field, has none of its own. Each line reads such as
-`["taxId"] required: expected true, found false`, with `undefined` for
-one the field does not have. Report the spec with `type:
-"schema"`, and each failed comparison as an error of type `schema`. Schema specs
-select no features or variables for coverage.
+equality. Every issue found must be expected.
+
+### `expectedConstraints`
+
+Each entry names a field by `path`, a list of keys as text and rows as numbers,
+with the constraints to compare with what the schema's handle says of that field
+once `withInput` has the value: `required`, `minLength`, `maxLength`, `min`,
+`max`, `step`, `multiple`, `minItems` and `maxItems`. Only those it names are
+compared, numbers by value, and `required: false` matches a field nothing
+requires.
+
+Every step of a `path` must name something, or the entry fails. Walk the path
+from the handle and the value together, a key with `child` and a row with
+`field`. A step names something when:
+
+- the value there holds it: a key of an object, or a row of a list
+- it is a key that the handle there lists in `fieldKeys`
+- it is a key whose own handle has a `renderAs`, such as one another variant
+  declares or one a schema under `additionalProperties` describes
+- it is a row, zero or more, where the handle renders as `list` or
+  `multiselect`, held by the value or not, since a form can add it
+
+An empty path is the value itself and always names it. Any other step names
+nothing, such as a misspelt field, a key of a string or a key that
+`additionalProperties: true` allows and the value does not hold.
+
+Read the constraints of a named path from the handle of the object that holds
+the field, by the field's key, reached with `field` for each row and `child` for
+each key on the way. A path that ends in a row has none. An empty path reads the
+value's own handle, and an object, whose constraints are listed by field, has
+none of its own.
+
+Fail once for all entries, with `The constraints differ from
+expectedConstraints:` and a line for each difference, entry by entry in the order
+the spec lists them, and within an entry in the order of the names above. A line
+is the path as JSON, the name, then `expected` and `found`, such as
+`["taxId"] required: expected true, found false`, with `undefined` for a
+constraint the field does not have. An entry whose path names nothing gives one
+line instead, `["nmae"] names no field`, and compares nothing.
+
+### `expectedExcluded`
+
+A list of paths that must be every field the view leaves out, and no other, in
+any order. Find them by walking the handle `withInput` gives for the value:
+
+- A list, the value itself or one it holds, is walked row by row in order where
+  the handle renders as `list`, reaching each row that is an object or a list
+  with `field`. A row is never listed itself.
+- At the value itself when it is no such list, and at every object the value
+  holds, take each key in `fieldKeys` of its handle, then each other key the
+  value holds there, in the value's order. Reach each with `child`.
+- A field whose handle is `excluded` is listed, and nothing inside it is walked,
+  whether the value holds it or not. Any other field is walked when the value
+  holds an object or a list there.
+
+Compare paths by their JSON text. Fail with `The excluded fields differ from
+expectedExcluded:`, a line `missing: <path>` for each expected path not found,
+in the order the spec lists them, then a line `unexpected: <path>` for each found
+path not expected, in the order of the walk.
 
 ## Evolution and verification
 

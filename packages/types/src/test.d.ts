@@ -39,13 +39,13 @@ export interface TestExecutionDocument {
   tests: Test[];
 }
 
-/** Added only to normalized test specs when execution metadata is requested. */
 /** What lint refuses in a spec, at a path in its file, such as `[assertions, 1, description]`. */
 export interface TestSpecRefusal {
   path: (string | number)[];
   message: string;
 }
 
+/** Added only to normalized test specs when execution metadata is requested. */
 export interface TestExecutionMetadata {
   source: string;
   set: string | null;
