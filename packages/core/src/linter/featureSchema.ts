@@ -41,6 +41,7 @@ import {
   refineSchemaFormat,
   schemaFormatZodSchema,
   refineArrayItems,
+  additionalPropertiesZodSchema,
 } from "./schema";
 import { refineWithMessage, UNKNOWN_REFERENCE } from "./zodHelpers";
 import { suggestKey } from "./diagnostics";
@@ -1768,7 +1769,7 @@ export function getFeatureZodSchema(
               type: z.union([z.literal("json"), propertyTypeEnum]).optional(),
               items: schemaZodSchema.optional(),
               properties: z.record(z.string(), schemaZodSchema).optional(),
-              additionalProperties: z.union([z.literal(true), schemaZodSchema]).optional(),
+              additionalProperties: additionalPropertiesZodSchema(schemaZodSchema),
               required: z.array(z.string()).optional(),
               enum: z.array(variableValueOrNullZodSchema).optional(),
               const: variableValueOrNullZodSchema.optional(),

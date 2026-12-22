@@ -1,7 +1,12 @@
 import { isRead, READ_KEYWORDS } from "@featurevisor/schemas/internal";
 import { z } from "zod";
 
-import { isSchemaNode, mapSchemaChildren, type SchemaNode } from "../schemaNodes";
+import {
+  forEachSchemaChild,
+  isSchemaNode,
+  mapSchemaChildren,
+  type SchemaNode,
+} from "../schemaNodes";
 import { diagnosticParseOptions } from "./diagnostics";
 
 const pathZodSchema = z.union([z.string(), z.array(z.union([z.string(), z.number()]))]);
@@ -105,12 +110,24 @@ export function readable<T extends z.ZodTypeAny>(literal: T): z.ZodTypeAny {
   });
 }
 
+/** Whether a keyword anywhere in a node reads its value. */
+function hasReads(node: unknown): boolean {
+  if (!isSchemaNode(node)) return false;
+  let found = READ_KEYWORDS.some((keyword) => isRead(node[keyword]));
+  if (!found)
+    forEachSchemaChild(node, (child) => {
+      found = found || hasReads(child);
+    });
+  return found;
+}
+
 /**
  * A schema without the keywords that read their value, for checks that compare
  * what is written: lint cannot know what an application's context will hold.
+ * A node that reads nothing comes back as it is, not as a copy.
  */
 export function withoutReads<T>(node: T): T {
-  if (!isSchemaNode(node)) return node;
+  if (!isSchemaNode(node) || !hasReads(node)) return node;
   let copy = mapSchemaChildren(node, (child) => withoutReads(child)) as SchemaNode;
   for (const keyword of READ_KEYWORDS) {
     if (!isRead(copy[keyword])) continue;

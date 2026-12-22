@@ -6,6 +6,7 @@ import { withEveryField } from "../schemaNodes";
 import { getConditionsZodSchema } from "./conditionSchema";
 import { valueMatchesSchema } from "./featureSchema";
 import { getSchemaZodSchema } from "./schema";
+import { getSchemaAnnotationFindings } from "./schemaAnnotations";
 import { getSchemaMutationFindings } from "./schemaMutations";
 
 const text = { type: "string" };
@@ -427,6 +428,89 @@ describe("variants of a schema", () => {
     expect(withEveryField({ schema: "payment" }, schemasByKey)?.properties).toMatchObject({
       method: { enum: ["card", "bank"] },
     });
+  });
+
+  /** A variant's rules that name the fields `names`, as written beside its own. */
+  const naming = (...names: string[]) => ({
+    required: ["method", ...names],
+    dependentRequired: { cardToken: names },
+    messages: Object.fromEntries(names.map((name) => [name, { required: "Fill it in." }])),
+    annotations: { order: [...names, "cardToken", "method"] },
+  });
+  const findings = (schema: object) => [
+    ...lint(schema),
+    ...getSchemaAnnotationFindings(schema, schemasByKey).errors.map(
+      ({ path, message }) => `${path.join(".")}: ${message}`,
+    ),
+  ];
+  const nested = (more: object) =>
+    payment({
+      oneOf: [
+        branch(
+          "card",
+          { brand: text },
+          {
+            oneOf: ["debit", "credit"].map((sort) => ({
+              type: "object",
+              properties: { sort: { const: sort }, cardToken: text },
+              required: ["sort"],
+              ...(sort === "debit" ? more : {}),
+            })),
+          },
+        ),
+        branch("bank"),
+      ],
+    });
+
+  test.each([
+    [
+      "written in place",
+      payment({
+        oneOf: [branch("card", { cardToken: text }, naming("amount")), branch("bank")],
+      }),
+    ],
+    [
+      "inside another variant",
+      nested({ ...naming("amount", "brand"), annotations: { order: ["amount", "brand"] } }),
+    ],
+    [
+      "reached through a reference",
+      payment({
+        oneOf: [
+          {
+            schema: "card",
+            messages: { amount: { required: "Fill it in." } },
+            annotations: { order: ["amount", "method"] },
+          },
+          branch("bank"),
+        ],
+      }),
+    ],
+  ])("accepts a variant %s whose rules name fields beside the `oneOf`", (_name, schema) => {
+    expect(findings(schema)).toEqual([]);
+  });
+
+  test("refuses a name a variant's rules give that no field has", () => {
+    const found = findings(
+      payment({
+        oneOf: [branch("card", { cardToken: text }, naming("amont")), branch("bank")],
+      }),
+    ).join("\n");
+
+    for (const at of [
+      'oneOf.0.required.1: Unknown required field "amont"',
+      'oneOf.0.dependentRequired.cardToken.0: Unknown field "amont"',
+      'oneOf.0.messages.amont: Unknown field "amont" in messages',
+      "oneOf.0.annotations.order.0: `order` names amont",
+    ])
+      expect(found).toContain(at);
+    expect(found).toContain("Fields: method, cardToken, amount.");
+  });
+
+  test("says to leave `additionalProperties: false` out", () => {
+    expect(lint({ type: "object", properties: {}, additionalProperties: false })).toEqual([
+      "additionalProperties: Leave `additionalProperties: false` out, since an object with `properties` takes no other keys already. To allow others, give `true` or a schema.",
+    ]);
   });
 
   test("a target whose SDKs are older is told of shared fields, and not of variants alone", () => {

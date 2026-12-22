@@ -289,9 +289,10 @@ export function getSchemaAnnotationFindings(
     });
   };
 
-  const checkOrder = (node: Node, value: unknown, at: Path) => {
+  const checkOrder = (node: Node, value: unknown, at: Path, shared: Node) => {
     const object = withEveryField(node, schemas);
-    const properties = object && isSchemaNode(object.properties) ? object.properties : undefined;
+    const own = object && isSchemaNode(object.properties) ? object.properties : undefined;
+    const properties: Node | undefined = own && { ...own, ...shared };
     if (!properties) {
       errors.push({
         path: at,
@@ -399,6 +400,7 @@ export function getSchemaAnnotationFindings(
     path: Path,
     optionVocabulary: Node | undefined,
     scope: Scope,
+    shared: Node,
   ) => {
     for (const [name, value] of Object.entries(annotations)) {
       const at = [...path, name];
@@ -411,7 +413,7 @@ export function getSchemaAnnotationFindings(
         } else if (declares(scope.vocabulary, name)) {
           checkNamed(scope.vocabulary, "annotationsSchema", name, value, at, scope.owner);
         }
-      } else if (name === "order") checkOrder(node, value, at);
+      } else if (name === "order") checkOrder(node, value, at, shared);
       else if (name === "options") checkOptions(node, value, at, optionVocabulary);
       else checkNamed(scope.vocabulary, "annotationsSchema", name, value, at, scope.owner);
     }
@@ -450,6 +452,8 @@ export function getSchemaAnnotationFindings(
     choice: boolean,
     reachable: boolean,
     list: Node | undefined,
+    // For a variant, the fields beside every `oneOf` it sits in, which its value has too.
+    shared: Node = {},
   ) => {
     if (!isSchemaNode(node)) return;
     // An `optionSchema` sits beside the choices it describes, where `options` goes, and nothing inherits it.
@@ -511,7 +515,7 @@ export function getSchemaAnnotationFindings(
       if (!isSchemaNode(node.annotations)) {
         errors.push({ path: at, message: "`annotations` must be a map of names to values." });
       } else if (choice) checkChoice(node.annotations, at, list);
-      else checkField(node, node.annotations, at, optionVocabulary, scope);
+      else checkField(node, node.annotations, at, optionVocabulary, scope, shared);
     }
 
     forEachSchemaChild(node, (child, part) => {
@@ -552,6 +556,7 @@ export function getSchemaAnnotationFindings(
         }
       }
       // `field` stops at a `oneOf`, so nothing inside one is a node a handle reaches.
+      const beside = { ...shared, ...(node.properties as Node | undefined) };
       node.oneOf.forEach((branch, index) =>
         visit(
           branch,
@@ -559,6 +564,7 @@ export function getSchemaAnnotationFindings(
           choiceList,
           false,
           choiceList ? optionVocabulary : undefined,
+          beside,
         ),
       );
     }

@@ -417,23 +417,30 @@ export function refineRequiredInClosedObject(
 }
 
 /**
- * The `required` of each variant written in place, which may name its own
- * fields and those beside the `oneOf`, since a value is read by its variant
- * with the shared fields. A variant's own check leaves this to its node.
+ * The rules of each variant written in place that name fields: `required`,
+ * `dependentRequired` and `messages`. Each may name the variant's own fields
+ * and those beside every `oneOf` it sits in, since a value is read by its
+ * variant with the shared fields. A variant's own check leaves these to the
+ * node outside every `oneOf`.
  */
-export function refineVariantRequired(
+export function refineVariantFields(
   schema: SchemaLike & { oneOf?: unknown[] },
   ctx: z.RefinementCtx,
+  schemasByKey: Record<string, Schema>,
+  outer: Record<string, unknown> = {},
+  path: (string | number)[] = [],
 ): void {
   if (!Array.isArray(schema.oneOf)) return;
-  const { properties } = schema;
-  const shared = properties && typeof properties === "object" ? Object.keys(properties) : [];
-  schema.oneOf.forEach((branch, index) => {
-    if (branch && typeof branch === "object" && !Array.isArray(branch))
-      refineRequiredInClosedObject(branch as SchemaLike, ctx, [], {
-        shared,
-        path: ["oneOf", index],
-      });
+  const shared: Record<string, unknown> = { ...outer, ...schema.properties };
+  schema.oneOf.forEach((value, index) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return;
+    const branch = value as SchemaLike;
+    const at = [...path, "oneOf", index];
+    const names = Object.keys(shared);
+    refineRequiredInClosedObject(branch, ctx, [], { shared: names, path: at });
+    refineDependentRequired(branch, at, ctx, names);
+    refineSchemaMessages(branch, ctx, schemasByKey, shared, at);
+    refineVariantFields(branch, ctx, schemasByKey, shared, at);
   });
 }
 
@@ -606,6 +613,8 @@ export function refineDependentRequired(
   schema: SchemaLike,
   path: (string | number)[],
   ctx: z.RefinementCtx,
+  /** For a variant, the fields beside its `oneOf`. */
+  shared: readonly string[] = [],
 ): void {
   const { dependentRequired, properties } = schema;
   if (!dependentRequired || typeof dependentRequired !== "object") return;
@@ -623,9 +632,10 @@ export function refineDependentRequired(
     !!properties &&
     typeof properties === "object" &&
     (schema.additionalProperties === undefined || schema.additionalProperties === false);
-  const fields = closed ? Object.keys(properties) : [];
+  const own = closed ? Object.keys(properties) : [];
+  const fields = closed ? [...own, ...shared.filter((name) => !own.includes(name))] : [];
   const check = (name: string, at: (string | number)[]) => {
-    if (!closed || Object.prototype.hasOwnProperty.call(properties, name)) return;
+    if (!closed || fields.includes(name)) return;
     add(
       `Unknown field "${name}".${suggestKey(name, fields, { transpositions: true })} This object takes no keys beyond its \`properties\`. Fields: ${fields.join(", ") || "none"}.`,
       at,
@@ -869,6 +879,9 @@ export function refineSchemaMessages(
   node: SchemaLike & { messages?: unknown },
   ctx: z.RefinementCtx,
   schemasByKey: Record<string, Schema> = {},
+  /** For a variant, the fields beside its `oneOf`, and where it is. */
+  shared: Record<string, unknown> = {},
+  at: (string | number)[] = [],
 ): void {
   const messages = node.messages;
   if (!messages || typeof messages !== "object" || Array.isArray(messages)) return;
@@ -965,7 +978,8 @@ export function refineSchemaMessages(
   };
 
   const self = resolveMessageNode(node, schemasByKey);
-  visit(self ? [self] : [], messages as Record<string, unknown>, ["messages"]);
+  const beside = { type: "object", properties: shared } as SchemaLike;
+  visit(self ? [self, beside] : [], messages as Record<string, unknown>, [...at, "messages"]);
 }
 
 // Recursive schema for Value: boolean | string | number | ObjectValue | Value[]
@@ -1140,6 +1154,18 @@ export function getSchemaReferenceZodSchema(
   });
 }
 
+/** Whether an object takes keys beyond its `properties`: `true`, or the schema of their values. */
+export function additionalPropertiesZodSchema<T extends z.ZodTypeAny>(values: T) {
+  return z
+    .union([z.literal(true), values], {
+      error: (issue) =>
+        issue.input === false
+          ? "Leave `additionalProperties: false` out, since an object with `properties` takes no other keys already. To allow others, give `true` or a schema."
+          : undefined,
+    })
+    .optional();
+}
+
 export function getSchemaZodSchema(
   schemaKeys: SchemaKey[] = [],
   schemasByKey: Record<string, Schema> = {},
@@ -1155,8 +1181,8 @@ export function getSchemaZodSchema(
   const written = <T>(data: T): T => (projectConfig ? withoutReads(data) : data);
   /**
    * `builtIns` are the names a vocabulary's root may require without listing
-   * them, and `variant` says the node is a `oneOf` branch, whose `required` the
-   * node with the `oneOf` checks, knowing the fields beside it.
+   * them, and `variant` says the node is a `oneOf` branch, whose rules that name
+   * fields are checked from outside it, knowing the fields beside its `oneOf`.
    */
   const node = (
     root: boolean,
@@ -1226,7 +1252,7 @@ export function getSchemaZodSchema(
             }
           : {}),
         properties: z.record(z.string(), schemaZodSchema).optional(),
-        additionalProperties: z.union([z.literal(true), schemaZodSchema]).optional(),
+        additionalProperties: additionalPropertiesZodSchema(schemaZodSchema),
         messages: schemaMessagesZodSchema.optional(),
         // Annotations: default?: Value; examples?: Value[];
 
@@ -1293,27 +1319,31 @@ export function getSchemaZodSchema(
           });
         }
       })
-      .superRefine((data, ctx) => refineEnumMatchesType(written(data), [], ctx))
-      .superRefine((data, ctx) => refineMinimumMaximum(written(data), [], ctx))
-      .superRefine((data, ctx) => refineNumberKeywords(written(data), [], ctx))
-      .superRefine((data, ctx) => refineDependentRequired(data, [], ctx))
       .superRefine((data, ctx) => {
-        if (!projectConfig) return;
-        refineReadingKeywords(data, ctx, root, schemasByKey);
-        refineVariants(data, ctx, schemasByKey);
+        // Read once for every check of what is written, since it walks the whole node.
+        const plain = written(data);
+        refineEnumMatchesType(plain, [], ctx);
+        refineMinimumMaximum(plain, [], ctx);
+        refineNumberKeywords(plain, [], ctx);
+        // A schema file's variants are checked from outside them, knowing the fields they share.
+        const sharing = variant && !!projectConfig;
+        if (!sharing) refineDependentRequired(data, [], ctx);
+        if (projectConfig) {
+          refineReadingKeywords(data, ctx, root, schemasByKey);
+          refineVariants(data, ctx, schemasByKey);
+        }
+        // Schema files are new, so their patterns compile with `u` from the start.
+        refineStringLengthPattern(plain, [], ctx, projectConfig ? "error" : "warning");
+        refineSchemaFormat(plain, [], ctx, schemasByKey);
+        refineArrayItems(plain, [], ctx);
+        if (!sharing) refineSchemaMessages(data, ctx, schemasByKey);
       })
-      // Schema files are new, so their patterns compile with `u` from the start.
-      .superRefine((data, ctx) =>
-        refineStringLengthPattern(written(data), [], ctx, projectConfig ? "error" : "warning"),
-      )
-      .superRefine((data, ctx) => refineSchemaFormat(written(data), [], ctx, schemasByKey))
-      .superRefine((data, ctx) => refineArrayItems(written(data), [], ctx))
-      .superRefine((data, ctx) => refineSchemaMessages(data, ctx, schemasByKey))
       // Variables check their schemas' `required` names with their values (featureSchema.ts).
       .superRefine((data, ctx) => {
         if (!projectConfig) return;
-        if (!variant) refineRequiredInClosedObject(data, ctx, builtIns);
-        refineVariantRequired(data, ctx);
+        if (variant) return;
+        refineRequiredInClosedObject(data, ctx, builtIns);
+        refineVariantFields(data, ctx, schemasByKey);
       })
       .check(
         ...requiredMetadataChecks(root ? projectConfig : undefined, "schemas"),
