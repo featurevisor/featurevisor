@@ -1379,6 +1379,7 @@ export class Featurevisor {
 
     return {
       getRevision: () => this.getRevision(),
+      getGeneration: () => this.evaluationGeneration,
       onDiagnostic,
       reportDiagnostic,
       track,
