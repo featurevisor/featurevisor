@@ -447,6 +447,217 @@ describe("reading what people enter", () => {
       );
     });
 
+    describe("by way of what is there", () => {
+      const variant = (by: string, properties: object = {}) => ({
+        type: "object",
+        properties: { by: { const: by }, ...properties },
+        required: ["by"],
+      });
+      const has = (input: string, operator = "exists") => [{ input, operator }];
+      const form = (mutations: object[], more: object = {}) => ({
+        type: "object",
+        properties: {
+          note: text,
+          home: { type: "object", properties: { zip: text, city: text } },
+          office: { type: "object", properties: { zip: text } },
+          rows: { type: "array", items: { type: "object", properties: { zip: text } } },
+          pay: {
+            oneOf: [
+              variant("card", { zip: text, name: text }),
+              variant("bank", { iban: text, name: text }),
+              variant("invoice"),
+            ],
+          },
+        },
+        mutations: mutations.map((mutation, index) => ({ key: `m${index}`, ...mutation })),
+        ...more,
+      });
+
+      test.each([
+        [
+          "a variant offered while a field of it is absent",
+          has("pay.zip", "notExists"),
+          { "properties.pay.oneOf:append": variant("cash", { zip: text }) },
+        ],
+        [
+          "a variant taken away while a field it shares with another is there",
+          has("pay.name"),
+          { "properties.pay.oneOf[1]:remove": null },
+        ],
+        [
+          "a variant that becomes another while a field of it is there",
+          has("pay.name"),
+          { "properties.pay.oneOf[1].properties.by.const": "giro" },
+        ],
+        [
+          "a list of variants written without one",
+          has("pay.name"),
+          { "properties.pay.oneOf": [variant("card", { name: text }), variant("cash")] },
+        ],
+        [
+          "a field excluded in a variant written whole",
+          has("pay.iban"),
+          {
+            "properties.pay.oneOf[1]": variant("bank", { iban: { ...text, excluded: true } }),
+          },
+        ],
+        [
+          "a field excluded in a group written whole",
+          has("home.zip"),
+          {
+            "properties.home": {
+              type: "object",
+              properties: { zip: { ...text, excluded: true }, city: text },
+            },
+          },
+        ],
+        [
+          "a group that its excluded field leaves empty",
+          has("home"),
+          { "properties.home.properties.zip.excluded": true },
+        ],
+        [
+          "a group asked for while it is absent",
+          has("home", "notExists"),
+          { "required:append": "home" },
+        ],
+      ])("%s never settles", (_name, conditions, mutate) => {
+        expect(codes(form([{ conditions, mutate }]))).toEqual([
+          "mutations.0 schema_exclusion_loop",
+        ]);
+      });
+
+      test.each([
+        [
+          "a variant offered while a field of it is there",
+          [
+            {
+              conditions: has("pay.zip"),
+              mutate: { "properties.pay.oneOf:append": variant("cash", { zip: text }) },
+            },
+          ],
+        ],
+        [
+          "a variant offered by the field that tells them apart, which is always there",
+          [
+            {
+              conditions: has("pay.by", "notExists"),
+              mutate: { "properties.pay.oneOf:append": variant("cash", { zip: text }) },
+            },
+          ],
+        ],
+        [
+          "a variant taken away by the choice itself, which its own field never leaves empty",
+          [{ conditions: has("pay"), mutate: { "properties.pay.oneOf[1]:remove": null } }],
+        ],
+        [
+          "a variant taken away while a field no other has is there, which is then read as given",
+          [{ conditions: has("pay.iban"), mutate: { "properties.pay.oneOf[1]:remove": null } }],
+        ],
+        [
+          "a variant changed by another's field",
+          [
+            {
+              conditions: has("pay.iban"),
+              mutate: { "properties.pay.oneOf[0].properties.name.excluded": true },
+            },
+          ],
+        ],
+        [
+          "a field that applies once its group is there",
+          [
+            {
+              conditions: has("home"),
+              mutate: { "properties.home.properties.zip.excluded": false },
+            },
+          ],
+        ],
+        [
+          "a list, which stays with nothing in its rows",
+          [
+            {
+              conditions: has("rows"),
+              mutate: { "properties.rows.items.properties.zip.excluded": true },
+            },
+          ],
+        ],
+        [
+          "two groups that ask for each other",
+          [
+            { conditions: has("home"), mutate: { "required:append": "office" } },
+            { conditions: has("office"), mutate: { "required:append": "home" } },
+          ],
+        ],
+        [
+          "a condition that says the same twice negated",
+          [
+            {
+              conditions: [{ not: has("home", "notExists") }],
+              mutate: { "required:append": "home" },
+            },
+          ],
+        ],
+      ])("%s settles", (_name, mutations) => {
+        expect(codes(form(mutations))).toEqual([]);
+      });
+
+      test("a group always asked for is there with nothing in it", () => {
+        const mutation = {
+          conditions: has("home"),
+          mutate: { "properties.home.properties.zip.excluded": true },
+        };
+        expect(codes(form([mutation], { required: ["home"] }))).toEqual([]);
+        // Until another mutation asks for something else instead.
+        const other = { conditions: when("note", "x"), mutate: { required: ["office"] } };
+        expect(codes(form([mutation, other], { required: ["home"] }))).toEqual([
+          "mutations.0 schema_exclusion_loop",
+        ]);
+      });
+
+      test("a field that brings a group decides about it as a mutation does", () => {
+        const brings = { dependentRequired: { note: ["home"] } };
+        const mutation = {
+          conditions: has("home"),
+          mutate: { "properties.note.excluded": true },
+        };
+        expect(codes(form([mutation], brings))).toEqual(["mutations.0 schema_exclusion_loop"]);
+        expect(codes(form([mutation]))).toEqual([]);
+      });
+
+      test("schemas that hold themselves are compared once", () => {
+        const tree = (more: object = {}) => ({
+          type: "object",
+          properties: { name: { ...text, ...more }, child: { schema: "tree" } },
+        });
+        const others = {
+          tree: tree(),
+          other: {
+            type: "object",
+            properties: { name: { ...text, excluded: true }, child: { schema: "other" } },
+          },
+        };
+        const swap = (input: string) => ({
+          type: "object",
+          properties: { root: { schema: "tree" } },
+          mutations: [
+            { key: "m", conditions: has(input), mutate: { "properties.root.schema": "other" } },
+          ],
+        });
+        expect(codes(swap("root.name"), others)).toEqual(["mutations.0 schema_exclusion_loop"]);
+      });
+
+      test("the message says what decides, and through what", () => {
+        const [{ message }] = getSchemaExclusionFindings(
+          form([{ conditions: has("home", "notExists"), mutate: { "required:append": "home" } }]),
+          {},
+          undefined,
+        );
+        expect(message).toBe(
+          "Whether `home` is asked for depends on whether it is there. Rules read a field that does not apply as absent, and an object left empty too unless it is asked for, so it could never settle. Decide it by a field that does not depend on it.",
+        );
+      });
+    });
+
     test("a loop through a referenced schema is told at the reference", () => {
       const company = {
         type: "object",
