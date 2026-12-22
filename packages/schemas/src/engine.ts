@@ -580,7 +580,8 @@ export function isConstList(node: Node, resolve: Resolve): boolean {
 }
 
 interface OneOfKinds {
-  nodes: (Node | undefined)[];
+  /** The edition of the schemas they were worked out in, since a branch or a field of it can reference one. */
+  edition: number;
   /** The branch that takes each kind of value, when no two branches take the same kind. */
   select?: Map<string, number>;
 }
@@ -617,7 +618,6 @@ export function soleBranch(node: Record<string, unknown>, value: unknown, resolv
 
 function compileOneOf(node: Node, resolve: Resolve): Validate {
   const branchNodes = node.oneOf as unknown[];
-  // Branches written in place lead nowhere else, so what they take is worked out once.
   // A validator is kept by its node, which a later datafile can share while a schema
   // it references changes, so nothing read through a reference is decided here.
   const fixed = branchNodes.every((branch) => childOf(branch, "schema") === undefined);
@@ -626,21 +626,20 @@ function compileOneOf(node: Node, resolve: Resolve): Validate {
   const branches = branchNodes.map((branch) => resolve.compile(branch));
   let cached: OneOfKinds | undefined;
 
-  // The kinds each branch takes, kept until a branch's reference resolves to another schema.
+  // The kinds each branch takes, kept until a schema changes.
   const kindsNow = (): OneOfKinds => {
-    if (cached && fixed) return cached;
-    const nodes = branchNodes.map((branch) => resolveNode(branch, resolve));
-    if (cached && cached.nodes.every((resolved, index) => resolved === nodes[index])) return cached;
+    const edition = resolve.edition();
+    if (cached && cached.edition === edition) return cached;
     // Disjoint when every branch can say what it takes and no kind repeats across them.
     const select = new Map<string, number>();
     let disjoint = true;
-    for (let index = 0; disjoint && index < nodes.length; index++) {
-      const kinds = branchKinds(nodes[index], resolve);
+    for (let index = 0; disjoint && index < branchNodes.length; index++) {
+      const kinds = branchKinds(branchNodes[index], resolve);
       if (!kinds) disjoint = false;
       else
         kinds.forEach((kind) => (select.has(kind) ? (disjoint = false) : select.set(kind, index)));
     }
-    cached = { nodes, select: disjoint ? select : undefined };
+    cached = { edition, select: disjoint ? select : undefined };
     return cached;
   };
 

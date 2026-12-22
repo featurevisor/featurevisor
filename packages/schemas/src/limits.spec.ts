@@ -394,6 +394,29 @@ describe("listeners registered before the schemas instance", () => {
     expect([shown("email"), shown("mail")]).toEqual([["by"], ["address", "by"]]);
   });
 
+  test("a branch whose own branches a referenced constant tells apart", () => {
+    const way = (by: object, field: string) => ({
+      type: "object",
+      properties: { by, [field]: { type: "string" } },
+      required: ["by", field],
+    });
+    const signer = {
+      hash: "s",
+      oneOf: [
+        { oneOf: [way({ schema: "role" }, "name"), way({ const: "self" }, "since")] },
+        { type: "string" },
+      ],
+    };
+    const f = instance({ signer, role: { hash: "r", type: "string" } }) as Featurevisor;
+    const s = createSchemas(f) as any;
+    const codes = () =>
+      s.validate("signer", { by: "parent" }).issues.map((issue: any) => issue.code);
+    expect(codes()).toEqual(["oneOf"]);
+
+    f.setDatafile(datafile({ role: { hash: "p", const: "parent" } }, "2"));
+    expect(codes()).toEqual(["required"]);
+  });
+
   test("a datafile that keeps its revision and changes only a schema another one references", () => {
     const outer = { hash: "o", type: "object", properties: { in: { schema: "inner" } } };
     const inner = (more: object) => ({ hash: "i", type: "string", ...more });

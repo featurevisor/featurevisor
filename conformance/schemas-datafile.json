@@ -10602,6 +10602,47 @@
                   ]
                 }
               ]
+            },
+            "signer": {
+              "oneOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "by": {
+                          "schema": "role"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "by",
+                        "name"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "by": {
+                          "const": "self"
+                        },
+                        "since": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "by",
+                        "since"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -10612,6 +10653,10 @@
         "email": {
           "hash": "e1",
           "const": "email"
+        },
+        "role": {
+          "hash": "r1",
+          "type": "string"
         }
       }
     },
@@ -10630,6 +10675,10 @@
         "email": {
           "hash": "e2",
           "const": "mail"
+        },
+        "role": {
+          "hash": "r2",
+          "const": "parent"
         }
       }
     },
@@ -10655,6 +10704,14 @@
           "by": "mail",
           "address": "a@b.co"
         }
+      },
+      {
+        "signer": {
+          "by": "parent"
+        }
+      },
+      {
+        "signer": "Ada"
       }
     ],
     "before": {
@@ -10663,7 +10720,8 @@
         "contact": {},
         "contact.by": {
           "required": true
-        }
+        },
+        "signer": {}
       },
       "results": [
         {
@@ -10728,6 +10786,28 @@
               "schema": "guest"
             }
           ]
+        },
+        {
+          "value": null,
+          "issues": [
+            {
+              "message": "Value at \"signer\" does not match any of the allowed shapes.",
+              "path": [
+                "signer"
+              ],
+              "code": "oneOf",
+              "params": {
+                "matches": 0
+              },
+              "schema": "guest"
+            }
+          ]
+        },
+        {
+          "value": {
+            "signer": "Ada"
+          },
+          "issues": []
         }
       ]
     },
@@ -10739,7 +10819,8 @@
         "contact": {},
         "contact.by": {
           "required": true
-        }
+        },
+        "signer": {}
       },
       "results": [
         {
@@ -10805,6 +10886,29 @@
               "by": "mail",
               "address": "a@b.co"
             }
+          },
+          "issues": []
+        },
+        {
+          "value": null,
+          "issues": [
+            {
+              "message": "Value at \"signer.name\" is required.",
+              "path": [
+                "signer",
+                "name"
+              ],
+              "code": "required",
+              "params": {
+                "key": "name"
+              },
+              "schema": "guest"
+            }
+          ]
+        },
+        {
+          "value": {
+            "signer": "Ada"
           },
           "issues": []
         }

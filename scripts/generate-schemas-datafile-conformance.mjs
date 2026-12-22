@@ -1384,15 +1384,24 @@ const keptRevisionMerged = (() => {
   const contact = {
     oneOf: [way({ schema: "email" }, "address"), way({ const: "phone" }, "number")],
   };
-  const properties = { name: { schema: "name" }, contact };
+  // A branch that is a `oneOf` of its own, whose branches a constant tells apart only after the merge.
+  const signer = {
+    oneOf: [
+      { oneOf: [way({ schema: "role" }, "name"), way({ const: "self" }, "since")] },
+      { type: "string" },
+    ],
+  };
+  const properties = { name: { schema: "name" }, contact, signer };
   const first = content({
     guest: { hash: "g1", type: "object", properties },
     name: name({}),
     email: { hash: "e1", const: "email" },
+    role: { hash: "r1", type: "string" },
   });
   const merge = content({
     name: name({ trim: true, minLength: 2 }),
     email: { hash: "e2", const: "mail" },
+    role: { hash: "r2", const: "parent" },
   });
   const f = createFeaturevisor({ datafile: first, logLevel: "fatal" });
   const handle = createSchemas(f).get("guest");
@@ -1402,6 +1411,8 @@ const keptRevisionMerged = (() => {
     { contact: { by: "email" } },
     { contact: { by: "mail" } },
     { contact: { by: "mail", address: "a@b.co" } },
+    { signer: { by: "parent" } },
+    { signer: "Ada" },
   ];
   const say = () => ({
     constraints: plain(handle.constraints),
