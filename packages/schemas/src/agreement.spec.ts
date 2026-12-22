@@ -142,6 +142,94 @@ function agree(rule: string, schema: Schemas, value: Value, first: unknown, seco
   }
 }
 
+/** Whether conditions match a value, worked out here rather than by the package. */
+function matches(condition: any, value: Value, context: Node): boolean {
+  const every = (conditions: any[]) => conditions.every((each) => matches(each, value, context));
+  if (condition === "*") return true;
+  if (condition === "paying") return context.plan === "paid";
+  if (Array.isArray(condition)) return every(condition);
+  if (condition.and) return every(condition.and);
+  if (condition.or) return condition.or.some((each: any) => matches(each, value, context));
+  if (condition.not) return !every(condition.not);
+
+  const read = (from: Node) => {
+    if (from.variable) return context.plan === "paid" ? 8 : 5;
+    return from.input ? value[from.input] : context[from.attribute];
+  };
+  const { operator, valueFrom } = condition;
+  const left = read(condition);
+  if (operator === "exists") return left !== undefined;
+  if (operator === "notExists") return left === undefined;
+  const right = valueFrom ? read(valueFrom) : condition.value;
+  // What is read from outside the value compares only where both are there, but for
+  // `notEquals` without the second. Two fields without a value are equal.
+  if (valueFrom && !valueFrom.input && left === undefined) return false;
+  if (valueFrom && !valueFrom.input && right === undefined) return operator === "notEquals";
+  const numbers = typeof left === "number" && typeof right === "number";
+  const dates = [left, right].every((each) => {
+    const day = new Date(each);
+    return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === each;
+  });
+  switch (operator) {
+    case "equals":
+      return left === right;
+    case "notEquals":
+      return left !== right;
+    case "in":
+      return right.includes(left);
+    case "greaterThan":
+      return numbers && left > right;
+    case "lessThanOrEquals":
+      return numbers && left <= right;
+    case "before":
+      return dates && left < right;
+    case "after":
+      return dates && left > right;
+    default:
+      throw new Error(`No ${operator} here yet`);
+  }
+}
+
+/** A form as one would write it by hand once some of its mutations apply, with none of its own. */
+function writtenOut({ form, shared }: Schemas, applying: Node[]): Node {
+  const node = copy(form);
+  delete node.mutations;
+  for (const { op, path, value } of applying.flatMap(({ operations }) => copy(operations))) {
+    const steps: string[] = [...path];
+    let holder: Node = {};
+    let at: any = node;
+    let last = "";
+    while (steps.length > 0) {
+      holder = at;
+      last = steps.shift()!;
+      at = holder[last];
+      if (!at || (!at.schema && !at.inFull) || steps.length === 0) continue;
+      // What stands beside a reference is the use's own.
+      if (["annotations", "excluded", "messages"].includes(steps[0])) continue;
+      // Past it, one use of a schema changes, after that schema's own mutations. So the use is
+      // written in full, with the change as the last of them.
+      if (at.schema) {
+        const own = at;
+        at = holder[last] = { ...copy(shared), ...own, inFull: true };
+        delete at.schema;
+        for (const name of ["annotations", "messages"])
+          if (own[name]) at[name] = { ...shared[name], ...own[name] };
+      }
+      const operations = [{ op, path: steps, ...(value === undefined ? {} : { value }) }];
+      at.mutations = [...(at.mutations || []), { key: "use", conditions: "*", operations }];
+      break;
+    }
+    if (steps.length > 0) continue;
+    if (op === "set") holder[last] = value;
+    else if (op === "append") holder[last] = [...at, value];
+    else if (op === "prepend") holder[last] = [value, ...at];
+    else if (op === "removeValue") holder[last] = at.filter((each: unknown) => each !== value);
+    else if (op === "appendUnique") holder[last] = at.includes(value) ? at : [...at, value];
+    else throw new Error(`No ${op} here yet`);
+  }
+  return without(node, ["inFull"]);
+}
+
 describe("what a form shows agrees with what validating says", () => {
   const random = createRandom(SEED);
   const cases = Array.from({ length: SCHEMAS }, (_, index) => {
@@ -382,10 +470,45 @@ describe("what a form shows agrees with what validating says", () => {
     },
   );
 
+  each("mutations change what writing them out would", ({ schema, value, view, same }) => {
+    const { form, context } = schema;
+    const { mutations = [] } = form;
+    let applying: Node[] = [];
+    let plain = handleOf({ ...schema, form: writtenOut(schema, applying) });
+    // What applies changes which fields are there, and so what applies.
+    for (let round = 0; round <= mutations.length; round++) {
+      const { payload } = plain.withInput(value);
+      const next = mutations.filter(({ conditions }: Node) =>
+        matches(conditions, payload, context),
+      );
+      if (show(next) === show(applying)) break;
+      applying = next;
+      plain = handleOf({ ...schema, form: writtenOut(schema, applying) });
+    }
+    const shown = (field: any): unknown => [
+      [field.path, field.renderAs, field.excluded, field.annotations],
+      [field.constraints, field.options],
+      field.fields.map(shown),
+    ];
+    const other = plain.withInput(value);
+    same(untitled(told(issuesOf(view, value))), untitled(told(issuesOf(plain, value))));
+    same(view.payload, other.payload);
+    same(view.progress, other.progress);
+    same(view.fields.map(shown), other.fields.map(shown));
+  });
+
   describe("and with what is sent", () => {
     each("the payload is what was validated", ({ handle, value, view, same }) => {
       same(told(issuesOf(handle, view.payload)), told(issuesOf(handle, value)));
       same(handle.withInput(view.payload).payload, view.payload);
+    });
+
+    each("a form opened with what was sent sends the same", ({ schema, view, same }) => {
+      const { payload } = view;
+      // Null is saved as nothing, and a default fills what nothing was saved for.
+      if (show(payload).includes("null")) return;
+      const plain = handleOf(without(schema, ["default"]));
+      same(plain.withInput(plain.startingValues(payload)).payload, payload, payload);
     });
 
     each(

@@ -544,6 +544,22 @@ export const WRITTEN: WrittenCase[] = [
     ],
   },
   {
+    about: "a key somebody added stays, whatever it holds, where a listed group does not",
+    schema: {
+      form: object({
+        cover: object({ title: { type: "string", blank: "absent" } }),
+        pages: object({}, { additionalProperties: { schema: "shared" }, required: ["en"] }),
+      }),
+      shared: object({ title: { type: "string", blank: "absent" }, by: object({ name: text }) }),
+      context: {},
+    },
+    values: [
+      { cover: { title: "" }, pages: { en: { title: "a" }, nl: { title: " " } } },
+      { cover: {}, pages: { en: {}, nl: { by: {} } } },
+      { pages: { nl: {} } },
+    ],
+  },
+  {
     about: "a group nobody filled in asks for no other, and one that is asked for does",
     schema: {
       form: object(

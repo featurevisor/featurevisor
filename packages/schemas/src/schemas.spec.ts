@@ -6601,6 +6601,18 @@ describe("what is read before the rules see it", () => {
     expect(s.validate("form", { name: "a", address: {} })).toEqual({ value: { name: "a" } });
   });
 
+  test("a key added to an open object is still there when the form opens again", () => {
+    const page = { type: "object", properties: { title: { type: "string", blank: "absent" } } };
+    const s = of({
+      type: "object",
+      properties: { cover: page, pages: { type: "object", additionalProperties: page } },
+    });
+    const saved = { cover: { title: "" }, pages: { en: { title: "Hello" }, nl: { title: "" } } };
+
+    expect(s.get("form").startingValues(saved)).toEqual({ pages: saved.pages });
+    expect(s.get("form").startingValues({ pages: { nl: {} } })).toEqual({ pages: { nl: {} } });
+  });
+
   test("a group nobody filled in asks for no other, and one that is asked for does", () => {
     const group = (field: string) => ({
       type: "object",

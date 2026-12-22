@@ -1786,8 +1786,8 @@ export class SchemaHandleImpl {
     const values: Record<string, unknown> = {};
     // An object nothing was saved for starts only where the object around it requires it.
     const constraints = this.constraints as Record<string, FieldConstraints | undefined>;
-    const keep = (key: string, value: unknown) => {
-      const optional = !(hasOwn(constraints, key) && constraints[key]!.required);
+    const keep = (key: string, value: unknown, listed = true) => {
+      const optional = listed && !(hasOwn(constraints, key) && constraints[key]!.required);
       const child = this.child(key);
       // An optional object saved with no value once read, as a form keeps an untouched group,
       // starts as one nothing was saved for, as validating reads it as absent.
@@ -1797,9 +1797,11 @@ export class SchemaHandleImpl {
     };
     const keys = this.fieldKeys();
     for (const key of keys) keep(key, given && ownValue(given as object, key));
-    // Any other key is one the schema allows, or one it would refuse the whole form for.
+    // Any other key is one the schema allows, or one it would refuse the whole form for. Somebody
+    // added it, so it stays whatever it holds.
     if (given && this.derive("open", allowsOtherKeys))
-      for (const key of Object.keys(given)) if (keys.indexOf(key) === -1) keep(key, given[key]);
+      for (const key of Object.keys(given))
+        if (keys.indexOf(key) === -1) keep(key, given[key], false);
     return given || (!optional && Object.keys(values).length > 0) ? values : undefined;
   }
 
