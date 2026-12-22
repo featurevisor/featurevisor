@@ -633,9 +633,9 @@ idiom.
   at all starts as one nothing was saved for, and one that holds only an
   excluded field's value starts from it. Its `dependents` give, for a `path`
   of `schema`, the list of paths its `dependents` returns, in order: a group, a
-  nested group, a list, a row of a list, a field inside a row and a path the
-  schema lacks, where what reads inside a group or a list counts and the
-  paths at or inside it do not.
+  nested group, a list, a row of a list, a field inside a row, a key of an open
+  object, and a path the schema lacks, where what reads inside a group or a
+  list counts and the paths at or inside it do not.
 - `keptRevision` sets each step's `datafile` in turn, all with revision `1`,
   on one instance created with the first and `context`, and keeps one handle
   of `schema` from the start. After each step, compare `versionChanged`,
@@ -665,14 +665,28 @@ differential test against JavaScript.
 ## Random schemas
 
 `schemas-agreement.json` uses `kind: "featurevisor.schemas-agreement"` and
-`schemaVersion: 1`. Each case holds `schemas`, a `form` drawn at random and the
-`shared` one its fields can reference, and a few `values`, with what JavaScript
-answers for each: the `issues` with their messages, `validated` for a value it
-takes, the view's `payload` and `progress`, `startingValues` with the value as
-the saved record, and for each of its `fields` by path the `constraints`,
-`options`, `renderAs`, `excluded` and `dependents`. `reads` is the handle's.
-Compare issues and `dependents` unordered, and numbers by value. Null stands for
-no answer. After building the packages, regenerate it with:
+`schemaVersion: 2`. Its `segments` and `variables` are in the datafile of every
+case. Each case adds its `schemas`, a `form` drawn at random and the `shared`
+one its fields can reference, and the instance's `context`. `reads` is what the
+form's handle answers, and `values` holds a few values, with what JavaScript
+answers for each:
+
+- `issues` with their messages, and for a value with any, `flat`, as
+  `flattenIssues` gives them, and `ordered`, the paths of the issues as
+  `orderIssues` puts them, each once. A value it takes has `validated`, what
+  validating it answers with.
+- `payload` and `progress` of the view that holds the value, and
+  `startingValues` with the value as the saved record.
+- `post`, the pairs a browser would post for the value, and `posted`, what
+  `fromFormData` reads from them.
+- `fields` by path, each a field of that view: its `annotations`,
+  `constraints`, `options`, `renderAs`, `excluded`, the `issues` of validating
+  its own value there, and its `dependents`, which the form's handle gives. What
+  is empty, `false` or without an answer is left out.
+
+Compare `reads`, `dependents` and issues unordered, also inside `flat`, and
+numbers by value. Elsewhere null stands for no answer. After building the
+packages, regenerate it with:
 
 ```sh
 node scripts/generate-schemas-agreement-conformance.mjs

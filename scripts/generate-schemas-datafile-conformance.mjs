@@ -744,6 +744,18 @@ const byValue = (() => {
     type: "object",
     properties: { iban: { type: "string" }, holder: { type: "string" } },
   };
+  const labelText = {
+    type: "object",
+    properties: { text: { type: "string" }, note: { type: "string" } },
+    required: ["text"],
+    mutations: [
+      {
+        key: "noted",
+        conditions: [{ input: "text", operator: "exists" }],
+        operations: [{ op: "set", path: ["properties", "note", "minLength"], value: 2 }],
+      },
+    ],
+  };
   const partner = {
     hash: "pa1",
     type: "object",
@@ -1162,6 +1174,30 @@ const byValue = (() => {
           },
         ],
       },
+      // Rules under the keys of an open object, one of which it requires without listing it.
+      labelled: {
+        hash: "la1",
+        type: "object",
+        properties: {
+          titles: {
+            type: "object",
+            properties: { en: { type: "string" } },
+            additionalProperties: labelText,
+            required: ["nl"],
+          },
+          rows: { type: "array", items: { type: "object", additionalProperties: labelText } },
+        },
+      },
+      // Replies hold comments themselves.
+      thread: {
+        hash: "th1",
+        type: "object",
+        properties: {
+          text: { type: "string" },
+          replies: { type: "array", items: { schema: "thread" } },
+        },
+        required: ["text"],
+      },
       partner,
       person: {
         hash: "pe1",
@@ -1258,6 +1294,11 @@ const byValue = (() => {
     ["survey", "", { answers: { 2024: "yes" } }, {}, { answers: { 2024: "yes", 2025: "n" } }],
     ["survey", "", { answers: { 2024: "skip", "a.b": "x" } }, {}, { answers: { 2025: "no" } }],
     ["survey", "answers", undefined, {}, { 2024: "yes" }],
+    ["labelled", "", { titles: { "nl.be": {}, de: { text: "Heim" }, é: {}, a: {} } }],
+    ["labelled", "titles", { titles: { nl: {} }, rows: [{ de: {} }] }],
+    ["labelled", "", { rows: [{}, { de: {}, at: { text: "Heim" } }] }],
+    ["thread", "", { text: "Hello", replies: [{ replies: [{ text: "Hi", replies: [{}] }] }] }],
+    ["thread", "replies.0", { replies: [{ replies: [{}, { text: "Hi" }] }] }],
     ["insideBranch", "", undefined, {}, {}],
     ["insideBranch", "", undefined, {}, { kind: "a", months: 3 }],
     ["addsBranch", "", undefined, {}, {}],
@@ -1321,6 +1362,13 @@ const byValue = (() => {
     ["transfer", "amount"],
     ["transfer", "currency"],
     ["transfer", "receiver"],
+    ["labelled", "titles.*.text"],
+    ["labelled", "titles.nl.text"],
+    ["labelled", 'titles["nl.be"].text'],
+    ["labelled", "titles.en"],
+    ["labelled", "titles.en.text"],
+    ["labelled", "titles.de"],
+    ["labelled", "rows.1.nl.text"],
   ].map(([schema, path]) => ({
     schema,
     path,

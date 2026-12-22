@@ -1207,8 +1207,11 @@ these behaviours sit beside them:
   included, such as a list a lookup gives for the country chosen. `progress` lists an
   object's keys in the order `required` lists them, then those
   `dependentRequired` brings, and then what the objects in it ask for and what
-  the fields hold, by field name in order of code points, rows by index. No SDK
-  needs the order a datafile's maps were written in.
+  the fields hold, by field name in order of code points, rows by index, and
+  after the fields `properties` lists, the values of an open object's other
+  keys, in the same order. A schema that holds itself counts at every depth its
+  value reaches, as validation asks for it there, down to the depth where
+  validation stops. No SDK needs the order a datafile's maps were written in.
 - A key an open object requires, which `properties` does not list, is worded
   by its own key in `messages`, and its value's rules by `"*"`, alike when the
   whole value is validated and when a field's handle validates the key, and a
@@ -1342,7 +1345,9 @@ true`, is a field no rule judges: `field` gives its handle, which takes any
   whether another field is excluded, that field's dependents are its own too.
   A field inside an object held by a field in `properties`, at any depth, has
   that object's own fields among its dependents, since it decides whether the
-  object holds a value and so whether they are asked for. Not for an object its
+  object holds a value and so whether they are asked for. Those are the names in
+  its `properties` and in its `required`, which can hold a key an open object
+  does not list. Not for an object its
   parent always requires: the parent's own `required` names it, it cannot be
   null, and no mutation at any depth writes the parent's `required` or the
   parent as a whole, since it is there whatever its fields hold. Objects inside
@@ -1367,7 +1372,9 @@ true`, is a field no rule judges: `field` gives its handle, which takes any
   `invites.0` the dependent `invites[].email` of a check that reads its own field
   across rows stays, since it names the other rows, and `invites.0.name` goes. Indexes of the
   path are placed in the dependents of a read around or inside it, as for a read
-  of the path itself. A path the schema lacks has none.
+  of the path itself. So is the key of an open object: rules under its values
+  are read as `labels.*.text`, so for `labels.nl.text` the dependents name `nl`
+  where the two paths are alike up to it. A path the schema lacks has none.
 - A reference that comes back to a schema already being followed, at the same
   place in the value, fails closed at once, with `refineError` and the
   `schema_reference_depth` diagnostic, so branches that each lead back cannot

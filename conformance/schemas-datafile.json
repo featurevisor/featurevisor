@@ -8591,6 +8591,119 @@
             }
           ]
         },
+        "labelled": {
+          "hash": "la1",
+          "type": "object",
+          "properties": {
+            "titles": {
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "mutations": [
+                  {
+                    "key": "noted",
+                    "conditions": [
+                      {
+                        "input": "text",
+                        "operator": "exists"
+                      }
+                    ],
+                    "operations": [
+                      {
+                        "op": "set",
+                        "path": [
+                          "properties",
+                          "note",
+                          "minLength"
+                        ],
+                        "value": 2
+                      }
+                    ]
+                  }
+                ]
+              },
+              "required": [
+                "nl"
+              ]
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ],
+                  "mutations": [
+                    {
+                      "key": "noted",
+                      "conditions": [
+                        {
+                          "input": "text",
+                          "operator": "exists"
+                        }
+                      ],
+                      "operations": [
+                        {
+                          "op": "set",
+                          "path": [
+                            "properties",
+                            "note",
+                            "minLength"
+                          ],
+                          "value": 2
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "thread": {
+          "hash": "th1",
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "replies": {
+              "type": "array",
+              "items": {
+                "schema": "thread"
+              }
+            }
+          },
+          "required": [
+            "text"
+          ]
+        },
         "partner": {
           "hash": "pa1",
           "type": "object",
@@ -9864,6 +9977,233 @@
         ]
       },
       {
+        "schema": "labelled",
+        "field": "",
+        "input": {
+          "titles": {
+            "nl.be": {},
+            "de": {
+              "text": "Heim"
+            },
+            "é": {},
+            "a": {}
+          }
+        },
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "titles": {},
+          "titles.en": {},
+          "rows": {
+            "multiple": true
+          }
+        },
+        "annotations": {},
+        "reads": [
+          "titles.*.text",
+          "rows[].*.text"
+        ],
+        "dependents": {
+          "titles.*.text": [
+            "titles.*.note",
+            "titles.en",
+            "titles.nl"
+          ],
+          "rows[].*.text": [
+            "rows[].*.note"
+          ]
+        },
+        "progress": {
+          "required": [
+            "titles.nl",
+            "titles.a.text",
+            "titles.de.text",
+            "titles[\"nl.be\"].text",
+            "titles.é.text"
+          ],
+          "missing": [
+            "titles.nl",
+            "titles.a.text",
+            "titles[\"nl.be\"].text",
+            "titles.é.text"
+          ]
+        }
+      },
+      {
+        "schema": "labelled",
+        "field": "titles",
+        "input": {
+          "titles": {
+            "nl": {}
+          },
+          "rows": [
+            {
+              "de": {}
+            }
+          ]
+        },
+        "context": {},
+        "path": "titles",
+        "renderAs": "object",
+        "constraints": {
+          "en": {}
+        },
+        "annotations": {},
+        "reads": [
+          "*.text"
+        ],
+        "dependents": {
+          "*.text": [
+            "*.note"
+          ]
+        },
+        "progress": {
+          "required": [
+            "nl",
+            "nl.text"
+          ],
+          "missing": [
+            "nl.text"
+          ]
+        }
+      },
+      {
+        "schema": "labelled",
+        "field": "",
+        "input": {
+          "rows": [
+            {},
+            {
+              "de": {},
+              "at": {
+                "text": "Heim"
+              }
+            }
+          ]
+        },
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "titles": {},
+          "titles.en": {},
+          "rows": {
+            "multiple": true
+          }
+        },
+        "annotations": {},
+        "reads": [
+          "titles.*.text",
+          "rows[].*.text"
+        ],
+        "dependents": {
+          "titles.*.text": [
+            "titles.*.note",
+            "titles.en",
+            "titles.nl"
+          ],
+          "rows[].*.text": [
+            "rows[].*.note"
+          ]
+        },
+        "progress": {
+          "required": [
+            "rows.1.at.text",
+            "rows.1.de.text"
+          ],
+          "missing": [
+            "rows.1.de.text"
+          ]
+        }
+      },
+      {
+        "schema": "thread",
+        "field": "",
+        "input": {
+          "text": "Hello",
+          "replies": [
+            {
+              "replies": [
+                {
+                  "text": "Hi",
+                  "replies": [
+                    {}
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "context": {},
+        "path": "",
+        "renderAs": "object",
+        "constraints": {
+          "text": {
+            "required": true
+          },
+          "replies": {
+            "multiple": true
+          }
+        },
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [
+            "text",
+            "replies.0.text",
+            "replies.0.replies.0.text",
+            "replies.0.replies.0.replies.0.text"
+          ],
+          "missing": [
+            "replies.0.text",
+            "replies.0.replies.0.replies.0.text"
+          ]
+        }
+      },
+      {
+        "schema": "thread",
+        "field": "replies.0",
+        "input": {
+          "replies": [
+            {
+              "replies": [
+                {},
+                {
+                  "text": "Hi"
+                }
+              ]
+            }
+          ]
+        },
+        "context": {},
+        "path": "replies.0",
+        "renderAs": "object",
+        "constraints": {
+          "text": {
+            "required": true
+          },
+          "replies": {
+            "multiple": true
+          }
+        },
+        "annotations": {},
+        "reads": [],
+        "dependents": {},
+        "progress": {
+          "required": [
+            "text",
+            "replies.0.text",
+            "replies.1.text"
+          ],
+          "missing": [
+            "text",
+            "replies.0.text"
+          ]
+        }
+      },
+      {
         "schema": "insideBranch",
         "field": "",
         "context": {},
@@ -10471,6 +10811,62 @@
         "path": "receiver",
         "dependents": [
           "iban"
+        ]
+      },
+      {
+        "schema": "labelled",
+        "path": "titles.*.text",
+        "dependents": [
+          "titles.*.note",
+          "titles.en",
+          "titles.nl"
+        ]
+      },
+      {
+        "schema": "labelled",
+        "path": "titles.nl.text",
+        "dependents": [
+          "titles.nl.note",
+          "titles.en",
+          "titles.nl"
+        ]
+      },
+      {
+        "schema": "labelled",
+        "path": "titles[\"nl.be\"].text",
+        "dependents": [
+          "titles[\"nl.be\"].note",
+          "titles.en",
+          "titles.nl"
+        ]
+      },
+      {
+        "schema": "labelled",
+        "path": "titles.en",
+        "dependents": [
+          "titles.nl"
+        ]
+      },
+      {
+        "schema": "labelled",
+        "path": "titles.en.text",
+        "dependents": [
+          "titles.nl"
+        ]
+      },
+      {
+        "schema": "labelled",
+        "path": "titles.de",
+        "dependents": [
+          "titles.en",
+          "titles.nl"
+        ]
+      },
+      {
+        "schema": "labelled",
+        "path": "rows.1.nl.text",
+        "dependents": [
+          "rows.1.nl.note"
         ]
       }
     ]

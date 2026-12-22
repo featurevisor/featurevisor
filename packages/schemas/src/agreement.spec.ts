@@ -12,11 +12,14 @@ import * as fs from "fs";
 import * as path from "path";
 import { createFeaturevisor } from "@featurevisor/sdk";
 
-import { createSchemas } from "./index";
+import { createSchemas, flattenIssues, orderIssues } from "./index";
 import {
+  answersTo,
   copy,
   createRandom,
+  datafileOf,
   fieldsIn,
+  plain,
   randomCase,
   randomObject,
   WORDS,
@@ -32,19 +35,11 @@ const VALUES = 3;
 
 const NUMBERS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
-const handleOf = ({ form, shared }: Schemas) =>
+const handleOf = (schemas: Schemas) =>
   createSchemas(
     createFeaturevisor({
-      datafile: {
-        schemaVersion: "4",
-        revision: "1",
-        segments: {},
-        features: {},
-        schemas: {
-          form: { hash: "form", ...form },
-          shared: { hash: "shared", ...shared },
-        },
-      } as never,
+      datafile: datafileOf(schemas) as never,
+      context: schemas.context as never,
       logLevel: "fatal",
     }),
   ).get("form") as any;
@@ -67,14 +62,17 @@ const get = (value: Value, path: string) =>
   path.split(".").reduce<any>((current, step) => current?.[step], value);
 
 /** A schema without a keyword, at every depth. A field can have a keyword's name, so only its rules are read. */
-function without<T>(schema: T, keywords: string[]): T;
-function without(schema: any, keywords: string[]): any {
-  if (Array.isArray(schema)) return schema.map((each) => without(each, keywords));
+function without<T>(schema: T, keywords: string[], operationsOn?: string): T;
+function without(schema: any, keywords: string[], operationsOn?: string): any {
+  if (Array.isArray(schema))
+    return schema
+      .filter((each) => !operationsOn || !(each.op && each.path.includes(operationsOn)))
+      .map((each) => without(each, keywords, operationsOn));
   if (!schema || typeof schema !== "object") return schema;
   return Object.fromEntries(
     Object.entries(schema)
       .filter(([key]) => !keywords.includes(key))
-      .map(([key, each]) => [key, without(each, keywords)]),
+      .map(([key, each]) => [key, without(each, keywords, operationsOn)]),
   );
 }
 
@@ -195,12 +193,12 @@ describe("what a form shows agrees with what validating says", () => {
       asked.filter((path) => missing.indexOf(path) === -1),
       [],
     );
-    // And every field missing is asked for, at itself or at an object around it, is a value that
-    // is no longer a choice, which validating refuses, or is a list with nothing in it.
+    // And every field missing is asked for, at itself or at an object around it, is a value or a
+    // list of them no longer a choice, which validating refuses, or is a list with nothing in it.
     const refused = (path: string) =>
       issues.some(({ path: at }) => {
-        const where = at.join(".");
-        return where !== "" && (where === path || path.startsWith(`${where}.`));
+        const where = `${at.join(".")}.`;
+        return at.length > 0 && (`${path}.`.startsWith(where) || where.startsWith(`${path}.`));
       });
     const empty = (path: string) => {
       const held = get(view.payload, path);
@@ -213,7 +211,9 @@ describe("what a form shows agrees with what validating says", () => {
   });
 
   each("a field marked required is refused without a value", ({ schema, handle, value, same }) => {
-    for (const { path } of fieldsIn(schema, value)) {
+    for (const { path, type, nullable } of fieldsIn(schema, value)) {
+      // A form leaves a box unchecked and a list empty, which answer unless the rules say otherwise.
+      if (type === "boolean" || type === "choices") continue;
       const left = put(value, path, undefined);
       const field = handle.withInput(left).field(path);
       if (field.excluded) continue;
@@ -223,7 +223,8 @@ describe("what a form shows agrees with what validating says", () => {
       const refused = issuesOf(handle, left).some(
         ({ code, path: at }) => code === "required" && at.join(".") === path,
       );
-      same(field.constraints.required === true, refused, left);
+      // Null answers a nullable field, so no input asks for more, though leaving it out is refused.
+      same(field.constraints.required === true, refused && !nullable, left);
     }
   });
 
@@ -235,22 +236,26 @@ describe("what a form shows agrees with what validating says", () => {
         const field = handle.withInput(entered).field(path);
         if (field.excluded) continue;
         const { min = -Infinity, max = Infinity, step = 1 } = field.constraints;
-        const refused = issuesOf(handle, entered).some(
-          ({ code, path: at }) => /imum$|multipleOf/i.test(code) && at.join(".") === path,
-        );
+        const own = issuesOf(handle, entered).filter(({ path: at }) => at.join(".") === path);
+        // A limit read from something without a value refuses every number, which no limit shows.
+        if (own.some(({ code }) => code === "refineError")) continue;
+        const refused = own.some(({ code }) => /imum$|multipleOf/i.test(code));
         same(number >= min && number <= max && number % step === 0, !refused, entered);
       }
     }
   });
 
   each("a field's options are the values it takes", ({ schema, handle, value, same }) => {
-    for (const { path } of fieldsIn(schema, value)) {
+    for (const { path, type } of fieldsIn(schema, value)) {
+      const several = type === "choices";
       for (const word of WORDS) {
-        const entered = put(value, path, word);
+        const entered = put(value, path, several ? [word] : word);
         const field = handle.withInput(entered).field(path);
         if (field.excluded || field.options.length === 0) continue;
         const refused = issuesOf(handle, entered).some(
-          ({ code, path: at }) => code === "enum" && at.join(".") === path,
+          ({ code, path: at }) =>
+            ["enum", "oneOf", "const", "type"].includes(code) &&
+            at.join(".") === (several ? `${path}.0` : path),
         );
         same(
           field.options.some((option: any) => option.value === word),
@@ -266,21 +271,20 @@ describe("what a form shows agrees with what validating says", () => {
     ({ schema, handle, value, view, same }) => {
       const issues = told(issuesOf(handle, value));
       for (const { path } of fieldsIn(schema, value)) {
-        const own = (list: ReturnType<typeof told>) =>
+        const own = (list: ReturnType<typeof told>, from = "") =>
           list
-            .filter(({ code }) => code !== "refine")
-            .map(({ code, params }) => JSON.stringify([code, params]))
+            .filter(({ code, path: at }) => code !== "refine" && `${at}.`.startsWith(from))
+            .map(({ code, path: at, params }) =>
+              JSON.stringify([code, at.slice(from.length), params]),
+            )
             .sort();
-        same(
-          own(told(issuesOf(view.field(path), get(value, path)))),
-          own(issues.filter((issue) => issue.path === path)),
-        );
+        same(own(told(issuesOf(view.field(path), get(value, path)))), own(issues, `${path}.`));
       }
     },
   );
 
   each("titles change nothing that is accepted", ({ schema, handle, value, same }) => {
-    const plain = handleOf(without(schema, ["annotations"]));
+    const plain = handleOf(without(schema, ["annotations"], "annotations"));
     same(untitled(issuesOf(handle, value)), untitled(issuesOf(plain, value)));
   });
 
@@ -308,7 +312,7 @@ describe("what a form shows agrees with what validating says", () => {
         };
         const affected = new Set([...before, ...after].map((issue) => issue.path));
         for (const field of affected) {
-          if (field === path || field === "") continue;
+          if (field === "" || `${field}.`.startsWith(`${path}.`)) continue;
           if (JSON.stringify(at(before, field)) === JSON.stringify(at(after, field))) continue;
           same(
             { changed: path, named: named.some((name) => covers(name, field)) && field },
@@ -346,7 +350,7 @@ describe("what a form shows agrees with what validating says", () => {
   each(
     "a mutation that always applies and changes nothing changes nothing",
     ({ schema, handle, value, same }) => {
-      const { form, shared } = schema;
+      const { form } = schema;
       // It reaches what is there, as lint requires, so it writes the annotations whole.
       const idle = {
         key: "idle",
@@ -356,8 +360,8 @@ describe("what a form shows agrees with what validating says", () => {
         ],
       };
       const other = handleOf({
+        ...schema,
         form: { ...form, mutations: [...(form.mutations || []), idle] },
-        shared,
       });
       const shown = (field: any): unknown => [
         field.path,
@@ -426,7 +430,7 @@ describe("what a form shows agrees with what validating says", () => {
       let met = 0;
       for (const { schema, values, random } of cases) {
         // Few random values meet random rules, and what is read is what this compares.
-        const { form, shared } = onlyReading(schema);
+        const { form } = onlyReading(schema);
         // One that takes none of these values, or any that takes some of them.
         const other = random.chance(0.7)
           ? { type: "object", properties: {}, required: ["z"] }
@@ -442,13 +446,13 @@ describe("what a form shows agrees with what validating says", () => {
           type: "array",
           items: { oneOf: [{ type: "object", required: ["z"] }, union] },
         };
-        const branches = [form, other].map((branch) => handleOf({ form: branch, shared }));
-        const one = handleOf({ form: union, shared });
-        const list = handleOf({ form: rows, shared });
+        const branches = [form, other].map((branch) => handleOf({ ...schema, form: branch }));
+        const one = handleOf({ ...schema, form: union });
+        const list = handleOf({ ...schema, form: rows });
 
         for (const value of values) {
           const same = (first: unknown, second: unknown) =>
-            agree("objects nothing tells apart", { form: union, shared }, value, first, second);
+            agree("objects nothing tells apart", { ...schema, form: union }, value, first, second);
           const took = branches
             .map((branch) => branch.validate(value))
             .filter((answer) => !answer.issues);
@@ -474,18 +478,13 @@ test("the recorded cases are what this package answers", () => {
   const { cases } = JSON.parse(
     fs.readFileSync(path.resolve(__dirname, "../../../conformance/schemas-agreement.json"), "utf8"),
   );
-  for (const { schemas, values } of cases) {
-    const handle = handleOf(schemas);
-    for (const { value, issues, validated, payload, progress, startingValues } of values) {
-      const result = handle.validate(value);
-      const view = handle.withInput(value);
-      expect(result.issues || []).toEqual(
-        issues.map((issue: any) => ({ ...issue, schema: "form" })),
-      );
-      expect(result.value).toEqual(validated);
-      expect({ ...view.payload }).toEqual(payload);
-      expect({ ...view.progress }).toEqual(progress);
-      expect(handle.startingValues(value)).toEqual(startingValues);
+  for (const { schemas, context, reads, values } of cases) {
+    const schema = { ...schemas, context };
+    const handle = handleOf(schema);
+    expect(handle.reads).toEqual(reads);
+    for (const recorded of values) {
+      const answers = answersTo(handle, schema, recorded.value, { flattenIssues, orderIssues });
+      expect(plain(answers)).toEqual(recorded);
     }
   }
 });

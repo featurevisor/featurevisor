@@ -11,6 +11,7 @@ import {
   sameJson,
   soleBranch,
   followNode,
+  MAX_REFERENCE_DEPTH,
   type Matcher,
   type Resolve,
 } from "./engine.js";
@@ -27,6 +28,7 @@ import {
   compareNames,
   formatSteps,
   joinKey,
+  hasOwn,
   joinPaths,
   MAX_PATH_STEPS,
   parsePath,
@@ -843,6 +845,9 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, Set<s
         : found;
     if (isNode(current.properties))
       for (const name of Object.keys(current.properties)) found.add(name);
+    // An open object can require a key it does not list.
+    if (Array.isArray(current.required))
+      for (const name of current.required) found.add(String(name));
     if (Array.isArray(current.oneOf))
       for (const branch of current.oneOf) ownFields(branch, seen, found);
     return found;
@@ -910,48 +915,36 @@ export function dependentsOf(node: unknown, resolve: Resolve): Map<string, Set<s
   return index;
 }
 
-/** A path as `readsOf` writes it, with `[]` for every index, and the indexes it held in order. */
-export function canonicalRead(steps: ReadonlyArray<PathStep>): { path: string; indexes: number[] } {
-  let path = "";
-  const indexes: number[] = [];
-  for (const step of steps) {
-    if (step.kind === "key") path = joinKey(path, step.key);
-    else if (step.kind === "values") path = joinPaths(path, "*");
-    else {
-      path = `${path}[]`;
-      if (step.kind === "index") indexes.push(step.index);
-    }
-  }
-  return { path, indexes };
+/** A path as `readsOf` writes it, with `[]` for every index. */
+export function canonicalRead(steps: ReadonlyArray<PathStep>): string {
+  return formatSteps(steps.map((step) => (step.kind === "index" ? { kind: "items" } : step)));
 }
 
 /**
- * A dependent's path for a form library, with the indexes of the field that
- * changed where the two share a list, so a row's dependents are that row's:
- * `items[].price` for `items.2.room` is `items.2.price`. A list they do not
- * share keeps `[]`.
+ * A dependent's path for a form library, by the row and the key of the field
+ * that changed where the two share a list or an open object, so a row's
+ * dependents are that row's: `items[].price` for `items.2.room` is
+ * `items.2.price`, and `labels.*.note` for `labels.nl.text` is `labels.nl.note`.
+ * What they do not share keeps `[]` and `*`. `read` is what the change was
+ * found by, as `readsOf` writes it.
  */
-export function placeIndexes(dependent: string, changed: string, indexes: number[]): string {
-  const steps = parsePath(dependent);
-  const changedSteps = parsePath(changed);
-  const same = (step: PathStep, other: PathStep | undefined) =>
-    !!other &&
-    step.kind === other.kind &&
-    (step.kind !== "key" || step.key === (other as typeof step).key);
-  let list = 0;
-  let unshared = false;
+export function placeDependent(
+  dependent: string,
+  read: string,
+  changed: ReadonlyArray<PathStep>,
+): string {
+  const readSteps = parsePath(read);
+  let shared = true;
   return formatSteps(
-    steps.map((step, at): PathStep => {
-      if (step.kind !== "items" || unshared) return step;
-      // The same list in both, reached by the same fields, and an index the change names.
-      const shared =
-        list < indexes.length &&
-        steps.slice(0, at + 1).every((each, index) => same(each, changedSteps[index]));
-      if (!shared) {
-        unshared = true;
-        return step;
-      }
-      return { kind: "index", index: indexes[list++] };
+    parsePath(dependent).map((step, at) => {
+      const other = readSteps[at];
+      shared =
+        shared &&
+        at < changed.length &&
+        !!other &&
+        step.kind === other.kind &&
+        (step.kind !== "key" || step.key === (other as typeof step).key);
+      return shared ? changed[at] : step;
     }),
   );
 }
@@ -981,8 +974,8 @@ function isChoice(field: unknown, value: unknown, resolve: Resolve): boolean {
 /**
  * The fields required now in a value, by dots with each row's index, with
  * each node's matching mutations applied for the value at it, inside the
- * objects and rows the value holds, and those of them without a value. A
- * field with `undefined` is absent, as validation reads it.
+ * objects, open keys and rows the value holds, and those of them without a
+ * value. A field with `undefined` is absent, as validation reads it.
  */
 export function progressOf(
   node: unknown,
@@ -994,9 +987,18 @@ export function progressOf(
 ): Progress {
   const required: string[] = [];
   const missing: string[] = [];
-  const visit = (current: unknown, at: string, value: unknown, seen: string[]): void => {
+  // `seen` is the schemas followed at this place in the value, which going deeper into it starts
+  // again, so a schema that holds itself counts at every depth, as far as validating follows one.
+  const visit = (
+    current: unknown,
+    at: string,
+    value: unknown,
+    depth = 0,
+    seen: ReadonlyArray<string> = [],
+  ): void => {
+    if (depth > MAX_REFERENCE_DEPTH) return;
     let resolved = adjust(current, value);
-    const followed: string[] = [...seen];
+    const followed = [...seen];
     while (isNode(resolved) && typeof resolved.schema === "string") {
       const key = resolved.schema;
       if (followed.indexOf(key) !== -1) return;
@@ -1010,13 +1012,12 @@ export function progressOf(
           (Array.isArray(each.oneOf) && soleBranch(each, value, resolve))
         : undefined;
     const branch = inner(resolved);
-    if (branch) return visit(branch, at, value, followed);
+    if (branch) return visit(branch, at, value, depth, followed);
     if (!isNode(resolved)) return;
     if (Array.isArray(value)) {
-      if (resolved.items === undefined) return;
-      value.forEach((item, index) =>
-        visit(resolved && (resolved as Node).items, joinPaths(at, String(index)), item, followed),
-      );
+      const { items } = resolved;
+      if (items !== undefined)
+        value.forEach((item, index) => visit(items, joinPaths(at, String(index)), item, depth + 1));
       return;
     }
     if (!isPlainObject(value)) return;
@@ -1043,16 +1044,21 @@ export function progressOf(
       for (const name of Object.keys(properties).sort(compareNames)) {
         const child = childOf(value, name);
         const field = properties[name];
-        if (child !== undefined) visit(field, joinKey(at, name), child, followed);
+        if (child !== undefined) visit(field, joinKey(at, name), child, depth + 1);
         else if (
           keys.has(name) &&
           childOf(field, "excluded") !== true &&
           holdsObject(field, resolve)
         )
-          visit(field, joinKey(at, name), {}, followed);
+          visit(field, joinKey(at, name), {}, depth + 1, followed);
       }
     }
+    const { additionalProperties } = resolved;
+    if (isNode(additionalProperties))
+      for (const name of Object.keys(value).sort(compareNames))
+        if (!properties || !hasOwn(properties, name))
+          visit(additionalProperties, joinKey(at, name), childOf(value, name), depth + 1);
   };
-  visit(node, "", value, []);
+  visit(node, "", value);
   return { required, missing };
 }

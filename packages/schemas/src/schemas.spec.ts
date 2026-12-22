@@ -4368,6 +4368,74 @@ describe("what a handle tells a form", () => {
     expect(handle.field("guests.1").dependents("kind")).toEqual(["email"]);
   });
 
+  test("a key of an open object has that key's dependents, and a listed key its own", () => {
+    const text = (min: number) => ({
+      type: "object",
+      properties: { text: { type: "string" }, note: { type: "string" } },
+      required: [],
+      mutations: [
+        {
+          key: "noted",
+          conditions: [{ input: "text", operator: "exists" }],
+          operations: [{ op: "set", path: ["properties", "note", "minLength"], value: min }],
+        },
+      ],
+    });
+    const { s } = setup(
+      undefined,
+      datafile({
+        page: {
+          hash: "p1",
+          type: "object",
+          properties: {
+            titles: {
+              type: "object",
+              properties: { en: { type: "string" } },
+              additionalProperties: text(2),
+            },
+            rows: { type: "array", items: { type: "object", additionalProperties: text(3) } },
+          },
+          required: ["titles"],
+        },
+      } as never),
+    );
+    const handle = s.get("page");
+
+    expect(handle.dependents("titles.*.text")).toEqual(["titles.*.note"]);
+    expect(handle.dependents("titles.nl.text")).toEqual(["titles.nl.note"]);
+    expect(handle.dependents('titles["nl.be"].text')).toEqual(['titles["nl.be"].note']);
+    expect(handle.dependents("rows.1.nl.text")).toEqual(["rows.1.nl.note"]);
+    expect(handle.field("titles").dependents("nl.text")).toEqual(["nl.note"]);
+    // `en` is a field of its own, which none of the others' rules are about.
+    expect(handle.dependents("titles.en.text")).toEqual([]);
+  });
+
+  test("a field of an optional open object decides whether a key it requires is asked for", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        page: {
+          hash: "p2",
+          type: "object",
+          properties: {
+            titles: {
+              type: "object",
+              properties: { en: { type: "string" } },
+              additionalProperties: { type: "string" },
+              required: ["nl"],
+            },
+          },
+        },
+      } as never),
+    );
+    const handle = s.get("page");
+
+    expect(handle.validate({}).issues).toBeUndefined();
+    expect(handle.validate({ titles: { en: "Home" } }).issues).toHaveLength(1);
+    expect(handle.dependents("titles.en")).toEqual(["titles.nl"]);
+    expect(handle.dependents("titles.de")).toEqual(["titles.en", "titles.nl"]);
+  });
+
   test("progress lists the fields required now and those without a value, rows by index", () => {
     const { s } = setup(undefined, data());
     const view = s.get("account").withInput({
@@ -4556,6 +4624,66 @@ describe("progress", () => {
         delivery: "express",
       }).progress.missing,
     ).toEqual([]);
+  });
+
+  test("counts inside the values of an open object, in name order after the fields it lists", () => {
+    const label = { type: "object", properties: { text: { type: "string" } }, required: ["text"] };
+    const { s } = setup(
+      undefined,
+      datafile({
+        page: {
+          hash: "p1",
+          type: "object",
+          properties: { labels: { type: "object", properties: { nl: label } } },
+        },
+        titles: {
+          hash: "t1",
+          type: "object",
+          properties: { en: label },
+          additionalProperties: label,
+          required: ["en", "fr"],
+        },
+      } as never),
+    );
+
+    expect(
+      s.get("titles").withInput({ nl: { text: "Thuis" }, de: {}, en: {}, "nl.be": {} }).progress,
+    ).toEqual({
+      required: ["fr", "en.text", "de.text", "nl.text", '["nl.be"].text'],
+      missing: ["fr", "en.text", "de.text", '["nl.be"].text'],
+    });
+  });
+
+  test("counts inside a schema that holds itself, at every depth the value reaches", () => {
+    const { s } = setup(
+      undefined,
+      datafile({
+        comment: {
+          hash: "c1",
+          type: "object",
+          properties: {
+            text: { type: "string" },
+            replies: { type: "array", items: { schema: "comment" } },
+          },
+          required: ["text"],
+        },
+        chain: {
+          hash: "c2",
+          type: "object",
+          properties: { name: { type: "string" }, next: { schema: "chain" } },
+          required: ["name", "next"],
+        },
+      } as never),
+    );
+
+    expect(
+      s.get("comment").withInput({
+        text: "Hello",
+        replies: [{ replies: [{ text: "Hi", replies: [{}] }] }],
+      }).progress.missing,
+    ).toEqual(["replies.0.text", "replies.0.replies.0.replies.0.text"]);
+    // One that always requires itself has no end, so what nothing was entered for is not followed.
+    expect(s.get("chain").withInput({ next: { name: "b" } }).progress.missing).toEqual(["name"]);
   });
 });
 

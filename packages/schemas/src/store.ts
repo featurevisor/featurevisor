@@ -685,3 +685,20 @@ export function locate(
 
   return { node, mpath, scopes, value, required, dependentOn, around, excluded, readOnly, open };
 }
+
+/**
+ * A path's steps with `*` for each key an open object does not list, as the
+ * paths of what rules read name one. A path the schema does not describe is as
+ * it was.
+ */
+export function withOpenKeys(
+  steps: PathStep[],
+  root: unknown,
+  resolve: Resolve,
+): ReadonlyArray<PathStep> {
+  const found = locate(resolve, root, steps);
+  if (!found || found.mpath.indexOf("*") === -1) return steps;
+  return steps.map((step, at) =>
+    found.mpath[at] === "*" && step.kind === "key" && step.key !== "*" ? { kind: "values" } : step,
+  );
+}

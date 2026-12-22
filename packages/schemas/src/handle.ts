@@ -54,7 +54,7 @@ import {
   type PathStep,
 } from "./paths.js";
 import { readingOf } from "./reading.js";
-import { locate, type Scope, type Store, type Walk } from "./store.js";
+import { locate, withOpenKeys, type Scope, type Store, type Walk } from "./store.js";
 import type { StandardSchemaV1 } from "./standard.js";
 import type {
   FieldConstraints,
@@ -80,7 +80,7 @@ import {
   canonicalRead,
   contextOnly,
   dependentsOf,
-  placeIndexes,
+  placeDependent,
   canPlace,
   place,
   progressOf,
@@ -1570,8 +1570,8 @@ export class SchemaHandleImpl {
     const found: Array<{ read: string; target: string }> = [];
     for (const owner of [...(options.optionSources || []), ...(options.refine || [])]) {
       const { steps, reads } = parsedPaths(owner as CheckOwner);
-      const target = canonicalRead(steps).path;
-      for (const read of reads) found.push({ read: canonicalRead(read).path, target });
+      const target = canonicalRead(steps);
+      for (const read of reads) found.push({ read: canonicalRead(read), target });
     }
     return found;
   }
@@ -1599,7 +1599,8 @@ export class SchemaHandleImpl {
    * so a form validates them again when it changes: where a mutation's or an
    * issue entry's conditions read it, the fields that mutation changes and the
    * field that entry reports at, matching now or not. A row's path, such as
-   * `items.2.room`, gives that row's fields, `items.2.price`. The same frozen
+   * `items.2.room`, gives that row's fields, `items.2.price`, and a key of an
+   * open object that key's. The same frozen
    * list while it says the same, from a view too, so it can be a memoized
    * field's prop.
    */
@@ -1612,11 +1613,13 @@ export class SchemaHandleImpl {
       (_node, resolve) => dependentsOf(this.written(), resolve),
       false,
     );
-    const { path: read, indexes } = canonicalRead(own);
+    const { store } = this.shared;
+    const general = withOpenKeys(own, this.written(), store.resolve);
+    const read = canonicalRead(general);
     const found: string[] = [];
     const addTo = (list: string[], key: string) => {
       const targets = index && index.get(key);
-      if (targets) targets.forEach((target) => list.push(placeIndexes(target, key, indexes)));
+      if (targets) targets.forEach((target) => list.push(placeDependent(target, key, own)));
     };
     addTo(found, read);
     // What a check in code or an option source reads makes its field one to validate again. A
@@ -1642,7 +1645,7 @@ export class SchemaHandleImpl {
     // looked up, not the whole index.
     const around: string[] = [];
     for (let length = own.length - 1; length > 0; length--) {
-      const key = canonicalRead(own.slice(0, length)).path;
+      const key = canonicalRead(general.slice(0, length));
       addTo(around, key);
       for (const { read: at, target } of checks)
         if (at === key && (target !== key || target.indexOf("[]") !== -1)) around.push(target);
