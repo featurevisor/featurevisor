@@ -2103,6 +2103,25 @@ describe("catalog export", () => {
     expect(read()).not.toHaveProperty("query");
   });
 
+  it("exports a saved query without the line break its YAML block ends in", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-query-"));
+    await exportCatalog(
+      createRuntime(),
+      root,
+      createProjectConfig(root),
+      {
+        ...createDatasource(),
+        listQueries: async () => ["owned"],
+        readQuery: async () => ({ query: "FROM features\nSELECT key, owner\n" }),
+      },
+      { copyAssets: false, compactStorage: false },
+    );
+    const index = findFile(path.join(root, "catalog", "data"), "index.json");
+    expect(JSON.parse(fs.readFileSync(index, "utf8")).queries).toEqual([
+      { key: "owned", query: "FROM features\nSELECT key, owner" },
+    ]);
+  });
+
   it("writes the datafiles Core builds beside the index, for the Query page", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-datafiles-"));
     const runtime: CatalogRuntime = {

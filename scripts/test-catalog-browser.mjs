@@ -1970,10 +1970,11 @@ async function runQueryEditor() {
     await evaluate(showAll + ".click()");
     await waitFor(bodyRows + " === 501 && !" + showAll, "Show all adds the rest");
 
-    // A link to a saved query opens its text, and the Saved menu groups them by namespace
+    // A link to a saved query opens its text, without the line break its file ends in, and the
+    // Saved menu groups them by namespace
     await cdp.send("Page.navigate", { url: server.origin + "/query#key=lists/segments" });
     await waitFor(
-      editor + "?.value === " + json(saved["lists/segments"]),
+      editor + "?.value === " + json(saved["lists/segments"].trimEnd()),
       "A link by key opens the saved query",
     );
     await waitFor(
@@ -1991,7 +1992,10 @@ async function runQueryEditor() {
       "[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.startsWith('ownerless')).click()",
     );
     await waitFor(
-      "location.hash === '#key=ownerless' && " + editor + ".value === " + json(saved.ownerless),
+      "location.hash === '#key=ownerless' && " +
+        editor +
+        ".value === " +
+        json(saved.ownerless.trimEnd()),
       "Choosing a saved query opens it by its key",
     );
     assert.deepEqual(errors, [], "Browser errors in the Query editor");

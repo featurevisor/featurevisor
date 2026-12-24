@@ -56,7 +56,7 @@ import { getDeadlineClock, getOwners } from "../../metadata";
 import { DifferencesSection, UndoneSection } from "./differences";
 import { RolloutOverview } from "./rollout";
 import { FeaturesReached } from "./reach";
-import { ValuesOverview } from "./values";
+import { DefaultValue, ValuesOverview } from "./values";
 
 export function OverviewTab() {
   const { detail, setKey } = useEntityDetail();
@@ -187,9 +187,7 @@ export function OverviewTab() {
 
       {detail.type === "variable" && entity.compose === undefined && (
         <>
-          <OverviewSection title="Default value">
-            <VariableValueView value={entity.defaultValue} />
-          </OverviewSection>
+          <DefaultValue detail={detail} />
           {"disabledValue" in entity && (
             <OverviewSection title="Disabled value">
               <VariableValueView value={entity.disabledValue} />

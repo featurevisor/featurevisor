@@ -816,13 +816,16 @@ describe("Catalog entity surfaces", () => {
   });
 
   describe("variable overrides", () => {
-    const renderOverrides = (entity: Record<string, unknown>) =>
+    const renderOverrides = (
+      entity: Record<string, unknown>,
+      tab: React.ReactNode = <VariableOverridesTab />,
+    ) =>
       render(
         <Routes>
           <Route
             element={<Outlet context={{ detail: { type: "variable", key: "limit", entity } }} />}
           >
-            <Route path="*" element={<VariableOverridesTab />} />
+            <Route path="*" element={tab} />
           </Route>
         </Routes>,
         "/variables/limit/overrides",
@@ -852,6 +855,21 @@ describe("Catalog entity surfaces", () => {
       expect(renderOverrides({ defaultValue: 10, overrides: [] })).toContain(
         "Everyone gets the default value.",
       );
+    });
+
+    it("shows the default value once on the Overview", () => {
+      const overview = (defaultValue: unknown, conditions?: string) =>
+        renderOverrides(
+          { defaultValue, overrides: conditions ? [{ key: "own", conditions, value: 20 }] : [] },
+          <OverviewTab />,
+        );
+
+      expect(overview(10, "netherlands")).toContain("Everyone else");
+      expect(overview(10, "netherlands")).not.toContain("Default value");
+      // Nothing else has it, or not the whole of it
+      expect(overview(10)).toContain("Default value");
+      expect(overview(10, "*")).toContain("Default value");
+      expect(overview("long ".repeat(20), "netherlands")).toContain("Default value");
     });
   });
 

@@ -739,7 +739,8 @@ async function readSavedQueries(datasource: any): Promise<SavedQuery[]> {
       );
       queries.push({
         key,
-        query: saved.query,
+        // A block in YAML ends in a line break, which the editor would show as an empty line
+        query: saved.query.trimEnd(),
         ...(typeof saved.description === "string" ? { description: saved.description } : {}),
         ...(owners.length ? { owners } : {}),
       });

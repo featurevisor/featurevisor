@@ -135,7 +135,7 @@ function UndonePromotion(props: {
               Only {name(to)} has {changes.length === 1 ? "this change" : "these changes"}. Make{" "}
               {changes.length === 1 ? "it" : "them"} in {name(from)} too, or keep{" "}
               {changes.length === 1 ? "it" : "them"} in {name(to)} with{" "}
-              <code className="font-mono text-text">promotable: false</code>.
+              <code className="whitespace-nowrap font-mono text-text">promotable: false</code>.
             </span>
           )}
         </p>
