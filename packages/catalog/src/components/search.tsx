@@ -101,7 +101,9 @@ export function GlobalSearch(props: { commands: Command[] }) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const { index } = useCatalogIndex(setKey, open);
+  // Definitions are found within a set, where a project keeps sets apart
+  const { sets } = useCatalog().manifest;
+  const { index } = useCatalogIndex(setKey, open && (!sets || Boolean(setKey)));
 
   React.useEffect(() => {
     if (!open) return;

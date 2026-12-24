@@ -628,7 +628,8 @@ export function PageHeader(props: {
           </div>
         )}
       </div>
-      {props.actions ? <div className="shrink-0">{props.actions}</div> : null}
+      {/* On a phone they wrap rather than run off the page */}
+      {props.actions ? <div className="max-w-full md:shrink-0">{props.actions}</div> : null}
     </div>
   );
 }
@@ -658,7 +659,7 @@ function moveFocusBetweenLinks(event: React.KeyboardEvent<HTMLElement>) {
 const TAB_CLASS =
   "relative inline-flex h-10 shrink-0 items-center whitespace-nowrap text-[13px] font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 focus-visible:text-text focus-visible:after:bg-slate-400";
 
-function TabItem(props: { to: string; label: string; count?: number }) {
+function TabItem(props: { to: string; label: string; count?: number; search?: string }) {
   const resolved = useResolvedPath(props.to);
   const isActive = Boolean(useMatch({ path: resolved.pathname, end: props.to === "." }));
   const empty = props.count === 0;
@@ -679,7 +680,7 @@ function TabItem(props: { to: string; label: string; count?: number }) {
 
   return (
     <NavLink
-      to={props.to}
+      to={{ pathname: props.to, search: props.search }}
       end={props.to === "."}
       className={[
         TAB_CLASS,
@@ -729,6 +730,8 @@ function useScrollFade(ref: React.RefObject<HTMLElement | null>) {
 export function Tabs(props: {
   /** A count of 0 disables the tab, as there is nothing to show. Others say theirs. */
   items: { to: string; label: string; count?: number }[];
+  /** What every tab's address carries, such as the environment a definition is shown as in */
+  search?: string;
   children?: React.ReactNode;
 }) {
   // Without children the wrapper is skipped, so the tab bar can stick within the page below it.
@@ -757,7 +760,7 @@ export function Tabs(props: {
           style={fade}
         >
           {props.items.map((item) => (
-            <TabItem key={item.to} {...item} />
+            <TabItem key={item.to} {...item} search={props.search} />
           ))}
         </div>
       </nav>

@@ -48,7 +48,8 @@ import { DeadlineRowBadge, qualifierToken } from "../components/metadata";
 import { EnvironmentDot } from "../components/EnvironmentDot";
 import { FilterMenus, type FilterChip } from "../components/filterMenus";
 import { SelectMenu } from "../components/menu";
-import { RolloutCell } from "../components/rollout";
+import { NoRollout, RolloutCell } from "../components/rollout";
+import { describePresence, getAbsence } from "../environmentSets";
 import {
   ROLLOUT_STATES,
   getRollout,
@@ -196,8 +197,6 @@ export function getFilterChips(
       chips.push({ label: "With variations", token: "with:variations", group: "Contains" });
     if (entities.some((entity) => entity.hasVariables))
       chips.push({ label: "With variables", token: "with:variables", group: "Contains" });
-    if (entities.some((entity) => entity.environmentsDiffer))
-      chips.push({ label: "Differs across environments", token: "with:drift", group: "Status" });
   }
 
   if (entityPath === "variables") {
@@ -234,6 +233,17 @@ export function getFilterChips(
       chips.push({ label: "Passed", token: "status:passed", group: "Result" });
   }
 
+  // Which environments are still without a definition, in a project that promotes from one to the next
+  orderEnvironments(environments).forEach((environment) => {
+    if (entities.some((entity) => getAbsence(entity.versions, environments, environment)))
+      chips.push({
+        label: `Not in ${environment}`,
+        token: `missing:${environment}`,
+        group: "Environment",
+      });
+  });
+  if (entities.some((entity) => entity.environmentsDiffer))
+    chips.push({ label: "Differs across environments", token: "with:drift", group: "Status" });
   if (entities.some((entity) => entity.hasTests === false))
     chips.push({ label: "Without tests", token: "without:tests", group: "Status" });
   // Segments, attributes and schemas export a usage count, so both chips always apply. An
@@ -330,6 +340,7 @@ function hasDependents(entity: EntitySummary) {
 const KNOWN_QUALIFIERS = new Set([
   "tag",
   "in",
+  "missing",
   "inherited",
   "rollout",
   "archived",
@@ -459,6 +470,12 @@ function matchesQualifier(
   }
   if (key === "tag") return listIncludes(entity.tags, value);
   if (key === "in") return listIncludes(entity.environments, value);
+  if (key === "missing")
+    return (context.environments || []).some(
+      (environment) =>
+        environment.toLowerCase() === value &&
+        Boolean(getAbsence(entity.versions, context.environments, environment)),
+    );
   if (key === "inherited") return listIncludes(entity.inheritedEnvironments, value);
   if (key === "rollout") return matchesRolloutFilter(entity, value, context.environments);
   if (key === "archived") return String(Boolean(entity.archived)) === value;
@@ -648,7 +665,11 @@ export function formatDependentCounts(entity: EntitySummary) {
 }
 
 /** What needs attention about a row, beside its key */
-function RowBadges(props: { entity: EntitySummary }) {
+function RowBadges(props: { entity: EntitySummary; type: CatalogEntityType }) {
+  const { environments } = useCatalog().manifest.projectConfig;
+  // A feature says where it is missing in the environment's own column
+  const presence =
+    props.type === "feature" ? undefined : describePresence(props.entity.versions, environments);
   const clock = getDeadlineClock();
   const pressing = props.entity.deadlines?.length
     ? getMostPressingDeadline(getSummaryDeadlines(props.entity), clock)
@@ -657,6 +678,7 @@ function RowBadges(props: { entity: EntitySummary }) {
   return (
     <>
       {getStatusBadges(props.entity)}
+      {presence && <Badge>{presence}</Badge>}
       {pressing && !props.entity.archived && (
         <DeadlineRowBadge deadline={pressing.deadline} clock={clock} />
       )}
@@ -694,23 +716,28 @@ function getRolloutColumns(environments: string[] | undefined): ListColumn[] {
     return [
       {
         label: "Rollout",
-        className: "block w-34",
+        className: "block w-35",
         cell: (entity) => entity.rollouts && <RolloutCell rollout={entity.rollouts[0]} />,
       },
     ];
   }
   const shown = orderEnvironments(environments).slice(-ROLLOUT_COLUMNS);
   // The last one, production in most projects, stays even on a phone
-  const widths = ["block w-34", "hidden w-34 @3xl:block", "hidden w-34 @6xl:block"];
+  const widths = ["block w-35", "hidden w-35 @3xl:block", "hidden w-35 @6xl:block"];
   return shown.map((environment, index) => {
     const position = environments.indexOf(environment);
     return {
       label: environment,
       className: widths[shown.length - 1 - index],
-      cell: (entity) =>
-        entity.rollouts?.[position] && (
-          <RolloutCell rollout={entity.rollouts[position]} environment={environment} />
-        ),
+      cell: (entity) => {
+        const absence = getAbsence(entity.versions, environments, environment);
+        if (absence) return <NoRollout absence={absence} className="text-xs" />;
+        return (
+          entity.rollouts?.[position] && (
+            <RolloutCell rollout={entity.rollouts[position]} environment={environment} />
+          )
+        );
+      },
     };
   });
 }
@@ -897,7 +924,7 @@ const ListRow = React.memo(function ListRow(props: {
           badges={
             <>
               {type === "variable" && entity.isComposed && <Badge>composed</Badge>}
-              <RowBadges entity={entity} />
+              <RowBadges entity={entity} type={type} />
             </>
           }
         />

@@ -49,6 +49,7 @@ const complete: Required<EntitySummary> = {
   attributeType: "string",
   attributeFormat: "date-time",
   environmentsDiffer: true,
+  versions: [2, 1, 0],
   inheritedEnvironments: ["dev"],
   searchTerms: ["rule:shared", "value:shared", "assertion:日本語"],
   owners: ["shared", "checkout-team"],

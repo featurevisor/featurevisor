@@ -6,7 +6,7 @@ import { EmptyState, BUTTON_CLASS } from "../../components/ui";
 import { SelectMenu } from "../../components/menu";
 import { MutationView } from "../../components/mutations";
 import { parseConditions, describeConditions } from "../../components/conditionExpression";
-import { sortEnvironmentKeys } from "../../environmentOrder";
+import { compareEnvironments } from "../../environmentOrder";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import {
   getInheritedFrom,
@@ -30,7 +30,7 @@ export function getEnvironmentItems(
     return [];
   }
 
-  return Object.keys(value).sort(sortEnvironmentKeys);
+  return Object.keys(value).sort(compareEnvironments(detail.environments));
 }
 
 /**

@@ -53,6 +53,7 @@ import {
   getMetadataEntries,
 } from "../../components/metadata";
 import { getDeadlineClock, getOwners } from "../../metadata";
+import { DifferencesSection } from "./differences";
 import { RolloutOverview } from "./rollout";
 import { FeaturesReached } from "./reach";
 import { ValuesOverview } from "./values";
@@ -121,6 +122,8 @@ export function OverviewTab() {
       )}
 
       {detail.type === "variable" && <ValuesOverview detail={detail} />}
+
+      <DifferencesSection detail={detail} setKey={setKey} />
 
       {/* A schema reads as fields, or as choices, with its annotations beside its rules. One that
           embeds reads as the schemas it embeds, each under the environments that embed it. */}

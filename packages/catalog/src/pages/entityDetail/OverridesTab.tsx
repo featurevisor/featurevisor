@@ -26,6 +26,7 @@ import {
   useSelectedEnvironment,
 } from "./environments";
 import { getInheritedFrom, withInherited } from "../../environmentInheritance";
+import { getDefinitionIn } from "../../environmentSets";
 import { Icon } from "../../components/icons";
 
 export function VariableOverridesTab() {
@@ -51,7 +52,9 @@ export function VariableOverridesTab() {
       rowsByEnvironment={environments.length > 0 ? resolved : undefined}
       authored={entity.overrides}
       preview={detail.accumulationPreview?.[environments.length > 0 ? previewEnvironment : ""]}
-      defaultValue={entity.defaultValue}
+      defaultValue={
+        ((getDefinitionIn(detail, selectedEnvironment) || entity) as typeof entity).defaultValue
+      }
       composed={entity.compose !== undefined}
       alias={typeof entity.compose === "string"}
       gate={parseEntityConditions(entity)}

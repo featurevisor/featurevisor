@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
 
 import { getEntityRoute } from "../entityTypes";
+import { getAbsence } from "../environmentSets";
 import { getRollout, orderEnvironments } from "../rolloutState";
 import type { EntitySummary } from "../types";
-import { describeRollout, RolloutValue, Ticks } from "./rollout";
+import { describeFeatureRollout, NoRollout, RolloutValue, Ticks } from "./rollout";
 import { EntityKey, getPlainLine } from "./ui";
 
 /** Environments a row has room for: those nearest production, where a rollout ends */
@@ -21,7 +22,17 @@ export function RolloutTable(props: {
   environments?: string[];
   setKey?: string;
 }) {
-  const shown = orderEnvironments(props.environments).slice(-ENVIRONMENT_LIMIT);
+  // One that none of these features has reached gives its column to one before it, and where they
+  // end up always shows
+  const shown = orderEnvironments(props.environments)
+    .filter(
+      (environment, index, all) =>
+        index === all.length - 1 ||
+        props.features.some(
+          (feature) => !getAbsence(feature.versions, props.environments, environment),
+        ),
+    )
+    .slice(-ENVIRONMENT_LIMIT);
   const columns: Array<string | undefined> = shown.length ? shown : [undefined];
   const classOf = (index: number) => COLUMN_CLASSES[columns.length - 1 - index];
 
@@ -64,19 +75,26 @@ export function RolloutTable(props: {
               </td>
               {columns.map((environment, index) => {
                 const rollout = getRollout(feature, props.environments, environment);
+                const absence = getAbsence(feature.versions, props.environments, environment);
                 return (
                   <td
                     key={environment || ""}
-                    title={describeRollout(rollout, environment)}
+                    title={describeFeatureRollout(feature, props.environments, environment)}
                     className={`py-2.5 pr-4 align-top ${classOf(index)}`}
                   >
                     <span className="flex h-5 items-center gap-2.5">
-                      <Ticks
-                        everyone={rollout[0]}
-                        highest={rollout[1]}
-                        className="@2xl:h-3 @2xl:[--tick:3px]"
-                      />
-                      <RolloutValue rollout={rollout} />
+                      {absence ? (
+                        <NoRollout absence={absence} />
+                      ) : (
+                        <>
+                          <Ticks
+                            everyone={rollout[0]}
+                            highest={rollout[1]}
+                            className="@2xl:h-3 @2xl:[--tick:3px]"
+                          />
+                          <RolloutValue rollout={rollout} />
+                        </>
+                      )}
                     </span>
                   </td>
                 );

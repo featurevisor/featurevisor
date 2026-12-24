@@ -1,4 +1,4 @@
-import { sortEnvironmentKeys } from "./environmentOrder";
+import { orderEnvironments } from "./environmentOrder";
 import type { EntitySummary, Rollout } from "./types";
 
 /**
@@ -22,10 +22,7 @@ export const ROLLOUT_STATES: Array<{ state: RolloutState; label: string }> = [
   { state: "off", label: "Off" },
 ];
 
-/** The project's environments as a change travels through them, which ends at production */
-export function orderEnvironments(environments: string[] | undefined) {
-  return [...(environments || [])].sort(sortEnvironmentKeys);
-}
+export { orderEnvironments };
 
 /** A feature's rollout in one of the project's environments, or in a project without any */
 export function getRollout(

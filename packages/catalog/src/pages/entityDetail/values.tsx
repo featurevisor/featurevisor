@@ -4,7 +4,8 @@ import { CompactValue } from "../../components/compactValue";
 import { EntityKey, OverviewSection } from "../../components/ui";
 import { rootVariableKey } from "../../components/variations";
 import { getInheritedFrom, withInherited } from "../../environmentInheritance";
-import { sortEnvironmentKeys } from "../../environmentOrder";
+import { compareEnvironments } from "../../environmentOrder";
+import { getDefinitionIn } from "../../environmentSets";
 import type { EntityDetail } from "../../types";
 import { useInheritEnvironments } from "./environments";
 import { describeWho } from "./rollout";
@@ -28,11 +29,23 @@ const OVERRIDE_LIMIT = 6;
 export function ValuesOverview(props: { detail: EntityDetail }) {
   const entity = props.detail.entity as Record<string, unknown>;
   const inherit = useInheritEnvironments();
-  const lists = getEnvironmentMap(
+  const compare = compareEnvironments(props.detail.environments);
+  const written = getEnvironmentMap(
     Array.isArray(entity.overrides)
       ? entity.overrides
       : withInherited(entity.overrides as Record<string, unknown> | undefined, inherit),
-  ).sort(([left], [right]) => sortEnvironmentKeys(left || "", right || ""));
+  );
+  const isByEnvironment =
+    entity.compose === undefined && written.some(([environment]) => environment);
+  // An environment without overrides has an answer too: everyone gets the default
+  const others = (isByEnvironment ? props.detail.environments || [] : []).filter(
+    (environment) =>
+      !written.some(([key]) => key === environment) && getDefinitionIn(props.detail, environment),
+  );
+  const lists = [
+    ...written,
+    ...others.map((environment): [string, unknown] => [environment, []]),
+  ].sort(([left], [right]) => compare(left, right));
 
   if (!lists.some(([, rows]) => Array.isArray(rows) && rows.length > 0)) return null;
 
@@ -50,6 +63,9 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
           const rows = (Array.isArray(value) ? value : []) as OverrideRow[];
           const path = environment ? `overrides/${environment}` : "overrides";
           const inheritedFrom = getInheritedFrom(entity.overrides, environment, inherit);
+          const definition = (getDefinitionIn(props.detail, environment) || entity) as {
+            defaultValue?: unknown;
+          };
           // One for everyone leaves nobody for the default
           const reachesDefault = !rows.some((row) => describeWho(row, 0) === "Everyone");
 
@@ -61,13 +77,22 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
             >
               {environment ? (
                 <div className="leading-6">
-                  <Link
-                    to={path}
-                    translate="no"
-                    className="block truncate rounded font-mono text-[13px] font-medium text-text outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    {environment}
-                  </Link>
+                  {others.includes(environment) ? (
+                    <span
+                      translate="no"
+                      className="block truncate font-mono text-[13px] font-medium text-text"
+                    >
+                      {environment}
+                    </span>
+                  ) : (
+                    <Link
+                      to={path}
+                      translate="no"
+                      className="block truncate rounded font-mono text-[13px] font-medium text-text outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      {environment}
+                    </Link>
+                  )}
                   {inheritedFrom && (
                     <span className="block text-xs leading-5 text-muted">From {inheritedFrom}</span>
                   )}
@@ -98,7 +123,7 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
                     name={<span className="font-sans text-faint">Default</span>}
                     who={rows.length === 0 ? "Everyone" : "Everyone else"}
                   >
-                    <CompactValue value={entity.defaultValue} />
+                    <CompactValue value={definition.defaultValue} />
                   </Row>
                 )}
               </ol>

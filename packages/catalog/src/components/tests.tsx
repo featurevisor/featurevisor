@@ -860,6 +860,9 @@ function TestSpec(props: {
                 (coverage.complete && report.passed === coverage.passed)) && (
                 <ResultBadge passed={report.passed} verification={report.verification} />
               )}
+            {report?.environment && (
+              <span className="text-xs text-muted">in {report.environment}</span>
+            )}
             {!report && props.reportSupplied && <Badge>{NOT_IN_REPORT}</Badge>}
             {props.test.promotable === false && <Badge>not promotable</Badge>}
             {(assertionKind === "assertion" || hasMatrix) && (

@@ -32,6 +32,7 @@ import {
   useSelectedEnvironment,
 } from "./environments";
 import { withInheritedEntries } from "../../environmentInheritance";
+import { getDefinitionIn } from "../../environmentSets";
 import { Icon } from "../../components/icons";
 import { describeRollout, formatPercentage, RolloutValue, Ticks } from "../../components/rollout";
 import { useRollouts } from "./rollout";
@@ -44,6 +45,8 @@ export function FeatureRulesTab() {
   const environments = getEnvironmentItems(detail, "rules", inherit);
   const selectedEnvironment = useSelectedEnvironment(environments, environmentKey);
   const resolved = withInheritedEntries(entity, inherit);
+  // What the rules of an environment read besides, as that environment has it
+  const definition = (getDefinitionIn(detail, selectedEnvironment) || entity) as typeof entity;
   const rules = environments.length > 0 ? resolved.rules?.[selectedEnvironment] : entity.rules;
   const rolloutOf = useRollouts(detail, setKey);
   const expose = environments.length > 0 ? resolved.expose?.[selectedEnvironment] : entity.expose;
@@ -80,8 +83,8 @@ export function FeatureRulesTab() {
           </span>
         );
       }}
-      requirement={parseEntityConditions(entity)}
-      featureVariations={Array.isArray(entity.variations) ? entity.variations : undefined}
+      requirement={parseEntityConditions(definition)}
+      featureVariations={Array.isArray(definition.variations) ? definition.variations : undefined}
       showFallthrough
       forceDecides={hasDecidingForce(
         environments.length > 0 ? resolved.force?.[selectedEnvironment] : entity.force,

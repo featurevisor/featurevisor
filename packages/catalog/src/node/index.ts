@@ -26,16 +26,18 @@ import type {
   EntityDetail,
   EntityReference,
   EntitySummary,
+  HistoryEntity,
   HistoryEntry as CatalogHistoryEntry,
   LastModified,
   SavedQuery,
+  SetOverview,
 } from "../types";
 import { getComparisonReads } from "@featurevisor/expressions";
 
 import { sortSetKeys } from "../entityTypes";
 import { swapSides } from "../comparisonSides";
 import { getTestReferences } from "../testReferences";
-import { getTestReportCoverage, getTestReportStatus } from "../testModel";
+import { NOT_IN_REPORT, getTestReportCoverage, getTestReportStatus } from "../testModel";
 import { getCatalogInputWatchPaths, watchCatalogInputs } from "./watch";
 import {
   createCatalogDefinitionCache,
@@ -62,8 +64,21 @@ import {
   toMetadataJson,
 } from "../metadata";
 import { getInheritedEnvironments, withInheritedEntries } from "../environmentInheritance";
-import { createRolloutReader, getFeatureEnvironmentStatus, getRollouts } from "./featureReach";
+import {
+  NO_ENVIRONMENT,
+  createRolloutReader,
+  getFeatureEnvironmentStatus,
+  getRollouts,
+} from "./featureReach";
+import { getRollout, getRolloutState, orderEnvironments } from "../rolloutState";
 import { rewriteCatalogHtml } from "./html";
+import {
+  getReleaseLanes,
+  isSameEverywhere,
+  mergeDefinition,
+  sortSetsByFlows,
+  type DefinitionVersions,
+} from "./lanes";
 
 const CATALOG_SCHEMA_VERSION = "1";
 const CATALOG_HISTORY_PAGE_SIZE = 50;
@@ -365,6 +380,23 @@ function readTestReport(filePath: string): CatalogTestReportIndex {
 }
 
 type CatalogTestSource = "test" | "scenario";
+
+/** What each environment has of a definition by its "type:key", where each is a set of its own */
+type VersionsReader = (id: string) => DefinitionVersions | undefined;
+
+/** A set of the project, or the project itself, as the runtime reads it */
+interface CatalogExecution {
+  /** Empty for a project without sets */
+  set: string;
+  projectConfig: any;
+  datasource: any;
+}
+
+/** One with its definitions, and whether the test report was made from them */
+interface CatalogSource extends CatalogExecution {
+  maps: EntityMaps;
+  verification: "current" | "stale" | "unverified";
+}
 
 interface CatalogTestSpec {
   key: string;
@@ -1172,6 +1204,11 @@ async function getGitHistoryIndex(
     if (entry.subject === undefined && subject) entry.subject = subject;
   }
 
+  return { entries, bySet, ...indexHistoryEntries(entries) };
+}
+
+/** Each definition's commits, newest first as the entries are, and the last one of them */
+function indexHistoryEntries(entries: CatalogHistoryEntry[]) {
   const byEntity: Record<string, CatalogHistoryEntry[]> = {};
   const lastModifiedByEntity: Record<string, LastModified> = {};
 
@@ -1190,12 +1227,41 @@ async function getGitHistoryIndex(
     }
   }
 
-  return {
-    entries,
-    bySet,
-    byEntity,
-    lastModifiedByEntity,
-  };
+  return { byEntity, lastModifiedByEntity };
+}
+
+/**
+ * The history of a project whose environments are sets, as one project's: a commit that changed a
+ * definition in several of them is listed once, with the environments it changed it in.
+ */
+function mergeLaneHistory(history: CatalogHistoryIndex, lanes: string[]): CatalogHistoryIndex {
+  const commits = new Map<
+    string,
+    {
+      entry: CatalogHistoryEntry;
+      entities: Map<string, { entity: HistoryEntity; in: Set<string> }>;
+    }
+  >();
+  for (const entry of history.entries) {
+    const commit = commits.get(entry.commit) || { entry, entities: new Map() };
+    commits.set(entry.commit, commit);
+    for (const { set, ...entity } of entry.entities) {
+      const id = getHistoryEntityKey(entity.type, entity.key);
+      const changed = commit.entities.get(id) || { entity, in: new Set<string>() };
+      if (set) changed.in.add(set);
+      commit.entities.set(id, changed);
+    }
+  }
+  const entries = [...commits.values()].map(({ entry, entities }) => ({
+    ...entry,
+    entities: [...entities.values()].map(({ entity, in: changedIn }) =>
+      changedIn.size === 0 || changedIn.size === lanes.length
+        ? entity
+        : { ...entity, environments: lanes.filter((lane) => changedIn.has(lane)) },
+    ),
+  }));
+
+  return { entries, bySet: {}, ...indexHistoryEntries(entries) };
 }
 
 /** Commits and the definitions they changed on each day that has any, oldest first */
@@ -1667,7 +1733,7 @@ function buildAccumulationPreviews(
  * Record where each segment, attribute, feature and global variable is used,
  * down to the rule, force entry, override path or requirement that refers to it.
  */
-function buildUsageLocations(maps: EntityMaps) {
+function buildUsageLocations(maps: EntityMaps, versionsOf?: VersionsReader) {
   // For each referenced entity, every owner's references in authored order.
   const usage = new Map<
     string,
@@ -1677,10 +1743,10 @@ function buildUsageLocations(maps: EntityMaps) {
   for (const type of ["feature", "variable", "segment", "schema"] as const) {
     for (const [key, entity] of Object.entries(maps[type])) {
       const ownerId = `${type}:${key}`;
-      for (const reference of collectAuthoredReferences(
-        type,
-        entity as unknown as Record<string, unknown>,
-      )) {
+      for (const reference of [
+        ...collectAuthoredReferences(type, entity as unknown as Record<string, unknown>),
+        ...collectOtherReferences(type, versionsOf?.(ownerId)),
+      ]) {
         const target = `${reference.type}:${reference.key}`;
         const byOwner = usage.get(target) || new Map();
         const entry = byOwner.get(ownerId) || { owner: { type, key }, references: [] };
@@ -1713,6 +1779,48 @@ function buildUsageLocations(maps: EntityMaps) {
   return result;
 }
 
+/** The other definitions an entity has, each once, with the environments that have it */
+function getOtherVersions(versions: DefinitionVersions | undefined) {
+  const others = new Map<number, { definition: Record<string, unknown>; in: string[] }>();
+  if (!versions) return [];
+  const { environments } = versions;
+  const shown = versions.versions[environments.indexOf(versions.shown)];
+  versions.versions.forEach((version, position) => {
+    if (!version || version === shown) return;
+    const environment = environments[position];
+    const other = others.get(version) || {
+      definition: versions.definitions[environment],
+      in: [],
+    };
+    other.in.push(environment);
+    others.set(version, other);
+  });
+  return [...others.values()];
+}
+
+/**
+ * What an entity refers to only as some environments have it, such as a segment that reads one
+ * more attribute in dev. Each place starts with those environments.
+ */
+function collectOtherReferences(
+  type: CatalogEntityType,
+  versions: DefinitionVersions | undefined,
+): AuthoredReference[] {
+  if (!versions || isSameEverywhere(versions.versions)) return [];
+  const idOf = ({ type: to, key, location }: AuthoredReference) => `${to}:${key} ${location}`;
+  const shown = new Set(
+    collectAuthoredReferences(type, versions.definitions[versions.shown]).map(idOf),
+  );
+  return getOtherVersions(versions).flatMap((other) =>
+    collectAuthoredReferences(type, other.definition)
+      .filter((reference) => !shown.has(idOf(reference)))
+      .map((reference) => ({
+        ...reference,
+        location: `${other.in.join(", ")} › ${reference.location}`,
+      })),
+  );
+}
+
 const CONDITION_VALUE_LIMIT = 24;
 
 /**
@@ -1722,6 +1830,7 @@ const CONDITION_VALUE_LIMIT = 24;
  */
 export function buildAttributeConditionValues(
   maps: Pick<EntityMaps, "segment" | "feature" | "variable">,
+  versionsOf?: VersionsReader,
 ) {
   type Owner = { type: "segment" | "feature" | "variable"; key: string };
   type Entry = {
@@ -1734,6 +1843,9 @@ export function buildAttributeConditionValues(
   };
   const byAttribute = new Map<string, Map<string, Entry>>();
   let owner: Owner = { type: "segment", key: "" };
+  // The conditions of the definition shown, which its other versions mostly repeat
+  let shown = new Set<string>();
+  let isOther = false;
 
   function visit(value: unknown) {
     if (Array.isArray(value)) {
@@ -1744,6 +1856,11 @@ export function buildAttributeConditionValues(
     if (!value || typeof value !== "object") return;
 
     const record = value as Record<string, unknown>;
+    if (versionsOf && typeof record.operator === "string") {
+      const id = JSON.stringify(record);
+      if (isOther && shown.has(id)) return;
+      if (!isOther) shown.add(id);
+    }
 
     const entryOf = (attributePath: string, operator: string) => {
       const attributeKey = attributePath.split(".")[0];
@@ -1798,7 +1915,11 @@ export function buildAttributeConditionValues(
   for (const type of ["segment", "feature", "variable"] as const) {
     for (const [key, entity] of Object.entries(maps[type])) {
       owner = { type, key };
+      shown = new Set();
+      isOther = false;
       visit(entity);
+      isOther = true;
+      for (const other of getOtherVersions(versionsOf?.(`${type}:${key}`))) visit(other.definition);
     }
   }
 
@@ -2310,21 +2431,13 @@ function getEntityRelationships(
   return {};
 }
 
-/** Report case totals per built index. Kept beside the index so they are never stored with it. */
-const reportCaseTotals = new WeakMap<CatalogIndex, { executed: number; total: number }>();
-
-async function buildSetCatalog(
+/** Whether the test report was made from a set's definitions as they are now, noted on each result */
+async function verifyTestReport(
   context: CatalogBuildContext,
   set: string,
   projectConfig: any,
   datasource: any,
-  outputRelativeDirectory: string,
 ) {
-  datasource = createCatalogSnapshot(
-    datasource,
-    undefined,
-    context.definitions && { cache: context.definitions, scope: set },
-  );
   let verification: "current" | "stale" | "unverified" = "unverified";
   const provenance = context.testReport?.provenance;
   if (
@@ -2351,13 +2464,10 @@ async function buildSetCatalog(
       if (JSON.parse(identity)[0] === (set || "")) report.verification = verification;
     }
   }
-  const outputDirectoryPath = path.join(context.dataDirectoryPath, outputRelativeDirectory);
-  const outputLogicalDirectory = set ? `sets/${encodeURIComponent(set)}` : "root";
-  const environments = Array.isArray(projectConfig.environments)
-    ? projectConfig.environments
-    : undefined;
-  const setStartedAt = context.progress.setStart(set || undefined);
-  const entitiesStartedAt = context.progress.step("Processing entities");
+  return verification;
+}
+
+async function readEntityMaps(datasource: any): Promise<EntityMaps> {
   const [
     featureKeys,
     segmentKeys,
@@ -2377,7 +2487,8 @@ async function buildSetCatalog(
     datasource.listTests(),
     datasource.listScenarios(),
   ]);
-  const maps: EntityMaps = {
+
+  return {
     feature: await readAll<ParsedFeature>(featureKeys, (key) => datasource.readFeature(key)),
     segment: await readAll<Segment>(segmentKeys, (key) => datasource.readSegment(key)),
     attribute: await readAll<Attribute>(attributeKeys, (key) => datasource.readAttribute(key)),
@@ -2386,17 +2497,162 @@ async function buildSetCatalog(
     variable: await readAll<ParsedVariable>(variableKeys, (key) => datasource.readVariable(key)),
     test: await readCatalogTestSpecs(datasource, testKeys, scenarioKeys),
   };
+}
+
+function own<T>(record: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
+/** The definitions of every environment's set as one project's, and how each one differs */
+function mergeEntityMaps(sources: CatalogSource[]) {
+  const lanes = sources.map((source) => source.set);
+  const versions = new Map<string, DefinitionVersions>();
+  const merge = <T, K extends CatalogEntityType>(
+    type: K,
+    read: (maps: EntityMaps, id: string) => T | undefined,
+  ) => {
+    const ids = new Set(sources.flatMap((source) => Object.keys(source.maps[type])));
+    return Object.fromEntries(
+      [...ids].sort().map((id) => {
+        const merged = mergeDefinition<T>(
+          type,
+          lanes,
+          sources.map((source) => read(source.maps, id)),
+        );
+        versions.set(`${type}:${id}`, merged.versions);
+        return [id, merged.definition];
+      }),
+    );
+  };
+  const tests = merge<Test, "test">("test", (maps, id) => own(maps.test, id)?.test);
+  const specOf = (id: string) =>
+    sources.map((source) => own(source.maps.test, id)).find((spec) => spec)!;
+  const maps: EntityMaps = {
+    feature: merge<ParsedFeature, "feature">("feature", (item, key) => own(item.feature, key)),
+    segment: merge<Segment, "segment">("segment", (item, key) => own(item.segment, key)),
+    attribute: merge<Attribute, "attribute">("attribute", (item, key) => own(item.attribute, key)),
+    target: merge<Target, "target">("target", (item, key) => own(item.target, key)),
+    schema: merge<Schema, "schema">("schema", (item, key) => own(item.schema, key)),
+    variable: merge<ParsedVariable, "variable">("variable", (item, key) => own(item.variable, key)),
+    test: Object.fromEntries(
+      Object.entries(tests).map(([id, test]) => [id, { ...specOf(id), test }]),
+    ),
+  };
+
+  return { maps, versions };
+}
+
+/** What each Target delivers in any environment, with its datafile's size in each */
+function mergeTargetMemberships(
+  sources: CatalogSource[],
+  memberships: Array<Record<string, CatalogTargetMembership>>,
+) {
+  const merged: Record<string, CatalogTargetMembership> = {};
+  for (const key of new Set(memberships.flatMap((item) => Object.keys(item)))) {
+    const found = memberships.map((item) => own(item, key));
+    const union = (field: "features" | "variables" | "segments" | "schemas") =>
+      sortSet(new Set(found.flatMap((item) => item?.[field] || [])));
+    // Pulled in by others only when no environment's Target selects it itself
+    const pulledIn = (
+      field: "features" | "variables",
+      dependency: "dependencyFeatures" | "dependencyVariables",
+    ) => {
+      const selected = new Set(
+        found.flatMap((item) =>
+          (item?.[field] || []).filter((member) => !item?.[dependency]?.includes(member)),
+        ),
+      );
+      return union(field).filter((member) => !selected.has(member));
+    };
+    merged[key] = {
+      features: union("features"),
+      variables: union("variables"),
+      ...(found.some((item) => item?.segments) ? { segments: union("segments") } : {}),
+      ...(found.some((item) => item?.schemas) ? { schemas: union("schemas") } : {}),
+      dependencyFeatures: pulledIn("features", "dependencyFeatures"),
+      dependencyVariables: pulledIn("variables", "dependencyVariables"),
+      datafiles: found.flatMap((item, position) =>
+        (item?.datafiles || []).map((size) => ({ ...size, environment: sources[position].set })),
+      ),
+    };
+  }
+  return merged;
+}
+
+/** Results from one environment's set, their cases named as the merged project names them */
+function getLaneReport(report: CatalogTestReportResult, environment: string) {
+  return {
+    ...report,
+    environment,
+    cases: report.cases.map((item) =>
+      item.id ? { ...item, id: JSON.stringify([null, ...JSON.parse(item.id).slice(1)]) } : item,
+    ),
+  };
+}
+
+/** Report case totals per built index. Kept beside the index so they are never stored with it. */
+const reportCaseTotals = new WeakMap<CatalogIndex, { executed: number; total: number }>();
+
+/**
+ * One Catalog index with its details: a set's, or a whole project's. A project whose environments
+ * are sets passes them as `lanes`, in order, with its own configuration naming them as
+ * environments, and is written as the one project it is.
+ */
+async function buildSetCatalog(
+  context: CatalogBuildContext,
+  { set, projectConfig, datasource: authored }: CatalogExecution,
+  outputRelativeDirectory: string,
+  lanes?: CatalogExecution[],
+) {
+  const executions = lanes || [{ set, projectConfig, datasource: authored }];
+  const sources: CatalogSource[] = [];
+  const outputDirectoryPath = path.join(context.dataDirectoryPath, outputRelativeDirectory);
+  const outputLogicalDirectory = set ? `sets/${encodeURIComponent(set)}` : "root";
+  const environments = Array.isArray(projectConfig.environments)
+    ? projectConfig.environments
+    : undefined;
+  const setStartedAt = context.progress.setStart(set || undefined);
+  const entitiesStartedAt = context.progress.step("Processing entities");
+  for (const execution of executions) {
+    const datasource = createCatalogSnapshot(
+      execution.datasource,
+      undefined,
+      context.definitions && { cache: context.definitions, scope: execution.set },
+    );
+    sources.push({
+      ...execution,
+      datasource,
+      verification: await verifyTestReport(
+        context,
+        execution.set,
+        execution.projectConfig,
+        datasource,
+      ),
+      maps: await readEntityMaps(datasource),
+    });
+  }
+  const merged = lanes && mergeEntityMaps(sources);
+  const { maps } = merged || sources[0];
+  const versionsOf: VersionsReader = (id) => merged?.versions.get(id);
+  const sourceOf = (id: string) =>
+    sources.find((source) => source.set === versionsOf(id)?.shown) || sources[0];
+  const counts = Object.fromEntries(
+    Object.entries(maps).map(([type, entities]) => [type, Object.keys(entities).length]),
+  ) as CatalogIndex["counts"];
+  const scenarioCount = Object.values(maps.test).filter(
+    ({ source }) => source === "scenario",
+  ).length;
   context.progress.done(
     entitiesStartedAt,
     `(${[
-      pluralize(featureKeys.length, "feature"),
-      pluralize(segmentKeys.length, "segment"),
-      pluralize(attributeKeys.length, "attribute"),
-      pluralize(targetKeys.length, "target"),
-      pluralize(schemaKeys.length, "schema"),
-      pluralize(variableKeys.length, "variable"),
-      pluralize(testKeys.length, "test"),
-      pluralize(scenarioKeys.length, "scenario"),
+      pluralize(counts.feature, "feature"),
+      pluralize(counts.segment, "segment"),
+      pluralize(counts.attribute, "attribute"),
+      pluralize(counts.target, "target"),
+      pluralize(counts.schema, "schema"),
+      pluralize(counts.variable, "variable"),
+      pluralize(counts.test - scenarioCount, "test"),
+      pluralize(scenarioCount, "scenario"),
     ].join(", ")})`,
   );
 
@@ -2405,32 +2661,39 @@ async function buildSetCatalog(
   const targetMemberships: Record<string, CatalogTargetMembership> =
     context.targets === false
       ? Object.fromEntries(
-          targetKeys.map((key) => [key, { features: [], variables: [], segments: [] }]),
+          Object.keys(maps.target).map((key) => [
+            key,
+            { features: [], variables: [], segments: [] },
+          ]),
         )
-      : await context.runtime.getCatalogTargetMemberships(projectConfig, datasource);
-  const usageLocations = buildUsageLocations(maps);
+      : lanes
+        ? mergeTargetMemberships(
+            sources,
+            await mapLimit(sources, (source) =>
+              context.runtime.getCatalogTargetMemberships(source.projectConfig, source.datasource),
+            ),
+          )
+        : await context.runtime.getCatalogTargetMemberships(projectConfig, sources[0].datasource);
+  const usageLocations = buildUsageLocations(maps, versionsOf);
   const dependencyGraph = buildCatalogDependencyGraph(usageLocations);
   const nodeExists = createNodeExists(maps);
   const relationships = buildRelationships(maps, targetMemberships, dependencyGraph);
-  const attributeConditionValues = buildAttributeConditionValues(maps);
-  const accumulationPreviews = buildAccumulationPreviews(
-    maps,
-    context.runtime.resolveOverrideValue,
-  );
+  const attributeConditionValues = buildAttributeConditionValues(maps, lanes && versionsOf);
+  const accumulationPreviews = new Map<string, NonNullable<EntityDetail["accumulationPreview"]>>();
+  for (const source of sources) {
+    const previews = buildAccumulationPreviews(source.maps, context.runtime.resolveOverrideValue);
+    for (const [key, preview] of previews) {
+      // Each set's overrides are one flat list, which starts from its own default
+      const named = lanes ? { [source.set]: preview[""] } : preview;
+      accumulationPreviews.set(key, { ...accumulationPreviews.get(key), ...named });
+    }
+  }
   context.progress.done(relationshipsStartedAt);
 
   const history = set ? context.historyIndex.bySet[set] || [] : context.historyIndex.entries;
   const index: CatalogIndex = {
     set,
-    counts: {
-      feature: featureKeys.length,
-      segment: segmentKeys.length,
-      attribute: attributeKeys.length,
-      target: targetKeys.length,
-      schema: schemaKeys.length,
-      test: testKeys.length + scenarioKeys.length,
-      variable: variableKeys.length,
-    },
+    counts,
     entities: {
       feature: [],
       segment: [],
@@ -2441,8 +2704,13 @@ async function buildSetCatalog(
       variable: [],
     },
   };
-  const queries = await readSavedQueries(datasource);
-  if (queries.length) index.queries = queries;
+  const queries = new Map<string, SavedQuery>();
+  for (const source of sources) {
+    for (const query of await readSavedQueries(source.datasource)) queries.set(query.key, query);
+  }
+  if (queries.size) {
+    index.queries = [...queries.values()].sort((left, right) => (left.key < right.key ? -1 : 1));
+  }
 
   const historyStartedAt = context.progress.step("Writing history pages");
   await writeHistoryPages(context.writer, path.join(outputDirectoryPath, "history"), history, {
@@ -2455,21 +2723,145 @@ async function buildSetCatalog(
     keys: string[];
     entities: Record<string, any>;
   }> = [
-    { type: "feature", keys: featureKeys, entities: maps.feature },
-    { type: "segment", keys: segmentKeys, entities: maps.segment },
-    { type: "attribute", keys: attributeKeys, entities: maps.attribute },
-    { type: "target", keys: targetKeys, entities: maps.target },
-    { type: "schema", keys: schemaKeys, entities: maps.schema },
-    { type: "variable", keys: variableKeys, entities: maps.variable },
+    { type: "feature", keys: Object.keys(maps.feature), entities: maps.feature },
+    { type: "segment", keys: Object.keys(maps.segment), entities: maps.segment },
+    { type: "attribute", keys: Object.keys(maps.attribute), entities: maps.attribute },
+    { type: "target", keys: Object.keys(maps.target), entities: maps.target },
+    { type: "schema", keys: Object.keys(maps.schema), entities: maps.schema },
+    { type: "variable", keys: Object.keys(maps.variable), entities: maps.variable },
   ];
 
   // Each feature's rollout per environment, counting what the features it depends on get there,
   // for the status dot and every rollout shown. Each environment is walked once per set.
-  const rolloutOf = createRolloutReader({
-    features: maps.feature,
-    segments: maps.segment,
-    inheritEnvironments: projectConfig.inheritEnvironments,
-  });
+  const rolloutReaders = sources.map((source) =>
+    createRolloutReader({
+      features: source.maps.feature,
+      segments: source.maps.segment,
+      inheritEnvironments: projectConfig.inheritEnvironments,
+    }),
+  );
+  const rolloutOf = (key: string, environment: string) =>
+    lanes
+      ? rolloutReaders[environments!.indexOf(environment)](key, NO_ENVIRONMENT)
+      : rolloutReaders[0](key, environment);
+  // A project of sets ends at the last of them, whatever it is called
+  const production = lanes ? environments![environments!.length - 1] : undefined;
+
+  const describeSource = (
+    source: CatalogSource,
+    type: CatalogEntityType,
+    key: string,
+    testSource?: CatalogTestSource,
+  ) => {
+    const info = getSourceFileInfo(
+      context.repositorySourceRootDirectoryPath,
+      source.projectConfig,
+      source.datasource,
+      type,
+      key,
+      {
+        resolveAbsolutePath: context.devEditors.length > 0,
+        realPaths: context.realPaths,
+        testSource,
+      },
+    );
+    return { sourcePath: info.sourcePath, editLinks: getEditorLinks(context.devEditors, info) };
+  };
+  const reportOf = (source: CatalogSource, spec: CatalogTestSpec) => {
+    const report = context.testReport?.specs.get(
+      getReportSpecId(source.set, spec.source, spec.key),
+    );
+    return report && lanes ? getLaneReport(report, source.set) : report;
+  };
+  /** A spec's results where each environment that has it ran its own, which may differ */
+  const resultsOf = (identity: string) =>
+    sources.flatMap((source) => {
+      const spec = own(source.maps.test, identity);
+      if (!spec) return [];
+      const report = reportOf(source, spec);
+      const coverage = getTestReportCoverage(report || { passed: true, cases: [] }, spec.test, set);
+      const passed =
+        report?.verification === "current" && coverage.complete && coverage.passed === report.passed
+          ? report.passed
+          : undefined;
+      return [{ source, spec, report, coverage, passed }];
+    });
+  type SpecResult = ReturnType<typeof resultsOf>[number];
+  /** How a spec's cases ended, in one line: every environment's together, or the one to look at */
+  const getSpecStatus = (all: SpecResult[], { source, spec, report }: SpecResult) => {
+    if (!context.testReport) return undefined;
+    if (lanes && all.every((result) => result.passed)) {
+      const total = all.reduce((sum, result) => sum + result.coverage.total, 0);
+      return `${pluralize(total, "case")} passed`;
+    }
+    const status = report ? getTestReportStatus(report, spec.test, set) : NOT_IN_REPORT;
+    return lanes && report ? status.replace(/(?=\. |$)/, ` in ${source.set}`) : status;
+  };
+  const resultsByTest = new Map<string, { all: SpecResult[]; shown: SpecResult }>();
+  for (const identity of Object.keys(maps.test)) {
+    const all = resultsOf(identity);
+    // One that fails says more than where a test is usually shown from
+    const shown =
+      all.find((result) => result.passed === false) ||
+      all.find((result) => result.source === sourceOf(`test:${identity}`)) ||
+      all[0];
+    resultsByTest.set(identity, { all, shown });
+  }
+  const getPerEnvironment = (
+    type: CatalogEntityType,
+    id: string,
+    key: string,
+    testSource?: CatalogTestSource,
+  ): EntityDetail["perEnvironment"] => {
+    const versions = versionsOf(id);
+    if (!versions) return undefined;
+    const numberOf = (environment: string) =>
+      versions.versions[versions.environments.indexOf(environment)];
+    return {
+      shown: versions.shown,
+      versions: versions.versions,
+      others: Object.fromEntries(
+        sources
+          .filter((source) => source.set !== versions.shown && numberOf(source.set) > 0)
+          .map((source) => [
+            source.set,
+            {
+              entity:
+                numberOf(source.set) === numberOf(versions.shown)
+                  ? undefined
+                  : versions.definitions[source.set],
+              ...describeSource(source, type, key, testSource),
+              report: resultsByTest
+                .get(id.slice(type.length + 1))
+                ?.all.find((result) => type === "test" && result.source === source)?.report,
+            },
+          ]),
+      ),
+    };
+  };
+  /** Rules or overrides tests reached, in the sets whose results are current */
+  const getObserved = <T extends { environment: string | null }>(
+    observed: Map<string, T[]> | undefined,
+    key: string,
+  ) => {
+    const found = sources
+      .filter((source) => source.verification === "current")
+      .flatMap((source) =>
+        (observed?.get(getReportEntityId(source.set, key)) || []).map((item) =>
+          lanes ? { ...item, environment: source.set } : item,
+        ),
+      );
+    return found.length ? found : undefined;
+  };
+  /** Where a definition is: the environments whose set has it */
+  const getPresentEnvironments = (id: string) => {
+    const versions = versionsOf(id);
+    return versions?.environments.filter((_, position) => versions.versions[position] > 0);
+  };
+  const getSummaryVersions = (id: string) => {
+    const versions = versionsOf(id)?.versions;
+    return versions && !isSameEverywhere(versions) ? versions : undefined;
+  };
 
   const detailsStartedAt = context.progress.step("Writing entity details");
   for (const plan of entityPlan) {
@@ -2483,18 +2875,12 @@ async function buildSetCatalog(
               ...getFeatureEnvironmentStatus(
                 (environment) => rolloutOf(key, environment).reach,
                 environments,
+                production,
               ),
               rollouts: getRollouts((environment) => rolloutOf(key, environment), environments),
             }
           : {};
-      const sourceFileInfo = getSourceFileInfo(
-        context.repositorySourceRootDirectoryPath,
-        projectConfig,
-        datasource,
-        plan.type,
-        key,
-        { resolveAbsolutePath: context.devEditors.length > 0, realPaths: context.realPaths },
-      );
+      const id = `${plan.type}:${key}`;
       const lastModified = getLastModified(context.historyIndex, plan.type, key, set);
       const entityRelationships = getEntityRelationships(plan.type, key, relationships, maps);
       const testIdentities = (
@@ -2506,8 +2892,7 @@ async function buildSetCatalog(
         } as Record<string, Record<string, Set<string>> | undefined>
       )[plan.type]?.[key];
       const entityTests = sortCatalogTestIdentities(testIdentities, maps).map((identity) => {
-        const spec = maps.test[identity];
-        const report = context.testReport?.specs.get(getReportSpecId(set, spec.source, spec.key));
+        const { spec, report } = resultsByTest.get(identity)!.shown;
         return report ? ({ ...spec.test, report } as unknown as Test) : spec.test;
       });
       // Dependency links are kept separate from specs that explicitly test an entity.
@@ -2553,8 +2938,7 @@ async function buildSetCatalog(
         type: plan.type,
         key,
         entity,
-        sourcePath: sourceFileInfo.sourcePath,
-        editLinks: getEditorLinks(context.devEditors, sourceFileInfo),
+        ...describeSource(sourceOf(id), plan.type, key),
         lastModified,
         relationships: entityRelationships,
         aliasSourceType:
@@ -2576,7 +2960,7 @@ async function buildSetCatalog(
                 .sort()
             : undefined,
         tests: entityTests?.length ? entityTests : undefined,
-        usedBy: usageLocations.get(`${plan.type}:${key}`),
+        usedBy: usageLocations.get(id),
         // The schemas a schema embeds, as written, so its pages can show each environment's.
         embeddedSchemas:
           plan.type === "schema" && relationships.schemaEmbeds[key]?.size
@@ -2589,12 +2973,10 @@ async function buildSetCatalog(
             : undefined,
         conditionValues: plan.type === "attribute" ? attributeConditionValues.get(key) : undefined,
         observedRules:
-          plan.type === "feature" && verification === "current"
-            ? context.testReport?.observedRules.get(getReportEntityId(set, key))
-            : undefined,
+          plan.type === "feature" ? getObserved(context.testReport?.observedRules, key) : undefined,
         observedOverrides:
-          plan.type === "variable" && verification === "current"
-            ? context.testReport?.observedOverrides.get(getReportEntityId(set, key))
+          plan.type === "variable"
+            ? getObserved(context.testReport?.observedOverrides, key)
             : undefined,
         accumulationPreview: plan.type === "variable" ? accumulationPreviews.get(key) : undefined,
         relatedScenarios: related.size
@@ -2610,6 +2992,7 @@ async function buildSetCatalog(
             ? getTargetContentPulledIn(targetMemberships[key], dependencyGraph)
             : undefined,
         environments,
+        perEnvironment: getPerEnvironment(plan.type, id, key),
         historyPath: `${path.posix.join(
           "data",
           outputLogicalDirectory,
@@ -2649,9 +3032,10 @@ async function buildSetCatalog(
           usedByCount: getUsedByCount(plan.type, key, relationships),
           ...getDependencySummary(plan.type, key, dependencyGraph, maps, nodeExists),
           environments:
-            plan.type === "feature"
+            getPresentEnvironments(id) ||
+            (plan.type === "feature"
               ? getFeatureEnvironmentKeys(resolved, environments)
-              : environments,
+              : environments),
           inheritedEnvironments:
             plan.type === "feature" || plan.type === "variable"
               ? getInheritedEnvironments(entity, projectConfig.inheritEnvironments)
@@ -2686,9 +3070,11 @@ async function buildSetCatalog(
               ? ((entity as { format?: string }).format as string)
               : undefined,
           environmentsDiffer:
-            plan.type === "feature"
+            Boolean(getSummaryVersions(id)) ||
+            (plan.type === "feature"
               ? getFeatureEnvironmentsDiffer(resolved as ParsedFeature, projectConfig.environments)
-              : undefined,
+              : undefined),
+          versions: getSummaryVersions(id),
           ...featureEnvironmentStatus,
         }),
       );
@@ -2697,44 +3083,31 @@ async function buildSetCatalog(
     index.entities[plan.type].sort((a, b) => a.key.localeCompare(b.key));
   }
 
-  for (const testSpec of Object.values(maps.test)) {
+  for (const [identity, testSpec] of Object.entries(maps.test)) {
     const storageKey = testSpec.key;
-    const sourceFileInfo = getSourceFileInfo(
-      context.repositorySourceRootDirectoryPath,
-      projectConfig,
-      datasource,
-      "test",
-      testSpec.key,
-      {
-        resolveAbsolutePath: context.devEditors.length > 0,
-        realPaths: context.realPaths,
-        testSource: testSpec.source,
-      },
-    );
+    const id = `test:${identity}`;
     const historyType: CatalogHistoryEntityType = testSpec.source;
     const lastModified = getLastModified(context.historyIndex, historyType, testSpec.key, set);
-    const report = context.testReport?.specs.get(
-      getReportSpecId(set, testSpec.source, testSpec.key),
-    );
-    const reportCoverage = report && getTestReportCoverage(report, testSpec.test, set);
+    const { all, shown } = resultsByTest.get(identity)!;
     if (context.testReport) {
       const totals = reportCaseTotals.get(index) || { executed: 0, total: 0 };
-      totals.executed += reportCoverage?.executed || 0;
-      totals.total += (
-        reportCoverage || getTestReportCoverage({ passed: true, cases: [] }, testSpec.test, set)
-      ).total;
+      for (const { report, coverage } of all) {
+        totals.executed += report ? coverage.executed : 0;
+        totals.total += coverage.total;
+      }
       reportCaseTotals.set(index, totals);
     }
+    const allPassed = all.every((result) => result.passed === true);
     const detail: EntityDetail<Test> = {
       type: "test",
       key: testSpec.key,
       entity: testSpec.test,
-      report,
-      sourcePath: sourceFileInfo.sourcePath,
-      editLinks: getEditorLinks(context.devEditors, sourceFileInfo),
+      report: all.find((result) => result.source === sourceOf(id))?.report,
+      ...describeSource(sourceOf(id), "test", testSpec.key, testSpec.source),
       lastModified,
       relationships: {},
       environments,
+      perEnvironment: getPerEnvironment("test", id, testSpec.key, testSpec.source),
       historyPath: path.posix.join(
         "data",
         outputLogicalDirectory,
@@ -2756,17 +3129,13 @@ async function buildSetCatalog(
     index.entities.test.push({
       ...getEntitySummary(testSpec.test, "test", testSpec.key, context.historyIndex, set, {
         ...getTestSummaryFields(testSpec),
-        testPassed:
-          report?.verification === "current" &&
-          reportCoverage?.complete &&
-          reportCoverage.passed === report.passed
-            ? report.passed
-            : undefined,
-        testReportStatus: report
-          ? getTestReportStatus(report, testSpec.test, set)
-          : context.testReport
-            ? "Not in supplied report"
-            : undefined,
+        testPassed: allPassed ? true : shown.passed,
+        testReportStatus: getSpecStatus(all, shown),
+        ...(lanes
+          ? {
+              environments: getPresentEnvironments(id),
+            }
+          : {}),
       }),
       lastModified,
       created: getCreated(context.historyIndex, historyType, testSpec.key, set),
@@ -2786,19 +3155,26 @@ async function buildSetCatalog(
   // Datafiles for the Query page, built by Core, each its own content addressed document
   if (context.datafiles !== false && context.runtime.getCatalogDatafiles) {
     const datafilesStartedAt = context.progress.step("Writing datafiles");
-    const datafiles = await context.runtime.getCatalogDatafiles(projectConfig, datasource);
-    for (const { environment, datafile } of datafiles) {
-      await context.writer.write(
-        path.join(outputDirectoryPath, getDatafileName(environment)),
-        datafile,
+    let written = 0;
+    for (const source of sources) {
+      const datafiles = await context.runtime.getCatalogDatafiles(
+        source.projectConfig,
+        source.datasource,
       );
+      for (const { environment, datafile } of datafiles) {
+        await context.writer.write(
+          path.join(outputDirectoryPath, getDatafileName(lanes ? source.set : environment)),
+          datafile,
+        );
+      }
+      written += datafiles.length;
     }
-    context.progress.done(datafilesStartedAt, `(${pluralize(datafiles.length, "datafile")})`);
+    context.progress.done(datafilesStartedAt, `(${pluralize(written, "datafile")})`);
   }
   context.progress.done(setStartedAt);
 
   // With the snapshot it read through, so datafiles built afterwards reuse its parsed definitions
-  return { index, datasource };
+  return { index, datasource: sources[0].datasource };
 }
 
 async function copyCatalogAssets(outputDirectoryPath: string) {
@@ -2875,9 +3251,7 @@ export async function buildCatalogQueryData(
   };
   const { index, datasource: snapshot } = await buildSetCatalog(
     context,
-    execution.set,
-    execution.projectConfig,
-    execution.datasource,
+    execution,
     projectConfig.sets ? path.join("sets", execution.set) : "root",
   );
   return {
@@ -2987,22 +3361,39 @@ export async function exportCatalog(
     }
 
     stepStartedAt = progress.step("Discovering project sets");
-    const executions = await runtime.getProjectSetExecutions(projectConfig, datasource);
+    let executions: CatalogExecution[] = await runtime.getProjectSetExecutions(
+      projectConfig,
+      datasource,
+    );
+    const setKeys = executions.map((execution) => execution.set);
+    const laneKeys = projectConfig.sets ? getReleaseLanes(projectConfig, setKeys) : undefined;
+    const lanes = laneKeys?.map((key) => executions.find((execution) => execution.set === key)!);
+    if (laneKeys) {
+      // From here on it is one project, with an environment for each of its sets
+      projectConfig = { ...projectConfig, sets: false, environments: laneKeys };
+      executions = [{ set: "", projectConfig, datasource }];
+      context.historyIndex = mergeLaneHistory(historyIndex, laneKeys);
+    }
     progress.done(
       stepStartedAt,
       projectConfig.sets
-        ? `(${executions.map((execution) => execution.set).join(", ") || "none"})`
-        : "(root)",
+        ? `(${setKeys.join(", ") || "none"})`
+        : laneKeys
+          ? `(${laneKeys.join(" → ")}, as environments)`
+          : "(root)",
     );
 
     stepStartedAt = progress.step("Writing project history");
     await writeHistoryPages(
       writer,
       path.join(dataDirectoryPath, "project", "history"),
-      historyIndex.entries,
+      context.historyIndex.entries,
       { activity: true },
     );
-    progress.done(stepStartedAt, `(${pluralize(historyIndex.entries.length, "entry", "entries")})`);
+    progress.done(
+      stepStartedAt,
+      `(${pluralize(context.historyIndex.entries.length, "entry", "entries")})`,
+    );
 
     const setIndexes: Record<string, CatalogIndex> = Object.create(null);
     const changedPaths = options.changedPaths && [
@@ -3016,6 +3407,8 @@ export async function exportCatalog(
       testReport: options.testReport,
       tags: projectConfig.tags,
       environments: projectConfig.environments,
+      lanes: laneKeys,
+      promotionFlows: projectConfig.promotionFlows,
       inheritEnvironments: projectConfig.inheritEnvironments,
       namespaceCharacter: projectConfig.namespaceCharacter,
       conditionExpressions: projectConfig.conditionExpressions,
@@ -3078,13 +3471,7 @@ export async function exportCatalog(
       const outputRelativeDirectory = projectConfig.sets
         ? path.join("sets", execution.set)
         : "root";
-      const built = await buildSetCatalog(
-        context,
-        execution.set,
-        execution.projectConfig,
-        execution.datasource,
-        outputRelativeDirectory,
-      );
+      const built = await buildSetCatalog(context, execution, outputRelativeDirectory, lanes);
       setIndexes[execution.set || "root"] = built.index;
     }
 
@@ -3103,12 +3490,15 @@ export async function exportCatalog(
       generatedAt: new Date().toISOString(),
       router: options.browserRouter === false ? "hash" : "browser",
       sets: projectConfig.sets,
-      setKeys: projectConfig.sets ? sortSetKeys(executions.map((execution) => execution.set)) : [],
+      setKeys: projectConfig.sets
+        ? sortSetsByFlows(projectConfig, setKeys) || sortSetKeys(setKeys)
+        : [],
       projectConfig: {
         tags: projectConfig.tags,
         environments: Array.isArray(projectConfig.environments)
           ? projectConfig.environments
           : undefined,
+        environmentSets: lanes ? true : undefined,
         inheritEnvironments: projectConfig.inheritEnvironments,
         conditionExpressions: projectConfig.conditionExpressions === true || undefined,
         namespaceCharacter: projectConfig.namespaceCharacter,
@@ -3143,6 +3533,18 @@ export async function exportCatalog(
       counts: Object.fromEntries(
         Object.keys(setIndexes).map((key) => [key, setIndexes[key].counts]),
       ),
+      setOverviews: projectConfig.sets
+        ? Object.fromEntries(
+            Object.keys(setIndexes).map((key) => [
+              key,
+              getSetOverview(
+                setIndexes[key],
+                projectConfig.environments,
+                context.historyIndex.bySet[key],
+              ),
+            ]),
+          )
+        : undefined,
     };
 
     manifest = await writer.publish(path.join(dataDirectoryPath, "manifest.json"), manifest);
@@ -3177,6 +3579,28 @@ export async function exportCatalog(
     await writer.abort();
     throw error;
   }
+}
+
+/** What a set comes to, for the page about all of a project's sets */
+function getSetOverview(
+  index: CatalogIndex,
+  environments: unknown,
+  history: CatalogHistoryEntry[] = [],
+): SetOverview {
+  const names = Array.isArray(environments) ? environments : undefined;
+  const last = orderEnvironments(names).pop();
+  const rollouts: SetOverview["rollouts"] = { everyone: 0, partial: 0, some: 0, off: 0 };
+  for (const feature of index.entities.feature) {
+    if (!feature.archived) rollouts[getRolloutState(getRollout(feature, names, last))] += 1;
+  }
+  const latest = history.reduce<CatalogHistoryEntry | undefined>(
+    (last, entry) => (last && last.timestamp >= entry.timestamp ? last : entry),
+    undefined,
+  );
+  return {
+    rollouts,
+    lastModified: latest && { timestamp: latest.timestamp, author: latest.author },
+  };
 }
 
 /** Unknown or shared inputs always invalidate the complete export. */

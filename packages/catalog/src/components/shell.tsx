@@ -12,7 +12,6 @@ import {
   entityPathToType,
   getBasePath,
   getEntityRoute,
-  sortSetKeys,
 } from "../entityTypes";
 import { useCatalog } from "../context/CatalogContext";
 import { GlobalSearch, type Command } from "./search";
@@ -140,8 +139,17 @@ interface NavItem {
 
 /** The sidebar's links in their groups: the project, its definitions, and what reads across them */
 function useNavGroups(setKey?: string): NavItem[][] {
-  const { index } = useCatalogIndex(setKey);
+  const { sets } = useCatalog().manifest;
+  const isAllSets = sets && !setKey;
+  const { index } = useCatalogIndex(setKey, !isAllSets);
   const basePath = getBasePath(setKey);
+
+  if (isAllSets) {
+    return [
+      [{ to: "/", kind: "overview", label: "Overview", end: true }],
+      [{ to: "/history", kind: "history", label: "History", end: false }],
+    ];
+  }
 
   return [
     [{ to: basePath || "/", kind: "overview", label: "Overview", end: true }],
@@ -343,12 +351,15 @@ function Logo(props: { collapsed?: boolean }) {
   );
 }
 
+const ALL_SETS = "All sets";
+
 function SetSwitcher(props: { currentSetKey?: string }) {
   const { manifest } = useCatalog();
   const location = useLocation();
   const navigate = useNavigate();
-  const setKeys = sortSetKeys(manifest.setKeys);
-  const selectedSetKey = props.currentSetKey || setKeys[0] || "";
+  // In the exported order, which follows the project's promotion flows
+  const { setKeys } = manifest;
+  const selectedSetKey = props.currentSetKey || "";
 
   if (!manifest.sets || manifest.setKeys.length === 0) {
     return null;
@@ -359,27 +370,36 @@ function SetSwitcher(props: { currentSetKey?: string }) {
       <SelectMenu
         label="Switch catalog set"
         value={selectedSetKey}
-        options={setKeys.map((setKey) => ({ value: setKey, label: setKey }))}
-        onChange={async (setKey) => navigate(await getSetSwitchPath(location.pathname, setKey))}
+        options={[
+          { value: "", label: ALL_SETS },
+          ...setKeys.map((setKey) => ({ value: setKey, label: setKey })),
+        ]}
+        onChange={async (setKey) =>
+          navigate(setKey ? await getSetSwitchPath(location.pathname, setKey) : "/")
+        }
         className="w-full border border-border bg-surface px-2.5 hover:border-edge aria-expanded:border-edge"
         menuClassName="w-full"
       >
-        <span className="text-xs text-faint">Set</span>
+        {selectedSetKey && <span className="text-xs text-faint">Set</span>}
         <span className="min-w-0 flex-1 truncate text-left font-medium text-text">
-          {selectedSetKey}
+          {selectedSetKey || ALL_SETS}
         </span>
       </SelectMenu>
     </div>
   );
 }
 
-function SidebarContent(props: { setKey?: string; showNav: boolean; collapsed: boolean }) {
+function SidebarContent(props: { setKey?: string; collapsed: boolean }) {
+  const { sets } = useCatalog().manifest;
+  // Definitions belong to a set, where a project keeps sets apart
+  const showRecent = !props.collapsed && (!sets || Boolean(props.setKey));
+
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-3 [scrollbar-width:thin]">
         {!props.collapsed && <SetSwitcher currentSetKey={props.setKey} />}
-        {props.showNav && <SidebarNav setKey={props.setKey} collapsed={props.collapsed} />}
-        {props.showNav && !props.collapsed && <RecentlyViewed setKey={props.setKey} />}
+        <SidebarNav setKey={props.setKey} collapsed={props.collapsed} />
+        {showRecent && <RecentlyViewed setKey={props.setKey} />}
       </div>
       <div className="border-t border-border p-3">
         <SidebarFooter collapsed={props.collapsed} />
@@ -389,7 +409,7 @@ function SidebarContent(props: { setKey?: string; showNav: boolean; collapsed: b
 }
 
 /** The sidebar over the page, for screens too narrow to keep it beside the page */
-function SidebarDrawer(props: { setKey?: string; showNav: boolean; onClose: () => void }) {
+function SidebarDrawer(props: { setKey?: string; onClose: () => void }) {
   const closeRef = React.useRef<HTMLButtonElement | null>(null);
   const panelRef = React.useRef<HTMLDivElement | null>(null);
   const { onClose } = props;
@@ -437,7 +457,7 @@ function SidebarDrawer(props: { setKey?: string; showNav: boolean; onClose: () =
           <Logo />
           <IconButton ref={closeRef} icon="close" label="Close navigation" onClick={onClose} />
         </div>
-        <SidebarContent setKey={props.setKey} showNav={props.showNav} collapsed={false} />
+        <SidebarContent setKey={props.setKey} collapsed={false} />
       </div>
     </div>
   );
@@ -626,7 +646,6 @@ export function AppShell(props: { children: React.ReactNode }) {
   const location = useLocation();
   const setKeyMatch = location.pathname.match(/^\/sets\/([^/]+)/);
   const setKey = setKeyMatch ? decodeRouteSegment(setKeyMatch[1]) : undefined;
-  const showNav = !manifest.sets || Boolean(setKey);
   const [collapsed, setCollapsed] = React.useState(readCollapsed);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const closeDrawer = React.useCallback(() => setDrawerOpen(false), []);
@@ -652,6 +671,9 @@ export function AppShell(props: { children: React.ReactNode }) {
   const navigate = useNavigate();
   // The palette lists these only while it is open, so they need no memo of their own
   const commands: Command[] = [
+    ...(manifest.sets && setKey && manifest.setKeys.length > 1
+      ? [{ label: "Show all sets", icon: "arrowRight" as const, run: () => navigate("/") }]
+      : []),
     ...manifest.setKeys
       .filter((key) => key !== setKey)
       .map((key) => ({
@@ -716,9 +738,9 @@ export function AppShell(props: { children: React.ReactNode }) {
         >
           <Logo collapsed={collapsed} />
         </div>
-        <SidebarContent setKey={setKey} showNav={showNav} collapsed={collapsed} />
+        <SidebarContent setKey={setKey} collapsed={collapsed} />
       </aside>
-      {drawerOpen && <SidebarDrawer setKey={setKey} showNav={showNav} onClose={closeDrawer} />}
+      {drawerOpen && <SidebarDrawer setKey={setKey} onClose={closeDrawer} />}
 
       <div className={collapsed ? "lg:pl-14" : "lg:pl-60"}>
         <header

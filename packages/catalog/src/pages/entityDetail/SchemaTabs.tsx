@@ -21,7 +21,7 @@ import {
   useInheritEnvironments,
   useSelectedEnvironment,
 } from "./environments";
-import { sortEnvironmentKeys } from "../../environmentOrder";
+import { compareEnvironments } from "../../environmentOrder";
 
 /**
  * For a schema that embeds, the schema an environment embeds: its key, the
@@ -356,7 +356,9 @@ export function SchemaMutationsTab() {
   // A schema that embeds shows the mutations of the schema each environment embeds.
   const environments =
     embeds || rootByEnvironment
-      ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(sortEnvironmentKeys)
+      ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(
+          compareEnvironments(configured),
+        )
       : [];
   const selected = useSelectedEnvironment(environments, environmentKey);
   useScrollToHash([detail.key]);
@@ -456,7 +458,9 @@ export function SchemaIssuesTab() {
   // A schema that embeds shows the issues of the schema each environment embeds.
   const environments =
     embeds || rootByEnvironment
-      ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(sortEnvironmentKeys)
+      ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(
+          compareEnvironments(configured),
+        )
       : [];
   const selected = useSelectedEnvironment(environments, environmentKey);
   useScrollToHash([detail.key]);

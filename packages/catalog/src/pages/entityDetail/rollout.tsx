@@ -2,13 +2,20 @@ import { Link } from "react-router-dom";
 
 import type { Rollout } from "../../types";
 import { describeConditions, parseConditions } from "../../components/conditionExpression";
-import { describeRollout, formatPercentage, RolloutValue, Ticks } from "../../components/rollout";
+import {
+  describeRollout,
+  formatPercentage,
+  NoRollout,
+  RolloutValue,
+  Ticks,
+} from "../../components/rollout";
 import { Badge, EntityKey, OverviewSection } from "../../components/ui";
 import { Icon } from "../../components/icons";
 import { useSummaryLookup } from "../../components/dependencies";
 import { useCatalog } from "../../context/CatalogContext";
 import { getInheritedFrom, withInheritedEntries } from "../../environmentInheritance";
-import { sortEnvironmentKeys } from "../../environmentOrder";
+import { getAbsence } from "../../environmentSets";
+import { compareEnvironments } from "../../environmentOrder";
 import type { EntityDetail } from "../../types";
 import { useInheritEnvironments } from "./environments";
 import { getEnvironmentMap, isEveryoneSelector } from "./shared";
@@ -65,9 +72,15 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
   const inherit = useInheritEnvironments();
   const rolloutOf = useRollouts(detail, setKey);
   const entity = withInheritedEntries(authored, inherit);
-  const rulesByEnvironment = getEnvironmentMap(entity.rules).sort(([left], [right]) =>
-    sortEnvironmentKeys(left || "", right || ""),
-  );
+  const compare = compareEnvironments(detail.environments);
+  const absenceIn = (environment?: string) =>
+    getAbsence(detail.perEnvironment?.versions, detail.environments, environment);
+  const rulesByEnvironment = [
+    ...getEnvironmentMap(entity.rules),
+    ...(detail.environments || [])
+      .filter((environment) => absenceIn(environment))
+      .map((environment): [string, unknown] => [environment, undefined]),
+  ].sort(([left], [right]) => compare(left, right));
   const forceByEnvironment = new Map(getEnvironmentMap(entity.force));
   const isExposed = (environment?: string) => {
     const expose = entity.expose as Record<string, unknown> | boolean | undefined;
@@ -83,6 +96,12 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
     <OverviewSection title="Rollout">
       <div className="card @container divide-y divide-border">
         {rulesByEnvironment.map(([environment, value]) => {
+          const absence = absenceIn(environment);
+          if (absence) {
+            return (
+              <AbsentEnvironment key={environment} environment={environment!} absence={absence} />
+            );
+          }
           const rules = (Array.isArray(value) ? value : []) as RuleRow[];
           const rollout = rolloutOf(environment, rules);
           const force = forceByEnvironment.get(environment);
@@ -185,6 +204,28 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
         })}
       </div>
     </OverviewSection>
+  );
+}
+
+/** An environment that does not have the feature, in the place its rollout takes once it does */
+function AbsentEnvironment(props: { environment: string; absence: "yet" | "gone" }) {
+  return (
+    <section
+      aria-label={props.environment}
+      className="grid gap-x-8 gap-y-1 p-4 text-[13px] leading-6 @2xl:grid-cols-[9.8125rem_minmax(0,1fr)]"
+    >
+      <div className="flex w-[157px] items-baseline justify-between gap-3">
+        <span translate="no" className="min-w-0 truncate font-mono text-muted">
+          {props.environment}
+        </span>
+        <NoRollout absence={props.absence} />
+      </div>
+      <p className="text-faint">
+        {props.absence === "yet"
+          ? `Not promoted to ${props.environment} yet.`
+          : `Not defined in ${props.environment}.`}
+      </p>
+    </section>
   );
 }
 

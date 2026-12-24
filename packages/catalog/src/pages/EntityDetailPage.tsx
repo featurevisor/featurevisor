@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Link, Navigate, Outlet, useLocation, useParams } from "react-router-dom";
+import { Link, Navigate, Outlet, useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { CatalogNotFoundError, fetchEntityDetail, fetchIndex, peekEntityDetail } from "../api";
 import {
@@ -42,6 +42,8 @@ import { formatFullTimestamp, formatRelative } from "../dates";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { recordRecentEntity } from "../recentEntities";
 import { EditLink } from "../components/editLink";
+import { describePresence } from "../environmentSets";
+import { ENVIRONMENT_PARAM, EnvironmentSwitch, useDetailIn } from "./entityDetail/differences";
 import { countItems } from "./entityDetail/shared";
 import { countSchemaIssues, countSchemaMutations } from "./entityDetail/SchemaTabs";
 import { countUsage } from "./entityDetail/UsageTab";
@@ -316,6 +318,11 @@ function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
   const { detail } = props;
   const summary = useSummaryLookup(props.setKey)(detail);
   const status = detail.type === "feature" ? describeEnvironmentStatus(summary) : undefined;
+  // A feature's rollout says so for each environment
+  const presence =
+    detail.type === "feature"
+      ? undefined
+      : describePresence(detail.perEnvironment?.versions, detail.environments);
   const changed = summary?.lastModified;
 
   return (
@@ -331,6 +338,9 @@ function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
             <EnvironmentDot summary={summary} tooltip={false} />
             {status}
           </BylineItem>
+        )}
+        {presence && (
+          <BylineItem>{presence.charAt(0).toUpperCase() + presence.slice(1)}</BylineItem>
         )}
         {summary && !summary.archived && <OverdueItem summary={summary} />}
         {changed && (
@@ -393,11 +403,15 @@ function EntityDetailView() {
   const setKey = encodedSetKey ? decodeRouteSegment(encodedSetKey) : undefined;
   const decodedEntityKey = entityKey ? decodeRouteSegment(entityKey) : undefined;
   // This view remounts per entity, so the cached detail (if any) is always the right one.
-  const [detail, setDetail] = React.useState<EntityDetail | null>(() =>
+  const [loaded, setDetail] = React.useState<EntityDetail | null>(() =>
     isEntityPath(entityPath) && decodedEntityKey
       ? (peekEntityDetail(entityPathToType[entityPath], decodedEntityKey, setKey) ?? null)
       : null,
   );
+  // The page shows what one environment has, where they do not all have the same
+  const detail = useDetailIn(loaded);
+  const [searchParams] = useSearchParams();
+  const shownIn = searchParams.get(ENVIRONMENT_PARAM);
   const [error, setError] = React.useState<string | null>(null);
   const [notFound, setNotFound] = React.useState(false);
   const dependencies = useEntityDependencies(detail, setKey);
@@ -515,10 +529,15 @@ function EntityDetailView() {
         description={<EntityByline detail={detail} setKey={setKey} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <EnvironmentSwitch detail={detail} />
             {(detail.type === "feature" || detail.type === "variable") && (
               <WhoGetsThis type={detail.type} entityKey={detail.key} setKey={setKey} />
             )}
-            <EditLink sourcePath={detail.sourcePath} editLinks={detail.editLinks} />
+            <EditLink
+              sourcePath={detail.sourcePath}
+              editLinks={detail.editLinks}
+              perEnvironment={detail.perEnvironment}
+            />
           </div>
         }
       />
@@ -531,7 +550,11 @@ function EntityDetailView() {
         }}
       />
       <DeprecatedDependencies detail={detail} setKey={setKey} />
-      <Tabs items={tabs} />
+      {/* Going from tab to tab stays in the environment chosen */}
+      <Tabs
+        items={tabs}
+        search={shownIn ? `?${new URLSearchParams({ [ENVIRONMENT_PARAM]: shownIn })}` : undefined}
+      />
       <div className="page-x py-6">
         {/* Tabs load on demand; keep the header and tab bar in place while one loads. */}
         <React.Suspense fallback={<PageSkeleton label="Loading tab" variant="timeline" />}>

@@ -1,7 +1,7 @@
 import type { CatalogEntityType, CatalogIndex, EntitySummary, Rollout, SavedQuery } from "./types";
 import { entityTypeToPath } from "./entityTypes";
 
-type Kind = "string" | "strings" | "boolean" | "number" | "modified" | "rollouts";
+type Kind = "string" | "strings" | "numbers" | "boolean" | "number" | "modified" | "rollouts";
 
 // Keep this exhaustive so adding a summary field requires a wire format decision.
 const fields: Record<keyof EntitySummary, Kind> = {
@@ -40,6 +40,7 @@ const fields: Record<keyof EntitySummary, Kind> = {
   attributeType: "string",
   attributeFormat: "string",
   environmentsDiffer: "boolean",
+  versions: "numbers",
   searchTerms: "strings",
   owners: "strings",
   deadlines: "strings",
@@ -205,6 +206,9 @@ export function decodeCatalogIndex(raw: unknown): CatalogIndex {
         return value;
       case "number":
         if (typeof value !== "number" || !Number.isFinite(value)) invalid();
+        return value;
+      case "numbers":
+        if (!array(value).every(Number.isFinite)) invalid();
         return value;
       case "modified": {
         const modified = array(value);

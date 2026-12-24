@@ -1,4 +1,6 @@
-import type { Rollout } from "../types";
+import { getAbsence } from "../environmentSets";
+import { getRollout } from "../rolloutState";
+import type { EntitySummary, Rollout } from "../types";
 import { KindIcon } from "./icons";
 import { HoverTooltip } from "./ui";
 
@@ -95,6 +97,27 @@ export function describeRollout([everyone, highest]: Rollout, environment?: stri
     return `${everyone === 100 ? "On for everyone" : `${formatPercentage(everyone)} of everyone`}${where}`;
   }
   return `${formatPercentage(everyone)} of everyone${where}, up to ${formatPercentage(highest)} for users matching a rule`;
+}
+
+/** A feature's rollout in one environment, or that the environment does not have the feature */
+export function describeFeatureRollout(
+  feature: EntitySummary,
+  environments: string[] | undefined,
+  environment: string | undefined,
+) {
+  const absence = getAbsence(feature.versions, environments, environment);
+  return absence
+    ? `Not in ${environment}${absence === "yet" ? " yet" : ""}`
+    : describeRollout(getRollout(feature, environments, environment), environment);
+}
+
+/** In place of ticks where an environment does not have the feature, which is not the same as off */
+export function NoRollout(props: { absence: "yet" | "gone"; className?: string }) {
+  return (
+    <span className={`text-faint ${props.className || ""}`}>
+      {props.absence === "yet" ? "Not yet" : "Not there"}
+    </span>
+  );
 }
 
 /** One environment's rollout in a row: its ticks, then what they come to */

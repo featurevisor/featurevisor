@@ -1,7 +1,8 @@
 import * as React from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { CatalogProvider } from "./context/CatalogContext";
+import { decodeRouteSegment, encodeRouteSegment } from "./entityTypes";
 import type { CatalogManifest } from "./types";
 import { AppShell } from "./components/shell";
 import { PageSkeleton } from "./components/ui";
@@ -77,30 +78,78 @@ function EntityRoutes(props: { prefix?: string } = {}) {
   );
 }
 
+/**
+ * An address of a set in a project that has none, or shows its sets as environments, leads to the
+ * same page of the project. The environment stays, for what differs from one to the next.
+ */
+function OutOfSet() {
+  const { pathname, search, hash } = useLocation();
+  const [, , setKey, ...rest] = pathname.split("/");
+  const params = new URLSearchParams(search);
+  if (rest.length >= 2 && !params.has("in")) params.set("in", decodeRouteSegment(setKey));
+  return <Navigate to={{ pathname: `/${rest.join("/")}`, search: `${params}`, hash }} replace />;
+}
+
+/** In a project of separate sets a page without one, as shortcuts may ask for, is its first set's */
+function IntoSet(props: { setKey?: string }) {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={
+        props.setKey
+          ? {
+              ...location,
+              pathname: `/sets/${encodeRouteSegment(props.setKey)}${location.pathname}`,
+            }
+          : "/"
+      }
+      replace
+    />
+  );
+}
+
+function PageRoutes(props: { manifest: CatalogManifest }) {
+  const { sets, setKeys } = props.manifest;
+  const { pathname } = useLocation();
+  // Decided here, as a route for it would rank no higher than a definition's "type/key"
+  if (!sets && /^\/sets(\/|$)/.test(pathname)) return <OutOfSet />;
+
+  return (
+    <Routes>
+      <Route index element={<HomePage />} />
+
+      {sets ? (
+        <>
+          <Route path="sets/:setKey" element={<OverviewPage />} />
+          <Route path="sets/:setKey/:entityPath" element={<ListPage />} />
+          {EntityRoutes({ prefix: "sets/:setKey/" })}
+          <Route path="sets/:setKey/history" element={<HistoryPage />} />
+          <Route path="sets/:setKey/deadlines" element={<DeadlinesPage />} />
+          <Route path="sets/:setKey/query" element={<QueryPage />} />
+          <Route path=":page/*" element={<IntoSet setKey={setKeys[0]} />} />
+        </>
+      ) : (
+        <>
+          <Route path="deadlines" element={<DeadlinesPage />} />
+          <Route path="query" element={<QueryPage />} />
+          <Route path=":entityPath" element={<ListPage />} />
+          {EntityRoutes()}
+        </>
+      )}
+      <Route path="history" element={<HistoryPage />} />
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
 export function App(props: { manifest: CatalogManifest; live?: boolean }) {
   return (
     <CatalogProvider initialManifest={props.manifest} live={props.live}>
       <AppShell>
         <PageErrorBoundary>
           <React.Suspense fallback={<PageSkeleton label="Loading page" variant="list" />}>
-            <Routes>
-              <Route index element={<HomePage />} />
-
-              <Route path="sets/:setKey" element={<OverviewPage />} />
-              <Route path="sets/:setKey/:entityPath" element={<ListPage />} />
-              {EntityRoutes({ prefix: "sets/:setKey/" })}
-              <Route path="sets/:setKey/history" element={<HistoryPage />} />
-              <Route path="sets/:setKey/deadlines" element={<DeadlinesPage />} />
-              <Route path="sets/:setKey/query" element={<QueryPage />} />
-
-              <Route path="history" element={<HistoryPage />} />
-              <Route path="deadlines" element={<DeadlinesPage />} />
-              <Route path="query" element={<QueryPage />} />
-              <Route path=":entityPath" element={<ListPage />} />
-              {EntityRoutes()}
-
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+            <PageRoutes manifest={props.manifest} />
           </React.Suspense>
         </PageErrorBoundary>
       </AppShell>

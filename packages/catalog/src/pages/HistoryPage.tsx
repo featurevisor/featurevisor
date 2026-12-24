@@ -17,6 +17,7 @@ import { SelectMenu } from "../components/menu";
 import { useCatalog } from "../context/CatalogContext";
 import type { ActivityDay, CatalogEntityType, HistoryEntity, HistoryEntry } from "../types";
 import { useDocumentTitle } from "../useDocumentTitle";
+import { joinWords } from "../environmentSets";
 import { formatFullTimestamp, formatMonth, formatTime, toDate } from "../dates";
 import { Icon } from "../components/icons";
 import { useContainerWidth } from "../useContainerWidth";
@@ -101,21 +102,53 @@ export function summarizeHistoryEntities(entities: HistoryEntity[]) {
     .join(", ");
 }
 
-function HistoryEntityChip(props: { entity: HistoryEntity; setKey?: string }) {
+/** The sets a commit changed, for a history of them all */
+export function getHistorySets(entities: HistoryEntity[]) {
+  return [...new Set(entities.flatMap(({ set }) => (set ? [set] : [])))];
+}
+
+/**
+ * The environments or the set a commit changed a definition in. A history of one set needs no
+ * name for it, and a history of them all does.
+ */
+function getPlaces(entity: HistoryEntity, setKey?: string) {
+  return entity.environments || (entity.set && !setKey ? [entity.set] : undefined);
+}
+
+/** Where a commit changed all of its definitions, when that is the same for each of them */
+export function getSharedPlaces(entities: HistoryEntity[], setKey?: string) {
+  const [first, ...rest] = entities.map((entity) => getPlaces(entity, setKey)?.join(", "));
+  return first && rest.every((places) => places === first) ? first : undefined;
+}
+
+function HistoryEntityChip(props: {
+  entity: HistoryEntity;
+  setKey?: string;
+  hidePlaces?: boolean;
+}) {
   const { entity } = props;
+  const places = getPlaces(entity, props.setKey);
   return (
     <EntityChip
       to={getHistoryEntityRoute(entity, props.setKey)}
       kind={entity.type === "scenario" ? "test" : (entity.type as CatalogEntityType)}
-      title={`${getHistoryTypeLabel(entity.type, 1)} ${entity.key}`}
+      title={`${getHistoryTypeLabel(entity.type, 1)} ${entity.key}${places ? `, in ${joinWords(places)}` : ""}`}
     >
       <EntityKey value={entity.key} />
+      {places && !props.hidePlaces && (
+        <span className="ml-1.5 font-sans text-faint">{places.join(", ")}</span>
+      )}
     </EntityChip>
   );
 }
 
 /** Everything a commit changed, by type, for a commit that changed more than its row can name */
-function HistoryEntities(props: { id: string; entities: HistoryEntity[]; setKey?: string }) {
+function HistoryEntities(props: {
+  id: string;
+  entities: HistoryEntity[];
+  setKey?: string;
+  hidePlaces?: boolean;
+}) {
   return (
     <dl
       id={props.id}
@@ -132,6 +165,7 @@ function HistoryEntities(props: { id: string; entities: HistoryEntity[]; setKey?
                 key={`${entity.key}-${entity.set || ""}`}
                 entity={entity}
                 setKey={props.setKey}
+                hidePlaces={props.hidePlaces}
               />
             ))}
           </dd>
@@ -179,6 +213,8 @@ function CommitRow(props: {
   commitUrl?: string;
   showEntities: boolean;
   showAuthor: boolean;
+  /** Where the commit changed what this is the history of, when not in every environment */
+  environments?: string[];
 }) {
   const { entry, day } = props;
   const id = React.useId();
@@ -189,6 +225,8 @@ function CommitRow(props: {
   );
   const inline = entities.slice(0, HISTORY_INLINE_ENTITY_LIMIT);
   const more = entities.length - inline.length;
+  // Said once for the commit, rather than on each of its definitions
+  const shared = getSharedPlaces(entities, props.setKey);
 
   return (
     <li className="grid grid-cols-[4.25rem_0.5625rem_minmax(0,1fr)] gap-x-3 text-[13px] leading-6">
@@ -219,11 +257,17 @@ function CommitRow(props: {
           </div>
           {props.showEntities && inline.length > 0 && (
             <div className="flex min-w-0 flex-wrap items-center gap-1 @3xl:max-w-[55%] @3xl:justify-end">
+              {shared && (
+                <span translate="no" className="mr-1.5 text-xs text-faint">
+                  {shared}
+                </span>
+              )}
               {inline.map((entity) => (
                 <HistoryEntityChip
                   key={`${entity.type}-${entity.key}-${entity.set || ""}`}
                   entity={entity}
                   setKey={props.setKey}
+                  hidePlaces={Boolean(shared)}
                 />
               ))}
               {more > 0 && (
@@ -245,6 +289,11 @@ function CommitRow(props: {
             </div>
           )}
           <div className="flex shrink-0 gap-x-3 text-xs leading-6 text-faint @3xl:justify-end">
+            {props.environments && (
+              <span translate="no" className="text-muted">
+                {props.environments.join(", ")}
+              </span>
+            )}
             {props.showAuthor && (
               <span className="min-w-0 truncate text-muted @3xl:w-28" title={entry.author}>
                 {entry.author}
@@ -259,7 +308,14 @@ function CommitRow(props: {
             </time>
           </div>
         </div>
-        {open && <HistoryEntities id={id} entities={entities} setKey={props.setKey} />}
+        {open && (
+          <HistoryEntities
+            id={id}
+            entities={entities}
+            setKey={props.setKey}
+            hidePlaces={Boolean(shared)}
+          />
+        )}
       </div>
     </li>
   );
@@ -323,6 +379,8 @@ export function HistoryTimeline(props: {
   setKey?: string;
   commitUrl?: string;
   showEntities?: boolean;
+  /** Where a commit changed what this is the history of, when not in every environment */
+  environmentsOf?: (entry: HistoryEntry) => string[] | undefined;
   /** Keep only matching commits. Applies to the pages loaded so far. */
   matches?: (entry: HistoryEntry) => boolean;
   /** Days to keep, as "2026-11-16". Pages load until they are all in. */
@@ -420,6 +478,7 @@ export function HistoryTimeline(props: {
                       commitUrl={props.commitUrl}
                       showEntities={props.showEntities !== false}
                       showAuthor={showAuthor}
+                      environments={props.environmentsOf?.(entry)}
                     />
                   );
                 })}

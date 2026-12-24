@@ -13,7 +13,7 @@ import {
 import type { EntitySummary, Rollout } from "../types";
 import { MARK_CLASS, MarkField } from "./marks";
 import { SelectMenu } from "./menu";
-import { describeRollout } from "./rollout";
+import { describeFeatureRollout } from "./rollout";
 import { SEGMENTS_CLASS, segmentClass } from "./ui";
 
 /** How a state looks in the map, for its legend */
@@ -48,6 +48,11 @@ function RolloutFill(props: { rollout: Rollout }) {
       )}
     </span>
   );
+}
+
+/** How a state looks in the map, wherever else it is counted */
+export function RolloutSample(props: { state: RolloutState }) {
+  return <RolloutFill rollout={SAMPLES[props.state]} />;
 }
 
 interface Group {
@@ -163,7 +168,7 @@ export function RolloutMap(props: {
                 className="flex items-center gap-2 rounded text-[13px] leading-5 text-muted outline-none transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <span className="relative h-3 w-3">
-                  <RolloutFill rollout={SAMPLES[item.state]} />
+                  <RolloutSample state={item.state} />
                 </span>
                 <span>
                   <span className="font-medium tabular-nums text-text">
@@ -235,12 +240,15 @@ export function RolloutMap(props: {
             <div className="flex flex-wrap content-start gap-[3px]">
               {group.features.map((feature) => {
                 const rollout = rolloutOf(feature);
+                const reads = lowerFirst(
+                  describeFeatureRollout(feature, props.environments, environment),
+                );
                 return (
                   <Link
                     key={feature.key}
                     data-mark=""
-                    data-tip={`${feature.key}: ${lowerFirst(describeRollout(rollout))}`}
-                    aria-label={`${feature.key}, ${lowerFirst(describeRollout(rollout))}`}
+                    data-tip={`${feature.key}: ${reads}`}
+                    aria-label={`${feature.key}, ${reads}`}
                     tabIndex={-1}
                     to={getEntityRoute("feature", feature.key, props.setKey)}
                     className={`${MARK_CLASS} ${size} rounded-[2px] ${state && state !== getRolloutState(rollout) ? "opacity-20" : ""}`}

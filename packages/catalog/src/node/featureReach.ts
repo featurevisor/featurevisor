@@ -304,6 +304,8 @@ export function getProductionEnvironment(environments?: string[]) {
 export function getFeatureEnvironmentStatus(
   reachIn: (environment: string) => Reach,
   environments?: string[],
+  /** Where users get it, when the project says so */
+  production = getProductionEnvironment(environments),
 ): {
   environmentStatus?: "production" | "other" | "disabled" | "enabled";
   environmentStatusEnvironment?: string;
@@ -312,7 +314,6 @@ export function getFeatureEnvironmentStatus(
     return { environmentStatus: reachIn(NO_ENVIRONMENT) !== "none" ? "enabled" : "disabled" };
   }
 
-  const production = getProductionEnvironment(environments);
   if (!production) return {};
 
   const status =

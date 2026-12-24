@@ -11,11 +11,14 @@ import {
 } from "../entityTypes";
 import { BUTTON_CLASS, EmptyState, OverviewSection, PageSkeleton } from "../components/ui";
 import type { CatalogEntityType, CatalogIndex, EntitySummary } from "../types";
-import { summarizeHistoryEntities, useHistory } from "./HistoryPage";
+import { getHistorySets, summarizeHistoryEntities, useHistory } from "./HistoryPage";
 import { ActivityChart } from "../components/activityChart";
+import { UnderwaySection } from "../components/underway";
+import { getAbsence, getUnderway, joinWords } from "../environmentSets";
 import { TestReportSummary } from "../components/testReport";
 import { RolloutMap } from "../components/rolloutMap";
 import { RolloutTable } from "../components/rolloutTable";
+import { SetTable } from "../components/setTable";
 import { getRollout, getRolloutState, orderEnvironments, rolloutToken } from "../rolloutState";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
@@ -156,7 +159,8 @@ function ProjectSentence(props: {
   const cases = manifest.testReport?.cases;
   const passed = manifest.testReport?.passed && manifest.testReport.verification !== "stale";
   const allCases = cases && cases.executed === cases.total && cases.total > 1;
-  const total = features.length;
+  // Archived ones too, as the sidebar and the list count them
+  const total = index.counts.feature;
   const all = (text: string) => <SentenceLink to={`${basePath}/features`}>{text}</SentenceLink>;
 
   return (
@@ -260,6 +264,7 @@ function Activity(props: { setKey?: string; basePath: string }) {
             {entries.slice(0, RECENT_LIMIT).map((entry) => {
               const subject = entry.subject || `Changes by ${entry.author}`;
               const commitUrl = manifest.links?.commit;
+              const sets = props.setKey ? [] : getHistorySets(entry.entities);
               return (
                 <li
                   key={entry.commit}
@@ -283,8 +288,8 @@ function Activity(props: { setKey?: string; basePath: string }) {
                       </span>
                     )}
                     <span className="block truncate text-xs leading-5 text-faint">
-                      {summarizeHistoryEntities(entry.entities) || "No definitions"} by{" "}
-                      {entry.author}
+                      {summarizeHistoryEntities(entry.entities) || "No definitions"}
+                      {sets.length > 0 && ` in ${joinWords(sets)}`} by {entry.author}
                     </span>
                   </div>
                   <time
@@ -378,7 +383,16 @@ export function OverviewPage() {
       ),
     },
   ];
+  const [first] = orderEnvironments(environments);
   const housekeeping: Finding[] = [
+    {
+      // Left over where a promotion could not take them away, or made there and never brought back
+      label: `Not in ${first}`,
+      to: list("features", `missing:${first}`),
+      items: (["feature", "variable", "segment", "attribute", "schema", "target"] as const)
+        .flatMap(kept)
+        .filter((item) => getAbsence(item.entity.versions, environments, first)),
+    },
     {
       label: "Deprecated",
       to: list("features", "deprecated:true"),
@@ -411,8 +425,23 @@ export function OverviewPage() {
     })),
   ];
 
+  const underway = manifest.projectConfig.environmentSets
+    ? getUnderway(
+        (["feature", "variable", "segment", "attribute", "schema", "target"] as const).flatMap(
+          kept,
+        ),
+      )
+    : [];
   const isTable = features.length <= TABLE_LIMIT;
   const actionable = [
+    underway.length > 0 && (
+      <UnderwaySection
+        key="underway"
+        items={underway}
+        environments={environments || []}
+        setKey={setKey}
+      />
+    ),
     !isTable && rollingOut.length > 0 && (
       <OverviewSection
         key="rolling-out"
@@ -552,10 +581,39 @@ export function HomePage() {
   if (!manifest.sets) {
     return <OverviewPage />;
   }
+  if (manifest.setKeys.length > 1) return <SetsPage />;
 
   const firstSetKey = manifest.setKeys[0];
 
   return (
     <Navigate to={firstSetKey ? `/sets/${encodeRouteSegment(firstSetKey)}` : "/history"} replace />
+  );
+}
+
+/** Landing page of a project that keeps its sets apart: what each comes to, and what changed */
+function SetsPage() {
+  const { manifest } = useCatalog();
+  const { setKeys, counts } = manifest;
+  const totalOf = (type: CatalogEntityType) =>
+    setKeys.reduce((total, key) => total + (counts[key]?.[type] || 0), 0);
+  const others = (["variable", "segment"] as const).filter((type) => totalOf(type) > 0);
+  useDocumentTitle("Overview");
+
+  return (
+    <div className="page-x pb-10 pt-7">
+      <h1 className="page-title">Overview</h1>
+      <p className="mt-1.5 max-w-[68ch] text-[15px] leading-7 text-muted [text-wrap:pretty]">
+        {count(setKeys.length, "set")} with {count(totalOf("feature"), "feature")}
+        {others.length > 0 &&
+          `, alongside ${others.map((type) => count(totalOf(type), type)).join(" and ")}`}
+        .
+      </p>
+      <div className="mt-8 space-y-10">
+        <OverviewSection title="Sets">
+          <SetTable manifest={manifest} />
+        </OverviewSection>
+        <Activity basePath="" />
+      </div>
+    </div>
   );
 }

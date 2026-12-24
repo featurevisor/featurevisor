@@ -117,6 +117,10 @@ export function HistoryTab() {
           setKey={setKey}
           commitUrl={manifest.links?.commit}
           showEntities={false}
+          environmentsOf={(entry) =>
+            entry.entities.find(({ type, key }) => type === detail.type && key === detail.key)
+              ?.environments
+          }
         />
       )}
     </>

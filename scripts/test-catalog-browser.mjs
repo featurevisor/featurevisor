@@ -163,6 +163,8 @@ const keys = {
   Enter: { code: "Enter", keyCode: 13 },
   Tab: { code: "Tab", keyCode: 9 },
   "/": { code: "Slash", keyCode: 191, text: "/" },
+  f: { code: "KeyF", keyCode: 70, text: "f" },
+  g: { code: "KeyG", keyCode: 71, text: "g" },
 };
 
 async function press(key) {
@@ -208,10 +210,21 @@ function inDays(days) {
 
 function fixture(
   directory,
-  { sets, environments, inherit, metadata, base, plans = ["free", "premium"], queries = {} },
+  {
+    sets,
+    names = setKeys,
+    promotionFlows,
+    environments,
+    inherit,
+    metadata,
+    base,
+    plans = ["free", "premium"],
+    queries = {},
+  },
 ) {
   const configuration = {
     sets,
+    promotionFlows,
     tags: ["web", "mobile"],
     namespaceCharacter: "/",
     catalogBasePath: base,
@@ -267,7 +280,7 @@ function fixture(
   function source(set = "") {
     return {
       getExtension: () => "yml",
-      listSets: async () => setKeys,
+      listSets: async () => names,
       forSet: source,
       listHistoryEntries: async () =>
         Array.from({ length: 55 }, (_, index) => ({
@@ -468,7 +481,7 @@ function fixture(
   const datasource = source();
   const runtime = {
     getProjectSetExecutions: async () =>
-      (sets ? setKeys : [""]).map((set) => ({
+      (sets ? names : [""]).map((set) => ({
         set,
         projectConfig: configuration,
         datasource: source(set),
@@ -1275,6 +1288,80 @@ async function runInheritance(sets) {
   }
 }
 
+/** Sets that are a project's environments, which show as one project, and sets kept apart */
+async function runEnvironmentSets() {
+  const names = ["dev", "staging", "production"];
+  const has = (text) => "document.body.innerText.includes(" + json(text) + ")";
+  const at = (path) => "location.pathname + location.search === " + json(path);
+  const errors = [];
+  const unlisten = cdp.listen(({ method, params }) => {
+    if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails);
+  });
+  const open = async (name, options) => {
+    const directory = join(temporary, "environment-sets-" + name);
+    const data = fixture(directory, { base: "/", sets: true, ...options });
+    await exportQuietly(data, directory, { browserRouter: true });
+    server = await startServer(data, directory, false);
+  };
+  const close = async () => {
+    await server?.close();
+    server = undefined;
+  };
+  try {
+    await open("lanes", {
+      names,
+      promotionFlows: [
+        { from: "dev", to: "staging" },
+        { from: "staging", to: "production" },
+      ],
+    });
+    const entity = "/features/" + encode(featureKey);
+
+    // A link from when each set had pages of its own opens the same definition, as it is there
+    await cdp.send("Page.navigate", { url: server.origin + "/sets/dev" + entity });
+    await waitFor(at(entity + "?in=dev"), "The set's link opens the project's page");
+    await waitFor(has("Feature in dev"), "The definition is dev's");
+    assert.equal(
+      await evaluate("Boolean(document.querySelector('[aria-label^=\"Switch catalog set\"]'))"),
+      false,
+    );
+
+    await click('button[aria-label^="Show the definition in"]');
+    await clickText("[role=menu] [role=menuitemradio]", "production");
+    await waitFor(at(entity), "Production is where a page starts");
+    await waitFor(has("Feature in production"));
+    await waitFor(has("Differs between environments"), "What a promotion would change shows");
+
+    await cdp.send("Page.navigate", { url: server.origin + "/" });
+    await waitFor(has("On the way to production"), "The overview says what is underway");
+    await cdp.send("Page.navigate", { url: server.origin + "/sets/staging" });
+    await waitFor(at("/"), "A set's overview is the project's");
+    await cdp.send("Page.navigate", { url: server.origin + "/sets/dev/features?q=cart" });
+    await waitFor(at("/features?q=cart"), "A set's list is the project's, with its search");
+    await close();
+
+    await open("apart", { environments: true });
+    await cdp.send("Page.navigate", { url: server.origin + "/" });
+    await waitFor(
+      "document.querySelectorAll('main a[href^=\"/sets/\"]').length === " + setKeys.length,
+      "The page about every set links to each",
+    );
+    // A section belongs to a set, so a shortcut to one opens the first set's
+    await press("g");
+    await press("f");
+    await waitFor(at("/sets/" + encode(setKeys[0]) + "/features"), "g then f opens a set's list");
+    await click('button[aria-label^="Switch catalog set"]');
+    await clickText("[role=menu] [role=menuitemradio]", "All sets");
+    await waitFor(at("/"), "The switcher leads back to every set");
+
+    assert.deepEqual(errors, []);
+    console.log("✓ sets as environments, and sets apart");
+  } finally {
+    unlisten();
+    await close();
+  }
+}
+
 async function runMetadata(sets) {
   const directory = join(temporary, "metadata-" + sets);
   const data = fixture(directory, { base: "/", sets, environments: true, metadata: true });
@@ -1828,6 +1915,7 @@ async function main() {
     }
     await runInheritance(false);
     await runInheritance(true);
+    await runEnvironmentSets();
     await runMetadata(false);
     await runMetadata(true);
     await runLiveReload(false);
