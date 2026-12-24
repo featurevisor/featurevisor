@@ -470,7 +470,8 @@ export function Segments<Value extends string>(props: {
     const [mark, ...options] = [...(ref.current?.children || [])] as HTMLElement[];
     const chosen = options.find((option) => option.dataset.chosen);
     if (!mark || !chosen) return;
-    mark.style.transitionDuration = slide ? "" : "0s";
+    // It has nowhere to come from the first time
+    mark.style.transitionDuration = slide && mark.style.width ? "" : "0s";
     mark.style.width = `${chosen.offsetWidth}px`;
     mark.style.transform = `translate(${chosen.offsetLeft}px, ${chosen.offsetTop}px)`;
   }, []);
