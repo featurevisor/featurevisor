@@ -4,7 +4,7 @@ import { formatFullTimestamp, formatRelative } from "../dates";
 import { encodeRouteSegment } from "../entityTypes";
 import { ROLLOUT_STATES } from "../rolloutState";
 import type { CatalogManifest, SetOverview } from "../types";
-import { RolloutBar, RolloutLegend } from "./rolloutStates";
+import { describeRollouts, RolloutBar, RolloutLegend } from "./rolloutStates";
 
 const getTotal = (rollouts: SetOverview["rollouts"]) =>
   ROLLOUT_STATES.reduce((total, { state }) => total + rollouts[state], 0);
@@ -23,7 +23,7 @@ export function SetTable(props: { manifest: CatalogManifest }) {
   return (
     <div className="card @container overflow-hidden">
       {getTotal(totals) > 0 && (
-        <RolloutLegend counts={totals} className="border-b border-border px-4 py-3" />
+        <RolloutLegend marks="bars" counts={totals} className="border-b border-border px-4 py-3" />
       )}
       <ul className="divide-y divide-border">
         {setKeys.map((key) => {
@@ -33,6 +33,8 @@ export function SetTable(props: { manifest: CatalogManifest }) {
           return (
             <li
               key={key}
+              // The link lies over the whole row, so what the bar says is told by the row
+              data-tip={overview && describeRollouts(overview.rollouts)}
               className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-4 py-3 text-ui leading-5 transition-colors hover:bg-raised @2xl:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)_6rem_5rem]"
             >
               <Link
@@ -44,7 +46,7 @@ export function SetTable(props: { manifest: CatalogManifest }) {
               </Link>
               <span className="col-span-2 row-start-2 min-w-0 @2xl:col-span-1 @2xl:col-start-2 @2xl:row-start-1">
                 {overview && getTotal(overview.rollouts) > 0 && (
-                  <RolloutBar counts={overview.rollouts} label />
+                  <RolloutBar counts={overview.rollouts} />
                 )}
               </span>
               <span className="text-right tabular-nums text-muted">

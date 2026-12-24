@@ -152,6 +152,7 @@ export function RolloutPage() {
               <>
                 {/* Counts each state, and picks one out of the picture on hover or focus */}
                 <RolloutLegend
+                  marks="squares"
                   className="mb-6 mt-5"
                   counts={countRolloutStates(features, environments, environment)}
                   linkTo={(state) =>

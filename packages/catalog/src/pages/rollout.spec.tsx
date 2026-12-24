@@ -62,8 +62,8 @@ const render = (route: string) =>
   );
 
 const text = (html: string) => html.replace(/<[^>]*>/g, "");
-/** The features drawn as squares, in their order, and what each says */
-const squares = (html: string) =>
+/** The squares of the page, or the parts of the overview's bar, in order, and what each says */
+const marks = (html: string) =>
   [...html.matchAll(/data-mark=""[^>]*data-tip="([^:]+): ([^"]+)"/g)].map(([, key, reads]) => ({
     key,
     reads,
@@ -82,7 +82,12 @@ describe("the rollout of a project", () => {
 
   it("is one bar on the overview, which leads to every feature", () => {
     const html = render("/");
-    expect(squares(html)).toEqual([]);
+    expect(marks(html)).toEqual([
+      { key: "44% of features", reads: "every user gets them" },
+      { key: "22% of features", reads: "a share of users gets them so far" },
+      { key: "11% of features", reads: "only users that a rule matches get them" },
+      { key: "22% of features", reads: "nobody gets them" },
+    ]);
     expect(html).toContain('href="/rollout"');
     expect(text(html)).toContain("Rollout in production");
     expect(search(html, "4 on for everyone")).toBe("rollout:production=everyone");
@@ -100,13 +105,26 @@ describe("the rollout of a project", () => {
     expect(search(render("/"), "2 off")).toBe("rollout:production=off");
   });
 
+  it("never rounds a few features down to none, or up to all", () => {
+    const settled = Array.from({ length: 300 }, (_, index) =>
+      feature(`cart.${index}`, index ? [100, 100] : [0, 0]),
+    );
+    withFeatures(settled);
+    expect(marks(render("/")).map(({ key }) => key)).toEqual([
+      "Over 99% of features",
+      "Under 1% of features",
+    ]);
+    withFeatures(settled.slice(1));
+    expect(marks(render("/")).map(({ key }) => key)).toEqual(["100% of features"]);
+  });
+
   it("stays a table on the overview while it is short", () => {
     withFeatures([...features.slice(0, 8), features[9]]);
     const html = render("/");
     expect(html).not.toContain('href="/rollout"');
     expect(html).toContain('href="/features/cart.a"');
     const page = render("/rollout");
-    expect(squares(page)).toEqual([]);
+    expect(marks(page)).toEqual([]);
     expect(page).toContain('href="/features/cart.a"');
     expect(page).not.toContain("home.old");
   });
@@ -117,13 +135,13 @@ describe("the Rollout page", () => {
 
   it("has a square for each feature, by namespace and the furthest first", () => {
     const html = render("/rollout");
-    expect(squares(html).map(({ key }) => key)).toEqual([
+    expect(marks(html).map(({ key }) => key)).toEqual([
       ...["cart.a", "cart.b", "cart.c"],
       ...["chat.b", "chat.a", "chat.c"],
       ...["home.b", "home.c", "home.a"],
     ]);
     expect(groups(html)).toEqual(["cart", "chat", "home"]);
-    expect(squares(html)[1].reads).toContain("10%");
+    expect(marks(html)[1].reads).toContain("10%");
     expect(text(html)).toContain("Archived ones are left out.");
     expect(text(html)).not.toContain("of 9");
   });
@@ -133,15 +151,15 @@ describe("the Rollout page", () => {
     expect(groups(staging)).toEqual([]);
     expect(search(staging, "9 on for everyone")).toBe("rollout:staging=everyone");
     // Every feature keeps its place from one environment to the next
-    expect(squares(staging).map(({ key }) => key)).toEqual(
-      squares(render("/rollout?by=none")).map(({ key }) => key),
+    expect(marks(staging).map(({ key }) => key)).toEqual(
+      marks(render("/rollout?by=none")).map(({ key }) => key),
     );
     expect(render("/rollout?in=nowhere&by=mood")).toBe(render("/rollout"));
   });
 
   it("filters as the list of features does, and passes the filters on to it", () => {
     const html = render(`/rollout?q=${encodeURIComponent("owner:helpers tag:web")}`);
-    expect(squares(html).map(({ key }) => key)).toEqual([
+    expect(marks(html).map(({ key }) => key)).toEqual([
       "home.b",
       "home.c",
       "home.a",

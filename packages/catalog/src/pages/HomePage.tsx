@@ -16,7 +16,7 @@ import { ActivityChart } from "../components/activityChart";
 import { UnderwaySection } from "../components/underway";
 import { getAbsence, getMovement, joinWords } from "../environmentSets";
 import { TestReportSummary } from "../components/testReport";
-import { RolloutBar, RolloutLegend } from "../components/rolloutStates";
+import { RolloutShares } from "../components/rolloutStates";
 import { RolloutTable } from "../components/rolloutTable";
 import { SetTable } from "../components/setTable";
 import {
@@ -27,7 +27,6 @@ import {
   orderEnvironments,
   rolloutSearch,
   rolloutToken,
-  type RolloutState,
 } from "../rolloutState";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
@@ -286,7 +285,8 @@ function Activity(props: { setKey?: string; basePath: string }) {
                         rel="noreferrer"
                         data-tip={subject}
                         data-tip-cut=""
-                        className="block truncate rounded text-text underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+                        // Positioned, so that the note for a screen reader is cut with the subject
+                        className="relative block truncate rounded text-text underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
                       >
                         {subject}
                         <span className="sr-only"> (opens in a new tab)</span>
@@ -322,13 +322,6 @@ function Activity(props: { setKey?: string; basePath: string }) {
 function RolloutSummary(props: { index: CatalogIndex; environments?: string[]; basePath: string }) {
   const { index, environments } = props;
   const production = orderEnvironments(environments).pop();
-  const [picked, setPicked] = React.useState<RolloutState>();
-  const states = {
-    counts: countRolloutStates(index.entities.feature || [], environments, production),
-    linkTo: (state: RolloutState) =>
-      `${props.basePath}/features?q=${encodeURIComponent(rolloutSearch(state, production, index))}`,
-    onPick: setPicked,
-  };
 
   return (
     <OverviewSection
@@ -336,9 +329,13 @@ function RolloutSummary(props: { index: CatalogIndex; environments?: string[]; b
       count={production && `in ${production}`}
       action={<MoreLink to={`${props.basePath}/rollout`}>See every feature</MoreLink>}
     >
-      <div className="card p-4 sm:px-5">
-        <RolloutBar {...states} picked={picked} />
-        <RolloutLegend {...states} className="mt-3" />
+      <div className="card @container p-4 sm:p-5">
+        <RolloutShares
+          counts={countRolloutStates(index.entities.feature || [], environments, production)}
+          linkTo={(state) =>
+            `${props.basePath}/features?q=${encodeURIComponent(rolloutSearch(state, production, index))}`
+          }
+        />
       </div>
     </OverviewSection>
   );

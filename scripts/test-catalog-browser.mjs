@@ -135,6 +135,16 @@ async function click(selector) {
 }
 
 /** Clicks what a reader knows by this name, which may have a count after it, as tabs and sets do */
+const tooltip = "document.querySelector('[role=tooltip]')";
+const centreOf = (selector) =>
+  evaluate(
+    "(() => { const box = document.querySelector(" +
+      json(selector) +
+      ").getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()",
+  );
+const mouse = (type, point, button = "none") =>
+  cdp.send("Input.dispatchMouseEvent", { type, ...point, button, clickCount: 1 });
+
 async function clickText(tag, text) {
   const expression =
     "[...document.querySelectorAll(" +
@@ -1548,12 +1558,46 @@ async function runRollout() {
     // The overview sums it up, and leads to a square for each feature
     await cdp.send("Page.navigate", { url: server.origin + scope });
     await waitFor(has("See every feature"), "The overview has the bar");
-    const section = "document.querySelector('main a[href$=\"/rollout\"]').closest('section')";
-    assert.equal(
-      await evaluate(section + ".querySelectorAll('[data-mark]').length"),
-      0,
-      "The overview has no squares",
+    const part = (position) => "main li:nth-child(" + position + ") > a[data-mark]";
+    const lengths =
+      "[...document.querySelectorAll('main li > a[data-mark]')].map((link) => link.querySelector('span > span').getBoundingClientRect().width)";
+    for (const width of [1280, 390]) {
+      // On a phone the words of a part need more room than its one feature would. The gap after
+      // it takes two pixels of its length.
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height: 800,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      await waitFor(
+        "(([one, ten, ...more]) => !more.length && Math.abs(ten / 10 - one) < 2.5)(" +
+          lengths +
+          ")",
+        "Ten features are ten times as long as one at " + width,
+      );
+    }
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await mouse("mouseMoved", await centreOf(part(2)));
+    await waitFor(
+      tooltip + "?.textContent === '91% of features: nobody gets them'",
+      "A part says what it is",
     );
+    await mouse("mouseMoved", await centreOf(part(1)));
+    await waitFor(
+      tooltip + "?.textContent === '9% of features: a share of users gets them so far'",
+      "So does the next one",
+    );
+    await click(part(2));
+    await waitFor("location.pathname === " + json(scope + "/features"));
+    await waitFor(has("10 of 11"), "A part leads to the features it counts");
+    await evaluate("history.back()");
+    await waitFor(has("See every feature"));
     await clickText("main a", "See every feature");
     await waitFor(at(scope + "/rollout"), "The overview leads to the Rollout page");
     await waitFor(squares(11), "Every feature has a square");
@@ -1927,15 +1971,6 @@ async function runPointer() {
   const unlisten = cdp.listen(({ method, params }) => {
     if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails);
   });
-  const tooltip = "document.querySelector('[role=tooltip]')";
-  const centreOf = (selector) =>
-    evaluate(
-      "(() => { const box = document.querySelector(" +
-        json(selector) +
-        ").getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()",
-    );
-  const mouse = (type, point, button = "none") =>
-    cdp.send("Input.dispatchMouseEvent", { type, ...point, button, clickCount: 1 });
   const touch = (type, x) =>
     cdp.send("Input.dispatchTouchEvent", {
       type,
