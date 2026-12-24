@@ -26,8 +26,11 @@ export function TestsTab() {
       {!groups.length && <EmptyState title="No test specs found" />}
       {groups.map((group) => (
         <section key={group.title} className="space-y-5">
-          <h2 className="text-base font-semibold">
-            {group.title} <span className="text-muted">({group.tests.length})</span>
+          <h2 className="section-title">
+            {group.title}{" "}
+            <span className="ml-1 font-sans text-[13px] font-normal tabular-nums text-faint">
+              {group.tests.length}
+            </span>
           </h2>
           <EntityTests
             tests={group.tests}

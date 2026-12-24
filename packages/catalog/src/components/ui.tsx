@@ -4,7 +4,7 @@ import { NavLink, Link, useLocation, useMatch, useResolvedPath } from "react-rou
 
 import { Icon, KindIcon, type Kind } from "./icons";
 
-export type Tone = "neutral" | "info" | "success" | "warning" | "danger" | "accent";
+export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 
 /**
  * One palette for every badge: a wash of the hue with text in the same hue, which stays readable
@@ -16,7 +16,6 @@ export const toneClasses: Record<Tone, string> = {
   success: "bg-emerald-50 text-emerald-800",
   warning: "bg-amber-50 text-amber-800",
   danger: "bg-rose-50 text-rose-800",
-  accent: "bg-violet-50 text-violet-800",
 };
 
 type BadgeTone = Tone | "primary" | "default";
@@ -201,15 +200,13 @@ function getInitials(name: string) {
 }
 
 /** A person's initials in a circle, with their full name on hover. */
-export function AuthorAvatar(props: { name: string; size?: "sm" | "md"; className?: string }) {
-  const size = props.size === "sm" ? "h-5 w-5 text-[10px]" : "h-6 w-6 text-[11px]";
-
+export function AuthorAvatar(props: { name: string; className?: string }) {
   return (
     // An empty title stops a surrounding element's hover text from covering the name.
     <span title="" className="inline-flex">
       <HoverTooltip label={props.name} className="rounded-full">
         <span
-          className={`flex ${size} cursor-default items-center justify-center rounded-full bg-slate-200 font-medium text-slate-700 ${props.className || ""}`}
+          className={`flex h-6 w-6 cursor-default items-center justify-center rounded-full bg-slate-200 text-[11px] font-medium text-slate-700 ${props.className || ""}`}
         >
           {getInitials(props.name)}
         </span>

@@ -211,7 +211,7 @@ function VariationRollout(props: { value: number; colorClass: string }) {
 function VariationValue(props: { value: unknown }) {
   if (typeof props.value === "string") {
     return (
-      <span className="font-mono text-[13px] font-semibold text-text [overflow-wrap:anywhere]">
+      <span className="font-mono text-[13px] font-medium text-text [overflow-wrap:anywhere]">
         {props.value}
       </span>
     );
@@ -517,14 +517,22 @@ function hasOwn(value: unknown, key: string) {
   return Boolean(value) && Object.prototype.hasOwnProperty.call(value, key);
 }
 
-/** A value short enough for a table cell. The full value is in the title. */
+// Text that would read as a number, a boolean or nothing at all without its quotes
+const AMBIGUOUS_TEXT = /^(|true|false|null|-?\d+(\.\d+)?)$/;
+
+/**
+ * A value short enough for a table cell. Text is bare, as in the variation below, unless it
+ * would read as another type. The full value is in the title.
+ */
 function CompactValue(props: { value: unknown }) {
   const value = props.value;
   const text = Array.isArray(value)
     ? `[${value.length} item${value.length === 1 ? "" : "s"}]`
     : value && typeof value === "object"
       ? `{${Object.keys(value).length} key${Object.keys(value).length === 1 ? "" : "s"}}`
-      : JSON.stringify(value);
+      : typeof value === "string" && !AMBIGUOUS_TEXT.test(value)
+        ? value
+        : JSON.stringify(value);
   const shortened = text.length > 32 ? `${text.slice(0, 31)}…` : text;
   return (
     <code className="font-mono text-xs [overflow-wrap:anywhere]" title={JSON.stringify(value)}>
@@ -640,6 +648,11 @@ const WEIGHT_COLORS = [
   "bg-slate-400",
 ];
 
+/** A variation's colour, from its place among the variations shown together */
+export function variationColor(index: number) {
+  return WEIGHT_COLORS[Math.max(0, index) % WEIGHT_COLORS.length];
+}
+
 /** Stacked allocation bar for variation weights. */
 export function AllocationBar(props: {
   items: Array<{ label: React.ReactNode; weight: number; muted?: boolean }>;
@@ -648,15 +661,12 @@ export function AllocationBar(props: {
 
   return (
     <div className="space-y-2">
-      <div
-        aria-hidden="true"
-        className="flex h-2 w-full gap-0.5 overflow-hidden rounded-sm bg-surface"
-      >
+      <div aria-hidden="true" className="flex h-2 w-full gap-0.5 overflow-hidden rounded-sm">
         {props.items.map((item, index) =>
           item.weight > 0 ? (
             <div
               key={index}
-              className={item.muted ? "bg-slate-300" : WEIGHT_COLORS[index % WEIGHT_COLORS.length]}
+              className={item.muted ? "bg-slate-300" : variationColor(index)}
               style={{ width: `${total > 0 ? (item.weight / total) * 100 : 0}%` }}
             />
           ) : null,
@@ -667,7 +677,7 @@ export function AllocationBar(props: {
           <li key={index} className="inline-flex items-center gap-1.5">
             <span
               className={`h-2 w-2 rounded-sm ${
-                item.muted ? "bg-slate-300" : WEIGHT_COLORS[index % WEIGHT_COLORS.length]
+                item.muted ? "bg-slate-300" : variationColor(index)
               }`}
             />
             <span className="text-text">{item.label}</span>
@@ -713,10 +723,10 @@ export function RuleOutcome(props: {
 
   return (
     <div className={`space-y-1.5 ${props.className || ""}`}>
-      <h3 className="caption @4xl:sr-only">Outcome</h3>
+      <h3 className="caption @2xl:sr-only">Outcome</h3>
       <div className="space-y-4">
         {(hasEnabled || hasVariation || isRule) && (
-          <dl className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 text-[13px] leading-6">
+          <dl className="grid grid-cols-[3.75rem_minmax(0,1fr)] gap-x-3 text-[13px] leading-6">
             {(hasEnabled || isRule) && (
               <>
                 <dt className="text-faint">Enabled</dt>
@@ -725,7 +735,9 @@ export function RuleOutcome(props: {
                     {disabled ? "false" : "true"}
                   </span>
                   {!hasEnabled && (
-                    <span className="ml-2 font-sans text-xs text-faint">by default</span>
+                    <span className="ml-2 whitespace-nowrap font-sans text-xs text-faint">
+                      by default
+                    </span>
                   )}
                 </dd>
               </>
@@ -745,7 +757,7 @@ export function RuleOutcome(props: {
             <OutcomeLabel>Variation weights, from the feature</OutcomeLabel>
             <AllocationBar
               items={featureWeights.map(([variation, weight]) => ({
-                label: <span className="font-mono">{variation}</span>,
+                label: <span className="font-mono text-xs">{variation}</span>,
                 weight: Number(weight) || 0,
               }))}
             />
@@ -756,7 +768,7 @@ export function RuleOutcome(props: {
             <OutcomeLabel>Variation weights</OutcomeLabel>
             <AllocationBar
               items={weights.map(([variation, weight]) => ({
-                label: <span className="font-mono">{variation}</span>,
+                label: <span className="font-mono text-xs">{variation}</span>,
                 weight: Number(weight) || 0,
               }))}
             />

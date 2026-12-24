@@ -1048,12 +1048,13 @@ function MapCanvas(props: {
                     node={layout.center}
                     summary={summaryOf(layout.center)}
                     label={
-                      <span className="block text-[11px] font-medium leading-4 text-primary">
+                      <span className="flex items-center gap-1.5 text-[11px] font-medium leading-4 text-primary">
+                        <KindIcon kind={layout.center.type} className="h-3 w-3" />
                         {typeName(layout.center)}
                       </span>
                     }
                     name={
-                      <span className="block truncate font-mono text-xs font-semibold leading-5">
+                      <span className="block truncate font-mono text-xs font-medium leading-5">
                         {layout.center.key}
                       </span>
                     }

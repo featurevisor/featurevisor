@@ -1011,7 +1011,7 @@ export function SchemaEmbedOverview(props: {
         return (
           <section key={key} className="space-y-2">
             <p className="text-sm text-text">
-              <span className="font-semibold">{listed(where)}</span>
+              <span className="font-medium">{listed(where)}</span>
               <span className="text-muted"> embed{where.length === 1 ? "s" : ""} </span>
               <Link to={route} className="font-mono text-primary hover:underline">
                 {key}

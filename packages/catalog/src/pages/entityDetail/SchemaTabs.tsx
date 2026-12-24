@@ -208,7 +208,7 @@ function EntryCard(props: {
   return (
     <section id={props.id} className="card group @container p-4">
       <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 className="font-mono text-[13px] font-semibold leading-6 text-text">
+        <h3 className="font-mono text-[13px] font-medium leading-6 text-text">
           <EntityKey value={props.title} />
         </h3>
         <RulePermalink targetId={props.id} />

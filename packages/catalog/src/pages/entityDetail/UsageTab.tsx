@@ -213,7 +213,7 @@ function ReferenceHeading(props: {
         <EntityKey value={props.reference.key} />
       </Link>
       {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
-      {summary?.archived && <Badge tone="danger">archived</Badge>}
+      {summary?.archived && <Badge>archived</Badge>}
       {summary?.description && (
         <span className="min-w-0 truncate text-[13px] text-muted">{summary.description}</span>
       )}

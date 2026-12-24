@@ -44,7 +44,7 @@ function Pill(props: { active: boolean; to: string; children: React.ReactNode; c
     >
       {props.children}
       {typeof props.count === "number" && (
-        <span className={props.active ? "opacity-80" : "text-faint"}>{props.count}</span>
+        <span className={props.active ? undefined : "text-faint"}>{props.count}</span>
       )}
     </Link>
   );

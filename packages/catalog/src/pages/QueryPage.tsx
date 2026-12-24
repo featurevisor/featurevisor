@@ -9,6 +9,7 @@ import { decodeRouteSegment, getEntityRoute } from "../entityTypes";
 import { FullViewDialog, isMac, useFocusOnClose, useFullView } from "../components/fullView";
 import { Icon } from "../components/icons";
 import { TOKEN_CLASSES } from "../components/trees";
+import { variationColor } from "../components/variations";
 import { Badge, Button, EmptyState, EntityKey, PageHeader, pillClass } from "../components/ui";
 import { getDeadlineClock } from "../metadata";
 import { useCatalogIndex } from "../useCatalogIndex";
@@ -911,12 +912,12 @@ function Errors(props: {
                 type="button"
                 onClick={() => props.onSelect!(error)}
                 title="Select it in the query"
-                className="cursor-pointer rounded-sm font-semibold underline decoration-rose-300 underline-offset-2 outline-none hover:decoration-rose-600 focus-visible:ring-2 focus-visible:ring-accent"
+                className="cursor-pointer rounded-sm font-medium underline decoration-rose-300 underline-offset-2 outline-none hover:decoration-rose-600 focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {where}
               </button>
             ) : (
-              <span className="font-semibold">{where}</span>
+              <span className="font-medium">{where}</span>
             )}{" "}
             {error.message}
           </li>
@@ -1366,8 +1367,6 @@ function ResultTable(props: {
   );
 }
 
-const VARIATION_TONES = ["info", "accent", "success", "warning", "danger"] as const;
-
 function CellView(props: { cell: Cell; onClick: () => void; variations: string[] }) {
   const { cell } = props;
   const body =
@@ -1376,13 +1375,15 @@ function CellView(props: { cell: Cell; onClick: () => void; variations: string[]
     ) : cell.tone === "off" ? (
       <Badge>{cell.text}</Badge>
     ) : cell.tone === "partial" ? (
-      <Badge tone="warning">{cell.text}</Badge>
+      <Badge tone="info">{cell.text}</Badge>
     ) : cell.variation ? (
-      <Badge
-        tone={VARIATION_TONES[props.variations.indexOf(cell.variation) % VARIATION_TONES.length]}
-      >
+      <span className="inline-flex items-center gap-1.5 font-mono text-xs text-text">
+        <span
+          aria-hidden="true"
+          className={`h-2 w-2 shrink-0 rounded-sm ${variationColor(props.variations.indexOf(cell.variation))}`}
+        />
         {cell.text}
-      </Badge>
+      </span>
     ) : (
       <span className={`font-mono text-xs ${cell.tone === "none" ? "text-muted" : "text-text"}`}>
         {cell.text || "—"}

@@ -313,9 +313,9 @@ export function DeadlineItem(props: {
   return (
     <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span
-            className={`text-[13px] font-medium leading-5 ${done ? "text-muted" : "text-text"}`}
+            className={`text-[13px] font-medium leading-6 ${done ? "text-muted" : "text-text"}`}
           >
             {getDeadlineLabel(deadline.type)}
           </span>

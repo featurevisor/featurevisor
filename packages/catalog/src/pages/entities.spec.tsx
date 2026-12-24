@@ -266,11 +266,11 @@ describe("Catalog entity surfaces", () => {
     const seconds = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }).format(
       new Date("2026-10-09T21:59:37.069Z"),
     );
-    expect(footer({})).toContain("Generated on");
+    expect(footer({})).toContain("Generated ");
     expect(footer({})).not.toContain(seconds);
     // The Vite dev server passes live, and the CLI's watch mode exports a dev manifest.
     for (const props of [{ live: true }, { dev: true }]) {
-      expect(footer(props)).toContain("Refreshed on");
+      expect(footer(props)).toContain("Refreshed ");
       expect(footer(props)).toContain(seconds);
     }
   });
@@ -868,6 +868,8 @@ describe("Catalog entity surfaces", () => {
     it("tabulates every variable against every variation", () => {
       const html = renderTab(<FeatureVariationsTab />, "/features/checkout/variations");
       expect(html).toContain("Variable values by variation");
+      // Text is bare, as in the variation below it
+      expect(html).toMatch(/<code[^>]*title="&quot;blue&quot;"[^>]*>blue<\/code>/);
       expect(html).toContain('href="/features/checkout/variations#treatment-variables-color"');
       // A mutation links to its own entry under the full key.
       expect(html).toContain(">mutated</a>");

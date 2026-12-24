@@ -338,6 +338,10 @@ describe("conditions as expressions", () => {
     expect(toExpression(conditions, ".")).toBe("netherlands\nand plan in ['paid', 'enterprise']");
     expect(toExpression("*")).toBe("'*'");
     expect(toExpression("countries.netherlands", ".")).toBe("countries.netherlands");
+    expect(toExpression(["countries.netherlands"], ".")).toBe("countries.netherlands");
+    expect(toExpression({ and: ["netherlands"] })).toBe("netherlands");
+    expect(toExpression(["*"])).toBe("'*'");
+    expect(toExpression({ not: ["netherlands"] })).toBe("not netherlands");
     // a disabled feature's variation has no expression form, so it stays an outline
     expect(
       toExpression({ feature: "pricing", enabled: false, variation: "control" }),

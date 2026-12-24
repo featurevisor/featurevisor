@@ -175,7 +175,7 @@ export function EnvironmentPills(props: {
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {[0, 1].map((position) => (
             <React.Fragment key={position}>
-              {position === 1 && <span className="font-semibold text-faint">vs</span>}
+              {position === 1 && <span className="text-faint">vs</span>}
               <span className="inline-flex h-8 items-center rounded-md border border-border bg-elevated pr-2.5 text-[13px] font-medium text-text transition-colors focus-within:ring-2 focus-within:ring-accent hover:border-edge">
                 <select
                   aria-label={position === 0 ? "First environment" : "Second environment"}
@@ -420,7 +420,7 @@ export function EnvironmentComparison(props: {
               const differs = !a || !b || comparableRow(a) !== comparableRow(b);
               return (
                 <tr key={key}>
-                  <td className="px-3 py-2 first:pl-4 last:pr-4 align-top font-mono text-xs font-semibold [overflow-wrap:anywhere]">
+                  <td className="px-3 py-2 first:pl-4 last:pr-4 align-top font-mono text-xs font-medium [overflow-wrap:anywhere]">
                     {key}
                     <div
                       className="mt-0.5 font-sans text-[11px] font-normal text-faint"

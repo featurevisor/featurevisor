@@ -112,7 +112,7 @@ export const SharedConditionView = React.createContext(false);
 export const TOKEN_CLASSES: Record<ExpressionTokenType, string> = {
   name: "text-text",
   segment: "rounded bg-slate-100 px-1 text-text",
-  logic: "font-semibold text-violet-800",
+  logic: "font-medium text-violet-800",
   operator: "text-slate-500",
   comment: "text-slate-500",
   call: "text-rose-700",
@@ -182,11 +182,24 @@ export function ExpressionText(props: { source: string; setKey?: string }) {
   );
 }
 
+/** The one name conditions come down to, written on its own or as a list or `and` of only it */
+function soleName(conditions: unknown): string | undefined {
+  if (typeof conditions === "string") return conditions;
+  const list = Array.isArray(conditions)
+    ? conditions
+    : conditions && typeof conditions === "object" && Object.keys(conditions).length === 1
+      ? (conditions as { and?: unknown }).and
+      : undefined;
+  return Array.isArray(list) && list.length === 1 ? soleName(list[0]) : undefined;
+}
+
 /** Conditions as an expression laid out as fmt writes it, or undefined without an expression form */
 export function toExpression(conditions: unknown, namespaceCharacter?: string): string | undefined {
   if (conditions === undefined) return undefined;
-  // everyone, or a segment named on its own, reads the same in an expression
-  if (typeof conditions === "string") return conditions === "*" ? "'*'" : conditions;
+  // everyone, or a segment named on its own, reads the same in an expression. A list of one name
+  // means that name, though it has no expression form of its own.
+  const name = soleName(conditions);
+  if (name !== undefined) return name === "*" ? "'*'" : name;
   // `input(...)` reads a schema's value, which only schemas' mutations and issues hold.
   return treeToExpression(conditions as Conditions, { namespaceCharacter, indent: 2, input: true });
 }

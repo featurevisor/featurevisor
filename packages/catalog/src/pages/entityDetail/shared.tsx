@@ -30,15 +30,15 @@ export function RuleColumns(props: { labels: string[]; className: string }) {
 
   return (
     <div
-      className={`caption items-center gap-x-6 border-b border-border px-4 py-1.5 leading-6 @4xl:grid ${views ? "flex justify-end" : "hidden"} ${props.className}`}
+      className={`caption items-center gap-x-4 @4xl:gap-x-6 border-b border-border px-4 py-1.5 leading-6 @2xl:grid ${views ? "flex justify-end" : "hidden"} ${props.className}`}
     >
       {props.labels.map((label) => (
-        <div key={label} className="hidden items-center justify-between gap-2 @4xl:flex">
+        <div key={label} className="hidden items-center justify-between gap-2 @2xl:flex">
           <span aria-hidden="true">{label}</span>
           {views && label === "Conditions" && <ConditionViewToggle />}
         </div>
       ))}
-      {views && <ConditionViewToggle className="@4xl:hidden" />}
+      {views && <ConditionViewToggle className="@2xl:hidden" />}
     </div>
   );
 }

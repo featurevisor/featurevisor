@@ -188,7 +188,7 @@ function navItemClass(isActive: boolean, empty: boolean, collapsed: boolean) {
     collapsed ? "w-8 justify-center" : "gap-2.5 px-2",
     isActive ? "bg-raised text-text" : "text-muted hover:bg-raised/50 hover:text-text",
     // Sections with nothing in them stay reachable but recede.
-    empty && !isActive ? "opacity-50 hover:opacity-100" : "",
+    empty && !isActive ? "text-faint hover:text-text" : "",
   ].join(" ");
 }
 
@@ -307,8 +307,10 @@ function SidebarFooter(props: { collapsed: boolean }) {
       {!props.collapsed && (
         <p className="mt-2 px-2 text-xs leading-4 text-faint">
           <time dateTime={manifest.generatedAt} title={formatFullTimestamp(manifest.generatedAt)}>
-            {live ? "Refreshed" : "Generated"} on {formatDate(manifest.generatedAt)}
-            {exportedTime && <span className="whitespace-nowrap"> at {exportedTime}</span>}
+            <span className="whitespace-nowrap">
+              {live ? "Refreshed" : "Generated"} {formatDate(manifest.generatedAt)}
+            </span>
+            {exportedTime && <span className="whitespace-nowrap">, {exportedTime}</span>}
           </time>
         </p>
       )}

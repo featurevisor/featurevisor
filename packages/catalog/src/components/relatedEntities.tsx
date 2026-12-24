@@ -56,7 +56,7 @@ function RelatedEntityRow(props: {
           )}
           {props.badge && <Badge tone="info">{props.badge}</Badge>}
           {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
-          {summary?.archived && <Badge tone="danger">archived</Badge>}
+          {summary?.archived && <Badge>archived</Badge>}
         </span>
         {summary?.description && (
           <span

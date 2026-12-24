@@ -329,9 +329,9 @@ export function LifecycleBanner(props: {
 
   if (props.entity.archived === true) {
     return (
-      <div className="page-mx mb-6 rounded-lg bg-rose-50 px-5 py-4 text-sm text-rose-800">
-        <p className="font-semibold">This {label} is archived</p>
-        <p className="mt-0.5 text-rose-800/90">
+      <div className="page-mx mb-6 rounded-lg bg-raised px-4 py-3 text-[13px] leading-5 text-text">
+        <p className="font-medium">This {label} is archived</p>
+        <p className="mt-0.5 text-muted">
           Archived definitions are left out of built datafiles, so SDKs no longer see it.
         </p>
       </div>
@@ -340,8 +340,8 @@ export function LifecycleBanner(props: {
 
   if (props.entity.deprecated === true) {
     return (
-      <div className="page-mx mb-6 rounded-lg bg-amber-50 px-5 py-4 text-sm text-amber-900">
-        <p className="font-semibold">This {label} is deprecated</p>
+      <div className="page-mx mb-6 rounded-lg bg-amber-50 px-4 py-3 text-[13px] leading-5 text-amber-900">
+        <p className="font-medium">This {label} is deprecated</p>
         <p className="mt-0.5 text-amber-900/90">
           {props.type === "feature"
             ? "SDKs report a deprecated_feature diagnostic whenever it is evaluated. Move callers off it before archiving."
@@ -383,8 +383,8 @@ export function DeprecatedDependencies(props: { detail: EntityDetail; setKey?: s
   const label = entityLabels[props.detail.type].singular.toLowerCase();
 
   return (
-    <div className="page-mx mb-6 rounded-lg bg-amber-50 px-5 py-4 text-sm text-amber-900">
-      <p className="font-semibold">
+    <div className="page-mx mb-6 rounded-lg bg-amber-50 px-4 py-3 text-[13px] leading-5 text-amber-900">
+      <p className="font-medium">
         This {label} depends on{" "}
         {deprecated.length === 1
           ? "a deprecated feature"

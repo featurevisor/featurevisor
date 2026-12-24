@@ -249,8 +249,8 @@ function RuleList(props: {
 }) {
   const hasRollout = props.rows.some((row) => typeof row.percentage === "number");
   const columns = hasRollout
-    ? "@4xl:grid-cols-[minmax(10rem,1.1fr)_minmax(0,2fr)_minmax(8rem,0.9fr)_minmax(0,1.7fr)]"
-    : "@4xl:grid-cols-[minmax(10rem,1fr)_minmax(0,2fr)_minmax(0,1.8fr)]";
+    ? "@2xl:grid-cols-[minmax(7.5rem,1.1fr)_minmax(0,2fr)_minmax(8rem,0.9fr)_minmax(0,1.6fr)]"
+    : "@2xl:grid-cols-[minmax(7.5rem,1fr)_minmax(0,2fr)_minmax(0,1.8fr)]";
 
   return (
     <SharedConditionView.Provider value>
@@ -272,13 +272,13 @@ function RuleList(props: {
             return (
               <section
                 key={row.key || index}
-                className={`grid gap-x-6 gap-y-4 p-4 @4xl:items-start ${columns}`}
+                className={`grid gap-x-4 @4xl:gap-x-6 gap-y-4 p-4 @2xl:items-start ${columns}`}
               >
                 <div className="min-w-0">
                   <div className="group flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     <h2
                       id={ruleId}
-                      className="font-mono text-[13px] font-semibold leading-6 text-text [overflow-wrap:anywhere]"
+                      className="font-mono text-[13px] font-medium leading-6 text-text [overflow-wrap:anywhere]"
                     >
                       <EntityKey value={ruleKey} />
                     </h2>
@@ -302,13 +302,13 @@ function RuleList(props: {
                 </div>
 
                 <div className="min-w-0 space-y-1.5">
-                  <h3 className="caption @4xl:sr-only">Conditions</h3>
+                  <h3 className="caption @2xl:sr-only">Conditions</h3>
                   <ConditionTree conditions={row.conditions} setKey={props.setKey} />
                 </div>
 
                 {hasRollout && (
                   <div className="min-w-0 max-w-sm space-y-1.5">
-                    <h3 className="caption @4xl:sr-only">Rollout</h3>
+                    <h3 className="caption @2xl:sr-only">Rollout</h3>
                     {typeof row.percentage === "number" && <Rollout value={row.percentage} />}
                   </div>
                 )}
@@ -324,7 +324,7 @@ function RuleList(props: {
                   row={row}
                   idPrefix={ruleId}
                   setKey={props.setKey}
-                  className="min-w-0 @4xl:col-start-2 @4xl:-col-end-1"
+                  className="min-w-0 @2xl:col-start-2 @2xl:-col-end-1"
                 />
               </section>
             );

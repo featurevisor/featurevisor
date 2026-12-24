@@ -596,7 +596,7 @@ export function getListEntities(
 function getStatusBadges(entity: EntitySummary) {
   return (
     <>
-      {entity.archived && <Badge tone="danger">archived</Badge>}
+      {entity.archived && <Badge>archived</Badge>}
       {entity.deprecated && <Badge tone="warning">deprecated</Badge>}
       {entity.promotable === false && <Badge>not promotable</Badge>}
     </>
@@ -850,11 +850,7 @@ function TestListRow(props: { entity: EntitySummary; setKey?: string; when: Reac
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <EntityKey value={entity.key} className="font-mono text-[13px] font-medium text-text" />
-          {kind && (
-            <Badge tone={kind === "scenario" ? "accent" : "neutral"}>
-              {TEST_KIND_LABELS[kind]}
-            </Badge>
-          )}
+          {kind && <Badge>{TEST_KIND_LABELS[kind]}</Badge>}
           {entity.testPassed !== undefined && (
             <Badge tone={entity.testPassed ? "success" : "danger"}>
               <Icon name={entity.testPassed ? "check" : "close"} className="h-3 w-3" />
@@ -900,7 +896,7 @@ function RowCommit(props: { entity: EntitySummary; date: RowDate }) {
       >
         {formatted}
       </time>
-      <AuthorAvatar name={commit.author} size="sm" />
+      <AuthorAvatar name={commit.author} />
     </span>
   );
 }
@@ -1133,7 +1129,10 @@ export function ListPage() {
                 description={`Every one is used by ${USAGE_OWNERS[type]}.`}
               />
             ) : (
-              <EmptyState title="No results found" />
+              <EmptyState
+                title="No results found"
+                description="Try a shorter search, or fewer filters."
+              />
             )}
           </div>
         )}

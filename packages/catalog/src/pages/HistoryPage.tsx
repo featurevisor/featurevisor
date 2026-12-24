@@ -333,7 +333,7 @@ function HistoryEntryRow(
           <time
             dateTime={entry.timestamp}
             title={formatFullTimestamp(entry.timestamp)}
-            className="shrink-0 font-mono text-[11px] tabular-nums text-faint"
+            className="shrink-0 text-xs tabular-nums text-faint"
           >
             {formatTime(entry.timestamp)}
           </time>

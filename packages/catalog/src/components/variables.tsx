@@ -337,7 +337,7 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
   const hasDescription = rows.some((row) => row.description);
 
   return (
-    <div className="well overflow-x-auto px-4 pt-3">
+    <div className="well overflow-x-auto">
       <table className="variable-schema-table w-full table-fixed text-[13px] leading-5">
         <colgroup>
           <col className="variable-schema-col-path" />
@@ -347,23 +347,35 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
         </colgroup>
         <thead>
           <tr className="caption border-b border-border text-left">
-            <th className="pb-2 pr-3">Path</th>
-            <th className="pb-2 pr-3">Type</th>
-            {hasConstraints && <th className="pb-2 pr-3">Constraints</th>}
-            {hasDescription && <th className="pb-2">Description</th>}
+            <th className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0">
+              Path
+            </th>
+            <th className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0">
+              Type
+            </th>
+            {hasConstraints && (
+              <th className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0">
+                Constraints
+              </th>
+            )}
+            {hasDescription && (
+              <th className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0">
+                Description
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
             <tr
               key={`${row.path}-${index}`}
-              className="border-b border-border/60 align-top last:border-b-0"
+              className="border-b border-border align-top last:border-b-0"
             >
-              <td className="py-2 pr-3 [overflow-wrap:anywhere]">
+              <td className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0 [overflow-wrap:anywhere]">
                 <span className="font-mono text-xs text-text">{row.path}</span>
                 {row.required && <span className="ml-2 text-xs text-faint">required</span>}
               </td>
-              <td className="py-2 pr-3">
+              <td className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0">
                 {row.isRef ? (
                   <span className="inline-flex items-center gap-1">
                     <SchemaRefLink name={row.typeLabel} setKey={props.setKey} />
@@ -374,7 +386,7 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
                 )}
               </td>
               {hasConstraints && (
-                <td className="py-2 pr-3 font-mono text-xs leading-5 text-muted [overflow-wrap:anywhere]">
+                <td className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0 font-mono text-xs leading-5 text-muted [overflow-wrap:anywhere]">
                   <ul className="space-y-0.5 empty:hidden">
                     {row.constraints.map((constraint) => (
                       <li key={constraint}>{constraint}</li>
@@ -383,7 +395,9 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
                 </td>
               )}
               {hasDescription && (
-                <td className="py-2 text-muted [overflow-wrap:anywhere]">{row.description}</td>
+                <td className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0 text-muted [overflow-wrap:anywhere]">
+                  {row.description}
+                </td>
               )}
             </tr>
           ))}
@@ -474,12 +488,12 @@ function VariableDefinition(props: {
   return (
     <section id={variableId} className="p-4">
       <header className="group flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <h2 className="min-w-0 font-mono text-[13px] font-semibold leading-6 text-text">
+        <h2 className="min-w-0 font-mono text-[13px] font-medium leading-6 text-text">
           <a
             href={`#${variableId}`}
             className="text-text no-underline hover:text-primary [overflow-wrap:anywhere]"
           >
-            <EntityKey value={props.name} className="font-semibold" />
+            <EntityKey value={props.name} />
           </a>
         </h2>
         {schemaRef ? (

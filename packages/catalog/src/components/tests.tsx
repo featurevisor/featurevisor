@@ -206,11 +206,7 @@ function CheckList(props: {
             >
               <div className="min-w-0">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] leading-6">
-                  {logic && (
-                    <Badge tone={logicalCheckTones[logic.operator]}>
-                      {logic.operator.toUpperCase()}
-                    </Badge>
-                  )}
+                  {logic && <Badge>{logic.operator.toUpperCase()}</Badge>}
                   {check.key && (
                     <span className="font-mono text-xs text-faint [overflow-wrap:anywhere]">
                       {check.key}
@@ -242,8 +238,6 @@ function CheckList(props: {
     </ul>
   );
 }
-
-const logicalCheckTones = { and: "info", or: "accent", not: "warning" } as const;
 
 function TestChecksPanel(props: {
   checks: TestCheck[] | undefined;
@@ -665,7 +659,7 @@ function ReportErrors(props: { errors: TestReportResult["cases"][number]["errors
 function getTestSubject(test: Test): { type: CatalogEntityType; key: string } | undefined {
   const record = test as unknown as Record<string, unknown>;
 
-  for (const type of ["feature", "segment", "variable"] as const) {
+  for (const type of ["feature", "segment", "variable", "schema"] as const) {
     if (typeof record[type] === "string") return { type, key: record[type] as string };
   }
 
@@ -815,7 +809,7 @@ function TestSpec(props: {
         <header className="flex min-h-6 flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
             {props.entity && (
-              <h2 className="font-mono text-[13px] font-semibold [overflow-wrap:anywhere]">
+              <h2 className="font-mono text-[13px] font-medium [overflow-wrap:anywhere]">
                 <EntityKey value={testKey} />
               </h2>
             )}
@@ -861,7 +855,7 @@ function TestSpec(props: {
               </Badge>
             )}
             {hasMatrix && (
-              <Badge tone="accent">
+              <Badge>
                 {assertions.length} matrix case{assertions.length === 1 ? "" : "s"}
               </Badge>
             )}

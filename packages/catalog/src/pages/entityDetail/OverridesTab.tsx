@@ -299,7 +299,7 @@ function VariableOverrideRows(props: {
   );
 }
 
-const COLUMNS = "@4xl:grid-cols-[minmax(10rem,1fr)_minmax(0,2fr)_minmax(0,2fr)]";
+const COLUMNS = "@2xl:grid-cols-[minmax(7.5rem,1fr)_minmax(0,2fr)_minmax(0,2fr)]";
 
 /** One override's name, whom it is for and what they get, each in its column where there is room */
 function VariableOverrideSection(props: {
@@ -324,12 +324,12 @@ function VariableOverrideSection(props: {
 
   return (
     <section className="@container">
-      <div className={`grid gap-x-6 gap-y-4 ${COLUMNS} ${depth > 0 ? "" : "p-4"}`}>
+      <div className={`grid gap-x-4 @4xl:gap-x-6 gap-y-4 ${COLUMNS} ${depth > 0 ? "" : "p-4"}`}>
         <header className="min-w-0">
           <div className="group flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <h2
               id={overrideId}
-              className="font-mono text-[13px] font-semibold leading-6 text-text [overflow-wrap:anywhere]"
+              className="font-mono text-[13px] font-medium leading-6 text-text [overflow-wrap:anywhere]"
             >
               <EntityKey value={overrideKey} />
             </h2>
@@ -368,7 +368,7 @@ function VariableOverrideSection(props: {
         </OverrideBlock>
 
         {override.overrides?.length ? (
-          <div className="min-w-0 space-y-3 @4xl:col-span-2 @4xl:col-start-2">
+          <div className="min-w-0 space-y-3 @2xl:col-span-2 @2xl:col-start-2">
             <h3 className="caption">Nested overrides</h3>
             <div className="space-y-5 border-l border-edge pl-4">
               {override.overrides.map((child, childIndex) => (
@@ -400,7 +400,7 @@ function OverrideBlock(props: {
 }) {
   return (
     <div className="min-w-0 space-y-1.5">
-      <h3 className={`caption ${props.inColumn ? "@4xl:sr-only" : ""}`}>{props.title}</h3>
+      <h3 className={`caption ${props.inColumn ? "@2xl:sr-only" : ""}`}>{props.title}</h3>
       {props.children}
     </div>
   );

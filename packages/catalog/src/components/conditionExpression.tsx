@@ -474,13 +474,31 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
 
   return (
     <>
-      <LeafChip
-        type="segment"
-        entityKey={props.segment}
-        to={getEntityRoute("segment", props.segment, props.setKey)}
-      >
-        {props.segment}
-      </LeafChip>
+      {/* The chip gives way first, so its arrow never drops to a line of its own */}
+      <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+        <LeafChip
+          type="segment"
+          entityKey={props.segment}
+          to={getEntityRoute("segment", props.segment, props.setKey)}
+        >
+          {props.segment}
+        </LeafChip>
+        {expandable && (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`${open ? "Hide" : "Show"} conditions of segment ${props.segment}`}
+            title={open ? "Hide its conditions" : "Show its conditions here"}
+            onClick={() => setOpen((current) => !current)}
+            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint transition-colors hover:bg-slate-100 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <Icon
+              name="chevronRight"
+              className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`}
+            />
+          </button>
+        )}
+      </span>
       {reads && (
         <Badge
           tone="info"
@@ -488,21 +506,6 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
         >
           {reads}
         </Badge>
-      )}
-      {expandable && (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={`${open ? "Hide" : "Show"} conditions of segment ${props.segment}`}
-          title={open ? "Hide its conditions" : "Show its conditions here"}
-          onClick={() => setOpen((current) => !current)}
-          className="inline-flex h-5 w-5 items-center justify-center rounded text-faint transition-colors hover:bg-slate-100 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          <Icon
-            name="chevronRight"
-            className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`}
-          />
-        </button>
       )}
       {open && (
         <div className="basis-full" data-segment-conditions={props.segment}>

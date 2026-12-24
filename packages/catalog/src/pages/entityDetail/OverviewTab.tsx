@@ -364,12 +364,14 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
                   {hasEnvironments && (
                     <th className="px-3 py-2 first:pl-4 last:pr-4">Environment</th>
                   )}
-                  <th className="px-3 py-2 first:pl-4 last:pr-4">Rules</th>
-                  <th className="px-3 py-2 first:pl-4 last:pr-4">
+                  <th className={`px-3 py-2 first:pl-4 ${hasEnvironments ? "text-right" : ""}`}>
+                    Rules
+                  </th>
+                  <th className="py-2 pl-6 pr-3 last:pr-4 sm:pl-10">
                     <span className="sm:hidden">Rollout</span>
                     <span className="hidden sm:inline">Highest rollout</span>
                   </th>
-                  <th className="hidden px-2 py-2 sm:table-cell sm:px-3">Forced</th>
+                  <th className="hidden px-3 py-2 text-right last:pr-4 sm:table-cell">Forced</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -409,7 +411,9 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
                           {notExposed}
                         </td>
                       )}
-                      <td className="px-3 py-2.5 text-muted first:pl-5">
+                      <td
+                        className={`px-3 py-2 tabular-nums text-muted first:pl-4 ${hasEnvironments ? "text-right" : ""}`}
+                      >
                         {hasEnvironments ? (
                           rows.length
                         ) : (
@@ -424,13 +428,13 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
                           </>
                         )}
                       </td>
-                      <td className="px-3 py-2 first:pl-4 last:pr-4">
+                      <td className="py-2 pl-6 pr-3 last:pr-4 sm:pl-10">
                         <div className="flex items-center gap-2">
                           <span className="w-10 tabular-nums text-text">{highest}%</span>
                           <Meter value={highest} className="hidden w-28 sm:block" />
                         </div>
                       </td>
-                      <td className="hidden px-3 py-2 first:pl-4 last:pr-4 text-muted sm:table-cell">
+                      <td className="hidden px-3 py-2 text-right tabular-nums text-muted last:pr-4 sm:table-cell">
                         {forced}
                       </td>
                     </tr>
@@ -444,12 +448,14 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
 
       {variations.length > 0 && (
         <OverviewSection title="Variations">
-          <AllocationBar
-            items={variations.map((variation) => ({
-              label: <span className="font-mono">{String(variation.value)}</span>,
-              weight: Number(variation.weight) || 0,
-            }))}
-          />
+          <div className="card p-4">
+            <AllocationBar
+              items={variations.map((variation) => ({
+                label: <span className="font-mono text-xs">{String(variation.value)}</span>,
+                weight: Number(variation.weight) || 0,
+              }))}
+            />
+          </div>
         </OverviewSection>
       )}
     </>
@@ -599,11 +605,11 @@ function TargetDefinition(props: {
           ) : null}
           {props.detail.datafiles?.length ? (
             <OverviewMetaRow label="Estimated size">
-              <span className="flex flex-col gap-1 text-sm text-text">
+              <span className="flex flex-col gap-1 text-[13px] leading-6 text-text">
                 {props.detail.datafiles.map((datafile) => (
                   <span key={datafile.environment ?? ""}>
                     {datafile.environment && (
-                      <span className="mr-2 text-muted">{datafile.environment}</span>
+                      <span className="mr-2 font-mono text-xs">{datafile.environment}</span>
                     )}
                     <span title="Built by Core for this Target. The revision is a placeholder, so the real file can differ slightly.">
                       about {formatKilobytes(datafile.bytes)}
@@ -643,7 +649,7 @@ function EntityStatusBadges(props: { entity: Record<string, unknown> }) {
 
   return (
     <div className="flex flex-wrap gap-2">
-      {props.entity.archived === true && <Badge tone="danger">archived</Badge>}
+      {props.entity.archived === true && <Badge>archived</Badge>}
       {props.entity.deprecated === true && <Badge tone="warning">deprecated</Badge>}
       {props.entity.promotable === false && <Badge>not promotable</Badge>}
     </div>
