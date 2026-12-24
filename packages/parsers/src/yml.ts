@@ -4,6 +4,7 @@ import { parse, parseDocument, stringify, Scalar as ScalarCtor } from "yaml";
 import type { Pair, YAMLMap, YAMLSeq } from "yaml";
 
 import { formatYml, listYmlComments, type YmlFormatOptions } from "./ymlFormat";
+import { readPlainYml } from "./ymlReader";
 import type { CustomParser } from "./index";
 
 function getKeyString(keyNode: unknown): string | undefined {
@@ -213,7 +214,8 @@ function replaceContentsPreservingComments(
 export const ymlParser: CustomParser = {
   extension: "yml",
   parse: function <T>(content: string): T {
-    return parse(content) as T;
+    const plain = readPlainYml(content);
+    return (plain ? plain.value : parse(content)) as T;
   },
   stringify: function (content: any, filePath?: string) {
     if (!filePath || !fs.existsSync(filePath)) {
