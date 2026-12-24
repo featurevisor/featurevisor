@@ -42,7 +42,7 @@ export function AttributeConditionValues(props: {
   return (
     <OverviewSection title="Values used in conditions">
       <div className="card overflow-hidden">
-        <table className="w-full text-[13px]">
+        <table className="w-full text-ui">
           <thead className="caption border-b border-border text-left">
             <tr>
               {hasPaths && <th className="px-3 py-2 first:pl-4 last:pr-4">Path</th>}
@@ -76,7 +76,7 @@ export function AttributeConditionValues(props: {
                                 key={index}
                                 type="button"
                                 aria-pressed={chosen === index}
-                                title="Show where this value is used"
+                                data-tip="Show where this value is used"
                                 onClick={() =>
                                   setSelected(chosen === index ? undefined : { row, value: index })
                                 }
@@ -334,7 +334,7 @@ export function LifecycleBanner(props: {
 
   if (props.entity.archived === true) {
     return (
-      <div className="page-mx mb-6 rounded-lg bg-raised px-4 py-3 text-[13px] leading-5 text-text">
+      <div className="page-mx mb-6 rounded-lg bg-raised px-4 py-3 text-ui leading-5 text-text">
         <p className="font-medium">This {label} is archived</p>
         <p className="mt-0.5 text-muted">
           Archived definitions are left out of built datafiles, so SDKs no longer see it.
@@ -345,7 +345,7 @@ export function LifecycleBanner(props: {
 
   if (props.entity.deprecated === true) {
     return (
-      <div className="page-mx mb-6 rounded-lg bg-amber-50 px-4 py-3 text-[13px] leading-5 text-amber-900">
+      <div className="page-mx mb-6 rounded-lg bg-amber-50 px-4 py-3 text-ui leading-5 text-amber-900">
         <p className="font-medium">This {label} is deprecated</p>
         <p className="mt-0.5 text-amber-900/90">
           {props.type === "feature"
@@ -388,7 +388,7 @@ export function DeprecatedDependencies(props: { detail: EntityDetail; setKey?: s
   const label = entityLabels[props.detail.type].singular.toLowerCase();
 
   return (
-    <div className="page-mx mb-6 rounded-lg bg-amber-50 px-4 py-3 text-[13px] leading-5 text-amber-900">
+    <div className="page-mx mb-6 rounded-lg bg-amber-50 px-4 py-3 text-ui leading-5 text-amber-900">
       <p className="font-medium">
         This {label} depends on{" "}
         {deprecated.length === 1

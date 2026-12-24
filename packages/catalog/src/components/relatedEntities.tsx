@@ -45,12 +45,9 @@ function RelatedEntityRow(props: {
           status ? "grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]",
         ].join(" ")}
       >
-        {status && <EnvironmentDot summary={summary} line="font-mono text-[13px] leading-snug" />}
+        {status && <EnvironmentDot summary={summary} line="font-mono text-ui leading-snug" />}
         <span className="flex min-w-0 items-center gap-2">
-          <EntityKey
-            value={props.entityKey}
-            className="font-mono text-[13px] font-medium text-text"
-          />
+          <EntityKey value={props.entityKey} className="font-mono text-ui font-medium text-text" />
           {props.type === "variable" && summary?.variableType && (
             <code className="font-mono text-xs text-faint">{summary.variableType}</code>
           )}
@@ -153,7 +150,7 @@ export function RelatedEntities(props: {
           <button
             type="button"
             onClick={() => setExpanded((current) => !current)}
-            className="mt-1 w-full cursor-pointer rounded-md px-3 py-2 text-[13px] text-muted transition-colors hover:bg-raised/60 hover:text-text"
+            className="mt-1 w-full cursor-pointer rounded-md px-3 py-2 text-ui text-muted transition-colors hover:bg-raised/60 hover:text-text"
           >
             {expanded ? "Show fewer" : `Show all ${values.length} ${plural}`}
           </button>

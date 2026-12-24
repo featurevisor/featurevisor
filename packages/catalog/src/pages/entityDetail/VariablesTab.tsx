@@ -86,7 +86,7 @@ export function FeatureVariablesTab() {
     return (
       <EmptyState
         title="No variables"
-        description="A feature's variables are values that change with it, such as a label or a limit, without a new release of the application."
+        description="A feature’s variables are values that change with it, such as a label or a limit, without a new release of the application."
       />
     );
   }

@@ -193,6 +193,12 @@ describe("metadata on the home page", () => {
     expect(comingUp.indexOf("Remove")).toBeLessThan(comingUp.indexOf("Review"));
     expect(comingUp).toContain("Due in 10 days");
     expect(comingUp).toContain("All deadlines");
+    // what is wrong comes before what is planned, and first of all where there is one column
+    expect(html.indexOf("Needs attention")).toBeLessThan(html.indexOf("Coming up"));
+    expect(html).toMatch(/max-xl:-order-1"><section[^>]*>.{0,200}Needs attention/);
+    // what can wait fills the wider column while nothing else does
+    expect(html).toContain("Housekeeping");
+    expect(html).not.toContain("xl:col-span-full");
     // the link counts every open deadline, overdue ones too, as the Deadlines page does
     withIndex({
       feature: Array.from({ length: 7 }, (_, index) => ({

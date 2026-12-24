@@ -21,8 +21,7 @@ import {
   OverviewSection,
   PageHeader,
   PageSkeleton,
-  SEGMENTS_CLASS,
-  segmentClass,
+  Segments,
 } from "../components/ui";
 
 const FILTERS = [
@@ -43,22 +42,6 @@ const GROUPS: Array<{ status: DeadlineStatus; title: string }> = [
   { status: "later", title: "Later" },
   { status: "done", title: "Done" },
 ];
-
-function Pill(props: { active: boolean; to: string; children: React.ReactNode; count?: number }) {
-  return (
-    <Link
-      to={props.to}
-      replace
-      aria-current={props.active ? "true" : undefined}
-      className={segmentClass(props.active)}
-    >
-      {props.children}
-      {typeof props.count === "number" && (
-        <span className={props.active ? undefined : "text-faint"}>{props.count}</span>
-      )}
-    </Link>
-  );
-}
 
 /** Every deadline in the project or a Set, grouped by how it stands */
 export function DeadlinesPage() {
@@ -109,7 +92,7 @@ export function DeadlinesPage() {
           <EmptyState
             kind="deadlines"
             title="No deadlines"
-            description="A definition's metadata can plan work by a date, such as a review or a removal, and this page keeps track of it all."
+            description="A definition’s metadata can plan work by a date, such as a review or a removal, and this page keeps track of it all."
             action={
               <a
                 href="https://featurevisor.com/docs/metadata/"
@@ -127,18 +110,22 @@ export function DeadlinesPage() {
             <DeadlineRuler items={shown} clock={clock} setKey={setKey} />
             <div className="mb-7 mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 first:mt-0">
               {differ && (
-                <div role="group" aria-label="Status" className={`${SEGMENTS_CLASS} !flex-wrap`}>
-                  {statuses.map((item) => (
-                    <Pill
-                      key={item.value}
-                      active={filter === item.value}
-                      to={link({ status: item.value })}
-                      count={count(item.value)}
-                    >
-                      {item.label}
-                    </Pill>
-                  ))}
-                </div>
+                <Segments
+                  label="Status"
+                  value={filter}
+                  options={statuses.map((item) => ({
+                    value: item.value,
+                    to: link({ status: item.value }),
+                    label: (
+                      <>
+                        {item.label}
+                        <span className={filter === item.value ? undefined : "text-faint"}>
+                          {count(item.value)}
+                        </span>
+                      </>
+                    ),
+                  }))}
+                />
               )}
               {types.length > 1 && (
                 <SelectMenu

@@ -202,7 +202,7 @@ function EntryCard(props: {
   return (
     <section id={props.id} className="card group @container p-4">
       <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 className="font-mono text-[13px] font-medium leading-6 text-text">
+        <h3 className="font-mono text-ui font-medium leading-6 text-text">
           <EntityKey value={props.title} />
         </h3>
         <RulePermalink targetId={props.id} />
@@ -222,9 +222,7 @@ function Labelled(props: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid gap-x-3 gap-y-1 @lg:grid-cols-[6.5rem_minmax(0,1fr)]">
       <h4 className="caption leading-6">{props.label}</h4>
-      <div className="flex min-h-6 min-w-0 flex-col justify-center text-[13px]">
-        {props.children}
-      </div>
+      <div className="flex min-h-6 min-w-0 flex-col justify-center text-ui">{props.children}</div>
     </div>
   );
 }
@@ -236,7 +234,7 @@ function ListIntro(props: { switchable: boolean; children: React.ReactNode }) {
   const views = useConditionViews();
   return (
     <div className="flex items-start justify-between gap-6">
-      <p className="max-w-3xl text-[13px] leading-5 text-muted">{props.children}</p>
+      <p className="max-w-3xl text-ui leading-5 text-muted">{props.children}</p>
       {views && props.switchable && <ConditionViewToggle className="-my-0.5" />}
     </div>
   );
@@ -381,7 +379,7 @@ export function SchemaMutationsTab() {
     return (
       <EmptyState
         title="No mutations"
-        description="This schema's rules are the same in every environment and for every value."
+        description="This schema’s rules are the same in every environment and for every value."
       />
     );
   }
@@ -390,7 +388,7 @@ export function SchemaMutationsTab() {
     <SharedConditionView.Provider value>
       <section className="space-y-4">
         <ListIntro switchable={mutations.length > 0}>
-          Every mutation whose conditions match changes the schema's rules, in order, when a value
+          Every mutation whose conditions match changes the schema’s rules, in order, when a value
           is validated. Those that always apply, before any others, are applied when the datafile is
           built.
         </ListIntro>
@@ -479,7 +477,7 @@ export function SchemaIssuesTab() {
     return (
       <EmptyState
         title="No issues"
-        description="Nothing checks this schema's fields against each other."
+        description="Nothing checks this schema’s fields against each other."
       />
     );
   }
@@ -488,7 +486,7 @@ export function SchemaIssuesTab() {
     <SharedConditionView.Provider value>
       <section className="space-y-4">
         <ListIntro switchable={issues.length > 0}>
-          Each issue is reported when its conditions match, after the object's own rules, so its
+          Each issue is reported when its conditions match, after the object’s own rules, so its
           conditions say when a value fails.
         </ListIntro>
         {(embeds || byEnvironment) && (

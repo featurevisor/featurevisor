@@ -311,7 +311,7 @@ export function CompositionTable(props: {
         False and null values do not gate other members.
       </p>
       <div className="card overflow-x-auto">
-        <table className="w-full text-left text-[13px] [overflow-wrap:anywhere]">
+        <table className="w-full text-left text-ui [overflow-wrap:anywhere]">
           <thead className="caption border-b border-border">
             <tr>
               <th className="w-1/3 py-2 pl-4 pr-3 font-normal">Property</th>
@@ -382,7 +382,7 @@ function FeatureVariations(props: { variations: unknown }) {
     <OverviewSection
       title="Variations"
       action={
-        <Link to="variations" className="text-[13px] text-primary hover:underline">
+        <Link to="variations" className="text-ui text-primary hover:underline">
           What each sets
         </Link>
       }
@@ -480,7 +480,7 @@ function TargetTags(props: { entity: Record<string, unknown>; setKey?: string })
       {values.map((value, index) => (
         <React.Fragment key={`${value}-${index}`}>
           {index > 0 && operator && (
-            <span className="text-[11px] font-medium text-faint">{operator}</span>
+            <span className="text-2xs font-medium text-faint">{operator}</span>
           )}
           <TagChip tag={value} list="features" setKey={props.setKey} />
         </React.Fragment>
@@ -566,7 +566,7 @@ function TargetDefinition(props: {
       <OverviewSection
         title="Contents"
         action={
-          <Link to="contents" className="text-[13px] text-primary hover:underline">
+          <Link to="contents" className="text-ui text-primary hover:underline">
             Everything in it
           </Link>
         }
@@ -591,7 +591,7 @@ function TargetDefinition(props: {
           {pulledIn > 0 && (
             <li
               className="px-4 py-2.5 text-xs text-muted"
-              title="The Target does not select them, but entities it selects depend on them."
+              data-tip="The Target does not select them, but entities it selects depend on them."
             >
               {pulledIn} pulled in as {pulledIn === 1 ? "a dependency" : "dependencies"}
             </li>
@@ -624,7 +624,7 @@ function TargetDefinition(props: {
       )}
       {hasContext ? (
         <OverviewSection title="Context">
-          <p className="mb-2 text-[13px] text-muted">
+          <p className="mb-2 text-ui text-muted">
             Known when the datafile is built, so conditions on it are settled then.
           </p>
           <VariableValueView value={entity.context} />
@@ -642,7 +642,7 @@ function MeterRow(props: {
   note?: React.ReactNode;
 }) {
   return (
-    <li className="grid grid-cols-[8rem_minmax(0,1fr)_9rem] items-center gap-4 px-4 py-2.5 text-[13px] leading-5">
+    <li className="grid grid-cols-[8rem_minmax(0,1fr)_9rem] items-center gap-4 px-4 py-2.5 text-ui leading-5">
       <span className="flex min-w-0 items-center gap-2 text-text">{props.label}</span>
       <Meter value={props.share} />
       <span className="whitespace-nowrap tabular-nums text-text">
@@ -1101,13 +1101,13 @@ function UsedByRow(props: { detail: EntityDetail; dependencies: EntityDependenci
   return (
     <OverviewMetaRow label="Used by">
       {reachText ? (
-        <Link to="usage" className="text-[13px] leading-6 text-primary hover:underline">
+        <Link to="usage" className="text-ui leading-6 text-primary hover:underline">
           {reachText}
         </Link>
       ) : delivered ? (
-        <span className="text-[13px] leading-6 text-text">Applications, through its Targets</span>
+        <span className="text-ui leading-6 text-text">Applications, through its Targets</span>
       ) : embedded ? (
-        <span className="text-[13px] leading-6 text-text">
+        <span className="text-ui leading-6 text-text">
           Applications, through the schemas that embed it
         </span>
       ) : (

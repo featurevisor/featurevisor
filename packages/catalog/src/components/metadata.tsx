@@ -210,7 +210,7 @@ function MetadataValue(props: { value: unknown; depth: number }) {
       <ol className="w-full space-y-2">
         {shown.map((item, index) => (
           <li key={index} className="flex gap-2">
-            <span className="w-5 shrink-0 text-right font-mono text-[11px] text-faint">
+            <span className="w-5 shrink-0 text-right font-mono text-2xs text-faint">
               {index + 1}
             </span>
             <div className="min-w-0 flex-1">
@@ -254,7 +254,7 @@ function MetadataRow(props: { name: string; value: unknown; depth: number }) {
       <dt className="font-mono text-xs leading-6 text-faint [overflow-wrap:anywhere]">
         {props.name}
       </dt>
-      <dd className="flex min-h-6 min-w-0 flex-wrap items-center gap-1 text-[13px] leading-5">
+      <dd className="flex min-h-6 min-w-0 flex-wrap items-center gap-1 text-ui leading-5">
         <MetadataValue value={props.value} depth={props.depth} />
       </dd>
     </div>
@@ -311,7 +311,7 @@ export function DeadlineItem(props: {
   return (
     <li className="px-4 py-3">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <span className={`text-[13px] font-medium leading-6 ${done ? "text-muted" : "text-text"}`}>
+        <span className={`text-ui font-medium leading-6 ${done ? "text-muted" : "text-text"}`}>
           {getDeadlineLabel(deadline.type)}
         </span>
         <Badge tone={view.tone}>{view.long}</Badge>
@@ -319,7 +319,7 @@ export function DeadlineItem(props: {
       <p className="text-xs leading-5 text-faint">
         <time
           dateTime={deadline.by}
-          title={formatFullTimestamp(deadline.by)}
+          data-tip={formatFullTimestamp(deadline.by)}
           className="tabular-nums text-muted"
         >
           {done ? "Due " : ""}
@@ -386,7 +386,7 @@ function ProjectDeadlineRow(props: {
   const owners = (entity.owners || []).join(", ");
 
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-0.5 px-4 py-3 text-[13px] leading-6 @3xl:grid-cols-[6.5rem_minmax(0,1fr)_auto]">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-0.5 px-4 py-3 text-ui leading-6 @3xl:grid-cols-[6.5rem_minmax(0,1fr)_auto]">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 @3xl:col-start-2 @3xl:row-start-1">
         <EntityChip to={getEntityRoute(type, entity.key, props.setKey)} kind={type}>
           <EntityKey value={entity.key} />
@@ -397,10 +397,10 @@ function ProjectDeadlineRow(props: {
       <span className="inline-flex h-6 items-center">
         <Badge tone={view.tone}>{view.long}</Badge>
       </span>
-      <div className="col-span-2 text-xs leading-5 text-muted @3xl:col-span-1 @3xl:row-start-1 @3xl:text-[13px] @3xl:leading-6">
+      <div className="col-span-2 text-xs leading-5 text-muted @3xl:col-span-1 @3xl:row-start-1 @3xl:text-ui @3xl:leading-6">
         <time
           dateTime={deadline.by}
-          title={formatFullTimestamp(deadline.by)}
+          data-tip={formatFullTimestamp(deadline.by)}
           className="tabular-nums"
         >
           {formatDate(deadline.by)}

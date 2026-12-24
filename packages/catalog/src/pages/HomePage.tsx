@@ -62,7 +62,7 @@ function Findings(props: { title: string; findings: Finding[]; setKey?: string }
         {findings.map((finding) => (
           <li
             key={finding.label}
-            className="relative grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 px-4 py-2.5 text-[13px] leading-5 transition-colors hover:bg-raised @xl:grid-cols-[15rem_minmax(0,1fr)_auto]"
+            className="relative grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 px-4 py-2.5 text-ui leading-5 transition-colors hover:bg-raised @xl:grid-cols-[15rem_minmax(0,1fr)_auto]"
           >
             <Link
               to={`${basePath}${finding.to}`}
@@ -77,7 +77,9 @@ function Findings(props: { title: string; findings: Finding[]; setKey?: string }
               <span className="min-w-0">{finding.label}</span>
             </Link>
             {/* As many names as fit in the line, which the count beside them completes */}
-            <span className="col-span-2 row-start-2 min-w-0 truncate font-mono text-xs leading-5 text-faint @xl:col-span-1 @xl:col-start-2 @xl:row-start-1">
+            <span
+              className={`col-span-2 row-start-2 min-w-0 truncate font-mono text-xs leading-5 text-faint @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 ${finding.tone ? "@max-xl:pl-4" : ""}`}
+            >
               {finding.items.slice(0, FINDING_NAMES).map(({ type, entity }, index) => (
                 <React.Fragment key={`${type}:${entity.key}`}>
                   {index > 0 && ", "}
@@ -164,7 +166,7 @@ function ProjectSentence(props: {
   const all = (text: string) => <SentenceLink to={`${basePath}/features`}>{text}</SentenceLink>;
 
   return (
-    <div className="max-w-[96ch] text-[15px] leading-7 text-muted [text-wrap:pretty]">
+    <div className="max-w-[96ch] text-lead leading-7 text-muted [text-wrap:pretty]">
       {total === 0 ? (
         "No features yet"
       ) : live === 0 ? (
@@ -268,7 +270,7 @@ function Activity(props: { setKey?: string; basePath: string }) {
               return (
                 <li
                   key={entry.commit}
-                  className="flex items-baseline justify-between gap-4 px-4 py-2.5 text-[13px] leading-5"
+                  className="flex items-baseline justify-between gap-4 px-4 py-2.5 text-ui leading-5"
                 >
                   <div className="min-w-0">
                     {commitUrl ? (
@@ -276,14 +278,15 @@ function Activity(props: { setKey?: string; basePath: string }) {
                         href={commitUrl.replace("{{hash}}", entry.commit)}
                         target="_blank"
                         rel="noreferrer"
-                        title={subject}
+                        data-tip={subject}
+                        data-tip-cut=""
                         className="block truncate rounded text-text underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
                       >
                         {subject}
                         <span className="sr-only"> (opens in a new tab)</span>
                       </a>
                     ) : (
-                      <span title={subject} className="block truncate text-text">
+                      <span data-tip={subject} data-tip-cut="" className="block truncate text-text">
                         {subject}
                       </span>
                     )}
@@ -294,7 +297,7 @@ function Activity(props: { setKey?: string; basePath: string }) {
                   </div>
                   <time
                     dateTime={entry.timestamp}
-                    title={formatFullTimestamp(entry.timestamp)}
+                    data-tip={formatFullTimestamp(entry.timestamp)}
                     className="shrink-0 text-xs tabular-nums text-faint"
                   >
                     {formatRelative(entry.timestamp)}
@@ -477,22 +480,15 @@ export function OverviewPage() {
       </OverviewSection>
     ),
   ].filter(Boolean);
-  const findings = [
-    [...attention, ...undone].some((finding) => finding.items.length > 0) && (
-      <Findings
-        key="attention"
-        title="Needs attention"
-        findings={[...attention, ...undone]}
-        setKey={setKey}
-      />
-    ),
-    housekeeping.some((finding) => finding.items.length > 0) && (
-      <Findings key="housekeeping" title="Housekeeping" findings={housekeeping} setKey={setKey} />
-    ),
-  ].filter(Boolean);
-  // Outside a Git repository nothing says what happened, so the findings take that column
+  // Outside a Git repository nothing says what happened
   const hasHistory = definitions.some(({ entity }) => entity.lastModified);
   const happening = [
+    // First beside what is moving, and first of all on a phone, where there is one column
+    [...attention, ...undone].some((finding) => finding.items.length > 0) && (
+      <div key="attention" className="max-xl:-order-1">
+        <Findings title="Needs attention" findings={[...attention, ...undone]} setKey={setKey} />
+      </div>
+    ),
     hasHistory && <Activity key="activity" setKey={setKey} basePath={basePath} />,
     comingUp.length > 0 && (
       <OverviewSection
@@ -521,10 +517,18 @@ export function OverviewPage() {
       </OverviewSection>
     ),
   ].filter(Boolean);
-  const wide = hasHistory ? [...actionable, ...findings] : actionable;
-  const narrow = hasHistory ? happening : [...happening, ...findings];
+  // It can wait, so it goes last: under the wider column while that is short, and otherwise in a
+  // row of its own under both
+  const tidying = housekeeping.some((finding) => finding.items.length > 0) && (
+    <Findings key="housekeeping" title="Housekeeping" findings={housekeeping} setKey={setKey} />
+  );
+  const tidyBeside = actionable.length < 2;
+  if (tidying && tidyBeside) actionable.push(tidying);
   // With nothing for the wider column, it takes the first of the other
-  const [main, side] = wide.length > 0 ? [wide, narrow] : [narrow.slice(0, 1), narrow.slice(1)];
+  const [main, side] =
+    actionable.length > 0 ? [actionable, happening] : [happening.slice(0, 1), happening.slice(1)];
+  // Below two columns the wrappers step aside, so that every section can take its own place
+  const column = "min-w-0 max-xl:contents xl:space-y-10";
 
   return (
     <div className="page-x pb-10 pt-7">
@@ -579,10 +583,11 @@ export function OverviewPage() {
 
       {/* What to act on takes the wider column, and what is happening runs beside it. */}
       <div
-        className={`mt-10 grid items-start gap-x-8 gap-y-10 ${side.length > 0 ? "xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]" : ""}`}
+        className={`mt-10 grid grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-10 ${side.length > 0 ? "xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]" : ""}`}
       >
-        <div className="min-w-0 space-y-10">{main}</div>
-        {side.length > 0 && <div className="min-w-0 space-y-10">{side}</div>}
+        <div className={column}>{main}</div>
+        {side.length > 0 && <div className={column}>{side}</div>}
+        {tidying && !tidyBeside && <div className="xl:col-span-full">{tidying}</div>}
       </div>
     </div>
   );
@@ -593,7 +598,7 @@ function MoreLink(props: { to: string; children: React.ReactNode }) {
   return (
     <Link
       to={props.to}
-      className="shrink-0 rounded text-[13px] text-primary outline-none hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-accent"
+      className="shrink-0 rounded text-ui text-primary outline-none hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-accent"
     >
       {props.children}
     </Link>
@@ -627,7 +632,7 @@ function SetsPage() {
   return (
     <div className="page-x pb-10 pt-7">
       <h1 className="page-title">Overview</h1>
-      <p className="mt-1.5 max-w-[96ch] text-[15px] leading-7 text-muted [text-wrap:pretty]">
+      <p className="mt-1.5 max-w-[96ch] text-lead leading-7 text-muted [text-wrap:pretty]">
         {count(setKeys.length, "set")} with {count(totalOf("feature"), "feature")}
         {others.length > 0 &&
           `, alongside ${others.map((type) => count(totalOf(type), type)).join(" and ")}`}

@@ -1,5 +1,7 @@
 import * as React from "react";
 import { Icon } from "./icons";
+import { Popover } from "./menu";
+import { SEARCH_INPUT } from "./ui";
 
 /** A filter a list offers, backed by one search qualifier token. */
 export interface FilterChip {
@@ -130,7 +132,7 @@ export function FilterMenus(props: {
               ),
             )
           }
-          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[13px] text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 text-ui text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
         >
           Reset
           <Icon name="close" className="h-3.5 w-3.5" />
@@ -172,13 +174,11 @@ function FilterMenu(props: {
   React.useLayoutEffect(() => {
     if (!open) {
       setSearch("");
-      setAlignEnd(false);
       return;
     }
     const panel = panelRef.current;
-    if (panel && panel.getBoundingClientRect().right > document.documentElement.clientWidth - 8) {
-      setAlignEnd(true);
-    }
+    const left = triggerRef.current?.getBoundingClientRect().left ?? 0;
+    setAlignEnd(left + (panel?.offsetWidth ?? 0) > document.documentElement.clientWidth - 8);
     panel?.querySelector<HTMLElement>("input, [role=checkbox]")?.focus();
   }, [open]);
 
@@ -263,7 +263,7 @@ function FilterMenu(props: {
           }
         }}
         className={[
-          "inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-[13px] outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent",
+          "inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-ui outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent",
           selected.length > 0 || open ? "text-text" : "text-muted",
           open ? "bg-raised" : "",
         ].join(" ")}
@@ -282,15 +282,17 @@ function FilterMenu(props: {
         <Icon name="chevronDown" className="-mr-0.5 h-3.5 w-3.5 text-faint" />
       </button>
 
-      {open && (
-        <div
-          ref={panelRef}
-          id={id}
-          role="dialog"
-          aria-label={`${facet.name} filters`}
-          onKeyDown={onPanelKeyDown}
-          className={`absolute top-full z-30 mt-1.5 w-max min-w-60 max-w-[min(20rem,calc(100vw-2rem))] pop-in overflow-hidden rounded-lg bg-elevated shadow-pop ${alignEnd ? "right-0" : "left-0"}`}
-        >
+      <Popover
+        open={open}
+        align={alignEnd ? "right" : "left"}
+        ref={panelRef}
+        id={id}
+        role="dialog"
+        aria-label={`${facet.name} filters`}
+        onKeyDown={onPanelKeyDown}
+        className="w-max min-w-60 max-w-[min(20rem,calc(100vw-2rem))]"
+      >
+        <>
           {searchable && (
             <div className="flex items-center gap-2 border-b border-border px-3 text-faint">
               <Icon name="search" className="h-3.5 w-3.5" />
@@ -307,7 +309,8 @@ function FilterMenu(props: {
                 }}
                 placeholder={facet.name}
                 aria-label={`Search ${facet.name.toLowerCase()}`}
-                className="h-9 w-full bg-transparent text-[13px] text-text outline-none placeholder:text-faint max-sm:text-base"
+                {...SEARCH_INPUT}
+                className="h-9 w-full bg-transparent text-ui text-text outline-none placeholder:text-faint max-sm:text-base"
               />
             </div>
           )}
@@ -329,7 +332,7 @@ function FilterMenu(props: {
                       aria-checked={checked}
                       data-option={chip.token}
                       onClick={() => props.onChange(toggleToken(props.query, chip.token))}
-                      className="flex w-full cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 text-left text-[13px] leading-5 text-text outline-none hover:bg-raised focus:bg-raised"
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 text-left text-ui leading-5 text-text outline-none hover:bg-raised focus:bg-raised pointer-coarse:py-2.5"
                     >
                       <span
                         aria-hidden="true"
@@ -368,14 +371,14 @@ function FilterMenu(props: {
                     ),
                   )
                 }
-                className="w-full cursor-pointer rounded px-2 py-1.5 text-center text-[13px] leading-5 text-muted outline-none hover:bg-raised hover:text-text focus:bg-raised focus:text-text"
+                className="w-full cursor-pointer rounded px-2 py-1.5 text-center text-ui leading-5 text-muted outline-none hover:bg-raised hover:text-text focus:bg-raised focus:text-text"
               >
                 Clear filters
               </button>
             </div>
           )}
-        </div>
-      )}
+        </>
+      </Popover>
     </div>
   );
 }

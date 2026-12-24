@@ -76,7 +76,7 @@ function ShowAll(props: { count: number; all: boolean; onChange: (all: boolean) 
       type="button"
       aria-expanded={props.all}
       onClick={() => props.onChange(!props.all)}
-      className="shrink-0 cursor-pointer rounded text-[13px] text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+      className="shrink-0 cursor-pointer rounded text-ui text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
     >
       {props.all ? "Show fewer" : `All ${props.count}`}
     </button>
@@ -123,7 +123,7 @@ function UndonePromotion(props: {
     >
       <div className="card @container divide-y divide-border">
         {/* What to do about it comes first, as the rows only say what it is about */}
-        <p className="flex gap-3 px-4 py-3 text-[13px] leading-5 text-muted">
+        <p className="flex gap-3 px-4 py-3 text-ui leading-5 text-muted">
           <Icon name="warning" className="mt-0.5 h-4 w-4 text-warning" />
           {isRemoved ? (
             <span>
@@ -222,7 +222,7 @@ function DifferenceRow(props: {
       className="grid gap-x-8 gap-y-2 px-4 py-3 @2xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]"
     >
       <div className="flex min-w-0 items-start justify-between gap-3">
-        <h3 translate="no" className="min-w-0 font-mono text-[13px] leading-6 text-text">
+        <h3 translate="no" className="min-w-0 font-mono text-ui leading-6 text-text">
           {path.map((part, index) => (
             <React.Fragment key={index}>
               {index > 0 && <span className="text-faint"> › </span>}
@@ -237,7 +237,7 @@ function DifferenceRow(props: {
         {values.map(({ label, value }) => (
           <div
             key={label}
-            className="grid gap-x-4 text-[13px] leading-6 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,2.4fr)]"
+            className="grid gap-x-4 text-ui leading-6 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,2.4fr)]"
           >
             <dt translate="no" className="min-w-0 text-muted">
               {label}

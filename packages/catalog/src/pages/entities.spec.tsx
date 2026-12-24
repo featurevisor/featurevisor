@@ -91,7 +91,7 @@ describe("environments that inherit", () => {
     expect(html).toContain("Inherited from");
     expect(html).toContain("everyone");
     expect(html).not.toContain(">nl<");
-    expect(html).toContain("this feature&#x27;s rules");
+    expect(html).toContain("this feature’s rules");
     expect(html).toMatch(/href="[^"]*\/rules\/dev"/);
     expect(html).toMatch(/href="[^"]*\/rules\/staging"[^>]*>staging<\/a>\. Add/);
   });
@@ -136,7 +136,7 @@ describe("environments that inherit", () => {
       rules: { staging: [] },
       force: { staging: [{ conditions: "*", enabled: true }] },
     });
-    expect(html).toContain("this feature&#x27;s force entries");
+    expect(html).toContain("this feature’s force entries");
   });
 
   it("shows inherited overrides with the preview worked out where they are written", () => {
@@ -147,7 +147,7 @@ describe("environments that inherit", () => {
     });
     expect(html).toContain("Inherited from");
     expect(html).toContain("everyone");
-    expect(html).toContain("this variable&#x27;s overrides");
+    expect(html).toContain("this variable’s overrides");
   });
 
   it("gives an inheriting environment a row on the Overview", () => {
@@ -894,7 +894,7 @@ describe("Catalog entity surfaces", () => {
       const html = renderTab(<FeatureVariationsTab />, "/features/checkout/variations");
       expect(html).toContain("What each sets");
       // Text is bare, as in the variation below it
-      expect(html).toMatch(/<code[^>]*title="&quot;blue&quot;"[^>]*>blue<\/code>/);
+      expect(html).toMatch(/<code[^>]*data-tip="&quot;blue&quot;"[^>]*>blue<\/code>/);
       expect(html).toContain('href="/features/checkout/variations#treatment-variables-color"');
       // A mutation links to its own entry under the full key.
       expect(html).toContain(">mutated</a>");
@@ -1053,7 +1053,7 @@ describe("Catalog entity surfaces", () => {
       ["variable", "limits"],
     ]) {
       expect(html).toMatch(
-        new RegExp(`title="${type}[^"]*"[^>]*>.*?>${key}</span></span></a>`, "i"),
+        new RegExp(`data-tip="${type}[^"]*"[^>]*>.*?>${key}</span></span></a>`, "i"),
       );
     }
   });

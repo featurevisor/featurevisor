@@ -1,5 +1,4 @@
 import type { EntitySummary } from "../types";
-import { HoverTooltip } from "./ui";
 
 type StatusSummary = Pick<EntitySummary, "environmentStatus" | "environmentStatusEnvironment">;
 
@@ -35,8 +34,8 @@ export function EnvironmentDot(props: {
   /** Its own tooltip. The map has none, since its node's title already says it. */
   tooltip?: boolean;
   /**
-   * A halo pulses round a green dot, the one sign of a live feature. The map leaves it still,
-   * since a diagram of many pulsing boxes pulls the eye from the lines it traces.
+   * A halo pulses round a green dot, for the one feature a page is about. In a list or a map
+   * dozens would pulse at once, and pull the eye from what it came to read.
    */
   pulse?: boolean;
   /** The font size and line height of the key beside it, `text-sm leading-5` unless told */
@@ -62,7 +61,7 @@ export function EnvironmentDot(props: {
     <span className={`block whitespace-nowrap ${props.line || "text-sm leading-5"}`}>
       {"\u200b"}
       <span className={"relative inline-block h-2 w-2 align-middle"}>
-        {live && props.pulse !== false && (
+        {live && props.pulse && (
           <span className="absolute inset-0 animate-ping rounded-full bg-emerald-500 opacity-75 motion-reduce:hidden" />
         )}
         <span className={`absolute inset-0 rounded-full ${color}`} />
@@ -70,17 +69,15 @@ export function EnvironmentDot(props: {
     </span>
   );
 
-  if (props.tooltip === false) {
-    return (
-      <span role="img" aria-label={label} className="relative inline-flex shrink-0">
-        {dot}
-      </span>
-    );
-  }
-
   return (
-    <HoverTooltip label={label} role="img" align="start" className="shrink-0">
+    <span
+      role="img"
+      aria-label={label}
+      data-tip={props.tooltip === false ? undefined : label}
+      data-tip-align="start"
+      className="relative inline-flex shrink-0"
+    >
       {dot}
-    </HoverTooltip>
+    </span>
   );
 }

@@ -2,8 +2,9 @@ import * as React from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getBasePath } from "../entityTypes";
+import { getSearchKeys } from "../platform";
 import { CATALOG_PAGES, getPageRoute } from "./pages";
-import { DIALOG_CLASS, Key, OVERLAY_CLASS } from "./ui";
+import { CloseButton, DIALOG_CLASS, Key, OVERLAY_CLASS } from "./ui";
 
 const SEQUENCE_TIMEOUT = 1200;
 
@@ -20,8 +21,8 @@ function isTyping(target: EventTarget | null) {
 }
 
 /** The rest of the shortcuts, each with the keys that do it */
-const GENERAL: Array<{ label: string; keys: string[] }> = [
-  { label: "Search, or run a command", keys: ["⌘", "K"] },
+const getGeneral = (): Array<{ label: string; keys: string[] }> => [
+  { label: "Search, or run a command", keys: getSearchKeys() },
   { label: "The next and the previous row of a list", keys: ["j", "k"] },
   { label: "The next and the previous tab", keys: ["←", "→"] },
   { label: "Collapse or expand the sidebar", keys: ["["] },
@@ -30,7 +31,7 @@ const GENERAL: Array<{ label: string; keys: string[] }> = [
 
 function ShortcutRow(props: { label: string; keys: string[] }) {
   return (
-    <div className="flex items-center justify-between gap-4 text-[13px] leading-6">
+    <div className="flex items-center justify-between gap-4 text-ui leading-6">
       <dt className="text-muted">{props.label}</dt>
       <dd className="flex shrink-0 gap-1">
         {props.keys.map((key) => (
@@ -111,19 +112,11 @@ export function KeyboardShortcuts(props: {
       >
         <div className="flex items-center justify-between border-b border-border py-3 pl-5 pr-3">
           <h2 className="section-title">Keyboard shortcuts</h2>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            aria-label="Close"
-            className="cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            autoFocus
-          >
-            <Key>Esc</Key>
-          </button>
+          <CloseButton onClick={() => setOpen(false)} autoFocus />
         </div>
         <div className="max-h-[70vh] space-y-5 overflow-y-auto overscroll-contain px-5 py-4">
           <dl className="space-y-1.5">
-            {GENERAL.map((item) => (
+            {getGeneral().map((item) => (
               <ShortcutRow key={item.label} {...item} />
             ))}
           </dl>

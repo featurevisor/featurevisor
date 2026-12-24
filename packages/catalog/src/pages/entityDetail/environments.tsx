@@ -148,7 +148,7 @@ export function EnvironmentPills(props: {
               key={environment}
               to={`../${props.base}/${environment}`}
               aria-current={selected ? "true" : undefined}
-              className={`inline-flex h-9 items-center gap-3 rounded-md border px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+              className={`inline-flex h-9 items-center gap-3 rounded-md border px-3 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
                 selected
                   ? "border-edge bg-raised font-medium text-text"
                   : "border-border text-muted hover:border-edge hover:text-text"
@@ -397,7 +397,7 @@ export function EnvironmentComparison(props: {
         {inherited.length > 0 && ` ${inherited.join(" ")}`}
       </p>
       <div className="card overflow-x-auto">
-        <table className="w-full table-fixed text-[13px]">
+        <table className="w-full table-fixed text-ui">
           <thead className="caption border-b border-border text-left">
             <tr>
               <th className="w-32 px-3 py-2 first:pl-4 last:pr-4">Key</th>
@@ -415,8 +415,8 @@ export function EnvironmentComparison(props: {
                   <td className="px-3 py-2 first:pl-4 last:pr-4 align-top font-mono text-xs font-medium [overflow-wrap:anywhere]">
                     {key}
                     <div
-                      className="mt-0.5 font-sans text-[11px] font-normal text-faint"
-                      title={`Position in ${left} and ${right}`}
+                      className="mt-0.5 font-sans text-2xs font-normal text-faint"
+                      data-tip={`Position in ${left} and ${right}`}
                     >
                       {positionIn(leftRows, key)} · {positionIn(rightRows, key)}
                       {!differs && " · identical"}

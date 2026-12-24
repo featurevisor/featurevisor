@@ -270,7 +270,7 @@ function RuleLinkChip(props: { link: RuleLink }) {
   return (
     <Link
       to={base ? { ...link.to, pathname: `${base}/${link.to.pathname}` } : link.to}
-      title={
+      data-tip={
         link.kind === "mutation"
           ? `Mutation ${link.key}${where}, on the Mutations tab`
           : `Issue ${link.key}${where}, on the Issues tab`
@@ -440,7 +440,7 @@ function rulesOf(node: Node): React.ReactNode[] {
 function RuleList(props: { rules: React.ReactNode[] }) {
   if (props.rules.length === 0) return null;
   return (
-    <ul className="flex flex-wrap text-[13px] leading-5 text-muted">
+    <ul className="flex flex-wrap text-ui leading-5 text-muted">
       {props.rules.map((rule, index) => (
         <li
           key={index}
@@ -480,7 +480,7 @@ function NameValueGrid(props: { entries: [string, unknown][]; label?: string }) 
   return (
     <div>
       {props.label && <p className="mb-1 text-xs text-faint">{props.label}</p>}
-      <dl className="grid grid-cols-[minmax(6.5rem,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[13px] leading-5">
+      <dl className="grid grid-cols-[minmax(6.5rem,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-ui leading-5">
         {props.entries.map(([name, value]) => (
           <React.Fragment key={name}>
             <dt className="font-mono text-xs leading-5 text-faint">{name}</dt>
@@ -725,7 +725,7 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
       ].join(" ")}
     >
       <div className="min-w-0 leading-5">
-        <code className="block font-mono text-[13px] font-medium text-text [overflow-wrap:anywhere]">
+        <code className="block font-mono text-ui font-medium text-text [overflow-wrap:anywhere]">
           {field.name === "*" ? "any other key" : field.name}
         </code>
         <div className="flex flex-wrap items-baseline gap-x-2">
@@ -743,7 +743,7 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
         </div>
       </div>
       <div className="min-w-0 space-y-2">
-        {title && <p className="text-[13px] font-medium leading-5 text-text">{title}</p>}
+        {title && <p className="text-ui font-medium leading-5 text-text">{title}</p>}
         {branches && <Branches branches={branches} setKey={props.setKey} />}
         <RuleList rules={[...rules, ...itemRules]} />
         {choices && <ChoiceChips choices={choices} />}
@@ -751,7 +751,7 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
         <NameValueGrid entries={gridAnnotations(field.annotations)} />
         <NameValueGrid entries={field.messages} label="When it fails" />
         <FieldChanges links={changesOf(field, changes)} />
-        {description && <p className="text-[13px] text-muted">{description}</p>}
+        {description && <p className="text-ui text-muted">{description}</p>}
         {field.children?.map(({ label, rules, fields }, index) => (
           <div key={index}>
             {label && <p className="caption mb-1.5">{label}</p>}
@@ -950,14 +950,14 @@ export function SchemaChoices(props: { schema: Node; setKey?: string }) {
               key={index}
               className="grid gap-x-6 gap-y-1.5 px-4 py-3.5 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]"
             >
-              <code className="font-mono text-[13px] font-medium text-text [overflow-wrap:anywhere]">
+              <code className="font-mono text-ui font-medium text-text [overflow-wrap:anywhere]">
                 {formatValue(branch.const)}
               </code>
               <div className="min-w-0 space-y-2">
-                {title && <p className="text-[13px] font-medium leading-5 text-text">{title}</p>}
+                {title && <p className="text-ui font-medium leading-5 text-text">{title}</p>}
                 <NameValueGrid entries={gridAnnotations(annotations)} />
                 {!title && gridAnnotations(annotations).length === 0 && (
-                  <p className="text-[13px] text-faint">No annotations</p>
+                  <p className="text-ui text-faint">No annotations</p>
                 )}
               </div>
             </li>

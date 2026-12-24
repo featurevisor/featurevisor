@@ -18,11 +18,36 @@ export function getThemePreference(): ThemePreference {
   return "dark";
 }
 
+function resolveTheme(preference: ThemePreference) {
+  return preference === "dark" || (preference === "system" && media?.matches) ? "dark" : "light";
+}
+
 /** Resolve a preference to the concrete theme set on `<html data-theme>`. */
 export function applyTheme(preference: ThemePreference = getThemePreference()) {
-  const dark = preference === "dark" || (preference === "system" && Boolean(media?.matches));
+  document.documentElement.dataset.theme = resolveTheme(preference);
+}
 
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
+/**
+ * The same while someone is looking: one picture fades into the other, where the browser can.
+ * Everything that fades its own colours holds still meanwhile, or it would trail behind the page.
+ */
+function changeTheme(preference: ThemePreference) {
+  const root = document.documentElement;
+  if (root.dataset.theme === resolveTheme(preference)) return;
+  const settle = () => delete root.dataset.themeChanging;
+  root.dataset.themeChanging = "";
+
+  if (typeof document.startViewTransition === "function") {
+    const transition = document.startViewTransition(() => applyTheme(preference));
+    // A hidden page has nothing to fade, which is no failure
+    transition.ready.catch(() => {});
+    transition.finished.then(settle, settle);
+    return;
+  }
+  applyTheme(preference);
+  // Asking for a colour settles them all before anything may fade again
+  void getComputedStyle(root).color;
+  settle();
 }
 
 export function setThemePreference(preference: ThemePreference) {
@@ -32,12 +57,12 @@ export function setThemePreference(preference: ThemePreference) {
     // Keep the choice for this page view even when it cannot be stored.
   }
 
-  applyTheme(preference);
+  changeTheme(preference);
 }
 
 /** Follow system changes while the preference is "system". */
 export function watchSystemTheme() {
   media?.addEventListener?.("change", () => {
-    if (getThemePreference() === "system") applyTheme("system");
+    if (getThemePreference() === "system") changeTheme("system");
   });
 }

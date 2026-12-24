@@ -53,83 +53,88 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
     <OverviewSection
       title="Who gets what"
       action={
-        <Link to="overrides" className="text-[13px] text-primary hover:underline">
+        <Link to="overrides" className="text-ui text-primary hover:underline">
           All overrides
         </Link>
       }
     >
-      <div className="card @container divide-y divide-border">
-        {lists.map(([environment, value]) => {
-          const rows = (Array.isArray(value) ? value : []) as OverrideRow[];
-          const path = environment ? `overrides/${environment}` : "overrides";
-          const inheritedFrom = getInheritedFrom(entity.overrides, environment, inherit);
-          const definition = (getDefinitionIn(props.detail, environment) || entity) as {
-            defaultValue?: unknown;
-          };
-          // One for everyone leaves nobody for the default
-          const reachesDefault = !rows.some((row) => describeWho(row, 0) === "Everyone");
+      <div className="card @container">
+        {/* One grid for every environment, so a column is as wide as its longest entry in any */}
+        <div className="divide-y divide-border @2xl:grid @2xl:grid-cols-[6rem_minmax(6rem,max-content)_minmax(0,max-content)_minmax(40%,1fr)] @2xl:gap-x-6">
+          {lists.map(([environment, value]) => {
+            const rows = (Array.isArray(value) ? value : []) as OverrideRow[];
+            const path = environment ? `overrides/${environment}` : "overrides";
+            const inheritedFrom = getInheritedFrom(entity.overrides, environment, inherit);
+            const definition = (getDefinitionIn(props.detail, environment) || entity) as {
+              defaultValue?: unknown;
+            };
+            // One for everyone leaves nobody for the default
+            const reachesDefault = !rows.some((row) => describeWho(row, 0) === "Everyone");
 
-          return (
-            <section
-              key={environment || "all"}
-              aria-label={environment}
-              className="grid gap-x-8 gap-y-2 p-4 @2xl:grid-cols-[6rem_minmax(0,1fr)]"
-            >
-              {environment ? (
-                <div className="leading-6">
-                  {others.includes(environment) ? (
-                    <span
-                      translate="no"
-                      className="block truncate font-mono text-[13px] font-medium text-text"
-                    >
-                      {environment}
-                    </span>
-                  ) : (
-                    <Link
-                      to={path}
-                      translate="no"
-                      className="block truncate rounded font-mono text-[13px] font-medium text-text outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
-                    >
-                      {environment}
-                    </Link>
-                  )}
-                  {inheritedFrom && (
-                    <span className="block text-xs leading-5 text-muted">From {inheritedFrom}</span>
-                  )}
-                </div>
-              ) : (
-                <span className="text-[13px] leading-6 text-muted">All users</span>
-              )}
-              <ol className="min-w-0 space-y-1.5">
-                {rows.slice(0, OVERRIDE_LIMIT).map((row, index) => (
-                  <Row
-                    key={row.key || index}
-                    name={<EntityKey value={String(row.key || `#${index + 1}`)} />}
-                    who={describeWho(row, index)}
-                  >
-                    <OverrideValue row={row} />
-                  </Row>
-                ))}
-                {rows.length > OVERRIDE_LIMIT && (
-                  <li>
-                    <Link to={path} className="text-[13px] leading-6 text-primary hover:underline">
-                      {rows.length - OVERRIDE_LIMIT} more{" "}
-                      {rows.length - OVERRIDE_LIMIT === 1 ? "override" : "overrides"}
-                    </Link>
-                  </li>
+            return (
+              <section
+                key={environment || "all"}
+                aria-label={environment}
+                className="grid gap-y-2 p-4 @2xl:col-span-full @2xl:grid-cols-subgrid"
+              >
+                {environment ? (
+                  <div className="min-w-0 leading-6">
+                    {others.includes(environment) ? (
+                      <span
+                        translate="no"
+                        className="block truncate font-mono text-ui font-medium text-text"
+                      >
+                        {environment}
+                      </span>
+                    ) : (
+                      <Link
+                        to={path}
+                        translate="no"
+                        className="block truncate rounded font-mono text-ui font-medium text-text outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        {environment}
+                      </Link>
+                    )}
+                    {inheritedFrom && (
+                      <span className="block text-xs leading-5 text-muted">
+                        From {inheritedFrom}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-ui leading-6 text-muted">All users</span>
                 )}
-                {reachesDefault && entity.compose === undefined && (
-                  <Row
-                    name={<span className="font-sans text-faint">Default</span>}
-                    who={rows.length === 0 ? "Everyone" : "Everyone else"}
-                  >
-                    <CompactValue value={definition.defaultValue} />
-                  </Row>
-                )}
-              </ol>
-            </section>
-          );
-        })}
+                <ol className="grid min-w-0 gap-y-3 @md:gap-y-1.5 @2xl:col-span-3 @2xl:grid-cols-subgrid">
+                  {rows.slice(0, OVERRIDE_LIMIT).map((row, index) => (
+                    <Row
+                      key={row.key || index}
+                      name={<EntityKey value={String(row.key || `#${index + 1}`)} />}
+                      who={describeWho(row, index)}
+                    >
+                      <OverrideValue row={row} />
+                    </Row>
+                  ))}
+                  {rows.length > OVERRIDE_LIMIT && (
+                    <li className="@2xl:col-span-full">
+                      <Link to={path} className="text-ui leading-6 text-primary hover:underline">
+                        {rows.length - OVERRIDE_LIMIT} more{" "}
+                        {rows.length - OVERRIDE_LIMIT === 1 ? "override" : "overrides"}
+                      </Link>
+                    </li>
+                  )}
+                  {reachesDefault && entity.compose === undefined && (
+                    <Row
+                      name={<span className="font-sans text-faint">Default</span>}
+                      who={rows.length === 0 ? "Everyone" : "Everyone else"}
+                    >
+                      <CompactValue value={definition.defaultValue} />
+                    </Row>
+                  )}
+                </ol>
+              </section>
+            );
+          })}
+        </div>
       </div>
     </OverviewSection>
   );
@@ -138,9 +143,9 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
 /** The value is the answer, so it has the most room and wraps rather than being cut short */
 function Row(props: { name: React.ReactNode; who?: string; children: React.ReactNode }) {
   return (
-    <li className="grid gap-x-4 text-[13px] leading-6 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,1.15fr)_minmax(0,2.6fr)]">
+    <li className="grid gap-x-4 text-ui leading-6 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,1.15fr)_minmax(0,2.6fr)] @2xl:col-span-3 @2xl:grid-cols-subgrid @2xl:gap-x-6">
       <span className="min-w-0 font-mono text-text [overflow-wrap:anywhere]">{props.name}</span>
-      <span title={props.who} className="min-w-0 truncate text-muted">
+      <span data-tip={props.who} data-tip-cut="" className="min-w-0 truncate text-muted">
         {props.who}
       </span>
       <span className="min-w-0 text-text [overflow-wrap:anywhere]">{props.children}</span>

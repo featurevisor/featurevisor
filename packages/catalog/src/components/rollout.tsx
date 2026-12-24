@@ -2,7 +2,6 @@ import { getAbsence, type Absence } from "../environmentSets";
 import { getRollout } from "../rolloutState";
 import type { EntitySummary, Rollout } from "../types";
 import { KindIcon } from "./icons";
-import { HoverTooltip } from "./ui";
 
 /**
  * How far a feature is rolled out, as twenty ticks. A tick is one in twenty users, everywhere,
@@ -128,15 +127,17 @@ const ABSENCE_LABELS: Record<Absence, string> = {
 /** One environment's rollout in a row: its ticks, then what they come to */
 export function RolloutCell(props: { rollout: Rollout; environment?: string }) {
   const [everyone, highest] = props.rollout;
+  const label = describeRollout(props.rollout, props.environment);
   return (
-    <HoverTooltip
-      label={describeRollout(props.rollout, props.environment)}
+    <span
       role="img"
-      className="items-center gap-2 leading-5"
+      aria-label={label}
+      data-tip={label}
+      className="inline-flex items-center gap-2 leading-5"
     >
       <Ticks everyone={everyone} highest={highest} />
       {/* Half a pixel down, onto the line of the row's larger text */}
       <RolloutValue rollout={props.rollout} className="pt-px text-xs" />
-    </HoverTooltip>
+    </span>
   );
 }

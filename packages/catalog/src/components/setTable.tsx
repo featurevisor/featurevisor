@@ -19,7 +19,7 @@ function RolloutBar(props: { rollouts: SetOverview["rollouts"] }) {
   const label = shown.map(({ state }) => `${props.rollouts[state]} ${LABELS[state]}`).join(", ");
 
   return (
-    <span role="img" aria-label={label} title={label} className="flex h-3 w-full gap-[2px]">
+    <span role="img" aria-label={label} data-tip={label} className="flex h-3 w-full gap-[2px]">
       {shown.map(({ state }) => (
         <span
           key={state}
@@ -49,7 +49,7 @@ export function SetTable(props: { manifest: CatalogManifest }) {
       {totals.length > 0 && (
         <ul className="flex flex-wrap gap-x-5 gap-y-1.5 border-b border-border px-4 py-3">
           {totals.map(({ state, count }) => (
-            <li key={state} className="flex items-center gap-2 text-[13px] leading-5 text-muted">
+            <li key={state} className="flex items-center gap-2 text-ui leading-5 text-muted">
               <span className="relative h-3 w-3">
                 <RolloutSample state={state} />
               </span>
@@ -68,7 +68,7 @@ export function SetTable(props: { manifest: CatalogManifest }) {
           return (
             <li
               key={key}
-              className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-4 py-3 text-[13px] leading-5 transition-colors hover:bg-raised @2xl:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)_6rem_5rem]"
+              className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-4 py-3 text-ui leading-5 transition-colors hover:bg-raised @2xl:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)_6rem_5rem]"
             >
               <Link
                 to={`/sets/${encodeRouteSegment(key)}`}
@@ -89,7 +89,7 @@ export function SetTable(props: { manifest: CatalogManifest }) {
                 {changed && (
                   <time
                     dateTime={changed.timestamp}
-                    title={`${formatFullTimestamp(changed.timestamp)} by ${changed.author}`}
+                    data-tip={`${formatFullTimestamp(changed.timestamp)} by ${changed.author}`}
                   >
                     {formatRelative(changed.timestamp)}
                   </time>

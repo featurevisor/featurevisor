@@ -8,6 +8,36 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /*
+ * One scale for type and one for motion, shared by every component.
+ *
+ * Inter is drawn a little loose, for small sizes, so it needs tightening as it grows and none at
+ * 12px. The spacing follows the font's own curve, -0.0223 + 0.185 * e^(-0.1745 * px). It belongs
+ * to a size, never to `body`, where an em becomes a length that every smaller text inherits.
+ *
+ *   2xs   11px  an axis, a key of the keyboard
+ *   xs    12px  a caption, a count, a second line
+ *   ui    13px  almost everything
+ *   sm    14px  prose
+ *   lead  15px  a sentence that opens a page
+ */
+@theme {
+  --text-2xs: 0.6875rem;
+  --text-2xs--letter-spacing: 0.005em;
+  --text-xs--letter-spacing: 0em;
+  --text-ui: 0.8125rem;
+  --text-ui--letter-spacing: -0.003em;
+  --text-sm--letter-spacing: -0.006em;
+  --text-lead: 0.9375rem;
+  --text-lead--letter-spacing: -0.009em;
+  --text-base--letter-spacing: -0.011em;
+
+  /* Out for what arrives and leaves, in and out for what moves while on screen */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/*
  * The palette is the website's: Tailwind's slate in small steps of lightness, sky for the accent,
  * and emerald, amber and rose for status. Depth comes from the step, not from a hue.
  *
@@ -39,6 +69,8 @@
   --mv-shadow-pop:
     0 0 0 1px rgb(15 23 42 / 0.08), 0 4px 12px rgb(15 23 42 / 0.06),
     0 16px 40px rgb(15 23 42 / 0.14);
+  /* A tooltip sits right on what it is about, so its shadow must not dim it */
+  --mv-shadow-tip: 0 1px 4px rgb(15 23 42 / 0.16);
 }
 
 /*
@@ -67,6 +99,7 @@
   --mv-shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3);
   --mv-shadow-pop:
     0 0 0 1px rgb(148 163 184 / 0.16), 0 8px 24px rgb(0 0 0 / 0.3), 0 24px 64px rgb(0 0 0 / 0.45);
+  --mv-shadow-tip: 0 0 0 1px rgb(148 163 184 / 0.18), 0 1px 4px rgb(0 0 0 / 0.4);
 
   --color-slate-50: #161b25;
   --color-slate-100: #1f2632;
@@ -147,7 +180,7 @@
 
 /* Ticks light up one after another, as a rollout goes out */
 @utility ticks-light {
-  animation: ticks-light 700ms steps(20) both;
+  animation: ticks-light 480ms steps(20) both;
 }
 
 @keyframes ticks-light {
@@ -159,20 +192,24 @@
   }
 }
 
-/* A menu or a dialog arrives from where it was asked for, quickly enough never to be waited on */
+/*
+ * What floats beside its button: a menu, a filter, a tooltip. It grows from where it was asked
+ * for and fades when it leaves, which takes less time, since the reader has moved on. Asked for
+ * with the keyboard, it is there and gone at once: see `Popover` and `TooltipLayer`.
+ */
 @utility pop-in {
-  animation: pop-in 120ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: pop-in 140ms var(--ease-out) both;
+}
+
+@utility pop-out {
+  animation: fade-out 90ms ease-out both;
 }
 
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.985);
+    transform: scale(0.96);
   }
-}
-
-@utility fade-in {
-  animation: fade-in 120ms ease-out both;
 }
 
 @keyframes fade-in {
@@ -181,9 +218,72 @@
   }
 }
 
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 /* For a placeholder, so that one a reader would only glimpse never shows */
 @utility appear-late {
   animation: fade-in 160ms ease-out 220ms both;
+}
+
+/* The sidebar on a phone comes in from the edge it belongs to, and the page dims behind it */
+@utility drawer {
+  transition: transform 180ms var(--ease-out);
+
+  @starting-style {
+    transform: translateX(-100%);
+  }
+
+  &[data-open="true"] {
+    transition: transform 320ms var(--ease-drawer);
+  }
+
+  &[data-open="false"] {
+    transform: translateX(-100%);
+  }
+
+  &[data-dragging="true"] {
+    transition: none;
+  }
+}
+
+@utility drawer-backdrop {
+  transition: opacity 180ms ease-out;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  &[data-open="true"] {
+    transition-duration: 320ms;
+  }
+
+  &[data-open="false"] {
+    opacity: 0;
+  }
+}
+
+/*
+ * A button gives a little under the pointer, which says the press was heard before anything
+ * else can. Rows and links do not, since a page of text that moves is hard to read.
+ */
+@utility pressable {
+  transition:
+    color var(--fade, 150ms) ease,
+    background-color var(--fade, 150ms) ease,
+    border-color var(--fade, 150ms) ease,
+    scale 160ms var(--ease-out);
+
+  &:hover {
+    --fade: 0s;
+  }
+
+  &:active:not(:disabled) {
+    scale: 0.97;
+  }
 }
 
 /* The page's side margins, one value for the header, the tabs and the body alike */
@@ -205,6 +305,7 @@
   line-height: 2rem;
   font-weight: 500;
   letter-spacing: -0.018em;
+  text-wrap: balance;
   color: var(--mv-color-text);
 }
 
@@ -214,6 +315,7 @@
   line-height: 1.375rem;
   font-weight: 500;
   letter-spacing: -0.006em;
+  text-wrap: balance;
   color: var(--mv-color-text);
 }
 
@@ -222,6 +324,7 @@
   font-size: 0.75rem;
   line-height: 1rem;
   font-weight: 500;
+  letter-spacing: 0;
   color: var(--mv-color-faint);
 }
 
@@ -243,7 +346,9 @@ body {
   background: var(--mv-color-background);
   color: var(--mv-color-text);
   font-family: var(--mv-font-sans);
-  letter-spacing: -0.01em;
+  /* A tap acts at once, as nothing here zooms on a second one, and leaves no grey flash */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -290,8 +395,51 @@ body {
     font-feature-settings:
       "calt" 0,
       "liga" 0;
-    letter-spacing: 0;
   }
+}
+
+/* Out of every layer, since a size brings its own spacing, which is Inter's */
+code,
+kbd,
+pre,
+.font-mono {
+  letter-spacing: 0;
+}
+
+.prose {
+  letter-spacing: -0.006em;
+}
+
+/*
+ * Colour answers the pointer at once and fades once it leaves, so moving down a list never
+ * trails behind the hand.
+ */
+@media (hover: hover) and (pointer: fine) {
+  .transition-colors:hover {
+    transition-duration: 0s;
+  }
+
+  /* The page ends where it ends. Sideways stays, since that is how a trackpad goes back. */
+  html {
+    overscroll-behavior-y: none;
+  }
+}
+
+/* Without a pointer to hover with, a touch says itself what it is about to open */
+@media (hover: none) {
+  :is(a, button):active {
+    opacity: 0.6;
+  }
+}
+
+/* The theme changes as one picture. Without this, whatever fades by itself would lag behind. */
+[data-theme-changing] * {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
 }
 
 ::selection {
@@ -314,14 +462,38 @@ body {
   width: 28%;
 }
 
-/* Honour the system setting for reduced motion across every animation and transition. */
+/*
+ * With reduced motion nothing travels, grows or lights up. Colour and opacity still fade, since
+ * they move nothing and a page that only jumps is harder to follow, not easier.
+ */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
   ::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-property:
+      color, background-color, border-color, text-decoration-color, fill, stroke, opacity !important;
     scroll-behavior: auto !important;
+  }
+
+  .pop-in {
+    animation-name: fade-in;
+  }
+
+  .ticks-light {
+    animation: none;
+  }
+
+  .drawer,
+  .drawer[data-open="false"] {
+    transform: none;
+    opacity: 0;
+
+    &[data-open="true"] {
+      opacity: 1;
+    }
+  }
+
+  .pressable:active:not(:disabled) {
+    scale: none;
   }
 }

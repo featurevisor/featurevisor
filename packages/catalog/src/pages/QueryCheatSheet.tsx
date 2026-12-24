@@ -1,6 +1,7 @@
 import * as React from "react";
 
-import { FullViewDialog, isMac } from "../components/fullView";
+import { FullViewDialog } from "../components/fullView";
+import { isMac } from "../platform";
 import { OPERATORS } from "../query/complete";
 import { DETAILS, PROPERTIES, type Detail, type PropertyType, type Subject } from "../query/report";
 
@@ -47,7 +48,7 @@ function SectionHead(props: { title: string; about?: React.ReactNode; className?
   return (
     <div className={`min-w-0 space-y-2 ${props.className ?? ""}`}>
       <h3 className="section-title">{props.title}</h3>
-      {props.about && <p className="text-[13px] leading-5 text-muted">{props.about}</p>}
+      {props.about && <p className="text-ui leading-5 text-muted">{props.about}</p>}
     </div>
   );
 }
@@ -89,7 +90,7 @@ function Rows(props: { rows: Array<[string, React.ReactNode]>; plain?: boolean }
               <Code block>{code}</Code>
             )}
           </dt>
-          <dd className="text-[13px] leading-5 text-muted">{text}</dd>
+          <dd className="text-ui leading-5 text-muted">{text}</dd>
         </div>
       ))}
     </dl>
@@ -152,7 +153,7 @@ const READS: Array<[string, React.ReactNode]> = [
   ["feature('checkout')", "Whether it is on: On, Off, or a share such as 25%."],
   [
     "feature(key)",
-    "The row's own feature, FROM features. variable(key) reads the row's own variable.",
+    "The row’s own feature, FROM features. variable(key) reads the row’s own variable.",
   ],
   ["feature('pricing').variation", "Its variation, or how everyone splits between them."],
   [
@@ -185,7 +186,7 @@ const VALUES: Array<[string, React.ReactNode]> = [
   ["{ account: { seats: 60 } }", "An object, its keys bare or in quotes."],
   [
     "AS 'Team name'",
-    "A heading or a context's name is text to show, so it takes single quotes too.",
+    "A heading or a context’s name is text to show, so it takes single quotes too.",
   ],
   [
     "FOR EACH country ['nl', OTHER]",
@@ -196,11 +197,11 @@ const VALUES: Array<[string, React.ReactNode]> = [
 /** What a cell says, written as cells show it */
 const CELLS: Array<[string, React.ReactNode]> = [
   ["On, Off", "On or off for everyone in the row, or for its one context."],
-  ["25%", "On for that share of the row's audience."],
+  ["25%", "On for that share of the row’s audience."],
   ["control 50% · treatment 50%", "How the audience splits, as shares of the whole row."],
   ["treatment", "The one variation everyone in the row gets."],
   ["control: Buy · treatment: Buy now", "A variable whose value differs by variation."],
-  ["Next day 50%", "A variable's value for the share a rollout turns on. The rest get it off."],
+  ["Next day 50%", "A variable’s value for the share a rollout turns on. The rest get it off."],
   ["support@example.com varies", "A value read at one place in a rollout it changes with."],
   ["None", "On, with no variation."],
   ['""', "Empty text, apart from no value at all."],
@@ -240,8 +241,8 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
   </>,
   <>
     Without SELECT, rows show <Code>key</Code>, <Code>description</Code>, <Code>owner</Code> and{" "}
-    <Code>tags</Code>, or the row's own read when the query evaluates. Without FROM, SELECT is
-    needed and bare names are the context's attributes.
+    <Code>tags</Code>, or the row’s own read when the query evaluates. Without FROM, SELECT is
+    needed and bare names are the context’s attributes.
   </>,
   <>
     <Code>GROUP BY tags</Code> counts a list once per item, a read groups by its answer, and groups
@@ -255,7 +256,7 @@ const GOOD_TO_KNOW: React.ReactNode[] = [
     <Code>environment</Code>.
   </>,
   <>
-    With FROM, a bare name is the rows' property. An attribute FOR EACH varies under a property's
+    With FROM, a bare name is the rows' property. An attribute FOR EACH varies under a property’s
     name, such as <Code>owner</Code>, keeps a column of its own.
   </>,
   <>
@@ -295,7 +296,7 @@ const ON_THIS_PAGE: React.ReactNode[] = [
 /** A list of sentences, each after a dot */
 function Notes(props: { items: React.ReactNode[] }) {
   return (
-    <ul className="space-y-2 card p-4 text-[13px] leading-5 text-muted">
+    <ul className="space-y-2 card p-4 text-ui leading-5 text-muted">
       {props.items.map((item, index) => (
         <li key={index} className="flex gap-2">
           <span aria-hidden="true" className="text-faint">
@@ -451,13 +452,13 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
           <div className="grid gap-3 sm:grid-cols-2 lg:gap-x-8">
             <div className="card p-4">
               <Code block>owner, tags, bucketBy</Code>
-              <p className="mt-1 text-[13px] leading-5 text-muted">
+              <p className="mt-1 text-ui leading-5 text-muted">
                 A bare name is a property of the row, read from what is defined.
               </p>
             </div>
             <div className="card p-4">
               <Code block>feature('checkout'), variable('supportEmail')</Code>
-              <p className="mt-1 text-[13px] leading-5 text-muted">
+              <p className="mt-1 text-ui leading-5 text-muted">
                 A call reads what someone gets, as the SDK evaluates it.
               </p>
             </div>
@@ -509,14 +510,14 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                 {TYPES.map(({ type, label, example }) => (
                   <div key={type} className="space-y-1.5 px-4 py-2">
                     <dt className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                      <span className="text-[13px] font-medium leading-5 text-text">{label}</span>
+                      <span className="text-ui font-medium leading-5 text-text">{label}</span>
                       <Code>{example}</Code>
                     </dt>
                     <dd className="flex flex-wrap gap-1">
                       {OPERATORS[type].map(([operator, about]) => (
                         <span
                           key={operator}
-                          title={about}
+                          data-tip={about}
                           className="rounded bg-raised px-1.5 py-0.5 font-mono text-xs text-muted"
                         >
                           {operator}
@@ -549,9 +550,7 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
               {CHEAT_SHEET_EXAMPLES.map((example) => (
                 <div key={example.title} className="flex min-w-0 flex-col card gap-2 px-4 py-3.5">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-[13px] font-medium leading-5 text-text">
-                      {example.title}
-                    </span>
+                    <span className="text-ui font-medium leading-5 text-text">{example.title}</span>
                     <button
                       type="button"
                       onClick={() => props.onTry(example.query)}

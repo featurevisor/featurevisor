@@ -213,7 +213,7 @@ export function SchemaRefLink(props: { name: string; setKey?: string }) {
   return (
     <Link
       to={getEntityRoute("schema", props.name, props.setKey)}
-      title={`Schema ${props.name}`}
+      data-tip={`Schema ${props.name}`}
       className="font-mono text-xs text-primary underline-offset-2 hover:underline"
     >
       {props.name}
@@ -340,7 +340,7 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
 
   return (
     <div className="well overflow-x-auto">
-      <table className="variable-schema-table w-full table-fixed text-[13px] leading-5">
+      <table className="variable-schema-table w-full table-fixed text-ui leading-5">
         <colgroup>
           <col className="variable-schema-col-path" />
           <col className="variable-schema-col-type" />
@@ -457,7 +457,7 @@ export function VariableValueView(props: { value: unknown }) {
 function VariableFact(props: { label: string; title?: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-x-4 gap-y-1 sm:flex-row sm:items-baseline">
-      <dt className="caption w-20 shrink-0 leading-6" title={props.title}>
+      <dt className="caption w-20 shrink-0 leading-6" data-tip={props.title}>
         {props.label}
       </dt>
       <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-1 [&>div]:w-full [&>pre]:w-full">
@@ -507,7 +507,7 @@ function VariableDefinition(props: {
     >
       <div className="min-w-0">
         <header className="group flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-          <h2 className="min-w-0 font-mono text-[13px] font-medium leading-6 text-text">
+          <h2 className="min-w-0 font-mono text-ui font-medium leading-6 text-text">
             <a
               href={`#${variableId}`}
               className="text-text no-underline hover:text-primary [overflow-wrap:anywhere]"
@@ -524,7 +524,7 @@ function VariableDefinition(props: {
           <VariablePermalink targetId={variableId} />
         </header>
 
-        {description && <p className="mt-0.5 text-[13px] leading-5 text-muted">{description}</p>}
+        {description && <p className="mt-0.5 text-ui leading-5 text-muted">{description}</p>}
       </div>
 
       <dl className="min-w-0 space-y-2 empty:hidden">
@@ -548,7 +548,7 @@ function VariableDefinition(props: {
                 </Link>
               ))
             ) : (
-              <span className="text-[13px] leading-6 text-muted">
+              <span className="text-ui leading-6 text-muted">
                 nothing, so it is always the default
               </span>
             )}

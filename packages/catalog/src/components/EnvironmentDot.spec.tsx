@@ -73,9 +73,10 @@ describe("what the dot says", () => {
 });
 
 describe("the dot", () => {
-  it("pulses green when users can get the feature, and labels itself", () => {
+  it("is green when users can get the feature, and pulses on the page about it", () => {
     const html = renderToStaticMarkup(
       <EnvironmentDot
+        pulse
         summary={{ environmentStatus: "production", environmentStatusEnvironment: "production" }}
       />,
     );
@@ -100,12 +101,12 @@ describe("the dot", () => {
     expect(grey).toContain("bg-slate-400");
   });
 
-  it("keeps still when asked", () => {
-    expect(
-      renderToStaticMarkup(
-        <EnvironmentDot summary={{ environmentStatus: "enabled" }} pulse={false} />,
-      ),
-    ).not.toContain("animate-ping");
+  it("keeps still wherever there are many", () => {
+    const html = renderToStaticMarkup(
+      <EnvironmentDot summary={{ environmentStatus: "enabled" }} />,
+    );
+    expect(html).toContain("bg-emerald-500");
+    expect(html).not.toContain("animate-ping");
   });
 
   it("sits on a line set like its key, centred on the key's lowercase letters", () => {
@@ -212,7 +213,7 @@ describe("the dot in the dependency map", () => {
     const html = render();
     expect(html).toContain('aria-label="Disabled everywhere"');
     expect(html).toContain('aria-label="Enabled outside production only"');
-    expect(html).toContain('title="liveChatForCustomersNow\nDisabled everywhere"');
+    expect(html).toContain('data-tip="liveChatForCustomersNow\nDisabled everywhere"');
   });
 
   it("leaves room for a dot in every box of a column holding a feature, so keys start level", () => {

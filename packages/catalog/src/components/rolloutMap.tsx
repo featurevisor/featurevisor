@@ -14,7 +14,7 @@ import type { EntitySummary, Rollout } from "../types";
 import { MARK_CLASS, MarkField } from "./marks";
 import { SelectMenu } from "./menu";
 import { describeFeatureRollout } from "./rollout";
-import { SEGMENTS_CLASS, segmentClass } from "./ui";
+import { Segments } from "./ui";
 
 /** How a state looks in the map, for its legend */
 const SAMPLES: Record<RolloutState, Rollout> = {
@@ -24,28 +24,29 @@ const SAMPLES: Record<RolloutState, Rollout> = {
   off: [0, 0],
 };
 
-/** Everyone's share fills a cell from below, and what narrower rules reach shows fainter above it */
-function RolloutFill(props: { rollout: Rollout }) {
+const FILL_CLASS = "absolute inset-0";
+const MOVE_CLASS = "transition-[clip-path] duration-300 ease-in-out";
+/** Past this many features the fills would drop frames, and a cell is too small to watch anyway */
+const MOVING_LIMIT = 240;
+
+/**
+ * Everyone's share fills a cell from below, and what narrower rules reach shows fainter above it.
+ * Both are always there and only uncovered, so that a cell fills and drains between environments.
+ */
+function RolloutFill(props: { rollout: Rollout; moves?: boolean }) {
   const [everyone, highest] = props.rollout;
   // A sliver at least, so that a rollout of 1% is not an empty cell
-  const height = (share: number) => (share > 0 ? `${Math.max(12, share)}%` : 0);
+  const uncover = (share: number) => ({
+    clipPath: `inset(${share > 0 ? 100 - Math.max(12, share) : 100}% 0 0 0)`,
+  });
+  const fill = props.moves ? `${FILL_CLASS} ${MOVE_CLASS}` : FILL_CLASS;
   return (
     <span
       aria-hidden="true"
       className="absolute inset-0 overflow-hidden rounded-[2px] bg-slate-200"
     >
-      {highest > everyone && (
-        <span
-          className="absolute inset-x-0 bottom-0 bg-accent/40"
-          style={{ height: height(highest) }}
-        />
-      )}
-      {everyone > 0 && (
-        <span
-          className="absolute inset-x-0 bottom-0 bg-accent"
-          style={{ height: height(everyone) }}
-        />
-      )}
+      <span className={`${fill} bg-accent/40`} style={uncover(highest)} />
+      <span className={`${fill} bg-accent`} style={uncover(everyone)} />
     </span>
   );
 }
@@ -104,7 +105,7 @@ function getGroupings(features: EntitySummary[], namespaceCharacter?: string): G
 }
 
 function cellSize(count: number) {
-  return count > 240 ? "h-3 w-3" : count > 80 ? "h-4 w-4" : "h-5.5 w-5.5";
+  return count > MOVING_LIMIT ? "h-3 w-3" : count > 80 ? "h-4 w-4" : "h-5.5 w-5.5";
 }
 
 /**
@@ -134,15 +135,21 @@ export function RolloutMap(props: {
     (feature: EntitySummary) => getRollout(feature, props.environments, environment),
     [props.environments, environment],
   );
+  // In the order of where rollouts end, whichever environment is shown. A feature keeps its place,
+  // so going from one environment to another shows what differs rather than another picture.
   const groups = React.useMemo(() => {
-    const reach = ([everyone, highest]: Rollout) => everyone * 1000 + highest;
+    const last = environments[environments.length - 1];
+    const reach = (feature: EntitySummary) => {
+      const [everyone, highest] = getRollout(feature, props.environments, last);
+      return everyone * 1000 + highest;
+    };
     return groupFeatures(features, grouping, namespaceCharacter).map((group) => ({
       ...group,
       features: [...group.features].sort(
-        (a, b) => reach(rolloutOf(b)) - reach(rolloutOf(a)) || a.key.localeCompare(b.key),
+        (a, b) => reach(b) - reach(a) || a.key.localeCompare(b.key),
       ),
     }));
-  }, [features, grouping, namespaceCharacter, rolloutOf]);
+  }, [features, grouping, namespaceCharacter, environments, props.environments]);
   const counts = new Map<RolloutState, number>();
   for (const feature of features) {
     const current = getRolloutState(rolloutOf(feature));
@@ -153,10 +160,10 @@ export function RolloutMap(props: {
 
   return (
     <div className="card p-4 sm:p-5">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+      <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
         {/* The legend counts each state, and picks one out of the picture on hover or focus */}
         <ul
-          className="flex flex-1 flex-wrap gap-x-5 gap-y-1.5"
+          className="flex flex-1 flex-wrap gap-x-5 gap-y-1.5 py-1.5"
           onMouseLeave={() => setState(undefined)}
         >
           {ROLLOUT_STATES.filter((item) => counts.get(item.state)).map((item) => (
@@ -165,7 +172,7 @@ export function RolloutMap(props: {
                 to={`${getBasePath(props.setKey)}/features?q=${encodeURIComponent(rolloutToken(item.state, environment))}`}
                 onFocus={() => setState(item.state)}
                 onBlur={() => setState(undefined)}
-                className="flex items-center gap-2 rounded text-[13px] leading-5 text-muted outline-none transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+                className="flex items-center gap-2 rounded text-ui leading-5 text-muted outline-none transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <span className="relative h-3 w-3">
                   <RolloutSample state={item.state} />
@@ -180,7 +187,7 @@ export function RolloutMap(props: {
             </li>
           ))}
         </ul>
-        <div className="flex items-center gap-2">
+        <div className="flex min-h-8 items-center gap-2">
           {groupings.length > 1 && (
             <SelectMenu
               label="Group features"
@@ -201,19 +208,12 @@ export function RolloutMap(props: {
             />
           ) : (
             environments.length > 1 && (
-              <div role="group" aria-label="Environment" className={SEGMENTS_CLASS}>
-                {environments.map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={value === environment}
-                    onClick={() => setEnvironment(value)}
-                    className={segmentClass(value === environment)}
-                  >
-                    {value}
-                  </button>
-                ))}
-              </div>
+              <Segments
+                label="Environment"
+                value={environment}
+                options={environments.map((value) => ({ value, label: value }))}
+                onChange={setEnvironment}
+              />
             )
           )}
         </div>
@@ -231,7 +231,12 @@ export function RolloutMap(props: {
           <div key={group.label || ""} className="min-w-0">
             {group.label && (
               <div className="mb-2 flex min-w-0 items-baseline gap-2 text-xs leading-4 text-muted">
-                <span translate="no" className="min-w-0 truncate" title={group.label}>
+                <span
+                  translate="no"
+                  className="min-w-0 truncate"
+                  data-tip={group.label}
+                  data-tip-cut=""
+                >
                   {group.label}
                 </span>
                 <span className="tabular-nums text-faint">{group.features.length}</span>
@@ -253,7 +258,7 @@ export function RolloutMap(props: {
                     to={getEntityRoute("feature", feature.key, props.setKey)}
                     className={`${MARK_CLASS} ${size} rounded-[2px] ${state && state !== getRolloutState(rollout) ? "opacity-20" : ""}`}
                   >
-                    <RolloutFill rollout={rollout} />
+                    <RolloutFill rollout={rollout} moves={features.length <= MOVING_LIMIT} />
                   </Link>
                 );
               })}

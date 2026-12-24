@@ -127,7 +127,7 @@ const INITIAL_LIMIT = 12;
 function ListHeading(props: { title: string; count: number; children?: React.ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h3 className="flex items-baseline gap-2 text-[13px] font-medium leading-5 text-text">
+      <h3 className="flex items-baseline gap-2 text-ui font-medium leading-5 text-text">
         {props.title}
         <CountBadge>{props.count}</CountBadge>
       </h3>
@@ -187,7 +187,7 @@ function FilterableList<T>(props: {
           <button
             type="button"
             onClick={() => setExpanded((current) => !current)}
-            className="w-full border-t border-border cursor-pointer px-3 py-2.5 text-[13px] text-muted transition-colors hover:bg-raised/60 hover:text-text"
+            className="w-full border-t border-border cursor-pointer px-3 py-2.5 text-ui text-muted transition-colors hover:bg-raised/60 hover:text-text"
           >
             {expanded ? "Show fewer" : `Show all ${props.items.length} ${props.noun}`}
           </button>
@@ -208,21 +208,21 @@ function ReferenceHeading(props: {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       {props.showType && (
-        <span title={typeName(props.reference)}>
+        <span data-tip={typeName(props.reference)}>
           <KindIcon kind={props.reference.type} className="h-3.5 w-3.5 text-faint" />
           <span className="sr-only">{typeName(props.reference)}</span>
         </span>
       )}
       <Link
         to={getEntityRoute(props.reference.type, props.reference.key, props.setKey)}
-        className="font-mono text-[13px] font-medium text-text underline-offset-2 hover:text-primary hover:underline [overflow-wrap:anywhere]"
+        className="font-mono text-ui font-medium text-text underline-offset-2 hover:text-primary hover:underline [overflow-wrap:anywhere]"
       >
         <EntityKey value={props.reference.key} />
       </Link>
       {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
       {summary?.archived && <Badge>archived</Badge>}
       {summary?.description && (
-        <span className="min-w-0 truncate text-[13px] text-muted">
+        <span className="min-w-0 truncate text-ui text-muted">
           {getPlainLine(summary.description)}
         </span>
       )}
@@ -325,7 +325,7 @@ function UsageBlock(props: { title: string; description: string; children: React
     <section className="space-y-5">
       <div>
         <h2 className="section-title">{props.title}</h2>
-        <p className="mt-0.5 text-[13px] leading-5 text-muted">{props.description}</p>
+        <p className="mt-0.5 text-ui leading-5 text-muted">{props.description}</p>
       </div>
       {props.children}
     </section>

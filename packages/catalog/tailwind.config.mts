@@ -30,6 +30,7 @@ export default {
       boxShadow: {
         soft: "var(--mv-shadow-soft)",
         pop: "var(--mv-shadow-pop)",
+        tip: "var(--mv-shadow-tip)",
       },
     },
   },

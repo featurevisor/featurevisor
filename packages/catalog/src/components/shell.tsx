@@ -18,7 +18,9 @@ import { GlobalSearch, type Command } from "./search";
 import { KeyboardShortcuts } from "./shortcuts";
 import { ScrollRestoration } from "./scrollRestoration";
 import { Icon, KindIcon, type IconName, type Kind } from "./icons";
-import { MENU_ITEM_CLASS, POPOVER_CLASS, SelectMenu, useMenu } from "./menu";
+import { MENU_ITEM_CLASS, Popover, SelectMenu, useMenu } from "./menu";
+import { usePresence } from "./presence";
+import { TooltipLayer } from "./tooltip";
 import { getThemePreference, setThemePreference, type ThemePreference } from "../theme";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { recallListSearch } from "../listMemory";
@@ -191,7 +193,7 @@ const FOCUS_RING = "outline-none focus-visible:ring-2 focus-visible:ring-accent"
 
 function navItemClass(isActive: boolean, empty: boolean, collapsed: boolean) {
   return [
-    "group flex h-7.5 items-center rounded-md text-[13px] transition-colors",
+    "group flex h-7.5 items-center rounded-md text-ui transition-colors pointer-coarse:h-10",
     FOCUS_RING,
     collapsed ? "w-8 justify-center" : "gap-2.5 px-2",
     isActive ? "bg-raised font-medium text-text" : "text-muted hover:bg-raised/50 hover:text-text",
@@ -212,7 +214,8 @@ function SidebarNav(props: { setKey?: string; collapsed: boolean }) {
               key={item.kind}
               to={item.to}
               end={item.end}
-              title={props.collapsed ? item.label : undefined}
+              data-tip={props.collapsed ? item.label : undefined}
+              data-tip-side="right"
               className={({ isActive }) =>
                 navItemClass(isActive, item.count === 0, props.collapsed)
               }
@@ -269,9 +272,11 @@ function RecentlyViewed(props: { setKey?: string }) {
           <li key={`${item.type}:${item.key}`}>
             <NavLink
               to={getEntityRoute(item.type, item.key, props.setKey)}
-              title={`${entityLabels[item.type].singular} ${item.key}`}
+              data-tip={item.key}
+              data-tip-side="right"
+              data-tip-cut=""
               className={({ isActive }) =>
-                `group flex h-7.5 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors ${FOCUS_RING} ${
+                `group flex h-7.5 items-center gap-2.5 rounded-md px-2 text-ui transition-colors pointer-coarse:h-10 ${FOCUS_RING} ${
                   isActive ? "text-text" : "text-muted hover:bg-raised/50 hover:text-text"
                 }`
               }
@@ -298,7 +303,8 @@ function SidebarFooter(props: { collapsed: boolean }) {
         href={DOCUMENTATION_URL}
         target="_blank"
         rel="noreferrer"
-        title={props.collapsed ? "Documentation on featurevisor.com" : undefined}
+        data-tip={props.collapsed ? "Documentation" : undefined}
+        data-tip-side="right"
         className={navItemClass(false, false, props.collapsed)}
       >
         <Icon name="book" className="h-4 w-4 text-faint group-hover:text-muted" />
@@ -312,7 +318,11 @@ function SidebarFooter(props: { collapsed: boolean }) {
       </a>
       {!props.collapsed && (
         <p className="mt-2 px-2 text-xs leading-4 text-faint">
-          <time dateTime={manifest.generatedAt} title={formatFullTimestamp(manifest.generatedAt)}>
+          <time
+            dateTime={manifest.generatedAt}
+            data-tip={formatFullTimestamp(manifest.generatedAt)}
+            data-tip-align="start"
+          >
             <span className="whitespace-nowrap">
               {live ? "Refreshed" : "Generated"} {formatDate(manifest.generatedAt)}
             </span>
@@ -329,7 +339,7 @@ function Logo(props: { collapsed?: boolean }) {
     <Link
       to="/"
       aria-label="Featurevisor Catalog home"
-      className={`flex min-w-0 items-center gap-2 rounded-md ${FOCUS_RING}`}
+      className={`flex min-w-0 items-center gap-2 rounded-md pointer-coarse:h-10 ${FOCUS_RING}`}
     >
       <img
         src={`${getCatalogBasePath()}favicon.png`}
@@ -404,7 +414,8 @@ function SidebarContent(props: { setKey?: string; collapsed: boolean }) {
 
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-3 [scrollbar-width:thin]">
+      {/* It scrolls down only, which leaves a sideways swipe to the drawer around it */}
+      <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto px-3 pb-6 pt-3 [scrollbar-width:thin]">
         <SidebarNav setKey={props.setKey} collapsed={props.collapsed} />
         {showRecent && <RecentlyViewed setKey={props.setKey} />}
       </div>
@@ -415,22 +426,84 @@ function SidebarContent(props: { setKey?: string; collapsed: boolean }) {
   );
 }
 
+/** As long as the drawer takes to slide out: see `drawer` in the stylesheet */
+const DRAWER_LEAVE = 180;
+
+/** A drawer follows the finger, and goes when it was thrown or pulled most of the way out */
+function useSwipeAway(panelRef: React.RefObject<HTMLElement | null>, onClose: () => void) {
+  const drag = React.useRef<{
+    /** The finger that started it, which another one does not take over */
+    finger: number;
+    x: number;
+    at: number;
+    moved: number;
+    following: boolean;
+  }>(null);
+
+  function release(event: React.PointerEvent) {
+    const current = drag.current;
+    const panel = panelRef.current;
+    if (current?.finger !== event.pointerId) return;
+    drag.current = null;
+    if (!current.following || !panel) return;
+    delete panel.dataset.dragging;
+    panel.style.transform = "";
+    const speed = current.moved / Math.max(1, event.timeStamp - current.at);
+    if (event.type === "pointerup" && (speed > 0.3 || current.moved > panel.offsetWidth * 0.4)) {
+      onClose();
+    }
+  }
+
+  return {
+    onPointerDown(event: React.PointerEvent) {
+      if (event.pointerType !== "touch" || drag.current) return;
+      drag.current = {
+        finger: event.pointerId,
+        x: event.clientX,
+        at: event.timeStamp,
+        moved: 0,
+        following: false,
+      };
+    },
+    onPointerMove(event: React.PointerEvent) {
+      const current = drag.current;
+      const panel = panelRef.current;
+      if (current?.finger !== event.pointerId || !panel) return;
+      current.moved = Math.max(0, current.x - event.clientX);
+      if (!current.following) {
+        // Under this it is still a tap
+        if (current.moved < 8) return;
+        current.following = true;
+        panel.setPointerCapture?.(event.pointerId);
+        panel.dataset.dragging = "true";
+      }
+      panel.style.transform = `translateX(${-current.moved}px)`;
+    },
+    onPointerUp: release,
+    onPointerCancel: release,
+  };
+}
+
 /** The sidebar over the page, for screens too narrow to keep it beside the page */
-function SidebarDrawer(props: { setKey?: string; onClose: () => void }) {
-  const closeRef = React.useRef<HTMLButtonElement | null>(null);
+function SidebarDrawer(props: { setKey?: string; open: boolean; onClose: () => void }) {
   const panelRef = React.useRef<HTMLDivElement | null>(null);
-  const { onClose } = props;
+  const { open, onClose } = props;
+  const { present } = usePresence(open, DRAWER_LEAVE);
+  const swipe = useSwipeAway(panelRef, onClose);
 
   React.useEffect(() => {
+    if (!open) return;
     const opener = document.activeElement as HTMLElement | null;
     const { overflow } = document.documentElement.style;
-    closeRef.current?.focus();
+    panelRef.current?.focus({ preventScroll: true });
     document.documentElement.style.overflow = "hidden";
     return () => {
       document.documentElement.style.overflow = overflow;
       opener?.focus?.();
     };
-  }, []);
+  }, [open]);
+
+  if (!present) return null;
 
   function onKeyDown(event: React.KeyboardEvent) {
     if (event.key === "Escape") {
@@ -443,26 +516,33 @@ function SidebarDrawer(props: { setKey?: string; onClose: () => void }) {
       ...(panelRef.current?.querySelectorAll<HTMLElement>("a[href], button, select") || []),
     ];
     const edge = event.shiftKey ? items[0] : items[items.length - 1];
-    if (document.activeElement === edge) {
+    if (document.activeElement === edge || (event.shiftKey && event.target === panelRef.current)) {
       event.preventDefault();
       (event.shiftKey ? items[items.length - 1] : items[0])?.focus();
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 lg:hidden" onKeyDown={onKeyDown}>
-      <div className="fade-in absolute inset-0 bg-black/50" onClick={onClose} />
+    <div className="fixed inset-0 z-50 lg:hidden" inert={!open} onKeyDown={onKeyDown}>
+      <div
+        data-open={open}
+        className="drawer-backdrop absolute inset-0 bg-black/50"
+        onClick={onClose}
+      />
       <div
         ref={panelRef}
-        role="dialog"
-        aria-modal="true"
+        role={open ? "dialog" : "presentation"}
+        aria-modal={open}
         aria-label="Catalog navigation"
+        tabIndex={-1}
         data-theme="dark"
-        className="absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col bg-background text-text shadow-pop"
+        data-open={open}
+        className="drawer absolute inset-y-0 left-0 flex w-72 max-w-[85vw] touch-pan-y flex-col bg-background text-text shadow-pop outline-none"
+        {...swipe}
       >
         <div className="flex h-13 shrink-0 items-center justify-between gap-3 pl-[1.1875rem] pr-3">
           <Logo />
-          <IconButton ref={closeRef} icon="close" label="Close navigation" onClick={onClose} />
+          <IconButton icon="close" label="Close navigation" onClick={onClose} />
         </div>
         <SidebarContent setKey={props.setKey} collapsed={false} />
       </div>
@@ -470,17 +550,27 @@ function SidebarDrawer(props: { setKey?: string; onClose: () => void }) {
   );
 }
 
+const ICON_BUTTON_CLASS = `pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-text pointer-coarse:h-10 pointer-coarse:w-10 ${FOCUS_RING}`;
+
 const IconButton = React.forwardRef<
   HTMLButtonElement,
-  React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }
->(function IconButton({ icon, label, className = "", ...rest }, ref) {
+  React.ButtonHTMLAttributes<HTMLButtonElement> & {
+    icon: IconName;
+    label: string;
+    /** The key that does the same */
+    shortcut?: string;
+  }
+>(function IconButton({ icon, label, shortcut, className = "", ...rest }, ref) {
   return (
     <button
       ref={ref}
       type="button"
       aria-label={label}
-      title={label}
-      className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-raised hover:text-text ${FOCUS_RING} ${className}`}
+      aria-keyshortcuts={shortcut}
+      data-tip={label}
+      data-tip-keys={shortcut}
+      data-tip-side="bottom"
+      className={`${ICON_BUTTON_CLASS} cursor-pointer ${className}`}
       {...rest}
     >
       <Icon name={icon} />
@@ -511,12 +601,9 @@ function ThemeMenu(props: {
         label={`Theme: ${current.label.toLowerCase()}`}
         className="aria-expanded:bg-raised aria-expanded:text-text"
       />
-      {menu.open && (
-        <div
-          {...menu.menuProps}
-          className={`absolute right-0 top-full z-40 mt-1.5 w-36 ${POPOVER_CLASS}`}
-        >
-          {THEMES.map((theme) => (
+      <Popover {...menu.menuProps} align="right" className="w-36 p-1">
+        {menu.open &&
+          THEMES.map((theme) => (
             <button
               key={theme.value}
               type="button"
@@ -536,8 +623,7 @@ function ThemeMenu(props: {
               )}
             </button>
           ))}
-        </div>
-      )}
+      </Popover>
     </div>
   );
 }
@@ -560,8 +646,9 @@ function RepositoryLink() {
       href={links.repository}
       target="_blank"
       rel="noreferrer"
-      title={name}
-      className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-raised hover:text-text ${FOCUS_RING}`}
+      data-tip={name ?? "Repository"}
+      data-tip-side="bottom"
+      className={ICON_BUTTON_CLASS}
       aria-label={`Open ${links.provider}${name ? ` repository ${name}` : ""}`}
     >
       <RepositoryIcon provider={links.provider} className="fill-current" />
@@ -578,7 +665,7 @@ const PAGE_LABELS: Record<string, string> = {
 /** Between where a page sits and what it is about, after the set and after the section alike */
 function BreadcrumbSlash(props: { className?: string }) {
   return (
-    <span aria-hidden="true" className={`shrink-0 text-[13px] text-faint ${props.className || ""}`}>
+    <span aria-hidden="true" className={`shrink-0 text-ui text-faint ${props.className || ""}`}>
       /
     </span>
   );
@@ -595,14 +682,14 @@ function Breadcrumbs(props: { setKey?: string }) {
     : PAGE_LABELS[section || ""];
 
   if (!label) {
-    return <span className="block truncate text-[13px] font-medium text-text">Overview</span>;
+    return <span className="block truncate text-ui font-medium text-text">Overview</span>;
   }
 
   // useLocation keeps the URL encoding, unlike useParams which also restores encoded slashes.
   const entityKey = key && decodeRouteSegment(key).replace(/%2F/g, "/");
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
-      <ol className="flex min-w-0 items-center gap-2 text-[13px]">
+      <ol className="flex min-w-0 items-center gap-2 text-ui">
         <li className={entityKey ? "hidden shrink-0 sm:block" : "min-w-0 truncate"}>
           {entityKey ? (
             <Link
@@ -620,7 +707,12 @@ function Breadcrumbs(props: { setKey?: string }) {
             <li aria-hidden="true" className="hidden sm:block">
               <BreadcrumbSlash />
             </li>
-            <li className="min-w-0 truncate font-medium text-text" title={entityKey}>
+            <li
+              className="min-w-0 truncate font-medium text-text"
+              data-tip={entityKey}
+              data-tip-side="bottom"
+              data-tip-cut=""
+            >
               {entityKey}
             </li>
           </>
@@ -756,7 +848,8 @@ export function AppShell(props: { children: React.ReactNode }) {
         </div>
         <SidebarContent setKey={setKey} collapsed={collapsed} />
       </aside>
-      {drawerOpen && <SidebarDrawer setKey={setKey} onClose={closeDrawer} />}
+      <SidebarDrawer setKey={setKey} open={drawerOpen} onClose={closeDrawer} />
+      <TooltipLayer />
 
       <div className={collapsed ? "lg:pl-14" : "lg:pl-60"}>
         <header
@@ -772,6 +865,7 @@ export function AppShell(props: { children: React.ReactNode }) {
           <IconButton
             icon="sidebar"
             label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            shortcut="["
             aria-expanded={!collapsed}
             className="max-lg:hidden"
             onClick={toggleSidebar}

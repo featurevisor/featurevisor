@@ -94,7 +94,7 @@ export function DeadlineRuler(props: {
             />
             <span
               aria-hidden="true"
-              className={`absolute top-0 whitespace-nowrap px-2 text-[11px] font-medium leading-4 text-text ${at(now) > width - 60 ? "-translate-x-full" : ""}`}
+              className={`absolute top-0 whitespace-nowrap px-2 text-2xs font-medium leading-4 text-text ${at(now) > width - 60 ? "-translate-x-full" : ""}`}
               style={{ left: at(now) }}
             >
               Today
@@ -115,7 +115,7 @@ export function DeadlineRuler(props: {
               );
             })}
           </MarkField>
-          <div aria-hidden="true" className="relative h-5 text-[11px] leading-5 text-faint">
+          <div aria-hidden="true" className="relative h-5 text-2xs leading-5 text-faint">
             {getMonths(from, to, width)
               .filter((month) => at(month.getTime()) < width - 36)
               .map((month) => (

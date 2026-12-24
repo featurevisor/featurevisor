@@ -96,7 +96,7 @@ function AccumulationPreview(props: {
 
   return (
     <details className="card p-4" open>
-      <summary className="cursor-pointer text-[13px] font-medium text-text">
+      <summary className="cursor-pointer text-ui font-medium text-text">
         Accumulation when every override matches
       </summary>
       <p className="mt-2 text-xs text-muted">
@@ -117,7 +117,7 @@ function AccumulationPreview(props: {
         {props.steps.map((step, index) => (
           <li key={`${step.path.join("/")}-${index}`} className={step.skipped ? "opacity-60" : ""}>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[13px] font-medium text-text">
+              <span className="font-mono text-ui font-medium text-text">
                 {step.path.join(" › ")}
               </span>
               {step.skipped ? (
@@ -218,7 +218,7 @@ function VariableOverrideRows(props: {
             environment={props.selectedEnvironment}
             inherit={inherit}
             base={base}
-            list="this variable's overrides"
+            list="this variable’s overrides"
           />
           {props.gate && (
             <RootConditionsBox node={props.gate} setKey={props.setKey}>
@@ -249,7 +249,7 @@ function VariableOverrideRows(props: {
             />
           )}
           {props.rows.length > 0 && (
-            <p className="text-[13px] leading-5 text-muted">
+            <p className="text-ui leading-5 text-muted">
               {props.alias
                 ? "The source variable is evaluated first. Overrides then run at runtime in order, replacing or mutating its value."
                 : props.composed
@@ -281,14 +281,14 @@ function VariableOverrideRows(props: {
           )}
           {/* An override for everyone catches every user, so nobody falls through it. */}
           {props.rows.length > 0 && !props.rows.some(isCatchAllOverride) && props.composed && (
-            <p className="text-[13px] leading-5 text-muted">
+            <p className="text-ui leading-5 text-muted">
               {props.alias
                 ? "Users matched by no override keep the source variable value, including null."
                 : "Users matched by no override keep the object assembled from the composition sources."}
             </p>
           )}
           {props.rows.length > 0 && !props.rows.some(isCatchAllOverride) && !props.composed && (
-            <p className="text-[13px] leading-5 text-muted">
+            <p className="text-ui leading-5 text-muted">
               Users matched by no override get the default value{" "}
               {isScalar(props.defaultValue) ? (
                 <code className="font-mono text-xs text-text">
@@ -336,7 +336,7 @@ function VariableOverrideSection(props: {
           <div className="group flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <h2
               id={overrideId}
-              className="font-mono text-[13px] font-medium leading-6 text-text [overflow-wrap:anywhere]"
+              className="font-mono text-ui font-medium leading-6 text-text [overflow-wrap:anywhere]"
             >
               <EntityKey value={overrideKey} />
             </h2>

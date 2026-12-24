@@ -188,8 +188,8 @@ function CollapsibleSection(props: {
           name="chevronRight"
           className={`h-3.5 w-3.5 text-faint transition-transform ${props.expanded ? "rotate-90" : ""}`}
         />
-        <span className="text-[13px] font-medium text-text">{props.title}</span>
-        <span className="text-[13px] tabular-nums text-faint">{props.count}</span>
+        <span className="text-ui font-medium text-text">{props.title}</span>
+        <span className="text-ui tabular-nums text-faint">{props.count}</span>
       </button>
       {props.expanded ? <div className="mt-2 pl-[1.375rem]">{props.children}</div> : null}
     </div>
@@ -199,7 +199,7 @@ function CollapsibleSection(props: {
 function VariationValue(props: { value: unknown }) {
   if (typeof props.value === "string") {
     return (
-      <span className="font-mono text-[13px] font-medium text-text [overflow-wrap:anywhere]">
+      <span className="font-mono text-ui font-medium text-text [overflow-wrap:anywhere]">
         {props.value}
       </span>
     );
@@ -239,12 +239,12 @@ function VariableOverrideEntry(props: { override: VariableOverrideRecord; setKey
         <div className="leading-5">
           <div className="flex min-w-0 items-baseline gap-2">
             <TypeLabel>override</TypeLabel>
-            <span className="font-mono text-[13px] font-medium text-text [overflow-wrap:anywhere]">
+            <span className="font-mono text-ui font-medium text-text [overflow-wrap:anywhere]">
               <EntityKey value={props.override.key} />
             </span>
           </div>
           {props.override.description && (
-            <p className="text-[13px] text-muted">{props.override.description}</p>
+            <p className="text-ui text-muted">{props.override.description}</p>
           )}
         </div>
       )}
@@ -524,7 +524,7 @@ export function VariableValuesTable(props: {
       <h2 className="section-title mb-3">{names.length > 0 ? "What each sets" : "About each"}</h2>
       {hasTable && (
         <div className="card overflow-x-auto">
-          <table className="w-full text-[13px]">
+          <table className="w-full text-ui">
             <thead className="caption border-b border-border text-left">
               <tr>
                 <th className="px-3 py-2 font-normal first:pl-4">
@@ -624,7 +624,7 @@ export function VariableValuesTable(props: {
                 <tr>
                   <td
                     className="py-2.5 pl-4 pr-3 align-top leading-6 text-muted"
-                    title="Their conditions check for this variation, so renaming or removing it changes them."
+                    data-tip="Their conditions check for this variation, so renaming or removing it changes them."
                   >
                     Checked by
                   </td>
@@ -643,7 +643,7 @@ export function VariableValuesTable(props: {
         </div>
       )}
       {untouched.length > 0 && (
-        <p className={`text-[13px] leading-6 text-muted ${hasTable ? "mt-3" : ""}`}>
+        <p className={`text-ui leading-6 text-muted ${hasTable ? "mt-3" : ""}`}>
           {compared.length > 0
             ? "Every variation leaves these at their default:"
             : "No variation sets a variable, so these keep their default unless a rule says otherwise:"}{" "}
@@ -699,7 +699,7 @@ export function AllocationBar(props: {
           ) : null,
         )}
       </div>
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-ui">
         {props.items.map((item, index) => (
           <li key={index} className="inline-flex items-center gap-1.5">
             <span
@@ -753,7 +753,7 @@ export function RuleOutcome(props: {
       <h3 className="caption @2xl:sr-only">Outcome</h3>
       <div className="space-y-4">
         {(hasEnabled || hasVariation || isRule) && (
-          <dl className="grid grid-cols-[3.75rem_minmax(0,1fr)] gap-x-3 text-[13px] leading-6">
+          <dl className="grid grid-cols-[3.75rem_minmax(0,1fr)] gap-x-3 text-ui leading-6">
             {(hasEnabled || isRule) && (
               <>
                 <dt className="text-faint">Enabled</dt>

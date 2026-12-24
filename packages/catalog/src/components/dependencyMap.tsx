@@ -19,11 +19,11 @@ import { KindIcon, Icon } from "./icons";
 import {
   FULL_VIEW_VALUE,
   FullViewDialog,
-  isMac,
   toSearch,
   useFocusOnClose,
   useFullView,
 } from "./fullView";
+import { isMac } from "../platform";
 
 /** Columns fit their longest key between these widths, and longer keys are cut with an ellipsis */
 const MIN_NODE_WIDTH = 152;
@@ -817,7 +817,7 @@ function MapCanvas(props: {
           aria-label={
             hidden > 0 ? `Show all ${hidden} hidden entities` : "Show the map as it opened"
           }
-          title={hidden > 0 ? `Show everything (${hidden} more)` : "Show fewer"}
+          data-tip={hidden > 0 ? `Show everything (${hidden} more)` : "Show fewer"}
           className={cornerControlClass}
         >
           {hidden > 0 ? <Icon name="unfold" /> : <Icon name="fold" />}
@@ -834,7 +834,8 @@ function MapCanvas(props: {
             onClick={() => zoomTo(nextZoomStep(targetZoom.current, -1))}
             disabled={zoom <= MIN_ZOOM + 0.001}
             aria-label="Zoom out"
-            title="Zoom out (−)"
+            data-tip="Zoom out"
+            data-tip-keys="−"
             className={zoomStepClass}
           >
             <Icon name="minus" />
@@ -843,8 +844,9 @@ function MapCanvas(props: {
             type="button"
             onClick={() => zoomTo(1)}
             aria-label={`Zoom ${percent}%, reset to 100%`}
-            title="Reset to 100% (0)"
-            className="min-w-11 cursor-pointer px-1.5 text-[11px] font-medium tabular-nums outline-none hover:bg-raised hover:text-text focus-visible:bg-raised"
+            data-tip="Reset to 100%"
+            data-tip-keys="0"
+            className="min-w-11 cursor-pointer px-1.5 text-2xs font-medium tabular-nums outline-none hover:bg-raised hover:text-text focus-visible:bg-raised"
           >
             {percent}%
           </button>
@@ -853,7 +855,8 @@ function MapCanvas(props: {
             onClick={() => zoomTo(nextZoomStep(targetZoom.current, 1))}
             disabled={zoom >= MAX_ZOOM - 0.001}
             aria-label="Zoom in"
-            title="Zoom in (+)"
+            data-tip="Zoom in"
+            data-tip-keys="+"
             className={zoomStepClass}
           >
             <Icon name="plus" />
@@ -865,7 +868,7 @@ function MapCanvas(props: {
           type="button"
           onClick={() => centerView("smooth")}
           aria-label={`Centre the map on ${map.center.key}`}
-          title="Centre"
+          data-tip="Centre"
           className={cornerControlClass}
         >
           <Icon name="centre" />
@@ -877,7 +880,7 @@ function MapCanvas(props: {
           type="button"
           onClick={props.onExpand}
           aria-label="Open the map in a full view"
-          title="Full view"
+          data-tip="Full view"
           className={cornerControlClass}
         >
           <Icon name="expand" />
@@ -1042,13 +1045,13 @@ function MapCanvas(props: {
                     width: layout.center.width,
                     height: layout.center.height,
                   }}
-                  title={nodeTitle(layout.center, summaryOf(layout.center), false)}
+                  data-tip={nodeTitle(layout.center, summaryOf(layout.center), false)}
                 >
                   <NodeContent
                     node={layout.center}
                     summary={summaryOf(layout.center)}
                     label={
-                      <span className="flex items-center gap-1.5 text-[11px] font-medium leading-4 text-primary">
+                      <span className="flex items-center gap-1.5 text-2xs font-medium leading-4 text-primary">
                         <KindIcon kind={layout.center.type} className="h-3 w-3" />
                         {typeName(layout.center)}
                       </span>
@@ -1075,7 +1078,7 @@ function MapCanvas(props: {
       {/* Inline they sit under the frame, so entities never pass beneath them */}
       {!full && overflows && (
         <div className="mt-1.5 flex items-center justify-end gap-1">
-          <span className="mr-1.5 text-[11px] text-faint">Drag to explore</span>
+          <span className="mr-1.5 text-2xs text-faint">Drag to explore</span>
           {controls}
         </div>
       )}
@@ -1105,7 +1108,7 @@ function MapNode(props: {
     <Link
       to={props.to}
       draggable={false}
-      title={nodeTitle(node, summary, true)}
+      data-tip={nodeTitle(node, summary, true)}
       onMouseEnter={point}
       onMouseLeave={() => props.onHover(null)}
       onFocus={point}
@@ -1122,7 +1125,7 @@ function MapNode(props: {
         node={node}
         summary={summary}
         label={
-          <span className="flex items-center gap-1.5 text-[11px] font-medium leading-4 text-faint">
+          <span className="flex items-center gap-1.5 text-2xs font-medium leading-4 text-faint">
             <KindIcon kind={node.type} className="h-3 w-3" />
             {typeName(node)}
             {status && (
@@ -1177,7 +1180,7 @@ function NodeContent(props: {
       <span className="col-start-2">{props.label}</span>
       <span className="row-start-2 flex justify-center">
         {props.node.type === "feature" && (
-          <EnvironmentDot summary={props.summary} tooltip={false} pulse={false} />
+          <EnvironmentDot summary={props.summary} tooltip={false} />
         )}
       </span>
       <span className="col-start-2 row-start-2 min-w-0">{props.name}</span>

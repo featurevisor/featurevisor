@@ -38,7 +38,7 @@ export function RolloutTable(props: {
 
   return (
     <div className="card @container overflow-hidden">
-      <table className="w-full table-fixed text-left text-[13px] leading-5">
+      <table className="w-full table-fixed text-left text-ui leading-5">
         <thead>
           <tr className="caption border-b border-border">
             <th scope="col" className="py-2 pl-4 pr-4">
@@ -79,7 +79,7 @@ export function RolloutTable(props: {
                 return (
                   <td
                     key={environment || ""}
-                    title={describeFeatureRollout(feature, props.environments, environment)}
+                    data-tip={describeFeatureRollout(feature, props.environments, environment)}
                     className={`py-2.5 pr-4 align-top ${classOf(index)}`}
                   >
                     <span className="flex h-5 items-center gap-2.5">

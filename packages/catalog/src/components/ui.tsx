@@ -1,5 +1,4 @@
 import * as React from "react";
-import { createPortal } from "react-dom";
 import { NavLink, Link, useLocation, useMatch, useResolvedPath } from "react-router-dom";
 
 import { JsonText } from "./json";
@@ -31,7 +30,7 @@ function resolveTone(tone?: BadgeTone): Tone {
 export function Badge(props: { children: React.ReactNode; tone?: BadgeTone; title?: string }) {
   return (
     <span
-      title={props.title}
+      data-tip={props.title}
       className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium leading-4 ${toneClasses[resolveTone(props.tone)]}`}
     >
       {props.children}
@@ -64,78 +63,13 @@ export function EntityChip(props: {
   title?: string;
 }) {
   return (
-    <Link to={props.to} title={props.title} className={`${CHIP_LINK_CLASS} gap-1.5`}>
+    <Link to={props.to} data-tip={props.title} className={`${CHIP_LINK_CLASS} gap-1.5`}>
       {props.kind && <KindIcon kind={props.kind} className="h-3.5 w-3.5 text-faint" />}
       {props.label && (
         <span className="shrink-0 font-sans text-faint first-letter:lowercase">{props.label}</span>
       )}
       <span className="min-w-0 [overflow-wrap:anywhere]">{props.children}</span>
     </Link>
-  );
-}
-
-/** Instant hover and focus tooltip, rendered in a portal so overflow never clips it. */
-export function HoverTooltip(props: {
-  label: string;
-  children: React.ReactNode;
-  className?: string;
-  /** For a label that names a picture, such as a status dot */
-  role?: "img";
-  /**
-   * Centred over what it describes, or starting at its left edge, for a small mark near the
-   * start of a row whose label should read across the row rather than spill to its left
-   */
-  align?: "center" | "start";
-}) {
-  const ref = React.useRef<HTMLSpanElement | null>(null);
-  const [tooltipPosition, setTooltipPosition] = React.useState<{
-    left: number;
-    top: number;
-  } | null>(null);
-
-  function showTooltip() {
-    const rect = ref.current?.getBoundingClientRect();
-
-    if (!rect) {
-      return;
-    }
-
-    setTooltipPosition({
-      left: props.align === "start" ? rect.left - 8 : rect.left + rect.width / 2,
-      top: rect.top,
-    });
-  }
-
-  function hideTooltip() {
-    setTooltipPosition(null);
-  }
-
-  return (
-    <span
-      ref={ref}
-      className={`relative inline-flex ${props.className || ""}`}
-      role={props.role}
-      aria-label={props.label}
-      onMouseEnter={showTooltip}
-      onMouseLeave={hideTooltip}
-      onFocus={showTooltip}
-      onBlur={hideTooltip}
-    >
-      {props.children}
-      {tooltipPosition &&
-        createPortal(
-          <span
-            className={`pointer-events-none fixed z-50 -translate-y-full whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs font-medium text-white shadow-pop dark:bg-slate-200 ${props.align === "start" ? "" : "-translate-x-1/2"}`}
-            style={{
-              left: tooltipPosition.left,
-              top: tooltipPosition.top - 8,
-            }}
-          >
-            {props.label}
-          </span>,
-          document.body,
-        )}
-    </span>
   );
 }
 
@@ -376,7 +310,7 @@ export function OverviewChipLink(props: { to: string; title?: string; children: 
   return (
     <Link
       to={props.to}
-      title={props.title}
+      data-tip={props.title}
       className={`${CHIP_LINK_CLASS} [overflow-wrap:anywhere]`}
     >
       {props.children}
@@ -418,7 +352,7 @@ export function OverviewMetaRow(props: { label: string; children?: React.ReactNo
   return (
     <div className={FACT_ROW_CLASS}>
       <dt className="caption leading-6">{props.label}</dt>
-      <dd className="flex min-h-6 min-w-0 flex-wrap items-center gap-1 text-[13px]">
+      <dd className="flex min-h-6 min-w-0 flex-wrap items-center gap-1 text-ui">
         {props.children}
       </dd>
     </div>
@@ -443,7 +377,7 @@ export function OverviewSection(props: {
         <h2 className="section-title">
           {props.title}
           {props.count !== undefined && (
-            <span className="ml-2 font-sans text-[13px] font-normal tabular-nums text-faint">
+            <span className="ml-2 font-sans text-ui font-normal tabular-nums text-faint">
               {props.count}
             </span>
           )}
@@ -468,7 +402,7 @@ export function EmptyState(props: {
       {props.kind && <KindIcon kind={props.kind} className="mb-4 h-6 w-6 text-faint" />}
       <p className="section-title max-w-lg [overflow-wrap:anywhere]">{props.title}</p>
       {props.description && (
-        <p className="mt-1.5 max-w-md text-[13px] leading-5 text-muted [overflow-wrap:anywhere] [text-wrap:balance]">
+        <p className="mt-1.5 max-w-md text-ui leading-5 text-muted [overflow-wrap:anywhere] [text-wrap:balance]">
           {props.description}
         </p>
       )}
@@ -480,42 +414,135 @@ export function EmptyState(props: {
 }
 
 const CONTROL_CLASS =
-  "inline-flex cursor-pointer items-center rounded-md font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50";
+  "inline-flex cursor-pointer items-center rounded-md font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50";
 
 /** A button, or a link that acts as one */
-export const BUTTON_CLASS = `${CONTROL_CLASS} h-8 gap-2 whitespace-nowrap border border-border bg-elevated px-3 text-[13px] text-text hover:border-edge hover:bg-raised`;
+export const BUTTON_CLASS = `${CONTROL_CLASS} pressable h-8 gap-2 whitespace-nowrap border border-border bg-elevated px-3 text-ui text-text hover:border-edge hover:bg-raised`;
 
 /** One of several choices, such as an environment or a filter. The chosen one takes the accent. */
 export function pillClass(active: boolean) {
-  return `${CONTROL_CLASS} h-8 gap-1.5 border px-2.5 text-[13px] ${
+  return `${CONTROL_CLASS} pressable h-8 gap-1.5 border px-2.5 text-ui ${
     active
       ? "border-transparent bg-accent-surface text-primary"
       : "border-border bg-elevated text-muted hover:border-edge hover:text-text"
   }`;
 }
 
-/** What a dialog floats over: the page, dimmed. Search and the shortcuts open in the same place. */
+/**
+ * What a dialog floats over: the page, dimmed. Search and the shortcuts open in the same place,
+ * and at once, since both are a key press away and used many times a day.
+ */
 export const OVERLAY_CLASS =
-  "fade-in fixed inset-0 z-50 flex items-start justify-center overscroll-contain bg-slate-950/40 px-4 pt-[12vh] dark:bg-black/60";
+  "fixed inset-0 z-50 flex items-start justify-center overscroll-contain bg-slate-950/40 px-4 pt-[12vh] dark:bg-black/60";
 
-export const DIALOG_CLASS = "pop-in w-full overflow-hidden rounded-xl bg-elevated shadow-pop";
+export const DIALOG_CLASS = "w-full overflow-hidden rounded-xl bg-elevated shadow-pop";
 
 /** A key of the keyboard */
-export function Key(props: { children: React.ReactNode }) {
+export function Key(props: { children: React.ReactNode; onDark?: boolean }) {
   return (
-    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-raised px-1 font-sans text-[11px] leading-none text-muted">
+    <kbd
+      className={`inline-flex items-center justify-center rounded px-1 font-sans text-2xs leading-none ${
+        props.onDark
+          ? "h-4 min-w-4 bg-white/15 text-white"
+          : "h-5 min-w-5 border border-border bg-raised text-muted"
+      }`}
+    >
       {props.children}
     </kbd>
   );
 }
 
-/** One segment of a small two or three way switch, whose track is `SEGMENTS_CLASS` */
-export function segmentClass(active: boolean) {
-  return `${CONTROL_CLASS} h-6 gap-1.5 !rounded px-2 text-xs ${
-    active ? "bg-elevated text-text shadow-soft dark:bg-slate-200" : "text-muted hover:text-text"
-  }`;
+/**
+ * A small switch between a few ways of seeing the same thing. What marks the chosen one slides
+ * to it, so the eye follows the choice rather than looks for it. A choice the address holds is a
+ * link, and any other is a button.
+ */
+export function Segments<Value extends string>(props: {
+  label: string;
+  value: Value;
+  options: Array<{ value: Value; label: React.ReactNode; to?: string }>;
+  onChange?: (value: Value) => void;
+}) {
+  const { value } = props;
+  const ref = React.useRef<HTMLDivElement | null>(null);
+
+  const markChosen = React.useCallback((slide: boolean) => {
+    const [mark, ...options] = [...(ref.current?.children || [])] as HTMLElement[];
+    const chosen = options.find((option) => option.dataset.chosen);
+    if (!mark || !chosen) return;
+    mark.style.transitionDuration = slide ? "" : "0s";
+    mark.style.width = `${chosen.offsetWidth}px`;
+    mark.style.transform = `translate(${chosen.offsetLeft}px, ${chosen.offsetTop}px)`;
+  }, []);
+
+  React.useLayoutEffect(() => markChosen(true), [markChosen, value]);
+
+  // The options also move without a choice, as when their font arrives or the row wraps
+  React.useEffect(() => {
+    if (!ref.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => markChosen(false));
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [markChosen]);
+
+  return (
+    <div
+      ref={ref}
+      role="group"
+      aria-label={props.label}
+      className="relative inline-flex shrink-0 flex-wrap rounded-md bg-raised p-0.5"
+    >
+      <span
+        aria-hidden="true"
+        className="absolute left-0 top-0 h-6 rounded bg-elevated shadow-soft transition-[transform,width] duration-200 ease-out dark:bg-slate-200"
+      />
+      {props.options.map((option) => {
+        const chosen = option.value === value;
+        const shared = {
+          "data-chosen": chosen || undefined,
+          className: `${CONTROL_CLASS} relative h-6 gap-1.5 !rounded px-2 text-xs transition-colors ${
+            chosen ? "text-text" : "text-muted hover:text-text"
+          }`,
+          children: option.label,
+        };
+        return option.to ? (
+          <Link
+            key={option.value}
+            to={option.to}
+            replace
+            aria-current={chosen ? "true" : undefined}
+            {...shared}
+          />
+        ) : (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={chosen}
+            onClick={() => props.onChange?.(option.value)}
+            {...shared}
+          />
+        );
+      })}
+    </div>
+  );
 }
-export const SEGMENTS_CLASS = "inline-flex shrink-0 rounded-md bg-raised p-0.5";
+
+/** Closes what Escape closes, and says so where there is a keyboard to press it on */
+export function CloseButton(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      {...props}
+      type="button"
+      aria-label="Close"
+      className="flex shrink-0 cursor-pointer items-center justify-center rounded text-muted outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:h-10 pointer-coarse:w-10"
+    >
+      <span className="flex pointer-coarse:hidden">
+        <Key>Esc</Key>
+      </span>
+      <Icon name="close" className="hidden h-4 w-4 pointer-coarse:block" />
+    </button>
+  );
+}
 
 /** How much of the whole, always beside its number. Sky, since a rollout is an amount and no status. */
 export function Meter(props: { value: number; colorClass?: string; className?: string }) {
@@ -552,7 +579,7 @@ export function Notice(props: {
   return (
     <div
       role={props.role}
-      className={`flex gap-3 rounded-lg border px-4 py-3 text-[13px] leading-5 text-text ${tones[tone]} ${props.className || ""}`}
+      className={`flex gap-3 rounded-lg border px-4 py-3 text-ui leading-5 text-text ${tones[tone]} ${props.className || ""}`}
     >
       <Icon name={tone === "info" ? "info" : "warning"} className="mt-0.5 h-4 w-4" />
       <div className="min-w-0 flex-1">
@@ -565,6 +592,18 @@ export function Notice(props: {
   );
 }
 
+/**
+ * For a field that looks for keys: a browser has nothing to complete, correct or underline there,
+ * and a password manager nothing to fill in.
+ */
+export const SEARCH_INPUT = {
+  autoComplete: "off",
+  autoCorrect: "off",
+  autoCapitalize: "off",
+  spellCheck: false,
+  "data-1p-ignore": "",
+} as const;
+
 /** The search field of a list */
 export function SearchField(
   props: Omit<React.InputHTMLAttributes<HTMLInputElement>, "size"> & { size?: "sm" | "md" },
@@ -572,10 +611,11 @@ export function SearchField(
   const { className = "", size = "md", ...input } = props;
   return (
     <label
-      className={`flex items-center gap-2 rounded-md border border-border bg-elevated text-[13px] text-faint transition-colors focus-within:border-accent focus-within:ring-1 focus-within:ring-accent hover:border-edge ${size === "sm" ? "h-7 px-2" : "h-8 px-2.5"} ${className}`}
+      className={`flex items-center gap-2 rounded-md border border-border bg-elevated text-ui text-faint transition-colors focus-within:border-accent focus-within:ring-1 focus-within:ring-accent hover:border-edge ${size === "sm" ? "h-7 px-2" : "h-8 px-2.5"} ${className}`}
     >
       <Icon name="search" className="h-3.5 w-3.5" />
       <input
+        {...SEARCH_INPUT}
         {...input}
         className="h-full min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint max-sm:text-base [&::-webkit-search-cancel-button]:appearance-none"
       />
@@ -586,9 +626,7 @@ export function SearchField(
 /** How many a section holds, beside its title */
 export function CountBadge(props: { children: React.ReactNode }) {
   return (
-    <span className="font-sans text-[13px] font-normal tabular-nums text-faint">
-      {props.children}
-    </span>
+    <span className="font-sans text-ui font-normal tabular-nums text-faint">{props.children}</span>
   );
 }
 
@@ -609,20 +647,20 @@ export function PageHeader(props: {
         <div className="group flex min-w-0 items-center gap-2">
           <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">{props.title}</h1>
           {props.count !== undefined && (
-            <span className="mt-1.5 text-[15px] tabular-nums leading-6 text-faint">
+            <span className="mt-1.5 text-lead tabular-nums leading-6 text-faint">
               {props.count}
             </span>
           )}
           {props.titleAction ? <div className="shrink-0">{props.titleAction}</div> : null}
         </div>
         {props.lead && (
-          <p className="mt-1 max-w-[75ch] text-[15px] leading-6 text-text [overflow-wrap:anywhere] [text-wrap:pretty]">
+          <p className="mt-1 max-w-[75ch] text-lead leading-6 text-text [overflow-wrap:anywhere] [text-wrap:pretty]">
             {props.lead}
           </p>
         )}
         {props.description && (
           <div
-            className={`min-w-0 text-[13px] leading-5 text-muted [overflow-wrap:anywhere] ${props.lead ? "mt-2" : "mt-1"}`}
+            className={`min-w-0 text-ui leading-5 text-muted [overflow-wrap:anywhere] ${props.lead ? "mt-2" : "mt-1"}`}
           >
             {props.description}
           </div>
@@ -657,7 +695,7 @@ function moveFocusBetweenLinks(event: React.KeyboardEvent<HTMLElement>) {
 }
 
 const TAB_CLASS =
-  "relative inline-flex h-10 shrink-0 items-center whitespace-nowrap text-[13px] font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 focus-visible:text-text focus-visible:after:bg-slate-400";
+  "relative inline-flex h-10 shrink-0 items-center whitespace-nowrap text-ui font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 focus-visible:text-text focus-visible:after:bg-slate-400";
 
 function TabItem(props: { to: string; label: string; count?: number; search?: string }) {
   const resolved = useResolvedPath(props.to);
@@ -669,7 +707,7 @@ function TabItem(props: { to: string; label: string; count?: number; search?: st
     return (
       <span
         aria-disabled="true"
-        title="Nothing to show"
+        data-tip="Nothing to show"
         className={`${TAB_CLASS} cursor-default text-slate-400`}
       >
         {props.label}

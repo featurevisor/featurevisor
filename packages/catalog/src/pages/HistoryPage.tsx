@@ -181,7 +181,7 @@ function CommitSubject(props: { entry: HistoryEntry; commitUrl?: string }) {
   const title = `${entry.commit.slice(0, 7)} by ${entry.author}, ${formatFullTimestamp(entry.timestamp)}`;
   if (!props.commitUrl) {
     return (
-      <span title={title} className="text-text [overflow-wrap:anywhere]">
+      <span data-tip={title} className="text-text [overflow-wrap:anywhere]">
         {subject}
       </span>
     );
@@ -191,7 +191,7 @@ function CommitSubject(props: { entry: HistoryEntry; commitUrl?: string }) {
       href={props.commitUrl.replace("{{hash}}", entry.commit)}
       target="_blank"
       rel="noreferrer"
-      title={`Open commit ${title}`}
+      data-tip={`Open commit ${title}`}
       className="rounded text-text decoration-slate-400 underline-offset-2 outline-none [overflow-wrap:anywhere] hover:underline focus-visible:ring-2 focus-visible:ring-accent"
     >
       {subject}
@@ -229,10 +229,10 @@ function CommitRow(props: {
   const shared = getSharedPlaces(entities, props.setKey);
 
   return (
-    <li className="grid grid-cols-[4.25rem_0.5625rem_minmax(0,1fr)] gap-x-3 text-[13px] leading-6">
+    <li className="grid grid-cols-[4.25rem_0.5625rem_minmax(0,1fr)] gap-x-3 text-ui leading-6">
       <div className="pt-1 text-right">
         {day && (
-          <span title={day.full} className="whitespace-nowrap tabular-nums">
+          <span data-tip={day.full} className="whitespace-nowrap tabular-nums">
             <span className="sr-only">{day.full}</span>
             <span aria-hidden="true">
               {day.weekday && <span className="mr-1.5 text-xs text-faint">{day.weekday}</span>}
@@ -275,7 +275,7 @@ function CommitRow(props: {
                   type="button"
                   aria-expanded={open}
                   aria-controls={open ? id : undefined}
-                  title={`Changed ${summarizeHistoryEntities(entities)}`}
+                  data-tip={`Changed ${summarizeHistoryEntities(entities)}`}
                   onClick={() => setOpen((current) => !current)}
                   className="inline-flex h-6 cursor-pointer items-center gap-0.5 rounded px-1.5 text-xs tabular-nums text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
                 >
@@ -295,13 +295,17 @@ function CommitRow(props: {
               </span>
             )}
             {props.showAuthor && (
-              <span className="min-w-0 truncate text-muted @3xl:w-28" title={entry.author}>
+              <span
+                className="min-w-0 truncate text-muted @3xl:w-28"
+                data-tip={entry.author}
+                data-tip-cut=""
+              >
                 {entry.author}
               </span>
             )}
             <time
               dateTime={entry.timestamp}
-              title={formatFullTimestamp(entry.timestamp)}
+              data-tip={formatFullTimestamp(entry.timestamp)}
               className="tabular-nums @3xl:min-w-10 @3xl:text-right"
             >
               {formatTime(entry.timestamp)}
@@ -406,7 +410,7 @@ export function HistoryTimeline(props: {
       <EmptyState
         kind="history"
         title="No history yet"
-        description="Commits that change definitions show here, read from the project's Git history."
+        description="Commits that change definitions show here, read from the project’s Git history."
       />
     );
   }
@@ -434,7 +438,7 @@ export function HistoryTimeline(props: {
     <div className="@container">
       {/* A filter only sees loaded pages, so say how far back it looked */}
       {matches && (
-        <p className="mb-4 text-[13px] leading-5 text-muted" aria-live="polite">
+        <p className="mb-4 text-ui leading-5 text-muted" aria-live="polite">
           {period
             ? `${shown.length} of ${within.length} commits match.`
             : `${shown.length} of the ${entries.length} most recent commits match.`}
@@ -571,7 +575,7 @@ export function HistoryPage() {
       <PageHeader
         title={setKey ? `History of ${setKey}` : "History"}
         count={commits}
-        description="What changed in the project's definitions, commit by commit"
+        description="What changed in the project’s definitions, commit by commit"
       />
       <div className="page-x pb-10">
         <div ref={chartRef} className="min-h-41 pt-3">
@@ -608,7 +612,7 @@ export function HistoryPage() {
             <button
               type="button"
               onClick={() => update("period")}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-accent-surface px-2.5 text-[13px] text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-accent-surface px-2.5 text-ui text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {describePeriodRange(period)}
               <Icon name="close" className="h-3.5 w-3.5" />

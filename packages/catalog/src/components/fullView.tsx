@@ -171,7 +171,9 @@ export function FullViewDialog(props: {
               type="button"
               onClick={onClose}
               aria-label={props.closeLabel ?? "Close the full view"}
-              title="Close (Esc)"
+              data-tip="Close"
+              data-tip-keys="Esc"
+              data-tip-side="bottom"
               className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
             >
               <Icon name="close" />
@@ -183,8 +185,4 @@ export function FullViewDialog(props: {
     </div>,
     document.body,
   );
-}
-
-export function isMac() {
-  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 }

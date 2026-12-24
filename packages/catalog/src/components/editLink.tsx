@@ -1,7 +1,7 @@
 import { useCatalog } from "../context/CatalogContext";
 import type { EntityDetail } from "../types";
 import { Icon } from "./icons";
-import { MENU_ITEM_CLASS, POPOVER_CLASS, useMenu } from "./menu";
+import { MENU_ITEM_CLASS, Popover, useMenu } from "./menu";
 
 const providerNames: Record<string, string> = {
   github: "GitHub",
@@ -23,7 +23,7 @@ function getProposeTitle(
         : branch
           ? `on ${branch}`
           : "";
-  return `Opens the file in ${provider || "your Git host"}'s editor ${where}, where you can propose the change for review`
+  return `Opens the file in ${provider || "your Git host"}’s editor ${where}, where you can propose the change for review`
     .replace(/\s+,/, ",")
     .replace(/\s+/g, " ");
 }
@@ -58,7 +58,7 @@ export function EditLink(props: {
   const editors = (manifest.dev?.editors || []).filter((editor) => props.editLinks?.[editor.id]);
 
   const splitButtonClass =
-    "inline-flex h-8 cursor-pointer items-center border border-border bg-elevated text-[13px] font-medium text-text outline-none transition-colors hover:border-edge hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent";
+    "inline-flex h-8 cursor-pointer items-center border border-border bg-elevated text-ui font-medium text-text outline-none transition-colors hover:border-edge hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent";
 
   // One split button: the first action is the button, the rest sit behind the caret.
   // Local serve mode leads with the editor, static exports with the Git host's view.
@@ -113,7 +113,7 @@ export function EditLink(props: {
     <div ref={menu.containerRef} className="relative inline-flex">
       <a
         href={primary.href}
-        title={primary.title}
+        data-tip={primary.title}
         {...externalProps(primary.external)}
         className={`${splitButtonClass} px-3 ${hasMenu ? "rounded-l-md" : "rounded-md"}`}
       >
@@ -128,19 +128,20 @@ export function EditLink(props: {
           <Icon name="chevronDown" className="h-3.5 w-3.5 text-faint" />
         </button>
       )}
-      {menu.open && (
-        <div
-          {...menu.menuProps}
-          // At least as wide as the button and caret, so the menu reads as part of the control
-          className={`absolute right-0 top-full z-40 mt-1.5 min-w-full ${POPOVER_CLASS}`}
-        >
+      <Popover
+        {...menu.menuProps}
+        align="right"
+        // At least as wide as the button and caret, so the menu reads as part of the control
+        className="min-w-full p-1"
+      >
+        <>
           {menuItems.map((item) => (
             <a
               key={item.key}
               role="menuitem"
               tabIndex={-1}
               href={item.href}
-              title={item.title}
+              data-tip={item.title}
               {...externalProps(item.external)}
               className={MENU_ITEM_CLASS}
               onClick={() => menu.close(false)}
@@ -172,8 +173,8 @@ export function EditLink(props: {
               ))}
             </>
           )}
-        </div>
-      )}
+        </>
+      </Popover>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import * as React from "react";
 
+import { getLastKey } from "../platform";
 import { Icon, type IconName } from "./icons";
+import { usePresence } from "./presence";
 
 /**
  * A button and the menu it opens. Arrow keys move between items and wrap, Home and End jump, a
@@ -73,6 +75,7 @@ export function useMenu(label: string) {
       },
     },
     menuProps: {
+      open,
       ref: menuRef,
       id,
       role: "menu",
@@ -101,11 +104,44 @@ export function useMenu(label: string) {
   };
 }
 
-/** The surface of anything that floats: a menu, a list of suggestions, a filter's choices */
-export const POPOVER_CLASS = "pop-in overflow-hidden rounded-lg bg-elevated p-1 shadow-pop";
+/** As long as `pop-out` takes */
+const LEAVE = 90;
+
+/**
+ * What a button opens beneath it: a menu, or a filter's choices. It grows from the button's
+ * corner and fades when it closes, showing what it last held. While it leaves, nothing in it can
+ * be reached, and with the keyboard it comes and goes at once.
+ */
+export function Popover(
+  props: React.HTMLAttributes<HTMLDivElement> & {
+    open: boolean;
+    align?: "left" | "right";
+    ref?: React.Ref<HTMLDivElement>;
+  },
+) {
+  const { open, align = "left", className = "", children, role, ...rest } = props;
+  const { present, leaving } = usePresence(open, LEAVE);
+  const instant = React.useMemo(() => open && getLastKey() !== undefined, [open]);
+  const held = React.useRef(children);
+  if (open) held.current = children;
+  if (!present) return null;
+
+  return (
+    <div
+      {...rest}
+      role={leaving ? "presentation" : role}
+      inert={leaving}
+      className={`absolute top-full z-40 mt-1.5 overflow-hidden rounded-lg bg-elevated shadow-pop ${
+        align === "right" ? "right-0 origin-top-right" : "left-0 origin-top-left"
+      } ${leaving ? "pop-out" : instant ? "" : "pop-in"} ${className}`}
+    >
+      {held.current}
+    </div>
+  );
+}
 
 export const MENU_ITEM_CLASS =
-  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded px-2 py-1.5 text-left text-[13px] leading-5 text-muted outline-none hover:bg-raised hover:text-text focus:bg-raised focus:text-text";
+  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded px-2 py-1.5 text-left text-ui leading-5 text-muted outline-none hover:bg-raised hover:text-text focus:bg-raised focus:text-text pointer-coarse:py-2.5";
 
 /**
  * One value out of several, such as a sort order or an environment: a button that says the
@@ -134,7 +170,7 @@ export function SelectMenu<Value extends string>(props: {
       <button
         {...menu.buttonProps}
         aria-label={`${props.label}: ${chosen?.label ?? props.value}`}
-        className={`inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+        className={`inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
           props.className ??
           "px-2 text-muted hover:bg-raised hover:text-text aria-expanded:bg-raised aria-expanded:text-text"
         }`}
@@ -143,12 +179,13 @@ export function SelectMenu<Value extends string>(props: {
         {props.children ?? <span className="min-w-0 truncate">{chosen?.label ?? props.value}</span>}
         <Icon name="chevronDown" className="h-3.5 w-3.5 text-faint" />
       </button>
-      {menu.open && (
-        <div
-          {...menu.menuProps}
-          className={`absolute top-full z-40 mt-1.5 max-h-80 min-w-44 overflow-y-auto overscroll-contain ${props.align === "right" ? "right-0 origin-top-right" : "left-0 origin-top-left"} ${POPOVER_CLASS} ${props.menuClassName || ""}`}
-        >
-          {props.options.map((option) => (
+      <Popover
+        {...menu.menuProps}
+        align={props.align}
+        className={`max-h-80 min-w-44 overflow-y-auto overscroll-contain p-1 ${props.menuClassName || ""}`}
+      >
+        {menu.open &&
+          props.options.map((option) => (
             <button
               key={option.value}
               type="button"
@@ -169,8 +206,7 @@ export function SelectMenu<Value extends string>(props: {
               />
             </button>
           ))}
-        </div>
-      )}
+      </Popover>
     </div>
   );
 }

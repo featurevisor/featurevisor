@@ -803,7 +803,7 @@ const COLUMNS = {
     cell: (entity) => (
       <code
         className="font-mono text-xs"
-        title={
+        data-tip={
           entity.variableType === "json" && entity.isComposed ? DECODED_JSON_DESCRIPTION : undefined
         }
       >
@@ -827,7 +827,7 @@ const COLUMNS = {
     className: "hidden w-36 @7xl:block",
     cell: (entity) =>
       entity.tags?.length ? (
-        <span title={entity.tags.map((tag) => `#${tag}`).join(" ")}>
+        <span data-tip={entity.tags.map((tag) => `#${tag}`).join(" ")} data-tip-cut="">
           {shorten(
             sortValues(entity.tags).map((tag) => `#${tag}`),
             2,
@@ -840,7 +840,9 @@ const COLUMNS = {
     className: "hidden w-32 @5xl:block",
     cell: (entity) =>
       entity.owners?.length ? (
-        <span title={entity.owners.join(", ")}>{shorten(entity.owners)}</span>
+        <span data-tip={entity.owners.join(", ")} data-tip-cut="">
+          {shorten(entity.owners)}
+        </span>
       ) : null,
   },
   requiredBy: {
@@ -925,7 +927,7 @@ function RowName(props: {
       <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1 @3xl:flex-nowrap">
         <span
           translate="no"
-          className="min-w-0 font-mono text-[13px] font-medium leading-5 text-text [overflow-wrap:anywhere] @3xl:truncate @3xl:[&_wbr]:hidden"
+          className="min-w-0 font-mono text-ui font-medium leading-5 text-text [overflow-wrap:anywhere] @3xl:truncate @3xl:[&_wbr]:hidden"
         >
           {namespace && <span className="font-normal text-faint">{namespace}</span>}
           <EntityKey value={rest} />
@@ -933,7 +935,7 @@ function RowName(props: {
         {props.badges}
       </div>
       {props.description && (
-        <p className="min-w-0 truncate text-[13px] leading-5 text-muted @3xl:flex-1 @3xl:basis-28">
+        <p className="min-w-0 truncate text-ui leading-5 text-muted @3xl:flex-1 @3xl:basis-28">
           {props.description}
         </p>
       )}
@@ -963,13 +965,13 @@ const ListRow = React.memo(function ListRow(props: {
       to={getEntityRoute(type, entity.key, setKey)}
       onMouseEnter={() => prefetchEntityDetail(type, entity.key, setKey)}
       onFocus={() => prefetchEntityDetail(type, entity.key, setKey)}
-      title={getRowHint(entity)}
+      data-tip={getRowHint(entity)}
       data-row=""
       className={LIST_ROW_CLASS}
     >
       <div className="flex min-w-0 flex-1 items-start gap-3">
         {type === "feature" && (
-          <EnvironmentDot summary={entity} line="font-mono text-[13px] leading-5" />
+          <EnvironmentDot summary={entity} line="font-mono text-ui leading-5" />
         )}
         <RowName
           entityKey={entity.key}
@@ -986,7 +988,7 @@ const ListRow = React.memo(function ListRow(props: {
       {props.columns.map((column) => (
         <span
           key={column.label}
-          className={`${column.className} shrink-0 truncate text-[13px] leading-5 text-muted`}
+          className={`${column.className} shrink-0 truncate text-ui leading-5 text-muted`}
         >
           <ColumnValue column={column} entity={entity} />
         </span>
@@ -1051,15 +1053,15 @@ function TestListRow(props: {
       </div>
       {entity.testPassed !== undefined && (
         <span
-          className={`flex shrink-0 items-center gap-1.5 text-[13px] leading-5 ${entity.testPassed ? "text-success" : "text-danger"}`}
+          className={`flex shrink-0 items-center gap-1.5 text-ui leading-5 ${entity.testPassed ? "text-success" : "text-danger"}`}
         >
           <Icon name={entity.testPassed ? "check" : "close"} className="h-3.5 w-3.5" />
           {outcome || (entity.testPassed ? "Passed" : "Failed")}
         </span>
       )}
       <span
-        title={`${count} ${count === 1 ? unit : `${unit}s`}`}
-        className="hidden w-16 shrink-0 text-right text-[13px] tabular-nums leading-5 text-muted @xl:block"
+        data-tip={`${count} ${count === 1 ? unit : `${unit}s`}`}
+        className="hidden w-16 shrink-0 text-right text-ui tabular-nums leading-5 text-muted @xl:block"
       >
         {count}
         <span className="sr-only"> {count === 1 ? unit : `${unit}s`}</span>
@@ -1082,11 +1084,11 @@ function RowDateValue(props: { entity: EntitySummary; date: RowDate }) {
   const commit = props.entity[props.date];
 
   return (
-    <span className={`${DATE_COLUMN_CLASS} text-[13px] tabular-nums leading-5 text-muted`}>
+    <span className={`${DATE_COLUMN_CLASS} text-ui tabular-nums leading-5 text-muted`}>
       {commit && (
         <time
           dateTime={commit.timestamp}
-          title={`${ROW_DATE_LABELS[props.date]} ${formatFullTimestamp(commit.timestamp)} by ${commit.author}`}
+          data-tip={`${ROW_DATE_LABELS[props.date]} ${formatFullTimestamp(commit.timestamp)} by ${commit.author}`}
         >
           {formatRelative(commit.timestamp)}
         </time>
@@ -1371,7 +1373,7 @@ export function ListPage() {
             <>
               {filtered.length === total ? total : `${filtered.length} of ${total}`}
               {elsewhere.length > 0 && (
-                <span className="text-[13px]">
+                <span className="text-ui">
                   {elsewhere.map((other, position) => (
                     <React.Fragment key={other.type}>
                       {position === 0
@@ -1404,7 +1406,7 @@ export function ListPage() {
                 searchToFql(type as QuerySubject, query),
               )}
               className={BUTTON_CLASS}
-              title="This list as an FQL report, its search written as conditions"
+              data-tip="This list as an FQL report, its search written as conditions"
             >
               <KindIcon kind="query" className="h-3.5 w-3.5 text-faint" />
               Open in Query
@@ -1481,7 +1483,7 @@ export function ListPage() {
               <EmptyState
                 title={
                   <>
-                    No {plural} match <span className="font-mono text-[13px]">{query.trim()}</span>
+                    No {plural} match <span className="font-mono text-ui">{query.trim()}</span>
                   </>
                 }
                 description="Try a shorter search, or fewer filters."

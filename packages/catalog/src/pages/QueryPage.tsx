@@ -6,7 +6,8 @@ import type { DatafileContent } from "@featurevisor/types";
 import { CatalogNotFoundError, fetchDatafile, fetchEntityDetail } from "../api";
 import { useCatalog } from "../context/CatalogContext";
 import { decodeRouteSegment, getEntityRoute } from "../entityTypes";
-import { FullViewDialog, isMac, useFocusOnClose, useFullView } from "../components/fullView";
+import { FullViewDialog, useFocusOnClose, useFullView } from "../components/fullView";
+import { isMac } from "../platform";
 import { Icon } from "../components/icons";
 import { TOKEN_CLASSES } from "../components/trees";
 import { variationColor } from "../components/variations";
@@ -395,8 +396,8 @@ export function QueryPage() {
         setHelping(true);
       }}
       aria-label="Open the FQL cheat sheet"
-      title="Cheat sheet"
-      className={`${TOOL_BUTTON_CLASS} text-[13px] font-medium`}
+      data-tip="Cheat sheet"
+      className={`${TOOL_BUTTON_CLASS} text-ui font-medium`}
     >
       ?
     </button>
@@ -418,7 +419,7 @@ export function QueryPage() {
               type="button"
               onClick={open}
               aria-label="Open the query in a full view"
-              title="Full view"
+              data-tip="Full view"
               className={`${TOOL_BUTTON_CLASS} [&>svg]:h-3.5 [&>svg]:w-3.5`}
             >
               <Icon name="expand" />
@@ -577,7 +578,7 @@ function ExamplesMenu(props: {
                     }}
                     className="block w-full cursor-pointer rounded px-2.5 py-1.5 text-left hover:bg-raised focus-visible:bg-raised focus-visible:outline-none"
                   >
-                    <span className="block text-[13px] font-medium leading-5 text-text">
+                    <span className="block text-ui font-medium leading-5 text-text">
                       {example.title}
                     </span>
                     {example.about && (
@@ -595,7 +596,7 @@ function ExamplesMenu(props: {
 }
 
 const EDITOR_TEXT =
-  "m-0 px-4 py-3 font-mono text-[13px] leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]";
+  "m-0 px-4 py-3 font-mono text-ui leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]";
 
 /** A wavy line under what an error is about, as editors mark them */
 const ERROR_MARK =
@@ -900,7 +901,7 @@ function Errors(props: {
   if (!props.errors.length) return null;
   return (
     <ul
-      className={`space-y-1 rounded-lg bg-rose-50 px-4 py-3 text-[13px] leading-5 text-rose-800 transition-opacity ${props.outdated ? "opacity-50" : ""}`}
+      className={`space-y-1 rounded-lg bg-rose-50 px-4 py-3 text-ui leading-5 text-rose-800 transition-opacity ${props.outdated ? "opacity-50" : ""}`}
     >
       {props.errors.map((error, index) => {
         const where = `Line ${error.line}, column ${error.column}:`;
@@ -911,7 +912,7 @@ function Errors(props: {
               <button
                 type="button"
                 onClick={() => props.onSelect!(error)}
-                title="Select it in the query"
+                data-tip="Select it in the query"
                 className="cursor-pointer rounded-sm font-medium underline decoration-rose-300 underline-offset-2 outline-none hover:decoration-rose-600 focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {where}
@@ -1103,7 +1104,7 @@ function Summary(props: { result: Result; name?: string }) {
           Some features bucket by <CodeList items={missing} />, which CONTEXT does not give, so they
           read as shares. Add{" "}
           {missing.length === 1 && !/ (and|or) /.test(missing[0]) ? "it" : "them"} to CONTEXT for
-          one context's answer everywhere.
+          one context’s answer everywhere.
         </p>
       )}
     </div>
@@ -1144,7 +1145,7 @@ function ValueView(props: {
         type="button"
         onClick={() => props.onWhy(value.cell!)}
         className="cursor-pointer rounded text-left font-mono text-xs text-text outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        title="Why?"
+        data-tip="Why?"
       >
         {value.text || CELL_PLACEHOLDER}
       </button>
@@ -1167,7 +1168,7 @@ function ValueView(props: {
     return (
       <Link
         to={getEntityRoute(value.link.type, value.link.key, props.setKey)}
-        className="font-mono text-[13px] font-medium text-text underline-offset-2 hover:text-primary hover:underline"
+        className="font-mono text-ui font-medium text-text underline-offset-2 hover:text-primary hover:underline"
       >
         <EntityKey value={value.link.key} className="[text-wrap:balance]" />
       </Link>
@@ -1194,7 +1195,7 @@ function ValueView(props: {
     // The day is what a table compares, and the moment shows on hover
     const day = /^\d{4}-\d{2}-\d{2}/.exec(value.text)?.[0];
     return (
-      <span className="whitespace-nowrap tabular-nums" title={value.text}>
+      <span className="whitespace-nowrap tabular-nums" data-tip={value.text} data-tip-cut="">
         {day ?? value.text}
       </span>
     );
@@ -1216,7 +1217,7 @@ function ValueView(props: {
 
 /** A heading cell. Headings that show keys keep their case, the rest are small capitals. */
 const thBase = "border-b border-border px-4 py-2 text-left text-xs font-medium text-faint";
-const tdClass = "border-b border-border px-4 py-2 align-top text-[13px] leading-5";
+const tdClass = "border-b border-border px-4 py-2 align-top text-ui leading-5";
 const sticky = "sticky left-0 bg-elevated";
 /** Keys stay wide enough to read, and a long one breaks between its words */
 const keyClass = "min-w-[12rem]";
@@ -1230,7 +1231,7 @@ function Heading(props: { column: ResultColumn; setKey?: string }) {
     <>
       <Link
         to={getEntityRoute(heading.entity.type, heading.entity.key, props.setKey)}
-        className="font-mono text-[13px] font-medium text-text underline-offset-2 hover:text-primary hover:underline"
+        className="font-mono text-ui font-medium text-text underline-offset-2 hover:text-primary hover:underline"
       >
         <EntityKey value={heading.entity.key} />
       </Link>
@@ -1396,10 +1397,10 @@ function CellView(props: { cell: Cell; onClick: () => void; variations: string[]
       type="button"
       onClick={props.onClick}
       className="cursor-pointer rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-accent"
-      title={varies ? `Varies with ${cell.why.depends!.join(", ")}. Why?` : "Why?"}
+      data-tip={varies ? `Varies with ${cell.why.depends!.join(", ")}. Why?` : "Why?"}
     >
       {body}
-      {varies ? <span className="ml-1.5 text-[11px] font-medium text-faint">varies</span> : null}
+      {varies ? <span className="ml-1.5 text-2xs font-medium text-faint">varies</span> : null}
     </button>
   );
 }
@@ -1448,7 +1449,7 @@ function WhyPanel(props: { title: string; cell: Cell; why: Why; onClose: () => v
   }
   if (why.percentage !== undefined)
     facts.push([
-      why.requires?.length ? "Share" : "Rule's rollout",
+      why.requires?.length ? "Share" : "Rule’s rollout",
       `${why.percentage}% of this audience`,
     ]);
   if (why.split) {
@@ -1484,7 +1485,7 @@ function WhyPanel(props: { title: string; cell: Cell; why: Why; onClose: () => v
         . This is the value at one place in{" "}
         {features.length === 1 ? "its rollout" : "their rollouts"}. Write <code>AT</code>, such as{" "}
         <code>AT 75</code>, or a context with what{" "}
-        {features.length === 1 ? "it buckets" : "they bucket"} by, to read one context's.
+        {features.length === 1 ? "it buckets" : "they bucket"} by, to read one context’s.
       </span>,
     ]);
   }
@@ -1498,7 +1499,7 @@ function WhyPanel(props: { title: string; cell: Cell; why: Why; onClose: () => v
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="caption">Why</div>
-          <div className="truncate text-[13px] font-medium leading-5 text-text">{props.title}</div>
+          <div className="truncate text-ui font-medium leading-5 text-text">{props.title}</div>
         </div>
         <button
           type="button"

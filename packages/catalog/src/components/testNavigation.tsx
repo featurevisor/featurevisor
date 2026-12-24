@@ -56,7 +56,7 @@ export function TestReferences(props: {
     <section className="space-y-3">
       <h3
         className={props.entity ? "caption" : "section-title"}
-        title="Declared references, not test results or proof of coverage"
+        data-tip="Declared references, not test results or proof of coverage"
       >
         {props.entity ? "Referenced here through" : "What it checks"}
       </h3>
@@ -92,7 +92,7 @@ function ReferenceRow(props: {
   const testKey = test.key || (isScenario ? test.scenario : "");
 
   return (
-    <li className="px-4 py-2.5 text-[13px] leading-5">
+    <li className="px-4 py-2.5 text-ui leading-5">
       <div className="grid gap-x-6 gap-y-0.5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_14rem]">
         {props.named && (
           <Link
@@ -159,7 +159,7 @@ export function RelatedScenarios(props: {
   if (!props.scenarios.length) return null;
   return (
     <details className="card p-4">
-      <summary className="cursor-pointer text-[13px] font-medium">
+      <summary className="cursor-pointer text-ui font-medium">
         Related tests through dependencies ({props.scenarios.length})
       </summary>
       <p className="mt-3 text-sm text-muted">
@@ -171,7 +171,7 @@ export function RelatedScenarios(props: {
         {props.scenarios.map((scenario) => (
           <li key={scenario.key} className="space-y-1">
             <Link
-              className="font-mono text-[13px] text-primary hover:underline [overflow-wrap:anywhere]"
+              className="font-mono text-ui text-primary hover:underline [overflow-wrap:anywhere]"
               to={getEntityRoute("test", scenario.key, props.setKey)}
             >
               {scenario.key}

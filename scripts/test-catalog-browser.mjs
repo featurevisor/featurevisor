@@ -812,7 +812,7 @@ async function runCase({ base, hash, sets, environments }, index) {
       );
       // Feature boxes in the map carry the same dot as their list rows, inside on the left
       const mapDot = (key, label) =>
-        "[...document.querySelectorAll('[data-dependency-map] a')].some(a => a.title.startsWith(" +
+        "[...document.querySelectorAll('[data-dependency-map] a')].some(a => a.dataset.tip?.startsWith(" +
         json(key + "\n") +
         ") && a.firstElementChild?.querySelector('[role=img]')?.getAttribute('aria-label') === " +
         json(label) +
@@ -1446,7 +1446,7 @@ async function runMetadata(sets) {
     );
 
     // the owner links to everything that owner owns
-    await click('a[title="Everything checkout-team owns"]');
+    await click('a[data-tip="Everything checkout-team owns"]');
     await waitFor("location.search.includes('owner')", "The owner filter opens");
     await waitFor(listed(featureKey), "The owner's feature is listed");
     assert.equal(await evaluate(listed("mobileOnly")), false);
@@ -1640,7 +1640,7 @@ async function runInteractions() {
         ".textContent === 'Propose change'",
       "ArrowDown opens the menu on its first item",
     );
-    assert.match(await evaluate(active + ".title"), /on main, where you can propose/);
+    assert.match(await evaluate(active + ".dataset.tip"), /on main, where you can propose/);
     await press("ArrowDown");
     await waitFor(active + ".textContent === 'Propose change'", "Arrow keys wrap within the menu");
     await press("Escape");
@@ -1713,6 +1713,109 @@ async function runInteractions() {
     console.log("PASS keyboard, focus and collapsed permalink interactions");
   } finally {
     unlisten();
+    await cdp.send("Page.navigate", { url: "about:blank" });
+    await server.close();
+    server = undefined;
+  }
+}
+
+/** What a pointer and a finger do: tooltips, a menu that closes, the theme and the phone's drawer */
+async function runPointer() {
+  const directory = join(temporary, "pointer");
+  const data = fixture(directory, { base: "/", sets: false, environments: true });
+  await exportQuietly(data, directory, { browserRouter: true });
+  server = await startServer(data, directory, false);
+  const errors = [];
+  const unlisten = cdp.listen(({ method, params }) => {
+    if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails);
+  });
+  const tooltip = "document.querySelector('[role=tooltip]')";
+  const centreOf = (selector) =>
+    evaluate(
+      "(() => { const box = document.querySelector(" +
+        json(selector) +
+        ").getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()",
+    );
+  const mouse = (type, point, button = "none") =>
+    cdp.send("Input.dispatchMouseEvent", { type, ...point, button, clickCount: 1 });
+  const touch = (type, x) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ x, y: 560 }],
+    });
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  try {
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await cdp.send("Page.navigate", { url: server.origin + "/features" });
+    const sidebarButton = '[aria-label="Collapse sidebar"]';
+    const themeButton = '[aria-label^="Theme:"]';
+    await waitFor("Boolean(document.querySelector(" + json(sidebarButton) + "))");
+
+    // The first tooltip waits, so that crossing the page opens none, and its neighbour does not
+    await mouse("mouseMoved", { x: 600, y: 600 });
+    await mouse("mouseMoved", await centreOf(sidebarButton));
+    assert.equal(await evaluate("Boolean(" + tooltip + ")"), false, "The first tooltip waits");
+    await waitFor("Boolean(" + tooltip + ")", "The tooltip shows once the pointer rests");
+    assert.equal(await evaluate(tooltip + ".textContent"), "Collapse sidebar[");
+    await mouse("mouseMoved", await centreOf(themeButton));
+    await waitFor(tooltip + "?.textContent.startsWith('Theme')", "The next one follows");
+    assert.equal(
+      await evaluate(tooltip + ".classList.contains('pop-in')"),
+      false,
+      "A neighbour's tooltip is there at once",
+    );
+
+    // A press puts it away, and the menu it opens says the rest
+    const theme = await centreOf(themeButton);
+    await mouse("mousePressed", theme, "left");
+    await mouse("mouseReleased", theme, "left");
+    await waitFor("Boolean(document.querySelector('[role=menu]')) && !" + tooltip);
+    await clickText("[role=menu] [role=menuitemradio]", "Light");
+    await waitFor("document.documentElement.dataset.theme === 'light'", "The theme changes");
+    await waitFor(
+      "!document.querySelector('[role=menu]') && !document.querySelector('.pop-out')",
+      "The menu leaves once it has faded",
+    );
+    await waitFor("!('themeChanging' in document.documentElement.dataset)", "Colours fade again");
+
+    // On a phone the sidebar is a drawer, which a swipe puts away and a wavering finger does not
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await reload();
+    await click('[aria-label="Open navigation"]');
+    const drawer = "document.querySelector('[role=dialog][aria-label=\"Catalog navigation\"]')";
+    await waitFor(
+      "Boolean(" + drawer + ") && " + drawer + ".getBoundingClientRect().left === 0",
+      "The drawer slides in",
+    );
+    await touch("touchStart", 200);
+    for (const x of [195, 185, 180]) {
+      await pause(60);
+      await touch("touchMove", x);
+    }
+    await touch("touchEnd");
+    await waitFor(drawer + ".getBoundingClientRect().left === 0", "It returns to its place");
+    await touch("touchStart", 220);
+    for (const x of [190, 130, 60]) await touch("touchMove", x);
+    await touch("touchEnd");
+    await waitFor("!document.querySelector('.drawer')", "A swipe puts the drawer away");
+    assert.equal(await evaluate("location.pathname"), "/features", "A swipe opens no link");
+    assert.deepEqual(errors, [], "Browser errors with a pointer");
+    console.log("PASS tooltips, menus, theme and drawer with a pointer and a finger");
+  } finally {
+    unlisten();
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
     await cdp.send("Page.navigate", { url: "about:blank" });
     await server.close();
     server = undefined;
@@ -1817,8 +1920,11 @@ async function runQueryEditor() {
     const why = "document.querySelector('[aria-label^=\"Why:\"]')";
     const results = "document.querySelector('table')";
     await open("FROM features SELECT key, feature(key)", 13);
-    await waitFor("!!document.querySelector('button[title=\"Why?\"]')", "Results with Why buttons");
-    await evaluate("document.querySelector('button[title=\"Why?\"]').click()");
+    await waitFor(
+      "!!document.querySelector('button[data-tip=\"Why?\"]')",
+      "Results with Why buttons",
+    );
+    await evaluate("document.querySelector('button[data-tip=\"Why?\"]').click()");
     await waitFor("!!" + why, "The Why panel opens");
     await evaluate(editor + ".focus(); " + editor + ".setSelectionRange(13, 13)");
     await cdp.send("Input.insertText", { text: " ownr" });
@@ -1972,6 +2078,7 @@ async function main() {
     await runLiveReload(false);
     await runLiveReload(true);
     await runInteractions();
+    await runPointer();
     await runQueryEditor();
     console.log(
       "Catalog isolated Chrome suite passed: " +

@@ -36,7 +36,7 @@ export function FeaturesReached(props: { detail: EntityDetail; setKey?: string }
       title="Features that use it"
       count={features.length}
       action={
-        <Link to="usage" className="text-[13px] text-primary hover:underline">
+        <Link to="usage" className="text-ui text-primary hover:underline">
           All usage
         </Link>
       }

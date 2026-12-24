@@ -54,7 +54,8 @@ export function getStops(
 
 const STOP_CLASSES: Record<Stop, string> = {
   moving: "bg-accent",
-  behind: "bg-accent/50",
+  // Mixed rather than see-through, since the line runs behind it
+  behind: "bg-[color-mix(in_oklab,var(--mv-color-accent)_50%,var(--mv-color-elevated))]",
   arrived: "bg-slate-400",
   empty: "border border-edge bg-elevated",
 };
@@ -69,7 +70,7 @@ export function PromotionTrack(props: { stops: Stop[]; label: string }) {
   const step = 100 / stops.length;
 
   return (
-    <span role="img" aria-label={props.label} title={props.label} className="relative block h-5">
+    <span role="img" aria-label={props.label} data-tip={props.label} className="relative block h-5">
       <span
         aria-hidden="true"
         className="absolute top-1/2 h-px -translate-y-1/2 bg-edge"
@@ -121,7 +122,7 @@ export function UnderwaySection(props: {
             type="button"
             aria-expanded={all}
             onClick={() => setAll(!all)}
-            className="shrink-0 cursor-pointer rounded text-[13px] text-primary outline-none hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-accent"
+            className="shrink-0 cursor-pointer rounded text-ui text-primary outline-none hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-accent"
           >
             {all ? "Show fewer" : `All ${items.length}`}
           </button>
@@ -129,7 +130,7 @@ export function UnderwaySection(props: {
       }
     >
       <div className="card @container overflow-hidden">
-        <table className="w-full table-fixed text-left text-[13px] leading-5">
+        <table className="w-full table-fixed text-left text-ui leading-5">
           <thead className="hidden @lg:table-header-group">
             <tr className="caption border-b border-border">
               <th scope="col" className="px-4 py-2">

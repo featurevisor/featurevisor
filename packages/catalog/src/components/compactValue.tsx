@@ -14,7 +14,7 @@ export function CompactValue(props: { value: unknown }) {
   const text = getCellText(value);
   const shortened = text.length > CELL_LENGTH ? `${text.slice(0, CELL_LENGTH - 1)}…` : text;
   return (
-    <code className="font-mono text-xs [overflow-wrap:anywhere]" title={JSON.stringify(value)}>
+    <code className="font-mono text-xs [overflow-wrap:anywhere]" data-tip={JSON.stringify(value)}>
       <ColorSwatch value={value} />
       {shortened}
     </code>

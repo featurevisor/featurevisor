@@ -89,7 +89,7 @@ function ValueDisplay(props: { value: unknown }) {
             <dt className="font-mono text-xs leading-6 text-faint [overflow-wrap:anywhere]">
               {key}
             </dt>
-            <dd className="min-w-0 text-[13px] leading-6 [overflow-wrap:anywhere]">
+            <dd className="min-w-0 text-ui leading-6 [overflow-wrap:anywhere]">
               <ValueDisplay value={value} />
             </dd>
           </React.Fragment>
@@ -164,7 +164,7 @@ function TestPermalink(props: {
     <Link
       to={{ pathname: location.pathname, search: `?${search.toString()}` }}
       aria-label={`Link to ${props.kind} ${props.label}`}
-      title={`Link to this ${props.kind}`}
+      data-tip={`Link to this ${props.kind}`}
       className="inline-flex rounded p-1 text-faint opacity-100 transition-[opacity,color] hover:text-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:opacity-0 md:group-hover:opacity-100"
     >
       <Icon name="link" className="h-3.5 w-3.5" />
@@ -206,7 +206,7 @@ function CheckList(props: {
               ].join(" ")}
             >
               <div className="min-w-0">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] leading-6">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-ui leading-6">
                   {logic && <Badge>{logic.operator.toUpperCase()}</Badge>}
                   {check.key && (
                     <span className="font-mono text-xs text-faint [overflow-wrap:anywhere]">
@@ -401,7 +401,7 @@ function ExpectedList<T>(props: {
             ) : (
               <ValueDisplay value={expected} />
             )}
-            {message && <p className="text-[13px] leading-5 text-muted">{message}</p>}
+            {message && <p className="text-ui leading-5 text-muted">{message}</p>}
           </li>
         );
       })}
@@ -822,7 +822,7 @@ function TestSpec(props: {
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
             {leadsWithReferences && <h2 className="section-title">Cases</h2>}
             {props.entity && (
-              <h2 className="font-mono text-[13px] font-medium [overflow-wrap:anywhere]">
+              <h2 className="font-mono text-ui font-medium [overflow-wrap:anywhere]">
                 <EntityKey value={testKey} />
               </h2>
             )}
@@ -835,11 +835,11 @@ function TestSpec(props: {
               </Link>
             )}
             {subject && (
-              <p className="text-[13px] text-muted">
+              <p className="text-ui text-muted">
                 Tests {entityLabels[subject.type].singular.toLowerCase()}{" "}
                 <Link
                   to={getEntityRoute(subject.type, subject.key, props.setKey)}
-                  className="font-mono text-[13px] text-primary hover:underline"
+                  className="font-mono text-ui text-primary hover:underline"
                 >
                   <EntityKey value={subject.key} />
                 </Link>
@@ -933,7 +933,7 @@ function TestSpec(props: {
                 <header className="px-4 py-2.5">
                   <div className="group flex min-w-0 items-start justify-between gap-3">
                     <div className="grid min-w-0 flex-1 gap-x-6 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                      <h3 className="min-w-0 text-[13px] font-normal leading-5 text-text">
+                      <h3 className="min-w-0 text-ui font-normal leading-5 text-text">
                         <button
                           type="button"
                           aria-expanded={open}

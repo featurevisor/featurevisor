@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { useCatalog } from "../../context/CatalogContext";
 import { encodeRouteSegment, entityLabels } from "../../entityTypes";
 import type { EntityDetail, HistoryEntry } from "../../types";
-import { EmptyState, SEGMENTS_CLASS, segmentClass } from "../../components/ui";
+import { EmptyState, Segments } from "../../components/ui";
 import { useEntityDependencies } from "../../components/dependencies";
 import type { EntityDependencies } from "../../dependencyIndex";
 import { HistoryTimeline, useHistory } from "../HistoryPage";
@@ -33,24 +33,18 @@ function ScopeToggle(props: { label: string; dependencies: number; withDependenc
 
   return (
     <div className="mb-5 flex flex-wrap items-center gap-3">
-      <div role="group" aria-label="History scope" className={SEGMENTS_CLASS}>
-        <button
-          type="button"
-          aria-pressed={!props.withDependencies}
-          onClick={() => choose(false)}
-          className={segmentClass(!props.withDependencies)}
-        >
-          This {props.label}
-        </button>
-        <button
-          type="button"
-          aria-pressed={props.withDependencies}
-          onClick={() => choose(true)}
-          className={segmentClass(props.withDependencies)}
-        >
-          With its {props.dependencies} {props.dependencies === 1 ? "dependency" : "dependencies"}
-        </button>
-      </div>
+      <Segments
+        label="History scope"
+        value={props.withDependencies ? "all" : "own"}
+        options={[
+          { value: "own", label: `This ${props.label}` },
+          {
+            value: "all",
+            label: `With its ${props.dependencies} ${props.dependencies === 1 ? "dependency" : "dependencies"}`,
+          },
+        ]}
+        onChange={(value) => choose(value === "all")}
+      />
       {props.withDependencies && (
         <p className="text-xs text-muted">
           Commits that changed it or anything it depends on, which can change its result too.
@@ -85,7 +79,7 @@ export function HistoryTab() {
     return (
       <EmptyState
         title="No history yet"
-        description="Commits that change it show here, read from the project's Git history."
+        description="Commits that change it show here, read from the project’s Git history."
       />
     );
   }

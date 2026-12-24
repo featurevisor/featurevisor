@@ -18,7 +18,8 @@ import { readRecentEntities } from "../recentEntities";
 import { Icon, KindIcon, type IconName } from "./icons";
 import { CATALOG_PAGES, getPageRoute, type CatalogPage } from "./pages";
 import { describeRollout, RolloutValue, Ticks } from "./rollout";
-import { DIALOG_CLASS, Key, OVERLAY_CLASS, getPlainLine } from "./ui";
+import { getSearchKeys, isMac } from "../platform";
+import { CloseButton, DIALOG_CLASS, Key, OVERLAY_CLASS, SEARCH_INPUT, getPlainLine } from "./ui";
 
 function findDescription(index: CatalogIndex | undefined, type: CatalogEntityType, key: string) {
   return index?.entities[type]?.find((entity) => entity.key === key)?.description;
@@ -238,15 +239,16 @@ export function GlobalSearch(props: { commands: Command[] }) {
     <button
       type="button"
       onClick={openSearch}
-      className="group inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent md:mr-1 md:w-52 md:justify-start md:border md:border-border md:bg-surface md:pl-2.5 md:pr-1.5 md:hover:border-edge md:hover:bg-surface"
+      className="group inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:h-10 max-md:pointer-coarse:w-10 md:mr-1 md:w-52 md:justify-start md:border md:border-border md:bg-surface md:pl-2.5 md:pr-1.5 md:hover:border-edge md:hover:bg-surface"
       aria-label="Search the catalog"
+      aria-keyshortcuts="Meta+K Control+K /"
     >
       <Icon name="search" className="h-4 w-4 md:h-3.5 md:w-3.5 md:text-faint" />
-      <span className="hidden min-w-0 flex-1 truncate text-left text-[13px] text-faint group-hover:text-muted md:inline">
+      <span className="hidden min-w-0 flex-1 truncate text-left text-ui text-faint group-hover:text-muted md:inline">
         Search…
       </span>
-      <kbd className="hidden rounded border border-border px-1 text-[11px] leading-[18px] text-faint md:inline">
-        ⌘K
+      <kbd className="hidden rounded border border-border px-1 font-sans text-2xs leading-[18px] text-faint md:inline">
+        {getSearchKeys().join(isMac() ? "" : " ")}
       </kbd>
     </button>
   );
@@ -271,6 +273,7 @@ export function GlobalSearch(props: { commands: Command[] }) {
               <div className="flex items-center gap-3 border-b border-border pl-4 pr-3">
                 <Icon name="search" className="h-4 w-4 text-faint" />
                 <input
+                  {...SEARCH_INPUT}
                   ref={inputRef}
                   autoFocus
                   value={query}
@@ -279,8 +282,8 @@ export function GlobalSearch(props: { commands: Command[] }) {
                     setActive(0);
                   }}
                   onKeyDown={onInputKeyDown}
-                  placeholder="Find a definition, a page or a command…"
-                  className="h-12 w-full min-w-0 bg-transparent text-base text-text outline-none placeholder:text-faint sm:text-[15px]"
+                  placeholder="Find anything…"
+                  className="h-12 w-full min-w-0 bg-transparent text-base text-text outline-none placeholder:text-faint sm:text-lead"
                   role="combobox"
                   aria-label="Search the catalog"
                   aria-autocomplete="list"
@@ -290,15 +293,7 @@ export function GlobalSearch(props: { commands: Command[] }) {
                     items[active] ? `catalog-search-option-${active}` : undefined
                   }
                 />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-label="Close"
-                  onClick={close}
-                  className="cursor-pointer"
-                >
-                  <Key>Esc</Key>
-                </button>
+                <CloseButton tabIndex={-1} onClick={close} />
               </div>
               <p role="status" className="sr-only">
                 {searching
@@ -308,7 +303,7 @@ export function GlobalSearch(props: { commands: Command[] }) {
                   : ""}
               </p>
               {searching && items.length === 0 && (
-                <p className="px-5 py-12 text-center text-[13px] text-muted">
+                <p className="px-5 py-12 text-center text-ui text-muted">
                   Nothing matches <span className="text-text">“{searchQuery.trim()}”</span>
                 </p>
               )}
@@ -341,7 +336,7 @@ export function GlobalSearch(props: { commands: Command[] }) {
                           event.preventDefault();
                           choose(item);
                         }}
-                        className={`flex min-h-9 cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5 text-[13px] leading-5 ${
+                        className={`flex min-h-8 cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5 text-ui leading-5 pointer-coarse:min-h-11 ${
                           itemIndex === active ? "bg-raised" : ""
                         }`}
                       >

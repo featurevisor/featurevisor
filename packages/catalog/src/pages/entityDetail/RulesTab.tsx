@@ -69,13 +69,13 @@ export function FeatureRulesTab() {
       rows={rules || []}
       rowsByEnvironment={environments.length > 0 ? resolved.rules : undefined}
       authored={entity.rules}
-      list="this feature's rules"
+      list="this feature’s rules"
       expose={expose}
       environmentDetail={(environment) => {
         const rollout = rolloutOf(environment, resolved.rules?.[environment] || []);
         return (
           <span
-            title={describeRollout(rollout, environment)}
+            data-tip={describeRollout(rollout, environment)}
             className="flex items-center gap-2 text-xs font-normal"
           >
             <Ticks everyone={rollout[0]} highest={rollout[1]} />
@@ -129,7 +129,7 @@ export function FeatureForceTab() {
       rows={rows || []}
       rowsByEnvironment={environments.length > 0 ? resolved.force : undefined}
       authored={entity.force}
-      list="this feature's force entries"
+      list="this feature’s force entries"
       environmentDetail={(environment) => <EnvironmentCount rows={resolved.force?.[environment]} />}
       setKey={setKey}
     />
@@ -244,7 +244,7 @@ function FeatureRows(props: {
           {props.showFallthrough &&
             props.rows.length > 0 &&
             !props.rows.some((row) => isEveryoneSelector(row.conditions)) && (
-              <p className="text-[13px] leading-5 text-muted">
+              <p className="text-ui leading-5 text-muted">
                 {props.forceDecides
                   ? "Users matched by no force entry and no rule above get the feature disabled."
                   : "Users who match no rule above get the feature disabled."}
@@ -300,7 +300,7 @@ function RuleList(props: {
                   <div className="group flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     <h2
                       id={ruleId}
-                      className="font-mono text-[13px] font-medium leading-6 text-text [overflow-wrap:anywhere]"
+                      className="font-mono text-ui font-medium leading-6 text-text [overflow-wrap:anywhere]"
                     >
                       <EntityKey value={ruleKey} />
                     </h2>
@@ -314,7 +314,7 @@ function RuleList(props: {
                     </p>
                   )}
                   {row.summary && (
-                    <p className="mt-0.5 text-[13px] leading-5 text-muted">{row.summary}</p>
+                    <p className="mt-0.5 text-ui leading-5 text-muted">{row.summary}</p>
                   )}
                   {row.description && (
                     <div className="mt-0.5">
@@ -363,7 +363,7 @@ function Rollout(props: { value: number }) {
     <div className="flex h-6 items-center gap-2.5">
       <Ticks everyone={props.value} size="md" />
       <span
-        className={`text-[13px] font-medium tabular-nums ${props.value ? "text-text" : "text-faint"}`}
+        className={`text-ui font-medium tabular-nums ${props.value ? "text-text" : "text-faint"}`}
       >
         {formatPercentage(props.value)}
       </span>

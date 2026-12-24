@@ -133,7 +133,7 @@ function CopyEntityKeyButton(props: { entityKey: string }) {
       <button
         type="button"
         aria-label={label}
-        title={label}
+        data-tip={label}
         onClick={handleCopy}
         className={[
           "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint outline-none transition-[color,background-color,opacity]",
@@ -335,7 +335,7 @@ function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
         </BylineItem>
         {status && (
           <BylineItem>
-            <EnvironmentDot summary={summary} tooltip={false} />
+            <EnvironmentDot summary={summary} tooltip={false} pulse />
             {status}
           </BylineItem>
         )}
@@ -357,7 +357,7 @@ function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
 function BylineItem(props: { title?: string; className?: string; children: React.ReactNode }) {
   return (
     <span
-      title={props.title}
+      data-tip={props.title}
       className={`relative inline-flex items-center gap-2 pl-5 before:absolute before:left-2 before:text-faint before:content-['·'] ${props.className || ""}`}
     >
       {props.children}
@@ -372,11 +372,11 @@ function OverdueItem(props: { summary: EntitySummary }) {
   if (!pressing) return null;
   const view = describeDeadline(pressing.deadline, clock);
   if (view.status !== "overdue") return null;
-  return (
-    <BylineItem className="font-medium text-rose-700">
-      {getDeadlineLabel(pressing.deadline.type)} {view.short}
-    </BylineItem>
+  // The state first, as "Remove overdue" would read as something to press. A name in capitals stays.
+  const label = getDeadlineLabel(pressing.deadline.type).replace(/^[A-Z](?![A-Z])/, (letter) =>
+    letter.toLowerCase(),
   );
+  return <BylineItem className="font-medium text-rose-700">Overdue: {label}</BylineItem>;
 }
 
 /**

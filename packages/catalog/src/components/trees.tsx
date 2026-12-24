@@ -86,7 +86,7 @@ export function ConditionViewToggle(props: { className?: string }) {
           key={value}
           type="button"
           aria-pressed={view === value}
-          title={`Show as ${value === "tree" ? "a tree" : "an expression"}`}
+          data-tip={`Show as ${value === "tree" ? "a tree" : "an expression"}`}
           onClick={(event) => choose(value, event.currentTarget)}
           className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
             view === value ? "bg-raised text-text" : "text-faint hover:text-text"
@@ -262,7 +262,7 @@ export function RootConditionsBox(props: {
   return (
     <section className="card p-4">
       <h3 className="section-title">Root conditions</h3>
-      <p className="mt-0.5 text-[13px] leading-5 text-muted">{props.children}</p>
+      <p className="mt-0.5 text-ui leading-5 text-muted">{props.children}</p>
       <div className="mt-3">
         <ConditionBody
           node={props.node}

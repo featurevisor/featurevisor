@@ -390,9 +390,9 @@ describe("a schema's structure on its Overview", () => {
     expect(html).toContain('href="/mutations#mutation-members-adminemail"');
     expect(html).toContain('href="/issues#issue-passwordsdiffer"');
     expect(html).toContain(
-      'title="Mutation business in staging, production, on the Mutations tab"',
+      'data-tip="Mutation business in staging, production, on the Mutations tab"',
     );
-    expect(html).toContain('title="Issue passwordsDiffer, on the Issues tab"');
+    expect(html).toContain('data-tip="Issue passwordsDiffer, on the Issues tab"');
   });
 
   test("the header names the vocabularies the annotations and choices follow", () => {

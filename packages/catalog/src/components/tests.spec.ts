@@ -447,7 +447,7 @@ describe("catalog test presentation", () => {
       )}`,
     );
     expect(html).toContain('aria-label="Link to check availability"');
-    expect(html).toContain('title="Link to this check"');
+    expect(html).toContain('data-tip="Link to this check"');
   });
 
   it.each(["quality/gate.spec", "constructor.spec"])(

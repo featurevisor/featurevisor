@@ -331,7 +331,7 @@ describe("conditions as expressions", () => {
     const html = renderIn({ tags: [], conditionExpressions: true }, conditions);
     expect(html).toContain('aria-label="Show conditions as"');
     // the outline shows until the reader chooses
-    expect(html).toMatch(/aria-pressed="true" title="Show as a tree"/);
+    expect(html).toMatch(/aria-pressed="true" data-tip="Show as a tree"/);
   });
 
   it("writes conditions as fmt writes their expression", () => {

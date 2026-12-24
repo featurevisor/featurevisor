@@ -180,7 +180,7 @@ export function ActivityChart(props: {
         {/* One line at the top says how tall a bar can get, which is all the scale a glance needs */}
         <span
           aria-hidden="true"
-          className="absolute inset-x-0 top-0 flex -translate-y-1/2 items-center gap-2 text-[11px] tabular-nums text-faint"
+          className="absolute inset-x-0 top-0 flex -translate-y-1/2 items-center gap-2 text-2xs tabular-nums text-faint"
         >
           <span className="h-px flex-1 bg-border" />
           {plural(most, "commit")}
@@ -219,7 +219,7 @@ export function ActivityChart(props: {
           ))}
         </MarkField>
       </div>
-      <div aria-hidden="true" className="relative mt-1.5 h-4 text-[11px] leading-4 text-faint">
+      <div aria-hidden="true" className="relative mt-1.5 h-4 text-2xs leading-4 text-faint">
         {getAxisLabels(periods, unit).map((label) => (
           <span
             key={label.index}

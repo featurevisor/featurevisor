@@ -488,7 +488,7 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
             type="button"
             aria-expanded={open}
             aria-label={`${open ? "Hide" : "Show"} conditions of segment ${props.segment}`}
-            title={open ? "Hide its conditions" : "Show its conditions here"}
+            data-tip={open ? "Hide its conditions" : "Show its conditions here"}
             onClick={() => setOpen((current) => !current)}
             className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint transition-colors hover:bg-slate-100 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
@@ -591,7 +591,7 @@ function Leaf(props: { node: LeafNode; setKey?: string }) {
         </LeafChip>
         {node.path && (
           <code
-            title="Path inside the variable value"
+            data-tip="Path inside the variable value"
             className="font-mono text-xs text-text [overflow-wrap:anywhere]"
           >
             {node.path}
@@ -636,7 +636,7 @@ export function OtherReadChip(props: { read: OtherRead; setKey?: string }) {
       </LeafChip>
       {read.path && (
         <code
-          title="Path inside the variable value"
+          data-tip="Path inside the variable value"
           className="font-mono text-xs text-text [overflow-wrap:anywhere]"
         >
           {read.path}
@@ -649,7 +649,7 @@ export function OtherReadChip(props: { read: OtherRead; setKey?: string }) {
 /** A field of the value a schema validates, by its path in the node the condition sits on. */
 function FieldChip(props: { path: string }) {
   return (
-    <span title="A field of the value being validated" className="inline-flex max-w-full">
+    <span data-tip="A field of the value being validated" className="inline-flex max-w-full">
       <OverviewChip>
         <span className="mr-1 whitespace-nowrap font-normal text-faint">field</span>
         <span className="font-mono [overflow-wrap:anywhere]">{props.path}</span>
@@ -742,7 +742,7 @@ function OutlineBody(props: { node: ConditionNode; setKey?: string }) {
   const { node, setKey } = props;
 
   return (
-    <div className="min-w-0 text-[13px] [&_a]:max-w-full [&_a]:[overflow-wrap:anywhere]">
+    <div className="min-w-0 text-ui [&_a]:max-w-full [&_a]:[overflow-wrap:anywhere]">
       {hasRows(node) ? (
         <GroupRows node={node} setKey={setKey} />
       ) : (

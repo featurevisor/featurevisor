@@ -1,3 +1,4 @@
+import * as React from "react";
 import { Link } from "react-router-dom";
 
 import type { Rollout } from "../../types";
@@ -62,6 +63,18 @@ export function describeWho(rule: Pick<RuleRow, "conditions">, index: number) {
   return node ? describeConditions(node) : undefined;
 }
 
+/** Features whose rollout has lit up since the page was opened */
+const litFeatures = new Set<string>();
+
+/** Whether a feature is seen for the first time, as coming back to it from another tab is not */
+function useFirstSight(key: string) {
+  const [first] = React.useState(() => !litFeatures.has(key));
+  React.useEffect(() => {
+    litFeatures.add(key);
+  }, [key]);
+  return first;
+}
+
 /**
  * Who gets a feature and how many of them, an environment after another as a change travels. The
  * rules' ticks share one column, so the eye follows a rollout down the page.
@@ -71,6 +84,7 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
   const authored = detail.entity as Record<string, unknown>;
   const inherit = useInheritEnvironments();
   const rolloutOf = useRollouts(detail, setKey);
+  const isFirstSight = useFirstSight(`${setKey || ""}/${detail.key}`);
   const entity = withInheritedEntries(authored, inherit);
   const compare = compareEnvironments(detail.environments);
   const absenceIn = (environment?: string) =>
@@ -119,26 +133,26 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
               aria-label={environment}
               className="grid gap-x-8 gap-y-4 p-4 @2xl:grid-cols-[9.8125rem_minmax(0,1fr)]"
             >
-              <div title={describeRollout(rollout, environment)}>
+              <div data-tip={describeRollout(rollout, environment)}>
                 <div className="flex w-[157px] items-baseline justify-between gap-3 leading-6">
                   {environment ? (
                     <Link
                       to={rulesPath}
                       translate="no"
-                      className="min-w-0 truncate rounded font-mono text-[13px] font-medium text-text outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
+                      className="min-w-0 truncate rounded font-mono text-ui font-medium text-text outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       {environment}
                     </Link>
                   ) : (
-                    <span className="text-[13px] text-muted">All users</span>
+                    <span className="text-ui text-muted">All users</span>
                   )}
-                  <RolloutValue rollout={rollout} className="text-[13px] font-medium" />
+                  <RolloutValue rollout={rollout} className="text-ui font-medium" />
                 </div>
                 <Ticks
                   everyone={rollout[0]}
                   highest={rollout[1]}
                   size="lg"
-                  animate
+                  animate={isFirstSight}
                   className="mt-1"
                 />
                 {(inheritedFrom || !exposed || forced > 0) && (
@@ -159,13 +173,13 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
 
               <div className="min-w-0">
                 {heldBack && (
-                  <p className="mb-2 flex items-start gap-2 text-[13px] leading-5 text-muted">
+                  <p className="mb-2 flex items-start gap-2 text-ui leading-5 text-muted">
                     <Icon name="warning" className="mt-0.5 h-4 w-4 text-warning" />
                     Off whatever its rules say, as something it requires is never met here.
                   </p>
                 )}
                 {rules.length === 0 ? (
-                  <p className="text-[13px] leading-6 text-faint">No rules, so nobody gets it.</p>
+                  <p className="text-ui leading-6 text-faint">No rules, so nobody gets it.</p>
                 ) : (
                   <ol className="space-y-1.5">
                     {shown.map((rule, index) => (
@@ -173,7 +187,7 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
                         key={rule.key || index}
                         className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,1.6fr)_auto]"
                       >
-                        <span className="min-w-0 font-mono text-[13px] leading-6 text-text [overflow-wrap:anywhere]">
+                        <span className="min-w-0 font-mono text-ui leading-6 text-text [overflow-wrap:anywhere]">
                           <EntityKey value={String(rule.key || `#${index + 1}`)} />
                         </span>
                         <RuleWho rule={rule} index={index} />
@@ -192,7 +206,7 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
                 {rules.length > RULE_LIMIT && (
                   <Link
                     to={rulesPath}
-                    className="mt-2 inline-block text-[13px] leading-5 text-primary hover:underline"
+                    className="mt-2 inline-block text-ui leading-5 text-primary hover:underline"
                   >
                     {rules.length - RULE_LIMIT} more{" "}
                     {rules.length - RULE_LIMIT === 1 ? "rule" : "rules"}
@@ -218,7 +232,7 @@ function AbsentEnvironment(props: { environment: string; absence: Absence }) {
   return (
     <section
       aria-label={props.environment}
-      className="grid gap-x-8 gap-y-1 p-4 text-[13px] leading-6 @2xl:grid-cols-[9.8125rem_minmax(0,1fr)]"
+      className="grid gap-x-8 gap-y-1 p-4 text-ui leading-6 @2xl:grid-cols-[9.8125rem_minmax(0,1fr)]"
     >
       <div className="flex w-[157px] items-baseline justify-between gap-3">
         <span translate="no" className="min-w-0 truncate font-mono text-muted">
@@ -239,8 +253,9 @@ function RuleWho(props: { rule: RuleRow; index: number }) {
     .join(", ");
   return (
     <span
-      title={text}
-      className="col-span-2 row-start-2 min-w-0 truncate text-[13px] leading-6 text-muted @md:col-span-1 @md:col-start-2 @md:row-start-1"
+      data-tip={text}
+      data-tip-cut=""
+      className="col-span-2 row-start-2 min-w-0 truncate text-ui leading-6 text-muted @md:col-span-1 @md:col-start-2 @md:row-start-1"
     >
       {text}
     </span>

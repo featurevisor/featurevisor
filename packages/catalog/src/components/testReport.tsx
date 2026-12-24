@@ -24,7 +24,7 @@ export function TestReportSummary(props: {
 
   return (
     <div className="card space-y-3 p-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] leading-5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-ui leading-5">
         <span
           className={`inline-flex items-center gap-1.5 font-medium ${
             !current ? "text-muted" : props.report.passed ? "text-success" : "text-danger"

@@ -34,7 +34,7 @@ export function TestsTab() {
         <section key={group.title} className="space-y-5">
           <h2 className="section-title">
             {group.title}{" "}
-            <span className="ml-1 font-sans text-[13px] font-normal tabular-nums text-faint">
+            <span className="ml-1 font-sans text-ui font-normal tabular-nums text-faint">
               {group.tests.length}
             </span>
           </h2>

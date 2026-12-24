@@ -132,7 +132,7 @@ describe("Catalog index views", () => {
     expect(html.match(/>json, decoded<\/code>/g)).toHaveLength(2);
     expect(html.match(/>json<\/code>/g)).toHaveLength(1);
     expect(html).toContain(
-      'title="The alias receives the evaluated, decoded JSON value, which may be an object, array, scalar or null."',
+      'data-tip="The alias receives the evaluated, decoded JSON value, which may be an object, array, scalar or null."',
     );
     expect(getFilterChips(mockIndex as CatalogIndex, "variables")).toContainEqual({
       label: "json",
@@ -188,7 +188,7 @@ describe("Catalog index views", () => {
     expect(textContent(created)).toContain("Created");
     expect(textContent(created)).not.toContain("Modified");
     expect(created).toContain('dateTime="2026-01-01T00:00:00Z"');
-    expect(created).toMatch(/title="Created [^"]* by Alice"/);
+    expect(created).toMatch(/data-tip="Created [^"]* by Alice"/);
   });
 
   it("shows one filter menu per kind of filter, with small kinds sharing Properties", () => {
