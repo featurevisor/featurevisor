@@ -120,7 +120,7 @@ const INITIAL_LIMIT = 12;
 function ListHeading(props: { title: string; count: number; children?: React.ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h3 className="section-title flex items-baseline gap-2">
+      <h3 className="flex items-baseline gap-2 text-[13px] font-medium leading-5 text-text">
         {props.title}
         <CountBadge>{props.count}</CountBadge>
       </h3>
@@ -166,7 +166,7 @@ function FilterableList<T>(props: {
         {visible.length > 0 ? (
           <ul className="divide-y divide-border">
             {visible.map((item) => (
-              <li key={props.itemKey(item)} className="px-5 py-3.5">
+              <li key={props.itemKey(item)} className="px-4 py-3">
                 {props.renderItem(item)}
               </li>
             ))}
@@ -180,7 +180,7 @@ function FilterableList<T>(props: {
           <button
             type="button"
             onClick={() => setExpanded((current) => !current)}
-            className="w-full border-t border-border cursor-pointer px-3 py-3 text-[13px] font-medium text-muted transition-colors hover:bg-slate-100 hover:text-text"
+            className="w-full border-t border-border cursor-pointer px-3 py-2.5 text-[13px] text-muted transition-colors hover:bg-raised/60 hover:text-text"
           >
             {expanded ? "Show fewer" : `Show all ${props.items.length} ${props.noun}`}
           </button>
@@ -202,20 +202,20 @@ function ReferenceHeading(props: {
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       {props.showType && (
         <span title={typeName(props.reference)}>
-          <KindIcon kind={props.reference.type} hue className="h-4 w-4" />
+          <KindIcon kind={props.reference.type} className="h-3.5 w-3.5 text-faint" />
           <span className="sr-only">{typeName(props.reference)}</span>
         </span>
       )}
       <Link
         to={getEntityRoute(props.reference.type, props.reference.key, props.setKey)}
-        className="text-sm font-semibold text-primary hover:underline [overflow-wrap:anywhere]"
+        className="font-mono text-[13px] font-medium text-text underline-offset-2 hover:text-primary hover:underline [overflow-wrap:anywhere]"
       >
-        <EntityKey value={props.reference.key} className="font-semibold" />
+        <EntityKey value={props.reference.key} />
       </Link>
       {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
       {summary?.archived && <Badge tone="danger">archived</Badge>}
       {summary?.description && (
-        <span className="min-w-0 truncate text-xs text-muted">{summary.description}</span>
+        <span className="min-w-0 truncate text-[13px] text-muted">{summary.description}</span>
       )}
     </div>
   );
@@ -234,7 +234,7 @@ function DirectLocations(props: {
   const { entry, owner } = props;
 
   return (
-    <ul className="mt-1.5 space-y-1">
+    <ul className="mt-1 space-y-1">
       {entry.locations.map((location) => {
         const route = getUsageLocationRoute(owner, location, props.environments, props.setKey);
         const [rawPath, inside] = location.split(" (inside ");
@@ -315,8 +315,8 @@ function UsageBlock(props: { title: string; description: string; children: React
   return (
     <section className="space-y-5">
       <div>
-        <h2 className="text-base font-semibold text-text">{props.title}</h2>
-        <p className="mt-0.5 text-sm text-muted">{props.description}</p>
+        <h2 className="section-title">{props.title}</h2>
+        <p className="mt-0.5 text-[13px] leading-5 text-muted">{props.description}</p>
       </div>
       {props.children}
     </section>

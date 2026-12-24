@@ -30,6 +30,7 @@ import {
   type ExpandedTestAssertion,
   type TestCheckPathPart,
 } from "../testModel";
+import { Icon } from "./icons";
 
 function getAssertionElementId(permalink: string) {
   return `assertion-${encodeURIComponent(permalink)}`;
@@ -52,7 +53,9 @@ function ValueDisplay(props: { value: unknown }) {
 
   if (typeof props.value === "boolean") {
     return (
-      <Badge tone={props.value ? "success" : "neutral"}>{props.value ? "true" : "false"}</Badge>
+      <span className={`font-mono text-xs ${props.value ? "text-success" : "text-muted"}`}>
+        {props.value ? "true" : "false"}
+      </span>
     );
   }
 
@@ -62,9 +65,9 @@ function ValueDisplay(props: { value: unknown }) {
     }
 
     return (
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-1">
         {props.value.map((value, index) => (
-          <span key={index} className="rounded-lg bg-slate-100 px-2 py-1">
+          <span key={index} className="rounded bg-raised px-1.5 leading-6">
             <ValueDisplay value={value} />
           </span>
         ))}
@@ -79,13 +82,13 @@ function ValueDisplay(props: { value: unknown }) {
     }
 
     return (
-      <dl className="well divide-y divide-border overflow-hidden">
+      <dl className="space-y-0.5">
         {entries.map(([key, value]) => (
-          <div key={key} className="grid gap-1 px-4 py-2.5 sm:grid-cols-[minmax(7rem,0.35fr)_1fr]">
-            <dt className="font-mono text-xs leading-5 text-muted [overflow-wrap:anywhere]">
+          <div key={key} className="grid gap-x-4 sm:grid-cols-[minmax(7rem,0.35fr)_1fr]">
+            <dt className="font-mono text-xs leading-6 text-faint [overflow-wrap:anywhere]">
               {key}
             </dt>
-            <dd className="min-w-0 text-sm [overflow-wrap:anywhere]">
+            <dd className="min-w-0 text-[13px] leading-6 [overflow-wrap:anywhere]">
               <ValueDisplay value={value} />
             </dd>
           </div>
@@ -121,7 +124,7 @@ function ContextAndExpected(props: { context: unknown; expected?: Record<string,
     hasContext && hasExpected && isShallow(props.context) && isShallow(props.expected);
 
   return (
-    <div className={`grid gap-3 ${sideBySide ? "lg:grid-cols-2" : ""}`}>
+    <div className={`grid gap-x-8 gap-y-4 ${sideBySide ? "lg:grid-cols-2" : ""}`}>
       {hasContext && <TestDataPanel title="Context" value={props.context} />}
       {hasExpected && <TestDataPanel title="Expected" value={props.expected} />}
     </div>
@@ -141,7 +144,7 @@ function TestDataPanel(props: { title: string; value: unknown; className?: strin
 
   return (
     <section className={`min-w-0 ${props.className || ""}`}>
-      <h4 className="caption mb-2">{props.title}</h4>
+      <h4 className="caption mb-1">{props.title}</h4>
       <ValueDisplay value={props.value} />
     </section>
   );
@@ -161,21 +164,9 @@ function TestPermalink(props: {
       to={{ pathname: location.pathname, search: `?${search.toString()}` }}
       aria-label={`Link to ${props.kind} ${props.label}`}
       title={`Link to this ${props.kind}`}
-      className="inline-flex rounded p-1 text-muted opacity-100 transition-opacity hover:text-primary focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:opacity-0 md:group-hover:opacity-100"
+      className="inline-flex rounded p-1 text-faint opacity-100 transition-[opacity,color] hover:text-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:opacity-0 md:group-hover:opacity-100"
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        className="h-4 w-4"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-      >
-        <path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4" />
-        <path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 20" />
-      </svg>
+      <Icon name="link" className="h-3.5 w-3.5" />
     </Link>
   );
 }
@@ -209,19 +200,19 @@ function CheckList(props: {
           >
             <div
               className={[
-                "group flex min-w-0 items-start justify-between gap-3 rounded-lg px-2.5 py-1",
-                selected ? "bg-accent/10 ring-2 ring-accent/40" : "hover:bg-slate-100",
+                "group flex min-w-0 items-start justify-between gap-3 rounded-md px-2.5 py-0.5",
+                selected ? "bg-accent-surface ring-1 ring-accent" : "hover:bg-raised/60",
               ].join(" ")}
             >
               <div className="min-w-0">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-sm leading-6">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] leading-6">
                   {logic && (
                     <Badge tone={logicalCheckTones[logic.operator]}>
                       {logic.operator.toUpperCase()}
                     </Badge>
                   )}
                   {check.key && (
-                    <span className="font-mono text-[11px] font-semibold text-faint [overflow-wrap:anywhere]">
+                    <span className="font-mono text-xs text-faint [overflow-wrap:anywhere]">
                       {check.key}
                     </span>
                   )}
@@ -267,8 +258,8 @@ function TestChecksPanel(props: {
 
   return (
     <section className="min-w-0">
-      <h4 className="caption mb-2">Checks</h4>
-      <div className="well p-1.5">
+      <h4 className="caption mb-1">Checks</h4>
+      <div className="-mx-2.5">
         <CheckList {...props} checks={props.checks} parentPath={props.pathPrefix} />
       </div>
     </section>
@@ -319,8 +310,8 @@ function FeatureAssertionContent(props: { assertion: FeatureAssertion }) {
           <h4 className="caption">Child instances</h4>
           <div className="space-y-3">
             {assertion.children.map((child, index) => (
-              <div key={index} className="well p-4">
-                <div className="mb-3 text-xs font-semibold text-muted">Child {index + 1}</div>
+              <div key={index} className="border-l border-edge pl-4">
+                <div className="mb-1 text-xs font-medium text-muted">Child {index + 1}</div>
                 <ValueDisplay value={child} />
               </div>
             ))}
@@ -336,7 +327,7 @@ function SegmentAssertionContent(props: { assertion: SegmentAssertion }) {
     <div className="space-y-4">
       <TestDataPanel title="Context" value={props.assertion.context} />
       <section>
-        <h4 className="caption mb-2">Expected</h4>
+        <h4 className="caption mb-1">Expected</h4>
         <Badge tone={props.assertion.expectedToMatch ? "success" : "neutral"}>
           {props.assertion.expectedToMatch ? "Matches segment" : "Does not match segment"}
         </Badge>
@@ -403,11 +394,11 @@ function ExpectedList<T>(props: {
 }) {
   if (!Array.isArray(props.expected)) return <ValueDisplay value={props.expected} />;
   return (
-    <ul className="space-y-1.5">
+    <ul className="space-y-1">
       {props.expected.map((expected, index) => {
         const message = props.message?.(expected);
         return (
-          <li key={index} className="well px-4 py-2.5">
+          <li key={index}>
             {expected && typeof expected === "object" ? (
               <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">
                 {props.describe(expected)}
@@ -415,7 +406,7 @@ function ExpectedList<T>(props: {
             ) : (
               <ValueDisplay value={expected} />
             )}
-            {message && <p className="mt-1 text-xs text-muted">{message}</p>}
+            {message && <p className="text-[13px] leading-5 text-muted">{message}</p>}
           </li>
         );
       })}
@@ -536,8 +527,8 @@ function VariableAssertionContent(props: {
             {props.assertion.children.map((child, index) => {
               const { checks, ...value } = child;
               return (
-                <div key={index} className="space-y-3 well p-4">
-                  <div className="text-xs font-semibold text-muted">Child {index + 1}</div>
+                <div key={index} className="space-y-3 border-l border-edge pl-4">
+                  <div className="text-xs font-medium text-muted">Child {index + 1}</div>
                   <ValueDisplay value={value} />
                   <TestChecksPanel
                     checks={checks}
@@ -604,8 +595,8 @@ function ScenarioAssertionContent(props: {
             {props.assertion.children.map((child, index) => {
               const { checks, ...value } = child;
               return (
-                <div key={index} className="space-y-3 well p-4">
-                  <div className="text-xs font-semibold text-muted">Child {index + 1}</div>
+                <div key={index} className="space-y-3 border-l border-edge pl-4">
+                  <div className="text-xs font-medium text-muted">Child {index + 1}</div>
                   <ValueDisplay value={value} />
                   <TestChecksPanel
                     checks={checks}
@@ -649,10 +640,10 @@ function ReportErrors(props: { errors: TestReportResult["cases"][number]["errors
   if (props.errors.length === 0) return null;
 
   return (
-    <ul className="space-y-2 rounded-xl bg-rose-50 p-4 text-xs">
+    <ul className="space-y-2 rounded-md bg-rose-50 px-3 py-2.5 text-xs leading-5">
       {props.errors.map((error, index) => (
         <li key={index} className="space-y-1">
-          <div className="font-semibold text-rose-800">{error.message}</div>
+          <div className="font-medium text-rose-800">{error.message}</div>
           {error.path && <div className="font-mono text-rose-700">{error.path.join(".")}</div>}
           {("expected" in error || "actual" in error) && (
             <div className="grid gap-1 font-mono text-rose-900 sm:grid-cols-2">
@@ -761,18 +752,10 @@ export function getAssertionSummary(
 
 function Chevron(props: { open: boolean }) {
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform ${props.open ? "rotate-90" : ""}`}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="2"
-    >
-      <path d="M6 4l4 4-4 4" />
-    </svg>
+    <Icon
+      name="chevronRight"
+      className={`h-3.5 w-3.5 text-faint transition-transform ${props.open ? "rotate-90" : ""}`}
+    />
   );
 }
 
@@ -827,36 +810,36 @@ function TestSpec(props: {
     hasMatrix;
 
   return (
-    <section className="space-y-5">
-      {hasHeader && (
-        <header className="flex flex-col justify-between gap-3 border-b border-border pb-3 sm:flex-row sm:items-end">
-          <div className="min-w-0">
+    <section className="space-y-3">
+      {(hasHeader || items.length > 1) && (
+        <header className="flex min-h-6 flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
             {props.entity && (
-              <h2 className="font-mono text-sm font-semibold [overflow-wrap:anywhere]">
+              <h2 className="font-mono text-[13px] font-semibold [overflow-wrap:anywhere]">
                 <EntityKey value={testKey} />
               </h2>
             )}
             {props.entity && (
               <Link
-                className="mt-2 inline-block text-xs text-primary hover:underline"
+                className="text-xs text-primary hover:underline"
                 to={getEntityRoute("test", testKey, props.setKey)}
               >
                 {"scenario" in props.test ? "Open complete scenario" : "Open complete test spec"}
               </Link>
             )}
             {subject && (
-              <p className="text-sm text-muted">
+              <p className="text-[13px] text-muted">
                 Tests {entityLabels[subject.type].singular.toLowerCase()}{" "}
                 <Link
                   to={getEntityRoute(subject.type, subject.key, props.setKey)}
-                  className="font-medium text-primary hover:underline"
+                  className="font-mono text-[13px] text-primary hover:underline"
                 >
                   <EntityKey value={subject.key} />
                 </Link>
               </p>
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {showScenarioName && (
               <LabelValueBadge
                 label="Scenario"
@@ -882,6 +865,24 @@ function TestSpec(props: {
                 {assertions.length} matrix case{assertions.length === 1 ? "" : "s"}
               </Badge>
             )}
+            {items.length > 1 && (
+              <button
+                type="button"
+                className="ml-2 cursor-pointer rounded text-xs font-medium text-muted outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+                onClick={() =>
+                  setToggled(
+                    Object.fromEntries(
+                      items.map((item) => [
+                        item.permalink,
+                        { open: !allOpen, selection: props.selectedPermalink },
+                      ]),
+                    ),
+                  )
+                }
+              >
+                {allOpen ? "Collapse all" : "Expand all"}
+              </button>
+            )}
           </div>
         </header>
       )}
@@ -906,27 +907,7 @@ function TestSpec(props: {
           title={`No ${assertionKind === "case" ? "cases" : "assertions"} found in this test spec`}
         />
       ) : (
-        <div className="space-y-2">
-          {items.length > 1 && (
-            <div className="flex justify-end">
-              <button
-                type="button"
-                className="text-xs font-medium text-muted hover:text-text"
-                onClick={() =>
-                  setToggled(
-                    Object.fromEntries(
-                      items.map((item) => [
-                        item.permalink,
-                        { open: !allOpen, selection: props.selectedPermalink },
-                      ]),
-                    ),
-                  )
-                }
-              >
-                {allOpen ? "Collapse all" : "Expand all"}
-              </button>
-            </div>
-          )}
+        <div className="card divide-y divide-border">
           {items.map(({ expanded, permalink, result, open }) => {
             const selected = props.selectedPermalink === permalink;
             const assertion = expanded.assertion;
@@ -942,15 +923,12 @@ function TestSpec(props: {
                 id={getAssertionElementId(permalink)}
                 key={permalink}
                 aria-current={selected ? "true" : undefined}
-                className={[
-                  "card transition-shadow",
-                  selected ? "outline-2 outline-offset-2 outline-accent" : "",
-                ].join(" ")}
+                className={selected ? "rounded-lg outline-2 -outline-offset-1 outline-accent" : ""}
               >
-                <header className={`space-y-0.5 px-5 ${open ? "pt-4" : "py-3.5"}`}>
+                <header className={`px-4 ${open ? "pt-3" : "py-3"}`}>
                   <div className="group flex min-w-0 items-start justify-between gap-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <h3 className="font-semibold">
+                      <h3 className="text-[13px] font-medium leading-6 text-text">
                         <button
                           type="button"
                           aria-expanded={open}
@@ -993,14 +971,14 @@ function TestSpec(props: {
                   </div>
                   {assertion.description && (
                     <div className="pl-5">
-                      <MarkdownContent value={assertion.description} />
+                      <MarkdownContent value={assertion.description} quiet />
                     </div>
                   )}
                   {!open && summary && <p className="pl-5 text-xs text-muted">{summary}</p>}
                 </header>
 
                 {open && (
-                  <div id={bodyId} className="space-y-4 px-5 pb-5 pt-3">
+                  <div id={bodyId} className="space-y-4 px-4 pb-4 pl-9 pt-2">
                     {result && !result.passed && <ReportErrors errors={result.errors} />}
                     {"feature" in props.test ? (
                       <FeatureAssertionContent assertion={assertion as FeatureAssertion} />

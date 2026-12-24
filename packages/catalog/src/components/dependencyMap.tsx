@@ -15,9 +15,8 @@ import type { CatalogEntityType, EntityDetail, EntitySummary } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { typeName, useSummaryLookup } from "./dependencies";
 import { describeEnvironmentStatus, EnvironmentDot } from "./EnvironmentDot";
-import { KindIcon } from "./icons";
+import { KindIcon, Icon } from "./icons";
 import {
-  ExpandIcon,
   FULL_VIEW_VALUE,
   FullViewDialog,
   isMac,
@@ -511,7 +510,7 @@ export function DependencyMapFullView(props: {
           {/* Its own page, which closes the full view, as only the Usage tab opens it */}
           <Link
             to={getEntityRoute(shownMap.center.type, shownMap.center.key, setKey)}
-            className="rounded-sm font-medium text-text underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-primary"
+            className="rounded-sm font-medium text-text underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
           >
             {shownMap.center.key}
           </Link>
@@ -545,11 +544,11 @@ function nextZoomStep(zoom: number, direction: 1 | -1) {
 }
 
 const zoomStepClass =
-  "flex w-7 cursor-pointer items-center justify-center outline-none hover:bg-slate-200 hover:text-text focus-visible:bg-slate-200 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent [&>svg]:h-3 [&>svg]:w-3";
+  "flex w-7 cursor-pointer items-center justify-center outline-none hover:bg-raised hover:text-text focus-visible:bg-raised disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent [&>svg]:h-3.5 [&>svg]:w-3.5";
 
 /** The map's own controls, smaller than the full view's close button so they sit quietly */
 const cornerControlClass =
-  "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-slate-100 text-muted outline-none transition-colors hover:bg-slate-200 hover:text-text focus-visible:ring-2 focus-visible:ring-accent [&>svg]:h-3 [&>svg]:w-3";
+  "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-elevated text-muted outline-none transition-colors hover:border-edge hover:text-text focus-visible:ring-2 focus-visible:ring-accent [&>svg]:h-3.5 [&>svg]:w-3.5";
 
 /** The map itself: its scrolling frame, what it draws, and its controls */
 function MapCanvas(props: {
@@ -821,14 +820,14 @@ function MapCanvas(props: {
           title={hidden > 0 ? `Show everything (${hidden} more)` : "Show fewer"}
           className={cornerControlClass}
         >
-          {hidden > 0 ? <UnfoldIcon /> : <FoldIcon />}
+          {hidden > 0 ? <Icon name="unfold" /> : <Icon name="fold" />}
         </button>
       )}
       {full && (
         <div
           role="group"
           aria-label="Zoom"
-          className="flex h-7 items-stretch overflow-hidden rounded-full bg-slate-100 text-muted"
+          className="flex h-7 items-stretch overflow-hidden rounded-md border border-border bg-elevated text-muted"
         >
           <button
             type="button"
@@ -838,14 +837,14 @@ function MapCanvas(props: {
             title="Zoom out (−)"
             className={zoomStepClass}
           >
-            <MinusIcon />
+            <Icon name="minus" />
           </button>
           <button
             type="button"
             onClick={() => zoomTo(1)}
             aria-label={`Zoom ${percent}%, reset to 100%`}
             title="Reset to 100% (0)"
-            className="min-w-11 cursor-pointer px-1.5 text-[11px] font-medium tabular-nums outline-none hover:bg-slate-200 hover:text-text focus-visible:bg-slate-200"
+            className="min-w-11 cursor-pointer px-1.5 text-[11px] font-medium tabular-nums outline-none hover:bg-raised hover:text-text focus-visible:bg-raised"
           >
             {percent}%
           </button>
@@ -857,7 +856,7 @@ function MapCanvas(props: {
             title="Zoom in (+)"
             className={zoomStepClass}
           >
-            <PlusIcon />
+            <Icon name="plus" />
           </button>
         </div>
       )}
@@ -869,7 +868,7 @@ function MapCanvas(props: {
           title="Centre"
           className={cornerControlClass}
         >
-          <CentreIcon />
+          <Icon name="centre" />
         </button>
       )}
       {showExpand && (
@@ -881,7 +880,7 @@ function MapCanvas(props: {
           title="Full view"
           className={cornerControlClass}
         >
-          <ExpandIcon />
+          <Icon name="expand" />
         </button>
       )}
     </>
@@ -1025,7 +1024,7 @@ function MapCanvas(props: {
                       key={`${pill.side}:${pill.reveal}`}
                       type="button"
                       onClick={() => props.onReveal?.(pill.side, pill.reveal)}
-                      className="absolute flex cursor-pointer items-center justify-center rounded-full border border-dashed border-slate-300 bg-surface text-xs font-medium text-muted outline-none transition-colors hover:border-slate-400 hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+                      className="absolute flex cursor-pointer items-center justify-center rounded-md border border-dashed border-edge bg-surface text-xs text-muted outline-none transition-colors hover:border-slate-400 hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
                       style={{ left: pill.x, top: pill.y, width: pill.width, height: MORE_HEIGHT }}
                     >
                       {pill.label}
@@ -1036,7 +1035,7 @@ function MapCanvas(props: {
                 <div
                   ref={centerRef}
                   tabIndex={full ? -1 : undefined}
-                  className="absolute flex items-center rounded-xl bg-header-active px-3 text-header-text shadow-soft outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                  className="absolute flex items-center rounded-md border border-accent bg-elevated px-3 text-text shadow-soft outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                   style={{
                     left: layout.center.x,
                     top: layout.center.y,
@@ -1048,14 +1047,13 @@ function MapCanvas(props: {
                   <NodeContent
                     node={layout.center}
                     summary={summaryOf(layout.center)}
-                    inverse
                     label={
-                      <span className="block text-[11px] font-medium leading-4 opacity-70">
+                      <span className="block text-[11px] font-medium leading-4 text-primary">
                         {typeName(layout.center)}
                       </span>
                     }
                     name={
-                      <span className="block truncate text-sm font-semibold">
+                      <span className="block truncate font-mono text-xs font-semibold leading-5">
                         {layout.center.key}
                       </span>
                     }
@@ -1112,7 +1110,7 @@ function MapNode(props: {
       onFocus={point}
       onBlur={() => props.onHover(null)}
       className={[
-        "absolute flex items-center rounded-xl border bg-chrome px-3 outline-none transition-[opacity,border-color,background-color] duration-200 focus-visible:ring-2 focus-visible:ring-accent",
+        "absolute flex items-center rounded-md border bg-elevated px-3 outline-none transition-[opacity,border-color,background-color] duration-200 focus-visible:ring-2 focus-visible:ring-accent",
         props.lit ? "border-slate-400" : "border-border hover:border-slate-400",
         props.dimmed ? "opacity-40" : "",
         summary?.archived ? "border-dashed" : "",
@@ -1124,14 +1122,18 @@ function MapNode(props: {
         summary={summary}
         label={
           <span className="flex items-center gap-1.5 text-[11px] font-medium leading-4 text-faint">
-            <KindIcon kind={node.type} hue className="h-3 w-3" />
+            <KindIcon kind={node.type} className="h-3 w-3" />
             {typeName(node)}
             {status && (
-              <span className={status === "deprecated" ? "text-amber-800" : ""}>· {status}</span>
+              <span className={status === "deprecated" ? "text-warning" : ""}>· {status}</span>
             )}
           </span>
         }
-        name={<span className="block truncate text-sm font-medium text-text">{node.key}</span>}
+        name={
+          <span className="block truncate font-mono text-xs font-medium leading-5 text-text">
+            {node.key}
+          </span>
+        }
       />
     </Link>
   );
@@ -1159,8 +1161,6 @@ function NodeContent(props: {
   label: React.ReactNode;
   /** The key, which truncates */
   name: React.ReactNode;
-  /** On the middle box's dark fill */
-  inverse?: boolean;
 }) {
   if (!props.node.dotted) {
     return (
@@ -1176,13 +1176,7 @@ function NodeContent(props: {
       <span className="col-start-2">{props.label}</span>
       <span className="row-start-2 flex justify-center">
         {props.node.type === "feature" && (
-          <EnvironmentDot
-            summary={props.summary}
-            size="sm"
-            tooltip={false}
-            pulse={false}
-            inverse={props.inverse}
-          />
+          <EnvironmentDot summary={props.summary} tooltip={false} pulse={false} />
         )}
       </span>
       <span className="col-start-2 row-start-2 min-w-0">{props.name}</span>
@@ -1195,65 +1189,5 @@ function prefersReducedMotion() {
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
-
-/** Arrows apart, for showing everything */
-function UnfoldIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none">
-      <path
-        d="M5 6.5l3-3 3 3M5 9.5l3 3 3-3"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-/** Arrows together, for going back to how the map opened */
-function FoldIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none">
-      <path
-        d="M5 3.5l3 3 3-3M5 12.5l3-3 3 3"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function PlusIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none">
-      <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function MinusIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none">
-      <path d="M3.5 8h9" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function CentreIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5">
-      <circle cx="8" cy="8" r="2.25" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M8 1.75v2.5M8 11.75v2.5M1.75 8h2.5M11.75 8h2.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
   );
 }

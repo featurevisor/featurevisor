@@ -75,7 +75,7 @@ test.each([
     if (fallback && typeof fallback === "object") expect(unavailable).toContain("Unavailable");
     else if (fallback === "") expect(unavailable).toContain("&quot;&quot;");
     else if (fallback === null) expect(unavailable).toContain(">null</code>");
-    else expect(unavailable).toContain(`>${String(fallback)}</span>`);
+    else expect(unavailable).toContain(`>${String(fallback)}</code>`);
     expect(html.indexOf(">Root conditions</h2>")).toBeLessThan(
       html.indexOf(typeof composition.compose === "string" ? ">Alias</h2>" : ">Composition</h2>"),
     );

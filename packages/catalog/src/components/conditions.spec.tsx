@@ -84,7 +84,7 @@ describe("condition outline", () => {
     );
     expect(count(html, "<li")).toBe(2);
     expect(count(html, ">and<")).toBe(1);
-    expect(html).not.toContain("border-l-2");
+    expect(html).not.toContain("border-l ");
   });
 
   it("indents nested groups once, including the children of not", () => {
@@ -100,8 +100,8 @@ describe("condition outline", () => {
       />,
     );
     // One rule for the or group and one for the children of not, never one inside another.
-    expect(count(html, "border-l-2")).toBe(2);
-    expect(html).not.toMatch(/border-l-2[^>]*><div[^>]*border-l-2/);
+    expect(count(html, "border-l ")).toBe(2);
+    expect(html).not.toMatch(/border-l [^>]*><div[^>]*border-l /);
     expect(count(html, "<li")).toBe(7);
     expect(count(html, ">or<")).toBe(1);
     expect(count(html, ">not<")).toBe(1);
@@ -111,7 +111,7 @@ describe("condition outline", () => {
     for (const conditions of ["*", "netherlands", { not: ["blocked"] }]) {
       const html = render(<ConditionTree conditions={conditions as any} />);
       expect(html).not.toContain("<li");
-      expect(html).not.toContain("border-l-2");
+      expect(html).not.toContain("border-l ");
     }
   });
 
@@ -331,7 +331,7 @@ describe("conditions as expressions", () => {
     const html = renderIn({ tags: [], conditionExpressions: true }, conditions);
     expect(html).toContain('aria-label="Show conditions as"');
     // the outline shows until the reader chooses
-    expect(html).toMatch(/aria-pressed="true"[^>]*>Tree<\/button>/);
+    expect(html).toMatch(/aria-pressed="true" title="Show as a tree"/);
   });
 
   it("writes conditions as fmt writes their expression", () => {

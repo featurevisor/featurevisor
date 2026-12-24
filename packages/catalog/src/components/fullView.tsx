@@ -1,6 +1,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Icon } from "./icons";
 
 /**
  * A full view: something on a page shown over it, filling the window less a margin. The dependency
@@ -154,11 +155,11 @@ export function FullViewDialog(props: {
         aria-modal="true"
         aria-label={props.label}
         onKeyDown={keepFocusInside}
-        className="flex min-h-0 w-full flex-col overflow-hidden rounded-[20px] bg-surface shadow-pop"
+        className="flex min-h-0 w-full flex-col overflow-hidden rounded-xl bg-surface shadow-pop"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border py-3 pl-5 pr-3">
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-text">{props.title}</h2>
+            <h2 className="section-title truncate">{props.title}</h2>
             {props.subtitle && <p className="truncate text-xs text-muted">{props.subtitle}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-3">
@@ -171,9 +172,9 @@ export function FullViewDialog(props: {
               onClick={onClose}
               aria-label={props.closeLabel ?? "Close the full view"}
               title="Close (Esc)"
-              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-slate-100 text-muted outline-none transition-colors hover:bg-slate-200 hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
             >
-              <CloseIcon />
+              <Icon name="close" />
             </button>
           </div>
         </div>
@@ -186,26 +187,4 @@ export function FullViewDialog(props: {
 
 export function isMac() {
   return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-}
-
-export function ExpandIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5">
-      <path
-        d="M9.75 2.25h4v4M6.25 13.75h-4v-4M13.75 2.25L9.5 6.5M2.25 13.75L6.5 9.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5">
-      <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
 }

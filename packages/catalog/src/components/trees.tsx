@@ -1,7 +1,6 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 
-import { SEGMENTS_CLASS, segmentClass } from "./ui";
 import { treeToExpression } from "@featurevisor/expressions";
 import type { Conditions } from "@featurevisor/types";
 
@@ -22,6 +21,7 @@ import {
 } from "./expressionTokens";
 import { slugifyFragment } from "./variables";
 import { formatComparisonOperator } from "./valueFormat";
+import { Icon, type IconName } from "./icons";
 
 function formatValue(value: unknown): string {
   if (typeof value === "undefined") return "";
@@ -66,36 +66,47 @@ export function ValueTokens(props: { value: unknown }) {
   );
 }
 
-const VIEWS: { value: ConditionView; label: string }[] = [
-  { value: "tree", label: "Tree" },
-  { value: "expression", label: "Expression" },
+const VIEWS: { value: ConditionView; label: string; icon: IconName }[] = [
+  { value: "tree", label: "Tree", icon: "tree" },
+  { value: "expression", label: "Expression", icon: "code" },
 ];
 
 /** Shows conditions as the outline or as expressions, for every condition at once */
-function ConditionViewToggle(props: {
-  view: ConditionView;
-  choose: (view: ConditionView, anchor?: Element) => void;
-}) {
+export function ConditionViewToggle(props: { className?: string }) {
+  const [view, choose] = useConditionView();
+
   return (
     <div
       role="group"
       aria-label="Show conditions as"
-      className={`${SEGMENTS_CLASS} self-end sm:self-start`}
+      className={`flex shrink-0 gap-px ${props.className || ""}`}
     >
-      {VIEWS.map(({ value, label }) => (
+      {VIEWS.map(({ value, label, icon }) => (
         <button
           key={value}
           type="button"
-          aria-pressed={props.view === value}
-          onClick={(event) => props.choose(value, event.currentTarget)}
-          className={segmentClass(props.view === value)}
+          aria-pressed={view === value}
+          title={`Show as ${value === "tree" ? "a tree" : "an expression"}`}
+          onClick={(event) => choose(value, event.currentTarget)}
+          className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+            view === value ? "bg-raised text-text" : "text-faint hover:text-text"
+          }`}
         >
-          {label}
+          <Icon name={icon} className="h-3.5 w-3.5" />
+          <span className="sr-only">{label}</span>
         </button>
       ))}
     </div>
   );
 }
+
+/** Whether the project writes expressions, so that its conditions can show as either */
+export function useConditionViews() {
+  return useOptionalCatalog()?.manifest.projectConfig?.conditionExpressions === true;
+}
+
+/** A list that has one switch for all its conditions, so none of them brings its own */
+export const SharedConditionView = React.createContext(false);
 
 // The website's expression colours, in palette steps the dark theme remaps, so they read in both
 export const TOKEN_CLASSES: Record<ExpressionTokenType, string> = {
@@ -188,7 +199,8 @@ export function toExpression(conditions: unknown, namespaceCharacter?: string): 
 function ConditionBody(props: { node: ConditionNode; conditions: unknown; setKey?: string }) {
   const projectConfig = useOptionalCatalog()?.manifest.projectConfig;
   const offered = projectConfig?.conditionExpressions === true;
-  const [view, choose] = useConditionView();
+  const shared = React.useContext(SharedConditionView);
+  const [view] = useConditionView();
   const namespaceCharacter = projectConfig?.namespaceCharacter;
   const expression = React.useMemo(
     () => (offered ? toExpression(props.conditions, namespaceCharacter) : undefined),
@@ -199,7 +211,7 @@ function ConditionBody(props: { node: ConditionNode; conditions: unknown; setKey
 
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-      <ConditionViewToggle view={view} choose={choose} />
+      {!shared && <ConditionViewToggle className="-my-0.5 self-end sm:self-start" />}
       <div className="min-w-0 flex-1 sm:order-first">
         {view === "expression" && expression !== undefined ? (
           <ExpressionText source={expression} setKey={props.setKey} />
@@ -207,7 +219,7 @@ function ConditionBody(props: { node: ConditionNode; conditions: unknown; setKey
           outline
         )}
         {view === "expression" && expression === undefined && (
-          <p className="mt-2 text-xs text-muted">
+          <p className="mt-1 text-xs text-muted">
             Shown as a tree, since it has no expression form.
           </p>
         )}
@@ -220,7 +232,7 @@ function ConditionBody(props: { node: ConditionNode; conditions: unknown; setKey
 export function ConditionTree(props: { conditions?: Conditions; setKey?: string }) {
   const node = parseConditions(props.conditions);
   return node ? (
-    <div className="well px-4 py-3.5 text-sm">
+    <div className="well px-4 py-3">
       <ConditionBody node={node} conditions={props.conditions} setKey={props.setKey} />
     </div>
   ) : (
@@ -235,10 +247,10 @@ export function RootConditionsBox(props: {
   setKey?: string;
 }) {
   return (
-    <section className="card p-5">
+    <section className="card p-4">
       <h3 className="section-title">Root conditions</h3>
-      <p className="mt-1 text-sm text-muted">{props.children}</p>
-      <div className="well mt-3 px-4 py-3.5">
+      <p className="mt-0.5 text-[13px] leading-5 text-muted">{props.children}</p>
+      <div className="mt-3">
         <ConditionBody
           node={props.node}
           conditions={conditionsOf(props.node)}

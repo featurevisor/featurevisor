@@ -17,6 +17,7 @@ import { useCatalog } from "../context/CatalogContext";
 import type { CatalogEntityType, HistoryEntity, HistoryEntry } from "../types";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { formatDate, formatFullTimestamp, formatTime, toDate } from "../dates";
+import { Icon } from "../components/icons";
 
 /** Entries touching this many definitions or fewer list them inline; larger ones start collapsed. */
 const HISTORY_INLINE_ENTITY_LIMIT = 3;
@@ -41,11 +42,10 @@ function isSameDay(left: Date, right: Date) {
 }
 
 interface DayLabel {
-  /** Short month for the calendar tile, such as "Sep". */
-  month: string;
-  day: string;
-  /** "Today", "Yesterday" or the weekday. */
+  /** "Today", "Yesterday" or the weekday, and the date once a week has passed */
   label: string;
+  /** The date a label without one falls on */
+  date?: string;
   year?: number;
   /** The full date for assistive technology and tooltips. */
   full: string;
@@ -53,15 +53,15 @@ interface DayLabel {
 
 const dayFormatters = {
   weekday: new Intl.DateTimeFormat(undefined, { weekday: "long" }),
-  month: new Intl.DateTimeFormat(undefined, { month: "short" }),
   full: new Intl.DateTimeFormat(undefined, { dateStyle: "full" }),
 };
 
 function formatDay(value: string): DayLabel {
   const date = toDate(value);
 
-  if (!date) return { month: "", day: "", label: value, full: value, year: undefined };
+  if (!date) return { label: value, full: value };
 
+  const written = formatDate(value);
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
@@ -75,12 +75,11 @@ function formatDay(value: string): DayLabel {
       ? "Yesterday"
       : date >= weekAgo
         ? dayFormatters.weekday.format(date)
-        : formatDate(value);
+        : written;
 
   return {
-    month: dayFormatters.month.format(date),
-    day: String(date.getDate()),
     label,
+    date: label === written ? undefined : written,
     year: date.getFullYear(),
     full: dayFormatters.full.format(date),
   };
@@ -132,7 +131,7 @@ function HistoryEntityLinks(props: { entities: HistoryEntity[]; setKey?: string 
           {index > 0 && <span className="text-faint">, </span>}
           <Link
             to={getHistoryEntityRoute(entity, props.setKey)}
-            className="font-medium text-text decoration-slate-300 underline-offset-2 hover:underline"
+            className="font-mono text-text underline-offset-2 hover:text-primary hover:underline"
           >
             <EntityKey value={entity.key} />
           </Link>
@@ -164,18 +163,10 @@ function HistoryEntities(props: { entities: HistoryEntity[]; setKey?: string }) 
           onClick={() => setExpanded((current) => !current)}
           className="inline-flex items-start gap-1 text-left text-muted hover:text-text"
         >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            className={`mt-px h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M8 5l5 5-5 5" />
-          </svg>
+          <Icon
+            name="chevronRight"
+            className={`mt-px h-3.5 w-3.5 transition-transform ${expanded ? "rotate-90" : ""}`}
+          />
           <span>Changed {summary}</span>
         </button>
       )}
@@ -183,7 +174,7 @@ function HistoryEntities(props: { entities: HistoryEntity[]; setKey?: string }) 
         <dl
           className={[
             "grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1",
-            collapsible ? "mt-2 border-l-2 border-border pl-3" : "",
+            collapsible ? "mt-2 border-l border-edge pl-3" : "",
           ].join(" ")}
         >
           {groups.map(([type, items]) => (
@@ -230,8 +221,8 @@ function RailLine(props: RailPosition & { markerCenter: string }) {
   );
 }
 
-/** Rail column width, shared by day tiles and author avatars so both centre on one line. */
-const RAIL_COLUMN = "w-9";
+/** Rail column width, shared by day marks and author avatars so both centre on one line. */
+const RAIL_COLUMN = "w-6";
 
 /** Opens an earlier year: the year sits on the rail with a hairline rule beside it. */
 function HistoryYearRow(props: { year: number } & RailPosition) {
@@ -243,7 +234,7 @@ function HistoryYearRow(props: { year: number } & RailPosition) {
         <RailLine {...props} markerCenter={`${offset + 10}px`} />
         <span
           style={{ top: offset }}
-          className="absolute left-1/2 flex h-5 -translate-x-1/2 items-center rounded-full bg-header-active px-2 text-[10px] font-semibold tabular-nums text-header-text ring-4 ring-surface"
+          className="absolute left-1/2 flex h-5 -translate-x-1/2 items-center rounded bg-raised px-1.5 text-[11px] font-medium tabular-nums text-text ring-4 ring-surface"
         >
           {props.year}
         </span>
@@ -257,43 +248,36 @@ function HistoryYearRow(props: { year: number } & RailPosition) {
   );
 }
 
-/** A day starts with a small calendar tile on the rail, then its weekday and commit count. */
+/** A day opens with a mark on the rail and its date, then how many commits it holds. */
 function HistoryDayRow(props: { label: DayLabel; count: number } & RailPosition) {
-  const offset = props.first ? 0 : 16;
+  const offset = props.first ? 0 : 8;
 
   return (
     <li className="relative flex gap-3">
       <div className={`relative ${RAIL_COLUMN} shrink-0`}>
-        <RailLine {...props} markerCenter={`${offset + 20}px`} />
+        <RailLine {...props} markerCenter={`${offset + 10}px`} />
         <span
           aria-hidden="true"
-          style={{ top: offset }}
-          className="absolute left-1/2 flex h-10 w-9 -translate-x-1/2 flex-col items-center justify-center overflow-hidden rounded-[10px] bg-slate-100 ring-4 ring-surface"
-        >
-          <span className="text-[10px] font-medium leading-none text-muted">
-            {props.label.month}
-          </span>
-          <span className="mt-0.5 text-[15px] font-semibold leading-none tabular-nums text-text">
-            {props.label.day}
-          </span>
-        </span>
+          style={{ top: offset + 6 }}
+          className="absolute left-1/2 h-2 w-2 -translate-x-1/2 rounded-full border-2 border-slate-400 bg-surface ring-4 ring-surface"
+        />
       </div>
-      {/* The label line matches the 40px tile and the padding sits outside it, so the row
-          always ends 16px below the tile and never runs into the first avatar. */}
       <h2
-        className="min-w-0 flex-1 pb-4 text-sm"
+        className="min-w-0 flex-1 pb-3 text-[13px] leading-5"
         style={{ paddingTop: offset }}
         title={props.label.full}
       >
         <span className="sr-only">{props.label.full}</span>
-        <span className="flex h-10 flex-wrap items-center gap-x-2">
+        <span className="flex flex-wrap items-baseline gap-x-2">
           <span aria-hidden="true" className="font-medium text-text">
             {props.label.label}
           </span>
-          <span aria-hidden="true" className="text-faint">
-            ·
-          </span>
-          <span className="text-xs text-muted">
+          {props.label.date && (
+            <span aria-hidden="true" className="text-muted">
+              {props.label.date}
+            </span>
+          )}
+          <span className="text-xs text-faint">
             {props.count} {props.count === 1 ? "commit" : "commits"}
           </span>
         </span>
@@ -332,18 +316,10 @@ function HistoryEntryRow(
               className="group/commit min-w-0 text-sm leading-6 text-text decoration-slate-400 underline-offset-2 [overflow-wrap:anywhere] hover:underline"
             >
               {subject}
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 16 16"
+              <Icon
+                name="external"
                 className="ml-1 inline h-3 w-3 align-[-1px] text-faint opacity-0 transition-opacity group-hover/commit:opacity-100 group-focus-visible/commit:opacity-100"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M6 3h7v7M13 3 5.5 10.5" />
-              </svg>
+              />
               <span className="sr-only"> (opens in a new tab)</span>
             </a>
           ) : (
@@ -421,7 +397,7 @@ export function HistoryTimeline(props: {
   const shown = props.matches ? entries.filter(props.matches) : entries;
   const loadOlder =
     !props.limit && page < totalPages ? (
-      <div className="pl-12">
+      <div className="pl-9">
         <Button onClick={() => loadPage(page + 1)}>Load older commits</Button>
       </div>
     ) : null;
@@ -517,7 +493,7 @@ export function HistoryTimeline(props: {
       </ol>
 
       {loadOlder}
-      {props.footer && <div className="pl-12">{props.footer}</div>}
+      {props.footer && <div className="pl-9">{props.footer}</div>}
     </div>
   );
 }
@@ -572,7 +548,6 @@ export function HistoryPage() {
   return (
     <div>
       <PageHeader
-        kind="history"
         title={setKey ? `History of ${setKey}` : "History"}
         description="What changed in the project's definitions, commit by commit"
       />

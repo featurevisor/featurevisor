@@ -83,11 +83,11 @@ describe("the dot", () => {
     expect(html).toContain('aria-label="Enabled in production"');
     expect(html).toContain("animate-ping");
     expect(html).toContain("motion-reduce:hidden");
-    expect(html).toContain("h-3 w-3");
+    expect(html).toContain("h-2 w-2");
   });
 
-  it("is amber or grey without a halo otherwise, and smaller when asked", () => {
-    const amber = renderToStaticMarkup(<EnvironmentDot summary={outsideProduction} size="sm" />);
+  it("is amber or grey without a halo otherwise", () => {
+    const amber = renderToStaticMarkup(<EnvironmentDot summary={outsideProduction} />);
     expect(amber).toContain("bg-amber-500");
     expect(amber).toContain("h-2 w-2");
     expect(amber).not.toContain("animate-ping");
@@ -100,14 +100,7 @@ describe("the dot", () => {
     expect(grey).toContain("bg-slate-400");
   });
 
-  it("turns grey light on a dark fill, and keeps still when asked", () => {
-    const grey = {
-      environmentStatus: "disabled" as const,
-      environmentStatusEnvironment: "production",
-    };
-    expect(renderToStaticMarkup(<EnvironmentDot summary={grey} inverse />)).toContain(
-      "bg-white/45",
-    );
+  it("keeps still when asked", () => {
     expect(
       renderToStaticMarkup(
         <EnvironmentDot summary={{ environmentStatus: "enabled" }} pulse={false} />,
@@ -118,9 +111,9 @@ describe("the dot", () => {
   it("sits on a line set like its key, centred on the key's lowercase letters", () => {
     // `vertical-align: middle` puts the dot's centre at the baseline plus half the x-height of an
     // invisible line set like the key, so it lines up with lowercase keys in any font
-    const map = renderToStaticMarkup(<EnvironmentDot summary={outsideProduction} size="sm" />);
+    const map = renderToStaticMarkup(<EnvironmentDot summary={outsideProduction} />);
     expect(map).toContain(
-      '<span class="block whitespace-nowrap text-sm leading-5">\u200b<span class="relative inline-block align-middle h-2 w-2">',
+      '<span class="block whitespace-nowrap text-sm leading-5">\u200b<span class="relative inline-block h-2 w-2 align-middle">',
     );
 
     const list = renderToStaticMarkup(
@@ -171,8 +164,7 @@ describe("the dot where features are listed", () => {
       </MemoryRouter>,
     );
     expect(html).toContain('aria-label="Enabled outside production only"');
-    expect(html).toContain("bg-green-500");
-    expect(html).not.toContain("emerald");
+    expect(html).toContain("bg-emerald-500");
     expect(html).toContain("h-2 w-2");
   });
 });

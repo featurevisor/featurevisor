@@ -6,13 +6,7 @@ import type { DatafileContent } from "@featurevisor/types";
 import { CatalogNotFoundError, fetchDatafile, fetchEntityDetail } from "../api";
 import { useCatalog } from "../context/CatalogContext";
 import { decodeRouteSegment, getEntityRoute } from "../entityTypes";
-import {
-  ExpandIcon,
-  FullViewDialog,
-  isMac,
-  useFocusOnClose,
-  useFullView,
-} from "../components/fullView";
+import { FullViewDialog, isMac, useFocusOnClose, useFullView } from "../components/fullView";
 import { Icon } from "../components/icons";
 import { TOKEN_CLASSES } from "../components/trees";
 import { Badge, Button, EmptyState, EntityKey, PageHeader, pillClass } from "../components/ui";
@@ -401,7 +395,7 @@ export function QueryPage() {
       }}
       aria-label="Open the FQL cheat sheet"
       title="Cheat sheet"
-      className={`${TOOL_BUTTON_CLASS} text-[13px] font-semibold`}
+      className={`${TOOL_BUTTON_CLASS} text-[13px] font-medium`}
     >
       ?
     </button>
@@ -410,7 +404,6 @@ export function QueryPage() {
   return (
     <div className="pb-8">
       <PageHeader
-        kind="query"
         title="Query"
         description="Ask the project a question in FQL: what is defined, who owns it, and what people get."
       />
@@ -427,7 +420,7 @@ export function QueryPage() {
               title="Full view"
               className={`${TOOL_BUTTON_CLASS} [&>svg]:h-3.5 [&>svg]:w-3.5`}
             >
-              <ExpandIcon />
+              <Icon name="expand" />
             </button>
           </div>
         </div>
@@ -465,7 +458,7 @@ export function QueryPage() {
 
 /** The small round buttons beside Examples, for the cheat sheet and the full view */
 const TOOL_BUTTON_CLASS =
-  "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-slate-100 text-muted outline-none transition-colors hover:bg-slate-200 hover:text-text focus-visible:ring-2 focus-visible:ring-accent";
+  "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-elevated text-muted outline-none transition-colors hover:border-edge hover:text-text focus-visible:ring-2 focus-visible:ring-accent";
 
 /** How tall the Examples menu grows, and how far it keeps from the window's edges */
 const MENU_HEIGHT = 448;
@@ -558,7 +551,7 @@ function ExamplesMenu(props: {
         className={pillClass(false)}
       >
         {props.label}
-        <Icon name="chevronDown" className="-mr-0.5 h-4 w-4 text-faint" />
+        <Icon name="chevronDown" className="-mr-0.5 h-3.5 w-3.5 text-faint" />
       </button>
       {open &&
         place &&
@@ -567,7 +560,7 @@ function ExamplesMenu(props: {
             ref={menuRef}
             role="menu"
             style={place}
-            className="fixed z-[60] overflow-auto rounded-2xl bg-elevated p-1.5 shadow-pop"
+            className="fixed z-[60] overflow-auto rounded-lg bg-elevated p-1 shadow-pop"
           >
             {props.groups.map((group) => (
               <div key={group.section} className="py-1">
@@ -581,9 +574,11 @@ function ExamplesMenu(props: {
                       setOpen(false);
                       props.onChoose(example);
                     }}
-                    className="block w-full cursor-pointer rounded-[10px] px-2.5 py-2 text-left hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:outline-none"
+                    className="block w-full cursor-pointer rounded px-2.5 py-1.5 text-left hover:bg-raised focus-visible:bg-raised focus-visible:outline-none"
                   >
-                    <span className="block text-sm font-medium text-text">{example.title}</span>
+                    <span className="block text-[13px] font-medium leading-5 text-text">
+                      {example.title}
+                    </span>
                     {example.about && (
                       <span className="block text-xs text-muted">{example.about}</span>
                     )}
@@ -599,7 +594,7 @@ function ExamplesMenu(props: {
 }
 
 const EDITOR_TEXT =
-  "m-0 p-4 font-mono text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]";
+  "m-0 px-4 py-3 font-mono text-[13px] leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]";
 
 /** A wavy line under what an error is about, as editors mark them */
 const ERROR_MARK =
@@ -757,7 +752,7 @@ function FqlEditor(props: {
     textarea.selectionStart === textarea.selectionEnd ? textarea.selectionEnd : null;
 
   return (
-    <div ref={boxRef} className="card relative transition-colors focus-within:border-slate-400">
+    <div ref={boxRef} className="card relative transition-colors focus-within:border-accent">
       <pre aria-hidden="true" className={`${EDITOR_TEXT} pointer-events-none text-text`}>
         {segments.map((segment, index) =>
           segment.error && !segment.text ? (
@@ -864,7 +859,7 @@ function FqlEditor(props: {
           aria-label="Completions"
           // Keeps the caret in the text area while an item is clicked
           onMouseDown={(event) => event.preventDefault()}
-          className="absolute z-30 max-h-64 overflow-auto rounded-xl bg-elevated p-1.5 text-xs shadow-pop"
+          className="absolute z-30 max-h-64 overflow-auto rounded-lg bg-elevated p-1 text-xs shadow-pop"
           style={{ top: position.top, left: position.left, width: COMPLETIONS_WIDTH }}
         >
           {items.map((item, index) => (
@@ -876,7 +871,7 @@ function FqlEditor(props: {
               aria-selected={index === active}
               onMouseEnter={() => setActive(index)}
               onClick={() => accept(item)}
-              className={`flex cursor-pointer items-baseline gap-3 rounded-lg px-2.5 py-1.5 ${index === active ? "bg-slate-100" : ""}`}
+              className={`flex cursor-pointer items-baseline gap-3 rounded px-2 py-1.5 ${index === active ? "bg-raised" : ""}`}
             >
               <span className={`shrink-0 font-mono ${COMPLETION_CLASSES[item.kind]}`}>
                 <Matched label={item.label} typed={written} />
@@ -885,7 +880,7 @@ function FqlEditor(props: {
             </li>
           ))}
           {completion?.more ? (
-            <li aria-hidden="true" className="px-3 py-1 text-faint">
+            <li aria-hidden="true" className="px-2 py-1 text-faint">
               {completion.more.toLocaleString()} more. Type to narrow them.
             </li>
           ) : null}
@@ -904,7 +899,7 @@ function Errors(props: {
   if (!props.errors.length) return null;
   return (
     <ul
-      className={`space-y-1 rounded-2xl bg-rose-50 px-5 py-3 text-xs text-rose-800 transition-opacity ${props.outdated ? "opacity-50" : ""}`}
+      className={`space-y-1 rounded-lg bg-rose-50 px-4 py-3 text-[13px] leading-5 text-rose-800 transition-opacity ${props.outdated ? "opacity-50" : ""}`}
     >
       {props.errors.map((error, index) => {
         const where = `Line ${error.line}, column ${error.column}:`;
@@ -916,7 +911,7 @@ function Errors(props: {
                 type="button"
                 onClick={() => props.onSelect!(error)}
                 title="Select it in the query"
-                className="cursor-pointer rounded-sm font-semibold underline decoration-rose-300 underline-offset-2 outline-none hover:decoration-rose-600 focus-visible:ring-2 focus-visible:ring-primary"
+                className="cursor-pointer rounded-sm font-semibold underline decoration-rose-300 underline-offset-2 outline-none hover:decoration-rose-600 focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {where}
               </button>
@@ -1081,21 +1076,21 @@ function Summary(props: { result: Result; name?: string }) {
         <span className="flex gap-3">
           <button
             type="button"
-            className="cursor-pointer font-medium text-muted hover:text-text"
+            className="cursor-pointer text-muted hover:text-text"
             onClick={() => copy("link", window.location.href)}
           >
             {copied === "link" ? "Copied" : "Copy link"}
           </button>
           <button
             type="button"
-            className="cursor-pointer font-medium text-muted hover:text-text"
+            className="cursor-pointer text-muted hover:text-text"
             onClick={() => copy("markdown", toMarkdown(result))}
           >
             {copied === "markdown" ? "Copied" : "Copy as Markdown"}
           </button>
           <button
             type="button"
-            className="cursor-pointer font-medium text-muted hover:text-text"
+            className="cursor-pointer text-muted hover:text-text"
             onClick={downloadCsv}
           >
             Download CSV
@@ -1147,7 +1142,7 @@ function ValueView(props: {
       <button
         type="button"
         onClick={() => props.onWhy(value.cell!)}
-        className="cursor-pointer rounded text-left font-mono text-xs text-text outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="cursor-pointer rounded text-left font-mono text-xs text-text outline-none focus-visible:ring-2 focus-visible:ring-accent"
         title="Why?"
       >
         {value.text || CELL_PLACEHOLDER}
@@ -1171,7 +1166,7 @@ function ValueView(props: {
     return (
       <Link
         to={getEntityRoute(value.link.type, value.link.key, props.setKey)}
-        className="font-medium text-text hover:underline"
+        className="font-mono text-[13px] font-medium text-text underline-offset-2 hover:text-primary hover:underline"
       >
         <EntityKey value={value.link.key} className="[text-wrap:balance]" />
       </Link>
@@ -1189,7 +1184,11 @@ function ValueView(props: {
   }
   if (value.text === "") return CELL_PLACEHOLDER;
   if (value.type === "boolean")
-    return value.raw ? <Badge tone="success">Yes</Badge> : <span className="text-muted">No</span>;
+    return value.raw ? (
+      <span className="text-success">Yes</span>
+    ) : (
+      <span className="text-muted">No</span>
+    );
   if (value.type === "date") {
     // The day is what a table compares, and the moment shows on hover
     const day = /^\d{4}-\d{2}-\d{2}/.exec(value.text)?.[0];
@@ -1215,8 +1214,8 @@ function ValueView(props: {
 }
 
 /** A heading cell. Headings that show keys keep their case, the rest are small capitals. */
-const thBase = "border-b border-border px-4 py-2.5 text-left text-xs font-medium text-faint";
-const tdClass = "border-b border-border px-4 py-2.5 align-top text-sm";
+const thBase = "border-b border-border px-4 py-2 text-left text-xs font-medium text-faint";
+const tdClass = "border-b border-border px-4 py-2 align-top text-[13px] leading-5";
 const sticky = "sticky left-0 bg-elevated";
 /** Keys stay wide enough to read, and a long one breaks between its words */
 const keyClass = "min-w-[12rem]";
@@ -1230,7 +1229,7 @@ function Heading(props: { column: ResultColumn; setKey?: string }) {
     <>
       <Link
         to={getEntityRoute(heading.entity.type, heading.entity.key, props.setKey)}
-        className="font-medium text-text hover:underline"
+        className="font-mono text-[13px] font-medium text-text underline-offset-2 hover:text-primary hover:underline"
       >
         <EntityKey value={heading.entity.key} />
       </Link>
@@ -1333,7 +1332,7 @@ function ResultTable(props: {
         </thead>
         <tbody className="[&>tr:last-child>td]:border-b-0">
           {result.rows.slice(0, shownRows).map((row) => (
-            <tr key={row.id} className="hover:bg-slate-100/50">
+            <tr key={row.id} className="hover:bg-raised/40">
               {result.columns.map((column, index) => {
                 const value = row.values[index];
                 if (Array.isArray(value)) {
@@ -1395,7 +1394,7 @@ function CellView(props: { cell: Cell; onClick: () => void; variations: string[]
     <button
       type="button"
       onClick={props.onClick}
-      className="cursor-pointer rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="cursor-pointer rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-accent"
       title={varies ? `Varies with ${cell.why.depends!.join(", ")}. Why?` : "Why?"}
     >
       {body}
@@ -1493,12 +1492,12 @@ function WhyPanel(props: { title: string; cell: Cell; why: Why; onClose: () => v
     <div
       role="dialog"
       aria-label={`Why: ${props.title}`}
-      className="fixed bottom-4 right-4 z-40 w-[22rem] max-w-[calc(100vw-2rem)] rounded-2xl bg-elevated p-5 shadow-pop"
+      className="fixed bottom-4 right-4 z-40 w-[22rem] max-w-[calc(100vw-2rem)] rounded-lg bg-elevated p-4 shadow-pop"
     >
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="caption">Why</div>
-          <div className="truncate text-sm font-semibold text-text">{props.title}</div>
+          <div className="truncate text-[13px] font-medium leading-5 text-text">{props.title}</div>
         </div>
         <button
           type="button"

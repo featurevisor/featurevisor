@@ -6,7 +6,7 @@ import { getDependencyNodes } from "../dependencyIndex";
 import { getEntityRoute } from "../entityTypes";
 import type { CatalogIndex, EntitySummary } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
-import { KindIcon } from "./icons";
+import { Icon, KindIcon } from "./icons";
 import { Badge, OverviewChip, OverviewChipLink } from "./ui";
 import { formatComparisonOperator, formatOperand, formatPath } from "./valueFormat";
 import { slugifyFragment } from "./variables";
@@ -418,7 +418,7 @@ function LeafChip(props: {
         to={props.to}
         title={[props.type, summary?.description].filter(Boolean).join(": ")}
       >
-        <KindIcon kind={props.type} hue className="mr-1.5 h-3.5 w-3.5" />
+        <KindIcon kind={props.type} className="mr-1.5 h-3.5 w-3.5 text-faint" />
         <span className="sr-only">{props.type} </span>
         {props.children}
       </OverviewChipLink>
@@ -498,25 +498,15 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
           onClick={() => setOpen((current) => !current)}
           className="inline-flex h-5 w-5 items-center justify-center rounded text-faint transition-colors hover:bg-slate-100 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="none"
+          <Icon
+            name="chevronRight"
             className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`}
-          >
-            <path
-              d="M8 6l4 4-4 4"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          />
         </button>
       )}
       {open && (
-        <div className="basis-full">
-          <div className="mt-1 rounded-lg border border-dashed border-border px-3 py-2.5">
+        <div className="basis-full" data-segment-conditions={props.segment}>
+          <div className="mt-1 rounded-md bg-raised/40 px-3 py-2.5">
             {!loaded ? (
               <span className="text-xs text-muted">Loading conditions…</span>
             ) : loaded.error ? (
@@ -538,7 +528,7 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
 function Leaf(props: { node: LeafNode; setKey?: string }) {
   const { node, setKey } = props;
 
-  if (node.kind === "everyone") return <span className="text-sm text-text">Everyone</span>;
+  if (node.kind === "everyone") return <span className="leading-6 text-text">Everyone</span>;
 
   let content: React.ReactNode;
   if (node.kind === "segment") {
@@ -671,9 +661,7 @@ function EmptyGroup() {
 
 /** A nested group is indented behind a rule, so its rows never read as siblings of the parent's. */
 function Nested(props: { children: React.ReactNode }) {
-  return (
-    <div className="min-w-0 flex-1 border-l-2 border-border pl-2 sm:pl-3">{props.children}</div>
-  );
+  return <div className="min-w-0 flex-1 border-l border-edge pl-2.5 sm:pl-3">{props.children}</div>;
 }
 
 /** One row per child, each joined to the row above by the group's operator. */
@@ -751,7 +739,7 @@ function OutlineBody(props: { node: ConditionNode; setKey?: string }) {
   const { node, setKey } = props;
 
   return (
-    <div className="min-w-0 text-sm [&_a]:max-w-full [&_a]:[overflow-wrap:anywhere]">
+    <div className="min-w-0 text-[13px] [&_a]:max-w-full [&_a]:[overflow-wrap:anywhere]">
       {hasRows(node) ? (
         <GroupRows node={node} setKey={setKey} />
       ) : (

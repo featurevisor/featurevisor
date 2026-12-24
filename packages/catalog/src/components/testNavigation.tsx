@@ -61,7 +61,7 @@ export function TestReferences(props: {
         const first = references[0];
         const checks = references.filter((reference) => reference.permalink);
         return (
-          <div key={id} className="space-y-2 text-sm">
+          <div key={id} className="space-y-1 text-[13px] leading-5">
             <Link
               className="text-primary hover:underline [overflow-wrap:anywhere]"
               to={getEntityRoute(first.type, first.key, props.setKey)}
@@ -108,8 +108,8 @@ export function RelatedScenarios(props: {
 }) {
   if (!props.scenarios.length) return null;
   return (
-    <details className="card p-5">
-      <summary className="cursor-pointer text-sm font-semibold">
+    <details className="card p-4">
+      <summary className="cursor-pointer text-[13px] font-medium">
         Related tests through dependencies ({props.scenarios.length})
       </summary>
       <p className="mt-3 text-sm text-muted">
@@ -121,7 +121,7 @@ export function RelatedScenarios(props: {
         {props.scenarios.map((scenario) => (
           <li key={scenario.key} className="space-y-1">
             <Link
-              className="font-mono text-sm text-primary hover:underline [overflow-wrap:anywhere]"
+              className="font-mono text-[13px] text-primary hover:underline [overflow-wrap:anywhere]"
               to={getEntityRoute("test", scenario.key, props.setKey)}
             >
               {scenario.key}

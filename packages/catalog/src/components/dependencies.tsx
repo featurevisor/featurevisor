@@ -59,7 +59,7 @@ export function ReferenceChip(props: {
         to={getEntityRoute(reference.type, reference.key, props.setKey)}
         title={[typeName(reference), summary?.description].filter(Boolean).join(": ")}
       >
-        <KindIcon kind={reference.type} hue className="mr-1.5 h-3.5 w-3.5" />
+        <KindIcon kind={reference.type} className="mr-1.5 h-3.5 w-3.5 text-faint" />
         <span className="sr-only">{typeName(reference)} </span>
         <span className="min-w-0">{reference.key}</span>
       </OverviewChipLink>
@@ -181,7 +181,6 @@ export function ReferenceChips(props: { references: EntityReference[]; setKey?: 
               to={getEntityRoute(reference.type, reference.key, props.setKey)}
               label={typeName(reference)}
               title={summary?.description || undefined}
-              mono
             >
               {reference.key}
             </EntityChip>

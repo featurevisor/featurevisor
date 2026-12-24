@@ -69,7 +69,7 @@ describe("a schema's structure on its Overview", () => {
     const fields = text(render(<SchemaFields schema={profileForm} />));
 
     expect(fields).toContain(
-      "displayName required string Display name 2 to 40 characters placeholder Ada Lovelace examples Ada, Grace",
+      "displayName string required Display name 2 to 40 characters placeholder Ada Lovelace examples Ada, Grace",
     );
     expect(fields).toContain("bio string About you up to 500 characters input textarea");
     expect(fields).not.toContain("—");
@@ -79,11 +79,11 @@ describe("a schema's structure on its Overview", () => {
     const fields = text(render(<SchemaFields schema={profileForm} />));
 
     expect(fields).toContain(
-      "country required string Country GB United Kingdom flag gb BE Belgium hidden",
+      "country string required Country GB United Kingdom flag gb BE Belgium hidden",
     );
     // `order` lists displayName and country first, then the rest come as written.
-    expect(fields.indexOf("displayName required")).toBeLessThan(fields.indexOf("country required"));
-    expect(fields.indexOf("country required")).toBeLessThan(fields.indexOf("bio string"));
+    expect(fields.indexOf("displayName string")).toBeLessThan(fields.indexOf("country string"));
+    expect(fields.indexOf("country string")).toBeLessThan(fields.indexOf("bio string"));
   });
 
   test("the root's annotations head the card, its title first", () => {
@@ -153,9 +153,9 @@ describe("a schema's structure on its Overview", () => {
     const fields = text(render(<SchemaFields schema={payment} />));
 
     expect(fields).toMatch(/method required .*card Card .*bank Bank transfer/);
-    expect(fields).toMatch(/amount required integer at least 1/);
+    expect(fields).toMatch(/amount integer required at least 1/);
     expect(fields).toMatch(
-      /When method is card amount required with cardToken cardToken required string/,
+      /When method is card amount required with cardToken cardToken string required/,
     );
     expect(fields).toMatch(
       /When method is bank iban string matches \^NL When it fails pattern Check the account number Changes under big/,
@@ -230,7 +230,7 @@ describe("a schema's structure on its Overview", () => {
 
     // The address's own order puts city first.
     expect(fields).toContain(
-      "address object Billing address city required string at least 1 character street string",
+      "address object Billing address city string required at least 1 character street string",
     );
     expect(fields).toContain("members object[] up to 10 items Each item email string a timestamp");
     expect(fields).not.toContain("address.city");
@@ -515,13 +515,14 @@ describe("a schema's structure on its Overview", () => {
     ).toEqual({ kind: "personal", country: "nl" });
   });
 
-  test("a variable's table keeps its four columns", () => {
-    const html = render(
-      <SchemaTable schema={{ type: "object", properties: { name: { type: "string" } } }} />,
-    );
+  test("a variable's table has a column for constraints and descriptions only when a row fills it", () => {
+    const table = (name: Record<string, unknown>) =>
+      text(render(<SchemaTable schema={{ type: "object", properties: { name } }} />));
 
-    expect(text(html)).toContain("Path Type Constraints Description");
-    expect(html).not.toContain("Annotations");
+    const filled = table({ type: "string", maxLength: 20, description: "In full" });
+    expect(filled).toContain("Path Type Constraints Description");
+    expect(filled).not.toContain("Annotations");
+    expect(table({ type: "string" })).toMatch(/^Path Type name string/);
   });
 
   test("the Overview of a list of choices keeps the Set in its links", () => {

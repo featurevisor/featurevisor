@@ -47,7 +47,7 @@ function SectionHead(props: { title: string; about?: React.ReactNode; className?
   return (
     <div className={`min-w-0 space-y-2 ${props.className ?? ""}`}>
       <h3 className="section-title">{props.title}</h3>
-      {props.about && <p className="text-sm text-muted">{props.about}</p>}
+      {props.about && <p className="text-[13px] leading-5 text-muted">{props.about}</p>}
     </div>
   );
 }
@@ -71,7 +71,7 @@ function Rows(props: { rows: Array<[string, React.ReactNode]>; plain?: boolean }
       {props.rows.map(([code, text]) => (
         <div
           key={code}
-          className="grid gap-1 px-3 py-2 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] sm:gap-4"
+          className="grid gap-1 px-4 py-2 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] sm:gap-4"
         >
           <dt className="min-w-0">
             {props.plain ? (
@@ -89,7 +89,7 @@ function Rows(props: { rows: Array<[string, React.ReactNode]>; plain?: boolean }
               <Code block>{code}</Code>
             )}
           </dt>
-          <dd className="text-sm text-muted">{text}</dd>
+          <dd className="text-[13px] leading-5 text-muted">{text}</dd>
         </div>
       ))}
     </dl>
@@ -295,7 +295,7 @@ const ON_THIS_PAGE: React.ReactNode[] = [
 /** A list of sentences, each after a dot */
 function Notes(props: { items: React.ReactNode[] }) {
   return (
-    <ul className="space-y-2 card px-5 py-4 text-sm text-muted">
+    <ul className="space-y-2 card p-4 text-[13px] leading-5 text-muted">
       {props.items.map((item, index) => (
         <li key={index} className="flex gap-2">
           <span aria-hidden="true" className="text-faint">
@@ -449,15 +449,15 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
       <div className="h-full overflow-auto">
         <div className="mx-auto max-w-6xl space-y-8 px-4 py-5 sm:px-6">
           <div className="grid gap-3 sm:grid-cols-2 lg:gap-x-8">
-            <div className="card px-5 py-4">
+            <div className="card p-4">
               <Code block>owner, tags, bucketBy</Code>
-              <p className="mt-1 text-sm text-muted">
+              <p className="mt-1 text-[13px] leading-5 text-muted">
                 A bare name is a property of the row, read from what is defined.
               </p>
             </div>
-            <div className="card px-5 py-4">
+            <div className="card p-4">
               <Code block>feature('checkout'), variable('supportEmail')</Code>
-              <p className="mt-1 text-sm text-muted">
+              <p className="mt-1 text-[13px] leading-5 text-muted">
                 A call reads what someone gets, as the SDK evaluates it.
               </p>
             </div>
@@ -507,9 +507,9 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
             <div className="min-w-0 space-y-8 lg:col-start-2 lg:row-start-2">
               <dl className="card divide-y divide-border overflow-hidden">
                 {TYPES.map(({ type, label, example }) => (
-                  <div key={type} className="space-y-1.5 px-3 py-2">
+                  <div key={type} className="space-y-1.5 px-4 py-2">
                     <dt className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                      <span className="text-sm font-medium text-text">{label}</span>
+                      <span className="text-[13px] font-medium leading-5 text-text">{label}</span>
                       <Code>{example}</Code>
                     </dt>
                     <dd className="flex flex-wrap gap-1">
@@ -517,7 +517,7 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                         <span
                           key={operator}
                           title={about}
-                          className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-muted"
+                          className="rounded bg-raised px-1.5 py-0.5 font-mono text-xs text-muted"
                         >
                           {operator}
                         </span>
@@ -549,11 +549,13 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
               {CHEAT_SHEET_EXAMPLES.map((example) => (
                 <div key={example.title} className="flex min-w-0 flex-col card gap-2 px-4 py-3.5">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm font-medium text-text">{example.title}</span>
+                    <span className="text-[13px] font-medium leading-5 text-text">
+                      {example.title}
+                    </span>
                     <button
                       type="button"
                       onClick={() => props.onTry(example.query)}
-                      className="shrink-0 cursor-pointer rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-muted outline-none transition-colors hover:bg-slate-200 hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+                      className="shrink-0 cursor-pointer rounded text-xs text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       Try it
                     </button>

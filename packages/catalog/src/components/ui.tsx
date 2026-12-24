@@ -2,16 +2,16 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { NavLink, Link, useLocation, useMatch, useResolvedPath } from "react-router-dom";
 
-import { Icon, KindIcon, KindTile, type Kind } from "./icons";
+import { Icon, KindIcon, type Kind } from "./icons";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger" | "accent";
 
 /**
- * One palette for every pill in the Catalog: a wash of the hue with text in the same hue, which
- * stays readable (AA) in both themes. There is no outline, so a pill reads as one quiet shape.
+ * One palette for every badge: a wash of the hue with text in the same hue, which stays readable
+ * (AA) in both themes. There is no outline, so a badge reads as one quiet shape.
  */
 export const toneClasses: Record<Tone, string> = {
-  neutral: "bg-slate-100 text-slate-700",
+  neutral: "bg-raised text-muted",
   info: "bg-sky-50 text-sky-800",
   success: "bg-emerald-50 text-emerald-800",
   warning: "bg-amber-50 text-amber-800",
@@ -32,50 +32,44 @@ export function Badge(props: { children: React.ReactNode; tone?: BadgeTone; titl
   return (
     <span
       title={props.title}
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium leading-4 ${toneClasses[resolveTone(props.tone)]}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium leading-4 ${toneClasses[resolveTone(props.tone)]}`}
     >
       {props.children}
     </span>
   );
 }
 
+const CHIP_SHAPE = "inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-xs leading-5";
+
+/** A short value that is not a link, such as a tag or an attribute's type */
+export const CHIP_CLASS = `${CHIP_SHAPE} bg-raised font-mono text-text`;
+
+/** The same for a key that opens its definition */
+export const CHIP_LINK_CLASS = `${CHIP_CLASS} outline-none transition-colors hover:bg-accent-surface hover:text-primary focus-visible:ring-2 focus-visible:ring-accent`;
+
 /** Small label naming what kind of thing follows it, such as "segment". */
 export function TypeLabel(props: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-muted">
-      {props.children}
-    </span>
+    <span className="inline-flex items-center text-xs leading-4 text-faint">{props.children}</span>
   );
 }
 
-/** A linked reference to another entity: rounded rectangle, so it never reads as a status pill. */
+/** A linked reference to another entity, by its key as the definition writes it */
 export function EntityChip(props: {
   to: string;
   label?: React.ReactNode;
   /** Its kind's icon, where the kinds of the chips around it differ */
   kind?: Kind;
   children: React.ReactNode;
-  mono?: boolean;
   title?: string;
 }) {
   return (
-    <Link
-      to={props.to}
-      title={props.title}
-      className="inline-flex max-w-full items-center gap-1.5 rounded-lg bg-slate-100 px-2 py-1 text-xs leading-4 text-text transition-colors hover:bg-slate-200"
-    >
-      {props.kind && <KindIcon kind={props.kind} hue className="h-3.5 w-3.5" />}
+    <Link to={props.to} title={props.title} className={`${CHIP_LINK_CLASS} gap-1.5`}>
+      {props.kind && <KindIcon kind={props.kind} className="h-3.5 w-3.5 text-faint" />}
       {props.label && (
-        <span className="shrink-0 text-faint first-letter:lowercase">{props.label}</span>
+        <span className="shrink-0 font-sans text-faint first-letter:lowercase">{props.label}</span>
       )}
-      <span
-        className={[
-          "min-w-0 font-medium [overflow-wrap:anywhere]",
-          props.mono ? "font-mono text-[11px]" : "",
-        ].join(" ")}
-      >
-        {props.children}
-      </span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{props.children}</span>
     </Link>
   );
 }
@@ -131,7 +125,7 @@ export function HoverTooltip(props: {
       {tooltipPosition &&
         createPortal(
           <span
-            className={`pointer-events-none fixed z-50 -translate-y-full whitespace-nowrap rounded-lg bg-header px-2.5 py-1.5 text-xs font-medium text-white shadow-pop ${props.align === "start" ? "" : "-translate-x-1/2"}`}
+            className={`pointer-events-none fixed z-50 -translate-y-full whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs font-medium text-white shadow-pop dark:bg-slate-200 ${props.align === "start" ? "" : "-translate-x-1/2"}`}
             style={{
               left: tooltipPosition.left,
               top: tooltipPosition.top - 8,
@@ -148,7 +142,7 @@ export function HoverTooltip(props: {
 function SkeletonBar(props: { className?: string }) {
   return (
     <div
-      className={`animate-pulse rounded-md bg-slate-100 motion-reduce:animate-none ${props.className || ""}`}
+      className={`animate-pulse rounded bg-raised motion-reduce:animate-none ${props.className || ""}`}
     />
   );
 }
@@ -164,12 +158,9 @@ export function PageSkeleton(props: {
     <div role="status" aria-live="polite" aria-busy="true">
       <span className="sr-only">{props.label}</span>
       {props.variant !== "timeline" && (
-        <div className="page-x flex items-center gap-4 pb-6 pt-8 lg:pt-10">
-          <SkeletonBar className="h-11 w-11 rounded-[14px]" />
-          <div>
-            <SkeletonBar className="h-7 w-56" />
-            <SkeletonBar className="mt-2.5 h-3 w-24" />
-          </div>
+        <div className="page-x pb-5 pt-7">
+          <SkeletonBar className="my-1 h-6 w-56" />
+          <SkeletonBar className="mt-2.5 h-3 w-72" />
         </div>
       )}
       {props.variant === "detail" && (
@@ -183,7 +174,7 @@ export function PageSkeleton(props: {
         {props.variant === "overview" && (
           <div className="grid gap-4 lg:grid-cols-2">
             {Array.from({ length: 2 }, (_, index) => (
-              <SkeletonBar key={index} className="h-36 rounded-2xl" />
+              <SkeletonBar key={index} className="h-36 rounded-lg" />
             ))}
           </div>
         )}
@@ -211,14 +202,14 @@ function getInitials(name: string) {
 
 /** A person's initials in a circle, with their full name on hover. */
 export function AuthorAvatar(props: { name: string; size?: "sm" | "md"; className?: string }) {
-  const size = props.size === "sm" ? "h-5 w-5 text-[9px]" : "h-6 w-6 text-[10px]";
+  const size = props.size === "sm" ? "h-5 w-5 text-[10px]" : "h-6 w-6 text-[11px]";
 
   return (
     // An empty title stops a surrounding element's hover text from covering the name.
     <span title="" className="inline-flex">
       <HoverTooltip label={props.name} className="rounded-full">
         <span
-          className={`flex ${size} cursor-default items-center justify-center rounded-full bg-slate-200 font-semibold text-slate-700 ${props.className || ""}`}
+          className={`flex ${size} cursor-default items-center justify-center rounded-full bg-slate-200 font-medium text-slate-700 ${props.className || ""}`}
         >
           {getInitials(props.name)}
         </span>
@@ -230,12 +221,7 @@ export function AuthorAvatar(props: { name: string; size?: "sm" | "md"; classNam
 export function Button(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   const { className = "", ...rest } = props;
 
-  return (
-    <button
-      className={`cursor-pointer rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-text outline-none transition-colors hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-accent ${className}`}
-      {...rest}
-    />
-  );
+  return <button className={`${BUTTON_CLASS} ${className}`} {...rest} />;
 }
 
 export function CodeBlock(props: { value: unknown }) {
@@ -319,7 +305,7 @@ export function LabelValueBadge(props: {
   compact?: boolean;
 }) {
   const valueContent = props.to ? (
-    <Link to={props.to} className="font-medium text-primary hover:underline">
+    <Link to={props.to} className="font-mono text-primary hover:underline">
       {props.value}
     </Link>
   ) : (
@@ -336,7 +322,7 @@ export function LabelValueBadge(props: {
   }
 
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-100 px-2 py-1 text-xs">
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-raised px-1.5 py-0.5 text-xs leading-5">
       <span className="text-faint">{props.label}</span>
       {valueContent}
     </span>
@@ -344,16 +330,7 @@ export function LabelValueBadge(props: {
 }
 
 export function OverviewChip(props: { children: React.ReactNode; className?: string }) {
-  return (
-    <span
-      className={[
-        "inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs leading-4 text-slate-700",
-        props.className || "",
-      ].join(" ")}
-    >
-      {props.children}
-    </span>
-  );
+  return <span className={`${CHIP_CLASS} ${props.className || ""}`}>{props.children}</span>;
 }
 
 export function OverviewChipLink(props: { to: string; title?: string; children: React.ReactNode }) {
@@ -361,12 +338,16 @@ export function OverviewChipLink(props: { to: string; title?: string; children: 
     <Link
       to={props.to}
       title={props.title}
-      className="inline-flex max-w-full items-center rounded-[14px] bg-slate-100 px-2.5 py-1 text-xs font-medium leading-4 text-slate-800 outline-none transition-colors [overflow-wrap:anywhere] hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-accent"
+      className={`${CHIP_LINK_CLASS} [overflow-wrap:anywhere]`}
     >
       {props.children}
     </Link>
   );
 }
+
+/** A label and its value side by side, in a panel that says how wide it is */
+export const FACT_ROW_CLASS =
+  "grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 @lg:grid-cols-[8rem_minmax(0,1fr)]";
 
 /** Facts as labelled rows, and an optional footer below a rule, alone when no row shows */
 export function OverviewMetaPanel(props: {
@@ -375,13 +356,13 @@ export function OverviewMetaPanel(props: {
   footerLabel?: string;
 }) {
   return (
-    <div className="card @container px-5 py-5">
-      <dl className="peer space-y-4 empty:hidden">{props.children}</dl>
+    <div className="card @container p-4">
+      <dl className="peer space-y-2.5 empty:hidden">{props.children}</dl>
       {props.footer && (
         <div
           role="group"
           aria-label={props.footerLabel}
-          className="mt-5 border-t border-border pt-5 peer-empty:mt-0 peer-empty:border-t-0 peer-empty:pt-0"
+          className="mt-3.5 border-t border-border pt-3.5 peer-empty:mt-0 peer-empty:border-t-0 peer-empty:pt-0"
         >
           {props.footer}
         </div>
@@ -396,10 +377,11 @@ export function OverviewMetaRow(props: { label: string; children?: React.ReactNo
   }
 
   return (
-    // Side by side where its panel is wide, and label over value in a narrow one, such as the rail
-    <div className="flex flex-col gap-1.5 @lg:flex-row @lg:items-baseline @lg:gap-5">
-      <dt className="shrink-0 text-xs font-medium text-faint @lg:w-32">{props.label}</dt>
-      <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">{props.children}</dd>
+    <div className={FACT_ROW_CLASS}>
+      <dt className="caption leading-6">{props.label}</dt>
+      <dd className="flex min-h-6 min-w-0 flex-wrap items-center gap-1 text-[13px]">
+        {props.children}
+      </dd>
     </div>
   );
 }
@@ -428,7 +410,7 @@ export function OverviewSection(props: {
 export function EmptyState(props: { title: string; description?: string }) {
   return (
     <div className="card px-6 py-14 text-center">
-      <p className="text-[15px] font-medium text-text">{props.title}</p>
+      <p className="section-title">{props.title}</p>
       {props.description && (
         <p className="mx-auto mt-1.5 max-w-md text-sm text-muted [overflow-wrap:anywhere] [text-wrap:balance]">
           {props.description}
@@ -439,27 +421,75 @@ export function EmptyState(props: { title: string; description?: string }) {
 }
 
 const CONTROL_CLASS =
-  "inline-flex cursor-pointer items-center rounded-full font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent";
+  "inline-flex cursor-pointer items-center rounded-md font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50";
 
-/** A quiet button, or a link that acts as one */
-export const BUTTON_CLASS = `${CONTROL_CLASS} h-9 gap-2 bg-slate-100 px-3.5 text-[13px] text-text hover:bg-slate-200`;
+/** A button, or a link that acts as one */
+export const BUTTON_CLASS = `${CONTROL_CLASS} h-8 gap-2 whitespace-nowrap border border-border bg-elevated px-3 text-[13px] text-text hover:border-edge hover:bg-raised`;
 
-/** One of several choices, such as an environment or a filter. The chosen one inverts. */
+/** One of several choices, such as an environment or a filter. The chosen one takes the accent. */
 export function pillClass(active: boolean) {
-  return `${CONTROL_CLASS} h-8 gap-1.5 px-3 text-[13px] ${
+  return `${CONTROL_CLASS} h-8 gap-1.5 border px-2.5 text-[13px] ${
     active
-      ? "bg-header-active !text-header-text"
-      : "bg-slate-100 text-muted hover:bg-slate-200 hover:text-text"
+      ? "border-transparent bg-accent-surface text-primary"
+      : "border-border bg-elevated text-muted hover:border-edge hover:text-text"
   }`;
 }
 
 /** One segment of a small two or three way switch, whose track is `SEGMENTS_CLASS` */
 export function segmentClass(active: boolean) {
-  return `${CONTROL_CLASS} h-6 px-2.5 text-xs ${
-    active ? "bg-surface text-text shadow-soft dark:bg-slate-300" : "text-muted hover:text-text"
+  return `${CONTROL_CLASS} h-6 !rounded px-2 text-xs ${
+    active ? "bg-elevated text-text shadow-soft dark:bg-slate-200" : "text-muted hover:text-text"
   }`;
 }
-export const SEGMENTS_CLASS = "inline-flex shrink-0 rounded-full bg-slate-100 p-0.5";
+export const SEGMENTS_CLASS = "inline-flex shrink-0 rounded-md bg-raised p-0.5";
+
+/** How much of the whole, always beside its number. Sky, since a rollout is an amount and no status. */
+export function Meter(props: { value: number; colorClass?: string; className?: string }) {
+  const value = Math.max(0, Math.min(100, props.value));
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`block h-1.5 overflow-hidden rounded-sm bg-slate-200 ${props.className || ""}`}
+    >
+      <span
+        className={`block h-full ${props.colorClass || "bg-accent"}`}
+        style={{ width: `${value}%` }}
+      />
+    </span>
+  );
+}
+
+/** Something to know before reading on, such as a deprecation or where the rules come from */
+export function Notice(props: {
+  tone?: "warning" | "danger" | "info";
+  title?: React.ReactNode;
+  role?: "status";
+  className?: string;
+  children?: React.ReactNode;
+}) {
+  const tone = props.tone || "warning";
+  const tones = {
+    warning: "border-amber-200 bg-amber-50 [&>svg]:text-warning",
+    danger: "border-rose-200 bg-rose-50 [&>svg]:text-danger",
+    info: "border-border bg-elevated [&>svg]:text-faint",
+  };
+
+  return (
+    <div
+      role={props.role}
+      className={`flex gap-3 rounded-lg border px-4 py-3 text-[13px] leading-5 text-text ${tones[tone]} ${props.className || ""}`}
+    >
+      <Icon name={tone === "info" ? "info" : "warning"} className="mt-0.5 h-4 w-4" />
+      <div className="min-w-0 flex-1">
+        {props.title && <p className="font-medium">{props.title}</p>}
+        {props.children && (
+          <div className={`text-muted ${props.title ? "mt-0.5" : ""}`}>{props.children}</div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** The search field of a list */
 export function SearchField(
@@ -468,9 +498,9 @@ export function SearchField(
   const { className = "", size = "md", ...input } = props;
   return (
     <label
-      className={`flex items-center gap-2.5 rounded-full bg-slate-100 text-faint transition-shadow focus-within:ring-2 focus-within:ring-accent ${size === "sm" ? "h-8 pl-3 pr-3.5 text-[13px]" : "h-9 pl-3.5 pr-4 text-sm"} ${className}`}
+      className={`flex items-center gap-2 rounded-md border border-border bg-elevated text-[13px] text-faint transition-colors focus-within:border-accent focus-within:ring-1 focus-within:ring-accent hover:border-edge ${size === "sm" ? "h-7 px-2" : "h-8 px-2.5"} ${className}`}
     >
-      <Icon name="search" className="h-4 w-4" />
+      <Icon name="search" className="h-3.5 w-3.5" />
       <input
         {...input}
         className="h-full min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:appearance-none"
@@ -482,37 +512,31 @@ export function SearchField(
 /** How many a section holds, beside its title */
 export function CountBadge(props: { children: React.ReactNode }) {
   return (
-    <span className="text-[13px] font-medium tabular-nums tracking-normal text-faint">
+    <span className="font-sans text-[13px] font-normal tabular-nums text-faint">
       {props.children}
     </span>
   );
 }
 
-/** Opens a page: what it is about as a tile in that kind's hue, its name, and what to do with it */
+/** Opens a page: its name, what it is, and what to do with it */
 export function PageHeader(props: {
-  kind?: Kind;
   title: React.ReactNode;
   titleAction?: React.ReactNode;
   description?: React.ReactNode;
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="page-x flex flex-col justify-between gap-5 pb-6 pt-8 md:flex-row md:items-start lg:pt-10">
-      <div className="flex min-w-0 flex-1 items-start gap-4">
-        {props.kind && <KindTile kind={props.kind} className="mt-0.5 h-11 w-11 rounded-[14px]" />}
-        <div className="min-w-0 flex-1">
-          <div className="group flex min-w-0 items-center gap-2">
-            <h1 className="min-w-0 text-[1.75rem] font-bold leading-9 tracking-[-0.024em] text-text [overflow-wrap:anywhere]">
-              {props.title}
-            </h1>
-            {props.titleAction ? <div className="shrink-0">{props.titleAction}</div> : null}
-          </div>
-          {props.description && (
-            <div className="mt-0.5 min-w-0 text-sm leading-5 text-muted [overflow-wrap:anywhere]">
-              {props.description}
-            </div>
-          )}
+    <div className="page-x flex flex-col justify-between gap-4 pb-5 pt-7 md:flex-row md:items-start">
+      <div className="min-w-0 flex-1">
+        <div className="group flex min-w-0 items-center gap-2">
+          <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">{props.title}</h1>
+          {props.titleAction ? <div className="shrink-0">{props.titleAction}</div> : null}
         </div>
+        {props.description && (
+          <div className="mt-1 min-w-0 text-[13px] leading-5 text-muted [overflow-wrap:anywhere]">
+            {props.description}
+          </div>
+        )}
       </div>
       {props.actions ? <div className="shrink-0">{props.actions}</div> : null}
     </div>
@@ -542,7 +566,7 @@ function moveFocusBetweenLinks(event: React.KeyboardEvent<HTMLElement>) {
 }
 
 const TAB_CLASS =
-  "relative inline-flex h-11 shrink-0 items-center whitespace-nowrap text-sm font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full focus-visible:text-text focus-visible:after:bg-slate-400";
+  "relative inline-flex h-10 shrink-0 items-center whitespace-nowrap text-[13px] font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 focus-visible:text-text focus-visible:after:bg-slate-400";
 
 function TabItem(props: { to: string; label: string; count?: number }) {
   const resolved = useResolvedPath(props.to);
@@ -637,11 +661,11 @@ export function Tabs(props: {
       <nav
         aria-label="Sections"
         onKeyDown={moveFocusBetweenLinks}
-        className="page-x sticky top-14 z-20 border-b border-border bg-surface"
+        className="page-x sticky top-13 z-20 border-b border-border bg-surface"
       >
         <div
           ref={scrollerRef}
-          className="-mb-px flex gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="-mb-px flex gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           style={fade}
         >
           {props.items.map((item) => (

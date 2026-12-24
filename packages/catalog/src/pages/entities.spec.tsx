@@ -624,8 +624,8 @@ describe("Catalog entity surfaces", () => {
           { key: "off", conditions: "legacy", percentage: 100, enabled: false },
         ],
       });
-      // Every rule gets an outcome, not only those that set something.
-      expect(html.match(/>Outcome</g)).toHaveLength(3);
+      // Every rule gets an outcome, not only those that set something, below the column's heading.
+      expect(html.match(/>Outcome</g)).toHaveLength(4);
       expect(html.match(/by default/g)).toHaveLength(2);
       // Only the rule that names no variation and stays enabled falls back to the feature.
       expect(html.match(/Variation weights, from the feature/g)).toHaveLength(1);

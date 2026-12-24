@@ -6,6 +6,9 @@ import { fetchManifest, setCatalogCacheTtl, setCatalogRouterMode, setCatalogStor
 import { App } from "./App";
 import { getCatalogBasePath } from "./basePath";
 import { applyTheme, watchSystemTheme } from "./theme";
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/lexend/wght.css";
+import "@fontsource-variable/jetbrains-mono/wght.css";
 import "./styles.css";
 
 applyTheme();

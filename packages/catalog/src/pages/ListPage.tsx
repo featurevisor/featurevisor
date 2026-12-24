@@ -24,6 +24,7 @@ import {
   PageHeader,
   PageSkeleton,
   SearchField,
+  Notice,
 } from "../components/ui";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { getDependencyNodes, getDependentNodes } from "../dependencyIndex";
@@ -366,33 +367,36 @@ function UnknownFilterNotice(props: {
   if (suggestedQuery) params.set("q", suggestedQuery);
 
   return (
-    <div role="status" className="mb-4 rounded-2xl bg-amber-50 px-5 py-4 text-sm text-amber-900">
-      <p className="font-semibold">
-        {names} {one ? "is not a filter" : "are not filters"}, so the list ignores{" "}
-        {one ? "it" : "them"}
-      </p>
-      <p className="mt-0.5 text-amber-900/90">
-        {suggestion && (
-          <>
-            {suggestedQuery ? (
-              <Link
-                to={{ search: `?${params.toString()}` }}
-                replace
-                className="font-mono font-medium underline underline-offset-2"
-              >
-                uses:{suggestion.key}
-              </Link>
-            ) : (
-              <code className="font-mono">uses:{suggestion.key}</code>
-            )}{" "}
-            lists what depends on {suggestion.key}, directly or not.{" "}
-          </>
-        )}
-        <code className="font-mono">usedby:</code> lists what an entity depends on. Other filters
-        are tag, in, type, kind, status, variation, variable, owner, deadline, metadata, with,
-        without, deprecated and archived.
-      </p>
-    </div>
+    <Notice
+      role="status"
+      className="mb-4"
+      title={
+        <>
+          <span className="font-mono">{names}</span> {one ? "is not a filter" : "are not filters"},
+          so the list ignores {one ? "it" : "them"}
+        </>
+      }
+    >
+      {suggestion && (
+        <>
+          {suggestedQuery ? (
+            <Link
+              to={{ search: `?${params.toString()}` }}
+              replace
+              className="font-mono text-primary hover:underline"
+            >
+              uses:{suggestion.key}
+            </Link>
+          ) : (
+            <code className="font-mono">uses:{suggestion.key}</code>
+          )}{" "}
+          lists what depends on {suggestion.key}, directly or not.{" "}
+        </>
+      )}
+      <code className="font-mono">usedby:</code> lists what an entity depends on. Other filters are
+      tag, in, type, kind, status, variation, variable, owner, deadline, metadata, with, without,
+      deprecated and archived.
+    </Notice>
   );
 }
 
@@ -591,11 +595,11 @@ export function getListEntities(
 
 function getStatusBadges(entity: EntitySummary) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <>
       {entity.archived && <Badge tone="danger">archived</Badge>}
       {entity.deprecated && <Badge tone="warning">deprecated</Badge>}
       {entity.promotable === false && <Badge>not promotable</Badge>}
-    </div>
+    </>
   );
 }
 
@@ -780,13 +784,12 @@ const ListRow = React.memo(function ListRow(props: {
       className={LIST_ROW_CLASS}
     >
       <div className="flex min-w-0 flex-1 items-start gap-3">
-        {type === "feature" && <EnvironmentDot summary={entity} line="text-sm leading-snug" />}
+        {type === "feature" && (
+          <EnvironmentDot summary={entity} line="font-mono text-[13px] leading-snug" />
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <EntityKey
-              value={entity.key}
-              className="text-sm font-semibold text-text [text-wrap:balance]"
-            />
+            <EntityKey value={entity.key} className="font-mono text-[13px] font-medium text-text" />
             {type === "variable" && entity.isComposed && <Badge>composed</Badge>}
             <RowBadges entity={entity} />
           </div>
@@ -846,10 +849,7 @@ function TestListRow(props: { entity: EntitySummary; setKey?: string; when: Reac
     >
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <EntityKey
-            value={entity.key}
-            className="text-sm font-semibold text-text [text-wrap:balance]"
-          />
+          <EntityKey value={entity.key} className="font-mono text-[13px] font-medium text-text" />
           {kind && (
             <Badge tone={kind === "scenario" ? "accent" : "neutral"}>
               {TEST_KIND_LABELS[kind]}
@@ -857,7 +857,8 @@ function TestListRow(props: { entity: EntitySummary; setKey?: string; when: Reac
           )}
           {entity.testPassed !== undefined && (
             <Badge tone={entity.testPassed ? "success" : "danger"}>
-              {entity.testPassed ? "✓" : "✗"} {outcome || (entity.testPassed ? "Passed" : "Failed")}
+              <Icon name={entity.testPassed ? "check" : "close"} className="h-3 w-3" />
+              {outcome || (entity.testPassed ? "Passed" : "Failed")}
             </Badge>
           )}
         </div>
@@ -1049,7 +1050,6 @@ export function ListPage() {
   return (
     <div>
       <PageHeader
-        kind={type}
         title={entityLabels[type].plural}
         description={
           filtered.length === total ? `${total} ${noun}` : `${filtered.length} of ${total} ${noun}`
@@ -1064,7 +1064,7 @@ export function ListPage() {
               className={BUTTON_CLASS}
               title="This list as an FQL report, its search written as conditions"
             >
-              <KindIcon kind="query" className="h-4 w-4 text-faint" />
+              <KindIcon kind="query" className="h-3.5 w-3.5 text-faint" />
               Open in Query
             </Link>
           )
@@ -1085,8 +1085,8 @@ export function ListPage() {
             chips={filterChips}
             countMatches={countMatches}
             sort={
-              <label className="relative inline-flex h-9 w-fit max-w-full items-center gap-1.5 rounded-full pl-2.5 pr-8 text-[13px] text-muted transition-colors hover:bg-slate-100 focus-within:ring-2 focus-within:ring-accent">
-                <Icon name="sort" className="h-4 w-4 text-faint" />
+              <label className="relative inline-flex h-8 w-fit max-w-full items-center gap-1.5 rounded-md pl-2 pr-7 text-[13px] text-muted transition-colors hover:bg-raised focus-within:ring-2 focus-within:ring-accent">
+                <Icon name="sort" className="h-3.5 w-3.5 text-faint" />
                 <select
                   value={sortOrder}
                   onChange={(event) =>
@@ -1100,7 +1100,7 @@ export function ListPage() {
                     )
                   }
                   aria-label="Sort order"
-                  className="-mr-8 cursor-pointer appearance-none bg-transparent pr-8 [field-sizing:content] font-medium text-text outline-none [&>option]:bg-surface [&>option]:text-text"
+                  className="-mr-7 cursor-pointer appearance-none bg-transparent pr-7 [field-sizing:content] font-medium text-text outline-none [&>option]:bg-surface [&>option]:text-text"
                 >
                   {(Object.keys(SORT_LABELS) as SortOrder[]).map((order) => (
                     <option key={order} value={order}>
@@ -1110,7 +1110,7 @@ export function ListPage() {
                 </select>
                 <Icon
                   name="chevronDown"
-                  className="pointer-events-none absolute right-2.5 h-4 w-4 text-faint"
+                  className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-faint"
                 />
               </label>
             }
@@ -1140,7 +1140,7 @@ export function ListPage() {
 
         {visible.length > 0 && (
           // The headings stay in view below the top bar, since a long list outgrows the screen
-          <div className="page-x caption sticky top-14 z-10 hidden items-center gap-6 border-b border-border bg-surface py-2 @lg:flex">
+          <div className="page-x caption sticky top-13 z-10 hidden items-center gap-6 border-b border-border bg-surface py-2 @lg:flex">
             <span className="flex-1">Name</span>
             {type === "test" && <span className="hidden w-32 shrink-0 @xl:block">Cases</span>}
             {columns.map((column) => (

@@ -84,11 +84,10 @@ export function DeadlinesPage() {
   return (
     <div>
       <PageHeader
-        kind="deadlines"
         title="Deadlines"
         description="What definitions' metadata plans, from the earliest date. Nothing happens when one passes."
       />
-      <div className="page-x space-y-8 pb-6">
+      <div className="page-x space-y-7 pb-6">
         {all.length === 0 ? (
           <EmptyState
             title="No deadlines"

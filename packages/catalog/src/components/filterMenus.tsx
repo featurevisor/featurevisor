@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Icon } from "./icons";
 
 /** A filter a list offers, backed by one search qualifier token. */
 export interface FilterChip {
@@ -133,10 +134,10 @@ export function FilterMenus(props: {
               ),
             )
           }
-          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-3 text-xs font-medium text-muted outline-none transition-colors hover:bg-slate-100 hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[13px] text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
         >
           Reset
-          <CrossIcon />
+          <Icon name="close" className="h-3.5 w-3.5" />
         </button>
       )}
     </div>
@@ -266,16 +267,15 @@ function FilterMenu(props: {
           }
         }}
         className={[
-          "inline-flex h-9 max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13px] font-medium outline-none transition-colors hover:bg-slate-200 hover:text-text focus-visible:ring-2 focus-visible:ring-accent",
-          selected.length > 0 ? "text-text" : "text-muted",
-          open ? "bg-slate-200" : "bg-slate-100",
+          "inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md border bg-elevated px-2.5 text-[13px] font-medium outline-none transition-colors hover:border-edge hover:text-text focus-visible:ring-2 focus-visible:ring-accent",
+          selected.length > 0 || open ? "text-text" : "text-muted",
+          open ? "border-edge" : "border-border",
         ].join(" ")}
       >
-        <PlusCircleIcon />
         <span className="shrink-0">{facet.name}</span>
         {selected.length > 0 && (
           <>
-            <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-slate-300" />
+            <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-edge" />
             {selected.length > 2 ? (
               <SelectedBadge>{selected.length} selected</SelectedBadge>
             ) : (
@@ -283,6 +283,7 @@ function FilterMenu(props: {
             )}
           </>
         )}
+        <Icon name="chevronDown" className="-mr-0.5 h-3.5 w-3.5 text-faint" />
       </button>
 
       {open && (
@@ -292,11 +293,11 @@ function FilterMenu(props: {
           role="dialog"
           aria-label={`${facet.name} filters`}
           onKeyDown={onPanelKeyDown}
-          className={`absolute top-full z-30 mt-2 w-max min-w-60 max-w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl bg-elevated shadow-pop ${alignEnd ? "right-0" : "left-0"}`}
+          className={`absolute top-full z-30 mt-2 w-max min-w-60 max-w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-lg bg-elevated shadow-pop ${alignEnd ? "right-0" : "left-0"}`}
         >
           {searchable && (
             <div className="flex items-center gap-2 border-b border-border px-3 text-faint">
-              <SearchIcon />
+              <Icon name="search" className="h-3.5 w-3.5" />
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -310,19 +311,17 @@ function FilterMenu(props: {
                 }}
                 placeholder={facet.name}
                 aria-label={`Search ${facet.name.toLowerCase()}`}
-                className="h-9 w-full bg-transparent text-sm text-text outline-none placeholder:text-faint"
+                className="h-9 w-full bg-transparent text-[13px] text-text outline-none placeholder:text-faint"
               />
             </div>
           )}
-          <div className="max-h-80 overflow-y-auto p-1.5">
+          <div className="max-h-80 overflow-y-auto p-1">
             {sections.length === 0 && (
               <p className="px-2 py-6 text-center text-sm text-muted">No results found.</p>
             )}
             {sections.map((section) => (
               <div key={section.heading || "options"} role="group" aria-label={section.heading}>
-                {section.heading && (
-                  <div className="caption px-2.5 pb-1 pt-2.5">{section.heading}</div>
-                )}
+                {section.heading && <div className="caption px-2 pb-1 pt-2">{section.heading}</div>}
                 {section.chips.map((chip) => {
                   const checked = isOn(chip);
                   const count = counts?.get(chip.token);
@@ -334,18 +333,18 @@ function FilterMenu(props: {
                       aria-checked={checked}
                       data-option={chip.token}
                       onClick={() => props.onChange(toggleToken(props.query, chip.token))}
-                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-sm text-text outline-none hover:bg-slate-100 focus:bg-slate-100"
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 text-left text-[13px] leading-5 text-text outline-none hover:bg-raised focus:bg-raised"
                     >
                       <span
                         aria-hidden="true"
                         className={[
-                          "flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border",
+                          "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
                           checked
-                            ? "border-accent bg-accent text-white dark:text-slate-50"
-                            : "border-slate-400",
+                            ? "border-accent bg-accent text-white dark:text-background"
+                            : "border-edge",
                         ].join(" ")}
                       >
-                        {checked && <CheckIcon />}
+                        {checked && <Icon name="check" className="h-3 w-3" />}
                       </span>
                       <span
                         className={`min-w-0 flex-1 truncate ${count === 0 && !checked ? "text-faint" : ""}`}
@@ -362,7 +361,7 @@ function FilterMenu(props: {
             ))}
           </div>
           {selected.length > 0 && (
-            <div className="border-t border-border p-1.5">
+            <div className="border-t border-border p-1">
               <button
                 type="button"
                 onClick={() =>
@@ -373,7 +372,7 @@ function FilterMenu(props: {
                     ),
                   )
                 }
-                className="w-full cursor-pointer rounded-[10px] px-2 py-2 text-center text-sm text-muted outline-none hover:bg-slate-100 hover:text-text focus:bg-slate-100 focus:text-text"
+                className="w-full cursor-pointer rounded px-2 py-1.5 text-center text-[13px] leading-5 text-muted outline-none hover:bg-raised hover:text-text focus:bg-raised focus:text-text"
               >
                 Clear filters
               </button>
@@ -387,63 +386,8 @@ function FilterMenu(props: {
 
 function SelectedBadge(props: { children: React.ReactNode }) {
   return (
-    <span className="max-w-[9rem] truncate rounded-md bg-surface px-1.5 py-0.5 text-xs font-medium leading-4 text-text">
+    <span className="max-w-[9rem] truncate rounded bg-accent-surface px-1.5 py-0.5 text-xs font-medium leading-4 text-primary">
       {props.children}
     </span>
-  );
-}
-
-function PlusCircleIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      fill="none"
-      className="h-3.5 w-3.5 shrink-0 text-faint"
-    >
-      <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M8 5.25v5.5M5.25 8h5.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" className="h-3 w-3">
-      <path
-        d="M3.5 8.5l3 3 6-7"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function CrossIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5">
-      <path
-        d="M4.5 4.5l7 7M11.5 4.5l-7 7"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function SearchIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" className="h-4 w-4 shrink-0">
-      <circle cx="7" cy="7" r="4.25" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M10.25 10.25L13 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
   );
 }

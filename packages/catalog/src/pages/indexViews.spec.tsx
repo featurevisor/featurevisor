@@ -285,7 +285,7 @@ describe("Catalog index views", () => {
       ],
     });
     const html = render("/tests");
-    expect(html).toContain("✓ 13 cases passed");
+    expect(html).toMatch(/<\/svg>13 cases passed/);
     expect(html).toContain("2 skipped by the runner");
     expect(html).not.toContain("Tests feature checkout");
     expect(html).toContain("Tests segment netherlands");

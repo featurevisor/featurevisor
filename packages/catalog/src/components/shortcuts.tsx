@@ -102,7 +102,7 @@ export function KeyboardShortcuts(props: { setKey?: string; onToggleSidebar?: ()
         role="dialog"
         aria-modal="true"
         aria-label="Keyboard shortcuts"
-        className="w-full max-w-md rounded-2xl bg-elevated p-6 shadow-pop"
+        className="w-full max-w-md rounded-lg bg-elevated p-6 shadow-pop"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">

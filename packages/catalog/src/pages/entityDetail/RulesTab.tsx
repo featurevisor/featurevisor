@@ -1,9 +1,17 @@
 import * as React from "react";
 import { Navigate, useLocation, useParams } from "react-router-dom";
 
-import { Badge, EmptyState, EntityKey, OverviewChip, MarkdownContent } from "../../components/ui";
-import { ConditionTree, RootConditionsBox } from "../../components/trees";
-import { RuleOutcome } from "../../components/variations";
+import {
+  Badge,
+  EmptyState,
+  EntityKey,
+  OverviewChip,
+  MarkdownContent,
+  Meter,
+  Notice,
+} from "../../components/ui";
+import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
+import { RuleOutcome, RuleValues } from "../../components/variations";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
 import {
   FormattedValue,
@@ -12,6 +20,7 @@ import {
   slugifyFragment,
   useEntityDetail,
   useScrollToHash,
+  RuleColumns,
 } from "./shared";
 import {
   EnvironmentComparison,
@@ -23,6 +32,7 @@ import {
   useSelectedEnvironment,
 } from "./environments";
 import { withInheritedEntries } from "../../environmentInheritance";
+import { Icon } from "../../components/icons";
 
 export function FeatureRulesTab() {
   const { detail, setKey } = useEntityDetail();
@@ -198,72 +208,141 @@ function FeatureRows(props: {
               }
             />
           )}
-          <div className="space-y-4">
-            {props.rows.map((row, index) => {
-              const ruleKey = String(row.key || `#${index + 1}`);
-              const ruleId = slugifyFragment(
-                [props.base, props.selectedEnvironment, ruleKey].filter(Boolean).join("-"),
-              );
-
-              return (
-                <section key={row.key || index} className="card @container overflow-hidden">
-                  <header className="flex min-w-0 items-center justify-between gap-6 px-5 py-4">
-                    <div className="group flex min-w-0 flex-wrap items-center gap-2">
-                      <h2
-                        id={ruleId}
-                        className="font-mono text-[15px] font-semibold [overflow-wrap:anywhere]"
-                      >
-                        <EntityKey value={ruleKey} className="font-semibold" />
-                      </h2>
-                      {props.observedRuleKeys?.has(ruleKey) && (
-                        <Badge tone="success">observed in tests</Badge>
-                      )}
-                      {row.promotable === false && <Badge>not promotable</Badge>}
-                      <RulePermalink targetId={ruleId} />
-                    </div>
-                    {typeof row.percentage === "number" && <RuleProgress value={row.percentage} />}
-                  </header>
-
-                  {(row.summary || row.description) && (
-                    <div className="-mt-2 space-y-1 px-5 pb-4">
-                      {row.summary && <p className="text-sm text-muted">{row.summary}</p>}
-                      {row.description && <MarkdownContent value={row.description} />}
-                    </div>
-                  )}
-
-                  {/* Who it is for beside what they get, one over the other where it is narrow */}
-                  <div className="flex flex-col border-t border-border @4xl:flex-row">
-                    <div className="min-w-0 flex-[1.6] space-y-2.5 px-5 py-4">
-                      <h3 className="caption">Conditions</h3>
-                      <ConditionTree conditions={row.conditions} setKey={props.setKey} />
-                    </div>
-
-                    <RuleOutcome
-                      row={row}
-                      idPrefix={ruleId}
-                      setKey={props.setKey}
-                      className="min-w-0 flex-1 border-t border-border px-5 py-4 @4xl:border-l @4xl:border-t-0"
-                      ruleDefaults={
-                        props.base === "rules" ? { variations: props.featureVariations } : undefined
-                      }
-                    />
-                  </div>
-                </section>
-              );
-            })}
-            {/* A rule for everyone catches every user, so nobody falls through it. */}
-            {props.showFallthrough &&
-              props.rows.length > 0 &&
-              !props.rows.some((row) => isEveryoneSelector(row.conditions)) && (
-                <p className="rounded-2xl border border-dashed border-border px-5 py-4 text-sm text-muted">
-                  {props.forceDecides
-                    ? "Users matched by no force entry and no rule above get the feature disabled."
-                    : "Users who match no rule above get the feature disabled."}
-                </p>
-              )}
-          </div>
+          {props.rows.length > 0 && (
+            <RuleList
+              rows={props.rows}
+              idPrefix={[props.base, props.selectedEnvironment]}
+              isRules={props.base === "rules"}
+              featureVariations={props.featureVariations}
+              observedRuleKeys={props.observedRuleKeys}
+              setKey={props.setKey}
+            />
+          )}
+          {/* A rule for everyone catches every user, so nobody falls through it. */}
+          {props.showFallthrough &&
+            props.rows.length > 0 &&
+            !props.rows.some((row) => isEveryoneSelector(row.conditions)) && (
+              <p className="text-[13px] leading-5 text-muted">
+                {props.forceDecides
+                  ? "Users matched by no force entry and no rule above get the feature disabled."
+                  : "Users who match no rule above get the feature disabled."}
+              </p>
+            )}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * Rules or force entries in the order they are checked, the first match winning. Where there is
+ * room they share columns, so who, how many and what they get compare down the page. Narrower,
+ * each part comes under its own label.
+ */
+function RuleList(props: {
+  rows: any[];
+  idPrefix: Array<string | undefined>;
+  isRules: boolean;
+  featureVariations?: Array<{ value?: unknown; weight?: unknown }>;
+  observedRuleKeys?: Set<string>;
+  setKey?: string;
+}) {
+  const hasRollout = props.rows.some((row) => typeof row.percentage === "number");
+  const columns = hasRollout
+    ? "@4xl:grid-cols-[minmax(10rem,1.1fr)_minmax(0,2fr)_minmax(8rem,0.9fr)_minmax(0,1.7fr)]"
+    : "@4xl:grid-cols-[minmax(10rem,1fr)_minmax(0,2fr)_minmax(0,1.8fr)]";
+
+  return (
+    <SharedConditionView.Provider value>
+      <div className="card @container overflow-hidden">
+        <RuleColumns
+          className={columns}
+          labels={[
+            props.isRules ? "Rule" : "Entry",
+            "Conditions",
+            ...(hasRollout ? ["Rollout"] : []),
+            "Outcome",
+          ]}
+        />
+        <div className="divide-y divide-border">
+          {props.rows.map((row, index) => {
+            const ruleKey = String(row.key || `#${index + 1}`);
+            const ruleId = slugifyFragment([...props.idPrefix, ruleKey].filter(Boolean).join("-"));
+
+            return (
+              <section
+                key={row.key || index}
+                className={`grid gap-x-6 gap-y-4 p-4 @4xl:items-start ${columns}`}
+              >
+                <div className="min-w-0">
+                  <div className="group flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <h2
+                      id={ruleId}
+                      className="font-mono text-[13px] font-semibold leading-6 text-text [overflow-wrap:anywhere]"
+                    >
+                      <EntityKey value={ruleKey} />
+                    </h2>
+                    {row.promotable === false && <Badge>not promotable</Badge>}
+                    <RulePermalink targetId={ruleId} />
+                  </div>
+                  {props.observedRuleKeys?.has(ruleKey) && (
+                    <p className="flex items-center gap-1.5 text-xs leading-5 text-success">
+                      <Icon name="check" className="h-3 w-3" />
+                      observed in tests
+                    </p>
+                  )}
+                  {row.summary && (
+                    <p className="mt-0.5 text-[13px] leading-5 text-muted">{row.summary}</p>
+                  )}
+                  {row.description && (
+                    <div className="mt-0.5">
+                      <MarkdownContent value={row.description} quiet />
+                    </div>
+                  )}
+                </div>
+
+                <div className="min-w-0 space-y-1.5">
+                  <h3 className="caption @4xl:sr-only">Conditions</h3>
+                  <ConditionTree conditions={row.conditions} setKey={props.setKey} />
+                </div>
+
+                {hasRollout && (
+                  <div className="min-w-0 max-w-sm space-y-1.5">
+                    <h3 className="caption @4xl:sr-only">Rollout</h3>
+                    {typeof row.percentage === "number" && <Rollout value={row.percentage} />}
+                  </div>
+                )}
+
+                <RuleOutcome
+                  row={row}
+                  className="min-w-0"
+                  ruleDefaults={props.isRules ? { variations: props.featureVariations } : undefined}
+                />
+
+                {/* Values can run long, so they take the width beside the rule's name */}
+                <RuleValues
+                  row={row}
+                  idPrefix={ruleId}
+                  setKey={props.setKey}
+                  className="min-w-0 @4xl:col-start-2 @4xl:-col-end-1"
+                />
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    </SharedConditionView.Provider>
+  );
+}
+
+/** A rule's share of the users it matches */
+function Rollout(props: { value: number }) {
+  return (
+    <div className="flex items-center gap-2.5 leading-6">
+      <span className="w-10 shrink-0 text-[13px] font-medium tabular-nums text-text">
+        {props.value}%
+      </span>
+      <Meter value={props.value} className="min-w-0 flex-1" />
     </div>
   );
 }
@@ -314,24 +393,8 @@ function ExposeNotice(props: { expose: unknown; environment?: string }) {
   }
 
   return (
-    <div className="rounded-2xl bg-amber-50 px-5 py-4 text-sm text-amber-900">
-      <p className="font-semibold">{title}</p>
-      <div className="mt-1 flex flex-col text-amber-900/90">{body}</div>
-    </div>
-  );
-}
-
-function RuleProgress(props: { value: number }) {
-  const value = Math.max(0, Math.min(100, props.value));
-
-  return (
-    <div className="flex w-2/5 min-w-0 max-w-xs shrink-0 items-center gap-3">
-      <span className="w-12 shrink-0 text-right text-[15px] font-semibold tabular-nums text-text">
-        {value}%
-      </span>
-      <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-200">
-        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${value}%` }} />
-      </div>
-    </div>
+    <Notice title={title}>
+      <div className="flex flex-col">{body}</div>
+    </Notice>
   );
 }

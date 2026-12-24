@@ -33,7 +33,7 @@ import {
   getSummaryDeadlines,
 } from "../metadata";
 import { EnvironmentDot, describeEnvironmentStatus } from "../components/EnvironmentDot";
-import { KindIcon, KindTile } from "../components/icons";
+import { Icon, KindIcon } from "../components/icons";
 import { useCatalog } from "../context/CatalogContext";
 import { queryHref } from "../query/link";
 import { whoGetsThisQuery } from "../query/report";
@@ -133,9 +133,9 @@ function CopyEntityKeyButton(props: { entityKey: string }) {
         title={label}
         onClick={handleCopy}
         className={[
-          "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-faint outline-none transition-all",
+          "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint outline-none transition-[color,background-color,opacity]",
           "opacity-100 md:opacity-0 md:group-hover:opacity-100",
-          "hover:bg-slate-100 hover:text-text",
+          "hover:bg-raised hover:text-text",
           "focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent",
           status === "copied"
             ? "bg-emerald-50 text-emerald-700 !opacity-100"
@@ -144,34 +144,7 @@ function CopyEntityKeyButton(props: { entityKey: string }) {
               : "",
         ].join(" ")}
       >
-        {status === "copied" ? (
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.8"
-            className="h-4 w-4"
-          >
-            <path d="m4 10 3.5 3.5L16 5" />
-          </svg>
-        ) : (
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.6"
-            className="h-4 w-4"
-          >
-            <rect x="6.5" y="6.5" width="9" height="9" rx="1.5" />
-            <path d="M13.5 6.5V5A1.5 1.5 0 0 0 12 3.5H5A1.5 1.5 0 0 0 3.5 5v7A1.5 1.5 0 0 0 5 13.5h1.5" />
-          </svg>
-        )}
+        <Icon name={status === "copied" ? "check" : "copy"} className="h-3.5 w-3.5" />
       </button>
       <span className="sr-only" aria-live="polite">
         {status === "copied" ? "Entity key copied" : status === "error" ? "Copy failed" : ""}
@@ -271,10 +244,12 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
 
   return (
     <div className="page-x flex flex-col items-center py-24 text-center">
-      <KindTile kind={props.type} className="h-14 w-14 rounded-2xl" />
-      <p className="mt-6 text-sm text-faint">Not found</p>
-      <h1 className="mt-1 text-2xl font-bold tracking-[-0.02em] text-text">
-        {label.singular} <span className="font-mono">{fullKey}</span> does not exist
+      <p className="caption flex items-center gap-1.5">
+        <KindIcon kind={props.type} className="h-3.5 w-3.5" />
+        Not found
+      </p>
+      <h1 className="page-title mt-2">
+        {label.singular} <span className="font-mono text-[0.92em]">{fullKey}</span> does not exist
       </h1>
       <p className="mt-2 text-sm text-muted">
         It may have been renamed or removed, or it may belong to another set.
@@ -343,7 +318,7 @@ function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
         </BylineItem>
         {status && (
           <BylineItem>
-            <EnvironmentDot summary={summary} size="sm" tooltip={false} />
+            <EnvironmentDot summary={summary} tooltip={false} />
             {status}
           </BylineItem>
         )}
@@ -397,7 +372,7 @@ function WhoGetsThis(props: { type: "feature" | "variable"; entityKey: string; s
   );
   return (
     <Link to={queryHref(getBasePath(props.setKey), query)} className={BUTTON_CLASS}>
-      <KindIcon kind="query" className="h-4 w-4 text-faint" />
+      <KindIcon kind="query" className="h-3.5 w-3.5 text-faint" />
       Who gets this?
     </Link>
   );
@@ -523,7 +498,6 @@ function EntityDetailView() {
   return (
     <div>
       <PageHeader
-        kind={type}
         // A long key breaks between its words, in lines of even length
         title={<EntityKey value={detail.key} className="[text-wrap:balance]" />}
         titleAction={<CopyEntityKeyButton entityKey={detail.key} />}
@@ -547,7 +521,7 @@ function EntityDetailView() {
       />
       <DeprecatedDependencies detail={detail} setKey={setKey} />
       <Tabs items={tabs} />
-      <div className="page-x py-7">
+      <div className="page-x py-6">
         {/* Tabs load on demand; keep the header and tab bar in place while one loads. */}
         <React.Suspense fallback={<PageSkeleton label="Loading tab" variant="timeline" />}>
           <Outlet context={{ detail, setKey }} />

@@ -2,6 +2,7 @@ import * as React from "react";
 
 import type { CatalogManifest } from "../types";
 import { Badge } from "./ui";
+import { Icon } from "./icons";
 
 const COUNTER_LABELS: Record<string, string> = {
   entityAssertions: "Assertions",
@@ -22,22 +23,29 @@ export function TestReportSummary(props: {
   const current = props.report.verification === "current";
 
   return (
-    <div className="card space-y-4 px-5 py-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <Badge tone={current ? (props.report.passed ? "success" : "danger") : "neutral"}>
+    <div className="card space-y-3 p-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] leading-5">
+        <span
+          className={`inline-flex items-center gap-1.5 font-medium ${
+            !current ? "text-muted" : props.report.passed ? "text-success" : "text-danger"
+          }`}
+        >
+          {current && (
+            <Icon name={props.report.passed ? "check" : "close"} className="h-3.5 w-3.5" />
+          )}
           {current
             ? props.report.passed
-              ? "✓ Reported cases passed"
-              : "✗ Some reported cases failed"
+              ? "Reported cases passed"
+              : "Some reported cases failed"
             : `Historical report (${props.report.verification === "stale" ? "stale inputs" : "unverified inputs"})`}
-        </Badge>
+        </span>
         {counters.map(([key, value]) => (
           <span key={key} className="text-muted">
             {COUNTER_LABELS[key]}{" "}
-            <span className="font-semibold tabular-nums text-text">{value.passed}</span> passed
+            <span className="font-medium tabular-nums text-text">{value.passed}</span> passed
             {value.failed > 0 && (
               <>
-                , <span className="font-semibold tabular-nums text-rose-700">{value.failed}</span>{" "}
+                , <span className="font-medium tabular-nums text-danger">{value.failed}</span>{" "}
                 failed
               </>
             )}
@@ -53,7 +61,7 @@ export function TestReportSummary(props: {
       )}
       {current && total > 0 && (
         <div
-          className="flex h-1.5 overflow-hidden rounded-full bg-slate-200"
+          className="flex h-1.5 overflow-hidden rounded-sm bg-slate-200"
           role="img"
           aria-label={`${passed} of ${total} passed`}
         >

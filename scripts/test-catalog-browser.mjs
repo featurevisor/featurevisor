@@ -769,14 +769,14 @@ async function runCase({ base, hash, sets, environments }, index) {
       // A segment opens in place, so a chain of segments reads as one expression.
       await click('button[aria-label="Show conditions of segment audience/eligible"]');
       await waitFor(
-        "[...document.querySelectorAll('main .border-dashed a')].some(a => a.href === " +
+        "[...document.querySelectorAll('main [data-segment-conditions] a')].some(a => a.href === " +
           json(url(scope + "/segments/" + encode("audience/premium"))) +
           ")",
         "Expanded segment shows the segment it uses",
       );
       await checkPageFits();
       await click('button[aria-label="Hide conditions of segment audience/eligible"]');
-      await waitFor("!document.querySelector('main .border-dashed')");
+      await waitFor("!document.querySelector('main [data-segment-conditions]')");
       await clickRoute(segmentRoute);
       await waitFor(at(segmentRoute));
       await waitFor("document.querySelector('h1')?.textContent === 'audience/eligible'");
@@ -809,6 +809,8 @@ async function runCase({ base, hash, sets, environments }, index) {
       );
       const drag = await evaluate(`(async () => {
         const map = document.querySelector('[data-dependency-map]');
+        // A map that fits has nowhere to go, so a click on it is a click
+        if (map.scrollWidth <= map.clientWidth) return { overflows: false };
         map.scrollLeft = 0;
         const node = map.querySelector('a');
         const box = node.getBoundingClientRect();
@@ -821,14 +823,11 @@ async function runCase({ base, hash, sets, environments }, index) {
         map.dispatchEvent(new PointerEvent('pointerup', pointer(box.x + 20)));
         node.click();
         await new Promise((resolve) => setTimeout(resolve, 50));
-        return {
-          overflows: map.scrollWidth > map.clientWidth,
-          scrolled: map.scrollLeft,
-          href: location.href,
-        };
+        return { overflows: true, scrolled: map.scrollLeft, href: location.href };
       })()`);
-      assert.equal(drag.href, url(usageRoute), "A drag never opens an entity");
+      if (width < 768) assert.ok(drag.overflows, "The map is wider than a phone");
       if (drag.overflows) {
+        assert.equal(drag.href, url(usageRoute), "A drag never opens an entity");
         assert.ok(drag.scrolled > 0, "A drag pans a map wider than its frame");
         // A map larger than its frame opens in a full view, which Escape closes
         await click('[aria-label="Open the map in a full view"]');
@@ -1338,7 +1337,7 @@ async function runMetadata(sets) {
     await cdp.send("Page.navigate", { url: server.origin + (scope || "/") });
     await waitFor(has("Overdue deadlines"), "The home row shows");
     await waitFor(hasText("Coming up"), "What is coming up shows");
-    await clickText("a", "Overdue deadlines");
+    await click('a[href*="status=overdue"]');
     await waitFor(
       "location.pathname.endsWith('/deadlines') && location.search.includes('overdue')",
     );

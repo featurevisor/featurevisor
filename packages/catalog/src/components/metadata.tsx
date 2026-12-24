@@ -18,7 +18,15 @@ import {
   type ProjectDeadline,
 } from "../metadata";
 import type { CatalogEntityType } from "../types";
-import { Badge, EntityChip, EntityKey, MarkdownContent, OverviewChipLink, type Tone } from "./ui";
+import {
+  Badge,
+  EntityChip,
+  EntityKey,
+  MarkdownContent,
+  OverviewChipLink,
+  type Tone,
+  FACT_ROW_CLASS,
+} from "./ui";
 
 /**
  * Owners, deadlines and the rest of a definition's metadata, as Overview, lists, the home page
@@ -145,7 +153,7 @@ function MetadataText(props: { value: string }) {
         href={url}
         target="_blank"
         rel="noreferrer noopener"
-        className="font-medium text-primary underline decoration-border underline-offset-2 [overflow-wrap:anywhere] hover:decoration-current"
+        className="text-primary underline-offset-2 [overflow-wrap:anywhere] hover:underline"
       >
         {props.value}
       </a>
@@ -155,11 +163,7 @@ function MetadataText(props: { value: string }) {
 }
 
 function Literal(props: { value: unknown }) {
-  return (
-    <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
-      {JSON.stringify(props.value)}
-    </code>
-  );
+  return <code className="font-mono text-xs text-text">{JSON.stringify(props.value)}</code>;
 }
 
 const COLLAPSE_AFTER = 12;
@@ -185,7 +189,7 @@ function MetadataValue(props: { value: unknown; depth: number }) {
           {shown.map((item, index) => (
             <span
               key={index}
-              className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs leading-4 text-slate-700"
+              className="inline-flex items-center rounded bg-raised px-1.5 py-0.5 text-xs leading-5 text-text"
             >
               {typeof item === "string" ? <MetadataText value={item} /> : JSON.stringify(item)}
             </span>
@@ -194,7 +198,7 @@ function MetadataValue(props: { value: unknown; depth: number }) {
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="text-xs text-primary hover:underline"
             >
               +{more} more
             </button>
@@ -219,7 +223,7 @@ function MetadataValue(props: { value: unknown; depth: number }) {
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="text-xs text-primary hover:underline"
             >
               +{more} more
             </button>
@@ -246,21 +250,11 @@ function MetadataValue(props: { value: unknown; depth: number }) {
 
 function MetadataRow(props: { name: string; value: unknown; depth: number }) {
   return (
-    <div
-      className={[
-        "flex flex-col gap-1 @lg:flex-row @lg:items-baseline",
-        props.depth === 0 ? "@lg:gap-5" : "@lg:gap-4",
-      ].join(" ")}
-    >
-      <dt
-        className={[
-          "shrink-0 font-mono text-xs text-faint [overflow-wrap:anywhere]",
-          props.depth === 0 ? "@lg:w-32" : "@lg:w-24",
-        ].join(" ")}
-      >
+    <div className={props.depth === 0 ? FACT_ROW_CLASS : "flex flex-wrap gap-x-3"}>
+      <dt className="font-mono text-xs leading-6 text-faint [overflow-wrap:anywhere]">
         {props.name}
       </dt>
-      <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-sm">
+      <dd className="flex min-h-6 min-w-0 flex-wrap items-center gap-1 text-[13px] leading-5">
         <MetadataValue value={props.value} depth={props.depth} />
       </dd>
     </div>
@@ -276,7 +270,7 @@ export function getMetadataEntries(metadata: unknown): Array<[string, unknown]> 
 /** Those keys as written, one row each */
 export function MetadataFields(props: { entries: Array<[string, unknown]> }) {
   return (
-    <dl className="space-y-3">
+    <dl className="space-y-1.5">
       {props.entries.map(([key, value]) => (
         <MetadataRow key={key} name={key} value={value} depth={0} />
       ))}
@@ -317,16 +311,18 @@ export function DeadlineItem(props: {
   const fields = "fields" in deadline ? deadline.fields : [];
 
   return (
-    <li className="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className={`text-sm font-semibold ${done ? "text-muted" : "text-text"}`}>
+          <span
+            className={`text-[13px] font-medium leading-5 ${done ? "text-muted" : "text-text"}`}
+          >
             {getDeadlineLabel(deadline.type)}
           </span>
           {props.subject}
         </div>
         {props.typeDescription && (
-          <p className="mt-0.5 text-xs text-faint">{props.typeDescription}</p>
+          <p className="text-xs leading-5 text-faint">{props.typeDescription}</p>
         )}
         {deadline.description && (
           <div className="mt-1 min-w-0 [overflow-wrap:anywhere]">
@@ -334,12 +330,9 @@ export function DeadlineItem(props: {
           </div>
         )}
         {fields.length > 0 && (
-          <dl className="mt-2 flex flex-wrap gap-1.5">
+          <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
             {fields.map(([field, value]) => (
-              <div
-                key={field}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2 py-1 text-xs leading-4"
-              >
+              <div key={field} className="inline-flex items-baseline gap-1.5 text-xs leading-5">
                 <dt className="font-mono text-faint">{field}</dt>
                 <dd className="text-text">
                   {typeof value === "string" ? (

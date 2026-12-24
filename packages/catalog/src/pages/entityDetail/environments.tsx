@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import type { EntityDetail } from "../../types";
 import { Icon } from "../../components/icons";
-import { EmptyState, pillClass } from "../../components/ui";
+import { EmptyState, pillClass, BUTTON_CLASS } from "../../components/ui";
 import { MutationView } from "../../components/mutations";
 import { parseConditions, describeConditions } from "../../components/conditionExpression";
 import { useOptionalCatalog } from "../../context/CatalogContext";
@@ -176,7 +176,7 @@ export function EnvironmentPills(props: {
           {[0, 1].map((position) => (
             <React.Fragment key={position}>
               {position === 1 && <span className="font-semibold text-faint">vs</span>}
-              <span className="inline-flex h-8 items-center rounded-full bg-slate-100 pr-3 text-[13px] font-medium text-text transition-colors focus-within:ring-2 focus-within:ring-accent hover:bg-slate-200">
+              <span className="inline-flex h-8 items-center rounded-md border border-border bg-elevated pr-2.5 text-[13px] font-medium text-text transition-colors focus-within:ring-2 focus-within:ring-accent hover:border-edge">
                 <select
                   aria-label={position === 0 ? "First environment" : "Second environment"}
                   value={props.compared![position]}
@@ -185,7 +185,7 @@ export function EnvironmentPills(props: {
                     next[position] = event.target.value;
                     props.onCompare?.(next);
                   }}
-                  className="-mr-4 h-full cursor-pointer appearance-none rounded-full bg-transparent pl-3 pr-5 outline-none [&>option]:bg-surface [&>option]:text-text"
+                  className="-mr-4 h-full cursor-pointer appearance-none bg-transparent pl-2.5 pr-5 outline-none [&>option]:bg-surface [&>option]:text-text"
                 >
                   {props.environments.map((environment) => (
                     <option key={environment} value={environment}>
@@ -211,7 +211,7 @@ export function EnvironmentPills(props: {
             const second = props.environments.find((environment) => environment !== first)!;
             props.onCompare?.([first, second]);
           }}
-          className={`${pillClass(false)} ml-auto`}
+          className={`${BUTTON_CLASS} ml-auto`}
         >
           {props.compared ? "Done comparing" : "Compare environments"}
         </button>
@@ -282,7 +282,7 @@ function summarizeRow(
     lines.push({
       label: "mutate",
       text: JSON.stringify(row.mutate),
-      content: <MutationView value={row.mutate} nested />,
+      content: <MutationView value={row.mutate} />,
     });
   if (row.variableOverrides && typeof row.variableOverrides === "object") {
     for (const [name, overrides] of Object.entries(row.variableOverrides)) {
@@ -293,9 +293,7 @@ function summarizeRow(
           label: `variableOverrides ${name} #${index + 1}`,
           text: JSON.stringify(override),
           content:
-            override.mutate !== undefined ? (
-              <MutationView value={override.mutate} nested />
-            ) : undefined,
+            override.mutate !== undefined ? <MutationView value={override.mutate} /> : undefined,
         });
       });
     }
@@ -353,7 +351,7 @@ export function EnvironmentComparison(props: {
   ) => {
     if (!row) {
       return (
-        <td className="px-3 py-2.5 first:pl-5 last:pr-5 align-top">
+        <td className="px-3 py-2 first:pl-4 last:pr-4 align-top">
           <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">
             Not defined
           </span>
@@ -367,14 +365,16 @@ export function EnvironmentComparison(props: {
       line.label === "variables" ? line.text.split(";")[0] : line.text;
 
     return (
-      <td className="px-3 py-2.5 first:pl-5 last:pr-5 align-top">
+      <td className="px-3 py-2 first:pl-4 last:pr-4 align-top">
         <ul className="space-y-0.5 font-mono text-xs text-text">
           {lines.map((line) => {
             const counterpart = otherLines.find((item) => item.label === line.label);
+            // Beside "Not defined" everything differs, so marking every line would say nothing more
             const differs =
-              !counterpart ||
-              plain(counterpart) !== plain(line) ||
-              (line.label === "variables" && line.text.includes("different"));
+              Boolean(other) &&
+              (!counterpart ||
+                plain(counterpart) !== plain(line) ||
+                (line.label === "variables" && line.text.includes("different")));
             return (
               <li
                 key={line.label}
@@ -405,12 +405,12 @@ export function EnvironmentComparison(props: {
         {inherited.length > 0 && ` ${inherited.join(" ")}`}
       </p>
       <div className="card overflow-x-auto">
-        <table className="w-full table-fixed text-sm">
+        <table className="w-full table-fixed text-[13px]">
           <thead className="caption border-b border-border text-left">
             <tr>
-              <th className="w-32 px-3 py-2.5 first:pl-5 last:pr-5">Key</th>
-              <th className="px-3 py-2.5 first:pl-5 last:pr-5">{left}</th>
-              <th className="px-3 py-2.5 first:pl-5 last:pr-5">{right}</th>
+              <th className="w-32 px-3 py-2 first:pl-4 last:pr-4">Key</th>
+              <th className="px-3 py-2 first:pl-4 last:pr-4">{left}</th>
+              <th className="px-3 py-2 first:pl-4 last:pr-4">{right}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -420,10 +420,10 @@ export function EnvironmentComparison(props: {
               const differs = !a || !b || comparableRow(a) !== comparableRow(b);
               return (
                 <tr key={key}>
-                  <td className="px-3 py-2.5 first:pl-5 last:pr-5 align-top font-mono text-xs font-semibold [overflow-wrap:anywhere]">
+                  <td className="px-3 py-2 first:pl-4 last:pr-4 align-top font-mono text-xs font-semibold [overflow-wrap:anywhere]">
                     {key}
                     <div
-                      className="mt-0.5 font-sans text-[10px] font-normal text-faint"
+                      className="mt-0.5 font-sans text-[11px] font-normal text-faint"
                       title={`Position in ${left} and ${right}`}
                     >
                       {positionIn(leftRows, key)} · {positionIn(rightRows, key)}

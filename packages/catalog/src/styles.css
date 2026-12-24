@@ -1,71 +1,44 @@
 @import "tailwindcss";
 @config "../tailwind.config.mts";
 
-/* `data-theme` on <html> is always resolved to "light" or "dark" by theme.ts. */
+/*
+ * `data-theme` on <html> is always resolved to "light" or "dark" by theme.ts. An element can also
+ * set it for itself: the sidebar and the top bar are dark in both themes.
+ */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/*
+ * The palette is the website's: Tailwind's slate in small steps of lightness, sky for the accent,
+ * and emerald, amber and rose for status. Depth comes from the step, not from a hue.
+ *
+ *   background  the sidebar and the top bar
+ *   surface     the page
+ *   elevated    a card on the page, a menu, a dialog
+ *   raised      a chip, a hovered row, a chosen control
+ */
 :root {
   color-scheme: light;
 
-  /*
-   * Three depths: the canvas the sidebar sits on, the panel that holds the page, and cards on
-   * the panel. Raised is for controls, chips and hovered rows, which sit above a card.
-   */
-  --mv-color-background: #efedf4;
-  --mv-color-surface: #ffffff;
-  --mv-color-elevated: #f8f7fb;
-  --mv-color-raised: #edebf2;
-  /* A control on the canvas, such as the sidebar's chosen row, where raised would not show */
-  --mv-color-chrome: #ffffff;
-  --mv-color-border: #e4e1eb;
-  --mv-color-text: #1c1a27;
-  --mv-color-muted: #5a566a;
-  --mv-color-faint: #6a667a;
-  --mv-color-primary: #2f2c3e;
-  --mv-color-accent: #bf3a1a;
-  --mv-color-success: #0c6f41;
-  --mv-color-warning: #8f5a00;
-  --mv-color-danger: #b8213e;
-
-  /* What is chosen inverts: ink on the light theme, paper on the dark one */
-  --mv-color-header: #1c1a27;
-  --mv-color-header-active: #1c1a27;
-  --mv-color-header-text: #ffffff;
-  --mv-color-pill: #cfcbd9;
-  --mv-color-success-surface: #d5f3e2;
-  --mv-color-warning-surface: #ffeccb;
-  --mv-color-danger-surface: #ffe1e4;
-  --mv-shadow-soft: 0 1px 2px rgb(28 26 39 / 0.04), 0 8px 24px rgb(28 26 39 / 0.06);
-  --mv-shadow-pop: 0 0 0 1px rgb(28 26 39 / 0.07), 0 16px 48px rgb(28 26 39 / 0.18);
-
-  /* One hue per kind of definition, for its icon alone. Status keeps green, amber and red. */
-  --mv-hue-overview: #bf3a1a;
-  --mv-hue-feature: #bf3a1a;
-  --mv-hue-variable: #6941cf;
-  --mv-hue-attribute: #1767ad;
-  --mv-hue-segment: #0a7867;
-  --mv-hue-target: #8f5a00;
-  --mv-hue-schema: #b02c80;
-  --mv-hue-test: #2a7a35;
-  --mv-hue-deadlines: #b8213e;
-  --mv-hue-query: #4553d6;
-  --mv-hue-history: #5a566a;
-
-  --color-sky-50: #e1f2fe;
-  --color-emerald-50: #dcf6e7;
-  --color-amber-50: #fff0d2;
-  --color-rose-50: #ffe4e8;
-  --color-violet-50: #ede8ff;
-
-  --color-slate-50: #f4f2f8;
-  --color-slate-100: #edebf2;
-  --color-slate-200: #e1deea;
-  --color-slate-300: #cfcbd9;
-  --color-slate-400: #a39fb2;
-  --color-slate-500: #6a667a;
-  --color-slate-600: #5a566a;
-  --color-slate-700: #423f52;
-  --color-slate-800: #2a2838;
+  --mv-color-background: #0a0c12;
+  --mv-color-surface: #f8fafc;
+  --mv-color-elevated: #ffffff;
+  --mv-color-raised: #f1f5f9;
+  --mv-color-border: #e2e8f0;
+  --mv-color-edge: #cbd5e1;
+  --mv-color-text: #0f172a;
+  --mv-color-muted: #475569;
+  --mv-color-faint: #5f6f87;
+  /* Sky as text, and sky as a mark, which can be brighter */
+  --mv-color-primary: #0369a1;
+  --mv-color-accent: #0284c7;
+  --mv-color-accent-surface: #e0f2fe;
+  --mv-color-success: #047857;
+  --mv-color-warning: #a34a07;
+  --mv-color-danger: #be123c;
+  --mv-shadow-soft: 0 1px 2px rgb(15 23 42 / 0.05);
+  --mv-shadow-pop:
+    0 0 0 1px rgb(15 23 42 / 0.08), 0 4px 12px rgb(15 23 42 / 0.06),
+    0 16px 40px rgb(15 23 42 / 0.14);
 }
 
 /*
@@ -74,116 +47,117 @@
  * dark classes: slate runs dark to light, and each hue's pale tint becomes a translucent wash
  * with light text.
  */
-:root[data-theme="dark"] {
+[data-theme="dark"] {
   color-scheme: dark;
 
-  --mv-color-background: #0b0a11;
-  --mv-color-surface: #1a1923;
-  --mv-color-elevated: #23222e;
-  --mv-color-raised: #2f2d3c;
-  --mv-color-chrome: #2f2d3c;
-  --mv-color-border: rgb(236 232 255 / 0.085);
-  --mv-color-text: #f2f0f7;
-  --mv-color-muted: #b1adc0;
-  --mv-color-faint: #9d99ae;
-  --mv-color-primary: #e5e2ee;
-  --mv-color-accent: #ff7d61;
-  --mv-color-success: #5fd99a;
-  --mv-color-warning: #f7b955;
-  --mv-color-danger: #ff8896;
-  --mv-color-header: #3a3849;
-  --mv-color-header-active: #f2f0f7;
-  --mv-color-header-text: #1a1923;
-  --mv-color-pill: #454257;
-  --mv-color-success-surface: rgb(95 217 154 / 0.15);
-  --mv-color-warning-surface: rgb(247 185 85 / 0.15);
-  --mv-color-danger-surface: rgb(255 136 150 / 0.15);
-  --mv-shadow-soft: 0 1px 2px rgb(0 0 0 / 0.2), 0 8px 24px rgb(0 0 0 / 0.18);
-  --mv-shadow-pop: 0 0 0 1px rgb(236 232 255 / 0.1), 0 24px 64px rgb(0 0 0 / 0.55);
+  --mv-color-surface: #11151d;
+  --mv-color-elevated: #161b25;
+  --mv-color-raised: #1f2632;
+  --mv-color-border: rgb(148 163 184 / 0.13);
+  --mv-color-edge: rgb(148 163 184 / 0.26);
+  --mv-color-text: #e6ebf2;
+  --mv-color-muted: #a1adc0;
+  --mv-color-faint: #8491a6;
+  --mv-color-primary: #38bdf8;
+  --mv-color-accent: #38bdf8;
+  --mv-color-accent-surface: rgb(56 189 248 / 0.13);
+  --mv-color-success: #34d399;
+  --mv-color-warning: #fbbf24;
+  --mv-color-danger: #fb7185;
+  --mv-shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3);
+  --mv-shadow-pop:
+    0 0 0 1px rgb(148 163 184 / 0.16), 0 8px 24px rgb(0 0 0 / 0.3), 0 24px 64px rgb(0 0 0 / 0.45);
 
-  --mv-hue-overview: #ff7d61;
-  --mv-hue-feature: #ff7d61;
-  --mv-hue-variable: #bba5ff;
-  --mv-hue-attribute: #6fb9ff;
-  --mv-hue-segment: #4fd6bd;
-  --mv-hue-target: #f7b955;
-  --mv-hue-schema: #f78fd0;
-  --mv-hue-test: #86df86;
-  --mv-hue-deadlines: #ff8896;
-  --mv-hue-query: #98a6ff;
-  --mv-hue-history: #b1adc0;
+  --color-slate-50: #161b25;
+  --color-slate-100: #1f2632;
+  --color-slate-200: #2a3342;
+  --color-slate-300: #3a4557;
+  --color-slate-400: #5b687d;
+  --color-slate-500: #8491a6;
+  --color-slate-600: #a1adc0;
+  --color-slate-700: #c5cfdc;
+  --color-slate-800: #e6ebf2;
 
-  --color-slate-50: #2a2836;
-  --color-slate-100: #2f2d3c;
-  --color-slate-200: #3a3849;
-  --color-slate-300: #454257;
-  --color-slate-400: #6b677e;
-  --color-slate-500: #938fa5;
-  --color-slate-600: #b1adc0;
-  --color-slate-700: #cfcbdb;
-  --color-slate-800: #e5e2ee;
+  --color-sky-50: rgb(56 189 248 / 0.12);
+  --color-sky-100: rgb(56 189 248 / 0.2);
+  --color-sky-200: rgb(56 189 248 / 0.3);
+  --color-sky-600: #38bdf8;
+  --color-sky-800: #7dd3fc;
 
-  --color-sky-50: rgb(111 185 255 / 0.14);
-  --color-sky-100: rgb(111 185 255 / 0.22);
-  --color-sky-200: rgb(111 185 255 / 0.3);
-  --color-sky-800: #93caff;
+  --color-emerald-50: rgb(52 211 153 / 0.11);
+  --color-emerald-200: rgb(52 211 153 / 0.3);
+  --color-emerald-500: #34d399;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #6ee7b7;
 
-  --color-emerald-50: rgb(95 217 154 / 0.14);
-  --color-emerald-200: rgb(95 217 154 / 0.3);
-  --color-emerald-500: #4fce8c;
-  --color-emerald-700: #7be3ae;
-  --color-emerald-800: #7be3ae;
+  --color-amber-50: rgb(251 191 36 / 0.09);
+  --color-amber-100: rgb(251 191 36 / 0.2);
+  --color-amber-200: rgb(251 191 36 / 0.3);
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fde68a;
 
-  --color-amber-50: rgb(247 185 85 / 0.13);
-  --color-amber-100: rgb(247 185 85 / 0.24);
-  --color-amber-200: rgb(247 185 85 / 0.3);
-  --color-amber-800: #f9c877;
-  --color-amber-900: #fbdca8;
+  --color-rose-50: rgb(251 113 133 / 0.11);
+  --color-rose-200: rgb(251 113 133 / 0.3);
+  --color-rose-700: #fda4af;
+  --color-rose-800: #fda4af;
+  --color-rose-900: #fecdd3;
 
-  --color-rose-50: rgb(255 136 150 / 0.13);
-  --color-rose-200: rgb(255 136 150 / 0.3);
-  --color-rose-700: #ffa3ae;
-  --color-rose-800: #ffa3ae;
-  --color-rose-900: #ffc9cf;
-
-  --color-violet-50: rgb(187 165 255 / 0.15);
-  --color-violet-200: rgb(187 165 255 / 0.34);
-  --color-violet-800: #cbbaff;
+  --color-violet-50: rgb(167 139 250 / 0.14);
+  --color-violet-200: rgb(167 139 250 / 0.32);
+  --color-violet-800: #c4b5fd;
 }
 
-/* A card on the page's panel. Its hairline is drawn inside, so cards line up with bare text. */
+/* The one box on a page. Nothing inside it is boxed again: see `well`. */
 @utility card {
-  border-radius: 1rem;
+  border-radius: 0.5rem;
   background: var(--mv-color-elevated);
   border: 1px solid var(--mv-color-border);
 }
 
-/* What a card is about, such as a condition or a value, as a recess in it. On the page itself it
-   stands as a small card. */
+/*
+ * A block of its own, such as a value or a set of conditions. On the page it is a card. Inside a
+ * card it has no box, as the card is already around it.
+ */
 @utility well {
-  border-radius: 0.75rem;
+  border-radius: 0.5rem;
   background: var(--mv-color-elevated);
   border: 1px solid var(--mv-color-border);
 
   .card & {
-    background: var(--mv-color-surface);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
 }
 
 /* The page's side margins, one value for the header, the tabs and the body alike */
 @utility page-x {
-  padding-inline: clamp(1.125rem, 2.6vw, 2.5rem);
+  padding-inline: clamp(1rem, 2.4vw, 2.25rem);
 }
 
 @utility page-mx {
-  margin-inline: clamp(1.125rem, 2.6vw, 2.5rem);
+  margin-inline: clamp(1rem, 2.4vw, 2.25rem);
 }
 
-/* The heading of a section or a block, in sentence case */
+/*
+ * Type. Lexend names pages and their sections, as on the website. Inter says everything else,
+ * and JetBrains Mono shows whatever is written in a definition: keys, paths and values.
+ */
+@utility page-title {
+  font-family: var(--mv-font-display);
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 500;
+  letter-spacing: -0.018em;
+  color: var(--mv-color-text);
+}
+
 @utility section-title {
+  font-family: var(--mv-font-display);
   font-size: 0.9375rem;
   line-height: 1.375rem;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.006em;
   color: var(--mv-color-text);
 }
@@ -197,36 +171,76 @@
 }
 
 :root {
-  scrollbar-color: var(--mv-color-pill) transparent;
+  --mv-font-sans:
+    "Inter Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --mv-font-display: "Lexend Variable", var(--mv-font-sans);
+  --mv-font-mono:
+    "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  scrollbar-color: var(--color-slate-300) transparent;
+  /* Permalinks land below the top bar and an entity's tabs, which stay in view */
+  scroll-padding-top: 8rem;
 }
 
 body {
   margin: 0;
   background: var(--mv-color-background);
   color: var(--mv-color-text);
-  font-family:
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI Variable Text",
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--mv-font-sans);
+  letter-spacing: -0.006em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Permalinks land below the top bar and an entity's tabs, which stay in view */
-:root {
-  scroll-padding-top: 8rem;
+/* In the base layer, where a utility on the element still wins */
+@layer base {
+  /* A column's heading weighs what its row says, as `caption` does */
+  th {
+    font-weight: inherit;
+  }
+
+  /* The same chevron as every other part that opens, in place of the browser's triangle */
+  summary {
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::before {
+      content: "";
+      display: inline-block;
+      width: 0.375rem;
+      height: 0.375rem;
+      margin: 0 0.5rem 0 0.125rem;
+      border: solid var(--mv-color-faint);
+      border-width: 0 1.5px 1.5px 0;
+      vertical-align: 0.1em;
+      transform: rotate(-45deg);
+      transition: transform 150ms;
+    }
+
+    details[open] > &::before {
+      transform: translateY(-0.1em) rotate(45deg);
+    }
+  }
+
+  /* Every character of code as it is typed: no ligatures, and no tightened spacing */
+  code,
+  kbd,
+  pre,
+  .font-mono {
+    font-family: var(--mv-font-mono);
+    font-feature-settings:
+      "calt" 0,
+      "liga" 0;
+    letter-spacing: 0;
+  }
 }
 
 ::selection {
-  background: color-mix(in oklab, var(--mv-color-accent) 32%, transparent);
-}
-
-a {
-  color: inherit;
+  background: color-mix(in oklab, var(--mv-color-accent) 30%, transparent);
 }
 
 .variable-schema-col-path {

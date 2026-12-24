@@ -153,14 +153,14 @@ export function GlobalSearch() {
     <button
       type="button"
       onClick={openSearch}
-      className="group inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center gap-2.5 rounded-full text-muted outline-none transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent md:w-72 md:justify-start md:bg-chrome/70 dark:md:bg-chrome/55 md:pl-3.5 md:pr-2 md:hover:bg-chrome xl:w-[26rem]"
+      className="group inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent md:mr-1 md:w-52 md:justify-start md:border md:border-border md:bg-surface md:pl-2.5 md:pr-1.5 md:hover:border-edge md:hover:bg-surface"
       aria-label="Search the catalog"
     >
-      <Icon name="search" className="h-[18px] w-[18px] md:h-4 md:w-4" />
-      <span className="hidden min-w-0 flex-1 truncate text-left text-[13.5px] text-faint group-hover:text-muted md:inline">
-        Search, or jump to anything…
+      <Icon name="search" className="h-4 w-4 md:h-3.5 md:w-3.5 md:text-faint" />
+      <span className="hidden min-w-0 flex-1 truncate text-left text-[13px] text-faint group-hover:text-muted md:inline">
+        Search…
       </span>
-      <kbd className="hidden rounded-md bg-slate-100 px-1.5 py-0.5 font-sans text-[11px] leading-4 text-faint md:inline">
+      <kbd className="hidden rounded border border-border px-1 text-[11px] leading-[18px] text-faint md:inline">
         ⌘K
       </kbd>
     </button>
@@ -172,7 +172,7 @@ export function GlobalSearch() {
       {open &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-start justify-center bg-black/35 dark:bg-black/55 px-4 pt-[12vh] backdrop-blur-[2px]"
+            className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/40 px-4 pt-[14vh] dark:bg-black/60"
             onMouseDown={(event) => {
               if (event.target === event.currentTarget) close();
             }}
@@ -181,10 +181,10 @@ export function GlobalSearch() {
               role="dialog"
               aria-modal="true"
               aria-label="Search the catalog"
-              className="w-full max-w-2xl overflow-hidden rounded-[20px] bg-elevated shadow-pop"
+              className="w-full max-w-xl overflow-hidden rounded-xl bg-elevated shadow-pop"
             >
-              <div className="flex items-center gap-3 border-b border-border px-5">
-                <Icon name="search" className="h-5 w-5 text-faint" />
+              <div className="flex items-center gap-3 border-b border-border px-4">
+                <Icon name="search" className="h-4 w-4 text-faint" />
                 <input
                   ref={inputRef}
                   autoFocus
@@ -195,7 +195,7 @@ export function GlobalSearch() {
                   }}
                   onKeyDown={onInputKeyDown}
                   placeholder="Search features, variables, segments, tests..."
-                  className="h-14 w-full bg-transparent text-base text-text outline-none placeholder:text-faint"
+                  className="h-12 w-full bg-transparent text-[15px] text-text outline-none placeholder:text-faint"
                   role="combobox"
                   aria-label="Search the catalog"
                   aria-autocomplete="list"
@@ -216,7 +216,7 @@ export function GlobalSearch() {
                     : ""}
               </p>
               {!searching && results.length > 0 && (
-                <p className="caption px-5 pt-4">Recently viewed</p>
+                <p className="caption px-4 pt-3">Recently viewed</p>
               )}
               {searching && results.length === 0 && (
                 <p className="px-5 py-10 text-center text-sm text-muted">No matches</p>
@@ -227,7 +227,7 @@ export function GlobalSearch() {
                   ref={listRef}
                   role="listbox"
                   aria-label={searching ? "Search results" : "Recently viewed"}
-                  className="max-h-[56vh] overflow-y-auto p-2"
+                  className="max-h-[52vh] overflow-y-auto p-2"
                 >
                   {results.map((result, resultIndex) => (
                     <li
@@ -242,13 +242,16 @@ export function GlobalSearch() {
                         choose(result);
                       }}
                       className={[
-                        "flex cursor-pointer items-center gap-3.5 rounded-xl px-3 py-2",
-                        resultIndex === active ? "bg-slate-100" : "",
+                        "flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-2",
+                        resultIndex === active ? "bg-raised" : "",
                       ].join(" ")}
                     >
-                      <KindIcon kind={result.type} hue className="h-5 w-5" />
+                      <KindIcon
+                        kind={result.type}
+                        className={`h-4 w-4 ${resultIndex === active ? "text-accent" : "text-faint"}`}
+                      />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium text-text">
+                        <span className="block truncate font-mono text-[13px] leading-5 text-text">
                           {result.key}
                         </span>
                         {result.match ? (
@@ -273,7 +276,7 @@ export function GlobalSearch() {
                   ))}
                 </ul>
               )}
-              <div className="flex gap-5 border-t border-border px-5 py-2.5 text-xs text-faint">
+              <div className="flex gap-5 border-t border-border px-4 py-2 text-xs text-faint">
                 <span>↑↓ to move</span>
                 <span>Enter to open</span>
                 <span>Esc to close</span>

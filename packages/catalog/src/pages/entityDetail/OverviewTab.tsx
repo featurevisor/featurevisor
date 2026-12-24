@@ -16,6 +16,7 @@ import {
   OverviewMetaPanel,
   OverviewMetaRow,
   OverviewSection,
+  Meter,
 } from "../../components/ui";
 import { ConditionTree } from "../../components/trees";
 import { SchemaEmbedOverview, SchemaOverview } from "../../components/schemaFields";
@@ -357,14 +358,14 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
       {rulesByEnvironment.length > 0 && (
         <OverviewSection title={hasEnvironments ? "Environments" : "Rollout"}>
           <div className="card overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-[13px]">
               <thead className="caption border-b border-border text-left">
                 <tr>
                   {hasEnvironments && (
-                    <th className="px-3 py-2.5 first:pl-5 last:pr-5">Environment</th>
+                    <th className="px-3 py-2 first:pl-4 last:pr-4">Environment</th>
                   )}
-                  <th className="px-3 py-2.5 first:pl-5 last:pr-5">Rules</th>
-                  <th className="px-3 py-2.5 first:pl-5 last:pr-5">
+                  <th className="px-3 py-2 first:pl-4 last:pr-4">Rules</th>
+                  <th className="px-3 py-2 first:pl-4 last:pr-4">
                     <span className="sm:hidden">Rollout</span>
                     <span className="hidden sm:inline">Highest rollout</span>
                   </th>
@@ -396,7 +397,7 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
                   return (
                     <tr key={environment || "all"}>
                       {hasEnvironments && (
-                        <td className="py-2.5 pl-5 pr-3 font-medium">
+                        <td className="py-2 pl-4 pr-3 font-mono">
                           <Link to={rulesPath} className="text-primary hover:underline">
                             {environment}
                           </Link>
@@ -423,18 +424,13 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
                           </>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 first:pl-5 last:pr-5">
+                      <td className="px-3 py-2 first:pl-4 last:pr-4">
                         <div className="flex items-center gap-2">
-                          <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 sm:block">
-                            <div
-                              className="h-full rounded-full bg-emerald-500"
-                              style={{ width: `${highest}%` }}
-                            />
-                          </div>
-                          <span className="text-xs text-muted">{highest}%</span>
+                          <span className="w-10 tabular-nums text-text">{highest}%</span>
+                          <Meter value={highest} className="hidden w-28 sm:block" />
                         </div>
                       </td>
-                      <td className="hidden px-3 py-2.5 first:pl-5 last:pr-5 text-muted sm:table-cell">
+                      <td className="hidden px-3 py-2 first:pl-4 last:pr-4 text-muted sm:table-cell">
                         {forced}
                       </td>
                     </tr>

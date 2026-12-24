@@ -41,20 +41,18 @@ function RelatedEntityRow(props: {
       <Link
         to={getEntityRoute(props.type, props.entityKey, props.setKey)}
         className={[
-          "group grid h-full min-w-0 content-start items-center gap-x-1.5 rounded-[10px] px-3 py-2.5 transition-colors hover:bg-slate-100",
+          "group grid h-full min-w-0 content-start items-center gap-x-1.5 rounded-md px-3 py-2 transition-colors hover:bg-raised/60",
           status ? "grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]",
         ].join(" ")}
       >
-        {status && <EnvironmentDot summary={summary} size="sm" line="text-sm leading-snug" />}
+        {status && <EnvironmentDot summary={summary} line="font-mono text-[13px] leading-snug" />}
         <span className="flex min-w-0 items-center gap-2">
           <EntityKey
             value={props.entityKey}
-            className="text-sm font-medium text-text group-hover:underline"
+            className="font-mono text-[13px] font-medium text-text"
           />
           {props.type === "variable" && summary?.variableType && (
-            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] leading-none text-slate-600">
-              {summary.variableType}
-            </code>
+            <code className="font-mono text-xs text-faint">{summary.variableType}</code>
           )}
           {props.badge && <Badge tone="info">{props.badge}</Badge>}
           {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
@@ -130,7 +128,7 @@ export function RelatedEntities(props: {
         )}
       </div>
 
-      <div className="card p-1.5">
+      <div className="card p-1">
         {visible.length > 0 ? (
           <ul className="grid gap-x-1 sm:grid-cols-2 2xl:grid-cols-3">
             {visible.map((key) => (
@@ -155,7 +153,7 @@ export function RelatedEntities(props: {
           <button
             type="button"
             onClick={() => setExpanded((current) => !current)}
-            className="mt-1 w-full cursor-pointer rounded-[10px] px-3 py-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-slate-100 hover:text-text"
+            className="mt-1 w-full cursor-pointer rounded-md px-3 py-2 text-[13px] text-muted transition-colors hover:bg-raised/60 hover:text-text"
           >
             {expanded ? "Show fewer" : `Show all ${values.length} ${plural}`}
           </button>

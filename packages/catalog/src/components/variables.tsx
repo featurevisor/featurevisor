@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { getEntityRoute } from "../entityTypes";
 import { Badge, EntityKey } from "./ui";
+import { Icon } from "./icons";
 
 export type SchemaLike = Record<string, unknown>;
 
@@ -201,13 +202,9 @@ function appendAdditionalPropertyRows(schema: SchemaLike, prefix: string, rows: 
   return rows;
 }
 
-/** Types read as code, matching the type chips on the variables list. */
+/** A type reads as in code, after what it types, with no box of its own. */
 export function TypeBadge(props: { children: React.ReactNode }) {
-  return (
-    <code className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] leading-none text-slate-700">
-      {props.children}
-    </code>
-  );
+  return <code className="font-mono text-xs text-muted">{props.children}</code>;
 }
 
 export function SchemaRefLink(props: { name: string; setKey?: string }) {
@@ -215,7 +212,7 @@ export function SchemaRefLink(props: { name: string; setKey?: string }) {
     <Link
       to={getEntityRoute("schema", props.name, props.setKey)}
       title={`Schema ${props.name}`}
-      className="inline-flex items-center rounded-md bg-sky-50 px-1.5 py-1 font-mono text-[11px] leading-none text-sky-800 hover:bg-sky-100"
+      className="font-mono text-xs text-primary underline-offset-2 hover:underline"
     >
       {props.name}
     </Link>
@@ -227,21 +224,9 @@ export function VariablePermalink(props: { targetId: string; label?: string }) {
     <a
       href={`#${props.targetId}`}
       aria-label={props.label || "Link to this variable"}
-      className="inline-flex rounded p-1 text-muted opacity-0 transition-opacity hover:text-primary focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary group-hover:opacity-100"
+      className="inline-flex rounded p-1 text-faint opacity-0 transition-[opacity,color] hover:text-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-hover:opacity-100"
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        className="h-4 w-4"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-      >
-        <path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4" />
-        <path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 20" />
-      </svg>
+      <Icon name="link" className="h-3.5 w-3.5" />
     </a>
   );
 }
@@ -347,21 +332,25 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
     return null;
   }
 
+  // A column that would be empty in every row leaves its width to the others
+  const hasConstraints = rows.some((row) => row.constraints.length > 0);
+  const hasDescription = rows.some((row) => row.description);
+
   return (
-    <div className="well overflow-x-auto px-5 pt-3.5">
-      <table className="variable-schema-table w-full table-fixed text-xs leading-snug">
+    <div className="well overflow-x-auto px-4 pt-3">
+      <table className="variable-schema-table w-full table-fixed text-[13px] leading-5">
         <colgroup>
           <col className="variable-schema-col-path" />
           <col className="variable-schema-col-type" />
-          <col className="variable-schema-col-constraints" />
-          <col className="variable-schema-col-description" />
+          {hasConstraints && <col className="variable-schema-col-constraints" />}
+          {hasDescription && <col className="variable-schema-col-description" />}
         </colgroup>
         <thead>
           <tr className="caption border-b border-border text-left">
-            <th className="pb-2 pr-3 font-medium">Path</th>
-            <th className="pb-2 pr-3 font-medium">Type</th>
-            <th className="pb-2 pr-3 font-medium">Constraints</th>
-            <th className="pb-2 font-medium">Description</th>
+            <th className="pb-2 pr-3">Path</th>
+            <th className="pb-2 pr-3">Type</th>
+            {hasConstraints && <th className="pb-2 pr-3">Constraints</th>}
+            {hasDescription && <th className="pb-2">Description</th>}
           </tr>
         </thead>
         <tbody>
@@ -371,10 +360,8 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
               className="border-b border-border/60 align-top last:border-b-0"
             >
               <td className="py-2 pr-3 [overflow-wrap:anywhere]">
-                <span className="font-mono text-text">{row.path}</span>
-                {row.required && (
-                  <span className="ml-1.5 text-[11px] font-medium text-danger">required</span>
-                )}
+                <span className="font-mono text-xs text-text">{row.path}</span>
+                {row.required && <span className="ml-2 text-xs text-faint">required</span>}
               </td>
               <td className="py-2 pr-3">
                 {row.isRef ? (
@@ -386,20 +373,18 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
                   <TypeBadge>{row.typeLabel}</TypeBadge>
                 )}
               </td>
-              <td className="py-2 pr-3 font-mono text-[11px] text-muted [overflow-wrap:anywhere]">
-                {row.constraints.length > 0 ? (
-                  <ul className="space-y-0.5">
+              {hasConstraints && (
+                <td className="py-2 pr-3 font-mono text-xs leading-5 text-muted [overflow-wrap:anywhere]">
+                  <ul className="space-y-0.5 empty:hidden">
                     {row.constraints.map((constraint) => (
                       <li key={constraint}>{constraint}</li>
                     ))}
                   </ul>
-                ) : (
-                  <span className="text-faint">—</span>
-                )}
-              </td>
-              <td className="py-2 text-muted [overflow-wrap:anywhere]">
-                {row.description || <span className="text-faint">—</span>}
-              </td>
+                </td>
+              )}
+              {hasDescription && (
+                <td className="py-2 text-muted [overflow-wrap:anywhere]">{row.description}</td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -408,20 +393,15 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
   );
 }
 
-function DefaultValueCodeBlock(props: { children: React.ReactNode; nested?: boolean }) {
+function DefaultValueCodeBlock(props: { children: React.ReactNode }) {
   return (
-    <pre
-      className={[
-        "overflow-x-auto font-mono text-xs leading-relaxed text-text [overflow-wrap:anywhere] whitespace-pre-wrap",
-        props.nested ? "rounded-lg bg-slate-100/60 px-3 py-2" : "well p-4",
-      ].join(" ")}
-    >
+    <pre className="well px-4 py-3 overflow-x-auto font-mono text-xs leading-5 text-text [overflow-wrap:anywhere] whitespace-pre-wrap">
       <code>{props.children}</code>
     </pre>
   );
 }
 
-export function VariableValueView(props: { value: unknown; nested?: boolean }) {
+export function VariableValueView(props: { value: unknown }) {
   const value = props.value;
 
   if (value === undefined || value === null) {
@@ -430,32 +410,36 @@ export function VariableValueView(props: { value: unknown; nested?: boolean }) {
 
   if (value === "") {
     return (
-      <span className="inline-flex items-center gap-2 text-sm">
-        <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-700">
-          ""
-        </code>
+      <span className="inline-flex items-center gap-2">
+        <code className="font-mono text-xs text-text">""</code>
         <span className="text-xs text-muted">empty string</span>
       </span>
     );
   }
 
   if (typeof value === "string") {
-    return <DefaultValueCodeBlock nested={props.nested}>{value}</DefaultValueCodeBlock>;
+    return <DefaultValueCodeBlock>{value}</DefaultValueCodeBlock>;
   }
 
   if (typeof value === "object") {
-    return (
-      <DefaultValueCodeBlock nested={props.nested}>
-        {JSON.stringify(value, null, 2)}
-      </DefaultValueCodeBlock>
-    );
+    return <DefaultValueCodeBlock>{JSON.stringify(value, null, 2)}</DefaultValueCodeBlock>;
   }
 
-  return <span className="font-mono text-sm text-text">{String(value)}</span>;
+  return <code className="font-mono text-xs leading-5 text-text">{String(value)}</code>;
 }
 
-export function isInlineVariableValue(value: unknown) {
-  return typeof value === "number" || typeof value === "boolean" || value === "";
+/** One thing about a variable: what it is on the left, and beside it what it says */
+function VariableFact(props: { label: string; title?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-x-4 gap-y-1 sm:flex-row sm:items-baseline">
+      <dt className="caption w-20 shrink-0 leading-6" title={props.title}>
+        {props.label}
+      </dt>
+      <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-1 [&>div]:w-full [&>pre]:w-full">
+        {props.children}
+      </dd>
+    </div>
+  );
 }
 
 /** A place in the feature that sets a variable, linked to that place. */
@@ -476,15 +460,21 @@ function VariableDefinition(props: {
   const variableId = slugifyFragment(props.name);
   const schemaRef = isSchemaRef(schema);
   const type = typeof schema.type === "string" ? schema.type : undefined;
-  const showStructure = hasSchemaTableRows(schema);
+  const rows = flattenSchemaRows(schema, "");
+  // A list of plain values says all it has in its type, such as "string[]"
+  const plainList =
+    rows.length === 1 && rows[0].path === "[]" && !rows[0].isRef && !rows[0].constraints.length
+      ? rows[0].typeLabel
+      : undefined;
+  // The name's own line already links to the schema it refers to
+  const showStructure = !schemaRef && !plainList && hasSchemaTableRows(schema);
   const description = getSchemaDescription(schema);
   const defaultValue = "defaultValue" in schema ? schema.defaultValue : undefined;
-  const inlineDefault = isInlineVariableValue(defaultValue);
 
   return (
-    <section id={variableId} className="card overflow-hidden">
-      <header className="group flex flex-wrap items-center gap-x-2 gap-y-1 px-5 py-4">
-        <h2 className="min-w-0 font-mono text-[15px] font-semibold text-text">
+    <section id={variableId} className="p-4">
+      <header className="group flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+        <h2 className="min-w-0 font-mono text-[13px] font-semibold leading-6 text-text">
           <a
             href={`#${variableId}`}
             className="text-text no-underline hover:text-primary [overflow-wrap:anywhere]"
@@ -495,68 +485,56 @@ function VariableDefinition(props: {
         {schemaRef ? (
           <SchemaRefLink name={String(schema.schema)} setKey={props.setKey} />
         ) : type ? (
-          <TypeBadge>{type}</TypeBadge>
+          <TypeBadge>{plainList || type}</TypeBadge>
         ) : null}
         {schema.deprecated === true && <Badge tone="warning">deprecated</Badge>}
         <VariablePermalink targetId={variableId} />
       </header>
 
-      <div className="divide-y divide-border border-t border-border empty:hidden">
-        {description && <p className="px-5 py-3.5 text-sm text-muted">{description}</p>}
+      {description && <p className="text-[13px] leading-5 text-muted">{description}</p>}
 
-        {showStructure && (
-          <div className="px-5 py-3.5">
-            <h3 className="caption mb-2">Structure</h3>
-            <SchemaTable schema={schema} setKey={props.setKey} />
-          </div>
+      <dl className="mt-3 space-y-2.5 empty:hidden">
+        {"defaultValue" in schema && (
+          <VariableFact label="Default">
+            <VariableValueView value={defaultValue} />
+          </VariableFact>
         )}
 
-        {"defaultValue" in schema &&
-          (inlineDefault ? (
-            <div className="flex items-center gap-3 px-5 py-3.5 text-sm">
-              <span className="caption">Default</span>
-              <VariableValueView value={defaultValue} />
-            </div>
-          ) : (
-            <div className="px-5 py-3.5">
-              <h3 className="caption mb-2">Default</h3>
-              <VariableValueView value={defaultValue} />
-            </div>
-          ))}
-
         {props.setBy && (
-          <div className="flex flex-wrap items-center gap-1.5 px-5 py-3.5 text-sm">
-            <span className="caption mr-1.5">Set by</span>
+          <VariableFact label="Set by">
             {props.setBy.length ? (
               props.setBy.map((setter) => (
                 <Link
                   key={`${setter.label}:${setter.to}`}
                   to={setter.to}
-                  className="rounded-full bg-slate-100 px-2.5 py-1 text-xs leading-4 text-text transition-colors hover:bg-slate-200"
+                  className="rounded bg-raised px-1.5 py-0.5 text-xs leading-5 text-text outline-none transition-colors hover:bg-accent-surface hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   {setter.label}
                 </Link>
               ))
             ) : (
-              <span className="text-xs text-muted">
+              <span className="text-[13px] leading-6 text-muted">
                 No variation, rule or force entry changes it, so it is always the default.
               </span>
             )}
-          </div>
+          </VariableFact>
         )}
 
         {props.readBy && (
-          <div className="flex flex-wrap items-center gap-1.5 px-5 py-3.5 text-sm">
-            <span
-              className="caption mr-1.5"
-              title="Their conditions or compositions read this variable, so changing its type or values changes them."
-            >
-              Read by
-            </span>
+          <VariableFact
+            label="Read by"
+            title="Their conditions or compositions read this variable, so changing its type or values changes them."
+          >
             {props.readBy}
-          </div>
+          </VariableFact>
         )}
-      </div>
+
+        {showStructure && (
+          <VariableFact label="Structure">
+            <SchemaTable schema={schema} setKey={props.setKey} />
+          </VariableFact>
+        )}
+      </dl>
     </section>
   );
 }
@@ -608,7 +586,7 @@ export function FeatureVariablesList(props: {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="card divide-y divide-border">
       {entries.map(([name, schema]) => (
         <VariableDefinition
           key={name}

@@ -16,10 +16,7 @@ import {
   OverviewChipLink,
   OverviewSection,
   PageSkeleton,
-  toneClasses,
-  type Tone,
 } from "../components/ui";
-import { Icon, KindIcon, type IconName, type Kind } from "../components/icons";
 import type { CatalogEntityType, CatalogIndex, EntitySummary } from "../types";
 import { HistoryTimeline } from "./HistoryPage";
 import { TestReportSummary } from "../components/testReport";
@@ -44,28 +41,28 @@ function AttentionRow(props: {
   const shown = items.slice(0, ATTENTION_LIMIT);
 
   return (
-    <li className="px-5 py-4">
-      <div className="flex items-center gap-2.5">
+    <li className="px-4 py-3">
+      <Link
+        to={props.to}
+        className="group/row flex items-baseline justify-between gap-4 rounded text-[13px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        <span className="font-medium text-text group-hover/row:underline group-hover/row:underline-offset-4">
+          {props.label}
+        </span>
         <span
-          className={`w-7 text-lg font-semibold leading-6 tabular-nums tracking-[-0.02em] ${
+          className={`font-medium tabular-nums ${
             props.tone === "danger"
               ? "text-danger"
               : props.tone === "warning"
                 ? "text-warning"
-                : "text-text"
+                : "text-muted"
           }`}
         >
           {props.count}
         </span>
-        <Link
-          to={props.to}
-          className="rounded text-sm font-medium text-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          {props.label}
-        </Link>
-      </div>
+      </Link>
       {shown.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-[2.375rem]">
+        <div className="mt-2 flex flex-wrap items-center gap-1">
           {shown.map(({ type, entity }) => (
             <EntityChip
               key={`${type}:${entity.key}`}
@@ -92,18 +89,21 @@ const ATTENTION_LIMIT = 6;
 /** A part of the opening sentence that leads to the page behind it */
 function SentenceLink(props: {
   to: string;
-  kind?: Kind;
-  tone?: Tone;
-  icon?: IconName;
+  tone?: "danger" | "warning";
   children: React.ReactNode;
 }) {
+  const tone =
+    props.tone === "danger"
+      ? "text-danger"
+      : props.tone === "warning"
+        ? "text-warning"
+        : "text-text";
+
   return (
     <Link
       to={props.to}
-      className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-0.5 align-baseline font-semibold leading-7 outline-none transition-[filter] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent ${props.tone ? toneClasses[props.tone] : "bg-slate-100 text-text"}`}
+      className={`whitespace-nowrap rounded-sm font-medium underline decoration-edge decoration-1 underline-offset-[5px] outline-none transition-colors hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent ${tone}`}
     >
-      {props.kind && <KindIcon kind={props.kind} hue className="h-[18px] w-[18px]" />}
-      {props.icon && <Icon name={props.icon} className="h-[18px] w-[18px]" />}
       {props.children}
     </Link>
   );
@@ -136,10 +136,10 @@ function ProjectSentence(props: {
   const passed = manifest.testReport?.passed && manifest.testReport.verification !== "stale";
 
   return (
-    <div className="max-w-5xl text-lg leading-9 text-muted sm:text-xl sm:leading-10">
+    <div className="max-w-[68ch] text-[15px] leading-7 text-muted">
       {features.length > 0 ? (
         <>
-          <SentenceLink to={`${basePath}/features`} kind="feature">
+          <SentenceLink to={`${basePath}/features`}>
             {live.length === features.length && live.length > 1
               ? `All ${count(features.length, "feature")}`
               : live.length === features.length
@@ -158,7 +158,7 @@ function ProjectSentence(props: {
           {others.map((type, position) => (
             <React.Fragment key={type}>
               {position > 0 && " and "}
-              <SentenceLink to={`${basePath}/${entityTypeToPath[type]}`} kind={type}>
+              <SentenceLink to={`${basePath}/${entityTypeToPath[type]}`}>
                 {count(index.counts[type], type)}
               </SentenceLink>
             </React.Fragment>
@@ -171,7 +171,6 @@ function ProjectSentence(props: {
           <SentenceLink
             to={`${basePath}/tests?q=${encodeURIComponent("status:failed")}`}
             tone="danger"
-            icon="warning"
           >
             {count(props.failing, "test spec")}
           </SentenceLink>{" "}
@@ -180,7 +179,7 @@ function ProjectSentence(props: {
         </>
       ) : passed ? (
         <>
-          <SentenceLink to={`${basePath}/tests`} tone="success" icon="check">
+          <SentenceLink to={`${basePath}/tests`}>
             {cases && cases.executed === cases.total && cases.total > 1
               ? `All ${count(cases.total, "test case")}`
               : "Every reported test"}
@@ -194,7 +193,6 @@ function ProjectSentence(props: {
           <SentenceLink
             to={`${basePath}/deadlines?status=overdue`}
             tone={props.failing > 0 ? "warning" : "danger"}
-            icon="clock"
           >
             {count(props.overdue, "deadline")}
           </SentenceLink>{" "}
@@ -222,7 +220,7 @@ function ReachBar(props: { features: EntitySummary[]; basePath: string }) {
     {
       label: environments.length ? `Live in ${production}` : "Live",
       count: of("production", "enabled"),
-      className: "bg-green-500",
+      className: "bg-emerald-500",
     },
     {
       label: `Live outside ${production} only`,
@@ -233,27 +231,27 @@ function ReachBar(props: { features: EntitySummary[]; basePath: string }) {
   ].filter((part) => part.count > 0);
 
   return (
-    <div className="card px-5 py-5">
-      <div className="flex h-2.5 gap-1" aria-hidden="true">
+    <div className="card p-4">
+      <div className="flex h-2 gap-0.5 overflow-hidden rounded-sm" aria-hidden="true">
         {parts.map((part) => (
           <span
             key={part.label}
-            className={`min-w-2 rounded-full ${part.className}`}
+            className={`min-w-1.5 ${part.className}`}
             style={{ flexGrow: part.count }}
           />
         ))}
       </div>
-      <ul className="mt-4 flex flex-wrap gap-x-7 gap-y-2 text-sm">
+      <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-1.5 text-[13px] leading-5">
         {parts.map((part) => (
           <li key={part.label} className="flex items-center gap-2 text-muted">
-            <span className={`h-2 w-2 rounded-full ${part.className}`} />
-            <span className="font-semibold tabular-nums text-text">{part.count}</span>
+            <span className={`h-2 w-2 rounded-sm ${part.className}`} />
+            <span className="font-medium tabular-nums text-text">{part.count}</span>
             {part.label}
           </li>
         ))}
       </ul>
       {environments.length > 0 && (
-        <div className="mt-5 flex flex-wrap items-center gap-1.5 border-t border-border pt-4">
+        <div className="mt-4 flex flex-wrap items-center gap-1 border-t border-border pt-3">
           <span className="mr-1.5 text-[13px] text-faint">Features with rules in</span>
           {environments.map((environment) => (
             <OverviewChipLink
@@ -344,11 +342,9 @@ export function OverviewPage() {
     0;
 
   return (
-    <div className="page-x pt-8 lg:pt-10">
-      <h1 className="text-[1.75rem] font-bold leading-9 tracking-[-0.024em] text-text">
-        {setKey ? `Set ${setKey}` : "Overview"}
-      </h1>
-      <div className="mt-4">
+    <div className="page-x pb-6 pt-7">
+      <h1 className="page-title">{setKey ? `Set ${setKey}` : "Overview"}</h1>
+      <div className="mt-1.5">
         <ProjectSentence
           index={index}
           basePath={basePath}
@@ -358,8 +354,8 @@ export function OverviewPage() {
       </div>
 
       {/* What to act on takes the wider column, and what is happening runs beside it. */}
-      <div className="mt-10 grid items-start gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <div className="space-y-10">
+      <div className="mt-8 grid items-start gap-x-8 gap-y-8 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div className="space-y-8">
           {features.length > 0 && (
             <OverviewSection title="Reach">
               <ReachBar features={features} basePath={basePath} />
@@ -449,7 +445,7 @@ export function OverviewPage() {
             </OverviewSection>
           )}
         </div>
-        <div className="space-y-10">
+        <div className="space-y-8">
           {manifest.testReport && (
             <OverviewSection
               title="Test report"
@@ -500,7 +496,7 @@ function MoreLink(props: { to: string; children: React.ReactNode }) {
   return (
     <Link
       to={props.to}
-      className="shrink-0 rounded text-[13px] font-medium text-muted outline-none transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+      className="shrink-0 rounded text-[13px] text-primary outline-none hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-accent"
     >
       {props.children}
     </Link>

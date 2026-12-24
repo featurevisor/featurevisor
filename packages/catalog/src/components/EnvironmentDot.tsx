@@ -25,11 +25,6 @@ export function describeEnvironmentStatus(summary: StatusSummary | undefined): s
           : "Disabled";
 }
 
-const SIZES = {
-  md: "h-3 w-3",
-  sm: "h-2 w-2",
-};
-
 /**
  * The status dot beside a feature: green when users can get it in production, or anywhere
  * without environments, amber when only other environments let them, and grey when no
@@ -37,8 +32,6 @@ const SIZES = {
  */
 export function EnvironmentDot(props: {
   summary?: StatusSummary;
-  /** 12 px in lists, 8 px in related rows and the dependency map */
-  size?: keyof typeof SIZES;
   /** Its own tooltip. The map has none, since its node's title already says it. */
   tooltip?: boolean;
   /**
@@ -46,8 +39,6 @@ export function EnvironmentDot(props: {
    * since a diagram of many pulsing boxes pulls the eye from the lines it traces.
    */
   pulse?: boolean;
-  /** On a dark fill, such as the map's middle box, where grey would vanish in the dark theme */
-  inverse?: boolean;
   /** The font size and line height of the key beside it, `text-sm leading-5` unless told */
   line?: string;
 }) {
@@ -57,14 +48,11 @@ export function EnvironmentDot(props: {
 
   const live = status === "production" || status === "enabled";
   const color = live
-    ? "bg-green-500"
+    ? "bg-emerald-500"
     : status === "other"
       ? "bg-amber-500"
-      : props.inverse
-        ? "bg-white/45"
-        : // Quietest of the three, yet still a status rather than an empty slot, in either theme
-          "bg-slate-400";
-  const size = SIZES[props.size || "md"];
+      : // Quietest of the three, yet still a status rather than an empty slot, in either theme
+        "bg-slate-400";
   // Keys are mostly lowercase, and the eye reads a lowercase word at the middle of its x-height,
   // below the middle of its line. So the dot sits on an invisible line set like the key beside
   // it, and `vertical-align: middle` puts its centre at that line's baseline plus half its
@@ -73,9 +61,9 @@ export function EnvironmentDot(props: {
   const dot = (
     <span className={`block whitespace-nowrap ${props.line || "text-sm leading-5"}`}>
       {"\u200b"}
-      <span className={`relative inline-block align-middle ${size}`}>
+      <span className={"relative inline-block h-2 w-2 align-middle"}>
         {live && props.pulse !== false && (
-          <span className="absolute inset-0 animate-ping rounded-full bg-green-400 opacity-75 motion-reduce:hidden" />
+          <span className="absolute inset-0 animate-ping rounded-full bg-emerald-500 opacity-75 motion-reduce:hidden" />
         )}
         <span className={`absolute inset-0 rounded-full ${color}`} />
       </span>

@@ -61,8 +61,9 @@ describe("ordered Catalog mutations", () => {
     "separates the path from its mutation value (%j)",
     (value) => {
       const html = renderToStaticMarkup(<MutationView value={{ "policy.limit": value }} />);
-      expect(html).toContain('<code class="block text-xs font-semibold [overflow-wrap:anywhere]">');
-      expect(html).toContain('policy.limit</code><div class="mt-1" data-mutation-value="">');
+      expect(html).toMatch(
+        /<code class="block [^"]*">policy\.limit<\/code><div data-mutation-value="">/,
+      );
     },
   );
 
@@ -196,7 +197,7 @@ describe("ordered Catalog mutations", () => {
       );
       expect(html).toContain(`1 of 1 ${kind} differ`);
       expect(html).toContain("bg-amber-100");
-      const cells = html.split(/<td class="px-3 py-2\.5 [^"]*align-top">/);
+      const cells = html.split(/<td class="[^"]*align-top">/);
       expectOrderedMutations(cells[1]);
       expect(cells[2].indexOf("final")).toBeLessThan(cells[2].indexOf("second payment"));
       expect(cells[2].indexOf("second payment")).toBeLessThan(cells[2].indexOf("first payment"));

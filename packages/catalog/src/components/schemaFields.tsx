@@ -274,7 +274,7 @@ function RuleLinkChip(props: { link: RuleLink }) {
           ? `Mutation ${link.key}${where}, on the Mutations tab`
           : `Issue ${link.key}${where}, on the Issues tab`
       }
-      className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-muted transition-colors hover:bg-slate-200 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="rounded-sm font-mono text-xs leading-5 text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
     >
       {link.key}
     </Link>
@@ -313,9 +313,9 @@ function TypeLabel(props: { node: Node; setKey?: string }) {
   const nullable = nullableOf(node);
   if (nullable) {
     return (
-      <span className="inline-flex flex-wrap items-center gap-1">
+      <span className="inline-flex flex-wrap items-center gap-1.5">
         <TypeLabel node={nullable} setKey={props.setKey} />
-        <span className="text-[11px] text-faint">or null</span>
+        <span className="text-xs text-faint">or null</span>
       </span>
     );
   }
@@ -376,7 +376,7 @@ function rulesOf(node: Node): React.ReactNode[] {
   if (typeof node.pattern === "string") {
     rules.push(
       <>
-        matches <code className="font-mono text-[11px] text-text">{node.pattern}</code>
+        matches <code className="font-mono text-xs text-text">{node.pattern}</code>
       </>,
     );
   }
@@ -388,7 +388,7 @@ function rulesOf(node: Node): React.ReactNode[] {
   if ("const" in node && !isChoiceList(node)) {
     rules.push(
       <>
-        always <code className="font-mono text-[11px] text-text">{JSON.stringify(node.const)}</code>
+        always <code className="font-mono text-xs text-text">{JSON.stringify(node.const)}</code>
       </>,
     );
   }
@@ -407,14 +407,14 @@ function rulesOf(node: Node): React.ReactNode[] {
   return rules;
 }
 
-function RuleChips(props: { rules: React.ReactNode[] }) {
+function RuleList(props: { rules: React.ReactNode[] }) {
   if (props.rules.length === 0) return null;
   return (
-    <ul className="flex flex-wrap gap-1.5">
+    <ul className="flex flex-wrap text-[13px] leading-5 text-muted">
       {props.rules.map((rule, index) => (
         <li
           key={index}
-          className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-muted [overflow-wrap:anywhere]"
+          className="[overflow-wrap:anywhere] [&:not(:last-child)]:after:mx-1.5 [&:not(:last-child)]:after:text-faint [&:not(:last-child)]:after:content-['·']"
         >
           {rule}
         </li>
@@ -425,14 +425,14 @@ function RuleChips(props: { rules: React.ReactNode[] }) {
 
 function ChoiceChips(props: { choices: Choice[] }) {
   return (
-    <ul className="flex flex-wrap gap-1.5">
+    <ul className="flex flex-wrap gap-1">
       {props.choices.map((choice, index) => (
         <li
           key={index}
-          className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded-md bg-header-active px-2 py-1 text-xs"
+          className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded bg-raised px-1.5 py-0.5 text-xs leading-5"
         >
-          <code className="font-mono text-[11px] text-text">{formatValue(choice.value)}</code>
-          {choice.title && <span className="text-text">{choice.title}</span>}
+          <code className="font-mono text-xs text-text">{formatValue(choice.value)}</code>
+          {choice.title && <span className="text-muted">{choice.title}</span>}
           {choice.fields.map(([name, value]) => (
             <span key={name} className="text-faint">
               {value === true ? name : `${name} ${formatValue(value)}`}
@@ -450,11 +450,11 @@ function NameValueGrid(props: { entries: [string, unknown][]; label?: string }) 
   return (
     <div>
       {props.label && <p className="mb-1 text-xs text-faint">{props.label}</p>}
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[13px]">
+      <dl className="grid grid-cols-[minmax(6.5rem,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[13px] leading-5">
         {props.entries.map(([name, value]) => (
           <React.Fragment key={name}>
-            <dt className="font-mono text-[11px] leading-5 text-faint">{name}</dt>
-            <dd className="text-muted [overflow-wrap:anywhere]">{formatValue(value)}</dd>
+            <dt className="font-mono text-xs leading-5 text-faint">{name}</dt>
+            <dd className="text-text [overflow-wrap:anywhere]">{formatValue(value)}</dd>
           </React.Fragment>
         ))}
       </dl>
@@ -469,7 +469,7 @@ function Branches(props: { branches: Node[]; setKey?: string }) {
       {props.branches.map((branch, index) => (
         <li key={index} className="flex flex-wrap items-center gap-2">
           <TypeLabel node={branch} setKey={props.setKey} />
-          <RuleChips rules={rulesOf(branch)} />
+          <RuleList rules={rulesOf(branch)} />
         </li>
       ))}
     </ul>
@@ -681,23 +681,25 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
   return (
     <li
       className={[
-        "grid gap-x-6 gap-y-2 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]",
-        props.nested ? "px-4 py-3" : "px-5 py-4",
+        "grid gap-x-6 gap-y-1.5",
+        props.nested
+          ? "py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,8rem)_minmax(0,1fr)]"
+          : "px-4 py-3.5 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]",
       ].join(" ")}
     >
-      <div className="min-w-0 space-y-1.5">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <code className="font-mono text-[13px] font-medium text-text [overflow-wrap:anywhere]">
-            {field.name === "*" ? "any other key" : field.name}
-          </code>
-          {field.required && <span className="text-[11px] font-medium text-danger">required</span>}
+      <div className="min-w-0 leading-5">
+        <code className="block font-mono text-[13px] font-medium text-text [overflow-wrap:anywhere]">
+          {field.name === "*" ? "any other key" : field.name}
+        </code>
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <TypeLabel node={field.node} setKey={props.setKey} />
+          {field.required && <span className="text-xs text-faint">required</span>}
         </div>
-        <TypeLabel node={field.node} setKey={props.setKey} />
       </div>
-      <div className="min-w-0 space-y-2.5">
-        {title && <p className="text-sm font-medium text-text">{title}</p>}
+      <div className="min-w-0 space-y-2">
+        {title && <p className="text-[13px] font-medium leading-5 text-text">{title}</p>}
         {branches && <Branches branches={branches} setKey={props.setKey} />}
-        <RuleChips rules={[...rules, ...itemRules]} />
+        <RuleList rules={[...rules, ...itemRules]} />
         {choices && <ChoiceChips choices={choices} />}
         <Vocabulary label="Choices follow" schema={vocabulary} setKey={props.setKey} />
         <NameValueGrid entries={gridAnnotations(field.annotations)} />
@@ -709,10 +711,10 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
             {label && <p className="caption mb-1.5">{label}</p>}
             {rules && rules.length > 0 && (
               <div className="mb-1.5">
-                <RuleChips rules={rules} />
+                <RuleList rules={rules} />
               </div>
             )}
-            <ul className="well divide-y divide-border">
+            <ul className="divide-y divide-border border-l border-edge pl-4">
               {fields.map((child) => (
                 <FieldRow key={child.name} field={child} setKey={props.setKey} nested />
               ))}
@@ -779,9 +781,9 @@ function RootHeader(props: {
   if (!shown) return null;
   return (
     <div
-      className={["space-y-2.5 px-5 py-4", props.alone ? "" : "border-b border-border"].join(" ")}
+      className={["space-y-2 px-4 py-3.5", props.alone ? "" : "border-b border-border"].join(" ")}
     >
-      {title && <p className="text-base font-semibold text-text">{title}</p>}
+      {title && <p className="section-title">{title}</p>}
       <NameValueGrid entries={gridAnnotations(annotations)} />
       {ordered && (
         <p className="text-xs text-faint">
@@ -799,7 +801,7 @@ function RootHeader(props: {
       {added.map(([path, links]) => (
         <div key={path} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span className="text-xs text-faint">Adds</span>
-          <code className="font-mono text-[12px] text-text">{path}</code>
+          <code className="font-mono text-xs text-text">{path}</code>
           <span className="text-xs text-faint">under</span>
           {links
             .filter((link) => link.kind === "mutation")
@@ -863,16 +865,16 @@ export function SchemaFields(props: { schema: Node; setKey?: string }) {
   return (
     <SchemaCard schema={schema} setKey={props.setKey} fieldPaths={pathsOf(fields)}>
       {rootRules.length > 0 && (
-        <div className="border-b border-border px-5 py-3">
-          <RuleChips rules={rootRules} />
+        <div className="border-b border-border px-4 py-3">
+          <RuleList rules={rootRules} />
         </div>
       )}
       {groups.map(({ label, rules, fields }, index) => (
         <React.Fragment key={index}>
-          {label && <p className="caption border-y border-border px-5 py-2.5">{label}</p>}
+          {label && <p className="caption border-y border-border px-4 py-2">{label}</p>}
           {rules && rules.length > 0 && (
-            <div className="border-b border-border px-5 py-3">
-              <RuleChips rules={rules} />
+            <div className="border-b border-border px-4 py-3">
+              <RuleList rules={rules} />
             </div>
           )}
           {fields.length > 0 && (
@@ -900,13 +902,13 @@ export function SchemaChoices(props: { schema: Node; setKey?: string }) {
           return (
             <li
               key={index}
-              className="grid gap-x-6 gap-y-2 px-5 py-4 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]"
+              className="grid gap-x-6 gap-y-1.5 px-4 py-3.5 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]"
             >
               <code className="font-mono text-[13px] font-medium text-text [overflow-wrap:anywhere]">
                 {formatValue(branch.const)}
               </code>
-              <div className="min-w-0 space-y-2.5">
-                {title && <p className="text-sm font-medium text-text">{title}</p>}
+              <div className="min-w-0 space-y-2">
+                {title && <p className="text-[13px] font-medium leading-5 text-text">{title}</p>}
                 <NameValueGrid entries={gridAnnotations(annotations)} />
                 {!title && gridAnnotations(annotations).length === 0 && (
                   <p className="text-[13px] text-faint">No annotations</p>
@@ -932,16 +934,16 @@ export function SchemaValue(props: { schema: Node; setKey?: string }) {
   const choices = choicesOf(details);
   return (
     <SchemaCard schema={schema} setKey={props.setKey}>
-      <div className="grid gap-x-6 gap-y-2 px-5 py-4 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
+      <div className="grid gap-x-6 gap-y-1.5 px-4 py-3.5 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
         <div className="min-w-0">
           <TypeLabel node={schema} setKey={props.setKey} />
         </div>
-        <div className="min-w-0 space-y-2.5">
+        <div className="min-w-0 space-y-2">
           {branches ? (
             <Branches branches={branches} setKey={props.setKey} />
           ) : (
             <>
-              <RuleChips rules={rulesOf(details)} />
+              <RuleList rules={rulesOf(details)} />
               {choices && <ChoiceChips choices={choices} />}
             </>
           )}

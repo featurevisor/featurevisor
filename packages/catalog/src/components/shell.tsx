@@ -19,6 +19,7 @@ import { GlobalSearch } from "./search";
 import { KeyboardShortcuts } from "./shortcuts";
 import { ScrollRestoration } from "./scrollRestoration";
 import { Icon, KindIcon, type IconName, type Kind } from "./icons";
+import { MENU_ITEM_CLASS, POPOVER_CLASS, useMenu } from "./menu";
 import { getThemePreference, setThemePreference, type ThemePreference } from "../theme";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { recallListSearch } from "../listMemory";
@@ -92,7 +93,7 @@ export async function getSetSwitchPath(pathname: string, nextSetKey: string) {
 
 function RepositoryIcon(props: { provider?: string; className?: string }) {
   const iconClassName = [
-    "h-5 w-5 shrink-0 transition-colors",
+    "h-[18px] w-[18px] shrink-0 transition-colors",
     props.className || "fill-white/80",
   ].join(" ");
 
@@ -182,12 +183,12 @@ const FOCUS_RING = "outline-none focus-visible:ring-2 focus-visible:ring-accent"
 
 function navItemClass(isActive: boolean, empty: boolean, collapsed: boolean) {
   return [
-    "group flex h-9 items-center rounded-full text-[13.5px] font-medium transition-colors",
+    "group flex h-8 items-center rounded-md text-[13px] font-medium transition-colors",
     FOCUS_RING,
-    collapsed ? "w-10 justify-center" : "gap-3 px-3",
-    isActive ? "bg-chrome text-text" : "text-muted hover:bg-chrome/60 hover:text-text",
+    collapsed ? "w-8 justify-center" : "gap-2.5 px-2",
+    isActive ? "bg-raised text-text" : "text-muted hover:bg-raised/50 hover:text-text",
     // Sections with nothing in them stay reachable but recede.
-    empty && !isActive ? "opacity-45 hover:opacity-100" : "",
+    empty && !isActive ? "opacity-50 hover:opacity-100" : "",
   ].join(" ");
 }
 
@@ -195,9 +196,9 @@ function SidebarNav(props: { setKey?: string; collapsed: boolean }) {
   const groups = useNavGroups(props.setKey);
 
   return (
-    <nav aria-label="Catalog sections" className="space-y-4">
+    <nav aria-label="Catalog sections" className="space-y-5">
       {groups.map((items, group) => (
-        <div key={group} className="space-y-0.5">
+        <div key={group} className="space-y-px">
           {items.map((item) => (
             <NavLink
               key={item.kind}
@@ -212,17 +213,18 @@ function SidebarNav(props: { setKey?: string; collapsed: boolean }) {
                 <>
                   <KindIcon
                     kind={item.kind}
-                    hue={isActive}
-                    className={`h-[18px] w-[18px] ${isActive ? "" : "text-faint group-hover:text-muted"}`}
+                    className={`h-4 w-4 ${isActive ? "text-accent" : "text-faint group-hover:text-muted"}`}
                   />
                   <span className={props.collapsed ? "sr-only" : "min-w-0 flex-1 truncate"}>
                     {item.label}
                   </span>
                   {!props.collapsed && typeof item.count === "number" && (
-                    <span className="text-xs tabular-nums text-faint">{item.count}</span>
+                    <span className="text-xs font-normal tabular-nums text-faint">
+                      {item.count}
+                    </span>
                   )}
                   {!props.collapsed && item.badge && (
-                    <span className="rounded-full bg-chrome px-1.5 py-0.5 text-[10px] font-semibold leading-3 text-muted ring-1 ring-inset ring-border">
+                    <span className="rounded border border-edge px-1 text-[11px] font-medium leading-4 text-faint">
                       {item.badge}
                     </span>
                   )}
@@ -255,22 +257,20 @@ function RecentlyViewed(props: { setKey?: string }) {
 
   return (
     <section aria-label="Recently viewed" className="mt-6">
-      <h2 className="mb-1 px-3 text-xs font-medium text-faint">Recently viewed</h2>
-      <ul className="space-y-0.5">
+      <h2 className="caption mb-1.5 px-2">Recently viewed</h2>
+      <ul className="space-y-px">
         {items.map((item) => (
           <li key={`${item.type}:${item.key}`}>
             <NavLink
               to={getEntityRoute(item.type, item.key, props.setKey)}
               title={`${entityLabels[item.type].singular} ${item.key}`}
               className={({ isActive }) =>
-                `group flex h-8 items-center gap-3 rounded-full px-3 text-[13px] transition-colors ${FOCUS_RING} ${
-                  isActive ? "text-text" : "text-muted hover:bg-chrome/60 hover:text-text"
+                `group flex h-7 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors ${FOCUS_RING} ${
+                  isActive ? "text-text" : "text-muted hover:bg-raised/50 hover:text-text"
                 }`
               }
             >
-              <span className="flex w-[18px] shrink-0 justify-center">
-                <KindIcon kind={item.type} hue className="h-4 w-4" />
-              </span>
+              <KindIcon kind={item.type} className="h-4 w-4 text-faint group-hover:text-muted" />
               <span className="min-w-0 flex-1 truncate">{item.key}</span>
             </NavLink>
           </li>
@@ -286,48 +286,32 @@ function SidebarFooter(props: { collapsed: boolean }) {
   // Watch mode re-exports on every change, so name the refresh to the second.
   const exportedTime = (live ? formatTimeWithSeconds : formatTime)(manifest.generatedAt);
 
-  if (props.collapsed) {
-    return (
-      <a
-        href={DOCUMENTATION_URL}
-        target="_blank"
-        rel="noreferrer"
-        title="Documentation on featurevisor.com"
-        className={`flex h-10 w-10 items-center justify-center rounded-full text-muted transition-colors hover:bg-chrome/60 hover:text-text ${FOCUS_RING}`}
-      >
-        <Icon name="book" className="h-[18px] w-[18px]" />
-        <span className="sr-only">Documentation on featurevisor.com (opens in a new tab)</span>
-      </a>
-    );
-  }
-
   return (
     <footer>
       <a
         href={DOCUMENTATION_URL}
         target="_blank"
         rel="noreferrer"
-        className={`group flex items-center gap-3 rounded-2xl bg-chrome/45 p-3 transition-colors hover:bg-chrome ${FOCUS_RING}`}
+        title={props.collapsed ? "Documentation on featurevisor.com" : undefined}
+        className={navItemClass(false, false, props.collapsed)}
       >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-chrome text-muted transition-colors group-hover:text-accent">
-          <Icon name="book" className="h-[18px] w-[18px]" />
+        <Icon name="book" className="h-4 w-4 text-faint group-hover:text-muted" />
+        <span className={props.collapsed ? "sr-only" : "min-w-0 flex-1 truncate"}>
+          Documentation
+          <span className="sr-only"> on featurevisor.com (opens in a new tab)</span>
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-semibold leading-5 text-text">Documentation</span>
-          <span className="block truncate text-xs leading-4 text-faint">featurevisor.com</span>
-        </span>
-        <Icon
-          name="external"
-          className="h-4 w-4 text-faint transition-transform group-hover:-translate-y-px group-hover:translate-x-px group-hover:text-text"
-        />
-        <span className="sr-only"> (opens in a new tab)</span>
+        {!props.collapsed && (
+          <Icon name="external" className="h-3.5 w-3.5 text-faint group-hover:text-muted" />
+        )}
       </a>
-      <p className="mt-2.5 px-3 text-[11px] leading-4 text-faint">
-        <time dateTime={manifest.generatedAt} title={formatFullTimestamp(manifest.generatedAt)}>
-          {live ? "Refreshed" : "Generated"} on {formatDate(manifest.generatedAt)}
-          {exportedTime && ` at ${exportedTime}`}
-        </time>
-      </p>
+      {!props.collapsed && (
+        <p className="mt-2 px-2 text-xs leading-4 text-faint">
+          <time dateTime={manifest.generatedAt} title={formatFullTimestamp(manifest.generatedAt)}>
+            {live ? "Refreshed" : "Generated"} on {formatDate(manifest.generatedAt)}
+            {exportedTime && <span className="whitespace-nowrap"> at {exportedTime}</span>}
+          </time>
+        </p>
+      )}
     </footer>
   );
 }
@@ -337,22 +321,21 @@ function Logo(props: { collapsed?: boolean }) {
     <Link
       to="/"
       aria-label="Featurevisor Catalog home"
-      className={`flex min-w-0 items-center gap-2.5 rounded-lg ${FOCUS_RING}`}
+      className={`flex min-w-0 items-center gap-2 rounded-md ${FOCUS_RING}`}
     >
       <img
         src={`${getCatalogBasePath()}favicon.png`}
         alt=""
-        width={28}
-        height={28}
-        className="h-7 w-7 shrink-0 object-contain"
+        width={26}
+        height={26}
+        className="h-[26px] w-[26px] shrink-0 object-contain"
         decoding="async"
       />
       {!props.collapsed && (
         <img
           src={`${getCatalogBasePath()}logo-text.png`}
           alt=""
-          // The wordmark is white, which the light theme turns to ink
-          className="h-auto max-h-3 min-w-0 shrink object-contain object-left opacity-90 brightness-0 dark:brightness-100"
+          className="h-auto max-h-[11px] min-w-0 shrink object-contain object-left"
           decoding="async"
         />
       )}
@@ -376,13 +359,13 @@ function SetSwitcher(props: { currentSetKey?: string }) {
     // The select covers the whole control, so a click anywhere on it opens the list
     <label
       htmlFor={setSelectId}
-      className="relative mb-4 flex h-11 items-center gap-2.5 rounded-xl bg-chrome/60 px-3 transition-colors hover:bg-chrome focus-within:ring-2 focus-within:ring-accent"
+      className="relative mb-4 flex h-9 items-center gap-2 rounded-md border border-border bg-surface px-2.5 transition-colors hover:border-edge focus-within:ring-2 focus-within:ring-accent"
     >
       <span className="text-xs text-faint">Set</span>
-      <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-text">
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text">
         {selectedSetKey}
       </span>
-      <Icon name="chevronDown" className="h-4 w-4 text-faint" />
+      <Icon name="chevronDown" className="h-3.5 w-3.5 text-faint" />
       <select
         id={setSelectId}
         value={selectedSetKey}
@@ -405,12 +388,12 @@ function SetSwitcher(props: { currentSetKey?: string }) {
 function SidebarContent(props: { setKey?: string; showNav: boolean; collapsed: boolean }) {
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-2 [scrollbar-width:thin]">
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-3 [scrollbar-width:thin]">
         {!props.collapsed && <SetSwitcher currentSetKey={props.setKey} />}
         {props.showNav && <SidebarNav setKey={props.setKey} collapsed={props.collapsed} />}
         {props.showNav && !props.collapsed && <RecentlyViewed setKey={props.setKey} />}
       </div>
-      <div className={`px-3 pb-4 pt-2`}>
+      <div className="border-t border-border p-3">
         <SidebarFooter collapsed={props.collapsed} />
       </div>
     </>
@@ -453,25 +436,20 @@ function SidebarDrawer(props: { setKey?: string; showNav: boolean; onClose: () =
 
   return (
     <div className="fixed inset-0 z-50 lg:hidden" onKeyDown={onKeyDown}>
-      <div
-        className="absolute inset-0 bg-black/35 dark:bg-black/55 backdrop-blur-[2px]"
-        onClick={onClose}
-      />
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label="Catalog navigation"
-        className="absolute inset-y-0 left-0 flex w-[17.5rem] max-w-[85vw] flex-col bg-background shadow-pop"
+        data-theme="dark"
+        className="absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col bg-background text-text shadow-pop"
       >
-        <div className="flex h-14 shrink-0 items-center justify-between gap-3 pl-5 pr-3">
+        <div className="flex h-13 shrink-0 items-center justify-between gap-3 pl-[1.1875rem] pr-3">
           <Logo />
           <IconButton ref={closeRef} icon="close" label="Close navigation" onClick={onClose} />
         </div>
         <SidebarContent setKey={props.setKey} showNav={props.showNav} collapsed={false} />
-        <div className="px-3 pb-4 sm:hidden">
-          <ThemeSwitch wide />
-        </div>
       </div>
     </div>
   );
@@ -487,10 +465,10 @@ const IconButton = React.forwardRef<
       type="button"
       aria-label={label}
       title={label}
-      className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-chrome/70 hover:text-text ${FOCUS_RING} ${className}`}
+      className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-raised hover:text-text ${FOCUS_RING} ${className}`}
       {...rest}
     >
-      <Icon name={icon} className="h-[18px] w-[18px]" />
+      <Icon name={icon} />
     </button>
   );
 });
@@ -502,41 +480,47 @@ const THEMES: Array<{ value: ThemePreference; label: string; icon: IconName }> =
 ];
 
 /** Dark, light or as the system says. The choice is remembered in this browser only. */
-function ThemeSwitch(props: { wide?: boolean }) {
+function ThemeMenu() {
   const [preference, setPreference] = React.useState<ThemePreference>(() => getThemePreference());
+  const menu = useMenu("Theme");
+  const current = THEMES.find((theme) => theme.value === preference) || THEMES[0];
 
   return (
-    <div
-      role="group"
-      aria-label="Theme"
-      className={`rounded-full bg-chrome/45 p-0.5 ${props.wide ? "flex" : "inline-flex"}`}
-    >
-      {THEMES.map((theme) => {
-        const active = preference === theme.value;
-        return (
-          <button
-            key={theme.value}
-            type="button"
-            aria-pressed={active}
-            aria-label={`${theme.label} theme`}
-            title={`${theme.label} theme`}
-            onClick={() => {
-              setThemePreference(theme.value);
-              setPreference(theme.value);
-            }}
-            className={[
-              "inline-flex h-8 cursor-pointer items-center justify-center rounded-full transition-colors",
-              FOCUS_RING,
-              props.wide ? "flex-1" : "w-8",
-              active
-                ? "bg-surface text-text shadow-soft dark:bg-slate-200"
-                : "text-faint hover:text-text",
-            ].join(" ")}
-          >
-            <Icon name={theme.icon} className="h-4 w-4" />
-          </button>
-        );
-      })}
+    <div ref={menu.containerRef} className="relative">
+      <IconButton
+        {...menu.buttonProps}
+        icon={current.icon}
+        label={`Theme: ${current.label.toLowerCase()}`}
+        className="aria-expanded:bg-raised aria-expanded:text-text"
+      />
+      {menu.open && (
+        <div
+          {...menu.menuProps}
+          className={`absolute right-0 top-full z-40 mt-1.5 w-36 ${POPOVER_CLASS}`}
+        >
+          {THEMES.map((theme) => (
+            <button
+              key={theme.value}
+              type="button"
+              role="menuitemradio"
+              aria-checked={preference === theme.value}
+              tabIndex={-1}
+              onClick={() => {
+                setThemePreference(theme.value);
+                setPreference(theme.value);
+                menu.close(true);
+              }}
+              className={`${MENU_ITEM_CLASS} aria-checked:text-text`}
+            >
+              <Icon name={theme.icon} className="h-4 w-4 text-faint" />
+              <span className="flex-1">{theme.label}</span>
+              {preference === theme.value && (
+                <Icon name="check" className="h-3.5 w-3.5 text-accent" />
+              )}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -560,11 +544,10 @@ function RepositoryLink() {
       target="_blank"
       rel="noreferrer"
       title={name}
-      className={`group inline-flex h-9 shrink-0 items-center gap-2 rounded-full px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-chrome/70 hover:text-text ${FOCUS_RING}`}
+      className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-raised hover:text-text ${FOCUS_RING}`}
       aria-label={`Open ${links.provider}${name ? ` repository ${name}` : ""}`}
     >
       <RepositoryIcon provider={links.provider} className="fill-current" />
-      {name && <span className="hidden max-w-52 truncate 2xl:inline">{name}</span>}
     </a>
   );
 }
@@ -585,18 +568,18 @@ function Breadcrumbs(props: { setKey?: string }) {
     ? entityLabels[entityPathToType[section as EntityPath]].plural
     : PAGE_LABELS[section || ""];
 
-  if (!label) return <span className="truncate text-[13.5px] font-medium text-text">Overview</span>;
+  if (!label) return <span className="truncate text-[13px] font-medium text-text">Overview</span>;
 
   // useLocation keeps the URL encoding, unlike useParams which also restores encoded slashes.
   const entityKey = key && decodeRouteSegment(key).replace(/%2F/g, "/");
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
-      <ol className="flex min-w-0 items-center gap-1.5 text-[13.5px]">
+      <ol className="flex min-w-0 items-center gap-1.5 text-[13px]">
         <li className={entityKey ? "hidden shrink-0 sm:block" : "min-w-0 truncate"}>
           {entityKey ? (
             <Link
               to={`${basePath}/${section}`}
-              className={`rounded font-medium text-faint transition-colors hover:text-text ${FOCUS_RING}`}
+              className={`rounded text-muted transition-colors hover:text-text ${FOCUS_RING}`}
             >
               {label}
             </Link>
@@ -628,18 +611,21 @@ function readCollapsed() {
 }
 
 /**
- * The top bar's lower corner, cut out of the canvas, so the panel keeps its rounded corner
- * while the page scrolls beneath it.
+ * The hairline around the page and its rounded corner. The corner belongs to the top bar and is
+ * cut out of its colour, so the page scrolls beneath it.
  */
-function PanelCorner(props: { side: "left" | "right"; className?: string }) {
+function PageEdge() {
   return (
-    <span
-      aria-hidden="true"
-      className={`pointer-events-none absolute top-full h-5 w-5 ${props.side === "left" ? "left-0" : "right-0"} ${props.className || ""}`}
-      style={{
-        background: `radial-gradient(circle at ${props.side === "left" ? "100%" : "0"} 100%, transparent 19.5px, var(--mv-color-background) 20px)`,
-      }}
-    />
+    <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-full h-2.5">
+      <span
+        className="absolute left-0 h-2.5 w-2.5 max-lg:hidden"
+        style={{
+          background:
+            "radial-gradient(circle at 100% 100%, transparent 9px, var(--mv-color-border) 9.5px, var(--mv-color-border) 10px, var(--mv-color-background) 10.5px)",
+        }}
+      />
+      <span className="absolute left-0 right-0 h-px bg-border lg:left-2.5" />
+    </span>
   );
 }
 
@@ -666,7 +652,7 @@ export function AppShell(props: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-background text-text">
+    <div className="min-h-screen">
       <a
         href="#main-content"
         onClick={(event) => {
@@ -674,18 +660,20 @@ export function AppShell(props: { children: React.ReactNode }) {
           event.preventDefault();
           document.getElementById("main-content")?.focus();
         }}
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-header-active focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-header-text focus:shadow-pop"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-elevated focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-text focus:shadow-pop"
       >
         Skip to content
       </a>
       <KeyboardShortcuts setKey={setKey} onToggleSidebar={toggleSidebar} />
       <ScrollRestoration />
 
+      {/* The sidebar and the top bar stay dark in the light theme, and only the page changes */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 hidden flex-col bg-background lg:flex ${collapsed ? "w-16" : "w-[16.5rem]"}`}
+        data-theme="dark"
+        className={`fixed inset-y-0 left-0 z-40 hidden flex-col bg-background text-text lg:flex ${collapsed ? "w-14" : "w-60"}`}
       >
         <div
-          className={`flex h-14 shrink-0 items-center ${collapsed ? "justify-center" : "pl-5 pr-4"}`}
+          className={`flex h-13 shrink-0 items-center ${collapsed ? "justify-center" : "px-[1.1875rem]"}`}
         >
           <Logo collapsed={collapsed} />
         </div>
@@ -693,40 +681,38 @@ export function AppShell(props: { children: React.ReactNode }) {
       </aside>
       {drawerOpen && <SidebarDrawer setKey={setKey} showNav={showNav} onClose={closeDrawer} />}
 
-      <div className={collapsed ? "lg:pl-16" : "lg:pl-[16.5rem]"}>
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-background pl-2 pr-3 sm:gap-3 lg:pl-1">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <IconButton
-              icon="menu"
-              label="Open navigation"
-              className="lg:hidden"
-              onClick={() => setDrawerOpen(true)}
-            />
-            <IconButton
-              icon="sidebar"
-              label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              aria-expanded={!collapsed}
-              className="max-lg:hidden"
-              onClick={toggleSidebar}
-            />
+      <div className={collapsed ? "lg:pl-14" : "lg:pl-60"}>
+        <header
+          data-theme="dark"
+          className="sticky top-0 z-30 flex h-13 items-center gap-1 bg-background px-2 text-text sm:pr-3"
+        >
+          <IconButton
+            icon="menu"
+            label="Open navigation"
+            className="lg:hidden"
+            onClick={() => setDrawerOpen(true)}
+          />
+          <IconButton
+            icon="sidebar"
+            label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
+            className="max-lg:hidden"
+            onClick={toggleSidebar}
+          />
+          <div className="ml-1 mr-2 min-w-0 flex-1">
             <Breadcrumbs setKey={setKey} />
           </div>
           <GlobalSearch />
-          <div className="flex min-w-0 items-center justify-end gap-1.5 sm:gap-2 md:flex-1">
-            <RepositoryLink />
-            <div className="hidden sm:block">
-              <ThemeSwitch />
-            </div>
-          </div>
-          <PanelCorner side="left" />
-          <PanelCorner side="right" className="lg:hidden" />
+          <ThemeMenu />
+          <RepositoryLink />
+          <PageEdge />
         </header>
 
         <main
           id="main-content"
           tabIndex={-1}
           // Clip rather than hide overflow, so the tab bar can stick to the viewport.
-          className="min-h-[calc(100vh-3.5rem)] overflow-clip bg-surface pb-16 outline-none"
+          className="min-h-[calc(100vh-3.25rem)] overflow-clip bg-surface pb-16 outline-none dark:lg:border-l dark:lg:border-border"
         >
           {props.children}
         </main>
