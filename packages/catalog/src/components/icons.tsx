@@ -1,114 +1,53 @@
 import * as React from "react";
-import {
-  ArrowRight,
-  ArrowUpDown,
-  ArrowUpRight,
-  BookOpen,
-  Braces,
-  CalendarClock,
-  Check,
-  ChevronsDownUp,
-  ChevronsUpDown,
-  Crosshair,
-  Maximize2,
-  Minus,
-  Plus,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  Flag,
-  FlaskConical,
-  CodeXml,
-  Copy,
-  History,
-  Info,
-  Keyboard,
-  Layers,
-  LayoutDashboard,
-  Link,
-  ListTree,
-  Menu,
-  Monitor,
-  Moon,
-  PanelLeft,
-  Search,
-  SquareTerminal,
-  Sun,
-  Target,
-  TriangleAlert,
-  UserRound,
-  UsersRound,
-  Variable,
-  X,
-  type LucideIcon,
-} from "lucide-react";
 
 import type { CatalogEntityType } from "../types";
+import { DRAWINGS, KIND_DRAWINGS, type Drawing } from "./iconDrawings";
 
 /** What a page or a row is about: each kind of definition, and the pages beside them */
 export type Kind = CatalogEntityType | "overview" | "deadlines" | "query" | "history";
 
-const KIND_ICONS: Record<Kind, LucideIcon> = {
-  overview: LayoutDashboard,
-  feature: Flag,
-  variable: Variable,
-  // A fact about whoever asks, and a group of them
-  attribute: UserRound,
-  segment: UsersRound,
-  target: Target,
-  schema: Braces,
-  test: FlaskConical,
-  deadlines: CalendarClock,
-  query: SquareTerminal,
-  history: History,
-};
+export type IconName = keyof typeof DRAWINGS;
 
-const ICONS = {
-  arrowRight: ArrowRight,
-  book: BookOpen,
-  check: Check,
-  chevronDown: ChevronDown,
-  chevronRight: ChevronRight,
-  clock: Clock,
-  close: X,
-  centre: Crosshair,
-  code: CodeXml,
-  copy: Copy,
-  expand: Maximize2,
-  external: ArrowUpRight,
-  fold: ChevronsDownUp,
-  info: Info,
-  keyboard: Keyboard,
-  link: Link,
-  menu: Menu,
-  minus: Minus,
-  monitor: Monitor,
-  moon: Moon,
-  search: Search,
-  set: Layers,
-  sidebar: PanelLeft,
-  sort: ArrowUpDown,
-  sun: Sun,
-  plus: Plus,
-  tree: ListTree,
-  unfold: ChevronsUpDown,
-  warning: TriangleAlert,
-} satisfies Record<string, LucideIcon>;
+/**
+ * What the lit part of an icon says, in the colours of a rollout. It is "on" where the reader is or
+ * what is chosen, and "off" where there is nothing. Anywhere else it has the colour of the lines.
+ */
+export type Light = "on" | "off";
 
-export type IconName = keyof typeof ICONS;
+const LIGHT_CLASSES: Record<Light, string> = { on: "fill-accent", off: "fill-slate-300" };
 
 /**
  * Every icon is drawn in the colour of the text beside it, at the text's own size and weight.
  * It tells kinds apart by shape, and leaves colour to what is chosen and to status.
  */
-function draw(Drawn: LucideIcon, className = "h-4 w-4") {
-  return <Drawn aria-hidden="true" strokeWidth={1.75} className={`shrink-0 ${className}`} />;
+function draw([line, lit]: Drawing, props: { className?: string; light?: Light }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      className={`shrink-0 ${props.className || "h-4 w-4"}`}
+    >
+      {/* Lines alone light up as a whole */}
+      <path d={line} className={!lit && props.light === "on" ? "stroke-accent" : undefined} />
+      {lit && (
+        <path
+          d={lit}
+          fill="currentColor"
+          stroke="none"
+          className={props.light && LIGHT_CLASSES[props.light]}
+        />
+      )}
+    </svg>
+  );
 }
 
-export function KindIcon(props: { kind: Kind; className?: string }) {
-  return draw(KIND_ICONS[props.kind], props.className);
+export function KindIcon(props: { kind: Kind; className?: string; light?: Light }) {
+  return draw(KIND_DRAWINGS[props.kind], props);
 }
 
-export function Icon(props: { name: IconName; className?: string }) {
-  return draw(ICONS[props.name], props.className);
+export function Icon(props: { name: IconName; className?: string; light?: Light }) {
+  return draw(DRAWINGS[props.name], props);
 }

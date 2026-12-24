@@ -224,7 +224,8 @@ function SidebarNav(props: { setKey?: string; collapsed: boolean }) {
                 <>
                   <KindIcon
                     kind={item.kind}
-                    className={`h-4 w-4 ${isActive ? "text-accent" : "text-faint group-hover:text-muted"}`}
+                    light={isActive ? "on" : undefined}
+                    className={`h-4 w-4 ${isActive ? "text-muted" : "text-faint group-hover:text-muted"}`}
                   />
                   <span className={props.collapsed ? "sr-only" : "min-w-0 flex-1 truncate"}>
                     {item.label}
@@ -863,7 +864,7 @@ export function AppShell(props: { children: React.ReactNode }) {
             onClick={() => setDrawerOpen(true)}
           />
           <IconButton
-            icon="sidebar"
+            icon={collapsed ? "rail" : "sidebar"}
             label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             shortcut="["
             aria-expanded={!collapsed}

@@ -362,16 +362,19 @@ function hasDeadlines(index: CatalogIndex) {
 
 function PaletteRow(props: { item: Item; active: boolean; index?: CatalogIndex | null }) {
   const { item } = props;
-  const iconClass = `h-4 w-4 ${props.active ? "text-accent" : "text-faint"}`;
+  const iconProps = {
+    className: `h-4 w-4 ${props.active ? "text-muted" : "text-faint"}`,
+    light: props.active ? ("on" as const) : undefined,
+  };
 
   if (item.kind !== "definition") {
     const keys = item.kind === "page" ? ["g", item.page.key] : item.command.keys;
     return (
       <>
         {item.kind === "page" ? (
-          <KindIcon kind={item.page.kind} className={iconClass} />
+          <KindIcon kind={item.page.kind} {...iconProps} />
         ) : (
-          <Icon name={item.command.icon} className={iconClass} />
+          <Icon name={item.command.icon} {...iconProps} />
         )}
         <span className="min-w-0 flex-1 truncate text-text">
           {item.kind === "page" ? item.page.label : item.command.label}
@@ -390,7 +393,7 @@ function PaletteRow(props: { item: Item; active: boolean; index?: CatalogIndex |
   const { result } = item;
   return (
     <>
-      <KindIcon kind={result.type} className={iconClass} />
+      <KindIcon kind={result.type} {...iconProps} />
       <span className="min-w-0 flex-1">
         <span translate="no" className="block truncate font-mono text-text">
           {result.key}
