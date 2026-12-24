@@ -267,6 +267,34 @@
 }
 
 /*
+ * How heavy an icon's lines are, in the units of its grid of 16. A regular one is as wide on screen
+ * as the stem of the letters beside it at every size, as a typeface draws its small sizes stronger.
+ */
+@utility icon-regular {
+  stroke-width: 1.125;
+
+  &.h-3\.5 {
+    stroke-width: 1.25;
+  }
+
+  &.h-3 {
+    stroke-width: 1.4;
+  }
+
+  &.h-8 {
+    stroke-width: 0.75;
+  }
+}
+
+@utility icon-bold {
+  stroke-width: 1.5;
+
+  &.h-8 {
+    stroke-width: 1;
+  }
+}
+
+/*
  * A button gives a little under the pointer, which says the press was heard before anything
  * else can. Rows and links do not, since a page of text that moves is hard to read.
  */

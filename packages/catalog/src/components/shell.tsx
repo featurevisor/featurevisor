@@ -94,7 +94,7 @@ export async function getSetSwitchPath(pathname: string, nextSetKey: string) {
 
 function RepositoryIcon(props: { provider?: string; className?: string }) {
   const iconClassName = [
-    "h-[18px] w-[18px] shrink-0 transition-colors",
+    "h-4 w-4 shrink-0 transition-colors",
     props.className || "fill-white/80",
   ].join(" ");
 

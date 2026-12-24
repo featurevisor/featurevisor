@@ -399,9 +399,7 @@ export function EmptyState(props: {
 }) {
   return (
     <div className="flex flex-col items-center px-6 py-16 text-center">
-      {props.kind && (
-        <KindIcon kind={props.kind} light="off" className="mb-5 h-8 w-8 stroke-1 text-faint" />
-      )}
+      {props.kind && <KindIcon kind={props.kind} light="off" className="mb-5 h-8 w-8 text-faint" />}
       <p className="section-title max-w-lg [overflow-wrap:anywhere]">{props.title}</p>
       {props.description && (
         <p className="mt-1.5 max-w-md text-ui leading-5 text-muted [overflow-wrap:anywhere] [text-wrap:balance]">
