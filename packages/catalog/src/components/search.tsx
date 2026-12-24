@@ -428,7 +428,7 @@ function FeatureRollout(props: { index?: CatalogIndex | null; featureKey: string
   return (
     <span className="hidden w-32 shrink-0 items-center gap-2 sm:flex">
       <Ticks everyone={rollout[0]} highest={rollout[1]} />
-      <RolloutValue rollout={rollout} className="text-xs" />
+      <RolloutValue rollout={rollout} className="pt-px text-xs" />
       <span className="sr-only">{describeRollout(rollout, production)}</span>
     </span>
   );

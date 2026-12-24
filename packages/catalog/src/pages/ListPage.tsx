@@ -1149,22 +1149,23 @@ function SearchControls(props: {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
       <SearchField
         value={props.query}
         onChange={(event) => setQuery(event.target.value, true)}
         placeholder={`Search ${props.label.toLowerCase()}…`}
-        className="w-full @3xl:mr-3 @3xl:w-72"
+        className="w-full @3xl:w-72"
       />
-      <FilterMenus
-        query={props.query}
-        chips={props.chips}
-        onChange={setQuery}
-        countMatches={props.countMatches}
-        // Buttons without an edge line up with the page by their text, also where they wrap
-        className="-ml-2"
-      />
-      <div className="-mr-2 ml-auto">{props.sort}</div>
+      {/* Buttons without an edge line up with the page by their text, also where they wrap */}
+      <div className="-mx-2 flex max-w-[calc(100%+1rem)] grow flex-wrap items-center gap-y-1 sm:gap-x-2">
+        <FilterMenus
+          query={props.query}
+          chips={props.chips}
+          onChange={setQuery}
+          countMatches={props.countMatches}
+        />
+        <div className="ml-auto">{props.sort}</div>
+      </div>
     </div>
   );
 }

@@ -161,7 +161,7 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
                         <span className="col-start-2 row-start-1 flex h-6 items-center gap-2 @md:col-start-3">
                           <Ticks everyone={rule.percentage || 0} />
                           <span
-                            className={`w-9 text-xs tabular-nums ${rule.percentage ? "text-text" : "text-faint"}`}
+                            className={`w-9 pt-px text-xs tabular-nums ${rule.percentage ? "text-text" : "text-faint"}`}
                           >
                             {formatPercentage(rule.percentage || 0)}
                           </span>

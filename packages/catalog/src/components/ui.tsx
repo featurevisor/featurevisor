@@ -604,8 +604,8 @@ export function PageHeader(props: {
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="page-x flex flex-col justify-between gap-4 pb-5 pt-7 md:flex-row md:items-start">
-      <div className="min-w-0 flex-1">
+    <div className="page-x flex flex-wrap items-start justify-between gap-4 pb-5 pt-7 md:flex-nowrap">
+      <div className="min-w-0 max-w-full grow md:flex-1">
         <div className="group flex min-w-0 items-center gap-2">
           <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">{props.title}</h1>
           {props.count !== undefined && (

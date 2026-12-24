@@ -92,9 +92,11 @@ function groupHistoryEntities(entities: HistoryEntity[]) {
   return [...groups].sort(([left], [right]) => rankType(left) - rankType(right));
 }
 
-/** "3 features, 1 segment", for a commit in one line */
+/** "3 features, 1 segment", for a commit in one line, or how many in all for one of many types */
 export function summarizeHistoryEntities(entities: HistoryEntity[]) {
-  return groupHistoryEntities(entities)
+  const groups = groupHistoryEntities(entities);
+  if (groups.length > 3) return `${entities.length} definitions`;
+  return groups
     .map(([type, items]) => `${items.length} ${getHistoryTypeLabel(type, items.length)}`)
     .join(", ");
 }

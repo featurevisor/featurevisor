@@ -107,7 +107,8 @@ export function RolloutCell(props: { rollout: Rollout; environment?: string }) {
       className="items-center gap-2 leading-5"
     >
       <Ticks everyone={everyone} highest={highest} />
-      <RolloutValue rollout={props.rollout} className="text-xs" />
+      {/* Half a pixel down, onto the line of the row's larger text */}
+      <RolloutValue rollout={props.rollout} className="pt-px text-xs" />
     </HoverTooltip>
   );
 }

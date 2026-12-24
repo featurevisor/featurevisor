@@ -8,7 +8,7 @@ import { getCatalogBasePath } from "./basePath";
 import { applyTheme, watchSystemTheme } from "./theme";
 import "@fontsource-variable/inter/wght.css";
 import "@fontsource-variable/lexend/wght.css";
-import "@fontsource-variable/jetbrains-mono/wght.css";
+import "./mono.css";
 import "./styles.css";
 
 applyTheme();

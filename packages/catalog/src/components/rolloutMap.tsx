@@ -179,7 +179,7 @@ export function RolloutMap(props: {
           {groupings.length > 1 && (
             <SelectMenu
               label="Group features"
-              align="right"
+              containerClassName="-ml-2"
               value={grouping}
               options={groupings.map((value) => ({ value, label: GROUPING_LABELS[value] }))}
               onChange={(value) => setGrouping(value)}

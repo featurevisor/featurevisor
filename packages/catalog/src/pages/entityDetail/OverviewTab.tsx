@@ -1096,13 +1096,13 @@ function UsedByRow(props: { detail: EntityDetail; dependencies: EntityDependenci
   return (
     <OverviewMetaRow label="Used by">
       {reachText ? (
-        <Link to="usage" className="text-[13px] text-primary hover:underline">
+        <Link to="usage" className="text-[13px] leading-6 text-primary hover:underline">
           {reachText}
         </Link>
       ) : delivered ? (
-        <span className="text-[13px] text-text">Applications, through its Targets</span>
+        <span className="text-[13px] leading-6 text-text">Applications, through its Targets</span>
       ) : embedded ? (
-        <span className="text-[13px] text-text">
+        <span className="text-[13px] leading-6 text-text">
           Applications, through the schemas that embed it
         </span>
       ) : (

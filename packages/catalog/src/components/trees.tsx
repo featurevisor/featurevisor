@@ -224,7 +224,7 @@ function ConditionBody(props: { node: ConditionNode; conditions: unknown; setKey
 
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-      {!shared && <ConditionViewToggle className="-my-0.5 self-end sm:self-start" />}
+      {!shared && <ConditionViewToggle className="self-end sm:self-start" />}
       <div className="min-w-0 flex-1 sm:order-first">
         {view === "expression" && expression !== undefined ? (
           <ExpressionText source={expression} setKey={props.setKey} />
@@ -249,7 +249,7 @@ export function ConditionTree(props: { conditions?: Conditions; setKey?: string 
       <ConditionBody node={node} conditions={props.conditions} setKey={props.setKey} />
     </div>
   ) : (
-    <p className="text-sm text-muted">No conditions found.</p>
+    <p className="text-sm text-muted">No conditions</p>
   );
 }
 

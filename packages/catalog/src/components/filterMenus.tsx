@@ -87,7 +87,6 @@ const SEARCHABLE_OPTIONS = 8;
 export function FilterMenus(props: {
   query: string;
   chips: FilterChip[];
-  className?: string;
   onChange: (query: string) => void;
   /** How many definitions a query finds. Worked out only while a menu is open. */
   countMatches?: (query: string) => number;
@@ -106,11 +105,8 @@ export function FilterMenus(props: {
   const anyActive = props.chips.some((chip) => tokens.has(chip.token.toLowerCase()));
 
   return (
-    <div
-      role="group"
-      aria-label="Filters"
-      className={`flex flex-wrap items-center gap-2 ${props.className || ""}`}
-    >
+    // Its buttons wrap one by one with whatever follows them in the row
+    <div role="group" aria-label="Filters" className="contents">
       {facets.map((facet) => (
         <FilterMenu
           key={facet.name}
