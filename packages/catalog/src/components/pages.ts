@@ -20,6 +20,7 @@ export const CATALOG_PAGES: CatalogPage[] = [
   { kind: "target", path: "targets", label: "Targets", key: "t" },
   { kind: "schema", path: "schemas", label: "Schemas", key: "c" },
   { kind: "test", path: "tests", label: "Tests", key: "e" },
+  { kind: "rollout", path: "rollout", label: "Rollout", key: "r" },
   { kind: "deadlines", path: "deadlines", label: "Deadlines", key: "d" },
   { kind: "query", path: "query", label: "Query", key: "q" },
   { kind: "history", path: "history", label: "History", key: "h" },

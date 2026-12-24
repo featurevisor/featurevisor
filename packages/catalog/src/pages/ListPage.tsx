@@ -294,9 +294,6 @@ export function getFilterChips(
   return chips;
 }
 
-/** More than this many owners or deadline types read better through search than as chips */
-const METADATA_CHIP_LIMIT = 12;
-
 /** Owners and deadlines, only for lists where some definition has them */
 export function getMetadataChips(
   entities: EntitySummary[],
@@ -307,15 +304,9 @@ export function getMetadataChips(
   const owners = sortValuesOf(entities.flatMap((entity) => entity.owners || [])).filter(
     (owner) => !/\s/.test(owner),
   );
-  if (owners.length > 0 && owners.length <= METADATA_CHIP_LIMIT) {
-    owners.forEach((owner) =>
-      chips.push({
-        label: owner,
-        token: qualifierToken("owner", owner),
-        group: "Owner",
-      }),
-    );
-  }
+  owners.forEach((owner) =>
+    chips.push({ label: owner, token: qualifierToken("owner", owner), group: "Owner" }),
+  );
   if (owners.length > 0 && entities.some((entity) => !entity.owners?.length && !entity.archived)) {
     chips.push({ label: "None", token: "without:owner", group: "Owner" });
   }
@@ -336,10 +327,9 @@ export function getMetadataChips(
   if (statuses.has("today") || statuses.has("upcoming")) {
     deadline("Due in 30 days", "deadline:upcoming", "Status");
   }
-  const types = sortValuesOf(deadlines.map((item) => item.type));
-  if (types.length <= METADATA_CHIP_LIMIT) {
-    types.forEach((type) => deadline(getDeadlineLabel(type), `deadline:${type}`, "Type"));
-  }
+  sortValuesOf(deadlines.map((item) => item.type)).forEach((type) =>
+    deadline(getDeadlineLabel(type), `deadline:${type}`, "Type"),
+  );
   return chips;
 }
 
@@ -910,7 +900,7 @@ function getListColumns(type: CatalogEntityType, index: CatalogIndex, environmen
   ].filter((column) => entities.some((entity) => column.cell(entity)));
 }
 
-const DATE_COLUMN_CLASS = "hidden w-20 shrink-0 text-right @lg:block";
+const DATE_COLUMN_CLASS = "hidden w-24 shrink-0 whitespace-nowrap text-right @lg:block";
 
 /** Row details that are useful but too noisy to show on every row, as hover text. */
 function getRowHint(entity: EntitySummary) {

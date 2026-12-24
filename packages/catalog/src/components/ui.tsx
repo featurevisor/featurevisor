@@ -384,8 +384,8 @@ export function OverviewMetaRow(props: { label: string; children?: React.ReactNo
 
 export function OverviewSection(props: {
   title: string;
-  /** How many things it lists, beside the title */
-  count?: number;
+  /** How many things it lists, or what they are about, beside the title */
+  count?: number | string;
   /** On the heading's right, such as a link to the page that has it all */
   action?: React.ReactNode;
   children?: React.ReactNode;
@@ -400,9 +400,12 @@ export function OverviewSection(props: {
         <h2 className="section-title">
           {props.title}
           {props.count !== undefined && (
-            <span className="ml-2 font-sans text-ui font-normal tabular-nums text-faint">
-              {props.count}
-            </span>
+            <>
+              {" "}
+              <span className="ml-1 font-sans text-ui font-normal tabular-nums text-faint">
+                {props.count}
+              </span>
+            </>
           )}
         </h2>
         {props.action}

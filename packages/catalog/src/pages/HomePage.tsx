@@ -16,10 +16,19 @@ import { ActivityChart } from "../components/activityChart";
 import { UnderwaySection } from "../components/underway";
 import { getAbsence, getMovement, joinWords } from "../environmentSets";
 import { TestReportSummary } from "../components/testReport";
-import { RolloutMap } from "../components/rolloutMap";
+import { RolloutBar, RolloutLegend } from "../components/rolloutStates";
 import { RolloutTable } from "../components/rolloutTable";
 import { SetTable } from "../components/setTable";
-import { getRollout, getRolloutState, orderEnvironments, rolloutToken } from "../rolloutState";
+import {
+  countRolloutStates,
+  getRollout,
+  getRolloutFeatures,
+  getRolloutState,
+  orderEnvironments,
+  rolloutSearch,
+  rolloutToken,
+  type RolloutState,
+} from "../rolloutState";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { getDeadlineClock, getProjectDeadlines } from "../metadata";
@@ -28,9 +37,6 @@ import { formatFullTimestamp, formatRelative } from "../dates";
 
 /** How many deadlines the home page shows before linking to the rest */
 const COMING_UP_LIMIT = 4;
-
-/** Up to this many features are a table of them all, and more become a map */
-const TABLE_LIMIT = 8;
 
 const ROLLING_OUT_LIMIT = 6;
 const RECENT_LIMIT = 6;
@@ -312,6 +318,32 @@ function Activity(props: { setKey?: string; basePath: string }) {
   );
 }
 
+/** How far the features are, as one bar. The Rollout page has them one by one. */
+function RolloutSummary(props: { index: CatalogIndex; environments?: string[]; basePath: string }) {
+  const { index, environments } = props;
+  const production = orderEnvironments(environments).pop();
+  const [picked, setPicked] = React.useState<RolloutState>();
+  const states = {
+    counts: countRolloutStates(index.entities.feature || [], environments, production),
+    linkTo: (state: RolloutState) =>
+      `${props.basePath}/features?q=${encodeURIComponent(rolloutSearch(state, production, index))}`,
+    onPick: setPicked,
+  };
+
+  return (
+    <OverviewSection
+      title="Rollout"
+      count={production && `in ${production}`}
+      action={<MoreLink to={`${props.basePath}/rollout`}>See every feature</MoreLink>}
+    >
+      <div className="card p-4 sm:px-5">
+        <RolloutBar {...states} picked={picked} />
+        <RolloutLegend {...states} className="mt-3" />
+      </div>
+    </OverviewSection>
+  );
+}
+
 /** Landing page for the project or one set: how far everything is rolled out, and what to look at */
 export function OverviewPage() {
   const { manifest } = useCatalog();
@@ -324,11 +356,11 @@ export function OverviewPage() {
   if (error) return <EmptyState title="The Catalog could not be loaded" description={error} />;
   if (!index) return <PageSkeleton label="Loading overview" variant="overview" />;
 
-  const { environments, namespaceCharacter } = manifest.projectConfig;
+  const { environments } = manifest.projectConfig;
   const of = (type: CatalogEntityType) =>
     (index.entities[type] || []).map((entity) => ({ type, entity }));
   const kept = (type: CatalogEntityType) => of(type).filter((item) => !item.entity.archived);
-  const features = kept("feature").map((item) => item.entity);
+  const { features, isTable } = getRolloutFeatures(index);
   const production = orderEnvironments(environments).pop();
   const rollingOut = features
     .filter(
@@ -440,7 +472,6 @@ export function OverviewPage() {
   ];
 
   const { underway, unsure } = getMovement(definitions);
-  const isTable = features.length <= TABLE_LIMIT;
   const actionable = [
     underway.length > 0 && (
       <UnderwaySection
@@ -564,22 +595,15 @@ export function OverviewPage() {
               }
             />
           </div>
-        ) : (
+        ) : isTable ? (
           <OverviewSection
             title="Rollout"
             action={<MoreLink to={`${basePath}/features`}>All features</MoreLink>}
           >
-            {isTable ? (
-              <RolloutTable features={features} environments={environments} setKey={setKey} />
-            ) : (
-              <RolloutMap
-                features={features}
-                environments={environments}
-                namespaceCharacter={namespaceCharacter}
-                setKey={setKey}
-              />
-            )}
+            <RolloutTable features={features} environments={environments} setKey={setKey} />
           </OverviewSection>
+        ) : (
+          <RolloutSummary index={index} environments={environments} basePath={basePath} />
         )}
       </div>
 

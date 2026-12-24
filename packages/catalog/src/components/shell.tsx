@@ -27,6 +27,7 @@ import { recallListSearch } from "../listMemory";
 import { readRecentEntities, watchRecentEntities, type RecentEntity } from "../recentEntities";
 import { formatDate, formatFullTimestamp, formatTime, formatTimeWithSeconds } from "../dates";
 import { getDeadlineClock, getProjectDeadlines } from "../metadata";
+import { getRolloutFeatures, hasRolloutPage } from "../rolloutState";
 
 const DOCUMENTATION_URL = "https://featurevisor.com/docs/";
 const SIDEBAR_STORAGE_KEY = "featurevisor-catalog:sidebar";
@@ -48,24 +49,15 @@ function hasEntity(index: CatalogIndex, entityPath: EntityPath, entityKey: strin
   return entities.some((entity) => entity.key === entityKey);
 }
 
+/** The pages of a set beside its lists, which switching to another set stays on */
+const SET_PAGES = new Set(["rollout", "deadlines", "query", "history"]);
+
 export async function getSetSwitchPath(pathname: string, nextSetKey: string) {
   const encodedSetKey = encodeRouteSegment(nextSetKey);
   const listMatch = pathname.match(/^\/sets\/[^/]+\/([^/]+)$/);
 
-  if (listMatch && isEntityPath(listMatch[1])) {
+  if (listMatch && (isEntityPath(listMatch[1]) || SET_PAGES.has(listMatch[1]))) {
     return `/sets/${encodedSetKey}/${listMatch[1]}`;
-  }
-
-  if (pathname.match(/^\/sets\/[^/]+\/history$/)) {
-    return `/sets/${encodedSetKey}/history`;
-  }
-
-  if (pathname.match(/^\/sets\/[^/]+\/deadlines$/)) {
-    return `/sets/${encodedSetKey}/deadlines`;
-  }
-
-  if (pathname.match(/^\/sets\/[^/]+\/query$/)) {
-    return `/sets/${encodedSetKey}/query`;
   }
 
   const detailMatch = pathname.match(/^\/sets\/[^/]+\/([^/]+)\/([^/]+)(\/.*)?$/);
@@ -89,7 +81,8 @@ export async function getSetSwitchPath(pathname: string, nextSetKey: string) {
     }
   }
 
-  return `/sets/${encodedSetKey}/features`;
+  // An overview leads to an overview, and so does the page about every set
+  return `/sets/${encodedSetKey}`;
 }
 
 function RepositoryIcon(props: { provider?: string; className?: string }) {
@@ -146,6 +139,9 @@ function useNavGroups(setKey?: string): NavItem[][] {
   const { index } = useCatalogIndex(setKey, !isAllSets);
   // From the manifest as far as it goes, so nothing moves or appears once the index is here
   const known = counts[setKey || "root"] || index?.counts;
+  const mapsRollouts = index
+    ? !getRolloutFeatures(index).isTable
+    : hasRolloutPage(known?.feature || 0);
   const plansDeadlines = index ? hasDeadlines(index) : !!projectConfig.deadlineTypes;
   const basePath = getBasePath(setKey);
 
@@ -171,6 +167,17 @@ function useNavGroups(setKey?: string): NavItem[][] {
       };
     }),
     [
+      // The overview of a small project says all that this page would
+      ...(mapsRollouts
+        ? [
+            {
+              to: `${basePath}/rollout`,
+              kind: "rollout" as const,
+              label: "Rollout",
+              end: false,
+            },
+          ]
+        : []),
       // Only projects that plan deadlines get the page, counting those still open
       ...(plansDeadlines
         ? [
@@ -676,6 +683,7 @@ function RepositoryLink() {
 }
 
 const PAGE_LABELS: Record<string, string> = {
+  rollout: "Rollout",
   deadlines: "Deadlines",
   query: "Query",
   history: "History",

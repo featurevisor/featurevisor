@@ -57,6 +57,8 @@ export const BOLD: IconSet = {
       "M4.75 1.75h6.5M6.25 1.75V6l-3.68 6.38a1.25 1.25 0 0 0 1.08 1.87h8.7a1.25 1.25 0 0 0 1.08-1.87L9.75 6V1.75",
       "M6.54 9h2.92l2.02 3.5H4.52z",
     ],
+    // Further each time, up to everyone
+    rollout: [box(1.75, 10.25, 2.5, 4) + box(6.75, 6.25, 2.5, 8), tile(11, 1, 4, 14)],
     // The day that counts
     deadlines: [
       box(1.75, 2.75, 12.5, 11.5) + "M1.75 6.25h12.5M5 1v3.25M11 1v3.25",

@@ -1,7 +1,7 @@
 import type { CatalogEntityType } from "../../types";
 
 /** What a page or a row is about: each kind of definition, and the pages beside them */
-export type Kind = CatalogEntityType | "overview" | "deadlines" | "query" | "history";
+export type Kind = CatalogEntityType | "overview" | "rollout" | "deadlines" | "query" | "history";
 
 type Thing =
   | "book"

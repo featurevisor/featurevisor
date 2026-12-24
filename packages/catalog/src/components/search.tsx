@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { decodeRouteSegment, entityLabels, getBasePath, getEntityRoute } from "../entityTypes";
 import { useCatalog } from "../context/CatalogContext";
 import { joinWords } from "../environmentSets";
-import { getRollout, orderEnvironments } from "../rolloutState";
+import { getRollout, getRolloutFeatures, orderEnvironments } from "../rolloutState";
 import type { CatalogEntityType, CatalogIndex } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
 import {
@@ -15,7 +15,7 @@ import {
   type SearchResult,
 } from "../searchModel";
 import { readRecentEntities } from "../recentEntities";
-import { Icon, KindIcon, type IconName } from "./icons";
+import { Icon, KindIcon, type IconName, type Kind } from "./icons";
 import { CATALOG_PAGES, getPageRoute, type CatalogPage } from "./pages";
 import { describeRollout, RolloutValue, Ticks } from "./rollout";
 import { getSearchKeys, isMac, whenIdle } from "../platform";
@@ -166,7 +166,7 @@ export function GlobalSearch(props: { commands: Command[] }) {
     const pages = CATALOG_PAGES.filter(
       (page) =>
         matches(page.label) &&
-        (searching || page.kind !== "deadlines" || (index && hasDeadlines(index))),
+        (searching || (index ? hasPage(index, page) : !OPTIONAL_PAGES.has(page.kind))),
     );
     return [
       ...(searching ? found : recent.slice(0, RECENT_LIMIT)).map((result) => ({
@@ -348,6 +348,14 @@ export function GlobalSearch(props: { commands: Command[] }) {
         )}
     </>
   );
+}
+
+/** Pages that the sidebar only has for a project with something to show there */
+const OPTIONAL_PAGES = new Set<Kind>(["rollout", "deadlines"]);
+
+function hasPage(index: CatalogIndex, page: CatalogPage) {
+  if (page.kind === "rollout") return !getRolloutFeatures(index).isTable;
+  return page.kind !== "deadlines" || hasDeadlines(index);
 }
 
 function hasDeadlines(index: CatalogIndex) {

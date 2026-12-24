@@ -84,7 +84,7 @@ import {
   getFeatureEnvironmentStatus,
   getRollouts,
 } from "./featureReach";
-import { getRollout, getRolloutState, orderEnvironments } from "../rolloutState";
+import { countRolloutStates, orderEnvironments } from "../rolloutState";
 import { rewriteCatalogHtml } from "./html";
 import { isCatalogStorageDescriptor } from "../storage";
 import {
@@ -4052,16 +4052,12 @@ function getSetOverview(
 ): SetOverview {
   const names = Array.isArray(environments) ? environments : undefined;
   const last = orderEnvironments(names).pop();
-  const rollouts: SetOverview["rollouts"] = { everyone: 0, partial: 0, some: 0, off: 0 };
-  for (const feature of index.entities.feature) {
-    if (!feature.archived) rollouts[getRolloutState(getRollout(feature, names, last))] += 1;
-  }
   const latest = history.reduce<CatalogHistoryEntry | undefined>(
     (last, entry) => (last && last.timestamp >= entry.timestamp ? last : entry),
     undefined,
   );
   return {
-    rollouts,
+    rollouts: countRolloutStates(index.entities.feature, names, last),
     lastModified: latest && { timestamp: latest.timestamp, author: latest.author },
   };
 }

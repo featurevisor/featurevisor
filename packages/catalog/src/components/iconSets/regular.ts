@@ -58,6 +58,8 @@ export const REGULAR: IconSet = {
       "M5.5 2.5h5M6.5 2.5v3.75l-3.2 5.54a1.15 1.15 0 0 0 1 1.71h7.4a1.15 1.15 0 0 0 1-1.71L9.5 6.25V2.5",
       "M4.62 9.5h6.76l1.32 2.29a1.15 1.15 0 0 1-1 1.71H4.3a1.15 1.15 0 0 1-1-1.71z",
     ],
+    // Further each time, up to everyone
+    rollout: [box(1.5, 9.5, 3, 4, 1) + box(6.5, 6.5, 3, 7, 1), box(11.5, 2.5, 3, 11, 1)],
     // The day that counts
     deadlines: [box(2.5, 3.5, 11, 10) + "M2.5 6.5h11M5.5 2v1.5M10.5 2v1.5", tile(8.5, 8.5, 3, 3)],
     // A prompt that waits for a question

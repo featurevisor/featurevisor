@@ -71,6 +71,8 @@ describe("the rollout map", () => {
     const html = render(
       <RolloutMap
         environments={["staging", "production"]}
+        environment="production"
+        grouping="none"
         features={[feature("first", 100, 0), feature("second", 0, 100), feature("third", 50, 50)]}
       />,
     );

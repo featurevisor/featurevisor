@@ -167,6 +167,7 @@ const keys = {
   "/": { code: "Slash", keyCode: 191, text: "/" },
   f: { code: "KeyF", keyCode: 70, text: "f" },
   g: { code: "KeyG", keyCode: 71, text: "g" },
+  r: { code: "KeyR", keyCode: 82, text: "r" },
 };
 
 async function press(key) {
@@ -224,6 +225,8 @@ function fixture(
     base,
     plans = ["free", "premium"],
     queries = {},
+    /** Features beside the usual three, on in staging, the first of them half way in production */
+    more = [],
     /** What every feature says, read anew by each export */
     describe = (set) => "Feature in " + (set || "root"),
   },
@@ -301,7 +304,7 @@ function fixture(
           ],
         })),
       // mobileUploads requires mobileOnly, which production leaves off, so its dot is amber
-      listFeatures: async () => [featureKey, "mobileOnly", "mobileUploads"],
+      listFeatures: async () => [featureKey, "mobileOnly", "mobileUploads", ...more],
       readFeature: async (key) => ({
         key,
         description: describe(set),
@@ -354,7 +357,9 @@ function fixture(
               staging:
                 key === featureKey ? rules : [{ key: "all", conditions: "*", percentage: 100 }],
               production:
-                key === "mobileUploads" ? [{ key: "half", conditions: "*", percentage: 50 }] : [],
+                key === "mobileUploads" || key === more[0]
+                  ? [{ key: "half", conditions: "*", percentage: 50 }]
+                  : [],
             }
           : key === featureKey
             ? rules
@@ -1482,6 +1487,11 @@ async function runMetadata(sets) {
     await cdp.send("Page.navigate", { url: server.origin + (scope || "/") });
     await waitFor(has("Overdue deadlines"), "The home row shows");
     await waitFor(hasText("Coming up"), "What is coming up shows");
+    assert.equal(
+      await evaluate("document.querySelector('a[href$=\"/rollout\"]')"),
+      null,
+      "A few features need no page beside the table",
+    );
     await click('a[href*="status=overdue"]');
     await waitFor(
       "location.pathname.endsWith('/deadlines') && location.search.includes('overdue')",
@@ -1508,6 +1518,76 @@ async function runMetadata(sets) {
 
     assert.deepEqual(errors, []);
     console.log("✓ metadata " + (sets ? "with sets" : "without sets"));
+  } finally {
+    unlisten();
+    await server.close();
+    server = undefined;
+  }
+}
+
+async function runRollout() {
+  const directory = join(temporary, "rollout");
+  const data = fixture(directory, {
+    base: "/",
+    sets: true,
+    environments: true,
+    metadata: true,
+    more: ["a", "b", "c", "d", "e", "f", "g", "h"].map((name) => "chat/" + name),
+  });
+  await exportQuietly(data, directory, { browserRouter: true });
+  server = await startServer(data, directory, false);
+  const errors = [];
+  const unlisten = cdp.listen(({ method, params }) => {
+    if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails);
+  });
+  const scope = "/sets/" + encode(setKeys[0]);
+  const at = (route) => "location.pathname + location.search === " + json(route);
+  const squares = (count) => "document.querySelectorAll('main [data-mark]').length === " + count;
+  const has = (text) => "document.body.innerText.includes(" + json(text) + ")";
+  try {
+    // The overview sums it up, and leads to a square for each feature
+    await cdp.send("Page.navigate", { url: server.origin + scope });
+    await waitFor(has("See every feature"), "The overview has the bar");
+    const section = "document.querySelector('main a[href$=\"/rollout\"]').closest('section')";
+    assert.equal(
+      await evaluate(section + ".querySelectorAll('[data-mark]').length"),
+      0,
+      "The overview has no squares",
+    );
+    await clickText("main a", "See every feature");
+    await waitFor(at(scope + "/rollout"), "The overview leads to the Rollout page");
+    await waitFor(squares(11), "Every feature has a square");
+    await waitFor(has("1 rolling out"), "Production has one feature on its way");
+
+    // What the page shows is in its address
+    await clickText("main button", "staging");
+    await waitFor(at(scope + "/rollout?in=staging"), "The environment is in the address");
+    await waitFor(has("10 on for everyone"));
+    await clickText("main button", "Owner");
+    await click('[data-option="owner:checkout-team"]');
+    await waitFor(squares(1), "Only what the owner has is left");
+    await waitFor(has("1 of 11"));
+    await reload();
+    await waitFor(squares(1), "A reload keeps the environment and the filter");
+    await click('[aria-label^="Switch catalog set"]');
+    await clickText("[role=menu] [role=menuitemradio]", setKeys[1]);
+    await waitFor(
+      "location.pathname === " + json("/sets/" + encode(setKeys[1]) + "/rollout"),
+      "The Set switches on the Rollout page",
+    );
+
+    // A count leads to the features it counts, and the keyboard back to them all
+    await cdp.send("Page.navigate", { url: server.origin + scope + "/rollout" });
+    await waitFor(squares(11));
+    await clickText("main li a", "10 off");
+    await waitFor("location.pathname === " + json(scope + "/features"));
+    await waitFor(has("10 of 11"), "The list has as many as the count says");
+    await press("g");
+    await press("r");
+    await waitFor(at(scope + "/rollout"), "g then r opens the page");
+
+    assert.deepEqual(errors, []);
+    console.log("✓ rollout, on the overview and on a page of its own");
   } finally {
     unlisten();
     await server.close();
@@ -2197,6 +2277,7 @@ async function main() {
     await runEnvironmentSets();
     await runMetadata(false);
     await runMetadata(true);
+    await runRollout();
     await runLiveReload(false);
     await runLiveReload(true);
     await runStart();
