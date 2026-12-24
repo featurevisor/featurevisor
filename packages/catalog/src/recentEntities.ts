@@ -4,6 +4,7 @@ import type { CatalogEntityType } from "./types";
 
 const STORAGE_PREFIX = "featurevisor-catalog:recent:";
 const LIMIT = 8;
+const CHANGE_EVENT = "featurevisor-catalog:recent";
 
 export interface RecentEntity {
   type: CatalogEntityType;
@@ -52,7 +53,15 @@ export function recordRecentEntity(entity: RecentEntity) {
   try {
     const next = [entity, ...readRecentEntities().filter((item) => !sameEntity(item, entity))];
     window.localStorage.setItem(storageKey(), JSON.stringify(next.slice(0, LIMIT)));
+    window.dispatchEvent(new Event(CHANGE_EVENT));
   } catch {
     // Private windows and blocked storage simply skip the recent list.
   }
+}
+
+/** Calls back when an entity is opened here, or in another tab, whose storage events arrive too */
+export function watchRecentEntities(onChange: () => void) {
+  const events = [CHANGE_EVENT, "storage"];
+  events.forEach((event) => window.addEventListener(event, onChange));
+  return () => events.forEach((event) => window.removeEventListener(event, onChange));
 }

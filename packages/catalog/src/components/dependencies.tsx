@@ -13,7 +13,8 @@ import type {
 import { useCatalogIndex } from "../useCatalogIndex";
 import { getEntityDependencies } from "../dependencyIndex";
 import { ConditionCheck, describeConditionCheck } from "./conditionExpression";
-import { Badge, EntityChip, OverviewChipLink } from "./ui";
+import { KindIcon } from "./icons";
+import { Badge, EntityChip, EntityKey, OverviewChipLink } from "./ui";
 
 /** One entity's direct and indirect dependencies, in both directions. */
 export function useEntityDependencies(detail: EntityDetail | null | undefined, setKey?: string) {
@@ -44,7 +45,7 @@ export function useSummaryLookup(setKey?: string) {
   }, [index]);
 }
 
-/** A linked reference that names its type, so a segment never reads as a feature. */
+/** A linked reference that shows its type, so a segment never reads as a feature. */
 export function ReferenceChip(props: {
   reference: EntityReference;
   summary?: EntitySummary;
@@ -56,10 +57,16 @@ export function ReferenceChip(props: {
     <>
       <OverviewChipLink
         to={getEntityRoute(reference.type, reference.key, props.setKey)}
-        title={summary?.description || undefined}
+        title={[typeName(reference), summary?.description].filter(Boolean).join(": ")}
       >
-        <span className="mr-1 whitespace-nowrap font-normal text-faint">{typeName(reference)}</span>
-        {reference.key}
+        <KindIcon
+          kind={reference.type}
+          className="mr-1.5 mt-[0.1875rem] h-3.5 w-3.5 self-start text-faint"
+        />
+        <span className="sr-only">{typeName(reference)} </span>
+        <span className="min-w-0">
+          <EntityKey value={reference.key} />
+        </span>
       </OverviewChipLink>
       {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
     </>
@@ -179,7 +186,6 @@ export function ReferenceChips(props: { references: EntityReference[]; setKey?: 
               to={getEntityRoute(reference.type, reference.key, props.setKey)}
               label={typeName(reference)}
               title={summary?.description || undefined}
-              mono
             >
               {reference.key}
             </EntityChip>

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +13,10 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const {
+  createCatalogApi,
   exportCatalog,
   serveCatalog,
+  startCatalogDevMode,
   resolveCatalogRequestPath,
 } = require("../packages/catalog/lib/index.js");
 const temporary = mkdtempSync(join(tmpdir(), "featurevisor-catalog-browser-"));
@@ -24,6 +26,8 @@ const specKey = "features/cart";
 const setKeys = ["dev", "production β"];
 const encode = (value) => encodeURIComponent(value).replace(/%2F/gi, "%252F");
 const json = JSON.stringify;
+// What pages ask of any other host. A Catalog has everything it needs beside it, fonts included.
+const outside = new Set();
 let chrome;
 let cdp;
 
@@ -132,11 +136,22 @@ async function click(selector) {
   await evaluate("document.querySelector(" + json(selector) + ").click()");
 }
 
+/** Clicks what a reader knows by this name, which may have a count after it, as tabs and sets do */
+const tooltip = "document.querySelector('[role=tooltip]')";
+const centreOf = (selector) =>
+  evaluate(
+    "(() => { const box = document.querySelector(" +
+      json(selector) +
+      ").getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()",
+  );
+const mouse = (type, point, button = "none") =>
+  cdp.send("Input.dispatchMouseEvent", { type, ...point, button, clickCount: 1 });
+
 async function clickText(tag, text) {
   const expression =
     "[...document.querySelectorAll(" +
     json(tag) +
-    ")].find(el => el.textContent.trim() === " +
+    ")].find(el => el.textContent.trim().replace(/\\s*\\d+( features?)?$/, '') === " +
     json(text) +
     ")";
   await waitFor("Boolean(" + expression + ")", "Find " + tag + ": " + text);
@@ -162,6 +177,9 @@ const keys = {
   Enter: { code: "Enter", keyCode: 13 },
   Tab: { code: "Tab", keyCode: 9 },
   "/": { code: "Slash", keyCode: 191, text: "/" },
+  f: { code: "KeyF", keyCode: 70, text: "f" },
+  g: { code: "KeyG", keyCode: 71, text: "g" },
+  r: { code: "KeyR", keyCode: 82, text: "r" },
 };
 
 async function press(key) {
@@ -207,10 +225,28 @@ function inDays(days) {
 
 function fixture(
   directory,
-  { sets, environments, inherit, metadata, base, plans = ["free", "premium"], queries = {} },
+  {
+    sets,
+    names = setKeys,
+    promotionFlows,
+    asEnvironments = false,
+    promotions = {},
+    environments,
+    inherit,
+    metadata,
+    base,
+    plans = ["free", "premium"],
+    queries = {},
+    /** Features beside the usual three, on in staging, the first of them half way in production */
+    more = [],
+    /** What every feature says, read anew by each export */
+    describe = (set) => "Feature in " + (set || "root"),
+  },
 ) {
   const configuration = {
     sets,
+    promotionFlows,
+    catalogSetsAsEnvironments: asEnvironments,
     tags: ["web", "mobile"],
     namespaceCharacter: "/",
     catalogBasePath: base,
@@ -266,7 +302,7 @@ function fixture(
   function source(set = "") {
     return {
       getExtension: () => "yml",
-      listSets: async () => setKeys,
+      listSets: async () => names,
       forSet: source,
       listHistoryEntries: async () =>
         Array.from({ length: 55 }, (_, index) => ({
@@ -280,10 +316,13 @@ function fixture(
           ],
         })),
       // mobileUploads requires mobileOnly, which production leaves off, so its dot is amber
-      listFeatures: async () => [featureKey, "mobileOnly", "mobileUploads"],
+      listFeatures: async () => [featureKey, "mobileOnly", "mobileUploads", ...more],
       readFeature: async (key) => ({
         key,
-        description: "Feature in " + (set || "root"),
+        description:
+          key === "mobileOnly"
+            ? "Kept for [the app](https://app.example.invalid)\n\n![The old app](https://images.example.invalid/app.png)"
+            : describe(set),
         tags: [key === featureKey ? "web" : "mobile"],
         bucketBy: "userId",
         variablesSchema: { "button.label": { type: "string", defaultValue: "Continue" } },
@@ -333,7 +372,9 @@ function fixture(
               staging:
                 key === featureKey ? rules : [{ key: "all", conditions: "*", percentage: 100 }],
               production:
-                key === "mobileUploads" ? [{ key: "half", conditions: "*", percentage: 50 }] : [],
+                key === "mobileUploads" || key === more[0]
+                  ? [{ key: "half", conditions: "*", percentage: 50 }]
+                  : [],
             }
           : key === featureKey
             ? rules
@@ -467,12 +508,13 @@ function fixture(
   const datasource = source();
   const runtime = {
     getProjectSetExecutions: async () =>
-      (sets ? setKeys : [""]).map((set) => ({
+      (sets ? names : [""]).map((set) => ({
         set,
         projectConfig: configuration,
         datasource: source(set),
       })),
     getCatalogTargetMemberships: async () => ({}),
+    previewPromotions: async () => promotions,
   };
   return { configuration, datasource, runtime };
 }
@@ -537,14 +579,20 @@ async function startServer(data, directory, hash, liveReload = false) {
         }),
     };
   }
-  const reservation = http.createServer();
-  const port = await listen(reservation);
-  await new Promise((resolve) => reservation.close(resolve));
+  const port = await reservePort();
   const handle = await serveCatalog(data.runtime, directory, data.configuration, data.datasource, {
     port,
     liveReload,
+    thread: liveReload,
   });
   return { ...handle, origin: "http://127.0.0.1:" + port };
+}
+
+async function reservePort() {
+  const reservation = http.createServer();
+  const port = await listen(reservation);
+  await new Promise((resolve) => reservation.close(resolve));
+  return port;
 }
 
 async function runCase({ base, hash, sets, environments }, index) {
@@ -594,14 +642,14 @@ async function runCase({ base, hash, sets, environments }, index) {
       base,
     );
     await waitFor(
-      "[...document.querySelectorAll('header img')].length >= 2 && [...document.querySelectorAll('header img')].every(img => img.complete && img.naturalWidth > 0)",
+      "[...document.querySelectorAll('aside img')].length >= 2 && [...document.querySelectorAll('aside img')].every(img => img.complete && img.naturalWidth > 0)",
       "Catalog logos load",
     );
     await click("button[aria-label=" + json("Copy " + featureKey) + "]");
     await waitFor("document.body.innerText.includes('Entity key copied')");
     assert.equal(await evaluate("window.__copiedCatalogKey"), featureKey);
 
-    await clickText("a", "Tests");
+    await clickText("main a", "Tests");
     await waitFor(at(entity + "/tests"));
     await waitFor("document.body.innerText.includes('2 matrix cases')");
     await click('a[aria-label^="Link to assertion "]');
@@ -634,9 +682,14 @@ async function runCase({ base, hash, sets, environments }, index) {
       "Named matrix child check permalink survives reload",
     );
 
+    // An image in a description is a link to it, since the page would otherwise load it from there
+    await navigate(
+      scope + "/features/mobileOnly",
+      "[...document.querySelectorAll('main a')].some(a => a.textContent === 'The old app' && a.href === 'https://images.example.invalid/app.png') && !document.querySelector('main img')",
+    );
     await navigate(
       scope + "/features",
-      "Boolean(document.querySelector('input[placeholder=\"Search features...\"]'))",
+      "Boolean(document.querySelector('input[placeholder=\"Search features…\"]'))",
     );
     // The dot counts the features a feature depends on: mobileUploads' own rules reach users in
     // production, and the feature's own rules reach users in a project without environments
@@ -652,9 +705,9 @@ async function runCase({ base, hash, sets, environments }, index) {
         : rowSays(featureKey, "Disabled"),
       "A feature's dot counts the features it depends on",
     );
-    await input('input[placeholder="Search features..."]', "tag:web");
+    await input('input[placeholder="Search features…"]', "tag:web");
     await waitFor(
-      "document.querySelector('input[placeholder=\"Search features...\"]').value === 'tag:web' && !document.querySelector('main').innerText.includes('mobileOnly')",
+      "document.querySelector('input[placeholder=\"Search features…\"]').value === 'tag:web' && !document.querySelector('main').innerText.includes('mobileOnly')",
     );
     const filtered = await evaluate("location.href");
     assert.match(filtered, /q=tag/);
@@ -670,7 +723,7 @@ async function runCase({ base, hash, sets, environments }, index) {
     await evaluate("history.forward()");
     await waitFor(loadedEntity);
 
-    await clickText("a", "Rules");
+    await clickText("main a", "Rules");
     await waitFor("Boolean(document.querySelector('a[aria-label=\"Link to this rule\"]'))");
     assert.equal(await evaluate("document.body.innerText.includes('staging')"), environments);
     const beforeRule = await evaluate("location.href");
@@ -688,12 +741,12 @@ async function runCase({ base, hash, sets, environments }, index) {
     await waitFor("document.body.innerText.includes('Catalog change 54')");
     await navigate(
       scope + "/tests",
-      "Boolean(document.querySelector('input[placeholder=\"Search tests...\"]'))",
+      "Boolean(document.querySelector('input[placeholder=\"Search tests…\"]'))",
     );
     await clickText("button", "Kind");
     await click('[data-option="kind:scenario"]');
     await waitFor(
-      "document.querySelector('input[placeholder=\"Search tests...\"]').value.includes('kind:scenario') && !document.querySelector('main').innerText.includes(" +
+      "document.querySelector('input[placeholder=\"Search tests…\"]').value.includes('kind:scenario') && !document.querySelector('main').innerText.includes(" +
         json(specKey) +
         ")",
     );
@@ -769,14 +822,14 @@ async function runCase({ base, hash, sets, environments }, index) {
       // A segment opens in place, so a chain of segments reads as one expression.
       await click('button[aria-label="Show conditions of segment audience/eligible"]');
       await waitFor(
-        "[...document.querySelectorAll('main .border-dashed a')].some(a => a.href === " +
+        "[...document.querySelectorAll('main [data-segment-conditions] a')].some(a => a.href === " +
           json(url(scope + "/segments/" + encode("audience/premium"))) +
           ")",
         "Expanded segment shows the segment it uses",
       );
       await checkPageFits();
       await click('button[aria-label="Hide conditions of segment audience/eligible"]');
-      await waitFor("!document.querySelector('main .border-dashed')");
+      await waitFor("!document.querySelector('main [data-segment-conditions]')");
       await clickRoute(segmentRoute);
       await waitFor(at(segmentRoute));
       await waitFor("document.querySelector('h1')?.textContent === 'audience/eligible'");
@@ -794,7 +847,7 @@ async function runCase({ base, hash, sets, environments }, index) {
       );
       // Feature boxes in the map carry the same dot as their list rows, inside on the left
       const mapDot = (key, label) =>
-        "[...document.querySelectorAll('[data-dependency-map] a')].some(a => a.title.startsWith(" +
+        "[...document.querySelectorAll('[data-dependency-map] a')].some(a => a.dataset.tip?.startsWith(" +
         json(key + "\n") +
         ") && a.firstElementChild?.querySelector('[role=img]')?.getAttribute('aria-label') === " +
         json(label) +
@@ -809,6 +862,8 @@ async function runCase({ base, hash, sets, environments }, index) {
       );
       const drag = await evaluate(`(async () => {
         const map = document.querySelector('[data-dependency-map]');
+        // A map that fits has nowhere to go, so a click on it is a click
+        if (map.scrollWidth <= map.clientWidth) return { overflows: false };
         map.scrollLeft = 0;
         const node = map.querySelector('a');
         const box = node.getBoundingClientRect();
@@ -821,14 +876,11 @@ async function runCase({ base, hash, sets, environments }, index) {
         map.dispatchEvent(new PointerEvent('pointerup', pointer(box.x + 20)));
         node.click();
         await new Promise((resolve) => setTimeout(resolve, 50));
-        return {
-          overflows: map.scrollWidth > map.clientWidth,
-          scrolled: map.scrollLeft,
-          href: location.href,
-        };
+        return { overflows: true, scrolled: map.scrollLeft, href: location.href };
       })()`);
-      assert.equal(drag.href, url(usageRoute), "A drag never opens an entity");
+      if (width < 768) assert.ok(drag.overflows, "The map is wider than a phone");
       if (drag.overflows) {
+        assert.equal(drag.href, url(usageRoute), "A drag never opens an entity");
         assert.ok(drag.scrolled > 0, "A drag pans a map wider than its frame");
         // A map larger than its frame opens in a full view, which Escape closes
         await click('[aria-label="Open the map in a full view"]');
@@ -951,7 +1003,7 @@ async function runCase({ base, hash, sets, environments }, index) {
       }
       await navigate(
         scope + "/variables",
-        "Boolean(document.querySelector('input[placeholder=\"Search variables...\"]'))",
+        "Boolean(document.querySelector('input[placeholder=\"Search variables…\"]'))",
       );
       // The Type menu lists types in order, then compositions
       await clickText("button", "Type");
@@ -975,15 +1027,15 @@ async function runCase({ base, hash, sets, environments }, index) {
       // The menu stays open while its filters toggle, and the page still fits around it
       await click('[data-option="with:composition"]');
       await waitFor(
-        "document.querySelector('input[placeholder=\"Search variables...\"]').value.includes('with:composition') && !document.querySelector('main').innerText.includes('checkout/policy')",
+        "document.querySelector('input[placeholder=\"Search variables…\"]').value.includes('with:composition') && !document.querySelector('main').innerText.includes('checkout/policy')",
       );
       assert.equal(
-        await evaluate("document.querySelector('main').innerText.includes('6 of 9 variables')"),
+        await evaluate("document.querySelector('main').innerText.includes('6 of 9')"),
         true,
       );
       await checkPageFits();
       await click('[data-option="type:json"]');
-      await waitFor("document.querySelector('main').innerText.includes('2 of 9 variables')");
+      await waitFor("document.querySelector('main').innerText.includes('2 of 9')");
       await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
       await waitFor("!document.querySelector('[role=dialog]')", "Escape closes the menu");
       assert.equal(
@@ -1109,14 +1161,14 @@ async function runCase({ base, hash, sets, environments }, index) {
       );
       assert.equal(
         await evaluate(
-          "[...document.querySelectorAll('tbody tr')].find(row => row.cells[0]?.textContent === 'view')?.cells[1].textContent",
+          "[...document.querySelectorAll('tbody tr')].find(row => row.cells[0]?.textContent === 'view')?.cells[2].textContent",
         ),
         "Composed variable",
       );
       assert.equal(await evaluate("document.querySelector('thead th')?.textContent"), "Property");
       assert.equal(
         await evaluate(
-          "[...document.querySelectorAll('tbody tr')].find(row => row.cells[0]?.textContent === 'alias')?.cells[1].textContent",
+          "[...document.querySelectorAll('tbody tr')].find(row => row.cells[0]?.textContent === 'alias')?.cells[2].textContent",
         ),
         "Composed variable",
         "A map property can read a string alias source",
@@ -1208,11 +1260,8 @@ async function runCase({ base, hash, sets, environments }, index) {
 
     if (sets) {
       await navigate(entity, loadedEntity);
-      await evaluate(
-        "(() => { const select = document.querySelector('select[aria-label=\"Switch catalog set\"]'); select.value = " +
-          json(setKeys[1]) +
-          "; select.dispatchEvent(new Event('change', { bubbles: true })); })()",
-      );
+      await click('button[aria-label^="Switch catalog set"]');
+      await clickText("[role=menu] [role=menuitemradio]", setKeys[1]);
       await waitFor(at("/sets/" + encode(setKeys[1]) + "/features/" + encode(featureKey)));
       await waitFor("document.body.innerText.includes(" + json("Feature in " + setKeys[1]) + ")");
     }
@@ -1261,8 +1310,7 @@ async function runInheritance(sets) {
     assert.equal(await evaluate(has("Inherited from")), false);
 
     await cdp.send("Page.navigate", { url: server.origin + entity });
-    await waitFor(has("ENVIRONMENTS") + " || " + has("Environments"));
-    await waitFor(has("inherited"), "The Overview marks it");
+    await waitFor(has("Rules from staging"), "The Overview says whose rules dev has");
 
     await cdp.send("Page.navigate", {
       url: server.origin + scope + "/features?q=" + encodeURIComponent("inherited:dev"),
@@ -1276,6 +1324,127 @@ async function runInheritance(sets) {
     unlisten();
     await server.close();
     server = undefined;
+  }
+}
+
+/** Sets shown as a project's environments when it asks for that, and sets kept apart otherwise */
+async function runEnvironmentSets() {
+  const lanes = {
+    names: ["dev", "staging", "production"],
+    promotionFlows: [
+      { from: "dev", to: "staging" },
+      { from: "staging", to: "production" },
+    ],
+  };
+  const changed = (from, to, undoes) => ({
+    from,
+    to,
+    changes: [
+      { path: ["description"], current: "Feature in " + to, next: "Feature in " + from, undoes },
+    ],
+  });
+  const has = (text) => "document.body.innerText.includes(" + json(text) + ")";
+  const at = (path) => "location.pathname + location.search === " + json(path);
+  const errors = [];
+  const unlisten = cdp.listen(({ method, params }) => {
+    if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails);
+  });
+  const open = async (name, options) => {
+    const directory = join(temporary, "environment-sets-" + name);
+    const data = fixture(directory, { base: "/", sets: true, ...options });
+    await exportQuietly(data, directory, { browserRouter: true });
+    server = await startServer(data, directory, false);
+  };
+  const close = async () => {
+    await server?.close();
+    server = undefined;
+  };
+  try {
+    await open("lanes", {
+      ...lanes,
+      asEnvironments: true,
+      promotions: {
+        ["feature:" + featureKey]: [
+          changed("dev", "staging", false),
+          changed("staging", "production", true),
+        ],
+      },
+    });
+    const entity = "/features/" + encode(featureKey);
+
+    // A link from when each set had pages of its own opens the same definition, as it is there
+    await cdp.send("Page.navigate", { url: server.origin + "/sets/dev" + entity });
+    await waitFor(at(entity + "?in=dev"), "The set's link opens the project's page");
+    await waitFor(has("Feature in dev"), "The definition is dev's");
+    assert.equal(
+      await evaluate("Boolean(document.querySelector('[aria-label^=\"Switch catalog set\"]'))"),
+      false,
+    );
+
+    await click('button[aria-label^="Show the definition in"]');
+    await clickText("[role=menu] [role=menuitemradio]", "production");
+    await waitFor(at(entity), "Production is where a page starts");
+    await waitFor(has("Feature in production"));
+    await waitFor(
+      has("Promoting staging to production would undo"),
+      "What only production has shows",
+    );
+    await waitFor(has("Differs between environments"), "Everything else that differs shows");
+
+    await cdp.send("Page.navigate", { url: server.origin + "/" });
+    await waitFor(has("On the way to production"), "The overview says what is underway");
+    await clickText("main a", "Promoting to production would undo");
+    await waitFor(
+      "location.pathname === '/features' && new URLSearchParams(location.search).get('q') === 'undone:production'",
+      "The overview leads to what a promotion would undo",
+    );
+    await waitFor(has("Changed only in production"), "The filter chip shows");
+    await waitFor(has(featureKey), "The filter finds it");
+    await cdp.send("Page.navigate", { url: server.origin + "/sets/staging" });
+    await waitFor(at("/"), "A set's overview is the project's");
+    await cdp.send("Page.navigate", { url: server.origin + "/sets/dev/features?q=cart" });
+    await waitFor(at("/features?q=cart"), "A set's list is the project's, with its search");
+    await close();
+
+    // The same sets and flows stay apart in a project that does not ask for one
+    await open("lanes-apart", lanes);
+    await cdp.send("Page.navigate", { url: server.origin + "/" });
+    await waitFor(
+      "document.querySelectorAll('main a[href^=\"/sets/\"]').length === 3",
+      "The page about every set links to each",
+    );
+    assert.equal(await evaluate(has("On the way to production")), false);
+    await cdp.send("Page.navigate", { url: server.origin + "/sets/dev" + entity });
+    await waitFor(has("Feature in dev"));
+    await waitFor(
+      "Boolean(document.querySelector('header button[aria-label^=\"Switch catalog set\"]'))",
+      "The switcher is in the top bar",
+    );
+    await click('button[aria-label^="Switch catalog set"]');
+    await clickText("[role=menu] [role=menuitemradio]", "production");
+    await waitFor(at("/sets/production" + entity), "The switcher keeps the definition");
+    await waitFor(has("Feature in production"));
+    await close();
+
+    await open("apart", { environments: true });
+    await cdp.send("Page.navigate", { url: server.origin + "/" });
+    await waitFor(
+      "document.querySelectorAll('main a[href^=\"/sets/\"]').length === " + setKeys.length,
+      "The page about every set links to each",
+    );
+    // A section belongs to a set, so a shortcut to one opens the first set's
+    await press("g");
+    await press("f");
+    await waitFor(at("/sets/" + encode(setKeys[0]) + "/features"), "g then f opens a set's list");
+    await click('button[aria-label^="Switch catalog set"]');
+    await clickText("[role=menu] [role=menuitemradio]", "All sets");
+    await waitFor(at("/"), "The switcher leads back to every set");
+
+    assert.deepEqual(errors, []);
+    console.log("✓ sets as environments, and sets apart");
+  } finally {
+    unlisten();
+    await close();
   }
 }
 
@@ -1312,7 +1481,7 @@ async function runMetadata(sets) {
     );
 
     // the owner links to everything that owner owns
-    await click('a[title="Everything checkout-team owns"]');
+    await click('a[data-tip="Everything checkout-team owns"]');
     await waitFor("location.search.includes('owner')", "The owner filter opens");
     await waitFor(listed(featureKey), "The owner's feature is listed");
     assert.equal(await evaluate(listed("mobileOnly")), false);
@@ -1330,7 +1499,7 @@ async function runMetadata(sets) {
     );
     await waitFor(listed(featureKey));
     await click('[data-option="deadline:remove"]');
-    await waitFor(has("No results found"), "No removal is overdue");
+    await waitFor(has("No features match"), "No removal is overdue");
     await click('[data-option="deadline:overdue"]');
     await waitFor(listed(featureKey), "Its removal is coming up");
 
@@ -1338,23 +1507,29 @@ async function runMetadata(sets) {
     await cdp.send("Page.navigate", { url: server.origin + (scope || "/") });
     await waitFor(has("Overdue deadlines"), "The home row shows");
     await waitFor(hasText("Coming up"), "What is coming up shows");
-    await clickText("a", "Overdue deadlines");
+    assert.equal(
+      await evaluate("document.querySelector('a[href$=\"/rollouts\"]')"),
+      null,
+      "A few features need no page beside the table",
+    );
+    await click('a[href*="status=overdue"]');
     await waitFor(
       "location.pathname.endsWith('/deadlines') && location.search.includes('overdue')",
     );
-    await waitFor(hasText("Overdue · 1"));
+    const headed = (text) =>
+      "[...document.querySelectorAll('main h2')].some(heading => heading.textContent.startsWith(" +
+      json(text) +
+      "))";
+    await waitFor(headed("Overdue"), "The overdue deadlines have a heading");
     await click('a[href*="status=done"]');
     await waitFor("location.search.includes('done')");
     await waitFor(listed("mobileOnly"), "The done review shows");
-    assert.equal(await evaluate(hasText("Overdue ·")), false);
+    assert.equal(await evaluate(headed("Overdue")), false);
 
     if (sets) {
       // switching Sets keeps the page
-      await evaluate(
-        "(() => { const select = document.querySelector('select[aria-label=\"Switch catalog set\"]'); select.value = " +
-          json(setKeys[1]) +
-          "; select.dispatchEvent(new Event('change', { bubbles: true })); })()",
-      );
+      await click('button[aria-label^="Switch catalog set"]');
+      await clickText("[role=menu] [role=menuitemradio]", setKeys[1]);
       await waitFor(
         "location.pathname === " + json("/sets/" + encode(setKeys[1]) + "/deadlines"),
         "The Set switches on the Deadlines page",
@@ -1370,10 +1545,120 @@ async function runMetadata(sets) {
   }
 }
 
+async function runRollout() {
+  const directory = join(temporary, "rollout");
+  const data = fixture(directory, {
+    base: "/",
+    sets: true,
+    environments: true,
+    metadata: true,
+    more: ["a", "b", "c", "d", "e", "f", "g", "h"].map((name) => "chat/" + name),
+  });
+  await exportQuietly(data, directory, { browserRouter: true });
+  server = await startServer(data, directory, false);
+  const errors = [];
+  const unlisten = cdp.listen(({ method, params }) => {
+    if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails);
+  });
+  const scope = "/sets/" + encode(setKeys[0]);
+  const at = (route) => "location.pathname + location.search === " + json(route);
+  const squares = (count) => "document.querySelectorAll('main [data-mark]').length === " + count;
+  const has = (text) => "document.body.innerText.includes(" + json(text) + ")";
+  try {
+    // The overview sums it up, and leads to a square for each feature
+    await cdp.send("Page.navigate", { url: server.origin + scope });
+    await waitFor(has("See every feature"), "The overview has the bar");
+    const part = (position) => "main li:nth-child(" + position + ") > a[data-mark]";
+    const lengths =
+      "[...document.querySelectorAll('main li > a[data-mark]')].map((link) => link.querySelector('span > span').getBoundingClientRect().width)";
+    for (const width of [1280, 390]) {
+      // On a phone the words of a part need more room than its one feature would. The gap after
+      // it takes two pixels of its length.
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height: 800,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      await waitFor(
+        "(([one, ten, ...more]) => !more.length && Math.abs(ten / 10 - one) < 2.5)(" +
+          lengths +
+          ")",
+        "Ten features are ten times as long as one at " + width,
+      );
+    }
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await mouse("mouseMoved", await centreOf(part(2)));
+    await waitFor(
+      tooltip + "?.textContent === '91% of features: nobody gets them'",
+      "A part says what it is",
+    );
+    await mouse("mouseMoved", await centreOf(part(1)));
+    await waitFor(
+      tooltip + "?.textContent === '9% of features: a share of users gets them so far'",
+      "So does the next one",
+    );
+    await click(part(2));
+    await waitFor("location.pathname === " + json(scope + "/features"));
+    await waitFor(has("10 of 11"), "A part leads to the features it counts");
+    await evaluate("history.back()");
+    await waitFor(has("See every feature"));
+    await clickText("main a", "See every feature");
+    await waitFor(at(scope + "/rollouts"), "The overview leads to the Rollouts page");
+    await waitFor(squares(11), "Every feature has a square");
+    await waitFor(has("1 rolling out"), "Production has one feature on its way");
+
+    // What the page shows is in its address
+    await clickText("main button", "staging");
+    await waitFor(at(scope + "/rollouts?in=staging"), "The environment is in the address");
+    await waitFor(has("10 on for everyone"));
+    await clickText("main button", "Owner");
+    await click('[data-option="owner:checkout-team"]');
+    await waitFor(squares(1), "Only what the owner has is left");
+    await waitFor(has("1 of 11"));
+    await reload();
+    await waitFor(squares(1), "A reload keeps the environment and the filter");
+    await click('[aria-label^="Switch catalog set"]');
+    await clickText("[role=menu] [role=menuitemradio]", setKeys[1]);
+    await waitFor(
+      "location.pathname === " + json("/sets/" + encode(setKeys[1]) + "/rollouts"),
+      "The Set switches on the Rollouts page",
+    );
+
+    // A count leads to the features it counts, and the keyboard back to them all
+    await cdp.send("Page.navigate", { url: server.origin + scope + "/rollouts" });
+    await waitFor(squares(11));
+    await clickText("main li a", "10 off");
+    await waitFor("location.pathname === " + json(scope + "/features"));
+    await waitFor(has("10 of 11"), "The list has as many as the count says");
+    await press("g");
+    await press("r");
+    await waitFor(at(scope + "/rollouts"), "g then r opens the page");
+
+    assert.deepEqual(errors, []);
+    console.log("✓ rollout, on the overview and on a page of its own");
+  } finally {
+    unlisten();
+    await server.close();
+    server = undefined;
+  }
+}
+
 async function runLiveReload(hash) {
   const directory = join(temporary, "live-" + hash);
   const base = "/before/catalog/";
-  const data = fixture(directory, { base, sets: false, environments: false });
+  let description = "As first written";
+  const data = fixture(directory, {
+    base,
+    sets: false,
+    environments: false,
+    describe: () => description,
+  });
   await exportQuietly(data, directory, { browserRouter: !hash });
   server = await startServer(data, directory, hash, true);
   const sources = [];
@@ -1412,13 +1697,14 @@ async function runLiveReload(hash) {
     );
     const oldMount = await fetch(server.origin + base + "data/manifest.json");
     assert.equal(oldMount.status, 404);
-    const generation = await evaluate("performance.timeOrigin");
+    // On an unchanged prefix the page stays, and takes what is new in place
+    await evaluate("(window.__opened = true)");
+    description = "Changed while it was open";
+    await exportQuietly(data, directory, { browserRouter: !hash, copyAssets: false });
     server.triggerReload();
     await waitFor(
-      "performance.timeOrigin !== " +
-        generation +
-        " && document.body.innerText.includes('2 matrix cases')",
-      "Unchanged prefix reloads the page",
+      "window.__opened && document.body.innerText.includes('Changed while it was open')",
+      "Unchanged prefix refreshes the page in place",
     );
     console.log("PASS live prefix migration and reload " + (hash ? "hash" : "browser"));
   } finally {
@@ -1430,6 +1716,107 @@ async function runLiveReload(hash) {
 }
 
 /** Keyboard, focus and collapsed permalink behaviour, which static rendering cannot cover. */
+/** Watch mode from its first moment to its last, with each stage held until it was seen */
+async function runStart() {
+  const directory = join(temporary, "start");
+  let description = "As first written";
+  const data = fixture(directory, {
+    base: "/",
+    sets: false,
+    environments: true,
+    describe: () => {
+      if (!description) throw new Error("features/cart.yml:3:1: Not YAML");
+      return description;
+    },
+  });
+  mkdirSync(join(directory, "features"), { recursive: true });
+  const edit = (next) => {
+    description = next;
+    writeFileSync(join(directory, "features", "cart.yml"), next);
+  };
+  const api = createCatalogApi(data.runtime);
+  const releases = {};
+  const hold = (name, run) => {
+    const released = new Promise((resolve) => (releases[name] = resolve));
+    return (...args) => released.then(() => run(...args));
+  };
+  // Definitions take a while, and history longer still, which the export waits for
+  const { listHistoryEntries } = data.datasource;
+  data.datasource.listHistoryEntries = hold("history", listHistoryEntries);
+  const previewCatalog = hold("definitions", api.previewCatalog);
+  const port = await reservePort();
+  const start = () =>
+    startCatalogDevMode(
+      data.runtime,
+      { ...api, previewCatalog },
+      directory,
+      data.configuration,
+      data.datasource,
+      { _: [], port },
+    );
+  const has = (text) => "document.body.innerText.includes(" + json(text) + ")";
+  const footer = (text) =>
+    "document.querySelector('footer p')?.textContent.includes(" + json(text) + ")";
+  const { log, error } = console;
+  console.log = () => {};
+  console.error = () => {};
+  let starting = start();
+  try {
+    const origin = "http://127.0.0.1:" + port;
+    await until(() => fetch(origin).then(Boolean, () => false), "The page is there first");
+    await cdp.send("Page.navigate", { url: origin + "/features" });
+    await waitFor(
+      footer("Reading definitions…") + " && Boolean(document.querySelector('main [role=status]'))",
+      "The shell shows before anything was read",
+    );
+    await evaluate("(window.__opened = true)");
+
+    releases.definitions();
+    await waitFor(has("As first written") + " && " + footer("Reading Git history…"));
+    await clickText("aside a", "History");
+    await waitFor(
+      "document.querySelector('main [role=status]')?.textContent === 'Loading history'",
+      "History waits rather than being empty",
+    );
+    // While this thread is busy, as with a large project, the page is still answered
+    await evaluate(
+      "(window.__answered = new Promise((done) => setTimeout(done, 100)).then(async () => { const asked = performance.now(); await fetch('/'); return performance.now() - asked; }), true)",
+    );
+    await delay(50);
+    for (const busy = performance.now() + 1000; performance.now() < busy; );
+    assert.ok((await evaluate("window.__answered")) < 500);
+
+    releases.history();
+    const controller = await starting;
+    await waitFor(has("Catalog change 0") + " && " + footer("Refreshed"));
+
+    await clickText("aside a", "Features");
+    await waitFor(has("As first written"));
+    edit("As changed since");
+    await waitFor(has("As changed since"), "An edit shows in place");
+    edit("");
+    await waitFor(
+      "document.querySelector('[role=alert]')?.textContent.includes('features/cart.yml:3:1') && " +
+        has("As changed since"),
+      "A failed read says why, beside the last Catalog",
+    );
+    edit("As repaired");
+    await waitFor(has("As repaired") + " && !document.querySelector('[role=alert]')");
+
+    await controller.stop();
+    await waitFor(footer("Watch mode has stopped") + " && " + has("As repaired"));
+    assert.equal(await evaluate("window.__opened"), true);
+    starting = start();
+    await waitFor("!window.__opened && " + has("As repaired"), "The page is back with the server");
+    log("PASS watch mode start, edits, errors and restart");
+  } finally {
+    Object.assign(console, { log, error });
+    await cdp.send("Page.navigate", { url: "about:blank" });
+    Object.values(releases).forEach((release) => release());
+    await (await starting).stop();
+  }
+}
+
 async function runInteractions() {
   const directory = join(temporary, "interactions");
   mkdirSync(directory, { recursive: true });
@@ -1505,7 +1892,7 @@ async function runInteractions() {
         ".textContent === 'Propose change'",
       "ArrowDown opens the menu on its first item",
     );
-    assert.match(await evaluate(active + ".title"), /on main, where you can propose/);
+    assert.match(await evaluate(active + ".dataset.tip"), /on main, where you can propose/);
     await press("ArrowDown");
     await waitFor(active + ".textContent === 'Propose change'", "Arrow keys wrap within the menu");
     await press("Escape");
@@ -1531,8 +1918,8 @@ async function runInteractions() {
     });
     await waitFor("!document.querySelector('[role=menu]')", "An outside click closes the menu");
 
-    // Search: stored recents with unknown types are ignored, the active option is announced,
-    // and Escape returns focus to where it was.
+    // Search: stored recents with unknown types are ignored, as is the definition on screen, the
+    // active option is announced, and Escape returns focus to where it was.
     await evaluate(
       "localStorage.setItem('featurevisor-catalog:recent:/', " +
         json(
@@ -1540,6 +1927,7 @@ async function runInteractions() {
             { type: "group", key: "removed" },
             { type: "toString", key: "inherited" },
             { type: "feature", key: featureKey },
+            { type: "feature", key: "mobileOnly" },
           ]),
         ) +
         ")",
@@ -1549,7 +1937,7 @@ async function runInteractions() {
     const searchInput = "document.querySelector('[role=dialog] input')";
     await waitFor(active + " === " + searchInput, "Slash opens search with the input focused");
     await waitFor(
-      "document.querySelector('[role=dialog]').textContent.includes('Recently viewed') && document.querySelectorAll('[role=option]').length === 1",
+      "document.querySelector('[role=dialog]').textContent.includes('Recently viewed') && document.querySelectorAll('[role=option][id*=\"option\"] code, [role=option] [translate=no]').length === 1",
       "Only the valid recent entry is listed",
     );
     await cdp.send("Input.insertText", { text: "cart" });
@@ -1577,6 +1965,100 @@ async function runInteractions() {
     console.log("PASS keyboard, focus and collapsed permalink interactions");
   } finally {
     unlisten();
+    await cdp.send("Page.navigate", { url: "about:blank" });
+    await server.close();
+    server = undefined;
+  }
+}
+
+/** What a pointer and a finger do: tooltips, a menu that closes, the theme and the phone's drawer */
+async function runPointer() {
+  const directory = join(temporary, "pointer");
+  const data = fixture(directory, { base: "/", sets: false, environments: true });
+  await exportQuietly(data, directory, { browserRouter: true });
+  server = await startServer(data, directory, false);
+  const errors = [];
+  const unlisten = cdp.listen(({ method, params }) => {
+    if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails);
+  });
+  const touch = (type, x) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ x, y: 560 }],
+    });
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  try {
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await cdp.send("Page.navigate", { url: server.origin + "/features" });
+    const sidebarButton = '[aria-label="Collapse sidebar"]';
+    const themeButton = '[aria-label^="Theme:"]';
+    await waitFor("Boolean(document.querySelector(" + json(sidebarButton) + "))");
+
+    // The first tooltip waits, so that crossing the page opens none, and its neighbour does not
+    await mouse("mouseMoved", { x: 600, y: 600 });
+    await mouse("mouseMoved", await centreOf(sidebarButton));
+    assert.equal(await evaluate("Boolean(" + tooltip + ")"), false, "The first tooltip waits");
+    await waitFor("Boolean(" + tooltip + ")", "The tooltip shows once the pointer rests");
+    assert.equal(await evaluate(tooltip + ".textContent"), "Collapse sidebar[");
+    await mouse("mouseMoved", await centreOf(themeButton));
+    await waitFor(tooltip + "?.textContent.startsWith('Theme')", "The next one follows");
+    assert.equal(
+      await evaluate(tooltip + ".classList.contains('pop-in')"),
+      false,
+      "A neighbour's tooltip is there at once",
+    );
+
+    // A press puts it away, and the menu it opens says the rest
+    const theme = await centreOf(themeButton);
+    await mouse("mousePressed", theme, "left");
+    await mouse("mouseReleased", theme, "left");
+    await waitFor("Boolean(document.querySelector('[role=menu]')) && !" + tooltip);
+    await clickText("[role=menu] [role=menuitemradio]", "Light");
+    await waitFor("document.documentElement.dataset.theme === 'light'", "The theme changes");
+    await waitFor(
+      "!document.querySelector('[role=menu]') && !document.querySelector('.pop-out')",
+      "The menu leaves once it has faded",
+    );
+    await waitFor("!('themeChanging' in document.documentElement.dataset)", "Colours fade again");
+
+    // On a phone the sidebar is a drawer, which a swipe puts away and a wavering finger does not
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await reload();
+    await click('[aria-label="Open navigation"]');
+    const drawer = "document.querySelector('[role=dialog][aria-label=\"Catalog navigation\"]')";
+    await waitFor(
+      "Boolean(" + drawer + ") && " + drawer + ".getBoundingClientRect().left === 0",
+      "The drawer slides in",
+    );
+    await touch("touchStart", 200);
+    for (const x of [195, 185, 180]) {
+      await pause(60);
+      await touch("touchMove", x);
+    }
+    await touch("touchEnd");
+    await waitFor(drawer + ".getBoundingClientRect().left === 0", "It returns to its place");
+    await touch("touchStart", 220);
+    for (const x of [190, 130, 60]) await touch("touchMove", x);
+    await touch("touchEnd");
+    await waitFor("!document.querySelector('.drawer')", "A swipe puts the drawer away");
+    assert.equal(await evaluate("location.pathname"), "/features", "A swipe opens no link");
+    assert.deepEqual(errors, [], "Browser errors with a pointer");
+    console.log("PASS tooltips, menus, theme and drawer with a pointer and a finger");
+  } finally {
+    unlisten();
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
     await cdp.send("Page.navigate", { url: "about:blank" });
     await server.close();
     server = undefined;
@@ -1681,8 +2163,11 @@ async function runQueryEditor() {
     const why = "document.querySelector('[aria-label^=\"Why:\"]')";
     const results = "document.querySelector('table')";
     await open("FROM features SELECT key, feature(key)", 13);
-    await waitFor("!!document.querySelector('button[title=\"Why?\"]')", "Results with Why buttons");
-    await evaluate("document.querySelector('button[title=\"Why?\"]').click()");
+    await waitFor(
+      "!!document.querySelector('button[data-tip=\"Why?\"]')",
+      "Results with Why buttons",
+    );
+    await evaluate("document.querySelector('button[data-tip=\"Why?\"]').click()");
     await waitFor("!!" + why, "The Why panel opens");
     await evaluate(editor + ".focus(); " + editor + ".setSelectionRange(13, 13)");
     await cdp.send("Input.insertText", { text: " ownr" });
@@ -1728,10 +2213,11 @@ async function runQueryEditor() {
     await evaluate(showAll + ".click()");
     await waitFor(bodyRows + " === 501 && !" + showAll, "Show all adds the rest");
 
-    // A link to a saved query opens its text, and the Saved menu groups them by namespace
+    // A link to a saved query opens its text, without the line break its file ends in, and the
+    // Saved menu groups them by namespace
     await cdp.send("Page.navigate", { url: server.origin + "/query#key=lists/segments" });
     await waitFor(
-      editor + "?.value === " + json(saved["lists/segments"]),
+      editor + "?.value === " + json(saved["lists/segments"].trimEnd()),
       "A link by key opens the saved query",
     );
     await waitFor(
@@ -1749,7 +2235,10 @@ async function runQueryEditor() {
       "[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.startsWith('ownerless')).click()",
     );
     await waitFor(
-      "location.hash === '#key=ownerless' && " + editor + ".value === " + json(saved.ownerless),
+      "location.hash === '#key=ownerless' && " +
+        editor +
+        ".value === " +
+        json(saved.ownerless.trimEnd()),
       "Choosing a saved query opens it by its key",
     );
     assert.deepEqual(errors, [], "Browser errors in the Query editor");
@@ -1810,6 +2299,12 @@ async function main() {
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
     await cdp.send("Network.enable");
+    cdp.listen(({ method, params }) => {
+      if (method !== "Network.requestWillBeSent") return;
+      const { protocol, hostname } = new URL(params.request.url);
+      if (/^(?:http|ws)/.test(protocol) && !["127.0.0.1", "localhost"].includes(hostname))
+        outside.add(params.request.url);
+    });
     await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     // Capture the browser API boundary without touching the user's operating system clipboard.
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
@@ -1830,12 +2325,17 @@ async function main() {
     }
     await runInheritance(false);
     await runInheritance(true);
+    await runEnvironmentSets();
     await runMetadata(false);
     await runMetadata(true);
+    await runRollout();
     await runLiveReload(false);
     await runLiveReload(true);
+    await runStart();
     await runInteractions();
+    await runPointer();
     await runQueryEditor();
+    assert.deepEqual([...outside], [], "Every request stays with the Catalog");
     console.log(
       "Catalog isolated Chrome suite passed: " +
         count +

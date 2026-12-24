@@ -3,6 +3,8 @@ import { Link, useLocation, useOutletContext } from "react-router-dom";
 
 import { decodeRouteSegment } from "../../entityTypes";
 import type { EntityDetail } from "../../types";
+import { Icon } from "../../components/icons";
+import { ConditionViewToggle, useConditionViews } from "../../components/trees";
 
 export { slugifyFragment } from "../../components/variables";
 
@@ -12,22 +14,32 @@ export function RulePermalink(props: { targetId: string; label?: string }) {
     <Link
       to={{ pathname: location.pathname, search: location.search, hash: `#${props.targetId}` }}
       aria-label={props.label || "Link to this rule"}
-      className="inline-flex rounded p-1 text-muted opacity-0 transition-opacity hover:text-primary focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary group-hover:opacity-100"
+      className="inline-flex rounded p-1 text-faint opacity-0 transition-[opacity,color] hover:text-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-hover:opacity-100"
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        className="h-4 w-4"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-      >
-        <path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4" />
-        <path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 20" />
-      </svg>
+      <Icon name="link" className="h-3.5 w-3.5" />
     </Link>
+  );
+}
+
+/**
+ * The headings of a list whose rows share columns where there is room, with the one switch for
+ * how all its conditions show. Narrower, the switch is all that stays, as rows label their parts.
+ */
+export function RuleColumns(props: { labels: string[]; className: string }) {
+  const views = useConditionViews();
+
+  return (
+    <div
+      className={`caption items-center gap-x-4 @4xl:gap-x-6 border-b border-border px-4 py-1.5 leading-6 @2xl:grid ${views ? "flex justify-end" : "hidden"} ${props.className}`}
+    >
+      {props.labels.map((label) => (
+        <div key={label} className="hidden items-center justify-between gap-2 @2xl:flex">
+          <span aria-hidden="true">{label}</span>
+          {views && label === "Conditions" && <ConditionViewToggle />}
+        </div>
+      ))}
+      {views && <ConditionViewToggle className="@2xl:hidden" />}
+    </div>
   );
 }
 
@@ -91,7 +103,7 @@ export function FormattedValue(props: { value: unknown }) {
     return (
       <div className="flex flex-wrap gap-2">
         {value.map((item, index) => (
-          <span key={index} className="rounded border border-border bg-elevated px-2 py-1 text-xs">
+          <span key={index} className="rounded bg-raised px-1.5 py-0.5 text-xs leading-5">
             <FormattedValue value={item} />
           </span>
         ))}
@@ -107,13 +119,10 @@ export function FormattedValue(props: { value: unknown }) {
     }
 
     return (
-      <dl className="space-y-2">
+      <dl className="space-y-1">
         {entries.map(([key, item]) => (
-          <div
-            key={key}
-            className="grid gap-1 rounded border border-border bg-elevated p-2 sm:grid-cols-3"
-          >
-            <dt className="font-mono text-xs font-semibold text-muted">{key}</dt>
+          <div key={key} className="grid gap-x-4 sm:grid-cols-3">
+            <dt className="font-mono text-xs leading-5 text-muted">{key}</dt>
             <dd className="min-w-0 sm:col-span-2">
               <FormattedValue value={item} />
             </dd>

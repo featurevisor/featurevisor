@@ -90,7 +90,7 @@ describe("catalog test navigation", () => {
     );
     return render(
       React.createElement(CatalogProvider, {
-        initialManifest: {
+        manifest: {
           schemaVersion: "1",
           generatedAt: "",
           sets: false,
@@ -111,7 +111,7 @@ describe("catalog test navigation", () => {
       key: scenario.key,
       entity: scenario,
     });
-    expect(html).toContain("Entities in this spec");
+    expect(html).toContain("What it checks");
     expect(html).toContain("Case 1");
     expect(html).toContain('href="/sets/staging/variables/backup"');
     expect(html).not.toContain("Not run");
@@ -146,8 +146,8 @@ describe("catalog test navigation", () => {
         testReport,
       );
       for (const html of [overview, entityTests]) {
-        expect(html.match(/Not in supplied report/g)).toHaveLength(2);
-        expect(html).not.toContain("✓ Passed");
+        expect(html.match(/Not in the report/g)).toHaveLength(2);
+        expect(html).not.toContain(">Passed<");
         expect(html).not.toContain("cases in report");
       }
       const withoutReport = renderTab(React.createElement(TestsTab), {
@@ -172,7 +172,7 @@ describe("catalog test navigation", () => {
       key: "premium",
       relatedScenarios: [{ key: scenario.key, via: [] }],
     });
-    expect(empty).toContain("No test specs found");
+    expect(empty).toContain("No tests");
     expect(empty).toContain("Related tests through dependencies");
   });
 

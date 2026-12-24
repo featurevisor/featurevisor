@@ -1693,11 +1693,23 @@ function testSetProject(projectDirectoryPath) {
     "export",
     `--out-dir=${catalogDirectoryPath}`,
   ]);
-  const manifest = JSON.parse(
-    readFileSync(join(catalogDirectoryPath, "data", "manifest.json"), "utf8"),
-  );
-  assert.equal(manifest.sets, true);
-  assert.deepEqual(manifest.setKeys, ["dev", "staging", "production"]);
+  const readManifest = (directoryPath) =>
+    JSON.parse(readFileSync(join(directoryPath, "data", "manifest.json"), "utf8"));
+  const manifest = readManifest(catalogDirectoryPath);
+  assert.equal(manifest.sets, false);
+  assert.equal(manifest.projectConfig.environmentSets, true);
+  assert.deepEqual(manifest.projectConfig.environments, ["dev", "staging", "production"]);
+  pass("catalogSetsAsEnvironments shows the sets as one project's environments");
+
+  const configFilePath = join(projectDirectoryPath, "featurevisor.config.js");
+  const configContent = readFileSync(configFilePath, "utf8");
+  writeFileSync(configFilePath, configContent.replace(/^ *catalogSetsAsEnvironments.*\n/m, ""));
+  const setsCatalogDirectoryPath = join(projectDirectoryPath, "generated-sets-catalog");
+  run(projectDirectoryPath, ["catalog", "export", `--out-dir=${setsCatalogDirectoryPath}`]);
+  const setsManifest = readManifest(setsCatalogDirectoryPath);
+  assert.equal(setsManifest.sets, true);
+  assert.deepEqual(setsManifest.setKeys, ["dev", "staging", "production"]);
+  writeFileSync(configFilePath, configContent);
   pass("set Catalog manifest includes every release lane");
 
   run(projectDirectoryPath, ["promote", "--from=dev", "--to=staging"]);

@@ -5,7 +5,7 @@ import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 jest.mock("react-markdown", () => () => null);
 
 import { CatalogProvider } from "../context/CatalogContext";
-import { AppShell } from "../components/ui";
+import { AppShell } from "../components/shell";
 import { ConditionTree } from "../components/trees";
 import { AttributeConditionValues } from "../components/insights";
 import { EditLink } from "../components/editLink";
@@ -17,7 +17,6 @@ import {
   FeatureVariablesTab,
   FeatureVariationsTab,
   OverviewTab,
-  UsageTab,
   VariableOverridesTab,
   getVariableSetters,
 } from "./EntityDetailPage";
@@ -30,7 +29,8 @@ import {
   matchesQuery,
   parseSearchQuery,
 } from "./ListPage";
-import { EnvironmentComparison } from "./entityDetail/environments";
+import { EnvironmentComparison } from "./entityDetail/comparison";
+import { Usage } from "./entityDetail/UsageTab";
 import type { CatalogIndex, CatalogManifest, EntitySummary } from "../types";
 
 const manifest: CatalogManifest = {
@@ -46,7 +46,7 @@ const manifest: CatalogManifest = {
 function render(node: React.ReactNode, route = "/") {
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[route]}>
-      <CatalogProvider initialManifest={manifest}>{node}</CatalogProvider>
+      <CatalogProvider manifest={manifest}>{node}</CatalogProvider>
     </MemoryRouter>,
   );
 }
@@ -70,7 +70,7 @@ describe("environments that inherit", () => {
   ) =>
     renderToStaticMarkup(
       <MemoryRouter initialEntries={[route]}>
-        <CatalogProvider initialManifest={catalog}>
+        <CatalogProvider manifest={catalog}>
           <Routes>
             <Route element={<Outlet context={{ detail: { type, key: "checkout", entity } }} />}>
               <Route path="/:base/:environmentKey" element={tab} />
@@ -91,7 +91,7 @@ describe("environments that inherit", () => {
     expect(html).toContain("Inherited from");
     expect(html).toContain("everyone");
     expect(html).not.toContain(">nl<");
-    expect(html).toContain("this feature&#x27;s rules");
+    expect(html).toContain("this feature’s rules");
     expect(html).toMatch(/href="[^"]*\/rules\/dev"/);
     expect(html).toMatch(/href="[^"]*\/rules\/staging"[^>]*>staging<\/a>\. Add/);
   });
@@ -136,7 +136,7 @@ describe("environments that inherit", () => {
       rules: { staging: [] },
       force: { staging: [{ conditions: "*", enabled: true }] },
     });
-    expect(html).toContain("this feature&#x27;s force entries");
+    expect(html).toContain("this feature’s force entries");
   });
 
   it("shows inherited overrides with the preview worked out where they are written", () => {
@@ -147,7 +147,7 @@ describe("environments that inherit", () => {
     });
     expect(html).toContain("Inherited from");
     expect(html).toContain("everyone");
-    expect(html).toContain("this variable&#x27;s overrides");
+    expect(html).toContain("this variable’s overrides");
   });
 
   it("gives an inheriting environment a row on the Overview", () => {
@@ -155,7 +155,7 @@ describe("environments that inherit", () => {
       description: "Checkout",
       rules: { staging: [rule("everyone")], production: [rule("nl", 100)] },
     });
-    expect(html).toContain("inherited");
+    expect(html).toContain("Rules from staging");
     const order = ["dev", "staging", "production"].map((name) => html.indexOf(`/rules/${name}"`));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(order[0]).toBeGreaterThan(-1);
@@ -175,7 +175,7 @@ describe("environments that inherit", () => {
     );
     expect(html).toContain("Both environments are identical.");
     expect(html).toContain("dev inherits these from staging.");
-    expect(html).not.toContain("Not defined");
+    expect(html).not.toContain("Not in dev");
   });
 
   it("finds who has not adopted an environment", () => {
@@ -232,10 +232,56 @@ describe("Catalog entity surfaces", () => {
     expect(html).not.toContain(">Groups<");
   });
 
+  it("fills the sidebar from the manifest while the index is on its way", () => {
+    const shell = (deadlineTypes?: Record<string, object>) =>
+      renderToStaticMarkup(
+        <MemoryRouter initialEntries={["/features"]}>
+          <CatalogProvider
+            manifest={
+              {
+                ...manifest,
+                projectConfig: { tags: [], deadlineTypes },
+                counts: { root: { feature: 53, schema: 0 } },
+              } as unknown as CatalogManifest
+            }
+          >
+            <AppShell>Content</AppShell>
+          </CatalogProvider>
+        </MemoryRouter>,
+      );
+    expect(shell()).toContain(">53<");
+    expect(shell()).not.toContain(">Deadlines<");
+    expect(shell({ review: {} })).toContain(">Deadlines<");
+  });
+
+  it("switches sets from the top bar, and only in a project that has them", () => {
+    const shell = (manifest: CatalogManifest, route: string) =>
+      renderToStaticMarkup(
+        <MemoryRouter initialEntries={[route]}>
+          <CatalogProvider manifest={manifest}>
+            <AppShell>Content</AppShell>
+          </CatalogProvider>
+        </MemoryRouter>,
+      );
+    const sets = {
+      ...manifest,
+      sets: true,
+      setKeys: ["admin", "storefront"],
+      counts: {},
+    } as CatalogManifest;
+    const header = (html: string) => html.slice(html.indexOf("<header"), html.indexOf("</header>"));
+    const html = shell(sets, "/sets/storefront/features");
+    expect(header(html)).toContain('aria-label="Switch catalog set: storefront"');
+    expect(html.match(/Switch catalog set/g)).toHaveLength(1);
+    expect(header(shell(sets, "/"))).toContain('aria-label="Switch catalog set: All sets"');
+    const plain = { ...manifest, sets: false, setKeys: [] } as CatalogManifest;
+    expect(shell(plain, "/features")).not.toContain("Switch catalog set");
+  });
+
   it("links Query from the sidebar, marked Beta, in every Catalog", () => {
     const shell = renderToStaticMarkup(
       <MemoryRouter initialEntries={["/features"]}>
-        <CatalogProvider initialManifest={manifest}>
+        <CatalogProvider manifest={manifest}>
           <AppShell>Content</AppShell>
         </CatalogProvider>
       </MemoryRouter>,
@@ -251,7 +297,7 @@ describe("Catalog entity surfaces", () => {
         renderToStaticMarkup(
           <MemoryRouter>
             <CatalogProvider
-              initialManifest={{
+              manifest={{
                 ...manifest,
                 generatedAt: "2026-10-09T21:59:37.069Z",
                 dev: props.dev ? { editors: [] } : undefined,
@@ -266,13 +312,59 @@ describe("Catalog entity surfaces", () => {
     const seconds = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }).format(
       new Date("2026-10-09T21:59:37.069Z"),
     );
-    expect(footer({})).toContain("Generated on");
+    expect(footer({})).toContain("Generated ");
     expect(footer({})).not.toContain(seconds);
     // The Vite dev server passes live, and the CLI's watch mode exports a dev manifest.
     for (const props of [{ live: true }, { dev: true }]) {
-      expect(footer(props)).toContain("Refreshed on");
+      expect(footer(props)).toContain("Refreshed ");
       expect(footer(props)).toContain(seconds);
     }
+  });
+
+  it("says in the sidebar what watch mode is doing, and only then", () => {
+    const footer = (dev: Partial<NonNullable<CatalogManifest["dev"]>>, stopped = false) =>
+      /<footer.*?<p [^>]*>(.*?)<\/p>/
+        .exec(
+          renderToStaticMarkup(
+            <MemoryRouter>
+              <CatalogProvider
+                manifest={{ ...manifest, dev: { editors: [], ...dev } }}
+                stopped={stopped}
+              >
+                <AppShell>Content</AppShell>
+              </CatalogProvider>
+            </MemoryRouter>,
+          ),
+        )?.[1]
+        .replace(/<[^>]*>/g, "");
+    expect(footer({ pending: ["definitions", "history", "targets", "datafiles"] })).toBe(
+      "Reading definitions…",
+    );
+    expect(footer({ pending: ["history", "targets", "datafiles"] })).toBe("Reading Git history…");
+    expect(footer({ pending: ["datafiles"] })).toBe("Building datafiles…");
+    expect(footer({ updating: true })).toBe("Refreshing…");
+    expect(footer({ error: "Not YAML", updating: true })).toBe("Could not read the project");
+    expect(footer({}, true)).toBe("Watch mode has stopped");
+    expect(footer({})).toContain("Refreshed");
+  });
+
+  it("puts a failed read in place of a first Catalog, and beside the last one after that", () => {
+    const page = (dev: Partial<NonNullable<CatalogManifest["dev"]>>) =>
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <CatalogProvider manifest={{ ...manifest, dev: { editors: [], ...dev } }}>
+            <AppShell>Page content</AppShell>
+          </CatalogProvider>
+        </MemoryRouter>,
+      );
+    const error = "features/checkout.yml:3:1: Not YAML";
+    const first = page({ error, pending: ["definitions"] });
+    expect(first).toContain(error);
+    expect(first).not.toContain("Page content");
+    const later = page({ error });
+    expect(later).toContain(error);
+    expect(later).toContain("Page content");
+    expect(page({})).not.toContain('role="alert"');
   });
 
   it.each(["", "/sets/production"])("rejects Groups list and detail routes at %s", (base) => {
@@ -336,7 +428,8 @@ describe("Catalog entity surfaces", () => {
     );
     expect(html).toContain(">Root conditions</h2>");
     // Root conditions come before the description
-    expect(html.indexOf(">Root conditions</h2>")).toBeLessThan(html.indexOf(">Description</div>"));
+    expect(html.indexOf(">Root conditions</h2>")).toBeGreaterThan(-1);
+    expect(html.indexOf(">Root conditions</h2>")).toBeLessThan(html.indexOf(">Description</h2>"));
     expect(html).toContain(">treatment</code>");
     expect(html).not.toContain("Unsupported requirement");
     for (const operator of ["and", "or", "not"]) expect(html).toContain(`>${operator}<`);
@@ -581,7 +674,7 @@ describe("Catalog entity surfaces", () => {
         conditions: [{ feature: "foo" }],
         rules: { staging: [], production: [] },
         force: {
-          staging: [
+          production: [
             {
               conditions: [{ attribute: "userId", operator: "equals", value: "qa" }],
               enabled: true,
@@ -623,8 +716,8 @@ describe("Catalog entity surfaces", () => {
           { key: "off", conditions: "legacy", percentage: 100, enabled: false },
         ],
       });
-      // Every rule gets an outcome, not only those that set something.
-      expect(html.match(/>Outcome</g)).toHaveLength(3);
+      // Every rule gets an outcome, not only those that set something, below the column's heading.
+      expect(html.match(/>Outcome</g)).toHaveLength(4);
       expect(html.match(/by default/g)).toHaveLength(2);
       // Only the rule that names no variation and stays enabled falls back to the feature.
       expect(html.match(/Variation weights, from the feature/g)).toHaveLength(1);
@@ -650,16 +743,19 @@ describe("Catalog entity surfaces", () => {
         },
         "/features/checkout/rules?compare=staging,production",
       );
-      expect(compared).toContain("Rules are paired by key.");
-      expect(compared).toContain("#2 · #1");
-      expect(compared).toContain("#1 · none");
+      expect(compared).toContain("2 of 2 rules differ.");
+      expect(compared).toContain("Not in production");
       expect(compared).toContain("control 10%, treatment 90%");
-      expect(compared).toContain("from feature weights");
+      // The rule only staging has says nothing of a variation, so neither does its row
+      expect(compared).not.toContain("From the feature’s weights");
+      // One rule before this one is missing in production, which is not a change of its order
+      expect(compared).not.toContain(">Order<");
     });
 
     it("explains an empty rule list as disabled for everyone", () => {
       const html = renderRules({ rules: { staging: [], production: [] } });
-      expect(html).toContain("The feature is disabled for everyone in staging.");
+      // With nothing in any of them, the tab opens where the header speaks of
+      expect(html).toContain("The feature is disabled for everyone in production.");
       expect(html).not.toContain("evaluated only when");
     });
 
@@ -679,9 +775,12 @@ describe("Catalog entity surfaces", () => {
         { rules },
         "/features/checkout/rules?compare=staging,production",
       );
-      expect(compared).toContain("1 of 2 rules differ. Differences are highlighted.");
+      expect(compared).toContain("1 of 2 rules differ.");
+      // A rule that both have the same takes one line, and only the percentages differ
+      expect(compared.match(/>Conditions</g)).toHaveLength(1);
+      expect(compared.match(/bg-accent\/10/g)).toHaveLength(2);
       expect(compared).toContain("Done comparing");
-      expect(compared).toContain(">vs<");
+      expect(compared).toContain(">against<");
       const same = renderRules(
         { rules: { staging: rules.staging, production: rules.staging } },
         "/features/checkout/rules?compare=staging,production",
@@ -693,6 +792,7 @@ describe("Catalog entity surfaces", () => {
   it("lets attribute values reveal their users only when the export lists them", () => {
     const html = render(
       <AttributeConditionValues
+        attribute="country"
         values={[
           {
             path: "country",
@@ -713,7 +813,7 @@ describe("Catalog entity surfaces", () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <CatalogProvider
-          initialManifest={{
+          manifest={{
             ...manifest,
             links: {
               provider: "github",
@@ -740,7 +840,7 @@ describe("Catalog entity surfaces", () => {
       renderToStaticMarkup(
         <MemoryRouter>
           <CatalogProvider
-            initialManifest={{
+            manifest={{
               ...manifest,
               links: {
                 provider: "github",
@@ -790,13 +890,16 @@ describe("Catalog entity surfaces", () => {
   });
 
   describe("variable overrides", () => {
-    const renderOverrides = (entity: Record<string, unknown>) =>
+    const renderOverrides = (
+      entity: Record<string, unknown>,
+      tab: React.ReactNode = <VariableOverridesTab />,
+    ) =>
       render(
         <Routes>
           <Route
             element={<Outlet context={{ detail: { type: "variable", key: "limit", entity } }} />}
           >
-            <Route path="*" element={<VariableOverridesTab />} />
+            <Route path="*" element={tab} />
           </Route>
         </Routes>,
         "/variables/limit/overrides",
@@ -826,6 +929,21 @@ describe("Catalog entity surfaces", () => {
       expect(renderOverrides({ defaultValue: 10, overrides: [] })).toContain(
         "Everyone gets the default value.",
       );
+    });
+
+    it("shows the default value once on the Overview", () => {
+      const overview = (defaultValue: unknown, conditions?: string) =>
+        renderOverrides(
+          { defaultValue, overrides: conditions ? [{ key: "own", conditions, value: 20 }] : [] },
+          <OverviewTab />,
+        );
+
+      expect(overview(10, "netherlands")).toContain("Everyone else");
+      expect(overview(10, "netherlands")).not.toContain("Default value");
+      // Nothing else has it, or not the whole of it
+      expect(overview(10)).toContain("Default value");
+      expect(overview(10, "*")).toContain("Default value");
+      expect(overview("long ".repeat(20), "netherlands")).toContain("Default value");
     });
   });
 
@@ -866,14 +984,16 @@ describe("Catalog entity surfaces", () => {
 
     it("tabulates every variable against every variation", () => {
       const html = renderTab(<FeatureVariationsTab />, "/features/checkout/variations");
-      expect(html).toContain("Variable values by variation");
+      expect(html).toContain("What each sets");
+      // Text is bare, as in the variation below it
+      expect(html).toMatch(/<code[^>]*data-tip="&quot;blue&quot;"[^>]*>blue<\/code>/);
       expect(html).toContain('href="/features/checkout/variations#treatment-variables-color"');
       // A mutation links to its own entry under the full key.
       expect(html).toContain(">mutated</a>");
       expect(html).toContain("treatment-variables-methods-appendunique");
       expect(html).toContain(">+1 override</a>");
-      // Control sets nothing, so every cell reads default and the card says so.
-      expect(html).toContain("Uses every variable&#x27;s default value.");
+      // Control sets nothing the table does not already say, so it has no card of its own.
+      expect(html.match(/<section class="card/g)).toHaveLength(1);
       // Short sections start open.
       expect(html).toContain('aria-expanded="true"');
       expect(html).not.toContain('aria-expanded="false"');
@@ -889,20 +1009,23 @@ describe("Catalog entity surfaces", () => {
 
     it("lists what sets each variable, counting mutations for their variable", () => {
       const setters = getVariableSetters(feature, "", "checkout");
-      expect(setters.color.map((setter) => setter.label)).toEqual([
-        "variation treatment",
-        "variation treatment overrides",
-        "force #1 in production",
-      ]);
+      expect(
+        setters.color.map((setter) =>
+          [setter.kind, setter.name, setter.detail].filter(Boolean).join(" "),
+        ),
+      ).toEqual(["variation treatment", "variation treatment overrides", "force #1 in production"]);
       expect(setters.methods).toEqual([
         {
-          label: "variation treatment",
+          kind: "variation",
+          name: "treatment",
           to: "/features/checkout/variations#treatment-variables-methods-appendunique",
         },
       ]);
       expect(setters.size).toEqual([
         {
-          label: "rule everyone in production",
+          kind: "rule",
+          name: "everyone",
+          detail: "in production",
           to: "/features/checkout/rules/production#rules-production-everyone",
         },
       ]);
@@ -935,12 +1058,10 @@ describe("Catalog entity surfaces", () => {
         </Routes>,
         route,
       );
-    const contents = renderTab(<UsageTab />, "/targets/web/contents");
+    const contents = renderTab(<Usage />, "/targets/web/contents");
     expect(contents).toContain("Segments in this target");
     expect(contents).toContain('href="/segments/countries.netherlands"');
-    expect(renderTab(<OverviewTab />, "/targets/web")).toContain(
-      "1 feature, 0 variables, 2 segments",
-    );
+    expect(renderTab(<OverviewTab />, "/targets/web")).toContain(">1</span>");
   });
 
   it("shows a Target's schema version only when it sets one", () => {
@@ -971,6 +1092,52 @@ describe("Catalog entity surfaces", () => {
     expect(overview({ tag: "ios" })).not.toContain("Schema version");
   });
 
+  it("compares a target's datafiles by environment, and gives a single one's size", () => {
+    const overview = (datafiles: unknown[]) =>
+      render(
+        <Routes>
+          <Route
+            element={
+              <Outlet context={{ detail: { type: "target", key: "ios", entity: {}, datafiles } }} />
+            }
+          >
+            <Route path="*" element={<OverviewTab />} />
+          </Route>
+        </Routes>,
+        "/targets/ios",
+      ).replace(/<[^>]*>/g, "");
+    expect(
+      overview([
+        { environment: "staging", bytes: 4096, gzipBytes: 1024 },
+        { environment: "production", bytes: 2048, gzipBytes: 512 },
+      ]),
+    ).toMatch(/Datafiles.*staging.*4\.0 kB.*production.*2\.0 kB/);
+    const single = overview([{ bytes: 2048, gzipBytes: 512 }]);
+    expect(single).toContain("Datafile2.0 kB, 0.5 kB gzipped");
+    // A project without environments never hears of them
+    expect(single).not.toMatch(/environment/i);
+  });
+
+  it("says what a target without selectors holds", () => {
+    const overview = (entity: Record<string, unknown>) =>
+      render(
+        <Routes>
+          <Route element={<Outlet context={{ detail: { type: "target", key: "all", entity } }} />}>
+            <Route path="*" element={<OverviewTab />} />
+          </Route>
+        </Routes>,
+        "/targets/all",
+      );
+    expect(overview({})).toContain("Every feature and variable");
+    for (const entity of [
+      { tag: "web" },
+      { tags: { or: ["web", "ios"] } },
+      { includeFeatures: ["checkout"] },
+      { excludeVariables: ["*"] },
+    ])
+      expect(overview(entity)).not.toContain("Every feature and variable");
+  });
+
   it("starts long usage lists collapsed with a filter", () => {
     const usedBy = Array.from({ length: 20 }, (_, index) => ({
       type: "segment" as const,
@@ -986,7 +1153,7 @@ describe("Catalog entity surfaces", () => {
             />
           }
         >
-          <Route path="*" element={<UsageTab />} />
+          <Route path="*" element={<Usage />} />
         </Route>
       </Routes>,
       "/attributes/country/usage",
@@ -1023,7 +1190,9 @@ describe("Catalog entity surfaces", () => {
       ["segment", "ready"],
       ["variable", "limits"],
     ]) {
-      expect(html).toMatch(new RegExp(`>${type}</span>${key}</a>`));
+      expect(html).toMatch(
+        new RegExp(`data-tip="${type}[^"]*"[^>]*>.*?>${key}</span></span></a>`, "i"),
+      );
     }
   });
 

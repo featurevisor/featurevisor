@@ -17,20 +17,32 @@ import type { Conditions } from "@featurevisor/types";
 
 const base62chars = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
+/** A hash that was worked out before for the same content, kept by a `BuildCache` */
+export interface KnownHash {
+  references?: HashNode[];
+  /** The hashes of what it refers to that it was made with */
+  dependencies?: string;
+  hash?: string;
+}
+
 interface HashResult {
   hash: string;
   acyclic: boolean;
 }
 
-interface HashComputation {
-  memo: Map<string, string>;
-}
+/** 62 to the power of each index, up to the number of digits a SHA-256 hash can have. */
+const powersOf62 = [1n];
+for (let digits = 1; digits <= 43; digits++) powersOf62.push(powersOf62[digits - 1] * 62n);
 
 export function generateHashFromString(str: string, length = 10): string {
   const hashBuffer = crypto.createHash("sha256").update(str).digest();
 
   // Convert buffer to base62 (alphanumeric)
   let num = BigInt("0x" + hashBuffer.toString("hex"));
+  // A short hash is the leading digits, so all that follow are divided away at once
+  let digits = powersOf62.length - 1;
+  while (digits > 0 && num < powersOf62[digits - 1]) digits--;
+  if (digits > length) num /= powersOf62[digits - length];
   let base62 = "";
   while (num > 0) {
     // Convert the remainder to a number for indexing
@@ -39,8 +51,7 @@ export function generateHashFromString(str: string, length = 10): string {
     num = num / 62n;
   }
 
-  // Return first 10 chars for a short hash (adjust length as needed)
-  return base62.slice(0, length);
+  return base62;
 }
 
 type HashNode = ["feature" | "variable" | "segment", string];
@@ -50,71 +61,86 @@ function createHashComputer(
   variables: Record<VariableKey, DatafileVariable>,
   segments: Record<SegmentKey, Segment>,
   segmentHashes: Record<SegmentKey, string> = {},
+  knownHashes?: WeakMap<object, KnownHash>,
 ) {
-  const computation: HashComputation = { memo: new Map() };
-  const compute = (node: HashNode, visiting: Set<string>): HashResult => {
-    const [kind, key] = node;
-    const id = JSON.stringify(node);
+  // The hash of what is complete and part of no cycle, which every reader of it shares
+  const memo = new Map<string, HashResult>();
+  const compute = ([kind, key]: HashNode, visiting: Set<string>): HashResult => {
+    const id = `${kind}:${key}`;
     const value =
       kind === "feature" ? features[key] : kind === "variable" ? variables[key] : segments[key];
     if (!value) return { hash: kind === "segment" ? segmentHashes[key] || "" : "", acyclic: true };
-    const local: Record<string, unknown> = { ...value };
-    delete local.hash;
-    const content = JSON.stringify({ kind, key, value: local });
-    if (visiting.has(id)) return { hash: generateHashFromString(content), acyclic: false };
-    const cached = computation.memo.get(id);
-    if (cached) return { hash: cached, acyclic: true };
-    const nextVisiting = new Set(visiting);
-    nextVisiting.add(id);
-    const references = new Map<string, HashNode>();
-    const add = (reference: HashNode) => references.set(JSON.stringify(reference), reference);
-    const conditions = (expression: Conditions | undefined) =>
-      walkConditionLeaves(expression, (leaf) => {
-        if (typeof leaf === "string") add(["segment", leaf]);
-        // Both sides, so a variable read through `valueFrom` changes the hash when it changes.
-        else
-          for (const read of getComparisonReads(leaf)) {
-            if (read.kind === "variable") add(["variable", read.key]);
-            else if (read.kind === "feature") add(["feature", read.key]);
-          }
-      });
-    conditions(value.conditions);
-    if (kind === "feature") {
-      const feature = value as Feature;
-      for (const entry of feature.force || []) conditions(entry.conditions);
-      const overrides = (
-        entries: Record<string, import("@featurevisor/types").VariableOverride[]> | undefined,
-      ) => {
-        for (const group of Object.values(entries || {}))
-          for (const override of group) conditions(override.conditions);
-      };
-      for (const entry of feature.traffic || []) {
-        conditions(entry.conditions);
-        overrides(entry.variableOverrides);
-      }
-      for (const variation of feature.variations || []) overrides(variation.variableOverrides);
-    } else if (kind === "variable") {
-      const variable = value as DatafileVariable;
-      for (const override of variable.overrideProgram || variable.overrides || [])
-        conditions(override.conditions);
-      if (typeof variable.compose === "string") add(["variable", variable.compose]);
-      else
-        for (const entry of variable.compose || [])
-          add(
-            entry.feature === undefined
-              ? ["variable", entry.variable!]
-              : ["feature", entry.feature],
-          );
-    }
-    const results = [...references.values()].map((reference) => compute(reference, nextVisiting));
-    const hash = generateHashFromString(
-      JSON.stringify({ content, dependencies: results.map((result) => result.hash) }),
-    );
+    const getContent = () => {
+      const local: Record<string, unknown> = { ...value };
+      delete local.hash;
+      return JSON.stringify({ kind, key, value: local });
+    };
+    if (visiting.has(id)) return { hash: generateHashFromString(getContent()), acyclic: false };
+    const cached = memo.get(id);
+    if (cached) return cached;
+    const known = knownHashes?.get(value);
+    const references = known?.references || getReferences(kind, value);
+    visiting.add(id);
+    const results = references.map((reference) => compute(reference, visiting));
+    visiting.delete(id);
     const acyclic = results.every((result) => result.acyclic);
-    if (acyclic) computation.memo.set(id, hash);
-    return { hash, acyclic };
+    const dependencies = results.map((result) => result.hash);
+    const isKnown = known?.hash !== undefined && known.dependencies === dependencies.join(" ");
+    const hash = isKnown
+      ? known.hash!
+      : generateHashFromString(JSON.stringify({ content: getContent(), dependencies }));
+    const result = { hash, acyclic };
+    if (acyclic) {
+      memo.set(id, result);
+      if (known && !isKnown)
+        Object.assign(known, { references, dependencies: dependencies.join(" "), hash });
+    }
+    return result;
   };
   return compute;
+}
+
+/** What a feature, global variable or segment reads, each once and in the order it is written */
+function getReferences(kind: HashNode[0], value: Feature | DatafileVariable | Segment): HashNode[] {
+  const references = new Map<string, HashNode>();
+  const add = (reference: HashNode) => references.set(`${reference[0]}:${reference[1]}`, reference);
+  const conditions = (expression: Conditions | undefined) =>
+    walkConditionLeaves(expression, (leaf) => {
+      if (typeof leaf === "string") add(["segment", leaf]);
+      // Both sides, so a variable read through `valueFrom` changes the hash when it changes.
+      else
+        for (const read of getComparisonReads(leaf)) {
+          if (read.kind === "variable") add(["variable", read.key]);
+          else if (read.kind === "feature") add(["feature", read.key]);
+        }
+    });
+  conditions(value.conditions);
+  if (kind === "feature") {
+    const feature = value as Feature;
+    for (const entry of feature.force || []) conditions(entry.conditions);
+    const overrides = (
+      entries: Record<string, import("@featurevisor/types").VariableOverride[]> | undefined,
+    ) => {
+      for (const group of Object.values(entries || {}))
+        for (const override of group) conditions(override.conditions);
+    };
+    for (const entry of feature.traffic || []) {
+      conditions(entry.conditions);
+      overrides(entry.variableOverrides);
+    }
+    for (const variation of feature.variations || []) overrides(variation.variableOverrides);
+  } else if (kind === "variable") {
+    const variable = value as DatafileVariable;
+    for (const override of variable.overrideProgram || variable.overrides || [])
+      conditions(override.conditions);
+    if (typeof variable.compose === "string") add(["variable", variable.compose]);
+    else
+      for (const entry of variable.compose || [])
+        add(
+          entry.feature === undefined ? ["variable", entry.variable!] : ["feature", entry.feature],
+        );
+  }
+  return [...references.values()];
 }
 
 export function getSegmentHashes(
@@ -195,11 +221,17 @@ export function createDatafileHasher(
 }
 
 /** Refresh against the completed mixed graph with one memo per synchronous pass. */
-export function refreshDatafileHashes(datafileContent: DatafileContent): DatafileContent {
+export function refreshDatafileHashes(
+  datafileContent: DatafileContent,
+  /** Hashes of the same features in other datafiles, by the feature */
+  knownHashes?: WeakMap<object, KnownHash>,
+): DatafileContent {
   const compute = createHashComputer(
     datafileContent.features,
     datafileContent.variables || {},
     datafileContent.segments,
+    {},
+    knownHashes,
   );
   for (const [key, feature] of Object.entries(datafileContent.features))
     feature.hash = compute(["feature", key], new Set()).hash;

@@ -36,13 +36,13 @@ describe("condition references", () => {
       { feature: "beta" },
       { variable: "limit", operator: "greaterThan", value: 0 },
     ]);
-    for (const description of [
-      "Visitors from the Netherlands",
-      "The signed in account",
-      "Early adopter programme",
-      "Request limit",
+    for (const title of [
+      "segment: Visitors from the Netherlands",
+      "attribute: The signed in account",
+      "feature: Early adopter programme",
+      "variable: Request limit",
     ])
-      expect(html).toContain(`title="${description}"`);
+      expect(html).toContain(`data-tip="${title}"`);
   });
 
   it("marks a deprecated reference next to its chip", () => {
@@ -53,7 +53,8 @@ describe("condition references", () => {
 
   it("never describes a feature variable with its feature's summary", () => {
     const html = render({ feature: "beta", variable: "config", operator: "notNull" });
-    expect(html).not.toContain("title=");
+    expect(html).toContain('data-tip="variable"');
+    expect(html).not.toContain("Early adopter programme");
     expect(html).not.toContain(">deprecated<");
   });
 });

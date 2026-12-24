@@ -1,8 +1,11 @@
 import * as path from "path";
-import { gzipSync } from "zlib";
+import { setImmediate as nextTurn } from "timers/promises";
+import { promisify } from "util";
+import { gzip } from "zlib";
 
 import type { DatafileContent, Target } from "@featurevisor/types";
 
+import { BuildCache } from "./builder/buildCache";
 import { buildTargetDatafile } from "./builder/buildProject";
 import { buildDatafile, resolveVariableOverrideValue } from "./builder/buildDatafile";
 import { convertDatafileToSchemaV2, SCHEMA_V2 } from "./builder/schemaV2";
@@ -10,6 +13,17 @@ import { CONFIG_MODULE_NAME, getProjectConfig, type ProjectConfig } from "./conf
 import { Datasource } from "./datasource";
 import { buildDependencyGraph } from "./datasource/dependencies";
 import { targetIncludesFeature, targetIncludesVariable } from "./targeting";
+
+const compress = promisify(gzip);
+
+/** What features are built into, for as long as a project keeps its configuration */
+const buildCaches = new WeakMap<ProjectConfig, BuildCache>();
+
+function getBuildCache(projectConfig: ProjectConfig) {
+  let cache = buildCaches.get(projectConfig);
+  if (!cache) buildCaches.set(projectConfig, (cache = new BuildCache()));
+  return cache;
+}
 
 export async function getCatalogTargetMemberships(
   projectConfig: ProjectConfig,
@@ -37,6 +51,7 @@ export async function getCatalogTargetMemberships(
 
   // Built once for every Target and environment, since it depends only on definitions.
   const dependencyGraph = await buildDependencyGraph(datasource);
+  const compressing: Array<Promise<void>> = [];
 
   for (const targetKey of await datasource.listTargets()) {
     const target: Target = await datasource.readTarget(targetKey);
@@ -47,6 +62,8 @@ export async function getCatalogTargetMemberships(
     const datafiles: Array<{ environment: string | null; bytes: number; gzipBytes: number }> = [];
 
     for (const environment of environments) {
+      // Other work gets a turn between datafiles, such as reading Git history
+      await nextTurn();
       // Membership comes from the selection, so a schema "2" target is built as schema
       // "4" here. Its converted segments are an encoding, not members.
       const datafile = await buildTargetDatafile({
@@ -57,6 +74,7 @@ export async function getCatalogTargetMemberships(
         existingState: await datasource.readState(environment),
         revision: "catalog",
         dependencyGraph,
+        cache: getBuildCache(projectConfig),
       });
       // Measure what is served: the converted datafile, when the conversion succeeds.
       const converted =
@@ -70,11 +88,18 @@ export async function getCatalogTargetMemberships(
       const serialized = Buffer.from(
         projectConfig.prettyDatafile ? JSON.stringify(served, null, 2) : JSON.stringify(served),
       );
-      datafiles.push({
+      const size = {
         environment: environment === false ? null : environment,
         bytes: serialized.byteLength,
-        gzipBytes: gzipSync(serialized).byteLength,
-      });
+        gzipBytes: 0,
+      };
+      datafiles.push(size);
+      // On another thread, while the next datafile is built
+      compressing.push(
+        compress(serialized).then(({ byteLength }) => {
+          size.gzipBytes = byteLength;
+        }),
+      );
 
       Object.keys(datafile.features).forEach((key) => features.add(key));
       Object.keys(datafile.variables || {}).forEach((key) => variables.add(key));
@@ -106,6 +131,7 @@ export async function getCatalogTargetMemberships(
     };
   }
 
+  await Promise.all(compressing);
   return memberships;
 }
 
@@ -124,6 +150,8 @@ export async function getCatalogDatafiles(
     ? projectConfig.environments
     : [false];
   const datafiles: Array<{ environment: string | null; datafile: DatafileContent }> = [];
+  const dependencyGraph =
+    environments.length > 1 ? await buildDependencyGraph(datasource) : undefined;
   for (const environment of environments) {
     if (only && !only.includes(environment || null)) continue;
     datafiles.push({
@@ -131,7 +159,12 @@ export async function getCatalogDatafiles(
       datafile: await buildDatafile(
         projectConfig,
         datasource,
-        { revision: "catalog", environment },
+        {
+          revision: "catalog",
+          environment,
+          dependencyGraph,
+          cache: getBuildCache(projectConfig),
+        },
         await datasource.readState(environment),
       ),
     });

@@ -414,6 +414,29 @@ describe("core: projectConfig", () => {
     }
   });
 
+  it("shows sets as environments in the Catalog only when asked", () => {
+    const read = (config: object) =>
+      getProjectConfig(createTempProject(`module.exports = ${JSON.stringify(config)};`));
+    expect(read({}).catalogSetsAsEnvironments).toBe(false);
+    expect(read({ sets: true }).catalogSetsAsEnvironments).toBe(false);
+    expect(read({ sets: true, catalogSetsAsEnvironments: true }).catalogSetsAsEnvironments).toBe(
+      true,
+    );
+    expect(() => read({ sets: true, catalogSetsAsEnvironments: "dev" })).toThrow(
+      "Invalid catalogSetsAsEnvironments: dev. It must be a boolean.",
+    );
+    expect(() => read({ catalogSetsAsEnvironments: true })).toThrow(
+      "the project has no sets to show as environments",
+    );
+    expect(() =>
+      read({ sets: true, environments: ["production"], catalogSetsAsEnvironments: true }),
+    ).toThrow("the project cannot have environments as well");
+    // Off, it goes with either
+    expect(
+      read({ environments: ["production"], catalogSetsAsEnvironments: false }).environments,
+    ).toEqual(["production"]);
+  });
+
   it("remaps project config paths for a set", () => {
     const root = createTempProject("module.exports = { sets: true };");
     const config = getProjectConfig(root);

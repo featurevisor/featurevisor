@@ -1,21 +1,7 @@
-import * as React from "react";
-
 import { useCatalog } from "../context/CatalogContext";
 import type { EntityDetail } from "../types";
-
-function CaretIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 12 12" fill="none" className="h-3 w-3">
-      <path
-        d="M3.25 4.5 6 7.25 8.75 4.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
+import { Icon } from "./icons";
+import { MENU_ITEM_CLASS, Popover, useMenu } from "./menu";
 
 const providerNames: Record<string, string> = {
   github: "GitHub",
@@ -37,79 +23,29 @@ function getProposeTitle(
         : branch
           ? `on ${branch}`
           : "";
-  return `Opens the file in ${provider || "your Git host"}'s editor ${where}, where you can propose the change for review`
+  return `Opens the file in ${provider || "your Git host"}’s editor ${where}, where you can propose the change for review`
     .replace(/\s+,/, ",")
     .replace(/\s+/g, " ");
 }
 
-/** Source links in the entity header: the Git host in static exports, editors in local serve mode. */
-export function EditLink(props: { sourcePath?: string; editLinks?: EntityDetail["editLinks"] }) {
+/**
+ * Source links in the entity header: the Git host in static exports, editors in local serve mode.
+ * Where each environment has a file of its own, the menu leads to the others too, since what the
+ * page shows side by side, such as rules, is written in each.
+ */
+export function EditLink(props: {
+  sourcePath?: string;
+  editLinks?: EntityDetail["editLinks"];
+  perEnvironment?: EntityDetail["perEnvironment"];
+}) {
   const { manifest } = useCatalog();
-  const [open, setOpen] = React.useState(false);
-  // Which item takes focus when the menu opens: the first, or the last after ArrowUp.
-  const [initialFocus, setInitialFocus] = React.useState<"first" | "last">("first");
-  const containerRef = React.useRef<HTMLDivElement | null>(null);
-  const toggleRef = React.useRef<HTMLButtonElement | null>(null);
-  const menuRef = React.useRef<HTMLDivElement | null>(null);
-
-  const close = React.useCallback((restoreFocus: boolean) => {
-    setOpen(false);
-    if (restoreFocus) toggleRef.current?.focus();
-  }, []);
-
-  React.useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    const items = menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
-    items?.[initialFocus === "last" ? items.length - 1 : 0]?.focus();
-
-    function handlePointerDown(event: PointerEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        close(false);
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        close(Boolean(containerRef.current?.contains(document.activeElement)));
-      }
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open, initialFocus, close]);
-
-  function openMenu(focus: "first" | "last") {
-    setInitialFocus(focus);
-    setOpen(true);
-  }
-
-  // Arrow keys move between items and wrap, Home and End jump, and Tab leaves the menu.
-  function onMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    const items = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') || [])];
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    const move = (index: number) => {
-      event.preventDefault();
-      items[(index + items.length) % items.length]?.focus();
-    };
-    if (event.key === "ArrowDown") move(current + 1);
-    else if (event.key === "ArrowUp") move(current - 1);
-    else if (event.key === "Home") move(0);
-    else if (event.key === "End") move(items.length - 1);
-    else if (event.key === "Tab") close(false);
-  }
+  const menu = useMenu("More ways to open this file");
 
   // Encode each segment, so folders containing "#" or "?" stay part of the path.
-  const encodedPath = props.sourcePath?.split("/").map(encodeURIComponent).join("/");
-  const fill = (template?: string) =>
-    encodedPath && template ? template.replace("{{path}}", encodedPath) : undefined;
+  const fill = (template?: string, sourcePath = props.sourcePath) =>
+    sourcePath && template
+      ? template.replace("{{path}}", sourcePath.split("/").map(encodeURIComponent).join("/"))
+      : undefined;
   const viewHref = fill(manifest.links?.source);
   const proposeHref = fill(manifest.links?.edit);
   const provider = manifest.links?.provider ? providerNames[manifest.links.provider] : undefined;
@@ -122,9 +58,7 @@ export function EditLink(props: { sourcePath?: string; editLinks?: EntityDetail[
   const editors = (manifest.dev?.editors || []).filter((editor) => props.editLinks?.[editor.id]);
 
   const splitButtonClass =
-    "inline-flex items-center gap-2 border border-border bg-elevated px-3 py-1.5 text-sm font-semibold text-muted shadow-sm hover:bg-background hover:text-text";
-  const menuItemClass =
-    "flex items-center gap-2 px-3 py-1.5 text-sm font-semibold leading-5 text-muted outline-none hover:bg-elevated hover:text-text focus:bg-elevated focus:text-text";
+    "inline-flex h-8 cursor-pointer items-center border border-border bg-elevated text-ui font-medium text-text outline-none transition-colors hover:border-edge hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent";
 
   // One split button: the first action is the button, the rest sit behind the caret.
   // Local serve mode leads with the editor, static exports with the Git host's view.
@@ -161,65 +95,86 @@ export function EditLink(props: { sourcePath?: string; editLinks?: EntityDetail[
   ];
   if (actions.length === 0) return null;
   const [primary, ...menuItems] = actions;
+  // The same way to open it as the button's own, for each of the other environments' files
+  const otherFiles = (manifest.projectConfig.environments || []).flatMap((environment) => {
+    const file = props.perEnvironment?.others[environment];
+    const href =
+      file &&
+      (editors.length
+        ? file.editLinks?.[editors[0].id]
+        : fill(manifest.links?.source || manifest.links?.edit, file.sourcePath));
+    return href ? [{ key: environment, href }] : [];
+  });
+  const hasMenu = menuItems.length > 0 || otherFiles.length > 0;
   const externalProps = (external: boolean) =>
     external ? { target: "_blank", rel: "noreferrer" } : {};
 
   return (
-    <div ref={containerRef} className="relative inline-flex">
+    <div ref={menu.containerRef} className="relative inline-flex">
       <a
         href={primary.href}
-        title={primary.title}
+        data-tip={primary.title}
         {...externalProps(primary.external)}
-        className={`${splitButtonClass} ${menuItems.length ? "rounded-l" : "rounded"}`}
+        className={`${splitButtonClass} px-3 ${hasMenu ? "rounded-l-md" : "rounded-md"}`}
       >
         {primary.label}
       </a>
-      {menuItems.length > 0 && (
+      {hasMenu && (
         <button
-          ref={toggleRef}
-          type="button"
-          className={`${splitButtonClass} -ml-px rounded-r px-2`}
+          {...menu.buttonProps}
+          className={`${splitButtonClass} -ml-px rounded-r-md px-2`}
           aria-label="More ways to open this file"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={open ? "source-links-menu" : undefined}
-          onClick={() => (open ? close(false) : openMenu("first"))}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              openMenu(event.key === "ArrowUp" ? "last" : "first");
-            }
-          }}
         >
-          <CaretIcon />
+          <Icon name="chevronDown" className="h-3.5 w-3.5 text-faint" />
         </button>
       )}
-      {open && (
-        <div
-          ref={menuRef}
-          id="source-links-menu"
-          role="menu"
-          aria-label="More ways to open this file"
-          onKeyDown={onMenuKeyDown}
-          // Spans exactly the button and caret, so the menu reads as part of the control.
-          className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded border border-border bg-surface py-1 shadow-lg"
-        >
+      <Popover
+        {...menu.menuProps}
+        align="right"
+        // At least as wide as the button and caret, so the menu reads as part of the control
+        className="min-w-full p-1"
+      >
+        <>
           {menuItems.map((item) => (
             <a
               key={item.key}
               role="menuitem"
               tabIndex={-1}
               href={item.href}
-              title={item.title}
+              data-tip={item.title}
               {...externalProps(item.external)}
-              className={menuItemClass}
-              onClick={() => close(false)}
+              className={MENU_ITEM_CLASS}
+              onClick={() => menu.close(false)}
             >
-              <span>{item.label}</span>
+              {item.label}
             </a>
           ))}
-        </div>
-      )}
+          {otherFiles.length > 0 && (
+            <>
+              <p
+                role="presentation"
+                className={`caption px-2 pb-1 ${menuItems.length ? "mt-1 border-t border-border pt-2.5" : "pt-1.5"}`}
+              >
+                Its file in
+              </p>
+              {otherFiles.map((file) => (
+                <a
+                  key={file.key}
+                  role="menuitem"
+                  tabIndex={-1}
+                  href={file.href}
+                  translate="no"
+                  {...externalProps(primary.external)}
+                  className={MENU_ITEM_CLASS}
+                  onClick={() => menu.close(false)}
+                >
+                  {file.key}
+                </a>
+              ))}
+            </>
+          )}
+        </>
+      </Popover>
     </div>
   );
 }

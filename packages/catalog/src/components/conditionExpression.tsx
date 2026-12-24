@@ -4,8 +4,10 @@ import { fetchEntityDetail } from "../api";
 import { leftRead, swapSides } from "../comparisonSides";
 import { getDependencyNodes } from "../dependencyIndex";
 import { getEntityRoute } from "../entityTypes";
+import { useRevision } from "../context/CatalogContext";
 import type { CatalogIndex, EntitySummary } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
+import { Icon, KindIcon } from "./icons";
 import { Badge, OverviewChip, OverviewChipLink } from "./ui";
 import { formatComparisonOperator, formatOperand, formatPath } from "./valueFormat";
 import { slugifyFragment } from "./variables";
@@ -266,11 +268,7 @@ export function describeConditions(node: ConditionNode, nested = false): string 
 
 /** and, or and not read as structure, set apart from the operands they join. */
 function Connector(props: { children: React.ReactNode }) {
-  return (
-    <span className="text-[10px] font-semibold uppercase leading-5 tracking-wider text-faint">
-      {props.children}
-    </span>
-  );
+  return <span className="caption leading-5">{props.children}</span>;
 }
 
 function ComparisonText(props: { comparison: Comparison }) {
@@ -417,8 +415,12 @@ function LeafChip(props: {
 
   return (
     <>
-      <OverviewChipLink to={props.to} title={summary?.description || undefined}>
-        <span className="mr-1 whitespace-nowrap font-normal text-faint">{props.type}</span>
+      <OverviewChipLink
+        to={props.to}
+        title={[props.type, summary?.description].filter(Boolean).join(": ")}
+      >
+        <KindIcon kind={props.type} className="mr-1.5 h-3.5 w-3.5 text-faint" />
+        <span className="sr-only">{props.type} </span>
         {props.children}
       </OverviewChipLink>
       {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
@@ -448,6 +450,7 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
   const summary = findSummary(index, "segment", props.segment);
   const [open, setOpen] = React.useState(false);
   const [loaded, setLoaded] = React.useState<{ conditions?: unknown; error?: string }>();
+  const revision = useRevision();
   const reads = React.useMemo(
     () => describeSegmentReads(index, props.segment),
     [index, props.segment],
@@ -456,7 +459,7 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
     summary !== undefined && !path.includes(props.segment) && path.length < MAX_SEGMENT_DEPTH;
 
   React.useEffect(() => {
-    if (!open || loaded) return;
+    if (!open) return;
     let active = true;
     fetchEntityDetail("segment", props.segment, props.setKey)
       .then((detail) => {
@@ -467,19 +470,37 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
     return () => {
       active = false;
     };
-  }, [open, loaded, props.segment, props.setKey]);
+  }, [open, props.segment, props.setKey, revision]);
 
   const node = loaded && !loaded.error ? parseConditions(loaded.conditions) : undefined;
 
   return (
     <>
-      <LeafChip
-        type="segment"
-        entityKey={props.segment}
-        to={getEntityRoute("segment", props.segment, props.setKey)}
-      >
-        {props.segment}
-      </LeafChip>
+      {/* The chip gives way first, so its arrow never drops to a line of its own */}
+      <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+        <LeafChip
+          type="segment"
+          entityKey={props.segment}
+          to={getEntityRoute("segment", props.segment, props.setKey)}
+        >
+          {props.segment}
+        </LeafChip>
+        {expandable && (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`${open ? "Hide" : "Show"} conditions of segment ${props.segment}`}
+            data-tip={open ? "Hide its conditions" : "Show its conditions here"}
+            onClick={() => setOpen((current) => !current)}
+            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint transition-colors hover:bg-slate-100 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <Icon
+              name="chevronRight"
+              className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`}
+            />
+          </button>
+        )}
+      </span>
       {reads && (
         <Badge
           tone="info"
@@ -488,34 +509,9 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
           {reads}
         </Badge>
       )}
-      {expandable && (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={`${open ? "Hide" : "Show"} conditions of segment ${props.segment}`}
-          title={open ? "Hide its conditions" : "Show its conditions here"}
-          onClick={() => setOpen((current) => !current)}
-          className="inline-flex h-5 w-5 items-center justify-center rounded text-faint transition-colors hover:bg-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="none"
-            className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`}
-          >
-            <path
-              d="M8 6l4 4-4 4"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </button>
-      )}
       {open && (
-        <div className="basis-full">
-          <div className="mt-1 rounded-md border border-dashed border-border px-2.5 py-2">
+        <div className="basis-full" data-segment-conditions={props.segment}>
+          <div className="mt-1 rounded-md bg-raised/40 px-3 py-2.5">
             {!loaded ? (
               <span className="text-xs text-muted">Loading conditions…</span>
             ) : loaded.error ? (
@@ -537,7 +533,7 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
 function Leaf(props: { node: LeafNode; setKey?: string }) {
   const { node, setKey } = props;
 
-  if (node.kind === "everyone") return <span className="text-sm text-text">Everyone</span>;
+  if (node.kind === "everyone") return <span className="leading-6 text-text">Everyone</span>;
 
   let content: React.ReactNode;
   if (node.kind === "segment") {
@@ -597,7 +593,7 @@ function Leaf(props: { node: LeafNode; setKey?: string }) {
         </LeafChip>
         {node.path && (
           <code
-            title="Path inside the variable value"
+            data-tip="Path inside the variable value"
             className="font-mono text-xs text-text [overflow-wrap:anywhere]"
           >
             {node.path}
@@ -642,7 +638,7 @@ export function OtherReadChip(props: { read: OtherRead; setKey?: string }) {
       </LeafChip>
       {read.path && (
         <code
-          title="Path inside the variable value"
+          data-tip="Path inside the variable value"
           className="font-mono text-xs text-text [overflow-wrap:anywhere]"
         >
           {read.path}
@@ -655,7 +651,7 @@ export function OtherReadChip(props: { read: OtherRead; setKey?: string }) {
 /** A field of the value a schema validates, by its path in the node the condition sits on. */
 function FieldChip(props: { path: string }) {
   return (
-    <span title="A field of the value being validated" className="inline-flex max-w-full">
+    <span data-tip="A field of the value being validated" className="inline-flex max-w-full">
       <OverviewChip>
         <span className="mr-1 whitespace-nowrap font-normal text-faint">field</span>
         <span className="font-mono [overflow-wrap:anywhere]">{props.path}</span>
@@ -670,9 +666,7 @@ function EmptyGroup() {
 
 /** A nested group is indented behind a rule, so its rows never read as siblings of the parent's. */
 function Nested(props: { children: React.ReactNode }) {
-  return (
-    <div className="min-w-0 flex-1 border-l-2 border-border pl-2 sm:pl-3">{props.children}</div>
-  );
+  return <div className="min-w-0 flex-1 border-l border-edge pl-2.5 sm:pl-3">{props.children}</div>;
 }
 
 /** One row per child, each joined to the row above by the group's operator. */
@@ -750,7 +744,7 @@ function OutlineBody(props: { node: ConditionNode; setKey?: string }) {
   const { node, setKey } = props;
 
   return (
-    <div className="min-w-0 text-sm [&_a]:max-w-full [&_a]:[overflow-wrap:anywhere]">
+    <div className="min-w-0 text-ui [&_a]:max-w-full [&_a]:[overflow-wrap:anywhere]">
       {hasRows(node) ? (
         <GroupRows node={node} setKey={setKey} />
       ) : (

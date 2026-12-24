@@ -4,7 +4,7 @@ import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { CompositionTable, OverviewTab } from "./OverviewTab";
 import { CatalogProvider } from "../../context/CatalogContext";
 import { VariableOverridesTab } from "./OverridesTab";
-import { UsageTab } from "./UsageTab";
+import { Usage } from "./UsageTab";
 import type { EntityDetail } from "../../types";
 
 jest.mock("react-markdown", () => () => null);
@@ -18,7 +18,7 @@ function renderDetail(
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[path]}>
       <CatalogProvider
-        initialManifest={{
+        manifest={{
           schemaVersion: "1",
           generatedAt: "",
           sets: !!setKey,
@@ -59,7 +59,8 @@ test.each([
     };
     const html = renderDetail(detail);
     expect(html).toContain(">Root conditions</h2>");
-    expect(html.indexOf(">Root conditions</h2>")).toBeLessThan(html.indexOf(">Description</div>"));
+    expect(html.indexOf(">Root conditions</h2>")).toBeGreaterThan(-1);
+    expect(html.indexOf(">Root conditions</h2>")).toBeLessThan(html.indexOf(">Description</h2>"));
     expect(html).toContain(
       "Checked before composition sources and overrides. When they are not met, neither runs.",
     );
@@ -74,7 +75,7 @@ test.each([
     if (fallback && typeof fallback === "object") expect(unavailable).toContain("Unavailable");
     else if (fallback === "") expect(unavailable).toContain("&quot;&quot;");
     else if (fallback === null) expect(unavailable).toContain(">null</code>");
-    else expect(unavailable).toContain(`>${String(fallback)}</span>`);
+    else expect(unavailable).toContain(`>${String(fallback)}</code>`);
     expect(html.indexOf(">Root conditions</h2>")).toBeLessThan(
       html.indexOf(typeof composition.compose === "string" ? ">Alias</h2>" : ">Composition</h2>"),
     );
@@ -105,7 +106,7 @@ test.each([undefined, "release/eu"])(
     expect(html).toContain(">object</span>");
     expect(html).toContain(">composed</span>");
     const overrides = renderDetail(detail, <VariableOverridesTab />, setKey);
-    expect(overrides).toContain("No overrides found");
+    expect(overrides).toContain("No overrides");
     expect(overrides).toContain("object assembled from the composition sources");
     expect(overrides).not.toMatch(/default value|staging|production/i);
   },
@@ -166,7 +167,7 @@ test.each([undefined, "release/eu"])(
         { type: "variable", key: "screen", locations: ["compose alias", "compose policy"] },
       ],
     };
-    const html = renderDetail(detail, <UsageTab />, setKey);
+    const html = renderDetail(detail, <Usage />, setKey);
     expect(html).toContain("policyAlias");
     // The page is the source, so a string alias needs no repeat of its key.
     expect(html).toContain(">alias</a>");
@@ -225,7 +226,7 @@ test.each([
   expect(html.includes("Each property starts with its source value.")).toBe(hasOverrides);
   expect(html.includes("Overrides then run in order and can change it.")).toBe(hasOverrides);
   expect(html.includes("Each property contains its source value.")).toBe(!hasOverrides);
-  expect(html).toContain("<th>Property</th>");
+  expect(html).toMatch(/<th[^>]*>Property<\/th>/);
   expect(html).not.toMatch(/Each alias|<th>Alias</);
   expect(html).toContain("False and null values do not gate other members.");
 });
@@ -243,8 +244,8 @@ test("composition overview uses exported source kinds without fetching source de
     },
     composedSourceAliases: ["nested"],
   });
-  expect(html).toMatch(/nested<\/span><\/td><td>Composed variable<\/td>/);
-  expect(html).toMatch(/ordinary<\/span><\/td><td>Global variable<\/td>/);
+  expect(html).toMatch(/>nested<\/span><\/td>.*?>config<.*?<td[^>]*>Composed variable<\/td>/);
+  expect(html).toMatch(/>ordinary<\/span><\/td>.*?>policy<.*?<td[^>]*>Global variable<\/td>/);
   expect(html).toContain("Feature variable");
 });
 
@@ -303,7 +304,7 @@ test.each([false, true])("composed overrides render authored behaviour, environm
       undefined,
       "/overrides/production",
     );
-    expect(empty).toContain("No overrides found");
+    expect(empty).toContain("No overrides");
     expect(empty).not.toContain("regional");
     expect(empty).not.toMatch(/default value/i);
   } else {
@@ -360,7 +361,7 @@ test("composed environment comparison shows variable selectors without evaluated
     undefined,
     "/overrides/staging?compare=staging,production",
   );
-  for (const text of ["eligible", "conditions", "policy", "mutate", "continue", "Not defined"])
+  for (const text of ["eligible", "policy", "Mutations", "Continue", "Not in production"])
     expect(html).toContain(text);
   expect(html).not.toMatch(/default value|Accumulation when|Resulting value/i);
 });
@@ -374,7 +375,7 @@ test("composition overview replaces ordinary default and structure sections", ()
   const html = renderToStaticMarkup(
     <MemoryRouter>
       <CatalogProvider
-        initialManifest={{
+        manifest={{
           schemaVersion: "1",
           generatedAt: "",
           sets: false,

@@ -10,7 +10,7 @@ assertions:
       username: ada_l
       password: correct horse
       confirmPassword: correct horse
-      displayName: Ada
+      displayName: Frodo
       birthDate: "1990-12-10"
       country: nl
       accountType: personal
@@ -26,7 +26,7 @@ assertions:
       username: ada_l
       password: correct horse
       confirmPassword: correct horse
-      displayName: Ada
+      displayName: Frodo
       birthDate: "1990-12-10"
       country: nl
       accountType: business
@@ -49,7 +49,7 @@ assertions:
       username: ada_l
       password: correct horse
       confirmPassword: correct hose
-      displayName: Ada
+      displayName: Frodo
       birthDate: "1990-12-10"
       country: nl
       accountType: personal
@@ -65,7 +65,7 @@ assertions:
       username: ada_l
       password: correct horse
       confirmPassword: correct horse
-      displayName: Ada
+      displayName: Frodo
       birthDate: "1990-12-10"
       country: nl
       accountType: personal
@@ -114,7 +114,7 @@ assertions:
       username: ada_l
       password: correct horse
       confirmPassword: correct horse
-      displayName: Ada
+      displayName: Frodo
       birthDate: "1990-12-10"
       country: nl
       accountType: personal
@@ -131,7 +131,7 @@ assertions:
       username: ada
       password: correct horse
       confirmPassword: correct horse
-      displayName: Ada
+      displayName: Frodo
       birthDate: "1990-12-10"
       country: nl
       accountType: personal
@@ -154,7 +154,7 @@ assertions:
       username: ada
       password: correct horse
       confirmPassword: correct horse
-      displayName: Ada
+      displayName: Frodo
       birthDate: "1990-12-10"
       country: nl
       accountType: personal
@@ -179,7 +179,7 @@ assertions:
       username: ada_l
       password: correct horse
       confirmPassword: correct horse
-      displayName: Ada
+      displayName: Frodo
       birthDate: ${{ born }}
       country: nl
       accountType: personal
@@ -302,7 +302,7 @@ assertions:
       username: " ada_l "
       password: "        "
       confirmPassword: "        "
-      displayName: " Ada "
+      displayName: " Frodo "
       birthDate: "1990-12-10"
       country: nl
       accountType: personal
@@ -318,7 +318,7 @@ assertions:
       username: ada_l
       password: ada_l1234
       confirmPassword: ada_l1234
-      displayName: Ada
+      displayName: Frodo
       birthDate: "1990-12-10"
       country: nl
       accountType: personal
@@ -338,7 +338,7 @@ assertions:
       username: ada_l
       password: correct horse
       confirmPassword: correct horse
-      displayName: Ada
+      displayName: Frodo
       birthDate: "2008-12-19"
       country: nl
       accountType: personal
@@ -354,7 +354,7 @@ assertions:
       username: ada_l
       password: correct horse
       confirmPassword: correct horse
-      displayName: Ada
+      displayName: Frodo
       birthDate: "1990-12-10"
       country: de
       accountType: business
@@ -377,7 +377,7 @@ assertions:
       username: ada_l
       password: correct horse
       confirmPassword: correct horse
-      displayName: Ada
+      displayName: Frodo
       birthDate: "1990-12-10"
       country: be
       accountType: business
@@ -396,7 +396,7 @@ assertions:
       username: ada_l
       password: correct horse
       confirmPassword: correct horse
-      displayName: Ada
+      displayName: Frodo
       birthDate: "1990-12-10"
       country: be
       accountType: business

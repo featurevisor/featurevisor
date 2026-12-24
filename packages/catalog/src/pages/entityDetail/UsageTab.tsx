@@ -10,7 +10,16 @@ import type {
   EntityReference,
   IndirectDependency,
 } from "../../types";
-import { Badge, EmptyState, EntityKey } from "../../components/ui";
+import { KindIcon } from "../../components/icons";
+import {
+  Badge,
+  CountBadge,
+  EmptyState,
+  EntityKey,
+  PageSkeleton,
+  SearchField,
+  getPlainLine,
+} from "../../components/ui";
 import { RelatedEntities } from "../../components/relatedEntities";
 import { DependencyMapView, useDependencyMap } from "../../components/dependencyMap";
 import {
@@ -118,12 +127,10 @@ const INITIAL_LIMIT = 12;
 
 function ListHeading(props: { title: string; count: number; children?: React.ReactNode }) {
   return (
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h3 className="flex items-baseline gap-2 text-ui font-medium leading-5 text-text">
         {props.title}
-        <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-semibold tabular-nums tracking-normal text-slate-600">
-          {props.count}
-        </span>
+        <CountBadge>{props.count}</CountBadge>
       </h3>
       {props.children}
     </div>
@@ -152,17 +159,18 @@ function FilterableList<T>(props: {
     <section>
       <ListHeading title={props.title} count={props.items.length}>
         {long && (
-          <input
+          <SearchField
+            size="sm"
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={`Filter ${props.noun}...`}
             aria-label={`Filter ${props.title.toLowerCase()}`}
-            className="w-full rounded-md border border-border bg-surface px-2.5 py-1 text-xs text-text outline-none placeholder:text-faint focus:border-slate-400 sm:w-52"
+            className="w-full sm:w-56"
           />
         )}
       </ListHeading>
-      <div className="overflow-hidden rounded-lg border border-border">
+      <div className="card overflow-hidden">
         {visible.length > 0 ? (
           <ul className="divide-y divide-border">
             {visible.map((item) => (
@@ -180,7 +188,7 @@ function FilterableList<T>(props: {
           <button
             type="button"
             onClick={() => setExpanded((current) => !current)}
-            className="w-full border-t border-border px-3 py-2 text-xs font-medium text-muted transition-colors hover:bg-elevated hover:text-text"
+            className="w-full border-t border-border cursor-pointer px-3 py-2.5 text-ui text-muted transition-colors hover:bg-raised/60 hover:text-text"
           >
             {expanded ? "Show fewer" : `Show all ${props.items.length} ${props.noun}`}
           </button>
@@ -201,20 +209,23 @@ function ReferenceHeading(props: {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       {props.showType && (
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-faint">
-          {typeName(props.reference)}
+        <span data-tip={typeName(props.reference)}>
+          <KindIcon kind={props.reference.type} className="h-3.5 w-3.5 text-faint" />
+          <span className="sr-only">{typeName(props.reference)}</span>
         </span>
       )}
       <Link
         to={getEntityRoute(props.reference.type, props.reference.key, props.setKey)}
-        className="text-sm font-semibold text-primary hover:underline [overflow-wrap:anywhere]"
+        className="font-mono text-ui font-medium text-text underline-offset-2 hover:text-primary hover:underline [overflow-wrap:anywhere]"
       >
-        <EntityKey value={props.reference.key} className="font-semibold" />
+        <EntityKey value={props.reference.key} />
       </Link>
       {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
-      {summary?.archived && <Badge tone="danger">archived</Badge>}
+      {summary?.archived && <Badge>archived</Badge>}
       {summary?.description && (
-        <span className="min-w-0 truncate text-xs text-muted">{summary.description}</span>
+        <span className="min-w-0 truncate text-ui text-muted">
+          {getPlainLine(summary.description)}
+        </span>
       )}
     </div>
   );
@@ -233,7 +244,7 @@ function DirectLocations(props: {
   const { entry, owner } = props;
 
   return (
-    <ul className="mt-1.5 space-y-1">
+    <ul className="mt-1 space-y-1">
       {entry.locations.map((location) => {
         const route = getUsageLocationRoute(owner, location, props.environments, props.setKey);
         const [rawPath, inside] = location.split(" (inside ");
@@ -301,7 +312,7 @@ function IndirectList(props: { entries: IndirectDependency[]; setKey?: string })
       renderItem={(entry) => (
         <>
           <ReferenceHeading reference={entry} showType setKey={props.setKey} />
-          <div className="mt-1">
+          <div className="flex">
             <ViaChain via={entry.via} setKey={props.setKey} />
           </div>
         </>
@@ -314,8 +325,8 @@ function UsageBlock(props: { title: string; description: string; children: React
   return (
     <section className="space-y-5">
       <div>
-        <h2 className="text-base font-semibold text-text">{props.title}</h2>
-        <p className="mt-0.5 text-sm text-muted">{props.description}</p>
+        <h2 className="section-title">{props.title}</h2>
+        <p className="mt-0.5 text-ui leading-5 text-muted">{props.description}</p>
       </div>
       {props.children}
     </section>
@@ -515,6 +526,15 @@ export function countUsage(detail: EntityDetail, dependencies: EntityDependencie
 }
 
 export function UsageTab() {
+  const { setKey } = useEntityDetail();
+  const { index, error } = useCatalogIndex(setKey);
+  // What it reaches indirectly is in the index, and the map would grow under the reader once it is
+  if (!index && !error) return <PageSkeleton label="Loading usage" variant="timeline" />;
+  return <Usage />;
+}
+
+/** What uses a definition and what it uses, with a map of both when it is linked to any */
+export function Usage() {
   const { detail, setKey } = useEntityDetail();
   const { index } = useCatalogIndex(setKey);
   const dependencies = useEntityDependencies(detail, setKey);
@@ -523,7 +543,12 @@ export function UsageTab() {
   const label = entityLabels[detail.type].singular.toLowerCase();
 
   if (countUsage(detail, dependencies) === 0) {
-    return <EmptyState title="No usage found" />;
+    return (
+      <EmptyState
+        title="No usage"
+        description={`Nothing uses this ${label}, and it uses no other definition.`}
+      />
+    );
   }
 
   return (

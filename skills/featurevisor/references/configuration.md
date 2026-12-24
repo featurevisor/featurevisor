@@ -60,6 +60,7 @@ The same request ("add a feature at 10%") produces different files depending on 
 | `prettyDatafile`                                              | `false`                            | format datafiles                                                                                                              |
 | `maxVariableStringLength` and the other `maxVariable*` limits | none                               | lint size limits for feature and global variable values, defaults and overrides included                                      |
 | `catalogBasePath`                                             | `/`                                | URL path when the Catalog is hosted under a prefix                                                                            |
+| `catalogSetsAsEnvironments`                                   | `false`                            | shows sets as environments of one project in the Catalog ([sets](sets-promotions.md#sets-that-are-environments))              |
 | `plugins`                                                     | `[]`                               | custom CLI commands ([plugins-datasource.md](plugins-datasource.md))                                                          |
 | `adapter`                                                     | filesystem                         | custom datasource adapter                                                                                                     |
 

@@ -15,6 +15,8 @@ export interface CatalogStorageWriterOptions {
   compactStorage?: boolean;
   targetBlockBytes?: number;
   prettyOutput?: boolean;
+  /** Keep the blocks here, by path, and write nothing at all. The manifest is only returned. */
+  memory?: Map<string, string>;
 }
 
 interface Entry {
@@ -290,7 +292,8 @@ export class CatalogStorageWriter {
   private async writeImmutable(json: string): Promise<string> {
     const digest = createHash("sha256").update(json).digest("hex");
     const relative = `blocks/${digest}.json`;
-    await this.atomicWrite(path.join(this.dataDirectory, relative), json);
+    if (this.options.memory) this.options.memory.set(`data/${relative}`, json);
+    else await this.atomicWrite(path.join(this.dataDirectory, relative), json);
     return `data/${relative}`;
   }
 
@@ -426,7 +429,8 @@ export class CatalogStorageWriter {
         // Legacy URLs remain available. Multi document snapshot isolation requires compact storage.
         await runWrites(this.legacyWrites());
       }
-      await this.atomicWrite(manifestPath, serialize(published, this.options.prettyOutput));
+      if (!this.options.memory)
+        await this.atomicWrite(manifestPath, serialize(published, this.options.prettyOutput));
       this.state = "finished";
       return published;
     } catch (error) {

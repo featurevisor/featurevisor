@@ -125,7 +125,7 @@ export interface PromoteProjectSetsResult {
   auditFilePath?: string;
 }
 
-function isPromotable(entity: { promotable?: boolean } | undefined) {
+export function isPromotable(entity: { promotable?: boolean } | undefined) {
   return entity?.promotable !== false;
 }
 
@@ -1182,6 +1182,107 @@ function mergeTest(
   } as Test;
 }
 
+/** How each kind of definition merges into the one its destination has */
+function mergeEntity(
+  type: EntityType,
+  key: string,
+  destination: EntityValue | undefined,
+  source: EntityValue,
+  policy: ConflictPolicy,
+  conflicts: PromotionConflict[],
+): EntityValue {
+  if (type === "feature") {
+    return mergeFeature(
+      key,
+      destination as ParsedFeature | undefined,
+      source as ParsedFeature,
+      policy,
+      conflicts,
+    );
+  }
+  if (type === "variable") {
+    return mergeVariable(
+      key,
+      destination as ParsedVariable | undefined,
+      source as ParsedVariable,
+      policy,
+      conflicts,
+    );
+  }
+  if (type === "test") {
+    return mergeTest(key, destination as Test | undefined, source as Test, policy, conflicts);
+  }
+  const entityConflicts: Array<Omit<PromotionConflict, "type" | "key">> = [];
+  const merged = deepMergeWithPolicy(destination, source, policy, entityConflicts) as EntityValue;
+  conflicts.push(...entityConflicts.map((conflict) => ({ type, key, ...conflict })));
+  return merged;
+}
+
+/** What promoting one definition makes of the one its destination has, and where they conflict */
+export function planEntityPromotion(
+  type: EntityType,
+  key: string,
+  source: EntityValue,
+  destination: EntityValue | undefined,
+  policy: ConflictPolicy,
+): EntityPlan {
+  const cleanedSource = withoutKey(source as any) as EntityValue;
+  const cleanedDestination = destination
+    ? (withoutKey(destination as any) as EntityValue)
+    : undefined;
+
+  if (cleanedDestination && (!isPromotable(cleanedSource) || !isPromotable(cleanedDestination))) {
+    return {
+      type,
+      key,
+      source: cleanedSource,
+      destination: cleanedDestination,
+      merged: cleanedDestination,
+      conflicts: [],
+    };
+  }
+
+  const conflicts: PromotionConflict[] = [];
+  const changesTestKind =
+    (type === "test" || type === "scenario") &&
+    cleanedDestination &&
+    classifyTestSpec(cleanedDestination) !== classifyTestSpec(cleanedSource);
+  const variableKind = (variable: ParsedVariable) =>
+    variable.compose === undefined
+      ? "ordinary"
+      : typeof variable.compose === "string"
+        ? "alias"
+        : "map";
+  const changesVariableKind =
+    type === "variable" &&
+    cleanedDestination &&
+    variableKind(cleanedDestination as ParsedVariable) !==
+      variableKind(cleanedSource as ParsedVariable);
+  let merged: EntityValue;
+  if (changesTestKind || changesVariableKind) {
+    // Distinct definition kinds must never be merged into a hybrid spec.
+    conflicts.push({
+      type,
+      key,
+      path: "",
+      source: cleanedSource,
+      destination: cleanedDestination,
+    });
+    merged = policy === "source" ? cleanedSource : cleanedDestination!;
+  } else {
+    merged = mergeEntity(type, key, cleanedDestination, cleanedSource, policy, conflicts);
+  }
+
+  return {
+    type,
+    key,
+    source: cleanedSource,
+    destination: cleanedDestination,
+    merged,
+    conflicts,
+  };
+}
+
 async function getPromotionPlan(
   sourceDatasource: Datasource,
   destinationDatasource: Datasource,
@@ -1503,78 +1604,9 @@ async function getPromotionPlan(
     key: string,
     source: T,
     readDestinationEntity: (key: string) => Promise<T>,
-    merge: (destination: T | undefined, source: T, conflicts: PromotionConflict[]) => T = (
-      destination,
-      sourceValue,
-      conflicts,
-    ) => {
-      const entityConflicts: Array<Omit<PromotionConflict, "type" | "key">> = [];
-      const merged = deepMergeWithPolicy(
-        destination,
-        sourceValue,
-        options.conflicts,
-        entityConflicts,
-      ) as T;
-
-      conflicts.push(...entityConflicts.map((conflict) => ({ type, key, ...conflict })));
-
-      return merged;
-    },
   ): Promise<EntityPlan> {
-    const cleanedSource = withoutKey(source as any) as T;
     const destination = await readDestination<T>(key, readDestinationEntity);
-    const cleanedDestination = destination ? (withoutKey(destination as any) as T) : undefined;
-
-    if (cleanedDestination && (!isPromotable(cleanedSource) || !isPromotable(cleanedDestination))) {
-      return {
-        type,
-        key,
-        source: cleanedSource,
-        destination: cleanedDestination,
-        merged: cleanedDestination,
-        conflicts: [],
-      };
-    }
-
-    const conflicts: PromotionConflict[] = [];
-    const changesTestKind =
-      (type === "test" || type === "scenario") &&
-      cleanedDestination &&
-      classifyTestSpec(cleanedDestination) !== classifyTestSpec(cleanedSource);
-    const variableKind = (variable: ParsedVariable) =>
-      variable.compose === undefined
-        ? "ordinary"
-        : typeof variable.compose === "string"
-          ? "alias"
-          : "map";
-    const changesVariableKind =
-      type === "variable" &&
-      cleanedDestination &&
-      variableKind(cleanedDestination as ParsedVariable) !==
-        variableKind(cleanedSource as ParsedVariable);
-    let merged: T;
-    if (changesTestKind || changesVariableKind) {
-      // Distinct definition kinds must never be merged into a hybrid spec.
-      conflicts.push({
-        type,
-        key,
-        path: "",
-        source: cleanedSource,
-        destination: cleanedDestination,
-      });
-      merged = options.conflicts === "source" ? cleanedSource : cleanedDestination;
-    } else {
-      merged = merge(cleanedDestination, cleanedSource, conflicts);
-    }
-
-    return {
-      type,
-      key,
-      source: cleanedSource,
-      destination: cleanedDestination,
-      merged,
-      conflicts,
-    };
+    return planEntityPromotion(type, key, source, destination, options.conflicts);
   }
 
   for (const key of Array.from(promotedAttributeKeys).sort()) {
@@ -1607,13 +1639,8 @@ async function getPromotionPlan(
   for (const key of Array.from(promotedFeatureKeys).sort()) {
     if (features[key])
       plans.push(
-        await plan(
-          "feature",
-          key,
-          features[key],
-          (entryKey) => destinationDatasource.readFeature(entryKey),
-          (destination, source, conflicts) =>
-            mergeFeature(key, destination, source, options.conflicts, conflicts),
+        await plan("feature", key, features[key], (entryKey) =>
+          destinationDatasource.readFeature(entryKey),
         ),
       );
   }
@@ -1621,13 +1648,8 @@ async function getPromotionPlan(
   for (const key of Array.from(promotedVariableKeys).sort()) {
     if (variables[key])
       plans.push(
-        await plan(
-          "variable",
-          key,
-          variables[key],
-          (entryKey) => destinationDatasource.readVariable(entryKey),
-          (destination, source, conflicts) =>
-            mergeVariable(key, destination, source, options.conflicts, conflicts),
+        await plan("variable", key, variables[key], (entryKey) =>
+          destinationDatasource.readVariable(entryKey),
         ),
       );
   }
@@ -1638,14 +1660,7 @@ async function getPromotionPlan(
   for (const key of promotedTestKeys.sort()) {
     if (tests[key])
       testPlans.push(
-        await plan(
-          "test",
-          key,
-          tests[key],
-          (entryKey) => destinationDatasource.readTest(entryKey),
-          (destination, source, conflicts) =>
-            mergeTest(key, destination, source, options.conflicts, conflicts),
-        ),
+        await plan("test", key, tests[key], (entryKey) => destinationDatasource.readTest(entryKey)),
       );
   }
 

@@ -34,12 +34,15 @@ export function getVariableSetters(
     const slug = getVariationSlug(variation);
     for (const key of Object.keys(variation.variables || {}))
       add([key], {
-        label: `variation ${variation.value}`,
+        kind: "variation",
+        name: String(variation.value),
         to: `${featureRoute}/variations#${getVariationVariableId(slug, key)}`,
       });
     for (const key of Object.keys(variation.variableOverrides || {}))
       add([key], {
-        label: `variation ${variation.value} overrides`,
+        kind: "variation",
+        name: String(variation.value),
+        detail: "overrides",
         to: `${featureRoute}/variations#${getVariationOverrideId(slug, key)}`,
       });
   }
@@ -48,7 +51,9 @@ export function getVariableSetters(
       const ruleKey = String(rule?.key || `#${index + 1}`);
       const anchor = slugifyFragment(["rules", environment, ruleKey].filter(Boolean).join("-"));
       const setter = {
-        label: `rule ${ruleKey}${environment ? ` in ${environment}` : ""}`,
+        kind: "rule",
+        name: ruleKey,
+        detail: environment && `in ${environment}`,
         to: `${featureRoute}/rules${environment ? `/${environment}` : ""}#${anchor}`,
       };
       add(
@@ -60,7 +65,9 @@ export function getVariableSetters(
   for (const [environment, entries] of getEnvironmentMap(entity.force)) {
     for (const [index, entry] of (Array.isArray(entries) ? entries : []).entries()) {
       add(Object.keys(entry?.variables || {}), {
-        label: `force #${index + 1}${environment ? ` in ${environment}` : ""}`,
+        kind: "force",
+        name: `#${index + 1}`,
+        detail: environment && `in ${environment}`,
         to: `${featureRoute}/force${environment ? `/${environment}` : ""}`,
       });
     }
@@ -76,7 +83,12 @@ export function FeatureVariablesTab() {
   if (detail.type !== "feature") return <Navigate to=".." replace />;
 
   if (Object.keys(variablesSchema).length === 0) {
-    return <EmptyState title="No variables found" />;
+    return (
+      <EmptyState
+        title="No variables"
+        description="A feature’s variables are values that change with it, such as a label or a limit, without a new release of the application."
+      />
+    );
   }
 
   const readBy = new Map<string, React.ReactNode>();

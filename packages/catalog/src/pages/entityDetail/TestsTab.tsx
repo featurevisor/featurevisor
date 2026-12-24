@@ -4,6 +4,7 @@ import { useCatalog } from "../../context/CatalogContext";
 import { EmptyState } from "../../components/ui";
 import { EntityTests } from "../../components/tests";
 import { RelatedScenarios } from "../../components/testNavigation";
+import { entityLabels } from "../../entityTypes";
 import { groupEntityTests } from "../../testReferences";
 import { useEntityDetail } from "./shared";
 
@@ -23,11 +24,19 @@ export function TestsTab() {
   const groups = groupEntityTests(detail.tests || [], detail);
   return (
     <div className="space-y-10">
-      {!groups.length && <EmptyState title="No test specs found" />}
+      {!groups.length && (
+        <EmptyState
+          title="No tests"
+          description={`A test spec lists contexts and what this ${entityLabels[detail.type].singular.toLowerCase()} should come to in each, and runs before a change is merged.`}
+        />
+      )}
       {groups.map((group) => (
         <section key={group.title} className="space-y-5">
-          <h2 className="text-base font-semibold">
-            {group.title} <span className="text-muted">({group.tests.length})</span>
+          <h2 className="section-title">
+            {group.title}{" "}
+            <span className="ml-1 font-sans text-ui font-normal tabular-nums text-faint">
+              {group.tests.length}
+            </span>
           </h2>
           <EntityTests
             tests={group.tests}

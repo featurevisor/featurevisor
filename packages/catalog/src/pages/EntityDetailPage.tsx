@@ -1,9 +1,10 @@
 import * as React from "react";
-import { Link, Navigate, Outlet, useLocation, useParams } from "react-router-dom";
+import { Link, Navigate, Outlet, useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { CatalogNotFoundError, fetchEntityDetail, fetchIndex, peekEntityDetail } from "../api";
 import {
   decodeRouteSegment,
+  getBasePath,
   entityTypeToPath,
   entityLabels,
   entityPathToType,
@@ -11,21 +12,38 @@ import {
   getEntityRoute,
   isEntityPath,
 } from "../entityTypes";
-import type { CatalogEntityType, EntityDetail } from "../types";
+import type { CatalogEntityType, EntityDetail, EntitySummary } from "../types";
 import {
+  BUTTON_CLASS,
   EmptyState,
   EntityKey,
   OverviewChipLink,
   PageHeader,
   PageSkeleton,
   Tabs,
+  getLead,
 } from "../components/ui";
 import { DependencyMapFullView } from "../components/dependencyMap";
 import { DeprecatedDependencies, LifecycleBanner } from "../components/insights";
-import { useEntityDependencies } from "../components/dependencies";
+import { useEntityDependencies, useSummaryLookup } from "../components/dependencies";
+import { describeDeadline } from "../components/metadata";
+import {
+  getDeadlineClock,
+  getDeadlineLabel,
+  getMostPressingDeadline,
+  getSummaryDeadlines,
+} from "../metadata";
+import { EnvironmentDot, describeEnvironmentStatus } from "../components/EnvironmentDot";
+import { Icon, KindIcon } from "../components/icons";
+import { useCatalog, useRevision } from "../context/CatalogContext";
+import { queryHref } from "../query/link";
+import { whoGetsThisQuery } from "../query/report";
+import { formatFullTimestamp, formatRelative } from "../dates";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { recordRecentEntity } from "../recentEntities";
 import { EditLink } from "../components/editLink";
+import { describePresence } from "../environmentSets";
+import { ENVIRONMENT_PARAM, EnvironmentSwitch, useDetailIn } from "./entityDetail/differences";
 import { countItems } from "./entityDetail/shared";
 import { countSchemaIssues, countSchemaMutations } from "./entityDetail/SchemaTabs";
 import { countUsage } from "./entityDetail/UsageTab";
@@ -115,48 +133,21 @@ function CopyEntityKeyButton(props: { entityKey: string }) {
       <button
         type="button"
         aria-label={label}
-        title={label}
+        data-tip={label}
         onClick={handleCopy}
         className={[
-          "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-faint outline-none transition-all",
+          "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint outline-none transition-[color,background-color,opacity]",
           "opacity-100 md:opacity-0 md:group-hover:opacity-100",
-          "hover:border-border hover:bg-elevated hover:text-text",
-          "focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-primary",
+          "hover:bg-raised hover:text-text",
+          "focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent",
           status === "copied"
-            ? "border-emerald-200 bg-emerald-50 text-emerald-700 !opacity-100"
+            ? "bg-emerald-50 text-emerald-700 !opacity-100"
             : status === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-700 !opacity-100"
-              : "border-border/70 bg-surface",
+              ? "bg-rose-50 text-rose-700 !opacity-100"
+              : "",
         ].join(" ")}
       >
-        {status === "copied" ? (
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.8"
-            className="h-4 w-4"
-          >
-            <path d="m4 10 3.5 3.5L16 5" />
-          </svg>
-        ) : (
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.6"
-            className="h-4 w-4"
-          >
-            <rect x="6.5" y="6.5" width="9" height="9" rx="1.5" />
-            <path d="M13.5 6.5V5A1.5 1.5 0 0 0 12 3.5H5A1.5 1.5 0 0 0 3.5 5v7A1.5 1.5 0 0 0 5 13.5h1.5" />
-          </svg>
-        )}
+        <Icon name={status === "copied" ? "check" : "copy"} className="h-3.5 w-3.5" />
       </button>
       <span className="sr-only" aria-live="polite">
         {status === "copied" ? "Entity key copied" : status === "error" ? "Copy failed" : ""}
@@ -165,24 +156,35 @@ function CopyEntityKeyButton(props: { entityKey: string }) {
   );
 }
 
-function getKeySuggestions(keys: string[], wanted: string) {
-  const needle = wanted.toLowerCase();
+/** Every two letters in a row, which a mistyped or moved key still mostly shares */
+function getLetterPairs(key: string) {
+  const pairs = new Map<string, number>();
+  for (let index = 0; index < key.length - 1; index++) {
+    const pair = key.slice(index, index + 2);
+    pairs.set(pair, (pairs.get(pair) || 0) + 1);
+  }
+  return pairs;
+}
 
+/** How alike two keys need to be, from 0 to 1, for one to be what a reader meant by the other */
+const ALIKE = 0.45;
+
+/** The keys most like the wanted one, or that hold it, or that it holds */
+export function getKeySuggestions(keys: string[], wanted: string) {
+  const needle = wanted.toLowerCase();
+  const wantedPairs = getLetterPairs(needle);
   return keys
     .map((key) => {
       const candidate = key.toLowerCase();
-      let score = 0;
-      if (candidate.includes(needle) || needle.includes(candidate)) score += 3;
-      let prefix = 0;
-      while (
-        prefix < Math.min(candidate.length, needle.length) &&
-        candidate[prefix] === needle[prefix]
-      )
-        prefix += 1;
-      score += Math.min(prefix, 6) / 2;
-      return { key, score };
+      let shared = 0;
+      for (const [pair, times] of getLetterPairs(candidate)) {
+        shared += Math.min(times, wantedPairs.get(pair) || 0);
+      }
+      const holds = candidate.includes(needle) || needle.includes(candidate);
+      const total = Math.max(1, candidate.length + needle.length - 2);
+      return { key, score: (2 * shared) / total + (holds ? 0.5 : 0) };
     })
-    .filter((item) => item.score >= 1.5)
+    .filter((item) => item.score >= ALIKE)
     .sort((left, right) => right.score - left.score || left.key.localeCompare(right.key))
     .slice(0, 5)
     .map((item) => item.key);
@@ -235,6 +237,7 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
     props.entityKey,
   );
   const fullKey = [props.entityKey, ...extra].join("/");
+  const revision = useRevision();
 
   React.useEffect(() => {
     let active = true;
@@ -250,22 +253,26 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
     return () => {
       active = false;
     };
-  }, [props.type, props.entityKey, props.setKey, fullKey, extra.length]);
+  }, [props.type, props.entityKey, props.setKey, fullKey, extra.length, revision]);
 
   if (redirect) return <Navigate to={redirect} replace />;
 
   return (
-    <div className="px-6 py-12 text-center">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-faint">Not found</p>
-      <h1 className="mt-2 text-xl font-semibold text-text">
-        {label.singular} <span className="font-mono">{fullKey}</span> does not exist
+    <div className="page-x flex flex-col items-center py-24 text-center">
+      <p className="caption flex items-center gap-1.5">
+        <KindIcon kind={props.type} className="h-3.5 w-3.5" />
+        Not found
+      </p>
+      <h1 className="page-title mt-2">
+        {label.singular} <span className="font-mono text-[0.92em]">{fullKey}</span> does not exist
       </h1>
       <p className="mt-2 text-sm text-muted">
-        It may have been renamed or removed, or it may belong to another set.
+        It may have been renamed or removed
+        {props.setKey ? ", or it may belong to another set." : "."}
       </p>
       {suggestions.length > 0 && (
         <div className="mt-6">
-          <p className="text-sm text-muted">Did you mean:</p>
+          <p className="caption">Did you mean</p>
           <div className="mt-2 flex flex-wrap justify-center gap-2">
             {suggestions.map((key) => (
               <OverviewChipLink key={key} to={getEntityRoute(props.type, key, props.setKey)}>
@@ -275,10 +282,7 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
           </div>
         </div>
       )}
-      <Link
-        to={getEntityListRoute(props.type, props.setKey)}
-        className="mt-6 inline-flex text-sm font-medium text-primary hover:underline"
-      >
+      <Link to={getEntityListRoute(props.type, props.setKey)} className={`mt-6 ${BUTTON_CLASS}`}>
         Browse all {label.plural.toLowerCase()}
       </Link>
     </div>
@@ -307,18 +311,111 @@ export function EntityDetailPage() {
   );
 }
 
+/**
+ * The line under an entity's key: what it is, whether users get it, a deadline it has missed and
+ * who changed it last. A feature's dot is the one its list row shows.
+ */
+function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
+  const { detail } = props;
+  const summary = useSummaryLookup(props.setKey)(detail);
+  const status = detail.type === "feature" ? describeEnvironmentStatus(summary) : undefined;
+  // A feature's rollout says so for each environment
+  const presence =
+    detail.type === "feature"
+      ? undefined
+      : describePresence(detail.perEnvironment?.versions, detail.environments);
+  const changed = summary?.lastModified;
+
+  return (
+    <span className="block overflow-hidden">
+      <span className="-ml-5 flex flex-wrap items-center">
+        <BylineItem>
+          {detail.type === "test" && "scenario" in detail.entity
+            ? "Scenario"
+            : entityLabels[detail.type].singular}
+        </BylineItem>
+        {status && (
+          <BylineItem>
+            <EnvironmentDot summary={summary} tooltip={false} pulse />
+            {status}
+          </BylineItem>
+        )}
+        {presence && (
+          <BylineItem>{presence.charAt(0).toUpperCase() + presence.slice(1)}</BylineItem>
+        )}
+        {summary && !summary.archived && <OverdueItem summary={summary} />}
+        {changed && (
+          <BylineItem title={formatFullTimestamp(changed.timestamp)}>
+            Changed {formatRelative(changed.timestamp)} by {changed.author}
+          </BylineItem>
+        )}
+      </span>
+    </span>
+  );
+}
+
+/** A part of the byline after its dot, which the byline clips at the start of a line */
+function BylineItem(props: { title?: string; className?: string; children: React.ReactNode }) {
+  return (
+    <span
+      data-tip={props.title}
+      className={`relative inline-flex items-center gap-2 pl-5 before:absolute before:left-2 before:text-faint before:content-['·'] ${props.className || ""}`}
+    >
+      {props.children}
+    </span>
+  );
+}
+
+/** The deadline missed by the most, since its own card is further down the page */
+function OverdueItem(props: { summary: EntitySummary }) {
+  const clock = getDeadlineClock();
+  const pressing = getMostPressingDeadline(getSummaryDeadlines(props.summary), clock);
+  if (!pressing) return null;
+  const view = describeDeadline(pressing.deadline, clock);
+  if (view.status !== "overdue") return null;
+  // The state first, as "Remove overdue" would read as something to press. A name in capitals stays.
+  const label = getDeadlineLabel(pressing.deadline.type).replace(/^[A-Z](?![A-Z])/, (letter) =>
+    letter.toLowerCase(),
+  );
+  return <BylineItem className="font-medium text-rose-700">Overdue: {label}</BylineItem>;
+}
+
+/**
+ * A ready Query report for this feature or global variable: a row per value its conditions
+ * compare, a column per environment, as the product manager's "where is it on?" asks.
+ */
+function WhoGetsThis(props: { type: "feature" | "variable"; entityKey: string; setKey?: string }) {
+  const { manifest } = useCatalog();
+  const query = whoGetsThisQuery(
+    props.type,
+    props.entityKey,
+    manifest.projectConfig.environments || [],
+  );
+  return (
+    <Link to={queryHref(getBasePath(props.setKey), query)} className={BUTTON_CLASS}>
+      <KindIcon kind="query" className="h-3.5 w-3.5 text-faint" />
+      Who gets this?
+    </Link>
+  );
+}
+
 function EntityDetailView() {
   const { entityPath, entityKey, setKey: encodedSetKey } = useParams();
   const setKey = encodedSetKey ? decodeRouteSegment(encodedSetKey) : undefined;
   const decodedEntityKey = entityKey ? decodeRouteSegment(entityKey) : undefined;
   // This view remounts per entity, so the cached detail (if any) is always the right one.
-  const [detail, setDetail] = React.useState<EntityDetail | null>(() =>
+  const [loaded, setDetail] = React.useState<EntityDetail | null>(() =>
     isEntityPath(entityPath) && decodedEntityKey
       ? (peekEntityDetail(entityPathToType[entityPath], decodedEntityKey, setKey) ?? null)
       : null,
   );
+  // The page shows what one environment has, where they do not all have the same
+  const detail = useDetailIn(loaded);
+  const [searchParams] = useSearchParams();
+  const shownIn = searchParams.get(ENVIRONMENT_PARAM);
   const [error, setError] = React.useState<string | null>(null);
   const [notFound, setNotFound] = React.useState(false);
+  const revision = useRevision();
   const dependencies = useEntityDependencies(detail, setKey);
   useDocumentTitle(
     notFound ? "Not found" : decodedEntityKey,
@@ -337,7 +434,10 @@ function EntityDetailView() {
     let active = true;
     fetchEntityDetail(entityPathToType[entityPath], decodedEntityKey, setKey)
       .then((value) => {
-        if (active) setDetail(value);
+        if (!active) return;
+        setDetail(value);
+        setNotFound(false);
+        setError(null);
       })
       .catch((err: Error) => {
         if (!active) return;
@@ -347,7 +447,7 @@ function EntityDetailView() {
     return () => {
       active = false;
     };
-  }, [entityPath, decodedEntityKey, setKey]);
+  }, [entityPath, decodedEntityKey, setKey, revision]);
 
   if (!isEntityPath(entityPath) || !decodedEntityKey) {
     return <Navigate to="/features" replace />;
@@ -372,8 +472,8 @@ function EntityDetailView() {
     );
   }
 
-  // Tabs with nothing to show are disabled and marked "(0)". History is left enabled,
-  // since its entries are only known once they load.
+  // Tabs with nothing to show are faint and cannot be opened. History is left enabled, since its
+  // entries are only known once they load.
   const entity = detail.entity as Record<string, unknown>;
   const tabs = [
     { to: ".", label: "Overview" },
@@ -430,10 +530,21 @@ function EntityDetailView() {
         // A long key breaks between its words, in lines of even length
         title={<EntityKey value={detail.key} className="[text-wrap:balance]" />}
         titleAction={<CopyEntityKeyButton entityKey={detail.key} />}
-        description={
-          type === "test" && "scenario" in detail.entity ? "Scenario" : entityLabels[type].singular
+        lead={getLead(entity.description)}
+        description={<EntityByline detail={detail} setKey={setKey} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <EnvironmentSwitch detail={detail} />
+            {(detail.type === "feature" || detail.type === "variable") && (
+              <WhoGetsThis type={detail.type} entityKey={detail.key} setKey={setKey} />
+            )}
+            <EditLink
+              sourcePath={detail.sourcePath}
+              editLinks={detail.editLinks}
+              perEnvironment={detail.perEnvironment}
+            />
+          </div>
         }
-        actions={<EditLink sourcePath={detail.sourcePath} editLinks={detail.editLinks} />}
       />
       <LifecycleBanner
         type={type}
@@ -444,12 +555,13 @@ function EntityDetailView() {
         }}
       />
       <DeprecatedDependencies detail={detail} setKey={setKey} />
-      <Tabs items={tabs} />
-      <div className="px-6 py-6">
-        {/* Tabs load on demand; keep the header and tab bar in place while one loads. */}
-        <React.Suspense fallback={<PageSkeleton label="Loading tab" variant="timeline" />}>
-          <Outlet context={{ detail, setKey }} />
-        </React.Suspense>
+      {/* Going from tab to tab stays in the environment chosen */}
+      <Tabs
+        items={tabs}
+        search={shownIn ? `?${new URLSearchParams({ [ENVIRONMENT_PARAM]: shownIn })}` : undefined}
+      />
+      <div className="page-x py-6">
+        <Outlet context={{ detail, setKey }} />
       </div>
     </div>
   );

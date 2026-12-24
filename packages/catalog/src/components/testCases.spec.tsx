@@ -61,8 +61,11 @@ function report(failedCase?: number): TestReportResult {
   };
 }
 
-const expanded = (html: string) => (html.match(/aria-expanded="true"/g) || []).length;
-const collapsed = (html: string) => (html.match(/aria-expanded="false"/g) || []).length;
+// Cases are headings, unlike the checks a referenced definition opens
+const expanded = (html: string) =>
+  (html.match(/<h3[^>]*><button[^>]*aria-expanded="true"/g) || []).length;
+const collapsed = (html: string) =>
+  (html.match(/<h3[^>]*><button[^>]*aria-expanded="false"/g) || []).length;
 
 describe("Catalog test cases", () => {
   it("keeps small specs open", () => {

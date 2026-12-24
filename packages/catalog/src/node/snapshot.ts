@@ -318,6 +318,26 @@ export function createCatalogSnapshot<T extends object>(
   });
 }
 
+/** How long a loop may keep the thread to itself */
+const BUSY_MS = 25;
+
+/**
+ * For a long loop to await what it returns, if anything, which lets whatever else waits on this
+ * thread go first now and then. Git, for one, stops working while nobody reads what it writes.
+ */
+export function createPause() {
+  let since = performance.now();
+  return () => {
+    if (performance.now() - since < BUSY_MS) return undefined;
+    return new Promise<void>((resolve) =>
+      setImmediate(() => {
+        since = performance.now();
+        resolve();
+      }),
+    );
+  };
+}
+
 /**
  * Map in input order with at most sixteen active callbacks, stopping on failure.
  * Pass only the item so a datasource read can be supplied directly as the mapper.
@@ -335,8 +355,12 @@ export async function mapLimit<T, R>(
   const results = new Array<R>(items.length);
   let next = 0;
   let failed = false;
+  const pause = createPause();
   const worker = async () => {
     while (!failed && next < items.length) {
+      const pausing = pause();
+      if (pausing) await pausing;
+      if (failed || next >= items.length) return;
       const index = next++;
       try {
         results[index] = await mapper(items[index]);

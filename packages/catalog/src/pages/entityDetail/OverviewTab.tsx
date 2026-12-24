@@ -5,21 +5,21 @@ import { Link } from "react-router-dom";
 import { entityLabels, getBasePath, getEntityRoute } from "../../entityTypes";
 import type { CatalogEntityType, EntityDetail } from "../../types";
 import { useCatalog } from "../../context/CatalogContext";
-import { getInheritedFrom, withInheritedEntries } from "../../environmentInheritance";
-import { sortEnvironmentKeys, useInheritEnvironments } from "./environments";
+import { useCatalogIndex } from "../../useCatalogIndex";
+import { KindIcon } from "../../components/icons";
 import {
   Badge,
   EntityKey,
+  Meter,
   DescriptionField,
   OverviewChip,
   OverviewChipLink,
   OverviewMetaPanel,
   OverviewMetaRow,
   OverviewSection,
+  getLead,
 } from "../../components/ui";
 import { ConditionTree } from "../../components/trees";
-import { queryHref } from "../../query/link";
-import { whoGetsThisQuery } from "../../query/report";
 import { SchemaEmbedOverview, SchemaOverview } from "../../components/schemaFields";
 import {
   SchemaTable,
@@ -53,6 +53,10 @@ import {
   getMetadataEntries,
 } from "../../components/metadata";
 import { getDeadlineClock, getOwners } from "../../metadata";
+import { DifferencesSection, UndoneSection } from "./differences";
+import { RolloutOverview } from "./rollout";
+import { FeaturesReached } from "./reach";
+import { DefaultValue, ValuesOverview } from "./values";
 
 export function OverviewTab() {
   const { detail, setKey } = useEntityDetail();
@@ -67,15 +71,15 @@ export function OverviewTab() {
   const entity = detail.entity as Record<string, unknown>;
 
   return (
-    <div className="space-y-6">
-      {/* A ready Query report of who gets it */}
-      {(detail.type === "feature" || detail.type === "variable") && (
-        <WhoGetsThis type={detail.type} entityKey={detail.key} setKey={setKey} />
-      )}
-      <EntityOverviewMeta detail={detail} entity={entity} setKey={setKey} />
-
-      <DeadlinesSection metadata={entity.metadata} archived={entity.archived === true} />
-
+    <OverviewColumns
+      facts={
+        <>
+          {detail.type === "target" && <TargetSelection entity={entity} setKey={setKey} />}
+          <EntityOverviewMeta detail={detail} entity={entity} setKey={setKey} />
+          <DeadlinesSection metadata={entity.metadata} archived={entity.archived === true} />
+        </>
+      }
+    >
       {(detail.type === "feature" || detail.type === "variable") &&
         entity.conditions !== undefined && (
           <OverviewSection title="Root conditions">
@@ -96,9 +100,16 @@ export function OverviewTab() {
           </OverviewSection>
         )}
 
-      <DescriptionField value={entity.description} showTopDivider={false} />
+      {!getLead(entity.description) && (
+        <DescriptionField value={entity.description} showTopDivider={false} />
+      )}
 
-      {detail.type === "feature" && <FeatureSummary entity={entity} />}
+      {detail.type === "feature" && (
+        <>
+          <RolloutOverview detail={detail} setKey={setKey} />
+          <FeatureVariations variations={entity.variations} />
+        </>
+      )}
 
       {detail.type === "target" && (
         <TargetDefinition detail={detail} entity={entity} setKey={setKey} />
@@ -109,6 +120,12 @@ export function OverviewTab() {
           <ConditionTree conditions={entity.conditions as any} setKey={setKey} />
         </OverviewSection>
       )}
+
+      {detail.type === "variable" && <ValuesOverview detail={detail} />}
+
+      <UndoneSection detail={detail} setKey={setKey} />
+
+      <DifferencesSection detail={detail} setKey={setKey} />
 
       {/* A schema reads as fields, or as choices, with its annotations beside its rules. One that
           embeds reads as the schemas it embeds, each under the environments that embed it. */}
@@ -136,7 +153,15 @@ export function OverviewTab() {
       )}
 
       {detail.type === "attribute" && (
-        <AttributeConditionValues values={detail.conditionValues} setKey={setKey} />
+        <AttributeConditionValues
+          attribute={detail.key}
+          values={detail.conditionValues}
+          setKey={setKey}
+        />
+      )}
+
+      {(detail.type === "segment" || detail.type === "attribute") && (
+        <FeaturesReached detail={detail} setKey={setKey} />
       )}
 
       {detail.type === "variable" && entity.compose !== undefined && (
@@ -162,21 +187,41 @@ export function OverviewTab() {
 
       {detail.type === "variable" && entity.compose === undefined && (
         <>
-          {hasSchemaTableRows(entity as SchemaLike) && (
-            <OverviewSection title="Structure">
-              <SchemaTable schema={entity as SchemaLike} setKey={setKey} />
-            </OverviewSection>
-          )}
-          <OverviewSection title="Default value">
-            <VariableValueView value={entity.defaultValue} />
-          </OverviewSection>
+          <DefaultValue detail={detail} />
           {"disabledValue" in entity && (
             <OverviewSection title="Disabled value">
               <VariableValueView value={entity.disabledValue} />
             </OverviewSection>
           )}
+          {hasSchemaTableRows(entity as SchemaLike) && (
+            <OverviewSection title="Structure">
+              <SchemaTable schema={entity as SchemaLike} setKey={setKey} />
+            </OverviewSection>
+          )}
         </>
       )}
+    </OverviewColumns>
+  );
+}
+
+/**
+ * What a definition says takes the wide column, with the facts about it in a rail beside it.
+ * Where there is no room for both, or one of them is empty, they are one column, facts last.
+ */
+function OverviewColumns(props: { facts: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="@container">
+      <div className="space-y-8 @4xl:has-[>[data-main]:not(:empty)+[data-facts]:not(:empty)]:grid @4xl:grid-cols-[minmax(0,1fr)_minmax(17rem,21rem)] @4xl:gap-10 @4xl:space-y-0">
+        <div data-main className="min-w-0 space-y-8 empty:hidden">
+          {props.children}
+        </div>
+        <div
+          data-facts
+          className="space-y-7 empty:hidden @4xl:[[data-main]:not(:empty)+&]:border-l @4xl:[[data-main]:not(:empty)+&]:border-border @4xl:[[data-main]:not(:empty)+&]:pl-8"
+        >
+          {props.facts}
+        </div>
+      </div>
     </div>
   );
 }
@@ -200,8 +245,6 @@ function DeadlinesSection(props: { metadata: unknown; archived: boolean }) {
     </OverviewSection>
   );
 }
-
-type FeatureRowLike = { percentage?: unknown };
 
 /** What the root gate is checked against, and what an unmet gate returns. */
 function describeRootGate(type: string, entity: Record<string, unknown>) {
@@ -247,7 +290,12 @@ export function CompositionTable(props: {
           <p className="mb-3 text-sm text-muted">{DECODED_JSON_DESCRIPTION}</p>
         )}
         <OverviewMetaRow label="Source">
-          <Link to={getEntityRoute("variable", props.compose, props.setKey)}>{props.compose}</Link>
+          <Link
+            to={getEntityRoute("variable", props.compose, props.setKey)}
+            className="font-mono text-xs text-primary hover:underline"
+          >
+            <EntityKey value={props.compose} />
+          </Link>
         </OverviewMetaRow>
       </OverviewSection>
     );
@@ -260,195 +308,108 @@ export function CompositionTable(props: {
           : "Each property contains its source value."}{" "}
         False and null values do not gate other members.
       </p>
-      <table className="w-full text-left text-sm [overflow-wrap:anywhere]">
-        <thead>
-          <tr>
-            <th>Property</th>
-            <th>Kind</th>
-            <th>Source</th>
-          </tr>
-        </thead>
-        <tbody>
-          {Object.entries(props.compose)
-            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-            .map(([alias, source]) => {
-              const feature = source.feature !== undefined;
-              const key = feature ? source.feature! : source.variable!;
-              const kind = !feature
-                ? props.composedSourceAliases?.includes(alias)
-                  ? "Composed variable"
-                  : "Global variable"
-                : source.variable !== undefined
-                  ? "Feature variable"
-                  : source.variation
-                    ? "Variation"
-                    : "Flag";
-              return (
-                <tr key={alias}>
-                  <td>
-                    <EntityKey value={alias} />
-                  </td>
-                  <td>{kind}</td>
-                  <td>
-                    <Link
-                      to={
-                        getEntityRoute(feature ? "feature" : "variable", key, props.setKey) +
-                        (feature && source.variable !== undefined
-                          ? `/variables#${slugifyFragment(source.variable)}`
-                          : "")
-                      }
-                    >
-                      {key}
-                      {feature && source.variable !== undefined && (
-                        <>
-                          {" "}
-                          / <EntityKey value={source.variable} />
-                        </>
-                      )}
-                    </Link>
-                  </td>
-                </tr>
-              );
-            })}
-        </tbody>
-      </table>
+      <div className="card overflow-x-auto">
+        <table className="w-full text-left text-ui [overflow-wrap:anywhere]">
+          <thead className="caption border-b border-border">
+            <tr>
+              <th className="w-1/3 py-2 pl-4 pr-3 font-normal">Property</th>
+              <th className="px-3 py-2 font-normal">Source</th>
+              <th className="py-2 pl-3 pr-4 text-right font-normal">Kind</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {Object.entries(props.compose)
+              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+              .map(([alias, source]) => {
+                const feature = source.feature !== undefined;
+                const key = feature ? source.feature! : source.variable!;
+                const kind = !feature
+                  ? props.composedSourceAliases?.includes(alias)
+                    ? "Composed variable"
+                    : "Global variable"
+                  : source.variable !== undefined
+                    ? "Feature variable"
+                    : source.variation
+                      ? "Variation"
+                      : "Flag";
+                return (
+                  <tr key={alias}>
+                    <td className="py-2 pl-4 pr-3 align-top font-mono text-xs leading-5 text-text">
+                      <EntityKey value={alias} />
+                    </td>
+                    <td className="px-3 py-2 align-top font-mono text-xs leading-5">
+                      <Link
+                        className="text-primary hover:underline"
+                        to={
+                          getEntityRoute(feature ? "feature" : "variable", key, props.setKey) +
+                          (feature && source.variable !== undefined
+                            ? `/variables#${slugifyFragment(source.variable)}`
+                            : "")
+                        }
+                      >
+                        {key}
+                        {feature && source.variable !== undefined && (
+                          <>
+                            {" "}
+                            / <EntityKey value={source.variable} />
+                          </>
+                        )}
+                      </Link>
+                    </td>
+                    <td className="whitespace-nowrap py-2 pl-3 pr-4 text-right align-top text-muted">
+                      {kind}
+                    </td>
+                  </tr>
+                );
+              })}
+          </tbody>
+        </table>
+      </div>
     </OverviewSection>
   );
 }
 
-/** At a glance summary of a feature, per environment when the project has them. */
-function FeatureSummary(props: { entity: Record<string, unknown> }) {
-  const { entity: authored } = props;
-  const inherit = useInheritEnvironments();
-  const entity = withInheritedEntries(authored, inherit);
-  const rulesByEnvironment = getEnvironmentMap(entity.rules);
-  if (inherit) {
-    rulesByEnvironment.sort(([left], [right]) => sortEnvironmentKeys(left || "", right || ""));
-  }
-  const forceByEnvironment = new Map(getEnvironmentMap(entity.force));
-  const exposeByEnvironment =
-    entity.expose && typeof entity.expose === "object" && !Array.isArray(entity.expose)
-      ? (entity.expose as Record<string, unknown>)
-      : undefined;
-  const variations = Array.isArray(entity.variations)
-    ? (entity.variations as Array<{ value?: unknown; weight?: unknown }>)
+/** How a feature splits those who get it, when it has variations */
+function FeatureVariations(props: { variations: unknown }) {
+  const variations = Array.isArray(props.variations)
+    ? (props.variations as Array<{ value?: unknown; weight?: unknown }>)
     : [];
-  // Projects without environments keep one flat list of rules; show no environment column then.
-  const hasEnvironments = rulesByEnvironment.some(([environment]) => Boolean(environment));
+  if (variations.length === 0) return null;
 
   return (
-    <>
-      {rulesByEnvironment.length > 0 && (
-        <OverviewSection title={hasEnvironments ? "Environments" : "Rollout"}>
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full text-sm">
-              <thead className="bg-elevated text-left text-[11px] font-semibold uppercase tracking-wider text-faint">
-                <tr>
-                  {hasEnvironments && <th className="px-2 py-2 sm:px-3">Environment</th>}
-                  <th className="px-2 py-2 sm:px-3">Rules</th>
-                  <th className="px-2 py-2 sm:px-3">
-                    <span className="sm:hidden">Rollout</span>
-                    <span className="hidden sm:inline">Highest rollout</span>
-                  </th>
-                  <th className="hidden px-2 py-2 sm:table-cell sm:px-3">Forced</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {rulesByEnvironment.map(([environment, rules]) => {
-                  const rows = Array.isArray(rules) ? (rules as FeatureRowLike[]) : [];
-                  const highest = rows.reduce(
-                    (max, row) =>
-                      typeof row.percentage === "number" ? Math.max(max, row.percentage) : max,
-                    0,
-                  );
-                  const force = forceByEnvironment.get(environment);
-                  const forced = Array.isArray(force) ? force.length : 0;
-                  const exposed = environment
-                    ? exposeByEnvironment?.[environment]
-                    : entity.expose === false
-                      ? false
-                      : undefined;
-                  const rulesPath = environment ? `rules/${environment}` : "rules";
-                  const notExposed = exposed === false && (
-                    <span className="ml-2">
-                      <Badge tone="warning">not exposed</Badge>
-                    </span>
-                  );
-
-                  return (
-                    <tr key={environment || "all"}>
-                      {hasEnvironments && (
-                        <td className="px-2 py-2 font-medium sm:px-3">
-                          <Link to={rulesPath} className="text-primary hover:underline">
-                            {environment}
-                          </Link>
-                          {getInheritedFrom(authored.rules, environment, inherit) && (
-                            <span className="ml-2">
-                              <Badge>inherited</Badge>
-                            </span>
-                          )}
-                          {notExposed}
-                        </td>
-                      )}
-                      <td className="px-2 py-2 text-muted sm:px-3">
-                        {hasEnvironments ? (
-                          rows.length
-                        ) : (
-                          <>
-                            <Link
-                              to={rulesPath}
-                              className="font-medium text-primary hover:underline"
-                            >
-                              {rows.length} {rows.length === 1 ? "rule" : "rules"}
-                            </Link>
-                            {notExposed}
-                          </>
-                        )}
-                      </td>
-                      <td className="px-2 py-2 sm:px-3">
-                        <div className="flex items-center gap-2">
-                          <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 sm:block">
-                            <div
-                              className="h-full rounded-full bg-emerald-500"
-                              style={{ width: `${highest}%` }}
-                            />
-                          </div>
-                          <span className="text-xs text-muted">{highest}%</span>
-                        </div>
-                      </td>
-                      <td className="hidden px-2 py-2 sm:px-3 text-muted sm:table-cell">
-                        {forced}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </OverviewSection>
-      )}
-
-      {variations.length > 0 && (
-        <OverviewSection title="Variations">
-          <AllocationBar
-            items={variations.map((variation) => ({
-              label: <span className="font-mono">{String(variation.value)}</span>,
-              weight: Number(variation.weight) || 0,
-            }))}
-          />
-        </OverviewSection>
-      )}
-    </>
+    <OverviewSection
+      title="Variations"
+      action={
+        <Link to="variations" className="text-ui text-primary hover:underline">
+          What each sets
+        </Link>
+      }
+    >
+      <div className="card p-4">
+        <AllocationBar
+          items={variations.map((variation) => ({
+            label: <span className="font-mono text-xs">{String(variation.value)}</span>,
+            weight: Number(variation.weight) || 0,
+          }))}
+        />
+      </div>
+    </OverviewSection>
   );
 }
 
 function TargetPatternChips(props: {
-  type: "feature" | "variable";
+  type: "feature" | "variable" | "schema";
   value: unknown;
   setKey?: string;
 }) {
+  const icon = <KindIcon kind={props.type} className="mr-1.5 h-3.5 w-3.5 shrink-0 text-faint" />;
   if (props.value === "*") {
-    return <OverviewChip>all</OverviewChip>;
+    return (
+      <OverviewChip>
+        {icon}
+        all {entityLabels[props.type].plural.toLowerCase()}
+      </OverviewChip>
+    );
   }
 
   const patterns = asStringArray(props.value) || [];
@@ -458,11 +419,15 @@ function TargetPatternChips(props: {
       {patterns.map((pattern) =>
         pattern.includes("*") ? (
           <OverviewChip key={pattern} className="font-mono">
+            {icon}
             {pattern}
           </OverviewChip>
         ) : (
           <OverviewChipLink key={pattern} to={getEntityRoute(props.type, pattern, props.setKey)}>
-            {pattern}
+            {icon}
+            <span className="min-w-0">
+              <EntityKey value={pattern} />
+            </span>
           </OverviewChipLink>
         ),
       )}
@@ -513,7 +478,7 @@ function TargetTags(props: { entity: Record<string, unknown>; setKey?: string })
       {values.map((value, index) => (
         <React.Fragment key={`${value}-${index}`}>
           {index > 0 && operator && (
-            <span className="text-[10px] font-semibold uppercase text-faint">{operator}</span>
+            <span className="text-2xs font-medium text-faint">{operator}</span>
           )}
           <TagChip tag={value} list="features" setKey={props.setKey} />
         </React.Fragment>
@@ -527,93 +492,177 @@ function formatKilobytes(bytes: number) {
   return `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} kB`;
 }
 
+/** What a target selects by, for the rail beside what that comes to */
+function TargetSelection(props: { entity: Record<string, unknown>; setKey?: string }) {
+  const { entity, setKey } = props;
+  const patterns = (action: "include" | "exclude") =>
+    (["feature", "variable", "schema"] as const)
+      .map((type) => ({ type, value: entity[`${action}${entityLabels[type].plural}`] }))
+      .filter(({ value }) => value !== undefined);
+  const engines = (entity.engines as { featurevisor?: unknown } | undefined)?.featurevisor;
+  const selects =
+    Boolean(entity.tag || entity.tags) ||
+    patterns("include").length > 0 ||
+    patterns("exclude").length > 0;
+
+  return (
+    <OverviewSection title="Selection">
+      {!selects && <p className="mb-2 text-ui text-muted">Every feature and variable</p>}
+      <OverviewMetaPanel>
+        <TargetTags entity={entity} setKey={setKey} />
+        {(["include", "exclude"] as const).map((action) => {
+          const listed = patterns(action);
+          return listed.length === 0 ? null : (
+            <OverviewMetaRow key={action} label={action === "include" ? "Includes" : "Excludes"}>
+              {listed.map(({ type, value }) => (
+                <TargetPatternChips key={type} type={type} value={value} setKey={setKey} />
+              ))}
+            </OverviewMetaRow>
+          );
+        })}
+        {entity.includeAnnotations === false && (
+          <OverviewMetaRow label="Annotations">
+            <span className="text-muted">left out of its schemas</span>
+          </OverviewMetaRow>
+        )}
+        {engines !== undefined && (
+          <OverviewMetaRow label="Engines">
+            <OverviewChip>{`featurevisor ${String(engines)}`}</OverviewChip>
+          </OverviewMetaRow>
+        )}
+        {entity.schemaVersion !== undefined ? (
+          <OverviewMetaRow label="Schema version">
+            <OverviewChip>{String(entity.schemaVersion)}</OverviewChip>
+            {entity.schemaVersion === "2" ? (
+              <span className="text-xs text-muted">
+                Converted for <code>@featurevisor/sdk</code> v3
+              </span>
+            ) : null}
+          </OverviewMetaRow>
+        ) : null}
+      </OverviewMetaPanel>
+    </OverviewSection>
+  );
+}
+
+/** What a target comes to: how much of the project it carries, and the datafiles built from it */
 function TargetDefinition(props: {
   detail: EntityDetail;
   entity: Record<string, unknown>;
   setKey?: string;
 }) {
-  const { entity, setKey } = props;
-  const features = props.detail.relationships?.features || [];
-  const variables = props.detail.relationships?.variables || [];
-  const segments = props.detail.relationships?.segments || [];
+  const { entity } = props;
+  const { index } = useCatalogIndex(props.setKey);
   const pulledIn = Object.keys(props.detail.contentPulledIn || {}).length;
-  const count = (length: number, noun: string) => `${length} ${noun}${length === 1 ? "" : "s"}`;
   const hasContext =
     entity.context && typeof entity.context === "object" && Object.keys(entity.context).length > 0;
-  const rows = [
-    ["Include features", "feature", entity.includeFeatures],
-    ["Exclude features", "feature", entity.excludeFeatures],
-    ["Include variables", "variable", entity.includeVariables],
-    ["Exclude variables", "variable", entity.excludeVariables],
-  ] as const;
+  const contents = (["feature", "variable", "segment"] as const).map((type) => ({
+    type,
+    count: props.detail.relationships?.[`${type}s`]?.length || 0,
+    total: index?.entities[type]?.filter((item) => !item.archived).length || 0,
+  }));
+  const datafiles = props.detail.datafiles || [];
+  const largest = Math.max(...datafiles.map((datafile) => datafile.bytes), 1);
 
   return (
     <>
-      <OverviewSection title="Selection">
-        <OverviewMetaPanel>
-          <TargetTags entity={entity} setKey={props.setKey} />
-          {rows.map(([label, type, value]) =>
-            value === undefined ? null : (
-              <OverviewMetaRow key={label} label={label}>
-                <TargetPatternChips type={type} value={value} setKey={setKey} />
-              </OverviewMetaRow>
-            ),
+      <OverviewSection
+        title="Contents"
+        action={
+          <Link to="contents" className="text-ui text-primary hover:underline">
+            Everything in it
+          </Link>
+        }
+      >
+        <ul className="card divide-y divide-border">
+          {contents
+            .filter(({ count, total }) => count > 0 || total > 0)
+            .map(({ type, count, total }) => (
+              <MeterRow
+                key={type}
+                label={
+                  <>
+                    <KindIcon kind={type} className="h-4 w-4 text-faint" />
+                    {entityLabels[type].plural}
+                  </>
+                }
+                share={total > 0 ? (count / total) * 100 : 100}
+                value={count}
+                note={total > count ? `of ${total}` : total > 0 ? "all" : undefined}
+              />
+            ))}
+          {pulledIn > 0 && (
+            <li
+              className="px-4 py-2.5 text-xs text-muted"
+              data-tip="The Target does not select them, but entities it selects depend on them."
+            >
+              {pulledIn} pulled in as {pulledIn === 1 ? "a dependency" : "dependencies"}
+            </li>
           )}
-          <OverviewMetaRow label="Resolves to">
-            <Link to="contents" className="text-sm font-medium text-primary hover:underline">
-              {count(features.length, "feature")}, {count(variables.length, "variable")},{" "}
-              {count(segments.length, "segment")}
-            </Link>
-            {pulledIn > 0 && (
-              <span
-                className="text-xs text-muted"
-                title="The Target does not select them, but entities it selects depend on them."
-              >
-                {pulledIn} pulled in as {pulledIn === 1 ? "a dependency" : "dependencies"}
-              </span>
-            )}
-          </OverviewMetaRow>
-          {entity.schemaVersion !== undefined ? (
-            <OverviewMetaRow label="Schema version">
-              <OverviewChip>{String(entity.schemaVersion)}</OverviewChip>
-              {entity.schemaVersion === "2" ? (
-                <span className="text-xs text-muted">
-                  Converted for <code>@featurevisor/sdk</code> v3
-                </span>
-              ) : null}
-            </OverviewMetaRow>
-          ) : null}
-          {props.detail.datafiles?.length ? (
-            <OverviewMetaRow label="Estimated size">
-              <span className="flex flex-col gap-1 text-sm text-text">
-                {props.detail.datafiles.map((datafile) => (
-                  <span key={datafile.environment ?? ""}>
-                    {datafile.environment && (
-                      <span className="mr-2 text-muted">{datafile.environment}</span>
-                    )}
-                    <span title="Built by Core for this Target. The revision is a placeholder, so the real file can differ slightly.">
-                      about {formatKilobytes(datafile.bytes)}
-                    </span>
-                    <span
-                      className="text-muted"
-                      title="Gzip at its default level. Your host may compress differently."
-                    >
-                      {" "}
-                      (about {formatKilobytes(datafile.gzipBytes)} gzipped)
-                    </span>
-                  </span>
-                ))}
-              </span>
-            </OverviewMetaRow>
-          ) : null}
-        </OverviewMetaPanel>
+        </ul>
       </OverviewSection>
+      {datafiles.length > 0 && (
+        <OverviewSection title={datafiles.length === 1 ? "Datafile" : "Datafiles"}>
+          {/* A bar compares datafiles, so one of them is only its size */}
+          {datafiles.length === 1 ? (
+            <DatafileSize datafile={datafiles[0]} />
+          ) : (
+            <ul className="card divide-y divide-border">
+              {datafiles.map((datafile) => (
+                <MeterRow
+                  key={datafile.environment ?? ""}
+                  label={<span className="font-mono text-xs">{datafile.environment}</span>}
+                  share={(datafile.bytes / largest) * 100}
+                  value={formatKilobytes(datafile.bytes)}
+                  note={`${formatKilobytes(datafile.gzipBytes)} gzipped`}
+                />
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-xs text-faint">
+            Estimated. The revision is a placeholder, and your host may compress differently.
+          </p>
+        </OverviewSection>
+      )}
       {hasContext ? (
         <OverviewSection title="Context">
+          <p className="mb-2 text-ui text-muted">
+            Known when the datafile is built, so conditions on it are settled then.
+          </p>
           <VariableValueView value={entity.context} />
         </OverviewSection>
       ) : null}
     </>
+  );
+}
+
+function DatafileSize(props: { datafile: NonNullable<EntityDetail["datafiles"]>[number] }) {
+  const { environment, bytes, gzipBytes } = props.datafile;
+  return (
+    <p className="text-ui tabular-nums text-muted">
+      {environment && <span className="mr-3 font-mono text-xs text-text">{environment}</span>}
+      <span className="text-text">{formatKilobytes(bytes)}</span>, {formatKilobytes(gzipBytes)}{" "}
+      gzipped
+    </p>
+  );
+}
+
+/** A name, how much of the whole it is, and the amount, in three lanes that line up */
+function MeterRow(props: {
+  label: React.ReactNode;
+  share: number;
+  value: React.ReactNode;
+  note?: React.ReactNode;
+}) {
+  return (
+    <li className="grid grid-cols-[8rem_minmax(0,1fr)_9rem] items-center gap-4 px-4 py-2.5 text-ui leading-5">
+      <span className="flex min-w-0 items-center gap-2 text-text">{props.label}</span>
+      <Meter value={props.share} />
+      <span className="whitespace-nowrap tabular-nums text-text">
+        {props.value}
+        {props.note && <span className="ml-1.5 text-muted">{props.note}</span>}
+      </span>
+    </li>
   );
 }
 
@@ -629,7 +678,7 @@ function EntityStatusBadges(props: { entity: Record<string, unknown> }) {
 
   return (
     <div className="flex flex-wrap gap-2">
-      {props.entity.archived === true && <Badge tone="danger">archived</Badge>}
+      {props.entity.archived === true && <Badge>archived</Badge>}
       {props.entity.deprecated === true && <Badge tone="warning">deprecated</Badge>}
       {props.entity.promotable === false && <Badge>not promotable</Badge>}
     </div>
@@ -1065,46 +1114,25 @@ function UsedByRow(props: { detail: EntityDetail; dependencies: EntityDependenci
   return (
     <OverviewMetaRow label="Used by">
       {reachText ? (
-        <Link to="usage" className="text-sm text-primary hover:underline">
+        <Link to="usage" className="text-ui leading-6 text-primary hover:underline">
           {reachText}
         </Link>
       ) : delivered ? (
-        <span className="text-sm text-text">Applications, through its Targets</span>
+        <span className="text-ui leading-6 text-text">Applications, through its Targets</span>
       ) : embedded ? (
-        <span className="text-sm text-text">Applications, through the schemas that embed it</span>
+        <span className="text-ui leading-6 text-text">
+          Applications, through the schemas that embed it
+        </span>
       ) : (
         <Badge>unused</Badge>
       )}
       {showDirect && (
-        <span className="text-xs text-muted">
+        <span className="basis-full text-xs leading-5 text-muted">
           {reachText
             ? `directly by ${directText}`
             : `only referred to by ${directText} that no feature or variable uses`}
         </span>
       )}
     </OverviewMetaRow>
-  );
-}
-
-/**
- * A ready Query report for this feature or global variable: a row per value its conditions
- * compare, a column per environment, as the product manager's "where is it on?" asks.
- */
-function WhoGetsThis(props: { type: "feature" | "variable"; entityKey: string; setKey?: string }) {
-  const { manifest } = useCatalog();
-  const query = whoGetsThisQuery(
-    props.type,
-    props.entityKey,
-    manifest.projectConfig.environments || [],
-  );
-  return (
-    <div className="-mb-3 flex justify-end">
-      <Link
-        to={queryHref(getBasePath(props.setKey), query)}
-        className="text-xs font-medium text-primary hover:underline"
-      >
-        Who gets this?
-      </Link>
-    </div>
   );
 }

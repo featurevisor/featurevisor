@@ -1,0 +1,263 @@
+import * as React from "react";
+import { Link } from "react-router-dom";
+
+import type { Rollout } from "../../types";
+import { describeConditions, parseConditions } from "../../components/conditionExpression";
+import {
+  describeRollout,
+  formatPercentage,
+  NoRollout,
+  RolloutValue,
+  Ticks,
+} from "../../components/rollout";
+import { Badge, EntityKey, OverviewSection } from "../../components/ui";
+import { Icon } from "../../components/icons";
+import { useSummaryLookup } from "../../components/dependencies";
+import { useCatalog } from "../../context/CatalogContext";
+import { getInheritedFrom, withInheritedEntries } from "../../environmentInheritance";
+import { getAbsence, type Absence } from "../../environmentSets";
+import { compareEnvironments } from "../../environmentOrder";
+import type { EntityDetail } from "../../types";
+import { useInheritEnvironments } from "./environments";
+import { getEnvironmentMap, isEveryoneSelector } from "./shared";
+
+interface RuleRow {
+  key?: string;
+  conditions?: unknown;
+  percentage?: number;
+  variation?: unknown;
+}
+
+/** Rules an environment shows before the rest are left to the Rules tab */
+const RULE_LIMIT = 6;
+
+/** What the rules alone give, for a reader whose index has not arrived or says nothing */
+function readRollout(rules: RuleRow[], gated: boolean): Rollout {
+  const highest = Math.max(0, ...rules.map((rule) => rule.percentage || 0));
+  const last = rules.find((rule) => isEveryoneSelector(rule.conditions));
+  return [gated ? 0 : last?.percentage || 0, highest];
+}
+
+/**
+ * How far a feature is rolled out in each environment, by the index's own reading, which counts
+ * what the features it requires let through.
+ */
+export function useRollouts(detail: EntityDetail, setKey?: string) {
+  const { manifest } = useCatalog();
+  const summary = useSummaryLookup(setKey)(detail);
+  const environments = manifest.projectConfig.environments;
+
+  return (environment: string | undefined, rules: RuleRow[]): Rollout => {
+    const position = environment ? (environments?.indexOf(environment) ?? -1) : 0;
+    return (
+      summary?.rollouts?.[position] ||
+      readRollout(rules, (detail.entity as { conditions?: unknown }).conditions !== undefined)
+    );
+  };
+}
+
+/** Who a rule is for, in words. After other rules, everyone is whoever they left. */
+export function describeWho(rule: Pick<RuleRow, "conditions">, index: number) {
+  if (isEveryoneSelector(rule.conditions)) return index === 0 ? "Everyone" : "Everyone else";
+  const node = parseConditions(rule.conditions);
+  return node ? describeConditions(node) : undefined;
+}
+
+/** Features whose rollout has lit up since the page was opened */
+const litFeatures = new Set<string>();
+
+/** Whether a feature is seen for the first time, as coming back to it from another tab is not */
+function useFirstSight(key: string) {
+  const [first] = React.useState(() => !litFeatures.has(key));
+  React.useEffect(() => {
+    litFeatures.add(key);
+  }, [key]);
+  return first;
+}
+
+/**
+ * Who gets a feature and how many of them, an environment after another as a change travels. The
+ * rules' ticks share one column, so the eye follows a rollout down the page.
+ */
+export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }) {
+  const { detail, setKey } = props;
+  const authored = detail.entity as Record<string, unknown>;
+  const inherit = useInheritEnvironments();
+  const rolloutOf = useRollouts(detail, setKey);
+  const isFirstSight = useFirstSight(`${setKey || ""}/${detail.key}`);
+  const entity = withInheritedEntries(authored, inherit);
+  const compare = compareEnvironments(detail.environments);
+  const absenceIn = (environment?: string) =>
+    getAbsence(detail.perEnvironment?.versions, detail.environments, environment);
+  const rulesByEnvironment = [
+    ...getEnvironmentMap(entity.rules),
+    ...(detail.environments || [])
+      .filter((environment) => absenceIn(environment))
+      .map((environment): [string, unknown] => [environment, undefined]),
+  ].sort(([left], [right]) => compare(left, right));
+  const forceByEnvironment = new Map(getEnvironmentMap(entity.force));
+  const isExposed = (environment?: string) => {
+    const expose = entity.expose as Record<string, unknown> | boolean | undefined;
+    return !(
+      expose === false ||
+      (environment && expose && typeof expose === "object" && expose[environment] === false)
+    );
+  };
+
+  if (rulesByEnvironment.length === 0) return null;
+
+  return (
+    <OverviewSection title="Rollout">
+      <div className="card @container divide-y divide-border">
+        {rulesByEnvironment.map(([environment, value]) => {
+          const absence = absenceIn(environment);
+          if (absence) {
+            return (
+              <AbsentEnvironment key={environment} environment={environment!} absence={absence} />
+            );
+          }
+          const rules = (Array.isArray(value) ? value : []) as RuleRow[];
+          const rollout = rolloutOf(environment, rules);
+          const force = forceByEnvironment.get(environment);
+          const forced = Array.isArray(force) ? force.length : 0;
+          const inheritedFrom = getInheritedFrom(authored.rules, environment, inherit);
+          const exposed = isExposed(environment);
+          // Its own rules would let users in, so what it requires is what keeps them out
+          const heldBack = exposed && rollout[1] === 0 && readRollout(rules, false)[1] > 0;
+          const rulesPath = environment ? `rules/${environment}` : "rules";
+          const shown = rules.slice(0, RULE_LIMIT);
+
+          return (
+            <section
+              key={environment || "all"}
+              aria-label={environment}
+              className="grid gap-x-8 gap-y-4 p-4 @2xl:grid-cols-[9.8125rem_minmax(0,1fr)]"
+            >
+              <div data-tip={describeRollout(rollout, environment)}>
+                <div className="flex w-[157px] items-baseline justify-between gap-3 leading-6">
+                  {environment ? (
+                    <Link
+                      to={rulesPath}
+                      translate="no"
+                      className="min-w-0 truncate rounded font-mono text-ui font-medium text-text outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      {environment}
+                    </Link>
+                  ) : (
+                    <span className="text-ui text-muted">All users</span>
+                  )}
+                  <RolloutValue rollout={rollout} className="text-ui font-medium" />
+                </div>
+                <Ticks
+                  everyone={rollout[0]}
+                  highest={rollout[1]}
+                  size="lg"
+                  animate={isFirstSight}
+                  className="mt-1"
+                />
+                {(inheritedFrom || !exposed || forced > 0) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-muted">
+                    {!exposed && <Badge tone="warning">not exposed</Badge>}
+                    {inheritedFrom && <span>Rules from {inheritedFrom}</span>}
+                    {forced > 0 && (
+                      <Link
+                        to={environment ? `force/${environment}` : "force"}
+                        className="rounded outline-none transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        {forced} forced {forced === 1 ? "entry" : "entries"}
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="min-w-0">
+                {heldBack && (
+                  <p className="mb-2 flex items-start gap-2 text-ui leading-5 text-muted">
+                    <Icon name="warning" className="mt-0.5 h-4 w-4 text-warning" />
+                    Off whatever its rules say, as something it requires is never met here.
+                  </p>
+                )}
+                {rules.length === 0 ? (
+                  <p className="text-ui leading-6 text-faint">No rules, so nobody gets it.</p>
+                ) : (
+                  <ol className="space-y-1.5">
+                    {shown.map((rule, index) => (
+                      <li
+                        key={rule.key || index}
+                        className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,1.6fr)_auto]"
+                      >
+                        <span className="min-w-0 font-mono text-ui leading-6 text-text [overflow-wrap:anywhere]">
+                          <EntityKey value={String(rule.key || `#${index + 1}`)} />
+                        </span>
+                        <RuleWho rule={rule} index={index} />
+                        <span className="col-start-2 row-start-1 flex h-6 items-center gap-2 @md:col-start-3">
+                          <Ticks everyone={rule.percentage || 0} />
+                          <span
+                            className={`w-9 pt-px text-xs tabular-nums ${rule.percentage ? "text-text" : "text-faint"}`}
+                          >
+                            {formatPercentage(rule.percentage || 0)}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {rules.length > RULE_LIMIT && (
+                  <Link
+                    to={rulesPath}
+                    className="mt-2 inline-block text-ui leading-5 text-primary hover:underline"
+                  >
+                    {rules.length - RULE_LIMIT} more{" "}
+                    {rules.length - RULE_LIMIT === 1 ? "rule" : "rules"}
+                  </Link>
+                )}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </OverviewSection>
+  );
+}
+
+/** An environment that does not have the feature, in the place its rollout takes once it does */
+const ABSENCE_SENTENCES: Record<Absence, (environment: string) => string> = {
+  yet: (environment) => `Not promoted to ${environment} yet.`,
+  gone: (environment) => `Not defined in ${environment}.`,
+  removed: (environment) => `Taken out of ${environment}.`,
+};
+
+function AbsentEnvironment(props: { environment: string; absence: Absence }) {
+  return (
+    <section
+      aria-label={props.environment}
+      className="grid gap-x-8 gap-y-1 p-4 text-ui leading-6 @2xl:grid-cols-[9.8125rem_minmax(0,1fr)]"
+    >
+      <div className="flex w-[157px] items-baseline justify-between gap-3">
+        <span translate="no" className="min-w-0 truncate font-mono text-muted">
+          {props.environment}
+        </span>
+        <NoRollout absence={props.absence} />
+      </div>
+      <p className="text-faint">{ABSENCE_SENTENCES[props.absence](props.environment)}</p>
+    </section>
+  );
+}
+
+function RuleWho(props: { rule: RuleRow; index: number }) {
+  const who = describeWho(props.rule, props.index);
+  const variation = props.rule.variation;
+  const text = [who, variation !== undefined && `gets ${String(variation)}`]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <span
+      data-tip={text}
+      data-tip-cut=""
+      className="col-span-2 row-start-2 min-w-0 truncate text-ui leading-6 text-muted @md:col-span-1 @md:col-start-2 @md:row-start-1"
+    >
+      {text}
+    </span>
+  );
+}

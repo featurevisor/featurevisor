@@ -37,6 +37,7 @@ import {
   SegmentKey,
   AttributeKey,
   Conditions,
+  ExistingFeature,
   ExistingState,
   FeatureKey,
   Allocation,
@@ -52,6 +53,7 @@ import {
   findDisallowedCheckOperators,
 } from "../linter/comparisonOperators";
 import { Datasource, FilesystemAdapter, getExistingStateFilePath } from "../datasource";
+import type { BuildCache, BuiltFeature } from "./buildCache";
 import { createDatafileHasher, generateHashForDatafile, refreshDatafileHashes } from "./hashes";
 import {
   buildSchemasSection,
@@ -289,6 +291,8 @@ export interface BuildOptions {
    * definitions. It depends only on those definitions, never on the Target or environment.
    */
   dependencyGraph?: Map<string, Set<string>>;
+  /** Where what features are built into is kept, when a caller builds the same ones repeatedly. */
+  cache?: BuildCache;
 }
 
 export async function buildDatafile(
@@ -401,6 +405,7 @@ export async function buildDatafile(
       // Schema file may be invalid; skip for datafile build
     }
   }
+  const keptFeatures = options.cache?.getFeatures(options.environment, writtenSchemas);
   const schemasByKey: Record<string, Schema> = {};
   for (const key of Object.keys(writtenSchemas)) {
     try {
@@ -659,182 +664,203 @@ export async function buildDatafile(
         }
       }
 
-      collectConditions(parsedFeature.conditions);
-      for (const parsedRule of rules) collectConditions(parsedRule.conditions);
+      const savedState = rulesInheritedFrom
+        ? inheritedState?.features[featureKey]
+        : existingState.features[featureKey];
+      const buildFeature = (): BuiltFeature => {
+        const segmentKeys = new Set<SegmentKey>();
+        const attributeKeys = new Set<AttributeKey>();
+        const collect = (conditions: Conditions | undefined) => {
+          const references = getConditionReferences(conditions);
+          references.segments.forEach((key) => segmentKeys.add(key));
+          references.attributes.forEach((key) => attributeKeys.add(key));
+        };
+        collect(parsedFeature.conditions);
+        for (const parsedRule of rules) collect(parsedRule.conditions);
 
-      const feature: Feature = {
-        key: featureKey,
-        deprecated: parsedFeature.deprecated === true ? true : undefined,
-        bucketBy: parsedFeature.bucketBy || projectConfig.defaultBucketBy,
-        conditions: compileConditions(parsedFeature.conditions, projectConfig.stringify),
-        disabledVariationValue: parsedFeature.disabledVariationValue,
-        variations: Array.isArray(parsedFeature.variations)
-          ? parsedFeature.variations.map((variation: Variation) => {
-              const mappedVariation: any = {
-                value: variation.value,
-                weight: variation.weight, // @NOTE: added so state files can maintain weight info, but datafiles don't need this. find a way to remove it from datafiles later
-                variables: resolveMutationsForMultipleVariables(
-                  parsedFeature.variablesSchema,
-                  variation.variables,
-                ),
-                // A new object, filled below in the same key order. Writing into the
-                // authored one would change the input for every later Target build.
-                variableOverrides: variation.variableOverrides ? {} : variation.variableOverrides,
-              };
+        const feature: Feature = {
+          key: featureKey,
+          deprecated: parsedFeature.deprecated === true ? true : undefined,
+          bucketBy: parsedFeature.bucketBy || projectConfig.defaultBucketBy,
+          conditions: compileConditions(parsedFeature.conditions, projectConfig.stringify),
+          disabledVariationValue: parsedFeature.disabledVariationValue,
+          variations: Array.isArray(parsedFeature.variations)
+            ? parsedFeature.variations.map((variation: Variation) => {
+                const mappedVariation: any = {
+                  value: variation.value,
+                  weight: variation.weight, // @NOTE: added so state files can maintain weight info, but datafiles don't need this. find a way to remove it from datafiles later
+                  variables: resolveMutationsForMultipleVariables(
+                    parsedFeature.variablesSchema,
+                    variation.variables,
+                  ),
+                  // A new object, filled below in the same key order. Writing into the
+                  // authored one would change the input for every later Target build.
+                  variableOverrides: variation.variableOverrides ? {} : variation.variableOverrides,
+                };
 
-              if (variation.variableOverrides) {
-                const variableOverrides = variation.variableOverrides;
-                const variableKeys = Object.keys(variableOverrides);
+                if (variation.variableOverrides) {
+                  const variableOverrides = variation.variableOverrides;
+                  const variableKeys = Object.keys(variableOverrides);
 
-                for (const variableKey of variableKeys) {
-                  const baseValue = mappedVariation.variables
-                    ? mappedVariation.variables[variableKey]
-                    : undefined;
+                  for (const variableKey of variableKeys) {
+                    const baseValue = mappedVariation.variables
+                      ? mappedVariation.variables[variableKey]
+                      : undefined;
 
-                  mappedVariation.variableOverrides[variableKey] = variableOverrides[
-                    variableKey
-                  ].map((override: VariableOverride) =>
+                    mappedVariation.variableOverrides[variableKey] = variableOverrides[
+                      variableKey
+                    ].map((override: VariableOverride) =>
+                      buildFeatureVariableOverride(
+                        override,
+                        variableKey,
+                        parsedFeature.variablesSchema,
+                        baseValue,
+                        projectConfig,
+                        segmentKeys,
+                        attributeKeys,
+                      ),
+                    );
+                  }
+                }
+
+                return mappedVariation;
+              })
+            : undefined,
+          traffic: getTraffic(
+            parsedFeature.variations,
+            rules,
+            savedState,
+            featureKey,
+            projectConfig.adapter === FilesystemAdapter ||
+              projectConfig.adapter?.prototype instanceof FilesystemAdapter
+              ? path.relative(
+                  datasource.getRootDirectoryPath() || process.cwd(),
+                  getExistingStateFilePath(
+                    projectConfig,
+                    rulesInheritedFrom ?? options.environment,
+                  ),
+                )
+              : undefined,
+          ).map((t: Traffic) => {
+            const resolvedVariables = resolveMutationsForMultipleVariables(
+              parsedFeature.variablesSchema,
+              t.variables,
+            );
+
+            let resolvedVariableOverrides = t.variableOverrides;
+
+            if (t.variableOverrides) {
+              resolvedVariableOverrides = {};
+              const variableKeys = Object.keys(t.variableOverrides);
+
+              for (const variableKey of variableKeys) {
+                const overrides = t.variableOverrides[variableKey];
+                const baseValue = resolvedVariables ? resolvedVariables[variableKey] : undefined;
+
+                resolvedVariableOverrides[variableKey] = overrides.map(
+                  (override: VariableOverride) =>
                     buildFeatureVariableOverride(
                       override,
                       variableKey,
                       parsedFeature.variablesSchema,
                       baseValue,
                       projectConfig,
-                      segmentKeysUsedByTag,
-                      attributeKeysUsedByTag,
+                      segmentKeys,
+                      attributeKeys,
                     ),
-                  );
-                }
+                );
               }
+            }
 
-              return mappedVariation;
-            })
-          : undefined,
-        traffic: getTraffic(
-          parsedFeature.variations,
-          rules,
-          rulesInheritedFrom
-            ? inheritedState?.features[featureKey]
-            : existingState.features[featureKey],
-          featureKey,
-          projectConfig.adapter === FilesystemAdapter ||
-            projectConfig.adapter?.prototype instanceof FilesystemAdapter
-            ? path.relative(
-                datasource.getRootDirectoryPath() || process.cwd(),
-                getExistingStateFilePath(projectConfig, rulesInheritedFrom ?? options.environment),
-              )
+            return {
+              ...t,
+              variables: resolvedVariables,
+              variableOverrides: resolvedVariableOverrides,
+              conditions: compileConditions(t.conditions, projectConfig.stringify),
+            };
+          }),
+        };
+
+        const state: ExistingFeature = {
+          variations: Array.isArray(feature.variations)
+            ? feature.variations.map((v: Variation) => {
+                return {
+                  value: v.value,
+                  weight: v.weight || 0,
+                };
+              })
             : undefined,
-        ).map((t: Traffic) => {
-          const resolvedVariables = resolveMutationsForMultipleVariables(
-            parsedFeature.variablesSchema,
-            t.variables,
-          );
+          traffic: feature.traffic.map((t: Traffic) => {
+            return {
+              key: t.key,
+              percentage: t.percentage,
+              allocation:
+                t.allocation &&
+                t.allocation.map((a: Allocation) => {
+                  return {
+                    variation: a.variation,
+                    range: a.range,
+                  };
+                }),
+            };
+          }),
+        };
 
-          let resolvedVariableOverrides = t.variableOverrides;
+        if (parsedFeature.variablesSchema) {
+          const variableKeys = Object.keys(parsedFeature.variablesSchema);
+          feature.variablesSchema = {};
 
-          if (t.variableOverrides) {
-            resolvedVariableOverrides = {};
-            const variableKeys = Object.keys(t.variableOverrides);
+          for (const variableKey of variableKeys) {
+            const v = parsedFeature.variablesSchema[variableKey];
+            const resolved =
+              "schema" in v && v.schema
+                ? schemasByKey[v.schema]
+                : (v as { type: string; properties?: Schema; required?: string[]; items?: Schema });
 
-            for (const variableKey of variableKeys) {
-              const overrides = t.variableOverrides[variableKey];
-              const baseValue = resolvedVariables ? resolvedVariables[variableKey] : undefined;
+            feature.variablesSchema[variableKey] = {
+              key: variableKey,
+              type: (resolved?.type ?? "string") as VariableType,
+              defaultValue: v.defaultValue,
+              deprecated: v.deprecated === true ? true : undefined,
+              useDefaultWhenDisabled: v.useDefaultWhenDisabled === true ? true : undefined,
+              disabledValue: typeof v.disabledValue !== "undefined" ? v.disabledValue : undefined,
+            };
+          }
+        }
 
-              resolvedVariableOverrides[variableKey] = overrides.map((override: VariableOverride) =>
-                buildFeatureVariableOverride(
-                  override,
-                  variableKey,
-                  parsedFeature.variablesSchema,
-                  baseValue,
-                  projectConfig,
-                  segmentKeysUsedByTag,
-                  attributeKeysUsedByTag,
-                ),
+        if (force) {
+          feature.force = force.map((authored) => {
+            // Assign to a copy. The authored entry is input to every Target and environment.
+            const f: Force = {
+              conditions: authored.conditions,
+              enabled: authored.enabled,
+              variation: authored.variation,
+              variables: authored.variables,
+            };
+            collect(f.conditions);
+            f.conditions = compileConditions(f.conditions, projectConfig.stringify);
+
+            if (f.variables) {
+              f.variables = resolveMutationsForMultipleVariables(
+                parsedFeature.variablesSchema,
+                f.variables,
               );
             }
-          }
 
-          return {
-            ...t,
-            variables: resolvedVariables,
-            variableOverrides: resolvedVariableOverrides,
-            conditions: compileConditions(t.conditions, projectConfig.stringify),
-          };
-        }),
-      };
-
-      // update state in memory, so that next datafile build can use it (in case it contains the same feature)
-      existingState.features[featureKey] = {
-        variations: Array.isArray(feature.variations)
-          ? feature.variations.map((v: Variation) => {
-              return {
-                value: v.value,
-                weight: v.weight || 0,
-              };
-            })
-          : undefined,
-        traffic: feature.traffic.map((t: Traffic) => {
-          return {
-            key: t.key,
-            percentage: t.percentage,
-            allocation:
-              t.allocation &&
-              t.allocation.map((a: Allocation) => {
-                return {
-                  variation: a.variation,
-                  range: a.range,
-                };
-              }),
-          };
-        }),
-      };
-
-      if (parsedFeature.variablesSchema) {
-        const variableKeys = Object.keys(parsedFeature.variablesSchema);
-        feature.variablesSchema = {};
-
-        for (const variableKey of variableKeys) {
-          const v = parsedFeature.variablesSchema[variableKey];
-          const resolved =
-            "schema" in v && v.schema
-              ? schemasByKey[v.schema]
-              : (v as { type: string; properties?: Schema; required?: string[]; items?: Schema });
-
-          feature.variablesSchema[variableKey] = {
-            key: variableKey,
-            type: (resolved?.type ?? "string") as VariableType,
-            defaultValue: v.defaultValue,
-            deprecated: v.deprecated === true ? true : undefined,
-            useDefaultWhenDisabled: v.useDefaultWhenDisabled === true ? true : undefined,
-            disabledValue: typeof v.disabledValue !== "undefined" ? v.disabledValue : undefined,
-          };
+            return f;
+          });
         }
-      }
 
-      if (force) {
-        feature.force = force.map((authored) => {
-          // Assign to a copy. The authored entry is input to every Target and environment.
-          const f: Force = {
-            conditions: authored.conditions,
-            enabled: authored.enabled,
-            variation: authored.variation,
-            variables: authored.variables,
-          };
-          collectConditions(f.conditions);
-          f.conditions = compileConditions(f.conditions, projectConfig.stringify);
-
-          if (f.variables) {
-            f.variables = resolveMutationsForMultipleVariables(
-              parsedFeature.variablesSchema,
-              f.variables,
-            );
-          }
-
-          return f;
-        });
-      }
-
-      features.push(feature);
+        return { feature, state, segmentKeys, attributeKeys };
+      };
+      const built = keptFeatures
+        ? keptFeatures.get(parsedFeature, savedState, buildFeature)
+        : buildFeature();
+      built.segmentKeys.forEach((key) => segmentKeysUsedByTag.add(key));
+      built.attributeKeys.forEach((key) => attributeKeysUsedByTag.add(key));
+      // update state in memory, so that next datafile build can use it (in case it contains the same feature)
+      existingState.features[featureKey] = built.state;
+      features.push(built.feature);
     }
   }
 
@@ -1079,7 +1105,7 @@ export async function buildDatafile(
   );
 
   // Hash the complete graph, including feature dependencies on global variables.
-  refreshDatafileHashes(datafileContent);
+  refreshDatafileHashes(datafileContent, options.cache?.hashes);
   Object.keys(datafileContent.features).forEach((featureKey) => {
     // check needed to support --inflate option
     if (existingState.features[featureKey]) {

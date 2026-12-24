@@ -237,12 +237,21 @@ export async function validateDependencies(datasource: DependencyDatasource): Pr
   if (errors.length) throw errors[0];
 }
 
-/** Deterministic DFS witnesses cover disconnected cycles without exponential routes. */
+// A graph is not changed after it is built, and every Target build checks the same one.
+const dependencyCycles = new WeakMap<Graph, DependencyCycleError[]>();
+
 export async function findDependencyCycles(
   datasource: DependencyDatasource,
   inputGraph?: Graph,
 ): Promise<DependencyCycleError[]> {
   const graph = inputGraph ?? (await buildDependencyGraph(datasource));
+  let errors = dependencyCycles.get(graph);
+  if (!errors) dependencyCycles.set(graph, (errors = computeDependencyCycles(graph)));
+  return errors;
+}
+
+/** Deterministic DFS witnesses cover disconnected cycles without exponential routes. */
+function computeDependencyCycles(graph: Graph): DependencyCycleError[] {
   const errors: DependencyCycleError[] = [];
   const complete = new Set<string>();
   const visiting: string[] = [];

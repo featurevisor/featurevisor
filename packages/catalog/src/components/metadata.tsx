@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { entityLabels, entityTypeToPath, getBasePath, getEntityRoute } from "../entityTypes";
+import { entityTypeToPath, getBasePath, getEntityRoute } from "../entityTypes";
 import { formatDate, formatDateTime, formatFullTimestamp } from "../dates";
 import {
   compareDeadlines,
@@ -18,7 +18,15 @@ import {
   type ProjectDeadline,
 } from "../metadata";
 import type { CatalogEntityType } from "../types";
-import { Badge, EntityChip, EntityKey, MarkdownContent, OverviewChipLink, type Tone } from "./ui";
+import {
+  Badge,
+  EntityChip,
+  EntityKey,
+  MarkdownContent,
+  OverviewChipLink,
+  type Tone,
+  FACT_ROW_CLASS,
+} from "./ui";
 
 /**
  * Owners, deadlines and the rest of a definition's metadata, as Overview, lists, the home page
@@ -145,7 +153,7 @@ function MetadataText(props: { value: string }) {
         href={url}
         target="_blank"
         rel="noreferrer noopener"
-        className="font-medium text-primary underline decoration-border underline-offset-2 [overflow-wrap:anywhere] hover:decoration-current"
+        className="text-primary underline-offset-2 [overflow-wrap:anywhere] hover:underline"
       >
         {props.value}
       </a>
@@ -155,11 +163,7 @@ function MetadataText(props: { value: string }) {
 }
 
 function Literal(props: { value: unknown }) {
-  return (
-    <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
-      {JSON.stringify(props.value)}
-    </code>
-  );
+  return <code className="font-mono text-xs text-text">{JSON.stringify(props.value)}</code>;
 }
 
 const COLLAPSE_AFTER = 12;
@@ -185,7 +189,7 @@ function MetadataValue(props: { value: unknown; depth: number }) {
           {shown.map((item, index) => (
             <span
               key={index}
-              className="inline-flex items-center rounded-full bg-surface px-2.5 py-0.5 text-xs text-slate-700 ring-1 ring-inset ring-slate-200"
+              className="inline-flex items-center rounded bg-raised px-1.5 py-0.5 text-xs leading-5 text-text"
             >
               {typeof item === "string" ? <MetadataText value={item} /> : JSON.stringify(item)}
             </span>
@@ -194,7 +198,7 @@ function MetadataValue(props: { value: unknown; depth: number }) {
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="text-xs text-primary hover:underline"
             >
               +{more} more
             </button>
@@ -206,7 +210,7 @@ function MetadataValue(props: { value: unknown; depth: number }) {
       <ol className="w-full space-y-2">
         {shown.map((item, index) => (
           <li key={index} className="flex gap-2">
-            <span className="w-5 shrink-0 text-right font-mono text-[11px] text-faint">
+            <span className="w-5 shrink-0 text-right font-mono text-2xs text-faint">
               {index + 1}
             </span>
             <div className="min-w-0 flex-1">
@@ -219,7 +223,7 @@ function MetadataValue(props: { value: unknown; depth: number }) {
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="text-xs text-primary hover:underline"
             >
               +{more} more
             </button>
@@ -246,21 +250,11 @@ function MetadataValue(props: { value: unknown; depth: number }) {
 
 function MetadataRow(props: { name: string; value: unknown; depth: number }) {
   return (
-    <div
-      className={[
-        "flex flex-col gap-1 sm:flex-row sm:items-baseline",
-        props.depth === 0 ? "sm:gap-5" : "sm:gap-4",
-      ].join(" ")}
-    >
-      <dt
-        className={[
-          "shrink-0 font-mono text-xs text-muted [overflow-wrap:anywhere]",
-          props.depth === 0 ? "sm:w-32" : "sm:w-24",
-        ].join(" ")}
-      >
+    <div className={props.depth === 0 ? FACT_ROW_CLASS : "flex flex-wrap gap-x-3"}>
+      <dt className="font-mono text-xs leading-6 text-faint [overflow-wrap:anywhere]">
         {props.name}
       </dt>
-      <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-sm">
+      <dd className="flex min-h-6 min-w-0 flex-wrap items-center gap-1 text-ui leading-5">
         <MetadataValue value={props.value} depth={props.depth} />
       </dd>
     </div>
@@ -276,7 +270,7 @@ export function getMetadataEntries(metadata: unknown): Array<[string, unknown]> 
 /** Those keys as written, one row each */
 export function MetadataFields(props: { entries: Array<[string, unknown]> }) {
   return (
-    <dl className="space-y-3">
+    <dl className="space-y-1.5">
       {props.entries.map(([key, value]) => (
         <MetadataRow key={key} name={key} value={value} depth={0} />
       ))}
@@ -306,8 +300,6 @@ export function DeadlineItem(props: {
   deadline: DeadlineEntry | Deadline;
   clock: DeadlineClock;
   typeDescription?: string;
-  /** Who it belongs to, on pages listing deadlines of many definitions */
-  subject?: React.ReactNode;
   /** Whether its definition is archived, so that nothing about it needs attention */
   archived?: boolean;
 }) {
@@ -317,55 +309,41 @@ export function DeadlineItem(props: {
   const fields = "fields" in deadline ? deadline.fields : [];
 
   return (
-    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className={`text-sm font-semibold ${done ? "text-muted" : "text-text"}`}>
-            {getDeadlineLabel(deadline.type)}
-          </span>
-          {props.subject}
-        </div>
-        {props.typeDescription && (
-          <p className="mt-0.5 text-xs text-faint">{props.typeDescription}</p>
-        )}
-        {deadline.description && (
-          <div className="mt-1 min-w-0 [overflow-wrap:anywhere]">
-            <MarkdownContent value={deadline.description} quiet />
-          </div>
-        )}
-        {fields.length > 0 && (
-          <dl className="mt-2 flex flex-wrap gap-1.5">
-            {fields.map(([field, value]) => (
-              <div
-                key={field}
-                className="inline-flex h-5 overflow-hidden rounded-md border border-border/70 text-[10px] leading-none"
-              >
-                <dt className="flex items-center bg-elevated px-1.5 font-mono text-muted">
-                  {field}
-                </dt>
-                <dd className="flex items-center bg-surface px-1.5 text-text">
-                  {typeof value === "string" ? (
-                    <MetadataText value={value} />
-                  ) : (
-                    JSON.stringify(value)
-                  )}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </div>
-      <div className="flex shrink-0 flex-row items-center gap-2 sm:flex-col sm:items-end sm:gap-1">
+    <li className="px-4 py-3">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <span className={`text-ui font-medium leading-6 ${done ? "text-muted" : "text-text"}`}>
+          {getDeadlineLabel(deadline.type)}
+        </span>
         <Badge tone={view.tone}>{view.long}</Badge>
+      </div>
+      <p className="text-xs leading-5 text-faint">
         <time
           dateTime={deadline.by}
-          title={formatFullTimestamp(deadline.by)}
-          className="text-xs tabular-nums text-muted"
+          data-tip={formatFullTimestamp(deadline.by)}
+          className="tabular-nums text-muted"
         >
           {done ? "Due " : ""}
           {formatDateTime(deadline.by)}
         </time>
-      </div>
+        {props.typeDescription && <> · {props.typeDescription}</>}
+      </p>
+      {deadline.description && (
+        <div className="mt-1.5 min-w-0 [overflow-wrap:anywhere]">
+          <MarkdownContent value={deadline.description} quiet />
+        </div>
+      )}
+      {fields.length > 0 && (
+        <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+          {fields.map(([field, value]) => (
+            <div key={field} className="inline-flex items-baseline gap-1.5 text-xs leading-5">
+              <dt className="font-mono text-faint">{field}</dt>
+              <dd className="text-text">
+                {typeof value === "string" ? <MetadataText value={value} /> : JSON.stringify(value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </li>
   );
 }
@@ -382,7 +360,7 @@ export function DeadlineList(props: {
     .sort(compareDeadlines);
 
   return (
-    <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+    <ul className="card divide-y divide-border overflow-hidden">
       {sorted.map(({ deadline }) => (
         <DeadlineItem
           key={deadline.type}
@@ -396,22 +374,45 @@ export function DeadlineList(props: {
   );
 }
 
-/** The definition a deadline belongs to, with its owner */
-export function DeadlineSubject(props: { item: ProjectDeadline; setKey?: string }) {
-  const { item } = props;
-  const owners = item.entity.owners || [];
+/** A deadline among those of the whole project: when it is, whose it is and how it stands */
+function ProjectDeadlineRow(props: {
+  item: ProjectDeadline;
+  clock: DeadlineClock;
+  setKey?: string;
+}) {
+  const { deadline, type, entity } = props.item;
+  const view = describeDeadline(deadline, props.clock);
+  const done = view.status === "done";
+  const owners = (entity.owners || []).join(", ");
+
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <EntityChip
-        to={getEntityRoute(item.type, item.entity.key, props.setKey)}
-        label={entityLabels[item.type].singular}
-      >
-        <EntityKey value={item.entity.key} />
-      </EntityChip>
-      {owners.length > 0 && (
-        <span className="text-xs text-muted [overflow-wrap:anywhere]">{owners.join(", ")}</span>
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-0.5 px-4 py-3 text-ui leading-6 @3xl:grid-cols-[6.5rem_minmax(0,1fr)_auto]">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 @3xl:col-start-2 @3xl:row-start-1">
+        <EntityChip to={getEntityRoute(type, entity.key, props.setKey)} kind={type}>
+          <EntityKey value={entity.key} />
+        </EntityChip>
+        <span className={done ? "text-muted" : "text-text"}>{getDeadlineLabel(deadline.type)}</span>
+        {owners && <span className="hidden text-xs text-faint @3xl:inline">{owners}</span>}
+      </div>
+      <span className="inline-flex h-6 items-center">
+        <Badge tone={view.tone}>{view.long}</Badge>
+      </span>
+      <div className="col-span-2 text-xs leading-5 text-muted @3xl:col-span-1 @3xl:row-start-1 @3xl:text-ui @3xl:leading-6">
+        <time
+          dateTime={deadline.by}
+          data-tip={formatFullTimestamp(deadline.by)}
+          className="tabular-nums"
+        >
+          {formatDate(deadline.by)}
+        </time>
+        {owners && <span className="text-faint @3xl:hidden"> · {owners}</span>}
+      </div>
+      {deadline.description && (
+        <div className="col-span-2 min-w-0 pt-0.5 leading-5 [overflow-wrap:anywhere] @3xl:col-start-2">
+          <MarkdownContent value={deadline.description} quiet />
+        </div>
       )}
-    </span>
+    </li>
   );
 }
 
@@ -421,13 +422,13 @@ export function ProjectDeadlineList(props: {
   setKey?: string;
 }) {
   return (
-    <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+    <ul className="card @container divide-y divide-border overflow-hidden">
       {props.items.map((item) => (
-        <DeadlineItem
+        <ProjectDeadlineRow
           key={`${item.type}:${item.entity.key}:${item.deadline.type}`}
-          deadline={item.deadline}
+          item={item}
           clock={props.clock}
-          subject={<DeadlineSubject item={item} setKey={props.setKey} />}
+          setKey={props.setKey}
         />
       ))}
     </ul>

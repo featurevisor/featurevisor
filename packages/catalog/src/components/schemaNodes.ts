@@ -127,16 +127,24 @@ export function writtenReads(notation: string, value: unknown): unknown[] {
   return reads;
 }
 
-/** A read in words: `variable minimumOrderTotal`, or `documentKinds by country` for a lookup. */
-export function describeRead(read: unknown): string | undefined {
+/** A read in words, with the names in it apart from the words around them. */
+export function readParts(read: unknown): Array<string | { name: string }> | undefined {
   if (!isNode(read)) return undefined;
   if (isNode(read.lookup)) {
-    const table = isNode(read.lookup.table) ? "a table" : describeRead(read.lookup);
-    return `${table} by ${describeRead(read.key) ?? "no key"}`;
+    const table = isNode(read.lookup.table) ? ["a table"] : readParts(read.lookup) || [];
+    return [...table, " by ", ...(readParts(read.key) ?? ["no key"])];
   }
-  if (typeof read.attribute === "string") return `attribute ${read.attribute}`;
-  if (typeof read.input === "string") return `field ${read.input}`;
+  if (typeof read.attribute === "string") return ["attribute ", { name: read.attribute }];
+  if (typeof read.input === "string") return ["field ", { name: read.input }];
   if (typeof read.variable !== "string") return undefined;
   const path = Array.isArray(read.path) ? read.path.join(".") : read.path;
-  return `variable ${typeof read.feature === "string" ? `${read.feature} › ` : ""}${read.variable}${path ? `.${path}` : ""}`;
+  const owner = typeof read.feature === "string" ? `${read.feature} › ` : "";
+  return ["variable ", { name: `${owner}${read.variable}${path ? `.${path}` : ""}` }];
+}
+
+/** A read in words: `variable minimumOrderTotal`, or `documentKinds by country` for a lookup. */
+export function describeRead(read: unknown): string | undefined {
+  return readParts(read)
+    ?.map((part) => (typeof part === "string" ? part : part.name))
+    .join("");
 }

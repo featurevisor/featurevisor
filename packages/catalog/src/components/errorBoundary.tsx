@@ -2,6 +2,7 @@ import * as React from "react";
 import { useLocation } from "react-router-dom";
 
 import { parseEntityPathname } from "../entityTypes";
+import { BUTTON_CLASS } from "./ui";
 
 class Boundary extends React.Component<
   { pathname: string; children: React.ReactNode },
@@ -22,15 +23,15 @@ class Boundary extends React.Component<
     if (!this.state.error) return this.props.children;
 
     return (
-      <div className="px-6 py-12 text-center">
-        <p className="text-sm font-semibold text-text">This page could not be loaded</p>
+      <div className="page-x py-16 text-center">
+        <p className="section-title">This page could not be loaded</p>
         <p className="mx-auto mt-1 max-w-sm text-sm text-muted">
           The Catalog may have been updated since this tab was opened. Reloading usually fixes it.
         </p>
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="mt-4 rounded-md border border-border bg-elevated px-3 py-1.5 text-sm font-medium text-text hover:bg-background"
+          className={`${BUTTON_CLASS} mt-5`}
         >
           Reload
         </button>

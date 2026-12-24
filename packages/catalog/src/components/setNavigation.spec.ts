@@ -1,6 +1,6 @@
 import { fetchIndex } from "../api";
 import { encodeRouteSegment } from "../entityTypes";
-import { getSetSwitchPath } from "./ui";
+import { getSetSwitchPath } from "./shell";
 
 jest.mock("../api", () => ({ fetchIndex: jest.fn() }));
 
@@ -32,9 +32,16 @@ describe("Catalog Set navigation", () => {
     );
   });
 
-  it.each(["features", "tests", "history"])("preserves the %s page", async (page) => {
-    expect(await getSetSwitchPath(`/sets/dev/${page}`, "production")).toBe(
-      `/sets/production/${page}`,
-    );
+  it.each(["features", "tests", "rollouts", "deadlines", "query", "history"])(
+    "preserves the %s page",
+    async (page) => {
+      expect(await getSetSwitchPath(`/sets/dev/${page}`, "production")).toBe(
+        `/sets/production/${page}`,
+      );
+    },
+  );
+
+  it.each(["/", "/history", "/sets/dev"])("opens the overview from %s", async (pathname) => {
+    expect(await getSetSwitchPath(pathname, "production")).toBe("/sets/production");
   });
 });

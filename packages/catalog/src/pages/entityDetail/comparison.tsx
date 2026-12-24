@@ -1,0 +1,355 @@
+import * as React from "react";
+
+import { EmptyState, EntityKey } from "../../components/ui";
+import { CompactValue, fitsCell } from "../../components/compactValue";
+import { MutationView } from "../../components/mutations";
+import { VariableValueView } from "../../components/variables";
+import { parseConditions, describeConditions } from "../../components/conditionExpression";
+import { formatPercentage, Ticks } from "../../components/rollout";
+import { getInheritedFrom, type InheritEnvironments } from "../../environmentInheritance";
+
+type Row = Record<string, unknown>;
+type Kind = "rules" | "force" | "overrides";
+
+/** One thing an entry says, compared with what its counterpart says about the same */
+interface Property {
+  id: string;
+  label: React.ReactNode;
+  value: unknown;
+  content: React.ReactNode;
+}
+
+const NOUNS: Record<Kind, string> = {
+  rules: "rules",
+  force: "force entries",
+  overrides: "overrides",
+};
+
+const isSame = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+const asRecord = (value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Row) : {};
+
+/** Descriptions are documentation, not behaviour, so they never count as a difference */
+const getBehaviour = (row: Row) => ({ ...row, description: undefined });
+
+/** Breaks between words, and within a key only where the key does not fit a line of its own */
+function Conditions(props: { value: unknown }) {
+  const node = parseConditions(props.value);
+  const words = node ? describeConditions(node).split(" ") : ["No", "conditions"];
+  return (
+    <>
+      {words.map((word, index) => (
+        <React.Fragment key={index}>
+          {index > 0 && " "}
+          <span className="inline-block max-w-full">
+            <EntityKey value={word} />
+          </span>
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
+
+function Value(props: { value: unknown }) {
+  return fitsCell(props.value) ? (
+    <CompactValue value={props.value} />
+  ) : (
+    <VariableValueView value={props.value} />
+  );
+}
+
+const Name = (props: { children: React.ReactNode }) => (
+  <code className="font-mono text-xs [overflow-wrap:anywhere]">{props.children}</code>
+);
+
+/** What decides the variation: one, weights of its own, or neither, which leaves it to the feature */
+function Allocation(props: { row: Row }) {
+  const { variation, variationWeights } = props.row;
+  if (variation !== undefined) return <Name>{String(variation)}</Name>;
+  if (!variationWeights) return <>From the feature’s weights</>;
+  return (
+    <>
+      {Object.entries(asRecord(variationWeights))
+        .map(([name, weight]) => `${name} ${weight}%`)
+        .join(", ")}
+    </>
+  );
+}
+
+// Said by the entry's own row, or below by name
+const DESCRIBED = new Set([
+  "key",
+  "description",
+  "percentage",
+  "conditions",
+  "enabled",
+  "variation",
+  "variationWeights",
+  "variables",
+  "value",
+  "mutate",
+  "variableOverrides",
+  "continue",
+  "overrides",
+]);
+
+/** Everything an entry says that its own row does not, in the order its tab says it */
+function getProperties(row: Row, kind: Kind, other: Row | undefined): Property[] {
+  const properties: Property[] = [];
+  const add = (id: string, label: React.ReactNode, value: unknown, content: React.ReactNode) =>
+    properties.push({ id, label, value, content });
+
+  if (kind === "rules" && row.conditions !== undefined)
+    add("conditions", "Conditions", row.conditions, <Conditions value={row.conditions} />);
+  if (typeof row.enabled === "boolean")
+    add("enabled", "Enabled", row.enabled, <CompactValue value={row.enabled} />);
+  if ([row, other].some((one) => one?.variation !== undefined || one?.variationWeights))
+    add(
+      "variation",
+      "Variation",
+      [row.variation, row.variationWeights],
+      row.enabled === false ? null : <Allocation row={row} />,
+    );
+
+  // Variables with the same value on both sides need no more than their names
+  const variables = asRecord(row.variables);
+  const others = asRecord(other?.variables);
+  const same = Object.keys(variables).filter(
+    (name) => name in others && isSame(variables[name], others[name]),
+  );
+  for (const name of Object.keys(variables))
+    if (!same.includes(name))
+      add(
+        `variable ${name}`,
+        <Name>{name}</Name>,
+        variables[name],
+        <Value value={variables[name]} />,
+      );
+  if (same.length > 0) add("variables", "Same variables", same, <Name>{same.join(", ")}</Name>);
+
+  if (row.value !== undefined) add("value", "Value", row.value, <Value value={row.value} />);
+  if (row.mutate !== undefined)
+    add("mutate", "Mutations", row.mutate, <MutationView value={row.mutate} />);
+  for (const [name, overrides] of Object.entries(asRecord(row.variableOverrides)))
+    if (Array.isArray(overrides))
+      overrides.forEach((override, index) => {
+        const { conditions, segments, mutate, value } = asRecord(override);
+        add(
+          `override ${name} ${index}`,
+          <>
+            <Name>{name}</Name> override {index + 1}
+          </>,
+          override,
+          <div className="space-y-1">
+            <div>
+              <Conditions value={conditions ?? segments} />
+            </div>
+            {mutate !== undefined ? <MutationView value={mutate} /> : <Value value={value} />}
+          </div>,
+        );
+      });
+  if (row.continue === true) add("continue", "Continue", true, <CompactValue value={true} />);
+  if (Array.isArray(row.overrides))
+    add("overrides", "Nested overrides", row.overrides, <Value value={row.overrides} />);
+  for (const key of Object.keys(row))
+    if (!DESCRIBED.has(key) && row[key] !== undefined)
+      add(key, <Name>{key}</Name>, row[key], <Value value={row[key]} />);
+  return properties;
+}
+
+/** The entries of both sides once each, those only the right one has where it has them */
+export function pairKeys(left: string[], right: string[]) {
+  const keys = [...left];
+  let waiting: string[] = [];
+  for (const key of right) {
+    if (!left.includes(key)) {
+      waiting.push(key);
+      continue;
+    }
+    keys.splice(keys.indexOf(key), 0, ...waiting);
+    waiting = [];
+  }
+  return [...keys, ...waiting];
+}
+
+/** One side of a property: in full ink on a wash where the other side says something else */
+function Side(props: { differs: boolean; children: React.ReactNode }) {
+  return (
+    <div
+      className={`-mx-1.5 -my-0.5 w-fit max-w-[calc(100%+0.75rem)] rounded px-1.5 py-0.5 text-ui leading-5 [overflow-wrap:anywhere] ${
+        props.differs ? "bg-accent/10 text-text" : "text-muted"
+      }`}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+const CELL_CLASS = "px-3 py-1.5 align-top first:pl-4 last:pr-4";
+
+/**
+ * Two environments side by side, an entry at a time and each thing it says on a line of its own,
+ * so that both sides of a difference are next to each other. An entry that both have the same
+ * takes one line.
+ */
+export function EnvironmentComparison(props: {
+  compared: [string, string];
+  rowsByEnvironment: Record<string, unknown>;
+  kind: Kind;
+  /** The lists as written, to say which of the compared environments inherits */
+  authored?: unknown;
+  inherit?: InheritEnvironments;
+}) {
+  const { compared, kind } = props;
+  const inherited = compared.flatMap((environment) => {
+    const from = getInheritedFrom(props.authored, environment, props.inherit);
+    return from ? [`${environment} inherits these from ${from}.`] : [];
+  });
+  const [left, right] = compared.map((environment) => {
+    const rows = props.rowsByEnvironment?.[environment];
+    return new Map(
+      ((Array.isArray(rows) ? rows : []) as Row[]).map((row, index) => [
+        typeof row.key === "string" ? row.key : `#${index + 1}`,
+        row,
+      ]),
+    );
+  });
+  const keys = pairKeys([...left.keys()], [...right.keys()]);
+  if (keys.length === 0) return <EmptyState title={`No ${kind} in either environment`} />;
+
+  // The first match wins, so entries both sides have can differ by nothing but their order
+  const shared = [left, right].map((rows) =>
+    [...rows.keys()].filter((key) => left.has(key) && right.has(key)),
+  );
+  const isMoved = (key: string) => shared[0].indexOf(key) !== shared[1].indexOf(key);
+  const isDifferent = (key: string) => {
+    const [a, b] = [left.get(key), right.get(key)];
+    return !a || !b || isMoved(key) || !isSame(getBehaviour(a), getBehaviour(b));
+  };
+  const differences = keys.filter(isDifferent).length;
+
+  const headOf = (row: Row) =>
+    kind !== "rules" ? (
+      <Conditions value={row.conditions} />
+    ) : (
+      typeof row.percentage === "number" && (
+        <span className="flex h-5 items-center gap-2.5 tabular-nums">
+          <Ticks everyone={row.percentage} className="max-sm:hidden" />
+          {formatPercentage(row.percentage)}
+        </span>
+      )
+    );
+  const headValue = (row: Row) => (kind === "rules" ? row.percentage : row.conditions);
+
+  return (
+    <div className="space-y-3">
+      <p className="text-ui text-muted">
+        {differences === 0
+          ? "Both environments are identical."
+          : `${differences} of ${keys.length} ${NOUNS[kind]} differ.`}
+        {kind === "force" && differences > 0 && " Entries have no keys, so they pair by position."}
+        {inherited.length > 0 && ` ${inherited.join(" ")}`}
+      </p>
+      <div className="card overflow-hidden">
+        <table className="w-full table-fixed text-left text-ui">
+          <thead className="caption">
+            <tr>
+              <th className={`${CELL_CLASS} w-28 sm:w-48 lg:w-64`}>
+                {kind === "force" ? "Entry" : kind === "overrides" ? "Override" : "Rule"}
+              </th>
+              {compared.map((environment) => (
+                <th key={environment} className={CELL_CLASS}>
+                  {environment}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          {keys.map((key) => {
+            const sides = [left.get(key), right.get(key)];
+            const [a, b] = sides;
+            const both = Boolean(a && b);
+            const properties = sides.map((row, side) =>
+              row ? getProperties(row, kind, sides[1 - side]) : [],
+            );
+            if (both && isMoved(key))
+              properties.forEach((list, side) => {
+                const order = [...[left, right][side].keys()];
+                const position = order.indexOf(key) + 1;
+                list.unshift({
+                  id: "order",
+                  label: "Order",
+                  value: side,
+                  content: `${position} of ${order.length}`,
+                });
+              });
+            const ids = isDifferent(key)
+              ? pairKeys(
+                  properties[0].map((property) => property.id),
+                  properties[1].map((property) => property.id),
+                )
+              : [];
+            const cells = (
+              contents: Array<React.ReactNode | undefined>,
+              differs: boolean,
+              isFirst?: boolean,
+            ) =>
+              contents.map((content, side) =>
+                sides[side] ? (
+                  <td key={side} className={CELL_CLASS}>
+                    <Side differs={differs}>
+                      {content ?? <span className="text-muted">Not set</span>}
+                    </Side>
+                  </td>
+                ) : isFirst ? (
+                  // One gap beside all the other side says
+                  <td key={side} rowSpan={ids.length + 1} className={`${CELL_CLASS} text-faint`}>
+                    Not in {compared[side]}
+                  </td>
+                ) : null,
+              );
+
+            return (
+              <tbody
+                key={key}
+                className="border-t border-border [&>tr:first-child>*]:pt-2.5 [&>tr:last-child>*]:pb-2.5"
+              >
+                <tr>
+                  <th
+                    scope="rowgroup"
+                    className={`${CELL_CLASS} font-mono text-ui font-medium leading-5 text-text [overflow-wrap:anywhere]`}
+                  >
+                    {key}
+                    {ids.length === 0 && both && (
+                      <span className="sr-only"> is the same in both</span>
+                    )}
+                  </th>
+                  {cells(
+                    sides.map((row) => row && headOf(row)),
+                    both && !isSame(headValue(a!), headValue(b!)),
+                    true,
+                  )}
+                </tr>
+                {ids.map((id) => {
+                  const [one, two] = properties.map((list) => list.find((item) => item.id === id));
+                  const differs = both && !(one && two && isSame(one.value, two.value));
+                  return (
+                    <tr key={id}>
+                      <th
+                        scope="row"
+                        className={`${CELL_CLASS} text-xs font-normal leading-5 text-faint [overflow-wrap:anywhere]`}
+                      >
+                        {(one || two)!.label}
+                        {differs && <span className="sr-only">, which differs</span>}
+                      </th>
+                      {cells([one?.content, two?.content], differs)}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            );
+          })}
+        </table>
+      </div>
+    </div>
+  );
+}

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { fetchEntityDetail } from "../api";
 import { entityLabels, getEntityRoute } from "../entityTypes";
+import { useRevision } from "../context/CatalogContext";
 import type { CatalogEntityType, EntityDetail, EntityReference } from "../types";
 import { OtherReadChip, toOtherRead } from "./conditionExpression";
 import { useEntityDependencies, useSummaryLookup } from "./dependencies";
@@ -23,29 +24,32 @@ function formatConditionValue(value: unknown) {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-const valueChipClass = "rounded px-1.5 py-0.5 font-mono text-xs";
+const valueChipClass = "rounded px-1.5 py-0.5 font-mono text-xs leading-5";
 
 /**
  * The values conditions compare this attribute against, grouped by path and operator.
  * Choosing a value lists the segments, features and variables comparing with it.
  */
 export function AttributeConditionValues(props: {
+  attribute: string;
   values?: EntityDetail["conditionValues"];
   setKey?: string;
 }) {
   const [selected, setSelected] = React.useState<{ row: number; value: number }>();
   if (!props.values?.length) return null;
+  // Only an attribute read by its fields has paths to tell apart
+  const hasPaths = props.values.some((entry) => entry.path !== props.attribute);
 
   return (
     <OverviewSection title="Values used in conditions">
-      <div className="overflow-hidden rounded-lg border border-border">
-        <table className="w-full text-sm">
-          <thead className="bg-elevated text-left text-[11px] font-semibold uppercase tracking-wider text-faint">
+      <div className="card overflow-hidden">
+        <table className="w-full text-ui">
+          <thead className="caption border-b border-border text-left">
             <tr>
-              <th className="px-3 py-2">Path</th>
-              <th className="px-3 py-2">Operator</th>
-              <th className="px-3 py-2">Values</th>
-              <th className="px-3 py-2 text-right">Uses</th>
+              {hasPaths && <th className="px-3 py-2 first:pl-4 last:pr-4">Path</th>}
+              <th className="px-3 py-2 first:pl-4 last:pr-4">Operator</th>
+              <th className="px-3 py-2 first:pl-4 last:pr-4">Values</th>
+              <th className="px-3 py-2 first:pl-4 last:pr-4 text-right">Uses</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border align-top">
@@ -56,9 +60,15 @@ export function AttributeConditionValues(props: {
               return (
                 <React.Fragment key={`${entry.path}:${entry.operator}`}>
                   <tr>
-                    <td className="px-3 py-2 font-mono text-xs text-text">{entry.path}</td>
-                    <td className="px-3 py-2 text-xs text-slate-500">{entry.operator}</td>
-                    <td className="px-3 py-2">
+                    {hasPaths && (
+                      <td className="px-3 py-2 font-mono text-xs leading-6 text-text first:pl-4 last:pr-4">
+                        {entry.path}
+                      </td>
+                    )}
+                    <td className="w-32 px-3 py-2 leading-6 text-muted first:pl-4 last:pr-4">
+                      {entry.operator}
+                    </td>
+                    <td className="px-3 py-2 first:pl-4 last:pr-4">
                       {entry.values.length > 0 || entry.reads?.length ? (
                         <div className="flex flex-wrap items-center gap-1">
                           {entry.values.map((value, index) =>
@@ -67,25 +77,22 @@ export function AttributeConditionValues(props: {
                                 key={index}
                                 type="button"
                                 aria-pressed={chosen === index}
-                                title="Show where this value is used"
+                                data-tip="Show where this value is used"
                                 onClick={() =>
                                   setSelected(chosen === index ? undefined : { row, value: index })
                                 }
                                 className={[
                                   valueChipClass,
-                                  "cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                                  "cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                                   chosen === index
-                                    ? "bg-header-active text-header-text"
-                                    : "bg-slate-100 text-slate-800 hover:bg-slate-200",
+                                    ? "bg-accent-surface text-primary"
+                                    : "bg-raised text-text hover:bg-slate-200",
                                 ].join(" ")}
                               >
                                 {formatConditionValue(value)}
                               </button>
                             ) : (
-                              <code
-                                key={index}
-                                className={`${valueChipClass} bg-slate-100 text-slate-800`}
-                              >
+                              <code key={index} className={`${valueChipClass} bg-raised text-text`}>
                                 {formatConditionValue(value)}
                               </code>
                             ),
@@ -105,16 +112,16 @@ export function AttributeConditionValues(props: {
                           })}
                         </div>
                       ) : (
-                        <span className="text-xs text-faint">no value</span>
+                        <span className="leading-6 text-faint">no value</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right text-xs tabular-nums text-muted">
+                    <td className="px-3 py-2 first:pl-4 last:pr-4 text-right leading-6 tabular-nums text-muted">
                       {entry.uses}
                     </td>
                   </tr>
                   {users && chosen !== undefined && (
-                    <tr className="bg-elevated">
-                      <td colSpan={4} className="px-3 py-2.5">
+                    <tr className="bg-raised/40">
+                      <td colSpan={hasPaths ? 4 : 3} className="px-4 py-2.5">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
                           <span>
                             <span className="font-mono text-text">{entry.path}</span>{" "}
@@ -129,7 +136,6 @@ export function AttributeConditionValues(props: {
                               key={`${user.type}:${user.key}`}
                               to={getEntityRoute(user.type, user.key, props.setKey)}
                               label={entityLabels[user.type].singular}
-                              mono
                             >
                               {user.key}
                             </EntityChip>
@@ -262,6 +268,7 @@ export function generateSchemaExample(
 /** Load every schema referenced (transitively) so examples can include their shapes. */
 function useReferencedSchemas(schema: unknown, setKey?: string) {
   const [schemas, setSchemas] = React.useState<Map<string, SchemaNode>>(new Map());
+  const revision = useRevision();
 
   React.useEffect(() => {
     let active = true;
@@ -291,7 +298,7 @@ function useReferencedSchemas(schema: unknown, setKey?: string) {
     return () => {
       active = false;
     };
-  }, [schema, setKey]);
+  }, [schema, setKey, revision]);
 
   return schemas;
 }
@@ -329,9 +336,9 @@ export function LifecycleBanner(props: {
 
   if (props.entity.archived === true) {
     return (
-      <div className="mx-6 mb-6 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-inset ring-rose-200">
-        <p className="font-semibold">This {label} is archived</p>
-        <p className="mt-0.5 text-rose-800/90">
+      <div className="page-mx mb-6 rounded-lg bg-raised px-4 py-3 text-ui leading-5 text-text">
+        <p className="font-medium">This {label} is archived</p>
+        <p className="mt-0.5 text-muted">
           Archived definitions are left out of built datafiles, so SDKs no longer see it.
         </p>
       </div>
@@ -340,8 +347,8 @@ export function LifecycleBanner(props: {
 
   if (props.entity.deprecated === true) {
     return (
-      <div className="mx-6 mb-6 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">
-        <p className="font-semibold">This {label} is deprecated</p>
+      <div className="page-mx mb-6 rounded-lg bg-amber-50 px-4 py-3 text-ui leading-5 text-amber-900">
+        <p className="font-medium">This {label} is deprecated</p>
         <p className="mt-0.5 text-amber-900/90">
           {props.type === "feature"
             ? "SDKs report a deprecated_feature diagnostic whenever it is evaluated. Move callers off it before archiving."
@@ -383,8 +390,8 @@ export function DeprecatedDependencies(props: { detail: EntityDetail; setKey?: s
   const label = entityLabels[props.detail.type].singular.toLowerCase();
 
   return (
-    <div className="mx-6 mb-6 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">
-      <p className="font-semibold">
+    <div className="page-mx mb-6 rounded-lg bg-amber-50 px-4 py-3 text-ui leading-5 text-amber-900">
+      <p className="font-medium">
         This {label} depends on{" "}
         {deprecated.length === 1
           ? "a deprecated feature"

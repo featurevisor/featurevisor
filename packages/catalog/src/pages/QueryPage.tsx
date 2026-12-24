@@ -4,17 +4,22 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { DatafileContent } from "@featurevisor/types";
 
 import { CatalogNotFoundError, fetchDatafile, fetchEntityDetail } from "../api";
-import { useCatalog } from "../context/CatalogContext";
+import { useCatalog, useRevision } from "../context/CatalogContext";
 import { decodeRouteSegment, getEntityRoute } from "../entityTypes";
-import {
-  ExpandIcon,
-  FullViewDialog,
-  isMac,
-  useFocusOnClose,
-  useFullView,
-} from "../components/fullView";
+import { FullViewDialog, useFocusOnClose, useFullView } from "../components/fullView";
+import { isMac } from "../platform";
+import { Icon } from "../components/icons";
 import { TOKEN_CLASSES } from "../components/trees";
-import { Badge, Button, EmptyState, EntityKey, PageHeader } from "../components/ui";
+import { variationColor } from "../components/variations";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  EntityKey,
+  PageHeader,
+  PageSkeleton,
+  pillClass,
+} from "../components/ui";
 import { getDeadlineClock } from "../metadata";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
@@ -72,6 +77,7 @@ function useComparedValues(
   setKey: string | undefined,
 ) {
   const [values, setValues] = React.useState<Record<string, unknown[]>>();
+  const revision = useRevision();
   React.useEffect(() => {
     if (!wanted) return;
     let active = true;
@@ -84,7 +90,7 @@ function useComparedValues(
     return () => {
       active = false;
     };
-  }, [wanted, environment, setKey]);
+  }, [wanted, environment, setKey, revision]);
   return values;
 }
 
@@ -139,7 +145,9 @@ export function QueryPage() {
   const { setKey: encodedSetKey } = useParams();
   const setKey = encodedSetKey && decodeRouteSegment(encodedSetKey);
   const { manifest } = useCatalog();
-  const { index, error } = useCatalogIndex(setKey);
+  const { index: read, error } = useCatalogIndex(setKey);
+  // A query may ask for anything, so it waits for all there is to know
+  const index = manifest.dev?.pending?.length ? null : read;
   const location = useLocation();
   const navigate = useNavigate();
   const environments = React.useMemo(
@@ -298,7 +306,7 @@ export function QueryPage() {
   }, [parsed.report]);
 
   if (error) return <EmptyState title="Unable to load catalog index" description={error} />;
-  if (!index) return null;
+  if (!index) return <PageSkeleton label="Loading the query" variant="overview" />;
   const report = parsed.report || lastGood;
   // A query that ran with errors keeps the last good one's results, dimmed and out of reach
   const stale = !parsed.report;
@@ -399,8 +407,8 @@ export function QueryPage() {
         setHelping(true);
       }}
       aria-label="Open the FQL cheat sheet"
-      title="Cheat sheet"
-      className={`${TOOL_BUTTON_CLASS} text-xs font-semibold`}
+      data-tip="Cheat sheet"
+      className={`${TOOL_BUTTON_CLASS} text-ui font-medium`}
     >
       ?
     </button>
@@ -412,7 +420,7 @@ export function QueryPage() {
         title="Query"
         description="Ask the project a question in FQL: what is defined, who owns it, and what people get."
       />
-      <div className="space-y-4 px-6">
+      <div className="page-x space-y-4">
         <div className="flex items-center justify-between gap-3">
           {menus}
           <div className="flex items-center gap-2">
@@ -422,10 +430,10 @@ export function QueryPage() {
               type="button"
               onClick={open}
               aria-label="Open the query in a full view"
-              title="Full view"
-              className={`${TOOL_BUTTON_CLASS} [&>svg]:h-3 [&>svg]:w-3`}
+              data-tip="Full view"
+              className={`${TOOL_BUTTON_CLASS} [&>svg]:h-3.5 [&>svg]:w-3.5`}
             >
-              <ExpandIcon />
+              <Icon name="expand" />
             </button>
           </div>
         </div>
@@ -439,7 +447,7 @@ export function QueryPage() {
           hint={`${isMac() ? "⌘" : "Ctrl"} Enter runs, Ctrl Space suggests`}
           onClose={close}
         >
-          <div className="h-full space-y-4 overflow-auto p-4">
+          <div className="h-full space-y-4 overflow-auto p-5">
             <div className="flex items-center justify-between gap-3">
               {menus}
               {help}
@@ -461,9 +469,9 @@ export function QueryPage() {
   );
 }
 
-/** The small square buttons beside Examples, for the cheat sheet and the full view */
+/** The small round buttons beside Examples, for the cheat sheet and the full view */
 const TOOL_BUTTON_CLASS =
-  "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-surface text-muted shadow-sm outline-none transition-colors hover:border-slate-400 hover:text-text focus-visible:ring-2 focus-visible:ring-primary";
+  "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-elevated text-muted outline-none transition-colors hover:border-edge hover:text-text focus-visible:ring-2 focus-visible:ring-accent";
 
 /** How tall the Examples menu grows, and how far it keeps from the window's edges */
 const MENU_HEIGHT = 448;
@@ -553,12 +561,10 @@ function ExamplesMenu(props: {
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((current) => !current)}
-        className="flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-300 bg-surface px-3 py-1 text-xs font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50"
+        className={pillClass(false)}
       >
         {props.label}
-        <span aria-hidden="true" className="text-faint">
-          ▾
-        </span>
+        <Icon name="chevronDown" className="-mr-0.5 h-3.5 w-3.5 text-faint" />
       </button>
       {open &&
         place &&
@@ -567,13 +573,11 @@ function ExamplesMenu(props: {
             ref={menuRef}
             role="menu"
             style={place}
-            className="fixed z-[60] overflow-auto rounded-xl border border-border bg-surface py-1.5 shadow-xl"
+            className="fixed z-[60] overflow-auto rounded-lg bg-elevated p-1 shadow-pop"
           >
             {props.groups.map((group) => (
               <div key={group.section} className="py-1">
-                <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-                  {group.section}
-                </div>
+                <div className="caption px-2.5 pb-1 pt-1.5">{group.section}</div>
                 {group.examples.map((example) => (
                   <button
                     key={example.key ?? example.title}
@@ -583,9 +587,11 @@ function ExamplesMenu(props: {
                       setOpen(false);
                       props.onChoose(example);
                     }}
-                    className="block w-full cursor-pointer px-3 py-1.5 text-left hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
+                    className="block w-full cursor-pointer rounded px-2.5 py-1.5 text-left hover:bg-raised focus-visible:bg-raised focus-visible:outline-none"
                   >
-                    <span className="block text-sm font-medium text-text">{example.title}</span>
+                    <span className="block text-ui font-medium leading-5 text-text">
+                      {example.title}
+                    </span>
                     {example.about && (
                       <span className="block text-xs text-muted">{example.about}</span>
                     )}
@@ -601,7 +607,7 @@ function ExamplesMenu(props: {
 }
 
 const EDITOR_TEXT =
-  "m-0 p-4 font-mono text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]";
+  "m-0 px-4 py-3 font-mono text-ui leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]";
 
 /** A wavy line under what an error is about, as editors mark them */
 const ERROR_MARK =
@@ -759,10 +765,7 @@ function FqlEditor(props: {
     textarea.selectionStart === textarea.selectionEnd ? textarea.selectionEnd : null;
 
   return (
-    <div
-      ref={boxRef}
-      className="relative rounded-xl border border-border bg-surface focus-within:border-primary"
-    >
+    <div ref={boxRef} className="card relative transition-colors focus-within:border-accent">
       <pre aria-hidden="true" className={`${EDITOR_TEXT} pointer-events-none text-text`}>
         {segments.map((segment, index) =>
           segment.error && !segment.text ? (
@@ -869,7 +872,7 @@ function FqlEditor(props: {
           aria-label="Completions"
           // Keeps the caret in the text area while an item is clicked
           onMouseDown={(event) => event.preventDefault()}
-          className="absolute z-30 max-h-64 overflow-auto rounded-lg border border-border bg-surface py-1 text-xs shadow-lg"
+          className="absolute z-30 max-h-64 overflow-auto rounded-lg bg-elevated p-1 text-xs shadow-pop"
           style={{ top: position.top, left: position.left, width: COMPLETIONS_WIDTH }}
         >
           {items.map((item, index) => (
@@ -881,7 +884,7 @@ function FqlEditor(props: {
               aria-selected={index === active}
               onMouseEnter={() => setActive(index)}
               onClick={() => accept(item)}
-              className={`flex cursor-pointer items-baseline gap-3 px-3 py-1 ${index === active ? "bg-elevated" : ""}`}
+              className={`flex cursor-pointer items-baseline gap-3 rounded px-2 py-1.5 ${index === active ? "bg-raised" : ""}`}
             >
               <span className={`shrink-0 font-mono ${COMPLETION_CLASSES[item.kind]}`}>
                 <Matched label={item.label} typed={written} />
@@ -890,7 +893,7 @@ function FqlEditor(props: {
             </li>
           ))}
           {completion?.more ? (
-            <li aria-hidden="true" className="px-3 py-1 text-faint">
+            <li aria-hidden="true" className="px-2 py-1 text-faint">
               {completion.more.toLocaleString()} more. Type to narrow them.
             </li>
           ) : null}
@@ -909,7 +912,7 @@ function Errors(props: {
   if (!props.errors.length) return null;
   return (
     <ul
-      className={`space-y-1 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800 transition-opacity ${props.outdated ? "opacity-50" : ""}`}
+      className={`space-y-1 rounded-lg bg-rose-50 px-4 py-3 text-ui leading-5 text-rose-800 transition-opacity ${props.outdated ? "opacity-50" : ""}`}
     >
       {props.errors.map((error, index) => {
         const where = `Line ${error.line}, column ${error.column}:`;
@@ -920,13 +923,13 @@ function Errors(props: {
               <button
                 type="button"
                 onClick={() => props.onSelect!(error)}
-                title="Select it in the query"
-                className="cursor-pointer rounded-sm font-semibold underline decoration-rose-300 underline-offset-2 outline-none hover:decoration-rose-600 focus-visible:ring-2 focus-visible:ring-primary"
+                data-tip="Select it in the query"
+                className="cursor-pointer rounded-sm font-medium underline decoration-rose-300 underline-offset-2 outline-none hover:decoration-rose-600 focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {where}
               </button>
             ) : (
-              <span className="font-semibold">{where}</span>
+              <span className="font-medium">{where}</span>
             )}{" "}
             {error.message}
           </li>
@@ -944,6 +947,7 @@ function useDatafiles(wanted: Array<string | null>, setKey?: string) {
     datafiles?: Map<string | null, DatafileContent>;
     error?: string;
   }>({ key: "" });
+  const revision = useRevision();
 
   React.useEffect(() => {
     if (!wanted.length) return;
@@ -970,7 +974,7 @@ function useDatafiles(wanted: Array<string | null>, setKey?: string) {
     return () => {
       active = false;
     };
-  }, [key]);
+  }, [key, revision]);
 
   return state.key === key ? state : { key, datafiles: undefined, error: undefined };
 }
@@ -1086,21 +1090,21 @@ function Summary(props: { result: Result; name?: string }) {
         <span className="flex gap-3">
           <button
             type="button"
-            className="cursor-pointer font-medium text-muted hover:text-text"
+            className="cursor-pointer text-muted hover:text-text"
             onClick={() => copy("link", window.location.href)}
           >
             {copied === "link" ? "Copied" : "Copy link"}
           </button>
           <button
             type="button"
-            className="cursor-pointer font-medium text-muted hover:text-text"
+            className="cursor-pointer text-muted hover:text-text"
             onClick={() => copy("markdown", toMarkdown(result))}
           >
             {copied === "markdown" ? "Copied" : "Copy as Markdown"}
           </button>
           <button
             type="button"
-            className="cursor-pointer font-medium text-muted hover:text-text"
+            className="cursor-pointer text-muted hover:text-text"
             onClick={downloadCsv}
           >
             Download CSV
@@ -1112,7 +1116,7 @@ function Summary(props: { result: Result; name?: string }) {
           Some features bucket by <CodeList items={missing} />, which CONTEXT does not give, so they
           read as shares. Add{" "}
           {missing.length === 1 && !/ (and|or) /.test(missing[0]) ? "it" : "them"} to CONTEXT for
-          one context's answer everywhere.
+          one context’s answer everywhere.
         </p>
       )}
     </div>
@@ -1152,8 +1156,8 @@ function ValueView(props: {
       <button
         type="button"
         onClick={() => props.onWhy(value.cell!)}
-        className="cursor-pointer rounded text-left font-mono text-xs text-text outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        title="Why?"
+        className="cursor-pointer rounded text-left font-mono text-xs text-text outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        data-tip="Why?"
       >
         {value.text || CELL_PLACEHOLDER}
       </button>
@@ -1176,7 +1180,7 @@ function ValueView(props: {
     return (
       <Link
         to={getEntityRoute(value.link.type, value.link.key, props.setKey)}
-        className="font-medium text-text hover:underline"
+        className="font-mono text-ui font-medium text-text underline-offset-2 hover:text-primary hover:underline"
       >
         <EntityKey value={value.link.key} className="[text-wrap:balance]" />
       </Link>
@@ -1194,12 +1198,16 @@ function ValueView(props: {
   }
   if (value.text === "") return CELL_PLACEHOLDER;
   if (value.type === "boolean")
-    return value.raw ? <Badge tone="success">Yes</Badge> : <span className="text-muted">No</span>;
+    return value.raw ? (
+      <span className="text-success">Yes</span>
+    ) : (
+      <span className="text-muted">No</span>
+    );
   if (value.type === "date") {
     // The day is what a table compares, and the moment shows on hover
     const day = /^\d{4}-\d{2}-\d{2}/.exec(value.text)?.[0];
     return (
-      <span className="whitespace-nowrap tabular-nums" title={value.text}>
+      <span className="whitespace-nowrap tabular-nums" data-tip={value.text} data-tip-cut="">
         {day ?? value.text}
       </span>
     );
@@ -1220,10 +1228,9 @@ function ValueView(props: {
 }
 
 /** A heading cell. Headings that show keys keep their case, the rest are small capitals. */
-const thBase = "border-b border-border px-3 py-2 text-left text-[11px] font-semibold text-faint";
-const thClass = `${thBase} uppercase tracking-wider`;
-const tdClass = "border-b border-border px-3 py-2 align-top text-sm";
-const sticky = "sticky left-0 bg-surface";
+const thBase = "border-b border-border px-4 py-2 text-left text-xs font-medium text-faint";
+const tdClass = "border-b border-border px-4 py-2 align-top text-ui leading-5";
+const sticky = "sticky left-0 bg-elevated";
 /** Keys stay wide enough to read, and a long one breaks between its words */
 const keyClass = "min-w-[12rem]";
 const isKey = (column: ResultColumn) =>
@@ -1236,7 +1243,7 @@ function Heading(props: { column: ResultColumn; setKey?: string }) {
     <>
       <Link
         to={getEntityRoute(heading.entity.type, heading.entity.key, props.setKey)}
-        className="font-medium text-text hover:underline"
+        className="font-mono text-ui font-medium text-text underline-offset-2 hover:text-primary hover:underline"
       >
         <EntityKey value={heading.entity.key} />
       </Link>
@@ -1283,7 +1290,7 @@ function ResultTable(props: {
   const headingClass = (column: ResultColumn) =>
     column.heading.entity && column.column.alias === undefined
       ? `${thBase} whitespace-nowrap`
-      : thClass;
+      : thBase;
   const cell = (
     row: ResultRow,
     column: ResultColumn,
@@ -1304,8 +1311,9 @@ function ResultTable(props: {
   );
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-surface">
-      <table className="w-full border-collapse">
+    <div className="card overflow-x-auto">
+      {/* Borders are the cells' own: a pinned cell would paint over ones it shared */}
+      <table className="w-full border-separate border-spacing-0">
         <thead>
           <tr>
             {result.columns.map((column, index) => (
@@ -1336,9 +1344,9 @@ function ResultTable(props: {
             </tr>
           )}
         </thead>
-        <tbody>
+        <tbody className="[&>tr:last-child>td]:border-b-0">
           {result.rows.slice(0, shownRows).map((row) => (
-            <tr key={row.id} className="hover:bg-elevated/60">
+            <tr key={row.id} className="hover:bg-raised/40">
               {result.columns.map((column, index) => {
                 const value = row.values[index];
                 if (Array.isArray(value)) {
@@ -1372,8 +1380,6 @@ function ResultTable(props: {
   );
 }
 
-const VARIATION_TONES = ["info", "accent", "success", "warning", "danger"] as const;
-
 function CellView(props: { cell: Cell; onClick: () => void; variations: string[] }) {
   const { cell } = props;
   const body =
@@ -1382,13 +1388,15 @@ function CellView(props: { cell: Cell; onClick: () => void; variations: string[]
     ) : cell.tone === "off" ? (
       <Badge>{cell.text}</Badge>
     ) : cell.tone === "partial" ? (
-      <Badge tone="warning">{cell.text}</Badge>
+      <Badge tone="info">{cell.text}</Badge>
     ) : cell.variation ? (
-      <Badge
-        tone={VARIATION_TONES[props.variations.indexOf(cell.variation) % VARIATION_TONES.length]}
-      >
+      <span className="inline-flex items-center gap-1.5 font-mono text-xs text-text">
+        <span
+          aria-hidden="true"
+          className={`h-2 w-2 shrink-0 rounded-sm ${variationColor(props.variations.indexOf(cell.variation))}`}
+        />
         {cell.text}
-      </Badge>
+      </span>
     ) : (
       <span className={`font-mono text-xs ${cell.tone === "none" ? "text-muted" : "text-text"}`}>
         {cell.text || "—"}
@@ -1400,11 +1408,11 @@ function CellView(props: { cell: Cell; onClick: () => void; variations: string[]
     <button
       type="button"
       onClick={props.onClick}
-      className="cursor-pointer rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-primary"
-      title={varies ? `Varies with ${cell.why.depends!.join(", ")}. Why?` : "Why?"}
+      className="cursor-pointer rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      data-tip={varies ? `Varies with ${cell.why.depends!.join(", ")}. Why?` : "Why?"}
     >
       {body}
-      {varies ? <span className="ml-1.5 text-[11px] font-medium text-faint">varies</span> : null}
+      {varies ? <span className="ml-1.5 text-2xs font-medium text-faint">varies</span> : null}
     </button>
   );
 }
@@ -1453,7 +1461,7 @@ function WhyPanel(props: { title: string; cell: Cell; why: Why; onClose: () => v
   }
   if (why.percentage !== undefined)
     facts.push([
-      why.requires?.length ? "Share" : "Rule's rollout",
+      why.requires?.length ? "Share" : "Rule’s rollout",
       `${why.percentage}% of this audience`,
     ]);
   if (why.split) {
@@ -1489,7 +1497,7 @@ function WhyPanel(props: { title: string; cell: Cell; why: Why; onClose: () => v
         . This is the value at one place in{" "}
         {features.length === 1 ? "its rollout" : "their rollouts"}. Write <code>AT</code>, such as{" "}
         <code>AT 75</code>, or a context with what{" "}
-        {features.length === 1 ? "it buckets" : "they bucket"} by, to read one context's.
+        {features.length === 1 ? "it buckets" : "they bucket"} by, to read one context’s.
       </span>,
     ]);
   }
@@ -1498,12 +1506,12 @@ function WhyPanel(props: { title: string; cell: Cell; why: Why; onClose: () => v
     <div
       role="dialog"
       aria-label={`Why: ${props.title}`}
-      className="fixed bottom-4 right-4 z-40 w-[22rem] max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-surface p-4 shadow-xl"
+      className="fixed bottom-4 right-4 z-40 w-[22rem] max-w-[calc(100vw-2rem)] rounded-lg bg-elevated p-4 shadow-pop"
     >
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-faint">Why</div>
-          <div className="truncate text-sm font-semibold text-text">{props.title}</div>
+          <div className="caption">Why</div>
+          <div className="truncate text-ui font-medium leading-5 text-text">{props.title}</div>
         </div>
         <button
           type="button"

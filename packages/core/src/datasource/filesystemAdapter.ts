@@ -1,6 +1,9 @@
 import * as fs from "fs";
+import { cpus, tmpdir } from "os";
 import * as path from "path";
-import { execFileSync, spawn } from "child_process";
+import { execFile, execFileSync, spawn } from "child_process";
+import { setImmediate as nextTurn } from "timers/promises";
+import { promisify } from "util";
 import { gzipSync } from "zlib";
 
 import type {
@@ -23,6 +26,7 @@ import {
   testKeyFromRelativePath,
   TestKeyCollisionError,
 } from "./testKeys";
+import { getHistoryRanges } from "./historyRanges";
 import { EntityParseError } from "./parseError";
 import { measureSchemas } from "./schemaSizes";
 import {
@@ -31,6 +35,41 @@ import {
   isFlatAttributeKey,
 } from "./attributeNamespaces";
 import { CLI_COLOR_CYAN, CLI_COLOR_GREEN, colorize } from "../tester/cliFormat";
+
+const execFileAsync = promisify(execFile);
+
+/** A version of a test spec that a commit left behind or replaced */
+interface HistoricalTestSpec {
+  /** Git's id of what was in the file */
+  blob: string;
+  revision: string;
+  relativePath: string;
+}
+
+/** Changed test specs that are yet to be told apart as tests or scenarios, by their placeholder. */
+type PendingTests = Map<HistoryEntry["entities"][number], HistoricalTestSpec[]>;
+
+/** How long reading many files may keep everything else waiting */
+const BUSY_MS = 25;
+
+/** A project with sets reads a log for each of them, and none should wait for a processor. */
+const maxGitLogs = Math.max(4, cpus().length);
+const waitingGitLogs: Array<() => void> = [];
+let runningGitLogs = 0;
+
+async function runGitLog<T>(read: () => Promise<T>): Promise<T> {
+  if (runningGitLogs >= maxGitLogs)
+    await new Promise<void>((resolve) => waitingGitLogs.push(resolve));
+  else runningGitLogs++;
+  try {
+    return await read();
+  } finally {
+    // The turn passes on to the next one, if any waits
+    const next = waitingGitLogs.shift();
+    if (next) next();
+    else runningGitLogs--;
+  }
+}
 
 export function getExistingStateFilePath(
   projectConfig: ProjectConfig,
@@ -52,15 +91,14 @@ export function getAllEntityFilePathsRecursively(directoryPath, extension?: stri
     return entities;
   }
 
-  const files = fs.readdirSync(directoryPath);
+  for (const entry of fs.readdirSync(directoryPath, { withFileTypes: true })) {
+    const filePath = path.join(directoryPath, entry.name);
+    // A symbolic link is what it leads to
+    const kind = entry.isSymbolicLink() ? fs.statSync(filePath) : entry;
 
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    const filePath = path.join(directoryPath, file);
-
-    if (fs.statSync(filePath).isDirectory()) {
+    if (kind.isDirectory()) {
       entities = entities.concat(getAllEntityFilePathsRecursively(filePath, extension));
-    } else if (!extension || file.endsWith(`.${extension}`)) {
+    } else if (!extension || entry.name.endsWith(`.${extension}`)) {
       entities.push(filePath);
     }
   }
@@ -178,6 +216,29 @@ export class FilesystemAdapter extends Adapter {
     return path.join(basePath, ...pathSegments) + `.${this.parser.extension}`;
   }
 
+  /**
+   * Reads every spec that is not known yet, as telling tests and scenarios apart needs all of
+   * them, a few at a time so that others, such as Git's history, go on meanwhile.
+   */
+  private async readTestSpecFiles() {
+    let since = performance.now();
+    const { testsDirectoryPath } = this.config;
+    for (const filePath of getAllEntityFilePathsRecursively(
+      testsDirectoryPath,
+      this.parser.extension,
+    )) {
+      if (this.testSpecCache.has(filePath)) continue;
+      try {
+        this.readTestSpecFile(filePath, false);
+      } catch {
+        // Whoever needs this one reports it
+      }
+      if (performance.now() - since < BUSY_MS) continue;
+      await nextTurn();
+      since = performance.now();
+    }
+  }
+
   /** Public test identities omit a terminal .spec, while source files keep their names. */
   private scenarioPaths(refresh = false): Map<string, string> {
     if (this.scenarioPathIndex && !refresh) return this.scenarioPathIndex;
@@ -285,6 +346,7 @@ export class FilesystemAdapter extends Adapter {
   }
 
   async listEntities(entityType: EntityType): Promise<string[]> {
+    if (entityType === "test" || entityType === "scenario") await this.readTestSpecFiles();
     if (entityType === "scenario") return Array.from(this.scenarioPaths(true).keys());
     if (entityType === "test") {
       this.scenarioPaths(true);
@@ -659,18 +721,95 @@ export class FilesystemAdapter extends Adapter {
 
   async listHistoryEntries(entityType?: EntityType, entityKey?: string): Promise<HistoryEntry[]> {
     const pathPatterns = this.getPathPatterns(entityType, entityKey);
-    const fullHistory: HistoryEntry[] = [];
-    // Test specs are classified after the log ends, in one batch, rather than with two
-    // `git show` processes per changed spec. Their entity slot is held by a placeholder.
-    const pendingTests = new Map<
-      HistoryEntry["entities"][number],
-      { commit: string; relativePath: string; key: string }
-    >();
+    // The history of one entity is short, and may be asked for of many at once
+    if (entityKey) return this.readHistory(pathPatterns, entityType);
+    // Git writes all of it to files, as a pipe holds so little that Git would wait for this thread
+    // whenever it is busy, which it is for long in a Catalog that reads definitions meanwhile
+    let directory: string;
+    try {
+      directory = fs.mkdtempSync(path.join(tmpdir(), "featurevisor-history-"));
+    } catch {
+      // Slower, where temporary files cannot be written
+      return this.readHistory(pathPatterns, entityType);
+    }
+    try {
+      const rootDirectoryPath = this.rootDirectoryPath as string;
+      const ranges = await getHistoryRanges(rootDirectoryPath, directory);
+      return await this.readHistory(pathPatterns, entityType, ranges, directory);
+    } finally {
+      // One that is left behind is no reason to fail, nor to hide why reading did
+      await fs.promises.rm(directory, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * History grows by exactly the new commits only while it is one line from `commit` to the last.
+   * With a merge between them Git may follow another side and leave out commits it listed before.
+   */
+  async listHistoryEntriesSince(commit: string): Promise<HistoryEntry[] | undefined> {
+    const range = `${commit}..HEAD`;
+    const git = (args: string[]) =>
+      execFileAsync("git", args, { cwd: this.rootDirectoryPath }).then(
+        ({ stdout }) => stdout.trim(),
+        () => undefined,
+      );
+    const [ancestor, merges] = await Promise.all([
+      git(["merge-base", "--is-ancestor", commit, "HEAD"]),
+      git(["rev-list", "--count", "--min-parents=2", range]),
+    ]);
+    if (ancestor === undefined || merges !== "0") return undefined;
+    return this.readHistory(this.getPathPatterns(), undefined, [range]);
+  }
+
+  private async readHistory(
+    pathPatterns: string[],
+    entityType?: EntityType,
+    /** Only these commits, newest first, rather than all that lead to the current one */
+    ranges: Array<string | undefined> = [undefined],
+    /** Where Git writes what it finds, rather than to a pipe */
+    directory?: string,
+  ): Promise<HistoryEntry[]> {
+    const stop = new AbortController();
+    try {
+      const parts = await Promise.all(
+        ranges.map((range, index) =>
+          runGitLog(async () => {
+            const { history, pendingTests } = await this.readHistoryRange(
+              pathPatterns,
+              entityType,
+              range,
+              stop.signal,
+              directory && path.join(directory, `log-${index}`),
+            );
+            // Test specs are classified after the log ends, in one batch, rather than with two
+            // `git show` processes per changed spec. Their entity slot is held by a placeholder.
+            return this.resolveHistoricalTests(history, pendingTests, entityType);
+          }),
+        ),
+      );
+      return parts.flat();
+    } catch (error) {
+      stop.abort();
+      throw error;
+    }
+  }
+
+  private readHistoryRange(
+    pathPatterns: string[],
+    entityType: EntityType | undefined,
+    range: string | undefined,
+    signal: AbortSignal,
+    outputPath?: string,
+  ): Promise<{ history: HistoryEntry[]; pendingTests: PendingTests }> {
+    const history: HistoryEntry[] = [];
+    const pendingTests: PendingTests = new Map();
     let entry: HistoryEntry | undefined;
     let field = 0;
-    let firstPath = false;
+    let firstChange = false;
+    /** The file ids of a change, whose path comes next */
+    let blobs: { before: string; after: string } | undefined;
     const finishEntry = () => {
-      if (entry && entry.entities.length > 0) fullHistory.push(entry);
+      if (entry && entry.entities.length > 0) history.push(entry);
       entry = undefined;
       field = 0;
     };
@@ -688,15 +827,22 @@ export class FilesystemAdapter extends Adapter {
       } else if (field === 3) {
         entry!.subject = token;
         field++;
-        firstPath = true;
-      } else {
-        // Git inserts one newline between the header and the first raw filename.
-        const relativePath = firstPath && token.startsWith("\n") ? token.slice(1) : token;
-        firstPath = false;
-        if (!relativePath) {
+        firstChange = true;
+      } else if (!blobs) {
+        // Git inserts one newline between the header and the first change.
+        const change = firstChange && token.startsWith("\n") ? token.slice(1) : token;
+        firstChange = false;
+        if (!change) {
           finishEntry();
           return;
         }
+        // :<mode before> <mode after> <file id before> <file id after> <status>
+        const [, , before, after] = change.split(" ");
+        blobs = { before, after };
+      } else {
+        const relativePath = token;
+        const { before, after } = blobs;
+        blobs = undefined;
         const entity = getHistoryEntity(
           relativePath,
           {
@@ -709,11 +855,14 @@ export class FilesystemAdapter extends Adapter {
 
         if (entity.type === "test") {
           const placeholder = { type: entity.type, key: testSpecKeyFromStorageKey(entity.key) };
-          pendingTests.set(placeholder, {
-            commit: entry!.commit,
-            relativePath,
-            key: placeholder.key,
-          });
+          const { commit } = entry!;
+          pendingTests.set(
+            placeholder,
+            [
+              { blob: after, revision: commit, relativePath },
+              { blob: before, revision: `${commit}^`, relativePath },
+            ].filter(({ blob }) => !/^0+$/.test(blob)),
+          );
           entry!.entities.push(placeholder);
           return;
         }
@@ -726,22 +875,31 @@ export class FilesystemAdapter extends Adapter {
     };
 
     return new Promise((resolve, reject) => {
+      const output = outputPath === undefined ? "pipe" : fs.openSync(outputPath, "w");
       const child = spawn(
         "git",
         [
           "log",
-          "--name-only",
+          // With the ids of files, which take Git no longer than their names alone
+          "--raw",
           "--no-renames",
           "-z",
           "--encoding=UTF-8",
           "--pretty=format:%x00%h%x00%an%x00%aI%x00%s%x00",
           "--relative",
           "--no-merges",
+          ...(range ? [range] : []),
           "--",
           ...pathPatterns,
         ],
-        { cwd: this.rootDirectoryPath, env: { ...process.env, LC_ALL: "C" } },
+        {
+          cwd: this.rootDirectoryPath,
+          env: { ...process.env, LC_ALL: "C" },
+          signal,
+          stdio: ["ignore", output, "pipe"],
+        },
       );
+      if (typeof output === "number") fs.closeSync(output);
       // Retain only the unfinished token, not the full log or a commit's file list.
       let fragments: string[] = [];
       let diagnostic = "";
@@ -752,8 +910,7 @@ export class FilesystemAdapter extends Adapter {
         child.kill();
         reject(error);
       };
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk: string) => {
+      const take = (chunk: string) => {
         if (failed) return;
         try {
           let start = 0;
@@ -768,8 +925,9 @@ export class FilesystemAdapter extends Adapter {
         } catch (error) {
           fail(error);
         }
-      });
-      child.stderr.on("data", (data) => {
+      };
+      child.stdout?.setEncoding("utf8").on("data", take).on("error", fail);
+      child.stderr!.on("data", (data) => {
         diagnostic += data.toString();
         // Bound diagnostics too; oversized messages must never qualify as empty history.
         if (diagnostic.length > 8192) {
@@ -777,15 +935,14 @@ export class FilesystemAdapter extends Adapter {
           diagnostic = "Git diagnostics exceeded the history limit";
         }
       });
-      child.stdout.on("error", fail);
-      child.stderr.on("error", fail);
+      child.stderr!.on("error", fail);
       child.on("error", (error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT" && fs.existsSync(this.rootDirectoryPath || ".")) {
           failed = true;
-          resolve([]);
+          resolve({ history: [], pendingTests });
         } else fail(error);
       });
-      child.on("close", (code) => {
+      const finish = (code: number | null) => {
         if (failed) return;
         if (code !== 0) {
           if (
@@ -797,7 +954,7 @@ export class FilesystemAdapter extends Adapter {
                 diagnostic,
               ))
           ) {
-            resolve([]);
+            resolve({ history: [], pendingTests });
             return;
           }
           if (diagnostic) console.error(diagnostic);
@@ -812,36 +969,39 @@ export class FilesystemAdapter extends Adapter {
           fail(error);
           return;
         }
-        this.resolveHistoricalTests(fullHistory, pendingTests, entityType).then(resolve, reject);
+        resolve({ history, pendingTests });
+      };
+      child.on("close", (code) => {
+        if (failed || code !== 0 || outputPath === undefined) return finish(code);
+        fs.createReadStream(outputPath, "utf8")
+          .on("data", (chunk) => take(chunk as string))
+          .on("error", fail)
+          .on("end", () => finish(code));
       });
     });
   }
 
   /**
    * Replace test placeholders with "test" and/or "scenario" entities. Both kinds are included
-   * when a spec changes ownership, and the parent revision covers deletions.
+   * when a spec changes ownership, and what a commit replaced covers deletions.
    */
   private async resolveHistoricalTests(
     history: HistoryEntry[],
-    pending: Map<HistoryEntry["entities"][number], { commit: string; relativePath: string }>,
+    pending: PendingTests,
     entityType?: EntityType,
   ): Promise<HistoryEntry[]> {
     if (pending.size === 0) return history;
 
-    const requests: Array<{ revision: string; relativePath: string }> = [];
-    for (const { commit, relativePath } of pending.values()) {
-      requests.push({ revision: commit, relativePath }, { revision: `${commit}^`, relativePath });
-    }
-    const kinds = await this.classifyHistoricalTestSpecs(requests);
+    const kinds = await this.classifyHistoricalTestSpecs([...pending.values()].flat());
 
     const resolved: HistoryEntry[] = [];
     for (const historyEntry of history) {
       historyEntry.entities = historyEntry.entities.flatMap((entity) => {
-        const item = pending.get(entity);
-        if (!item) return [entity];
+        const specs = pending.get(entity);
+        if (!specs) return [entity];
         const types = new Set<EntityType>();
-        for (const revision of [item.commit, `${item.commit}^`]) {
-          const kind = kinds.get(`${revision}:${item.relativePath}`);
+        for (const { blob, relativePath } of specs) {
+          const kind = kinds.get(`${blob}:${relativePath}`);
           if (kind) types.add(kind);
         }
         if (types.size === 0) types.add("test");
@@ -878,34 +1038,28 @@ export class FilesystemAdapter extends Adapter {
   }
 
   /**
-   * Read many `revision:path` specs through one `git cat-file --batch` process. Answers arrive
-   * in request order. Identical blobs at the same path are classified once. Any request the
-   * batch cannot answer exactly falls back to an individual `git show`.
+   * Read many specs through one `git cat-file --batch` process, by the ids of their contents, so
+   * each version at the same path is read and classified once. Answers arrive in request order.
+   * Any request the batch cannot answer exactly falls back to an individual `git show`.
    */
   private async classifyHistoricalTestSpecs(
-    requests: Array<{ revision: string; relativePath: string }>,
+    requests: HistoricalTestSpec[],
   ): Promise<Map<string, "test" | "scenario" | undefined>> {
     const kinds = new Map<string, "test" | "scenario" | undefined>();
-    const unique = [
-      ...new Map(
-        requests.map((request) => [`${request.revision}:${request.relativePath}`, request]),
-      ).values(),
-    ];
-    // cat-file reads one object name per line, so line breaks in a path cannot be batched.
-    const batchable = unique.filter((request) => !/[\r\n]/.test(request.relativePath));
-    const fallback = (request: { revision: string; relativePath: string }) =>
+    const id = (request: HistoricalTestSpec) => `${request.blob}:${request.relativePath}`;
+    const unique = [...new Map(requests.map((request) => [id(request), request])).values()];
+    const fallback = (request: HistoricalTestSpec) =>
       kinds.set(
-        `${request.revision}:${request.relativePath}`,
+        id(request),
         this.classifyHistoricalTestSpecFallback(request.revision, request.relativePath),
       );
 
-    if (batchable.length > 0) {
+    if (unique.length > 0) {
       const answered = await new Promise<number>((resolve) => {
-        const byBlob = new Map<string, "test" | "scenario">();
         let index = 0;
         let pendingBytes: Buffer[] = [];
         let pendingLength = 0;
-        let header: { oid: string; type: string; size: number } | undefined;
+        let header: { type: string; size: number } | undefined;
         let settled = false;
         const finish = () => {
           if (settled) return;
@@ -937,7 +1091,7 @@ export class FilesystemAdapter extends Adapter {
         child.stdout.on("data", (chunk: Buffer) => {
           pendingBytes.push(chunk);
           pendingLength += chunk.length;
-          while (index < batchable.length) {
+          while (index < unique.length) {
             if (!header) {
               const joined =
                 pendingBytes.length === 1 ? pendingBytes[0] : Buffer.concat(pendingBytes);
@@ -947,32 +1101,27 @@ export class FilesystemAdapter extends Adapter {
               const line = take(newline + 1)
                 .subarray(0, newline)
                 .toString("utf8");
-              const match = /^([0-9a-f]{40,64}) (\w+) (\d+)$/.exec(line);
+              const match = /^[0-9a-f]{40,64} (\w+) (\d+)$/.exec(line);
               if (!match) {
-                // "missing" or "ambiguous": `git show` would fail for these too.
-                const request = batchable[index++];
-                kinds.set(`${request.revision}:${request.relativePath}`, undefined);
+                const request = unique[index++];
+                // Ids are as short as they can be, and an object fetched since may start the same
+                if (line.endsWith(" ambiguous")) fallback(request);
+                // Missing, and `git show` would fail for it too
+                else kinds.set(id(request), undefined);
                 continue;
               }
-              header = { oid: match[1], type: match[2], size: Number(match[3]) };
+              header = { type: match[1], size: Number(match[2]) };
             }
             if (pendingLength < header.size + 1) return;
             const content = take(header.size + 1).subarray(0, header.size);
-            const request = batchable[index++];
-            const id = `${request.revision}:${request.relativePath}`;
+            const request = unique[index++];
             if (header.type !== "blob") {
               fallback(request);
             } else {
-              const blobKey = `${header.oid}:${request.relativePath}`;
-              let kind = byBlob.get(blobKey);
-              if (!kind) {
-                kind = this.classifyHistoricalContent(
-                  content.toString("utf8"),
-                  request.relativePath,
-                );
-                byBlob.set(blobKey, kind);
-              }
-              kinds.set(id, kind);
+              kinds.set(
+                id(request),
+                this.classifyHistoricalContent(content.toString("utf8"), request.relativePath),
+              );
             }
             header = undefined;
           }
@@ -980,16 +1129,12 @@ export class FilesystemAdapter extends Adapter {
         child.on("error", finish);
         child.on("close", finish);
         stdin.on("error", finish);
-        stdin.end(
-          batchable.map((request) => `${request.revision}:./${request.relativePath}`).join("\n") +
-            "\n",
-        );
+        stdin.end(unique.map((request) => `${request.blob}\n`).join(""));
       });
       // Anything the batch did not answer, for example after a Git failure, is read individually.
-      batchable.slice(answered).forEach(fallback);
+      unique.slice(answered).forEach(fallback);
     }
 
-    unique.filter((request) => /[\r\n]/.test(request.relativePath)).forEach(fallback);
     return kinds;
   }
 

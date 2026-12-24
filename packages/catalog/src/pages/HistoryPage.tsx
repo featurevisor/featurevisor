@@ -1,23 +1,28 @@
 import * as React from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 
 import { fetchHistoryPage } from "../api";
 import { encodeRouteSegment, entityLabels, getEntityRoute } from "../entityTypes";
 import {
   Button,
   EmptyState,
+  EntityChip,
   EntityKey,
-  AuthorAvatar,
   PageHeader,
   PageSkeleton,
+  SearchField,
 } from "../components/ui";
-import { useCatalog } from "../context/CatalogContext";
-import type { CatalogEntityType, HistoryEntity, HistoryEntry } from "../types";
+import { ActivityChart, describePeriodRange } from "../components/activityChart";
+import { SelectMenu } from "../components/menu";
+import { useCatalog, useRevision } from "../context/CatalogContext";
+import type { ActivityDay, CatalogEntityType, HistoryEntity, HistoryEntry } from "../types";
 import { useDocumentTitle } from "../useDocumentTitle";
-import { formatDate, formatFullTimestamp, formatTime, toDate } from "../dates";
+import { joinWords } from "../environmentSets";
+import { formatFullTimestamp, formatMonth, formatTime, toDate } from "../dates";
+import { Icon } from "../components/icons";
 
-/** Entries touching this many definitions or fewer list them inline; larger ones start collapsed. */
-const HISTORY_INLINE_ENTITY_LIMIT = 3;
+/** Definitions a commit names beside its subject before the rest wait behind a button */
+const HISTORY_INLINE_ENTITY_LIMIT = 2;
 
 const HISTORY_TYPE_ORDER = [
   "feature",
@@ -30,63 +35,34 @@ const HISTORY_TYPE_ORDER = [
   "scenario",
 ];
 
-function isSameDay(left: Date, right: Date) {
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
-  );
-}
-
-interface DayLabel {
-  /** Short month for the calendar tile, such as "Sep". */
-  month: string;
-  day: string;
-  /** "Today", "Yesterday" or the weekday. */
-  label: string;
-  year?: number;
-  /** The full date for assistive technology and tooltips. */
-  full: string;
-}
+const rankType = (type: string) => {
+  const index = HISTORY_TYPE_ORDER.indexOf(type);
+  return index === -1 ? HISTORY_TYPE_ORDER.length : index;
+};
 
 const dayFormatters = {
-  weekday: new Intl.DateTimeFormat(undefined, { weekday: "long" }),
-  month: new Intl.DateTimeFormat(undefined, { month: "short" }),
+  weekday: new Intl.DateTimeFormat(undefined, { weekday: "short" }),
   full: new Intl.DateTimeFormat(undefined, { dateStyle: "full" }),
 };
 
-function formatDay(value: string): DayLabel {
+const startOfDay = (date: Date) =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+
+/** A day under its month's heading: "Today", "Yesterday", or its number and weekday */
+function describeDay(value: string) {
   const date = toDate(value);
-
-  if (!date) return { month: "", day: "", label: value, full: value, year: undefined };
-
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  const weekAgo = new Date(today);
-  weekAgo.setDate(today.getDate() - 6);
-  weekAgo.setHours(0, 0, 0, 0);
-  // A bare weekday only makes sense within the last week. Older days use the shared date format.
-  const label = isSameDay(date, today)
-    ? "Today"
-    : isSameDay(date, yesterday)
-      ? "Yesterday"
-      : date >= weekAgo
-        ? dayFormatters.weekday.format(date)
-        : formatDate(value);
-
+  if (!date) return { label: value, full: value };
+  // Rounded, as a day the clocks change on is not 24 hours long
+  const age = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86_400_000);
   return {
-    month: dayFormatters.month.format(date),
-    day: String(date.getDate()),
-    label,
-    year: date.getFullYear(),
+    label: age === 0 ? "Today" : age === 1 ? "Yesterday" : String(date.getDate()),
+    weekday: age === 0 || age === 1 ? undefined : dayFormatters.weekday.format(date),
     full: dayFormatters.full.format(date),
   };
 }
 
 function getDayKey(value: string) {
   const date = toDate(value);
-
   return date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : value;
 }
 
@@ -109,426 +85,456 @@ function getHistoryTypeLabel(type: string, count: number) {
 
 function groupHistoryEntities(entities: HistoryEntity[]) {
   const groups = new Map<string, HistoryEntity[]>();
-
   for (const entity of entities) {
-    groups.set(entity.type, [...(groups.get(entity.type) || []), entity]);
+    if (groups.has(entity.type)) groups.get(entity.type)!.push(entity);
+    else groups.set(entity.type, [entity]);
   }
-
-  const rank = (type: string) => {
-    const index = HISTORY_TYPE_ORDER.indexOf(type);
-    return index === -1 ? HISTORY_TYPE_ORDER.length : index;
-  };
-
-  return Array.from(groups.entries()).sort(([left], [right]) => rank(left) - rank(right));
+  return [...groups].sort(([left], [right]) => rankType(left) - rankType(right));
 }
 
-function HistoryEntityLinks(props: { entities: HistoryEntity[]; setKey?: string }) {
-  return (
-    <>
-      {props.entities.map((entity, index) => (
-        <React.Fragment key={`${entity.type}-${entity.key}-${entity.set || ""}`}>
-          {index > 0 && <span className="text-faint">, </span>}
-          <Link
-            to={getHistoryEntityRoute(entity, props.setKey)}
-            className="font-medium text-text decoration-slate-300 underline-offset-2 hover:underline"
-          >
-            <EntityKey value={entity.key} />
-          </Link>
-        </React.Fragment>
-      ))}
-    </>
-  );
-}
-
-/** Changed definitions grouped by type, as text rather than a wall of chips. */
-function HistoryEntities(props: { entities: HistoryEntity[]; setKey?: string }) {
-  const entities = props.entities;
-  const [expanded, setExpanded] = React.useState(entities.length <= HISTORY_INLINE_ENTITY_LIMIT);
+/** "3 features, 1 segment", for a commit in one line, or how many in all for one of many types */
+export function summarizeHistoryEntities(entities: HistoryEntity[]) {
   const groups = groupHistoryEntities(entities);
-
-  if (entities.length === 0) return null;
-
-  const summary = groups
+  if (groups.length > 3) return `${entities.length} definitions`;
+  return groups
     .map(([type, items]) => `${items.length} ${getHistoryTypeLabel(type, items.length)}`)
     .join(", ");
-  const collapsible = entities.length > HISTORY_INLINE_ENTITY_LIMIT;
-
-  return (
-    <div className="mt-1 text-xs">
-      {collapsible && (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((current) => !current)}
-          className="inline-flex items-start gap-1 text-left text-muted hover:text-text"
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            className={`mt-px h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M8 5l5 5-5 5" />
-          </svg>
-          <span>Changed {summary}</span>
-        </button>
-      )}
-      {expanded && (
-        <dl
-          className={[
-            "grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1",
-            collapsible ? "mt-2 border-l-2 border-border pl-3" : "",
-          ].join(" ")}
-        >
-          {groups.map(([type, items]) => (
-            <React.Fragment key={type}>
-              <dt className="pt-px text-[10px] font-semibold uppercase leading-4 tracking-wide text-faint">
-                {getHistoryTypeLabel(type, items.length)}
-              </dt>
-              <dd className="leading-4 [overflow-wrap:anywhere]">
-                <HistoryEntityLinks entities={items} setKey={props.setKey} />
-              </dd>
-            </React.Fragment>
-          ))}
-        </dl>
-      )}
-    </div>
-  );
 }
 
-type RailPosition = { first: boolean; last: boolean; continues: boolean };
+/** The sets a commit changed, for a history of them all */
+export function getHistorySets(entities: HistoryEntity[]) {
+  return [...new Set(entities.flatMap(({ set }) => (set ? [set] : [])))];
+}
 
 /**
- * One segment of the timeline rail. Every row draws the full height of its own
- * rail column, so segments join into a single line; the first row starts at its
- * marker and the last row stops at its marker, or fades out when older history
- * can still be loaded.
+ * The environments or the set a commit changed a definition in. A history of one set needs no
+ * name for it, and a history of them all does.
  */
-function RailLine(props: RailPosition & { markerCenter: string }) {
-  if (props.first && props.last && !props.continues) return null;
+function getPlaces(entity: HistoryEntity, setKey?: string) {
+  return entity.environments || (entity.set && !setKey ? [entity.set] : undefined);
+}
 
+/** Where a commit changed all of its definitions, when that is the same for each of them */
+export function getSharedPlaces(entities: HistoryEntity[], setKey?: string) {
+  const [first, ...rest] = entities.map((entity) => getPlaces(entity, setKey)?.join(", "));
+  return first && rest.every((places) => places === first) ? first : undefined;
+}
+
+function HistoryEntityChip(props: {
+  entity: HistoryEntity;
+  setKey?: string;
+  hidePlaces?: boolean;
+}) {
+  const { entity } = props;
+  const places = getPlaces(entity, props.setKey);
   return (
-    <span
-      aria-hidden="true"
-      className={[
-        "absolute left-1/2 w-px -translate-x-1/2",
-        props.last && props.continues
-          ? "bg-gradient-to-b from-border via-border to-transparent"
-          : "bg-border",
-      ].join(" ")}
-      style={{
-        top: props.first ? props.markerCenter : 0,
-        bottom: props.last && !props.continues ? `calc(100% - ${props.markerCenter})` : 0,
-      }}
-    />
+    <EntityChip
+      to={getHistoryEntityRoute(entity, props.setKey)}
+      kind={entity.type === "scenario" ? "test" : (entity.type as CatalogEntityType)}
+      title={`${getHistoryTypeLabel(entity.type, 1)} ${entity.key}${places ? `, in ${joinWords(places)}` : ""}`}
+    >
+      <EntityKey value={entity.key} />
+      {places && !props.hidePlaces && (
+        <span className="ml-1.5 font-sans text-faint">{places.join(", ")}</span>
+      )}
+    </EntityChip>
   );
 }
 
-/** Rail column width, shared by day tiles and author avatars so both centre on one line. */
-const RAIL_COLUMN = "w-9";
-
-/** Opens an earlier year: the year sits on the rail with a hairline rule beside it. */
-function HistoryYearRow(props: { year: number } & RailPosition) {
-  const offset = props.first ? 0 : 20;
-
+/** Everything a commit changed, by type, for a commit that changed more than its row can name */
+function HistoryEntities(props: {
+  id: string;
+  entities: HistoryEntity[];
+  setKey?: string;
+  hidePlaces?: boolean;
+}) {
   return (
-    <li className="relative flex gap-3">
-      <div className={`relative ${RAIL_COLUMN} shrink-0`}>
-        <RailLine {...props} markerCenter={`${offset + 10}px`} />
-        <span
-          style={{ top: offset }}
-          className="absolute left-1/2 flex h-5 -translate-x-1/2 items-center rounded-full bg-header-active px-2 text-[10px] font-semibold tabular-nums text-header-text ring-4 ring-surface"
-        >
-          {props.year}
-        </span>
-      </div>
-      <div className="min-w-0 flex-1 pb-5" style={{ paddingTop: offset }}>
-        <div className="flex h-5 items-center">
-          <span aria-hidden="true" className="h-px w-full bg-border" />
-        </div>
-      </div>
-    </li>
+    <dl
+      id={props.id}
+      className="mb-2 mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 border-l border-edge pl-4"
+    >
+      {groupHistoryEntities(props.entities).map(([type, items]) => (
+        <React.Fragment key={type}>
+          <dt className="text-xs leading-6 text-faint">
+            {items.length} {getHistoryTypeLabel(type, items.length)}
+          </dt>
+          <dd className="flex min-w-0 flex-wrap gap-1">
+            {items.map((entity) => (
+              <HistoryEntityChip
+                key={`${entity.key}-${entity.set || ""}`}
+                entity={entity}
+                setKey={props.setKey}
+                hidePlaces={props.hidePlaces}
+              />
+            ))}
+          </dd>
+        </React.Fragment>
+      ))}
+    </dl>
   );
 }
 
-/** A day starts with a small calendar tile on the rail, then its weekday and commit count. */
-function HistoryDayRow(props: { label: DayLabel; count: number } & RailPosition) {
-  const offset = props.first ? 0 : 16;
-
-  return (
-    <li className="relative flex gap-3">
-      <div className={`relative ${RAIL_COLUMN} shrink-0`}>
-        <RailLine {...props} markerCenter={`${offset + 20}px`} />
-        <span
-          aria-hidden="true"
-          style={{ top: offset }}
-          className="absolute left-1/2 flex h-10 w-9 -translate-x-1/2 flex-col items-center justify-center overflow-hidden rounded-lg border border-border bg-surface shadow-xs ring-4 ring-surface"
-        >
-          <span className="text-[9px] font-semibold uppercase leading-none tracking-wider text-muted">
-            {props.label.month}
-          </span>
-          <span className="mt-0.5 text-[15px] font-semibold leading-none tabular-nums text-text">
-            {props.label.day}
-          </span>
-        </span>
-      </div>
-      {/* The label line matches the 40px tile and the padding sits outside it, so the row
-          always ends 16px below the tile and never runs into the first avatar. */}
-      <h2
-        className="min-w-0 flex-1 pb-4 text-sm"
-        style={{ paddingTop: offset }}
-        title={props.label.full}
-      >
-        <span className="sr-only">{props.label.full}</span>
-        <span className="flex h-10 flex-wrap items-center gap-x-2">
-          <span aria-hidden="true" className="font-medium text-text">
-            {props.label.label}
-          </span>
-          <span aria-hidden="true" className="text-faint">
-            ·
-          </span>
-          <span className="text-xs text-muted">
-            {props.count} {props.count === 1 ? "commit" : "commits"}
-          </span>
-        </span>
-      </h2>
-    </li>
-  );
-}
-
-function HistoryEntryRow(
-  props: {
-    entry: HistoryEntry;
-    setKey?: string;
-    commitUrl?: string;
-    showEntities: boolean;
-  } & RailPosition,
-) {
+function CommitSubject(props: { entry: HistoryEntry; commitUrl?: string }) {
   const { entry } = props;
-  const commitHref = props.commitUrl?.replace("{{hash}}", entry.commit);
   const subject = entry.subject || `Changes by ${entry.author}`;
-  const commitTitle = `${entry.commit.slice(0, 7)} by ${entry.author}`;
+  const title = `${entry.commit.slice(0, 7)} by ${entry.author}, ${formatFullTimestamp(entry.timestamp)}`;
+  if (!props.commitUrl) {
+    return (
+      <span data-tip={title} className="text-text [overflow-wrap:anywhere]">
+        {subject}
+      </span>
+    );
+  }
+  return (
+    <a
+      href={props.commitUrl.replace("{{hash}}", entry.commit)}
+      target="_blank"
+      rel="noreferrer"
+      data-tip={`Open commit ${title}`}
+      className="rounded text-text decoration-slate-400 underline-offset-2 outline-none [overflow-wrap:anywhere] hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+    >
+      {subject}
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
+/**
+ * A commit in a line: its day where it is the first of it, a point on the rail, what it says,
+ * what it changed, and who made it when more than one person did.
+ */
+function CommitRow(props: {
+  entry: HistoryEntry;
+  day?: ReturnType<typeof describeDay>;
+  first: boolean;
+  last: boolean;
+  setKey?: string;
+  commitUrl?: string;
+  showEntities: boolean;
+  showAuthor: boolean;
+  /** Where the commit changed what this is the history of, when not in every environment */
+  environments?: string[];
+}) {
+  const { entry, day } = props;
+  const id = React.useId();
+  const [open, setOpen] = React.useState(false);
+  const entities = React.useMemo(
+    () => [...entry.entities].sort((a, b) => rankType(a.type) - rankType(b.type)),
+    [entry],
+  );
+  const inline = entities.slice(0, HISTORY_INLINE_ENTITY_LIMIT);
+  const more = entities.length - inline.length;
+  // Said once for the commit, rather than on each of its definitions
+  const shared = getSharedPlaces(entities, props.setKey);
 
   return (
-    <li className="relative flex gap-3">
-      <div className={`relative ${RAIL_COLUMN} flex shrink-0 justify-center`}>
-        <RailLine {...props} markerCenter="12px" />
-        <AuthorAvatar name={entry.author} className="ring-4 ring-surface" />
-      </div>
-      <div className={`min-w-0 flex-1 ${props.last && !props.continues ? "pb-1" : "pb-5"}`}>
-        <div className="flex min-w-0 items-baseline justify-between gap-4">
-          {commitHref ? (
-            <a
-              href={commitHref}
-              target="_blank"
-              rel="noreferrer"
-              title={`Open commit ${commitTitle}`}
-              className="group/commit min-w-0 text-sm leading-6 text-text decoration-slate-400 underline-offset-2 [overflow-wrap:anywhere] hover:underline"
-            >
-              {subject}
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 16 16"
-                className="ml-1 inline h-3 w-3 align-[-1px] text-faint opacity-0 transition-opacity group-hover/commit:opacity-100 group-focus-visible/commit:opacity-100"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M6 3h7v7M13 3 5.5 10.5" />
-              </svg>
-              <span className="sr-only"> (opens in a new tab)</span>
-            </a>
-          ) : (
-            <span
-              title={commitTitle}
-              className="min-w-0 text-sm leading-6 text-text [overflow-wrap:anywhere]"
-            >
-              {subject}
+    <li className="grid grid-cols-[4.25rem_0.5625rem_minmax(0,1fr)] gap-x-3 text-ui leading-6">
+      <div className="pt-1 text-right">
+        {day && (
+          <span data-tip={day.full} className="whitespace-nowrap tabular-nums">
+            <span className="sr-only">{day.full}</span>
+            <span aria-hidden="true">
+              {day.weekday && <span className="mr-1.5 text-xs text-faint">{day.weekday}</span>}
+              <span className={day.weekday ? "text-text" : "text-xs text-text"}>{day.label}</span>
             </span>
+          </span>
+        )}
+      </div>
+      {/* Each row draws its own length of the rail, and the points sit on it */}
+      <div aria-hidden="true" className="relative">
+        <span
+          className={`absolute left-1/2 w-px -translate-x-1/2 bg-border ${props.first ? "top-4" : "top-0"} ${props.last ? "h-4" : "bottom-0"} ${props.first && props.last ? "hidden" : ""}`}
+        />
+        <span
+          className={`absolute left-1/2 top-4 h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full ring-4 ring-surface ${day ? "bg-accent" : "bg-slate-400"}`}
+        />
+      </div>
+      <div className="min-w-0 pb-1.5 pt-1">
+        <div className="flex min-w-0 flex-col gap-x-6 gap-y-1 @3xl:flex-row @3xl:items-start">
+          <div className="min-w-0 flex-1">
+            <CommitSubject entry={entry} commitUrl={props.commitUrl} />
+          </div>
+          {props.showEntities && inline.length > 0 && (
+            <div className="flex min-w-0 flex-wrap items-center gap-1 @3xl:max-w-[55%] @3xl:justify-end">
+              {shared && (
+                <span translate="no" className="mr-1.5 text-xs text-faint">
+                  {shared}
+                </span>
+              )}
+              {inline.map((entity) => (
+                <HistoryEntityChip
+                  key={`${entity.type}-${entity.key}-${entity.set || ""}`}
+                  entity={entity}
+                  setKey={props.setKey}
+                  hidePlaces={Boolean(shared)}
+                />
+              ))}
+              {more > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls={open ? id : undefined}
+                  data-tip={`Changed ${summarizeHistoryEntities(entities)}`}
+                  onClick={() => setOpen((current) => !current)}
+                  className="inline-flex h-6 cursor-pointer items-center gap-0.5 rounded px-1.5 text-xs tabular-nums text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  {open ? "less" : `${more} more`}
+                  <Icon
+                    name="chevronDown"
+                    className={`h-3.5 w-3.5 text-faint transition-transform ${open ? "rotate-180" : ""}`}
+                  />
+                </button>
+              )}
+            </div>
           )}
-          <time
-            dateTime={entry.timestamp}
-            title={formatFullTimestamp(entry.timestamp)}
-            className="shrink-0 font-mono text-[11px] tabular-nums text-faint"
-          >
-            {formatTime(entry.timestamp)}
-          </time>
+          <div className="flex shrink-0 gap-x-3 text-xs leading-6 text-faint @3xl:justify-end">
+            {props.environments && (
+              <span translate="no" className="text-muted">
+                {props.environments.join(", ")}
+              </span>
+            )}
+            {props.showAuthor && (
+              <span
+                className="min-w-0 truncate text-muted @3xl:w-28"
+                data-tip={entry.author}
+                data-tip-cut=""
+              >
+                {entry.author}
+              </span>
+            )}
+            <time
+              dateTime={entry.timestamp}
+              data-tip={formatFullTimestamp(entry.timestamp)}
+              className="tabular-nums @3xl:min-w-10 @3xl:text-right"
+            >
+              {formatTime(entry.timestamp)}
+            </time>
+          </div>
         </div>
-        {props.showEntities && <HistoryEntities entities={entry.entities} setKey={props.setKey} />}
+        {open && (
+          <HistoryEntities
+            id={id}
+            entities={entities}
+            setKey={props.setKey}
+            hidePlaces={Boolean(shared)}
+          />
+        )}
       </div>
     </li>
   );
 }
 
-/** Commits grouped by day, loaded one history page at a time. */
-export function HistoryTimeline(props: {
+interface HistoryState {
   path: string;
+  /** The export its entries are of */
+  revision?: string;
+  entries: HistoryEntry[];
+  page: number;
+  totalPages: number;
+  activity?: ActivityDay[];
+  error?: string;
+}
+
+/** A history read one page at a time, newest first */
+export function useHistory(path: string) {
+  const unread: HistoryState = { path, entries: [], page: 0, totalPages: 1 };
+  const [state, setState] = React.useState<HistoryState>(unread);
+  const revision = useRevision();
+  const loading = React.useRef<string | undefined>(undefined);
+  // What was read of this history, and stays until a newer Catalog's is read as far
+  const read = state.path === path ? state : unread;
+  const readTo = React.useRef(0);
+  readTo.current = read.page;
+
+  const load = React.useCallback(
+    async (from: number, to: number) => {
+      const request = `${path}#${from}-${to}#${revision}`;
+      if (loading.current === request) return;
+      loading.current = request;
+      try {
+        const pages = [await fetchHistoryPage(path, from)];
+        const last = Math.min(to, pages[0].totalPages);
+        const others = Array.from(
+          { length: Math.max(0, last - from) },
+          (_, index) => from + index + 1,
+        );
+        pages.push(...(await Promise.all(others.map((page) => fetchHistoryPage(path, page)))));
+        if (loading.current !== request) return;
+        const { page, totalPages } = pages[pages.length - 1];
+        const entries = pages.flatMap((item) => item.entries);
+        setState((current) => ({
+          path,
+          revision,
+          entries: from === 1 ? entries : [...current.entries, ...entries],
+          page,
+          totalPages,
+          activity: from === 1 ? pages[0].activity : current.activity,
+        }));
+      } catch (error) {
+        if (loading.current !== request) return;
+        setState((current) => ({ ...current, path, error: (error as Error).message }));
+      } finally {
+        if (loading.current === request) loading.current = undefined;
+      }
+    },
+    [path, revision],
+  );
+
+  React.useEffect(() => {
+    void load(1, readTo.current);
+    return () => {
+      loading.current = undefined;
+    };
+  }, [load]);
+
+  const { page, totalPages } = read;
+  // Pages of two exports do not follow on, so after a newer one all of them are read again
+  const next = read.revision === revision ? page + 1 : 1;
+  const loadMore = React.useCallback(() => load(next, page + 1), [load, next, page]);
+  return { ...read, hasMore: page > 0 && page < totalPages, loadMore };
+}
+
+/** Commits under the month they were made in, loaded one page of the history at a time */
+export function HistoryTimeline(props: {
+  history: ReturnType<typeof useHistory>;
   setKey?: string;
   commitUrl?: string;
   showEntities?: boolean;
-  limit?: number;
-  /** Shown under the timeline, aligned with its content, such as a link to the full history. */
-  footer?: React.ReactNode;
+  /** Where a commit changed what this is the history of, when not in every environment */
+  environmentsOf?: (entry: HistoryEntry) => string[] | undefined;
+  /** Name the author of each commit, also when these are all by the same one */
+  showAuthor?: boolean;
   /** Keep only matching commits. Applies to the pages loaded so far. */
   matches?: (entry: HistoryEntry) => boolean;
+  /** Days to keep, as "2026-11-16". Pages load until they are all in. */
+  period?: { from: string; to: string };
 }) {
-  const [entries, setEntries] = React.useState<HistoryEntry[]>([]);
-  const [page, setPage] = React.useState(0);
-  const [totalPages, setTotalPages] = React.useState(1);
-  const [error, setError] = React.useState<string | null>(null);
-
-  async function loadPage(nextPage: number) {
-    try {
-      const response = await fetchHistoryPage(props.path, nextPage);
-      setEntries((current) =>
-        nextPage === 1 ? response.entries : [...current, ...response.entries],
-      );
-      setPage(response.page);
-      setTotalPages(response.totalPages);
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  }
+  const { entries, page, error, hasMore, loadMore } = props.history;
+  const { matches, period } = props;
+  const oldest = entries[entries.length - 1];
+  const reachesPeriod = !period || !hasMore || (oldest && getUtcDay(oldest) < period.from);
 
   React.useEffect(() => {
-    setEntries([]);
-    setPage(0);
-    setTotalPages(1);
-    setError(null);
-    loadPage(1);
-  }, [props.path]);
+    if (page > 0 && !reachesPeriod) loadMore();
+  }, [page, reachesPeriod, loadMore]);
 
   if (error) {
-    return <EmptyState title="History unavailable" description={error} />;
+    return <EmptyState title="The history could not be loaded" description={error} />;
   }
-
-  if (page === 0) {
+  if (page === 0 || !reachesPeriod) {
     return <PageSkeleton label="Loading history" variant="timeline" />;
   }
-
   if (entries.length === 0) {
-    return <EmptyState title="No history found" />;
-  }
-
-  const shown = props.matches ? entries.filter(props.matches) : entries;
-  const loadOlder =
-    !props.limit && page < totalPages ? (
-      <div className="pl-12">
-        <Button onClick={() => loadPage(page + 1)}>Load older commits</Button>
-      </div>
-    ) : null;
-  // A filter only sees loaded pages, so say how far back it looked.
-  const searched = props.matches ? (
-    <p className="mb-4 text-sm text-muted">
-      {shown.length} of the {entries.length} most recent commits match.
-      {page < totalPages && " Load older commits to search further."}
-    </p>
-  ) : null;
-
-  if (shown.length === 0) {
     return (
-      <div className="space-y-4">
-        {searched}
-        <EmptyState title="No loaded commits match" />
-        {loadOlder}
-      </div>
+      <EmptyState
+        kind="history"
+        title="No history yet"
+        description="Commits that change definitions show here, read from the project’s Git history."
+      />
     );
   }
 
-  const visible = props.limit ? shown.slice(0, props.limit) : shown;
-  const hasMore = page < totalPages || visible.length < shown.length;
-  const dayCounts = new Map<string, number>();
+  const within = period
+    ? entries.filter((entry) => {
+        const day = getUtcDay(entry);
+        return day >= period.from && day <= period.to;
+      })
+    : entries;
+  const shown = matches ? within.filter(matches) : within;
+  const canLoadMore = hasMore && !period;
+  const showAuthor = props.showAuthor || new Set(entries.map((entry) => entry.author)).size > 1;
+
+  const months: Array<{ key: string; label: string; entries: HistoryEntry[] }> = [];
   for (const entry of shown) {
-    const key = getDayKey(entry.timestamp);
-    dayCounts.set(key, (dayCounts.get(key) || 0) + 1);
-  }
-
-  const days: Array<{
-    key: string;
-    label: DayLabel;
-    entries: HistoryEntry[];
-  }> = [];
-  for (const entry of visible) {
-    const key = getDayKey(entry.timestamp);
-    const last = days[days.length - 1];
-    if (last && last.key === key) last.entries.push(entry);
-    else days.push({ key, label: formatDay(entry.timestamp), entries: [entry] });
-  }
-
-  // A year marker opens each earlier year, so day rows only need the weekday.
-  const currentYear = new Date().getFullYear();
-  const rows: Array<
-    | { kind: "year"; year: number }
-    | { kind: "day"; day: (typeof days)[number] }
-    | { kind: "entry"; entry: HistoryEntry }
-  > = [];
-  let previousYear: number | undefined = currentYear;
-
-  for (const day of days) {
-    if (day.label.year !== undefined && day.label.year !== previousYear) {
-      rows.push({ kind: "year", year: day.label.year });
-    }
-    previousYear = day.label.year ?? previousYear;
-    rows.push({ kind: "day", day });
-    day.entries.forEach((entry) => rows.push({ kind: "entry", entry }));
+    const date = toDate(entry.timestamp);
+    const key = date ? `${date.getFullYear()}-${date.getMonth()}` : entry.timestamp;
+    const last = months[months.length - 1];
+    if (last?.key === key) last.entries.push(entry);
+    else months.push({ key, label: formatMonth(entry.timestamp), entries: [entry] });
   }
 
   return (
-    <div>
-      {searched}
-      <ol>
-        {rows.map((row, index) => {
-          const rail = {
-            first: index === 0,
-            last: index === rows.length - 1,
-            continues: hasMore,
-          };
-
-          if (row.kind === "year") {
-            return <HistoryYearRow key={`year-${row.year}`} year={row.year} {...rail} />;
-          }
-
-          return row.kind === "day" ? (
-            <HistoryDayRow
-              key={`day-${row.day.key}`}
-              label={row.day.label}
-              count={dayCounts.get(row.day.key) || row.day.entries.length}
-              {...rail}
-            />
-          ) : (
-            <HistoryEntryRow
-              key={`${row.entry.commit}-${row.entry.timestamp}`}
-              entry={row.entry}
-              setKey={props.setKey}
-              commitUrl={props.commitUrl}
-              showEntities={props.showEntities !== false}
-              {...rail}
-            />
+    <div className="@container">
+      {/* A filter only sees loaded pages, so say how far back it looked */}
+      {matches && (
+        <p className="mb-4 text-ui leading-5 text-muted" aria-live="polite">
+          {period
+            ? `${shown.length} of ${within.length} commits match.`
+            : `${shown.length} of the ${entries.length} most recent commits match.`}
+          {canLoadMore && " Load older commits to search further."}
+        </p>
+      )}
+      {shown.length === 0 && !matches && (
+        <EmptyState kind="history" title="No commits in this period" />
+      )}
+      <div className="space-y-6 @5xl:space-y-8">
+        {months.map((month, index) => {
+          // The last month loaded may go on in the next page, so its count would be short
+          const complete = !canLoadMore || index < months.length - 1;
+          let previousDay: string | undefined;
+          return (
+            <section
+              key={month.key}
+              className="grid gap-x-6 gap-y-2 @5xl:grid-cols-[9.5rem_minmax(0,1fr)]"
+            >
+              <h2 className="section-title self-start @5xl:sticky @5xl:top-28 @5xl:pt-1">
+                {month.label}
+                {complete && (
+                  <span className="ml-2 font-sans text-xs font-normal tracking-normal text-faint @5xl:ml-0 @5xl:block">
+                    {month.entries.length} {month.entries.length === 1 ? "commit" : "commits"}
+                  </span>
+                )}
+              </h2>
+              <ol className="min-w-0">
+                {month.entries.map((entry, position) => {
+                  const day = getDayKey(entry.timestamp);
+                  const opensDay = day !== previousDay;
+                  previousDay = day;
+                  return (
+                    <CommitRow
+                      key={`${entry.commit}-${entry.timestamp}`}
+                      entry={entry}
+                      day={opensDay ? describeDay(entry.timestamp) : undefined}
+                      first={position === 0}
+                      last={position === month.entries.length - 1}
+                      setKey={props.setKey}
+                      commitUrl={props.commitUrl}
+                      showEntities={props.showEntities !== false}
+                      showAuthor={showAuthor}
+                      environments={props.environmentsOf?.(entry)}
+                    />
+                  );
+                })}
+              </ol>
+            </section>
           );
         })}
-      </ol>
-
-      {loadOlder}
-      {props.footer && <div className="pl-12">{props.footer}</div>}
+      </div>
+      {canLoadMore && (
+        <div className="mt-6 @5xl:pl-44">
+          <Button onClick={loadMore}>Load older commits</Button>
+        </div>
+      )}
     </div>
   );
 }
 
-const HISTORY_TYPES: Array<{ type: HistoryEntity["type"]; label: string }> = [
-  { type: "feature", label: "Features" },
-  { type: "variable", label: "Variables" },
-  { type: "segment", label: "Segments" },
-  { type: "attribute", label: "Attributes" },
-  { type: "target", label: "Targets" },
-  { type: "schema", label: "Schemas" },
-  { type: "test", label: "Tests" },
-  { type: "scenario", label: "Scenarios" },
+/** The day a commit counts for in the activity chart, which has UTC days */
+function getUtcDay(entry: HistoryEntry) {
+  const date = toDate(entry.timestamp);
+  return date ? date.toISOString().slice(0, 10) : "";
+}
+
+const HISTORY_TYPES: Array<{ value: HistoryEntity["type"] | ""; label: string }> = [
+  { value: "", label: "Any definition" },
+  { value: "feature", label: "Features" },
+  { value: "variable", label: "Variables" },
+  { value: "segment", label: "Segments" },
+  { value: "attribute", label: "Attributes" },
+  { value: "target", label: "Targets" },
+  { value: "schema", label: "Schemas" },
+  { value: "test", label: "Tests" },
+  { value: "scenario", label: "Scenarios" },
 ];
 
 /** Text matches a commit's subject, author, hash or any changed key. */
@@ -549,67 +555,98 @@ export function getHistoryMatcher(query: string, type?: string) {
   };
 }
 
+/** A period in the address, as "2026-11-16..2026-11-22" */
+export function parsePeriod(value: string | null) {
+  const match = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/.exec(value || "");
+  if (!match || Number.isNaN(Date.parse(match[1])) || Number.isNaN(Date.parse(match[2]))) {
+    return undefined;
+  }
+  return match[1] <= match[2] ? { from: match[1], to: match[2] } : undefined;
+}
+
 export function HistoryPage() {
   const { manifest } = useCatalog();
   const { setKey } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   useDocumentTitle("History", setKey && decodeURIComponent(setKey));
-  const path = setKey
-    ? `/data/sets/${encodeRouteSegment(setKey)}/history`
-    : "/data/project/history";
+  const history = useHistory(
+    setKey ? `/data/sets/${encodeRouteSegment(setKey)}/history` : "/data/project/history",
+  );
   const query = searchParams.get("q") || "";
   const type = searchParams.get("type") || undefined;
+  const periodText = searchParams.get("period");
+  const period = React.useMemo(() => parsePeriod(periodText), [periodText]);
   const matches = React.useMemo(() => getHistoryMatcher(query, type), [query, type]);
-  const update = (key: string, value?: string) => {
+  const withParam = (key: string, value?: string) => {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
     else next.delete(key);
-    setSearchParams(next, { replace: true });
+    return next;
   };
+  const update = (key: string, value?: string) =>
+    setSearchParams(withParam(key, value), { replace: true });
+  const { activity } = history;
+  const commits = activity?.reduce((total, day) => total + day[1], 0);
+  const hasSettled = history.page > 0 || Boolean(history.error);
 
   return (
     <div>
       <PageHeader
-        title={setKey ? `History for ${setKey}` : "Project History"}
-        description="Recent Git changes for authored definitions."
+        title={setKey ? `History of ${setKey}` : "History"}
+        count={commits}
+        description="What changed in the project’s definitions, commit by commit"
       />
-      <div className="space-y-4 px-6 pb-6">
-        <div className="space-y-3">
-          <input
+      <div className="page-x pb-10">
+        <div className={hasSettled ? "pt-3" : "h-41"}>
+          {activity && activity.length > 0 && (
+            <ActivityChart
+              activity={activity}
+              until={manifest.generatedAt}
+              selected={period}
+              hrefOf={(bar) => {
+                const chosen = period?.from === bar.from && period.to === bar.to;
+                return `?${withParam("period", chosen ? undefined : `${bar.from}..${bar.to}`)}`;
+              }}
+            />
+          )}
+        </div>
+        {/* Below a chart whose height is not known yet, they would move once it is */}
+        <div
+          className={`mb-6 mt-6 flex flex-wrap items-center gap-2 ${hasSettled ? "" : "invisible"}`}
+        >
+          <SearchField
             type="search"
             value={query}
             onChange={(event) => update("q", event.target.value || undefined)}
-            placeholder="Search commits, authors and keys..."
+            placeholder="Search commits, authors and keys…"
             aria-label="Search history"
-            className="w-full rounded-full border border-border bg-surface px-5 py-2 text-base text-text outline-none placeholder:text-faint focus:border-primary"
+            className="w-full sm:w-80"
           />
-          <div role="group" aria-label="Changed type" className="flex flex-wrap gap-1.5">
-            {HISTORY_TYPES.map((item) => {
-              const active = type === item.type;
-              return (
-                <button
-                  key={item.type}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => update("type", active ? undefined : item.type)}
-                  className={[
-                    "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
-                    active
-                      ? "border-header-active bg-header-active text-header-text"
-                      : "border-slate-300 bg-surface text-slate-700 hover:border-slate-400 hover:bg-slate-50",
-                  ].join(" ")}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
+          <SelectMenu
+            label="Changed definitions"
+            containerClassName="max-sm:-ml-2"
+            value={type || ""}
+            options={HISTORY_TYPES}
+            onChange={(value) => update("type", value || undefined)}
+          />
+          {period && (
+            <button
+              type="button"
+              onClick={() => update("period")}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-accent-surface px-2.5 text-ui text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              {describePeriodRange(period)}
+              <Icon name="close" className="h-3.5 w-3.5" />
+              <span className="sr-only">Show the whole history</span>
+            </button>
+          )}
         </div>
         <HistoryTimeline
-          path={path}
+          history={history}
           setKey={setKey}
           commitUrl={manifest.links?.commit}
           matches={matches}
+          period={period}
         />
       </div>
     </div>

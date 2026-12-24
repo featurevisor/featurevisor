@@ -3,7 +3,9 @@ import type { ParsedFeature } from "@featurevisor/types";
 
 import {
   createReachReader,
+  createRolloutReader,
   getFeatureEnvironmentStatus,
+  getRollouts,
   NO_ENVIRONMENT,
   readConditions,
   type Reach,
@@ -372,6 +374,63 @@ describe("feature reach", () => {
  * what the SDK answers for every combination, and an unknown one must have combinations giving
  * each answer.
  */
+describe("rollouts", () => {
+  function rolloutsOf(features: ParsedFeature[], key: string, environments?: string[]) {
+    const rolloutOf = createRolloutReader({
+      features: Object.fromEntries(features.map((entry) => [entry.key, entry])),
+      segments: {},
+    });
+    return getRollouts((environment) => rolloutOf(key, environment), environments);
+  }
+  const inNetherlands = [{ attribute: "country", operator: "equals", value: "nl" }];
+
+  it("tells everyone's share from the largest a narrower rule gives", () => {
+    const checkout = feature("checkout", {
+      staging: [{ conditions: "*", percentage: 100 }],
+      production: [
+        { conditions: inNetherlands, percentage: 50 },
+        { conditions: "*", percentage: 20 },
+      ],
+    });
+    expect(rolloutsOf([checkout], "checkout", ENVIRONMENTS)).toEqual([
+      [100, 100],
+      [20, 50],
+    ]);
+  });
+
+  it("gives everyone nothing when only some contexts can get it", () => {
+    const targeted = feature("targeted", {
+      staging: [{ conditions: inNetherlands, percentage: 100 }],
+      production: [
+        { conditions: inNetherlands, percentage: 100 },
+        { conditions: "*", percentage: 0 },
+      ],
+    });
+    expect(rolloutsOf([targeted], "targeted", ENVIRONMENTS)).toEqual([
+      [0, 100],
+      [0, 100],
+    ]);
+  });
+
+  it("counts what a required feature lets through", () => {
+    const parent = feature("parent", everywhere("*", 20));
+    const child = feature("child", everywhere("*", 100), {
+      conditions: { feature: "parent" },
+    } as Partial<ParsedFeature>);
+    expect(rolloutsOf([parent, child], "child", ["production"])).toEqual([[0, 100]]);
+    expect(rolloutsOf([liveChatOff, child], "child", ["production"])).toEqual([[0, 0]]);
+  });
+
+  it("gives one rollout without environments, and none to an archived feature", () => {
+    const flat = {
+      ...feature("flat", {}),
+      rules: [{ key: "everyone", conditions: "*", percentage: 30 }],
+    } as unknown as ParsedFeature;
+    expect(rolloutsOf([flat], "flat")).toEqual([[30, 30]]);
+    expect(rolloutsOf([{ ...flat, archived: true }], "flat")).toEqual([[0, 0]]);
+  });
+});
+
 describe("feature reach against the SDK", () => {
   const ATTRIBUTES = ["a1", "a2", "a3"];
   const FEATURES = ["f1", "f2", "f3"];

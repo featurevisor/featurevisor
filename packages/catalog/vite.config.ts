@@ -28,9 +28,40 @@ function reloadOnCatalogExport(): Plugin {
   };
 }
 
+/** The fonts every page opens with: Inter for text, Lexend for titles and JetBrains Mono for keys */
+const FIRST_FONTS = /^(inter|lexend|jetbrains-mono)-latin-wght-normal-.*\.woff2$/;
+
+/**
+ * Asks for those fonts together with the script, rather than once it has drawn text in them, so
+ * that a first visit does not see its words change shape.
+ */
+function preloadFonts(): Plugin {
+  return {
+    name: "featurevisor-catalog-fonts",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler: (_html, { bundle = {} }) =>
+        Object.keys(bundle)
+          .filter((file) => FIRST_FONTS.test(path.basename(file)))
+          .map((file) => ({
+            tag: "link",
+            attrs: {
+              rel: "preload",
+              href: `./${file}`,
+              as: "font",
+              type: "font/woff2",
+              crossorigin: true,
+            },
+            injectTo: "head" as const,
+          })),
+    },
+  };
+}
+
 export default defineConfig({
   base: "./",
-  plugins: [react(), reloadOnCatalogExport()],
+  plugins: [react(), reloadOnCatalogExport(), preloadFonts()],
   publicDir,
   build: {
     outDir: "dist",
