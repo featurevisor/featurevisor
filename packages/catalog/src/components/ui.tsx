@@ -5,6 +5,7 @@ import { useOptionalCatalog } from "../context/CatalogContext";
 import { onDemand, useOnDemand } from "../onDemand";
 import { JsonText } from "./json";
 import { Icon, KindIcon, type Kind } from "./icons";
+import { linkImages } from "./markdownImages";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 
@@ -197,11 +198,12 @@ export function CodeBlock(props: { value: unknown }) {
 
 // The Markdown renderer is the largest dependency; load it only when a page has Markdown.
 const markdownRenderer = onDemand(() => import("react-markdown"));
+const MARKDOWN_PLUGINS = [linkImages];
 
 function RichText(props: { markdown: string }) {
   const Markdown = useOnDemand(markdownRenderer)?.default;
   if (!Markdown) return <p className="whitespace-pre-wrap">{props.markdown}</p>;
-  return <Markdown>{props.markdown}</Markdown>;
+  return <Markdown rehypePlugins={MARKDOWN_PLUGINS}>{props.markdown}</Markdown>;
 }
 
 /**

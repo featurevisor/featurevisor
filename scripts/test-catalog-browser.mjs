@@ -26,6 +26,8 @@ const specKey = "features/cart";
 const setKeys = ["dev", "production β"];
 const encode = (value) => encodeURIComponent(value).replace(/%2F/gi, "%252F");
 const json = JSON.stringify;
+// What pages ask of any other host. A Catalog has everything it needs beside it, fonts included.
+const outside = new Set();
 let chrome;
 let cdp;
 
@@ -317,7 +319,10 @@ function fixture(
       listFeatures: async () => [featureKey, "mobileOnly", "mobileUploads", ...more],
       readFeature: async (key) => ({
         key,
-        description: describe(set),
+        description:
+          key === "mobileOnly"
+            ? "Kept for [the app](https://app.example.invalid)\n\n![The old app](https://images.example.invalid/app.png)"
+            : describe(set),
         tags: [key === featureKey ? "web" : "mobile"],
         bucketBy: "userId",
         variablesSchema: { "button.label": { type: "string", defaultValue: "Continue" } },
@@ -677,6 +682,11 @@ async function runCase({ base, hash, sets, environments }, index) {
       "Named matrix child check permalink survives reload",
     );
 
+    // An image in a description is a link to it, since the page would otherwise load it from there
+    await navigate(
+      scope + "/features/mobileOnly",
+      "[...document.querySelectorAll('main a')].some(a => a.textContent === 'The old app' && a.href === 'https://images.example.invalid/app.png') && !document.querySelector('main img')",
+    );
     await navigate(
       scope + "/features",
       "Boolean(document.querySelector('input[placeholder=\"Search features…\"]'))",
@@ -2289,6 +2299,12 @@ async function main() {
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
     await cdp.send("Network.enable");
+    cdp.listen(({ method, params }) => {
+      if (method !== "Network.requestWillBeSent") return;
+      const { protocol, hostname } = new URL(params.request.url);
+      if (/^(?:http|ws)/.test(protocol) && !["127.0.0.1", "localhost"].includes(hostname))
+        outside.add(params.request.url);
+    });
     await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     // Capture the browser API boundary without touching the user's operating system clipboard.
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
@@ -2319,6 +2335,7 @@ async function main() {
     await runInteractions();
     await runPointer();
     await runQueryEditor();
+    assert.deepEqual([...outside], [], "Every request stays with the Catalog");
     console.log(
       "Catalog isolated Chrome suite passed: " +
         count +
