@@ -72,7 +72,7 @@ function withIndex(entities: Partial<Record<string, EntitySummary[]>>) {
 function render(route: string, catalog = manifest) {
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[route]}>
-      <CatalogProvider initialManifest={catalog}>
+      <CatalogProvider manifest={catalog}>
         <Routes>
           <Route path="/" element={<OverviewPage />} />
           <Route path="/deadlines" element={<DeadlinesPage />} />
@@ -242,7 +242,7 @@ describe("metadata on a definition's Overview", () => {
   const renderOverview = (entity: Record<string, unknown>) =>
     renderToStaticMarkup(
       <MemoryRouter initialEntries={["/features/checkout"]}>
-        <CatalogProvider initialManifest={manifest}>
+        <CatalogProvider manifest={manifest}>
           <Routes>
             <Route
               element={

@@ -2,6 +2,7 @@ import type {
   CatalogEntityType,
   CatalogIndex,
   CatalogManifest,
+  CatalogPart,
   EntityDetail,
   HistoryPage,
 } from "./types";
@@ -21,12 +22,31 @@ import {
 let routerMode: CatalogManifest["router"] = "browser";
 let storage: CatalogStorageDescriptor | undefined;
 
-/** Install the manifest snapshot before rendering consumers. Undefined restores legacy URLs. */
-export function setCatalogStorage(descriptor: CatalogStorageDescriptor | undefined) {
+let pending: CatalogPart[] = [];
+let waiting: Array<() => void> = [];
+
+/**
+ * Install the manifest snapshot before rendering consumers. Undefined restores legacy URLs.
+ * Requests for the parts it does not have yet are answered once a later one has them.
+ */
+export function setCatalogStorage(
+  descriptor: CatalogStorageDescriptor | undefined,
+  pendingParts: CatalogPart[] = [],
+) {
   if (descriptor !== undefined && !isCatalogStorageDescriptor(descriptor)) {
     throw new Error("Invalid Catalog storage descriptor");
   }
   storage = descriptor;
+  pending = pendingParts;
+  const asking = waiting;
+  waiting = [];
+  asking.forEach((ask) => ask());
+}
+
+/** Reads a part once there is one, as an empty answer would say that the project has none */
+function whenRead<T>(part: CatalogPart, read: () => Promise<T>): Promise<T> {
+  if (!pending.includes(part)) return read();
+  return new Promise<void>((resolve) => waiting.push(resolve)).then(() => whenRead(part, read));
 }
 
 function getDataUrl(path: string) {
@@ -165,7 +185,11 @@ function getEntityDetailUrl(type: CatalogEntityType, key: string, setKey?: strin
   return getDataUrl(`${getDataBasePath(setKey)}/entities/${type}/${encodeDataPath(key)}.json`);
 }
 
-export function fetchIndex(setKey?: string) {
+export function fetchIndex(setKey?: string): Promise<CatalogIndex> {
+  return whenRead("definitions", () => readIndex(setKey));
+}
+
+function readIndex(setKey?: string) {
   if (storage) {
     const url = getIndexUrl(setKey);
     const resolution = resolveData(url);
@@ -208,7 +232,19 @@ function decodedIndexKey(resolution: CatalogStorageResolution): string {
   return `decoded-index:${JSON.stringify([resolution.blockURL, resolution.entryKey])}`;
 }
 
-export function fetchEntityDetail(type: CatalogEntityType, key: string, setKey?: string) {
+export function fetchEntityDetail(
+  type: CatalogEntityType,
+  key: string,
+  setKey?: string,
+): Promise<EntityDetail> {
+  return whenRead("definitions", () =>
+    type === "target"
+      ? whenRead("targets", () => readEntityDetail(type, key, setKey))
+      : readEntityDetail(type, key, setKey),
+  );
+}
+
+function readEntityDetail(type: CatalogEntityType, key: string, setKey?: string) {
   if (storage) {
     const url = getEntityDetailUrl(type, key, setKey);
     const resolution = resolveData(url);
@@ -238,7 +274,14 @@ export function prefetchEntityDetail(type: CatalogEntityType, key: string, setKe
 }
 
 /** The whole project's datafile for an environment, or null without environments, for Query */
-export function fetchDatafile(environment: string | null, setKey?: string) {
+export function fetchDatafile(
+  environment: string | null,
+  setKey?: string,
+): Promise<DatafileContent> {
+  return whenRead("datafiles", () => readDatafile(environment, setKey));
+}
+
+function readDatafile(environment: string | null, setKey?: string) {
   const url = getDataUrl(`${getDataBasePath(setKey)}/${getDatafileName(environment)}`);
   if (storage) {
     const resolution = resolveData(url);
@@ -248,7 +291,11 @@ export function fetchDatafile(environment: string | null, setKey?: string) {
   return cachedJson<DatafileContent>(url);
 }
 
-export function fetchHistoryPage(path: string, page: number) {
+export function fetchHistoryPage(path: string, page: number): Promise<HistoryPage> {
+  return whenRead("history", () => readHistoryPage(path, page));
+}
+
+function readHistoryPage(path: string, page: number) {
   const url = getDataUrl(`${path}/page-${page}.json`);
   const emptyHistoryPage: HistoryPage = {
     page: 1,

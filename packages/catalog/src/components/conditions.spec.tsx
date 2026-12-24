@@ -316,7 +316,7 @@ describe("conditions as expressions", () => {
       projectConfig,
     } as unknown as CatalogManifest;
     return render(
-      <CatalogProvider initialManifest={manifest}>
+      <CatalogProvider manifest={manifest}>
         <ConditionTree conditions={conditions as never} />
       </CatalogProvider>,
     );

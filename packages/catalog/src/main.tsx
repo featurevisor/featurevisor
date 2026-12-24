@@ -7,6 +7,7 @@ import { App } from "./App";
 import { getCatalogBasePath } from "./basePath";
 import { setPromotionOrder } from "./environmentOrder";
 import { applyTheme, watchSystemTheme } from "./theme";
+import type { CatalogManifest } from "./types";
 import "@fontsource-variable/inter/wght.css";
 import "@fontsource-variable/lexend/wght.css";
 import "./mono.css";
@@ -16,25 +17,73 @@ applyTheme();
 watchSystemTheme();
 
 const root = createRoot(document.getElementById("root") as HTMLElement);
+let shown: CatalogManifest | undefined;
+/** Watch mode ended, so what is shown is no longer kept up to date */
+let stopped = false;
 
-fetchManifest()
-  .then((manifest) => {
-    setCatalogRouterMode(manifest.router);
-    setCatalogStorage(manifest.storage);
-    const { environments, environmentSets } = manifest.projectConfig;
-    setPromotionOrder(environmentSets ? environments : undefined);
-    // Dev mode re-exports data on project changes, so only dedupe close requests there.
-    if (import.meta.env.DEV || manifest.dev) setCatalogCacheTtl(2000);
-    const Router = manifest.router === "hash" ? HashRouter : BrowserRouter;
+function render(manifest: CatalogManifest) {
+  const Router = manifest.router === "hash" ? HashRouter : BrowserRouter;
 
-    root.render(
-      <React.StrictMode>
-        <Router basename={manifest.router === "hash" ? undefined : getCatalogBasePath()}>
-          <App manifest={manifest} live={import.meta.env.DEV} />
-        </Router>
-      </React.StrictMode>,
-    );
-  })
-  .catch((error: Error) => {
-    root.render(<div className="p-8 text-danger">{error.message}</div>);
-  });
+  root.render(
+    <React.StrictMode>
+      <Router basename={manifest.router === "hash" ? undefined : getCatalogBasePath()}>
+        <App manifest={manifest} live={import.meta.env.DEV} stopped={stopped} />
+      </Router>
+    </React.StrictMode>,
+  );
+}
+
+async function load() {
+  const manifest = await fetchManifest();
+  // Asked again to be sure, as after connecting, and there is nothing new
+  if (
+    shown?.generatedAt === manifest.generatedAt &&
+    JSON.stringify(shown.dev) === JSON.stringify(manifest.dev)
+  )
+    return;
+  setCatalogRouterMode(manifest.router);
+  setCatalogStorage(manifest.storage, manifest.dev?.pending);
+  const { environments, environmentSets } = manifest.projectConfig;
+  setPromotionOrder(environmentSets ? environments : undefined);
+  // Without storage the same address gives newer data after an export, so only dedupe close
+  // requests there. A block's address changes with what is in it.
+  if (import.meta.env.DEV && !manifest.storage) setCatalogCacheTtl(2000);
+  shown = manifest;
+  render(manifest);
+}
+
+let loading = false;
+let outdated = false;
+
+/** Shows the newest Catalog in place, so scroll, search and everything open stay as they are */
+function refresh() {
+  if (loading) {
+    outdated = true;
+    return;
+  }
+  loading = true;
+  load()
+    .catch((error: Error) => {
+      if (!shown) root.render(<div className="p-8 text-danger">{error.message}</div>);
+    })
+    .finally(() => {
+      loading = false;
+      if (!outdated) return;
+      outdated = false;
+      refresh();
+    });
+}
+
+// What the watch mode server's own script passes on
+window.addEventListener("featurevisor-catalog:refresh", (event) => {
+  event.preventDefault();
+  refresh();
+});
+// Something may have been ready between reading the first manifest and listening for the next
+window.addEventListener("featurevisor-catalog:connect", refresh);
+window.addEventListener("featurevisor-catalog:disconnect", () => {
+  stopped = true;
+  if (shown) render(shown);
+});
+
+refresh();

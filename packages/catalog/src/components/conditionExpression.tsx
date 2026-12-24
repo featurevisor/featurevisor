@@ -4,6 +4,7 @@ import { fetchEntityDetail } from "../api";
 import { leftRead, swapSides } from "../comparisonSides";
 import { getDependencyNodes } from "../dependencyIndex";
 import { getEntityRoute } from "../entityTypes";
+import { useRevision } from "../context/CatalogContext";
 import type { CatalogIndex, EntitySummary } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { Icon, KindIcon } from "./icons";
@@ -449,6 +450,7 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
   const summary = findSummary(index, "segment", props.segment);
   const [open, setOpen] = React.useState(false);
   const [loaded, setLoaded] = React.useState<{ conditions?: unknown; error?: string }>();
+  const revision = useRevision();
   const reads = React.useMemo(
     () => describeSegmentReads(index, props.segment),
     [index, props.segment],
@@ -457,7 +459,7 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
     summary !== undefined && !path.includes(props.segment) && path.length < MAX_SEGMENT_DEPTH;
 
   React.useEffect(() => {
-    if (!open || loaded) return;
+    if (!open) return;
     let active = true;
     fetchEntityDetail("segment", props.segment, props.setKey)
       .then((detail) => {
@@ -468,7 +470,7 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
     return () => {
       active = false;
     };
-  }, [open, loaded, props.segment, props.setKey]);
+  }, [open, props.segment, props.setKey, revision]);
 
   const node = loaded && !loaded.error ? parseConditions(loaded.conditions) : undefined;
 

@@ -1036,10 +1036,12 @@ describe("catalog compact integration", () => {
       close: jest.fn(async () => {}),
       setOutputDirectoryPath: jest.fn(),
       setBasePath: jest.fn(),
+      show: jest.fn(),
       triggerReload: jest.fn(),
     };
     const api: any = {
-      exportCatalog: jest.fn(async () => {}),
+      previewCatalog: jest.fn(async () => ({ manifest: {}, blocks: new Map() })),
+      exportCatalog: jest.fn(async () => ({ manifest: {} })),
       serveCatalog: jest.fn(async () => server),
     };
     const report = path.join(root, ".featurevisor/report.json");
@@ -1121,10 +1123,12 @@ describe("catalog compact integration", () => {
       close: jest.fn(async () => {}),
       setOutputDirectoryPath: jest.fn(),
       setBasePath: jest.fn(),
+      show: jest.fn(),
       triggerReload: jest.fn(),
     };
     const api: any = {
-      exportCatalog: jest.fn(async () => {}),
+      previewCatalog: jest.fn(async () => ({ manifest: {}, blocks: new Map() })),
+      exportCatalog: jest.fn(async () => ({ manifest: {} })),
       serveCatalog: jest.fn(async () => server),
     };
     const controller = await startCatalogDevMode(createRuntime(), api, root, config, datasource, {
@@ -1132,8 +1136,9 @@ describe("catalog compact integration", () => {
     });
     let release!: () => void;
     api.exportCatalog.mockImplementationOnce(
-      () => new Promise<void>((resolve) => (release = resolve)),
+      () => new Promise((resolve) => (release = () => resolve({ manifest: {} }))),
     );
+    server.show.mockClear();
     onChange!([path.join(config.setsDirectoryPath, "dev/custom/test.yml")]);
     await jest.advanceTimersByTimeAsync(250);
     expect(history).toHaveBeenCalledTimes(2);
@@ -1148,7 +1153,9 @@ describe("catalog compact integration", () => {
     release();
     await stopping;
     expect(api.exportCatalog).toHaveBeenCalledTimes(2);
-    expect(server.triggerReload).not.toHaveBeenCalled();
+    // It said that a rebuild goes on, and what came of it after stopping is not shown
+    expect(server.show).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(server.show.mock.calls[0][0].manifest).dev.updating).toBe(true);
     expect(stopWatching).toHaveBeenCalledTimes(1);
     expect(controller.stop()).toBe(stopping);
   });
@@ -1188,10 +1195,12 @@ describe("catalog compact integration", () => {
         close: jest.fn(async () => {}),
         setOutputDirectoryPath: jest.fn(),
         setBasePath: jest.fn(),
+        show: jest.fn(),
         triggerReload: jest.fn(),
       };
       const api: any = {
-        exportCatalog: jest.fn(async () => {}),
+        previewCatalog: jest.fn(async () => ({ manifest: {}, blocks: new Map() })),
+        exportCatalog: jest.fn(async () => ({ manifest: {} })),
         serveCatalog: jest.fn(async () => server),
       };
       const controller = await startCatalogDevMode(runtime, api, root, config, datasource, {
@@ -1625,10 +1634,11 @@ describe("catalog export", () => {
       close: jest.fn(async () => undefined),
       setOutputDirectoryPath: jest.fn(),
       setBasePath: jest.fn(),
+      show: jest.fn(),
       triggerReload: jest.fn(),
     };
     const api: any = {
-      exportCatalog: jest.fn(async () => undefined),
+      exportCatalog: jest.fn(async () => ({ manifest: {} })),
       serveCatalog: jest.fn(async () => server),
     };
     const controller = await startCatalogDevMode(runtime, api, root, firstConfig, firstDatasource, {
@@ -1671,7 +1681,8 @@ describe("catalog export", () => {
         }),
       );
       expect(api.exportCatalog.mock.calls[2][3].devSession).toBeUndefined();
-      expect(server.triggerReload).toHaveBeenCalledTimes(2);
+      // The first Catalog and both rebuilds
+      expect(server.triggerReload).toHaveBeenCalledTimes(3);
 
       nextConfig.catalogBasePath = "/moved/";
       onChange!([configPath]);
@@ -1685,7 +1696,7 @@ describe("catalog export", () => {
       );
       expect(server.setBasePath).toHaveBeenLastCalledWith("/moved/");
       expect(server.setBasePath.mock.invocationCallOrder[2]).toBeLessThan(
-        server.triggerReload.mock.invocationCallOrder[2],
+        server.triggerReload.mock.invocationCallOrder[3],
       );
     } finally {
       await controller.stop();

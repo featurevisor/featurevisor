@@ -46,7 +46,7 @@ const manifest: CatalogManifest = {
 function render(node: React.ReactNode, route = "/") {
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[route]}>
-      <CatalogProvider initialManifest={manifest}>{node}</CatalogProvider>
+      <CatalogProvider manifest={manifest}>{node}</CatalogProvider>
     </MemoryRouter>,
   );
 }
@@ -70,7 +70,7 @@ describe("environments that inherit", () => {
   ) =>
     renderToStaticMarkup(
       <MemoryRouter initialEntries={[route]}>
-        <CatalogProvider initialManifest={catalog}>
+        <CatalogProvider manifest={catalog}>
           <Routes>
             <Route element={<Outlet context={{ detail: { type, key: "checkout", entity } }} />}>
               <Route path="/:base/:environmentKey" element={tab} />
@@ -233,10 +233,10 @@ describe("Catalog entity surfaces", () => {
   });
 
   it("switches sets from the top bar, and only in a project that has them", () => {
-    const shell = (initialManifest: CatalogManifest, route: string) =>
+    const shell = (manifest: CatalogManifest, route: string) =>
       renderToStaticMarkup(
         <MemoryRouter initialEntries={[route]}>
-          <CatalogProvider initialManifest={initialManifest}>
+          <CatalogProvider manifest={manifest}>
             <AppShell>Content</AppShell>
           </CatalogProvider>
         </MemoryRouter>,
@@ -259,7 +259,7 @@ describe("Catalog entity surfaces", () => {
   it("links Query from the sidebar, marked Beta, in every Catalog", () => {
     const shell = renderToStaticMarkup(
       <MemoryRouter initialEntries={["/features"]}>
-        <CatalogProvider initialManifest={manifest}>
+        <CatalogProvider manifest={manifest}>
           <AppShell>Content</AppShell>
         </CatalogProvider>
       </MemoryRouter>,
@@ -275,7 +275,7 @@ describe("Catalog entity surfaces", () => {
         renderToStaticMarkup(
           <MemoryRouter>
             <CatalogProvider
-              initialManifest={{
+              manifest={{
                 ...manifest,
                 generatedAt: "2026-10-09T21:59:37.069Z",
                 dev: props.dev ? { editors: [] } : undefined,
@@ -297,6 +297,52 @@ describe("Catalog entity surfaces", () => {
       expect(footer(props)).toContain("Refreshed ");
       expect(footer(props)).toContain(seconds);
     }
+  });
+
+  it("says in the sidebar what watch mode is doing, and only then", () => {
+    const footer = (dev: Partial<NonNullable<CatalogManifest["dev"]>>, stopped = false) =>
+      /<footer.*?<p [^>]*>(.*?)<\/p>/
+        .exec(
+          renderToStaticMarkup(
+            <MemoryRouter>
+              <CatalogProvider
+                manifest={{ ...manifest, dev: { editors: [], ...dev } }}
+                stopped={stopped}
+              >
+                <AppShell>Content</AppShell>
+              </CatalogProvider>
+            </MemoryRouter>,
+          ),
+        )?.[1]
+        .replace(/<[^>]*>/g, "");
+    expect(footer({ pending: ["definitions", "history", "targets", "datafiles"] })).toBe(
+      "Reading definitions…",
+    );
+    expect(footer({ pending: ["history", "targets", "datafiles"] })).toBe("Reading Git history…");
+    expect(footer({ pending: ["datafiles"] })).toBe("Building datafiles…");
+    expect(footer({ updating: true })).toBe("Refreshing…");
+    expect(footer({ error: "Not YAML", updating: true })).toBe("Could not read the project");
+    expect(footer({}, true)).toBe("Watch mode has stopped");
+    expect(footer({})).toContain("Refreshed");
+  });
+
+  it("puts a failed read in place of a first Catalog, and beside the last one after that", () => {
+    const page = (dev: Partial<NonNullable<CatalogManifest["dev"]>>) =>
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <CatalogProvider manifest={{ ...manifest, dev: { editors: [], ...dev } }}>
+            <AppShell>Page content</AppShell>
+          </CatalogProvider>
+        </MemoryRouter>,
+      );
+    const error = "features/checkout.yml:3:1: Not YAML";
+    const first = page({ error, pending: ["definitions"] });
+    expect(first).toContain(error);
+    expect(first).not.toContain("Page content");
+    const later = page({ error });
+    expect(later).toContain(error);
+    expect(later).toContain("Page content");
+    expect(page({})).not.toContain('role="alert"');
   });
 
   it.each(["", "/sets/production"])("rejects Groups list and detail routes at %s", (base) => {
@@ -739,7 +785,7 @@ describe("Catalog entity surfaces", () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <CatalogProvider
-          initialManifest={{
+          manifest={{
             ...manifest,
             links: {
               provider: "github",
@@ -766,7 +812,7 @@ describe("Catalog entity surfaces", () => {
       renderToStaticMarkup(
         <MemoryRouter>
           <CatalogProvider
-            initialManifest={{
+            manifest={{
               ...manifest,
               links: {
                 provider: "github",

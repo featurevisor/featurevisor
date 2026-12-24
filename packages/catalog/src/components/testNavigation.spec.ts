@@ -90,7 +90,7 @@ describe("catalog test navigation", () => {
     );
     return render(
       React.createElement(CatalogProvider, {
-        initialManifest: {
+        manifest: {
           schemaVersion: "1",
           generatedAt: "",
           sets: false,

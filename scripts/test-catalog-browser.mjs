@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +13,10 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const {
+  createCatalogApi,
   exportCatalog,
   serveCatalog,
+  startCatalogDevMode,
   resolveCatalogRequestPath,
 } = require("../packages/catalog/lib/index.js");
 const temporary = mkdtempSync(join(tmpdir(), "featurevisor-catalog-browser-"));
@@ -222,6 +224,8 @@ function fixture(
     base,
     plans = ["free", "premium"],
     queries = {},
+    /** What every feature says, read anew by each export */
+    describe = (set) => "Feature in " + (set || "root"),
   },
 ) {
   const configuration = {
@@ -300,7 +304,7 @@ function fixture(
       listFeatures: async () => [featureKey, "mobileOnly", "mobileUploads"],
       readFeature: async (key) => ({
         key,
-        description: "Feature in " + (set || "root"),
+        description: describe(set),
         tags: [key === featureKey ? "web" : "mobile"],
         bucketBy: "userId",
         variablesSchema: { "button.label": { type: "string", defaultValue: "Continue" } },
@@ -555,14 +559,20 @@ async function startServer(data, directory, hash, liveReload = false) {
         }),
     };
   }
-  const reservation = http.createServer();
-  const port = await listen(reservation);
-  await new Promise((resolve) => reservation.close(resolve));
+  const port = await reservePort();
   const handle = await serveCatalog(data.runtime, directory, data.configuration, data.datasource, {
     port,
     liveReload,
+    thread: liveReload,
   });
   return { ...handle, origin: "http://127.0.0.1:" + port };
+}
+
+async function reservePort() {
+  const reservation = http.createServer();
+  const port = await listen(reservation);
+  await new Promise((resolve) => reservation.close(resolve));
+  return port;
 }
 
 async function runCase({ base, hash, sets, environments }, index) {
@@ -1508,7 +1518,13 @@ async function runMetadata(sets) {
 async function runLiveReload(hash) {
   const directory = join(temporary, "live-" + hash);
   const base = "/before/catalog/";
-  const data = fixture(directory, { base, sets: false, environments: false });
+  let description = "As first written";
+  const data = fixture(directory, {
+    base,
+    sets: false,
+    environments: false,
+    describe: () => description,
+  });
   await exportQuietly(data, directory, { browserRouter: !hash });
   server = await startServer(data, directory, hash, true);
   const sources = [];
@@ -1547,13 +1563,14 @@ async function runLiveReload(hash) {
     );
     const oldMount = await fetch(server.origin + base + "data/manifest.json");
     assert.equal(oldMount.status, 404);
-    const generation = await evaluate("performance.timeOrigin");
+    // On an unchanged prefix the page stays, and takes what is new in place
+    await evaluate("(window.__opened = true)");
+    description = "Changed while it was open";
+    await exportQuietly(data, directory, { browserRouter: !hash, copyAssets: false });
     server.triggerReload();
     await waitFor(
-      "performance.timeOrigin !== " +
-        generation +
-        " && document.body.innerText.includes('2 matrix cases')",
-      "Unchanged prefix reloads the page",
+      "window.__opened && document.body.innerText.includes('Changed while it was open')",
+      "Unchanged prefix refreshes the page in place",
     );
     console.log("PASS live prefix migration and reload " + (hash ? "hash" : "browser"));
   } finally {
@@ -1565,6 +1582,107 @@ async function runLiveReload(hash) {
 }
 
 /** Keyboard, focus and collapsed permalink behaviour, which static rendering cannot cover. */
+/** Watch mode from its first moment to its last, with each stage held until it was seen */
+async function runStart() {
+  const directory = join(temporary, "start");
+  let description = "As first written";
+  const data = fixture(directory, {
+    base: "/",
+    sets: false,
+    environments: true,
+    describe: () => {
+      if (!description) throw new Error("features/cart.yml:3:1: Not YAML");
+      return description;
+    },
+  });
+  mkdirSync(join(directory, "features"), { recursive: true });
+  const edit = (next) => {
+    description = next;
+    writeFileSync(join(directory, "features", "cart.yml"), next);
+  };
+  const api = createCatalogApi(data.runtime);
+  const releases = {};
+  const hold = (name, run) => {
+    const released = new Promise((resolve) => (releases[name] = resolve));
+    return (...args) => released.then(() => run(...args));
+  };
+  // Definitions take a while, and history longer still, which the export waits for
+  const { listHistoryEntries } = data.datasource;
+  data.datasource.listHistoryEntries = hold("history", listHistoryEntries);
+  const previewCatalog = hold("definitions", api.previewCatalog);
+  const port = await reservePort();
+  const start = () =>
+    startCatalogDevMode(
+      data.runtime,
+      { ...api, previewCatalog },
+      directory,
+      data.configuration,
+      data.datasource,
+      { _: [], port },
+    );
+  const has = (text) => "document.body.innerText.includes(" + json(text) + ")";
+  const footer = (text) =>
+    "document.querySelector('footer p')?.textContent.includes(" + json(text) + ")";
+  const { log, error } = console;
+  console.log = () => {};
+  console.error = () => {};
+  let starting = start();
+  try {
+    const origin = "http://127.0.0.1:" + port;
+    await until(() => fetch(origin).then(Boolean, () => false), "The page is there first");
+    await cdp.send("Page.navigate", { url: origin + "/features" });
+    await waitFor(
+      footer("Reading definitions…") + " && Boolean(document.querySelector('main [role=status]'))",
+      "The shell shows before anything was read",
+    );
+    await evaluate("(window.__opened = true)");
+
+    releases.definitions();
+    await waitFor(has("As first written") + " && " + footer("Reading Git history…"));
+    await clickText("aside a", "History");
+    await waitFor(
+      "document.querySelector('main [role=status]')?.textContent === 'Loading history'",
+      "History waits rather than being empty",
+    );
+    // While this thread is busy, as with a large project, the page is still answered
+    await evaluate(
+      "(window.__answered = new Promise((done) => setTimeout(done, 100)).then(async () => { const asked = performance.now(); await fetch('/'); return performance.now() - asked; }), true)",
+    );
+    await delay(50);
+    for (const busy = performance.now() + 1000; performance.now() < busy; );
+    assert.ok((await evaluate("window.__answered")) < 500);
+
+    releases.history();
+    const controller = await starting;
+    await waitFor(has("Catalog change 0") + " && " + footer("Refreshed"));
+
+    await clickText("aside a", "Features");
+    await waitFor(has("As first written"));
+    edit("As changed since");
+    await waitFor(has("As changed since"), "An edit shows in place");
+    edit("");
+    await waitFor(
+      "document.querySelector('[role=alert]')?.textContent.includes('features/cart.yml:3:1') && " +
+        has("As changed since"),
+      "A failed read says why, beside the last Catalog",
+    );
+    edit("As repaired");
+    await waitFor(has("As repaired") + " && !document.querySelector('[role=alert]')");
+
+    await controller.stop();
+    await waitFor(footer("Watch mode has stopped") + " && " + has("As repaired"));
+    assert.equal(await evaluate("window.__opened"), true);
+    starting = start();
+    await waitFor("!window.__opened && " + has("As repaired"), "The page is back with the server");
+    log("PASS watch mode start, edits, errors and restart");
+  } finally {
+    Object.assign(console, { log, error });
+    await cdp.send("Page.navigate", { url: "about:blank" });
+    Object.values(releases).forEach((release) => release());
+    await (await starting).stop();
+  }
+}
+
 async function runInteractions() {
   const directory = join(temporary, "interactions");
   mkdirSync(directory, { recursive: true });
@@ -2081,6 +2199,7 @@ async function main() {
     await runMetadata(true);
     await runLiveReload(false);
     await runLiveReload(true);
+    await runStart();
     await runInteractions();
     await runPointer();
     await runQueryEditor();

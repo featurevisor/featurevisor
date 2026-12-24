@@ -3,7 +3,7 @@ import { NavLink, Link, useLocation, useNavigate } from "react-router-dom";
 
 import { fetchIndex } from "../api";
 import { getCatalogBasePath } from "../basePath";
-import type { CatalogIndex, EntityPath } from "../types";
+import type { CatalogIndex, CatalogManifest, EntityPath } from "../types";
 import {
   decodeRouteSegment,
   encodeRouteSegment,
@@ -292,9 +292,20 @@ function RecentlyViewed(props: { setKey?: string }) {
   );
 }
 
+/** What watch mode is doing, while it is not simply done */
+function describeProgress({ dev }: CatalogManifest, stopped: boolean) {
+  if (stopped) return "Watch mode has stopped";
+  if (dev?.error) return "Could not read the project";
+  if (dev?.pending?.includes("definitions")) return "Reading definitions…";
+  if (dev?.pending?.includes("history")) return "Reading Git history…";
+  if (dev?.pending?.length) return "Building datafiles…";
+  return dev?.updating ? "Refreshing…" : undefined;
+}
+
 /** Where to read more, and how fresh this Catalog is */
 function SidebarFooter(props: { collapsed: boolean }) {
-  const { manifest, live } = useCatalog();
+  const { manifest, live, stopped } = useCatalog();
+  const progress = describeProgress(manifest, stopped);
   // Watch mode re-exports on every change, so name the refresh to the second.
   const exportedTime = (live ? formatTimeWithSeconds : formatTime)(manifest.generatedAt);
 
@@ -318,17 +329,19 @@ function SidebarFooter(props: { collapsed: boolean }) {
         )}
       </a>
       {!props.collapsed && (
-        <p className="mt-2 px-2 text-xs leading-4 text-faint">
-          <time
-            dateTime={manifest.generatedAt}
-            data-tip={formatFullTimestamp(manifest.generatedAt)}
-            data-tip-align="start"
-          >
-            <span className="whitespace-nowrap">
-              {live ? "Refreshed" : "Generated"} {formatDate(manifest.generatedAt)}
-            </span>
-            {exportedTime && <span className="whitespace-nowrap">, {exportedTime}</span>}
-          </time>
+        <p className="mt-2 px-2 text-xs leading-4 text-faint" aria-live="polite">
+          {progress ?? (
+            <time
+              dateTime={manifest.generatedAt}
+              data-tip={formatFullTimestamp(manifest.generatedAt)}
+              data-tip-align="start"
+            >
+              <span className="whitespace-nowrap">
+                {live ? "Refreshed" : "Generated"} {formatDate(manifest.generatedAt)}
+              </span>
+              {exportedTime && <span className="whitespace-nowrap">, {exportedTime}</span>}
+            </time>
+          )}
         </p>
       )}
     </footer>
@@ -388,9 +401,9 @@ function SetSwitcher(props: { currentSetKey?: string }) {
           ...setKeys.map((setKey) => ({
             value: setKey,
             label: setKey,
-            detail: (
+            detail: counts[setKey] && (
               <span className="text-xs tabular-nums text-faint">
-                {counts[setKey]?.feature ?? 0}
+                {counts[setKey].feature ?? 0}
                 <span className="sr-only"> features</span>
               </span>
             ),
@@ -750,6 +763,45 @@ function PageEdge() {
   );
 }
 
+/**
+ * Why the project could not be read: in place of a first Catalog, and beside the last one after
+ * that, in a corner where it is seen from anywhere on the page and moves nothing
+ */
+function ProjectError(props: { children: React.ReactNode }) {
+  const { dev } = useCatalog().manifest;
+  if (!dev?.error) return props.children;
+  const first = dev.pending?.includes("definitions");
+  const explanation = (
+    <div
+      role="alert"
+      className={`px-4 py-3 text-ui leading-5 text-text ${
+        first
+          ? "page-mx mt-7 rounded-lg bg-danger/8"
+          : "fixed bottom-4 right-4 z-50 w-120 max-w-[calc(100vw-2rem)] rounded-lg bg-elevated shadow-pop"
+      }`}
+    >
+      <p className="font-medium">The project could not be read</p>
+      <p className="mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap font-mono text-xs leading-5 text-danger [overflow-wrap:anywhere]">
+        {dev.error}
+      </p>
+      <p className="mt-1.5 text-muted">
+        {first
+          ? "The Catalog appears once this is fixed."
+          : "The last Catalog stays until this is fixed."}
+      </p>
+    </div>
+  );
+
+  return first ? (
+    explanation
+  ) : (
+    <>
+      {props.children}
+      {explanation}
+    </>
+  );
+}
+
 export function AppShell(props: { children: React.ReactNode }) {
   const { manifest } = useCatalog();
   const location = useLocation();
@@ -887,7 +939,7 @@ export function AppShell(props: { children: React.ReactNode }) {
           // Clip rather than hide overflow, so the tab bar can stick to the viewport.
           className="min-h-[calc(100vh-3.25rem)] overflow-clip bg-surface pb-16 outline-none dark:lg:border-l dark:lg:border-border"
         >
-          {props.children}
+          <ProjectError>{props.children}</ProjectError>
         </main>
       </div>
     </div>

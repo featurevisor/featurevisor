@@ -35,7 +35,7 @@ import {
 } from "../metadata";
 import { EnvironmentDot, describeEnvironmentStatus } from "../components/EnvironmentDot";
 import { Icon, KindIcon } from "../components/icons";
-import { useCatalog } from "../context/CatalogContext";
+import { useCatalog, useRevision } from "../context/CatalogContext";
 import { queryHref } from "../query/link";
 import { whoGetsThisQuery } from "../query/report";
 import { formatFullTimestamp, formatRelative } from "../dates";
@@ -237,6 +237,7 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
     props.entityKey,
   );
   const fullKey = [props.entityKey, ...extra].join("/");
+  const revision = useRevision();
 
   React.useEffect(() => {
     let active = true;
@@ -252,7 +253,7 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
     return () => {
       active = false;
     };
-  }, [props.type, props.entityKey, props.setKey, fullKey, extra.length]);
+  }, [props.type, props.entityKey, props.setKey, fullKey, extra.length, revision]);
 
   if (redirect) return <Navigate to={redirect} replace />;
 
@@ -414,6 +415,7 @@ function EntityDetailView() {
   const shownIn = searchParams.get(ENVIRONMENT_PARAM);
   const [error, setError] = React.useState<string | null>(null);
   const [notFound, setNotFound] = React.useState(false);
+  const revision = useRevision();
   const dependencies = useEntityDependencies(detail, setKey);
   useDocumentTitle(
     notFound ? "Not found" : decodedEntityKey,
@@ -432,7 +434,10 @@ function EntityDetailView() {
     let active = true;
     fetchEntityDetail(entityPathToType[entityPath], decodedEntityKey, setKey)
       .then((value) => {
-        if (active) setDetail(value);
+        if (!active) return;
+        setDetail(value);
+        setNotFound(false);
+        setError(null);
       })
       .catch((err: Error) => {
         if (!active) return;
@@ -442,7 +447,7 @@ function EntityDetailView() {
     return () => {
       active = false;
     };
-  }, [entityPath, decodedEntityKey, setKey]);
+  }, [entityPath, decodedEntityKey, setKey, revision]);
 
   if (!isEntityPath(entityPath) || !decodedEntityKey) {
     return <Navigate to="/features" replace />;

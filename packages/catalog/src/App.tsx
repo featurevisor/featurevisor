@@ -143,9 +143,9 @@ function PageRoutes(props: { manifest: CatalogManifest }) {
   );
 }
 
-export function App(props: { manifest: CatalogManifest; live?: boolean }) {
+export function App(props: { manifest: CatalogManifest; live?: boolean; stopped?: boolean }) {
   return (
-    <CatalogProvider initialManifest={props.manifest} live={props.live}>
+    <CatalogProvider manifest={props.manifest} live={props.live} stopped={props.stopped}>
       <AppShell>
         <PageErrorBoundary>
           <React.Suspense fallback={<PageSkeleton label="Loading page" variant="list" />}>

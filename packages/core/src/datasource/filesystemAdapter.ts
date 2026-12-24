@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
-import { execFileSync, spawn } from "child_process";
+import { execFile, execFileSync, spawn } from "child_process";
+import { promisify } from "util";
 import { gzipSync } from "zlib";
 
 import type {
@@ -31,6 +32,8 @@ import {
   isFlatAttributeKey,
 } from "./attributeNamespaces";
 import { CLI_COLOR_CYAN, CLI_COLOR_GREEN, colorize } from "../tester/cliFormat";
+
+const execFileAsync = promisify(execFile);
 
 export function getExistingStateFilePath(
   projectConfig: ProjectConfig,
@@ -658,7 +661,34 @@ export class FilesystemAdapter extends Adapter {
   }
 
   async listHistoryEntries(entityType?: EntityType, entityKey?: string): Promise<HistoryEntry[]> {
-    const pathPatterns = this.getPathPatterns(entityType, entityKey);
+    return this.readHistory(this.getPathPatterns(entityType, entityKey), entityType);
+  }
+
+  /**
+   * History grows by exactly the new commits only while it is one line from `commit` to the last.
+   * With a merge between them Git may follow another side and leave out commits it listed before.
+   */
+  async listHistoryEntriesSince(commit: string): Promise<HistoryEntry[] | undefined> {
+    const range = `${commit}..HEAD`;
+    const git = (args: string[]) =>
+      execFileAsync("git", args, { cwd: this.rootDirectoryPath }).then(
+        ({ stdout }) => stdout.trim(),
+        () => undefined,
+      );
+    const [ancestor, merges] = await Promise.all([
+      git(["merge-base", "--is-ancestor", commit, "HEAD"]),
+      git(["rev-list", "--count", "--min-parents=2", range]),
+    ]);
+    if (ancestor === undefined || merges !== "0") return undefined;
+    return this.readHistory(this.getPathPatterns(), undefined, range);
+  }
+
+  private async readHistory(
+    pathPatterns: string[],
+    entityType?: EntityType,
+    /** Only these commits, rather than all that lead to the current one */
+    range?: string,
+  ): Promise<HistoryEntry[]> {
     const fullHistory: HistoryEntry[] = [];
     // Test specs are classified after the log ends, in one batch, rather than with two
     // `git show` processes per changed spec. Their entity slot is held by a placeholder.
@@ -737,6 +767,7 @@ export class FilesystemAdapter extends Adapter {
           "--pretty=format:%x00%h%x00%an%x00%aI%x00%s%x00",
           "--relative",
           "--no-merges",
+          ...(range ? [range] : []),
           "--",
           ...pathPatterns,
         ],

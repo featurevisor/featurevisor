@@ -460,6 +460,11 @@ export class Datasource {
     return this.adapter.listHistoryEntries(entityType, entityKey);
   }
 
+  /** What history has gained since a commit was its last one, or undefined to read all of it */
+  async listHistoryEntriesSince(commit: string) {
+    return this.adapter.listHistoryEntriesSince?.(commit);
+  }
+
   readCommit(commitHash: string, entityType?: EntityType, entityKey?: string) {
     return this.adapter.readCommit(commitHash, entityType, entityKey);
   }

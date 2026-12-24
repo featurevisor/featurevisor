@@ -481,7 +481,9 @@ export function OverviewPage() {
     ),
   ].filter(Boolean);
   // Outside a Git repository nothing says what happened
-  const hasHistory = definitions.some(({ entity }) => entity.lastModified);
+  const hasHistory =
+    manifest.dev?.pending?.includes("history") ||
+    definitions.some(({ entity }) => entity.lastModified);
   const happening = [
     // First beside what is moving, and first of all on a phone, where there is one column
     [...attention, ...undone].some((finding) => finding.items.length > 0) && (
@@ -628,6 +630,8 @@ function SetsPage() {
     setKeys.reduce((total, key) => total + (counts[key]?.[type] || 0), 0);
   const others = (["variable", "segment"] as const).filter((type) => totalOf(type) > 0);
   useDocumentTitle("Overview");
+  if (manifest.dev?.pending?.includes("definitions"))
+    return <PageSkeleton label="Loading overview" variant="overview" />;
 
   return (
     <div className="page-x pb-10 pt-7">

@@ -14,7 +14,7 @@ import {
 } from "../components/ui";
 import { ActivityChart, describePeriodRange } from "../components/activityChart";
 import { SelectMenu } from "../components/menu";
-import { useCatalog } from "../context/CatalogContext";
+import { useCatalog, useRevision } from "../context/CatalogContext";
 import type { ActivityDay, CatalogEntityType, HistoryEntity, HistoryEntry } from "../types";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { joinWords } from "../environmentSets";
@@ -325,56 +325,74 @@ function CommitRow(props: {
   );
 }
 
+interface HistoryState {
+  path: string;
+  /** The export its entries are of */
+  revision?: string;
+  entries: HistoryEntry[];
+  page: number;
+  totalPages: number;
+  activity?: ActivityDay[];
+  error?: string;
+}
+
 /** A history read one page at a time, newest first */
 export function useHistory(path: string) {
-  const [state, setState] = React.useState<{
-    path: string;
-    entries: HistoryEntry[];
-    page: number;
-    totalPages: number;
-    activity?: ActivityDay[];
-    error?: string;
-  }>({ path, entries: [], page: 0, totalPages: 1 });
+  const unread: HistoryState = { path, entries: [], page: 0, totalPages: 1 };
+  const [state, setState] = React.useState<HistoryState>(unread);
+  const revision = useRevision();
   const loading = React.useRef<string | undefined>(undefined);
+  // What was read of this history, and stays until a newer Catalog's is read as far
+  const read = state.path === path ? state : unread;
+  const readTo = React.useRef(0);
+  readTo.current = read.page;
 
-  const loadPage = React.useCallback(
-    (page: number) => {
-      const request = `${path}#${page}`;
+  const load = React.useCallback(
+    async (from: number, to: number) => {
+      const request = `${path}#${from}-${to}#${revision}`;
       if (loading.current === request) return;
       loading.current = request;
-      fetchHistoryPage(path, page)
-        .then((response) => {
-          if (loading.current !== request) return;
-          setState((current) => ({
-            path,
-            entries: page === 1 ? response.entries : [...current.entries, ...response.entries],
-            page: response.page,
-            totalPages: response.totalPages,
-            activity: page === 1 ? response.activity : current.activity,
-          }));
-        })
-        .catch((error: Error) => {
-          if (loading.current !== request) return;
-          setState((current) => ({ ...current, path, error: error.message }));
-        })
-        .finally(() => {
-          if (loading.current === request) loading.current = undefined;
-        });
+      try {
+        const pages = [await fetchHistoryPage(path, from)];
+        const last = Math.min(to, pages[0].totalPages);
+        const others = Array.from(
+          { length: Math.max(0, last - from) },
+          (_, index) => from + index + 1,
+        );
+        pages.push(...(await Promise.all(others.map((page) => fetchHistoryPage(path, page)))));
+        if (loading.current !== request) return;
+        const { page, totalPages } = pages[pages.length - 1];
+        const entries = pages.flatMap((item) => item.entries);
+        setState((current) => ({
+          path,
+          revision,
+          entries: from === 1 ? entries : [...current.entries, ...entries],
+          page,
+          totalPages,
+          activity: from === 1 ? pages[0].activity : current.activity,
+        }));
+      } catch (error) {
+        if (loading.current !== request) return;
+        setState((current) => ({ ...current, path, error: (error as Error).message }));
+      } finally {
+        if (loading.current === request) loading.current = undefined;
+      }
     },
-    [path],
+    [path, revision],
   );
 
   React.useEffect(() => {
-    setState({ path, entries: [], page: 0, totalPages: 1 });
-    loadPage(1);
+    void load(1, readTo.current);
     return () => {
       loading.current = undefined;
     };
-  }, [path, loadPage]);
+  }, [load]);
 
-  const { page, totalPages } = state;
-  const loadMore = React.useCallback(() => loadPage(page + 1), [loadPage, page]);
-  return { ...state, hasMore: page > 0 && page < totalPages, loadMore };
+  const { page, totalPages } = read;
+  // Pages of two exports do not follow on, so after a newer one all of them are read again
+  const next = read.revision === revision ? page + 1 : 1;
+  const loadMore = React.useCallback(() => load(next, page + 1), [load, next, page]);
+  return { ...read, hasMore: page > 0 && page < totalPages, loadMore };
 }
 
 /** Commits under the month they were made in, loaded one page of the history at a time */

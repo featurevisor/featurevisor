@@ -1,6 +1,6 @@
 import childProcess from "child_process";
+import { createHash } from "crypto";
 import * as fs from "fs";
-import http from "http";
 import * as path from "path";
 import type {
   Attribute,
@@ -41,8 +41,16 @@ import { getTestReferences } from "../testReferences";
 import { NOT_IN_REPORT, getTestReportCoverage, getTestReportStatus } from "../testModel";
 import { getCatalogInputWatchPaths, watchCatalogInputs } from "./watch";
 import {
+  canServeFromThread,
+  isPathWithinDirectory,
+  startCatalogServer,
+  startCatalogServerThread,
+  type CatalogServerHandle,
+} from "./server";
+import {
   createCatalogDefinitionCache,
   createCatalogSnapshot,
+  createPause,
   invalidateCatalogDefinitions,
   mapLimit,
   type CatalogDefinitionCache,
@@ -73,6 +81,7 @@ import {
 } from "./featureReach";
 import { getRollout, getRolloutState, orderEnvironments } from "../rolloutState";
 import { rewriteCatalogHtml } from "./html";
+import { isCatalogStorageDescriptor } from "../storage";
 import {
   getReleaseLanes,
   isSameEverywhere,
@@ -82,13 +91,18 @@ import {
   type DefinitionVersions,
 } from "./lanes";
 
+export { isLoopbackHost, resolveCatalogRequestPath, type CatalogServerHandle } from "./server";
+
 const CATALOG_SCHEMA_VERSION = "1";
+const CATALOG_VERSION: string = require("@featurevisor/catalog/package.json").version;
 const CATALOG_HISTORY_PAGE_SIZE = 50;
 /**
  * Quiet time after the last file event before rebuilding. An editor's save finishes within a
  * few milliseconds, and events arriving during a rebuild queue another one.
  */
 const CATALOG_WATCH_DEBOUNCE_MS = 100;
+/** How long a rebuild goes on before open pages say so */
+const CATALOG_SLOW_REBUILD_MS = 400;
 const CLI_FORMAT_GREEN = "\x1b[32m%s\x1b[0m";
 const CLI_FORMAT_DIM = "\x1b[2m%s\x1b[0m";
 const CLI_FORMAT_BOLD = "\x1b[1m%s\x1b[0m";
@@ -194,6 +208,9 @@ export interface CatalogExportOptions {
   branch?: string;
 }
 
+/** The parts of an export its session already has are used, and nothing is written */
+export type CatalogPreviewOptions = CatalogExportOptions & { devSession: CatalogDevSession };
+
 export interface CatalogServeOptions {
   outDir?: string;
   port?: number | string;
@@ -205,13 +222,10 @@ export interface CatalogServeOptions {
   testReport?: string;
   /** Branch for source and edit links, instead of discovering it from Git. */
   branch?: string;
-}
-
-export interface CatalogServerHandle {
-  close: () => Promise<void>;
-  setOutputDirectoryPath: (outputDirectoryPath: string) => void;
-  setBasePath: (basePath: string) => void;
-  triggerReload: () => void;
+  /** Serve from a thread of its own, so an export in this one never keeps a page waiting */
+  thread?: boolean;
+  /** Listen before there is an export, and hold the manifest until the handle's `show` */
+  waiting?: boolean;
 }
 
 interface CatalogHistoryIndex {
@@ -219,14 +233,35 @@ interface CatalogHistoryIndex {
   bySet: Record<string, CatalogHistoryEntry[]>;
   byEntity: Record<string, CatalogHistoryEntry[]>;
   lastModifiedByEntity: Record<string, LastModified>;
+  /** What Git gave, to read only what comes after it the next time */
+  read?: CatalogReadHistory;
 }
+
+interface CatalogReadHistory {
+  /** How it was read. Another configuration reads other commits. */
+  signature: string;
+  /** The last commit there was */
+  head: string;
+  /** By set, and the project's own by an empty name */
+  entries: Record<string, HistoryEntry[]>;
+}
+
+const NO_HISTORY: CatalogHistoryIndex = {
+  entries: [],
+  bySet: {},
+  byEntity: {},
+  lastModifiedByEntity: {},
+};
 
 type CatalogHistoryEntityType = HistoryEntry["entities"][number]["type"];
 
 interface CatalogDevSession {
   outputDirectoryPath: string;
   devEditors: DevEditor[];
-  historyIndex: CatalogHistoryIndex;
+  /** Read while everything else goes on, as it can take the longest of all */
+  history: Promise<CatalogHistoryIndex>;
+  /** The same, once it is there */
+  historyIndex?: CatalogHistoryIndex;
   links: CatalogManifest["links"];
   repositoryRootDirectoryPath: string;
   repositorySourceRootDirectoryPath: string;
@@ -262,11 +297,14 @@ interface CatalogBuildContext {
   revisions?: Map<string, unknown>;
   /** Commits that changed a definition in one environment's set, where each has one */
   getRevisions?: (set: string, type: string, key: string) => CatalogHistoryEntry[];
+  /** Writes history, unless false, which is before it is there */
+  history?: boolean;
   /** Builds and writes the Query page's datafiles, unless false */
   datafiles?: boolean;
   /**
    * Works out what each Target delivers, unless false. That builds every Target's datafile in
    * every environment, the most a query's data costs, and only the `targets` property reads it.
+   * Nothing is written about a Target then.
    */
   targets?: boolean;
 }
@@ -1189,26 +1227,61 @@ function readCommitSubjects(rootDirectoryPath: string | undefined, commits: stri
   return subjects;
 }
 
+/** The last commit, unless there is none or older ones may still be fetched before it */
+function getHistoryHead(rootDirectoryPath: string) {
+  try {
+    const [head, shallow] = runGit(rootDirectoryPath, [
+      "rev-parse",
+      "HEAD",
+      "--is-shallow-repository",
+    ]).split("\n");
+    return shallow === "false" ? head : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function getHistorySignature(projectConfig: any) {
+  return JSON.stringify([
+    CATALOG_VERSION,
+    projectConfig.sets,
+    projectConfig.namespaceCharacter,
+    projectConfig.parser?.extension ?? projectConfig.parser,
+    ...Object.keys(projectConfig)
+      .filter((key) => key.endsWith("DirectoryPath"))
+      .sort()
+      .map((key) => projectConfig[key]),
+  ]);
+}
+
 async function getGitHistoryIndex(
   projectConfig: any,
   datasource: any,
   rootDirectoryPath?: string,
+  /** History read before, which is continued where Git allows it */
+  known?: CatalogReadHistory,
 ): Promise<CatalogHistoryIndex> {
-  const rootEntries = (await datasource.listHistoryEntries()).map((entry: HistoryEntry) =>
-    toCatalogHistoryEntry(entry),
-  );
-  const bySet: Record<string, CatalogHistoryEntry[]> = {};
-  const entries = [...rootEntries];
+  const sets: string[] = projectConfig.sets ? await datasource.listSets() : [];
+  const head = rootDirectoryPath && getHistoryHead(rootDirectoryPath);
+  const signature = getHistorySignature(projectConfig);
+  const before = head && known?.signature === signature ? known : undefined;
+  const read = async (source: any, set: string): Promise<HistoryEntry[]> => {
+    const entries = before?.entries[set];
+    if (entries && before.head === head) return entries;
+    const since = entries && (await source.listHistoryEntriesSince?.(before.head));
+    return since ? [...since, ...entries] : source.listHistoryEntries();
+  };
+  const [ofProject, ...ofSets] = await Promise.all([
+    read(datasource, ""),
+    ...sets.map((set) => read(datasource.forSet(set), set)),
+  ]);
 
-  if (projectConfig.sets) {
-    for (const set of await datasource.listSets()) {
-      const setDatasource = datasource.forSet(set);
-      bySet[set] = (await setDatasource.listHistoryEntries()).map((entry: HistoryEntry) =>
-        toCatalogHistoryEntry(entry, set),
-      );
-      entries.push(...bySet[set]);
-    }
-  }
+  const bySet: Record<string, CatalogHistoryEntry[]> = {};
+  const entries = ofProject.map((entry) => toCatalogHistoryEntry(entry));
+  sets.forEach((set, position) => {
+    bySet[set] = ofSets[position].map((entry) => toCatalogHistoryEntry(entry, set));
+    for (const entry of bySet[set]) entries.push(entry);
+  });
 
   entries.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 
@@ -1220,7 +1293,53 @@ async function getGitHistoryIndex(
     if (entry.subject === undefined && subject) entry.subject = subject;
   }
 
-  return { entries, bySet, ...indexHistoryEntries(entries) };
+  return {
+    entries,
+    bySet,
+    ...indexHistoryEntries(entries),
+    // A commit made meanwhile may be in it or not
+    read:
+      head && head === getHistoryHead(rootDirectoryPath)
+        ? {
+            signature,
+            head,
+            entries: Object.fromEntries([
+              ["", ofProject],
+              ...sets.map((set, position) => [set, ofSets[position]]),
+            ]),
+          }
+        : undefined,
+  };
+}
+
+/** Beside the data rather than in it, as only the next session reads it */
+function getHistoryCachePath(outputDirectoryPath: string) {
+  return path.join(outputDirectoryPath, ".cache", "history.json");
+}
+
+function loadHistory(outputDirectoryPath: string): CatalogReadHistory | undefined {
+  try {
+    const value = JSON.parse(fs.readFileSync(getHistoryCachePath(outputDirectoryPath), "utf8"));
+    return typeof value?.head === "string" && typeof value.entries === "object" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * For the next session, which then reads only the commits since. Without it that one reads all of
+ * history again, which is slower and nothing worse.
+ */
+async function saveHistory(outputDirectoryPath: string, history: CatalogReadHistory) {
+  const file = getHistoryCachePath(outputDirectoryPath);
+  const temporary = `${file}.${process.pid}.tmp`;
+  try {
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
+    await fs.promises.writeFile(temporary, JSON.stringify(history));
+    await fs.promises.rename(temporary, file);
+  } catch {
+    await fs.promises.rm(temporary, { force: true }).catch(() => undefined);
+  }
 }
 
 /** Each definition's commits, newest first as the entries are, and the last one of them */
@@ -2725,11 +2844,13 @@ async function buildSetCatalog(
   const promotions =
     lanes &&
     isPromoted &&
+    // Which way a change goes is in history
+    context.getRevisions &&
     (await context.runtime.previewPromotions?.({
       rootDirectoryPath: context.rootDirectoryPath,
       projectConfig,
       sets: sources,
-      getRevisions: context.getRevisions!,
+      getRevisions: context.getRevisions,
       cache: context.revisions,
     }));
   const { maps } = merged || sources[0];
@@ -2813,7 +2934,10 @@ async function buildSetCatalog(
   }
 
   const historyStartedAt = context.progress.step("Writing history pages");
-  await writeHistoryPages(context.writer, path.join(outputDirectoryPath, "history"), history, {
+  const writeHistory: typeof writeHistoryPages = async (...args) => {
+    if (context.history !== false) await writeHistoryPages(...args);
+  };
+  await writeHistory(context.writer, path.join(outputDirectoryPath, "history"), history, {
     activity: true,
   });
   context.progress.done(historyStartedAt, `(${pluralize(history.length, "entry", "entries")})`);
@@ -2973,8 +3097,11 @@ async function buildSetCatalog(
   };
 
   const detailsStartedAt = context.progress.step("Writing entity details");
+  const pause = createPause();
   for (const plan of entityPlan) {
     for (const key of plan.keys) {
+      const pausing = pause();
+      if (pausing) await pausing;
       const entity = plan.entities[key];
       // Drift is about behaviour, so it reads what each environment inherits too
       const resolved = withInheritedEntries(entity, projectConfig.inheritEnvironments);
@@ -3115,12 +3242,14 @@ async function buildSetCatalog(
         )}`,
       };
 
-      await context.writer.write(
-        path.join(outputDirectoryPath, "entities", plan.type, `${encodeKeyPath(key)}.json`),
-        detail,
-      );
+      if (plan.type !== "target" || context.targets !== false) {
+        await context.writer.write(
+          path.join(outputDirectoryPath, "entities", plan.type, `${encodeKeyPath(key)}.json`),
+          detail,
+        );
+      }
 
-      await writeHistoryPages(
+      await writeHistory(
         context.writer,
         path.join(outputDirectoryPath, "entity-history", plan.type, encodeKeyPath(key)),
         context.historyIndex.byEntity[getHistoryEntityKey(plan.type, key, set)] || [],
@@ -3210,7 +3339,7 @@ async function buildSetCatalog(
       path.join(outputDirectoryPath, "entities", "test", `${encodeKeyPath(storageKey)}.json`),
       detail,
     );
-    await writeHistoryPages(
+    await writeHistory(
       context.writer,
       path.join(outputDirectoryPath, "entity-history", "test", encodeKeyPath(storageKey)),
       context.historyIndex.byEntity[getHistoryEntityKey(historyType, testSpec.key, set)] || [],
@@ -3284,6 +3413,14 @@ async function copyCatalogAssets(outputDirectoryPath: string) {
   }
 
   await fs.promises.cp(catalogDistPath, outputDirectoryPath, { recursive: true });
+}
+
+async function setCatalogBasePath(outputDirectoryPath: string, basePath?: string) {
+  const indexPath = path.join(outputDirectoryPath, "index.html");
+  if (!fs.existsSync(indexPath)) return;
+  const html = await fs.promises.readFile(indexPath, "utf8");
+  const updated = rewriteCatalogHtml(html, basePath || "/");
+  if (updated !== html) await fs.promises.writeFile(indexPath, updated);
 }
 
 /** One set's Catalog index, built in memory as the export builds it, for reports run from the CLI */
@@ -3360,6 +3497,265 @@ export async function buildCatalogQueryData(
   };
 }
 
+/** The project as the Catalog shows it, which is one where its sets are its environments */
+interface CatalogProject {
+  projectConfig: any;
+  executions: CatalogExecution[];
+  setKeys: string[];
+  /** The sets that are its environments, in the order promotions lead through them */
+  laneKeys?: string[];
+  lanes?: CatalogExecution[];
+}
+
+async function getCatalogProject(
+  runtime: CatalogRuntime,
+  projectConfig: any,
+  datasource: any,
+): Promise<CatalogProject> {
+  const executions = await runtime.getProjectSetExecutions(projectConfig, datasource);
+  const setKeys = executions.map((execution) => execution.set);
+  const laneKeys = projectConfig.sets ? getReleaseLanes(projectConfig, setKeys) : undefined;
+  if (!laneKeys) return { projectConfig, executions, setKeys };
+
+  const shown = { ...projectConfig, sets: false, environments: laneKeys };
+  return {
+    projectConfig: shown,
+    executions: [{ set: "", projectConfig: shown, datasource }],
+    setKeys,
+    laneKeys,
+    lanes: laneKeys.map((key) => executions.find((execution) => execution.set === key)!),
+  };
+}
+
+/** Its history the same way, with where to find the commits of one of its sets */
+function getShownHistory(
+  { laneKeys }: CatalogProject,
+  history: CatalogHistoryIndex,
+): Pick<CatalogBuildContext, "historyIndex" | "getRevisions"> {
+  if (!laneKeys) return { historyIndex: history };
+  return {
+    historyIndex: mergeLaneHistory(history, laneKeys),
+    getRevisions: (set, type, key) =>
+      history.byEntity[getHistoryEntityKey(type as CatalogHistoryEntityType, key, set)] || [],
+  };
+}
+
+/** What an export depends on besides the project's definitions and history */
+function getExportSignature(
+  { projectConfig, laneKeys }: CatalogProject,
+  options: CatalogExportOptions,
+  devEditors: DevEditor[],
+) {
+  const settings = JSON.stringify({
+    version: CATALOG_VERSION,
+    router: options.browserRouter !== false,
+    basePath: projectConfig.catalogBasePath,
+    prettyOutput: !!options.prettyOutput,
+    blockSize: options.blockSize,
+    devEditors,
+    testReport: options.testReport,
+    tags: projectConfig.tags,
+    environments: projectConfig.environments,
+    sets: projectConfig.sets,
+    lanes: laneKeys,
+    promotionFlows: projectConfig.promotionFlows,
+    inheritEnvironments: projectConfig.inheritEnvironments,
+    namespaceCharacter: projectConfig.namespaceCharacter,
+    conditionExpressions: projectConfig.conditionExpressions,
+    deadlineTypes: getDeadlineTypes(projectConfig),
+  });
+  return createHash("sha256").update(settings).digest("hex");
+}
+
+function createManifest(
+  { projectConfig, executions, setKeys, lanes }: CatalogProject,
+  options: CatalogExportOptions,
+  parts: {
+    links: CatalogManifest["links"];
+    dev: CatalogManifest["dev"];
+    setIndexes: Record<string, CatalogIndex>;
+    history: CatalogHistoryIndex;
+    testReport?: CatalogTestReportIndex;
+  },
+): CatalogManifest {
+  const { setIndexes, testReport } = parts;
+  return {
+    schemaVersion: CATALOG_SCHEMA_VERSION,
+    generatedAt: new Date().toISOString(),
+    router: options.browserRouter === false ? "hash" : "browser",
+    sets: projectConfig.sets,
+    setKeys: projectConfig.sets
+      ? sortSetsByFlows(projectConfig, setKeys) || sortSetKeys(setKeys)
+      : [],
+    projectConfig: {
+      tags: projectConfig.tags,
+      environments: Array.isArray(projectConfig.environments)
+        ? projectConfig.environments
+        : undefined,
+      environmentSets: lanes ? true : undefined,
+      inheritEnvironments: projectConfig.inheritEnvironments,
+      conditionExpressions: projectConfig.conditionExpressions === true || undefined,
+      namespaceCharacter: projectConfig.namespaceCharacter,
+      deadlineTypes: getDeadlineTypes(projectConfig),
+    },
+    dev: parts.dev,
+    testReport: testReport && {
+      ...testReport.summary,
+      cases: Object.values(setIndexes).reduce(
+        (totals, setIndex) => {
+          const item = reportCaseTotals.get(setIndex);
+          return item
+            ? { executed: totals.executed + item.executed, total: totals.total + item.total }
+            : totals;
+        },
+        { executed: 0, total: 0 },
+      ),
+    },
+    links: parts.links,
+    paths: {
+      projectHistory: "data/project/history/page-1.json",
+      root: projectConfig.sets ? undefined : "data/root/index.json",
+      sets: projectConfig.sets
+        ? Object.fromEntries(
+            executions.map((execution) => [
+              execution.set,
+              `data/sets/${encodeURIComponent(execution.set)}/index.json`,
+            ]),
+          )
+        : undefined,
+    },
+    counts: Object.fromEntries(Object.keys(setIndexes).map((key) => [key, setIndexes[key].counts])),
+    setOverviews: projectConfig.sets
+      ? Object.fromEntries(
+          Object.keys(setIndexes).map((key) => [
+            key,
+            getSetOverview(setIndexes[key], projectConfig.environments, parts.history.bySet[key]),
+          ]),
+        )
+      : undefined,
+  };
+}
+
+/** A Catalog before anything of the project was read, whose every page waits */
+async function outlineCatalog(
+  runtime: CatalogRuntime,
+  projectConfig: any,
+  datasource: any,
+  options: CatalogPreviewOptions,
+): Promise<CatalogManifest> {
+  const { devEditors, links } = options.devSession;
+  const project = await getCatalogProject(runtime, projectConfig, datasource);
+  return {
+    ...createManifest(project, options, {
+      links,
+      dev: {
+        editors: devEditors,
+        signature: getExportSignature(project, options, devEditors),
+        pending: ["definitions", "history", "targets", "datafiles"],
+      },
+      setIndexes: {},
+      history: NO_HISTORY,
+    }),
+    storage: { version: 2, documents: {}, groups: {} },
+  };
+}
+
+/** The Catalog in the output directory, when exporting it now would make one just like it */
+async function readPreviousManifest(
+  outputDirectoryPath: string,
+  outline: CatalogManifest,
+): Promise<CatalogManifest | undefined> {
+  try {
+    const previous: CatalogManifest = JSON.parse(
+      await fs.promises.readFile(path.join(outputDirectoryPath, "data", "manifest.json"), "utf8"),
+    );
+    const documents = Object.values(previous.storage!.documents);
+    return previous.schemaVersion === outline.schemaVersion &&
+      previous.dev?.signature === outline.dev!.signature &&
+      isCatalogStorageDescriptor(previous.storage) &&
+      documents.every((document) => fs.existsSync(path.join(outputDirectoryPath, document)))
+      ? previous
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The Catalog as far as definitions alone tell it, in memory, for a page to show while the rest is
+ * on its way: what each Target delivers, the Query page's datafiles, and history unless the session
+ * has it by now. In a large project those are most of the wait.
+ */
+export async function previewCatalog(
+  runtime: CatalogRuntime,
+  rootDirectoryPath: string,
+  authoredConfig: any,
+  datasource: any,
+  options: CatalogPreviewOptions,
+): Promise<{ manifest: CatalogManifest; blocks: Map<string, string> }> {
+  const session = options.devSession;
+  const { outputDirectoryPath, devEditors } = session;
+  const dataDirectoryPath = path.join(outputDirectoryPath, "data");
+  const project = await getCatalogProject(runtime, authoredConfig, datasource);
+  const history = session.historyIndex;
+  const blocks = new Map<string, string>();
+  const writer = new CatalogStorageWriter(dataDirectoryPath, {
+    compactStorage: true,
+    targetBlockBytes: options.blockSize,
+    memory: blocks,
+  });
+  const context: CatalogBuildContext = {
+    compactStorage: true,
+    runtime,
+    rootDirectoryPath,
+    repositorySourceRootDirectoryPath: session.repositorySourceRootDirectoryPath,
+    outputDirectoryPath,
+    dataDirectoryPath,
+    historyIndex: getShownHistory(project, history || NO_HISTORY).historyIndex,
+    history: Boolean(history),
+    targets: false,
+    datafiles: false,
+    devEditors,
+    progress: new CatalogProgressReporter(rootDirectoryPath, outputDirectoryPath, () => {}),
+    writer,
+    definitions: session.definitions,
+    realPaths: session.realPaths,
+  };
+
+  if (history) {
+    await writeHistoryPages(
+      writer,
+      path.join(dataDirectoryPath, "project", "history"),
+      joinCommits(context.historyIndex.entries),
+      { activity: true },
+    );
+  }
+  const setIndexes: Record<string, CatalogIndex> = Object.create(null);
+  for (const execution of project.executions) {
+    const { index } = await buildSetCatalog(
+      context,
+      execution,
+      project.projectConfig.sets ? path.join("sets", execution.set) : "root",
+      project.lanes,
+    );
+    setIndexes[execution.set || "root"] = index;
+  }
+
+  const manifest = await writer.publish(
+    path.join(dataDirectoryPath, "manifest.json"),
+    createManifest(project, options, {
+      links: session.links,
+      dev: {
+        editors: devEditors,
+        pending: [...(history ? [] : ["history" as const]), "targets", "datafiles"],
+      },
+      setIndexes,
+      history: context.historyIndex,
+    }),
+  );
+  return { manifest, blocks };
+}
+
 export async function exportCatalog(
   runtime: CatalogRuntime,
   rootDirectoryPath: string,
@@ -3391,6 +3787,9 @@ export async function exportCatalog(
     let stepStartedAt = progress.step("Preparing output directory");
     // Never delete the last successful generation while its replacement is building.
     await fs.promises.mkdir(dataDirectoryPath, { recursive: true });
+    // What is exported to be published goes without what only watch mode reads
+    if (!options.dev)
+      await fs.promises.rm(getHistoryCachePath(outputDirectoryPath), { force: true });
     progress.done(stepStartedAt);
 
     if (options.copyAssets !== false) {
@@ -3398,12 +3797,7 @@ export async function exportCatalog(
       await copyCatalogAssets(outputDirectoryPath);
       progress.done(stepStartedAt);
     }
-    const indexPath = path.join(outputDirectoryPath, "index.html");
-    if (fs.existsSync(indexPath)) {
-      const html = await fs.promises.readFile(indexPath, "utf8");
-      const updated = rewriteCatalogHtml(html, projectConfig.catalogBasePath || "/");
-      if (updated !== html) await fs.promises.writeFile(indexPath, updated);
-    }
+    await setCatalogBasePath(outputDirectoryPath, projectConfig.catalogBasePath);
 
     const devEditors = options.dev
       ? options.devSession?.devEditors || options.devEditors || detectDevEditors()
@@ -3421,9 +3815,8 @@ export async function exportCatalog(
     progress.done(stepStartedAt, links?.repository ? `(${links.repository})` : "(none)");
 
     stepStartedAt = progress.step("Reading Git history");
-    const historyIndex =
-      options.devSession?.historyIndex ||
-      (await getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath));
+    const historyIndex = await (options.devSession?.history ||
+      getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath));
     progress.done(stepStartedAt, `(${pluralize(historyIndex.entries.length, "commit")})`);
 
     let testReport: CatalogTestReportIndex | undefined;
@@ -3458,22 +3851,11 @@ export async function exportCatalog(
     }
 
     stepStartedAt = progress.step("Discovering project sets");
-    let executions: CatalogExecution[] = await runtime.getProjectSetExecutions(
-      projectConfig,
-      datasource,
-    );
-    const setKeys = executions.map((execution) => execution.set);
-    const laneKeys = projectConfig.sets ? getReleaseLanes(projectConfig, setKeys) : undefined;
-    const lanes = laneKeys?.map((key) => executions.find((execution) => execution.set === key)!);
-    if (laneKeys) {
-      // From here on it is one project, with an environment for each of its sets
-      projectConfig = { ...projectConfig, sets: false, environments: laneKeys };
-      executions = [{ set: "", projectConfig, datasource }];
-      context.historyIndex = mergeLaneHistory(historyIndex, laneKeys);
-      const bySet = historyIndex.byEntity;
-      context.getRevisions = (set, type, key) =>
-        bySet[getHistoryEntityKey(type as CatalogHistoryEntityType, key, set)] || [];
-    }
+    const project = await getCatalogProject(runtime, projectConfig, datasource);
+    const { executions, setKeys, laneKeys } = project;
+    // From here on it may be one project, with an environment for each of its sets
+    projectConfig = project.projectConfig;
+    Object.assign(context, getShownHistory(project, historyIndex));
     progress.done(
       stepStartedAt,
       projectConfig.sets
@@ -3498,20 +3880,7 @@ export async function exportCatalog(
       ...options.changedPaths,
       ...(options.devSession?.failedChangedPaths || []),
     ];
-    const exportSignature = JSON.stringify({
-      prettyOutput: !!options.prettyOutput,
-      blockSize: options.blockSize,
-      devEditors,
-      testReport: options.testReport,
-      tags: projectConfig.tags,
-      environments: projectConfig.environments,
-      lanes: laneKeys,
-      promotionFlows: projectConfig.promotionFlows,
-      inheritEnvironments: projectConfig.inheritEnvironments,
-      namespaceCharacter: projectConfig.namespaceCharacter,
-      conditionExpressions: projectConfig.conditionExpressions,
-      deadlineTypes: getDeadlineTypes(projectConfig),
-    });
+    const exportSignature = getExportSignature(project, options, devEditors);
     let canReuse =
       options.compactStorage &&
       options.devSession?.publishedStorage &&
@@ -3569,7 +3938,12 @@ export async function exportCatalog(
       const outputRelativeDirectory = projectConfig.sets
         ? path.join("sets", execution.set)
         : "root";
-      const built = await buildSetCatalog(context, execution, outputRelativeDirectory, lanes);
+      const built = await buildSetCatalog(
+        context,
+        execution,
+        outputRelativeDirectory,
+        project.lanes,
+      );
       setIndexes[execution.set || "root"] = built.index;
     }
 
@@ -3583,67 +3957,13 @@ export async function exportCatalog(
             ? "stale"
             : "unverified";
     }
-    let manifest: CatalogManifest = {
-      schemaVersion: CATALOG_SCHEMA_VERSION,
-      generatedAt: new Date().toISOString(),
-      router: options.browserRouter === false ? "hash" : "browser",
-      sets: projectConfig.sets,
-      setKeys: projectConfig.sets
-        ? sortSetsByFlows(projectConfig, setKeys) || sortSetKeys(setKeys)
-        : [],
-      projectConfig: {
-        tags: projectConfig.tags,
-        environments: Array.isArray(projectConfig.environments)
-          ? projectConfig.environments
-          : undefined,
-        environmentSets: lanes ? true : undefined,
-        inheritEnvironments: projectConfig.inheritEnvironments,
-        conditionExpressions: projectConfig.conditionExpressions === true || undefined,
-        namespaceCharacter: projectConfig.namespaceCharacter,
-        deadlineTypes: getDeadlineTypes(projectConfig),
-      },
-      dev: options.dev ? { editors: devEditors } : undefined,
-      testReport: testReport && {
-        ...testReport.summary,
-        cases: Object.values(setIndexes).reduce(
-          (totals, setIndex) => {
-            const item = reportCaseTotals.get(setIndex);
-            return item
-              ? { executed: totals.executed + item.executed, total: totals.total + item.total }
-              : totals;
-          },
-          { executed: 0, total: 0 },
-        ),
-      },
+    let manifest = createManifest(project, options, {
       links,
-      paths: {
-        projectHistory: "data/project/history/page-1.json",
-        root: projectConfig.sets ? undefined : "data/root/index.json",
-        sets: projectConfig.sets
-          ? Object.fromEntries(
-              executions.map((execution) => [
-                execution.set,
-                `data/sets/${encodeURIComponent(execution.set)}/index.json`,
-              ]),
-            )
-          : undefined,
-      },
-      counts: Object.fromEntries(
-        Object.keys(setIndexes).map((key) => [key, setIndexes[key].counts]),
-      ),
-      setOverviews: projectConfig.sets
-        ? Object.fromEntries(
-            Object.keys(setIndexes).map((key) => [
-              key,
-              getSetOverview(
-                setIndexes[key],
-                projectConfig.environments,
-                context.historyIndex.bySet[key],
-              ),
-            ]),
-          )
-        : undefined,
-    };
+      dev: options.dev ? { editors: devEditors, signature: exportSignature } : undefined,
+      setIndexes,
+      history: context.historyIndex,
+      testReport,
+    });
 
     manifest = await writer.publish(path.join(dataDirectoryPath, "manifest.json"), manifest);
     if (options.devSession) {
@@ -3727,149 +4047,7 @@ export function getChangedCatalogSets(
   return changed;
 }
 
-function getContentType(filePath: string) {
-  const extension = path.extname(filePath);
-
-  switch (extension) {
-    case ".js":
-      return "text/javascript";
-    case ".css":
-      return "text/css";
-    case ".json":
-      return "application/json";
-    case ".png":
-      return "image/png";
-    case ".svg":
-      return "image/svg+xml";
-    case ".ico":
-      return "image/x-icon";
-    default:
-      return "text/html";
-  }
-}
-
-function getCatalogLiveReloadClientScript() {
-  return [
-    "<script>",
-    "(() => {",
-    "  const base = document.querySelector('meta[name=\"featurevisor-catalog-base\"]');",
-    '  const oldBase = base ? base.getAttribute("content") : "/";',
-    '  const source = new EventSource(oldBase + "__featurevisor_catalog_reload");',
-    '  source.addEventListener("reload", (event) => {',
-    "    const nextBase = event.data;",
-    "    if (/^\\/(?:[A-Za-z0-9_-]+\\/)*$/.test(nextBase) && nextBase !== oldBase) {",
-    "      window.location.assign(nextBase + window.location.pathname.slice(oldBase.length) + window.location.search + window.location.hash);",
-    "    } else window.location.reload();",
-    "  });",
-    "  source.onerror = () => {",
-    "    source.close();",
-    "    setTimeout(() => window.location.reload(), 1000);",
-    "  };",
-    "})();",
-    "</script>",
-  ].join("");
-}
-
-function injectCatalogLiveReloadClient(html: string) {
-  const script = getCatalogLiveReloadClientScript();
-
-  if (html.includes("</body>")) {
-    return html.replace("</body>", `${script}</body>`);
-  }
-
-  return `${html}${script}`;
-}
-
-function isPathWithinDirectory(directoryPath: string, candidatePath: string) {
-  const relativePath = path.relative(directoryPath, candidatePath);
-  return (
-    relativePath === "" ||
-    (!path.isAbsolute(relativePath) &&
-      relativePath !== ".." &&
-      !relativePath.startsWith(`..${path.sep}`))
-  );
-}
-
-async function resolveWithinRealDirectory(directoryPath: string, candidatePath: string) {
-  let realDirectoryPath: string;
-
-  try {
-    realDirectoryPath = await fs.promises.realpath(directoryPath);
-  } catch {
-    return undefined;
-  }
-
-  let existingPath = candidatePath;
-  const missingPathSegments: string[] = [];
-  while (true) {
-    try {
-      const realExistingPath = await fs.promises.realpath(existingPath);
-      const resolvedCandidatePath = path.resolve(
-        realExistingPath,
-        ...missingPathSegments.reverse(),
-      );
-      return isPathWithinDirectory(realDirectoryPath, resolvedCandidatePath)
-        ? resolvedCandidatePath
-        : undefined;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT" && code !== "ENOTDIR") {
-        return undefined;
-      }
-
-      const parentPath = path.dirname(existingPath);
-      if (parentPath === existingPath) {
-        return undefined;
-      }
-      missingPathSegments.push(path.basename(existingPath));
-      existingPath = parentPath;
-    }
-  }
-}
-
-/** Host names that resolve to this machine, with or without a port. */
-export function isLoopbackHost(host: string | undefined): boolean {
-  if (!host) return false;
-  const name = (host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0])
-    .toLowerCase()
-    .replace(/\.$/, "");
-  return (
-    name === "localhost" ||
-    name.endsWith(".localhost") ||
-    name === "[::1]" ||
-    /^127(?:\.\d{1,3}){3}$/.test(name)
-  );
-}
-
-export async function resolveCatalogRequestPath(outputDirectoryPath: string, requestUrl: string) {
-  let requestedUrl: string;
-
-  try {
-    requestedUrl = decodeURIComponent(requestUrl.split("?")[0]);
-  } catch {
-    return { status: "invalid" as const };
-  }
-
-  if (requestedUrl.includes("\0")) {
-    return { status: "invalid" as const };
-  }
-
-  const portableUrl = requestedUrl.replace(/\\/g, "/");
-  const requestedPath = portableUrl === "/" ? "/index.html" : portableUrl;
-  const assetPath = requestedPath === "/favicon.ico" ? "/favicon.png" : requestedPath;
-  const resolvedOutputDirectoryPath = path.resolve(outputDirectoryPath);
-  const filePath = path.resolve(resolvedOutputDirectoryPath, assetPath.replace(/^\/+/, ""));
-  const resolvedFilePath = isPathWithinDirectory(resolvedOutputDirectoryPath, filePath)
-    ? await resolveWithinRealDirectory(resolvedOutputDirectoryPath, filePath)
-    : undefined;
-
-  if (!resolvedFilePath) {
-    return { status: "unsafe" as const };
-  }
-
-  return { status: "ok" as const, requestedPath, filePath: resolvedFilePath };
-}
-
+/** Serve an export on this machine, made first where there is none */
 export async function serveCatalog(
   runtime: CatalogRuntime,
   rootDirectoryPath: string,
@@ -3877,11 +4055,11 @@ export async function serveCatalog(
   datasource: any,
   options: CatalogServeOptions = {},
 ): Promise<CatalogServerHandle> {
-  let outputDirectoryPath = options.outDir
+  const outputDirectoryPath = options.outDir
     ? path.resolve(rootDirectoryPath, options.outDir)
     : projectConfig.catalogDirectoryPath;
 
-  if (!fs.existsSync(path.join(outputDirectoryPath, "data", "manifest.json"))) {
+  if (!options.waiting && !fs.existsSync(path.join(outputDirectoryPath, "data", "manifest.json"))) {
     await exportCatalog(runtime, rootDirectoryPath, projectConfig, datasource, {
       outDir: outputDirectoryPath,
       browserRouter: options.browserRouter,
@@ -3895,187 +4073,25 @@ export async function serveCatalog(
   }
 
   const port = Number(options.port ?? 3000);
-  let basePath = projectConfig.catalogBasePath || "/";
-  const liveReloadClients = new Set<http.ServerResponse>();
-
-  function triggerReload() {
-    liveReloadClients.forEach((client) => {
-      client.write("event: reload\n");
-      client.write(`data: ${basePath}\n\n`);
-    });
-  }
-
-  const server = http.createServer(async (request, response) => {
-    response.setHeader("X-Content-Type-Options", "nosniff");
-    if (!isLoopbackHost(request.headers.host)) {
-      // The server only listens on loopback. Rejecting other names stops DNS rebinding pages.
-      response.writeHead(421, { "Content-Type": "text/plain" });
-      response.end("421 Misdirected Request");
-      return;
-    }
-    let requestUrl = request.url || "/";
-    if (basePath !== "/") {
-      if (requestUrl.split("?")[0] === basePath.slice(0, -1)) {
-        const search = requestUrl.includes("?") ? requestUrl.slice(requestUrl.indexOf("?")) : "";
-        response.writeHead(308, { Location: basePath + search });
-        response.end();
-        return;
-      }
-      if (!requestUrl.startsWith(basePath)) {
-        response.writeHead(404);
-        response.end("404 Not Found");
-        return;
-      }
-      requestUrl = "/" + requestUrl.slice(basePath.length);
-    }
-    let requestedUrl: string;
-
-    try {
-      requestedUrl = decodeURIComponent(requestUrl.split("?")[0]);
-    } catch {
-      response.writeHead(400, { "Content-Type": "text/plain" });
-      response.end("400 Bad Request");
-      return;
-    }
-
-    if (options.liveReload && requestedUrl === "/__featurevisor_catalog_reload") {
-      response.writeHead(200, {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache, no-transform",
-        Connection: "keep-alive",
-      });
-      response.write("\n");
-      liveReloadClients.add(response);
-      request.on("close", () => liveReloadClients.delete(response));
-      return;
-    }
-
-    const resolution = await resolveCatalogRequestPath(outputDirectoryPath, requestUrl);
-    if (resolution.status !== "ok") {
-      response.writeHead(resolution.status === "invalid" ? 400 : 404, {
-        "Content-Type": "text/plain",
-      });
-      response.end(resolution.status === "invalid" ? "400 Bad Request" : "404 Not Found");
-      return;
-    }
-
-    const { requestedPath, filePath: safeFilePath } = resolution;
-    const cacheControl = /^\/data\/blocks\/[a-f0-9]{64}\.json$/.test(requestedPath)
-      ? "public, max-age=31536000, immutable"
-      : "no-cache";
-    response.setHeader("Cache-Control", cacheControl);
-
-    fs.readFile(safeFilePath, (error, content) => {
-      if (!error) {
-        if (options.liveReload && path.basename(safeFilePath) === "index.html") {
-          response.writeHead(200, { "Content-Type": "text/html" });
-          response.end(injectCatalogLiveReloadClient(content.toString("utf8")));
-          return;
-        }
-
-        response.writeHead(200, { "Content-Type": getContentType(safeFilePath) });
-        response.end(content);
-        return;
-      }
-
-      if (
-        requestedPath.startsWith("/assets/") ||
-        requestedPath.startsWith("/data/") ||
-        requestedPath === "/favicon.ico"
-      ) {
-        response.setHeader("Cache-Control", "no-cache");
-        response.writeHead(404, { "Content-Type": "text/plain" });
-        response.end("404 Not Found");
-        return;
-      }
-
-      void resolveCatalogRequestPath(outputDirectoryPath, "/index.html").then(
-        (indexResolution) => {
-          if (indexResolution.status !== "ok") {
-            response.writeHead(500, { "Content-Type": "text/plain" });
-            response.end("Catalog index.html not found.");
-            return;
-          }
-
-          fs.readFile(indexResolution.filePath, (indexError, indexContent) => {
-            if (indexError) {
-              response.writeHead(500, { "Content-Type": "text/plain" });
-              response.end("Catalog index.html not found.");
-              return;
-            }
-
-            response.writeHead(200, { "Content-Type": "text/html" });
-            response.end(
-              options.liveReload
-                ? injectCatalogLiveReloadClient(indexContent.toString("utf8"))
-                : indexContent,
-            );
-          });
-        },
-        () => {
-          response.writeHead(500, { "Content-Type": "text/plain" });
-          response.end("Catalog index.html not found.");
-        },
-      );
-    });
-  });
-
-  server.on("error", (error) => {
-    console.error(`Unable to serve catalog on http://127.0.0.1:${port}/`);
-    console.error(error);
-    process.exitCode = 1;
-  });
-
-  await new Promise<void>((resolve, reject) => {
-    const cleanup = () => {
-      server.off("error", failed);
-      server.off("listening", ready);
-    };
-    const failed = (error: Error) => {
-      cleanup();
-      reject(error);
-    };
-    const ready = () => {
-      cleanup();
-      console.log(`Catalog running at http://127.0.0.1:${port}${basePath}`);
-      resolve();
-    };
-    server.once("error", failed);
-    try {
-      server.listen(port, "127.0.0.1", ready);
-    } catch (error) {
-      failed(error as Error);
-    }
-  });
-
-  let closing: Promise<void> | undefined;
-  return {
-    close: () => {
-      if (closing) return closing;
-      for (const client of liveReloadClients) client.end();
-      liveReloadClients.clear();
-      closing = new Promise<void>((resolve, reject) => {
-        server.close((error) => {
-          if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") {
-            reject(error);
-            return;
-          }
-
-          resolve();
-        });
-        // Closing the Catalog also releases browser preconnections and unfinished requests.
-        server.closeAllConnections?.();
-      });
-      return closing;
+  const basePath = projectConfig.catalogBasePath || "/";
+  const start =
+    options.thread && canServeFromThread() ? startCatalogServerThread : startCatalogServer;
+  const handle = await start(
+    {
+      outputDirectoryPath,
+      port,
+      basePath,
+      liveReload: options.liveReload,
+      waiting: options.waiting,
     },
-    setOutputDirectoryPath: (nextOutputDirectoryPath: string) => {
-      outputDirectoryPath = path.resolve(nextOutputDirectoryPath);
+    (error) => {
+      console.error(`Unable to serve catalog on http://127.0.0.1:${port}/`);
+      console.error(error);
+      process.exitCode = 1;
     },
-    setBasePath: (nextBasePath: string) => {
-      basePath = nextBasePath;
-    },
-    triggerReload,
-  };
+  );
+  console.log(`Catalog running at http://127.0.0.1:${port}${basePath}`);
+  return handle;
 }
 
 export async function createCatalogDevSession(
@@ -4083,17 +4099,22 @@ export async function createCatalogDevSession(
   projectConfig: any,
   datasource: any,
   options: CatalogExportOptions = {},
+  /** History the session before this one read, to continue from */
+  known?: CatalogReadHistory,
 ): Promise<CatalogDevSession> {
   const outputDirectoryPath = options.outDir
     ? path.resolve(rootDirectoryPath, options.outDir)
     : projectConfig.catalogDirectoryPath;
+  const before = known || loadHistory(outputDirectoryPath);
+  // Git works on it while the rest is found out
+  const history = getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath, before);
   const repositoryRootDirectoryPath = getRepositoryRootDirectoryPath(rootDirectoryPath);
   const repositorySourceRootDirectoryPath = getRepositorySourceRootDirectoryPath(rootDirectoryPath);
 
-  return {
+  const session: CatalogDevSession = {
     outputDirectoryPath,
     devEditors: options.devEditors || detectDevEditors(),
-    historyIndex: await getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath),
+    history,
     links: getRepoLinks(repositoryRootDirectoryPath, options.branch),
     repositoryRootDirectoryPath,
     repositorySourceRootDirectoryPath,
@@ -4103,6 +4124,17 @@ export async function createCatalogDevSession(
     realPaths: new Map(),
     revisions: new Map(),
   };
+  history.then(
+    (index) => {
+      session.historyIndex = index;
+      const { read } = index;
+      if (read && (read.head !== before?.head || read.signature !== before.signature))
+        void saveHistory(outputDirectoryPath, read);
+    },
+    // The export that waits for it says so
+    () => undefined,
+  );
+  return session;
 }
 
 function getGitFingerprint(root: string) {
@@ -4160,6 +4192,12 @@ export function createCatalogApi(runtime: CatalogRuntime) {
       datasource: any,
       options: CatalogExportOptions = {},
     ) => exportCatalog(runtime, rootDirectoryPath, projectConfig, datasource, options),
+    previewCatalog: (
+      rootDirectoryPath: string,
+      projectConfig: any,
+      datasource: any,
+      options: CatalogPreviewOptions,
+    ) => previewCatalog(runtime, rootDirectoryPath, projectConfig, datasource, options),
     serveCatalog: (
       rootDirectoryPath: string,
       projectConfig: any,
@@ -4213,14 +4251,63 @@ export async function startCatalogDevMode(
   let projectConfig = initialProjectConfig;
   let datasource = initialDatasource;
   let outputDirectoryPath = getCatalogOutputDirectoryPath(rootDirectoryPath, projectConfig, parsed);
+  const exportOptions = {
+    outDir: parsed.outDir,
+    browserRouter,
+    dev: true,
+    testReport: parsed.testReport || parsed["test-report"],
+    compactStorage: true,
+    ...getCatalogSerializationOptions(parsed),
+  };
+
+  // The page comes first. It opens on the last Catalog or an empty one, and what is made
+  // from here on takes its place as it is ready.
+  await fs.promises.mkdir(outputDirectoryPath, { recursive: true });
+  if (shouldCopyAssets(parsed)) await copyCatalogAssets(outputDirectoryPath);
+  await setCatalogBasePath(outputDirectoryPath, projectConfig.catalogBasePath);
+  const server = await api.serveCatalog(rootDirectoryPath, projectConfig, datasource, {
+    outDir: parsed.outDir,
+    port: parsed.port || parsed.p,
+    browserRouter,
+    liveReload: true,
+    thread: true,
+    waiting: true,
+  });
+  /** The server would otherwise keep a process alive that has nothing left to do */
+  const orClose = async <T>(run: () => T | Promise<T>) => {
+    try {
+      return await run();
+    } catch (error) {
+      await server.close();
+      throw error;
+    }
+  };
+  let servedOutputDirectoryPath = outputDirectoryPath;
+  /** The last good Catalog, which stays up while a newer one is made or when that fails */
+  let shown: CatalogManifest | undefined;
+  const show = (manifest: CatalogManifest | undefined, blocks?: Map<string, string>) => {
+    if (manifest) server.show({ manifest: JSON.stringify(manifest), blocks });
+    else server.show();
+    server.triggerReload();
+  };
+  const showWith = (state: Pick<NonNullable<CatalogManifest["dev"]>, "updating" | "error">) => {
+    if (shown) show({ ...shown, dev: { editors: [], ...shown.dev, ...state } });
+  };
+  const showError = (error: unknown) => {
+    if (shown) showWith({ error: error instanceof Error ? error.message : String(error) });
+    else show(undefined);
+  };
+
   let devSession =
     typeof datasource.listHistoryEntries === "function"
-      ? await createCatalogDevSession(rootDirectoryPath, projectConfig, datasource, {
-          outDir: parsed.outDir,
-          branch: parsed.branch,
-        })
+      ? await orClose(() =>
+          createCatalogDevSession(rootDirectoryPath, projectConfig, datasource, {
+            outDir: parsed.outDir,
+            branch: parsed.branch,
+          }),
+        )
       : undefined;
-  let gitWatchPaths = getGitWatchPaths(rootDirectoryPath);
+  let gitWatchPaths = await orClose(() => getGitWatchPaths(rootDirectoryPath));
   const getStateWatchPaths = async () => {
     if (!(parsed.testReport || parsed["test-report"]) || !runtime.getTestInputStatePaths) return [];
     const executions = await runtime.getProjectSetExecutions(projectConfig, datasource);
@@ -4232,28 +4319,7 @@ export async function startCatalogDevMode(
       ),
     ].sort();
   };
-  let stateWatchPaths =
-    (parsed.testReport || parsed["test-report"]) && runtime.getTestInputStatePaths
-      ? await getStateWatchPaths()
-      : [];
-
-  await api.exportCatalog(rootDirectoryPath, projectConfig, datasource, {
-    outDir: parsed.outDir,
-    copyAssets: shouldCopyAssets(parsed),
-    browserRouter,
-    dev: true,
-    testReport: parsed.testReport || parsed["test-report"],
-    devSession,
-    compactStorage: true,
-    ...getCatalogSerializationOptions(parsed),
-  });
-  const server = await api.serveCatalog(rootDirectoryPath, projectConfig, datasource, {
-    outDir: parsed.outDir,
-    port: parsed.port || parsed.p,
-    browserRouter,
-    liveReload: true,
-  });
-  let servedOutputDirectoryPath = outputDirectoryPath;
+  let stateWatchPaths = await orClose(getStateWatchPaths);
 
   let exportInFlight = false;
   let exportQueued = false;
@@ -4313,6 +4379,8 @@ export async function startCatalogDevMode(
     }
 
     exportInFlight = true;
+    // Most rebuilds are over before anyone could read that there is one
+    const slow = setTimeout(() => showWith({ updating: true }), CATALOG_SLOW_REBUILD_MS);
     const changedPaths = Array.from(pendingChangedPaths);
     pendingChangedPaths.clear();
     console.log("\n[catalog] Rebuilding because project files changed");
@@ -4343,13 +4411,17 @@ export async function startCatalogDevMode(
       }
 
       let nextDevSession = devSession;
-      if (configChanged || gitChanged || testsChanged) {
+      // Without history it could not be read, and is tried again
+      if (configChanged || gitChanged || testsChanged || !devSession?.historyIndex) {
         nextDevSession =
           typeof datasource.listHistoryEntries === "function"
-            ? await createCatalogDevSession(rootDirectoryPath, projectConfig, datasource, {
-                outDir: parsed.outDir,
-                branch: parsed.branch,
-              })
+            ? await createCatalogDevSession(
+                rootDirectoryPath,
+                projectConfig,
+                datasource,
+                { outDir: parsed.outDir, branch: parsed.branch },
+                devSession?.historyIndex?.read,
+              )
             : undefined;
         // Parsed definitions stay valid across Git and test input changes, because each is
         // reused only while its source fingerprint matches. A configuration change can swap
@@ -4371,29 +4443,29 @@ export async function startCatalogDevMode(
 
       const outputDirectoryChanged =
         path.resolve(outputDirectoryPath) !== path.resolve(servedOutputDirectoryPath);
-      await api.exportCatalog(rootDirectoryPath, projectConfig, datasource, {
-        outDir: parsed.outDir,
+      const exported = await api.exportCatalog(rootDirectoryPath, projectConfig, datasource, {
+        ...exportOptions,
         copyAssets: outputDirectoryChanged ? shouldCopyAssets(parsed) : false,
         preserveAssets: !outputDirectoryChanged,
-        browserRouter,
-        dev: true,
-        testReport: parsed.testReport || parsed["test-report"],
         devSession: nextDevSession,
         changedPaths: configChanged || gitChanged || testsChanged ? undefined : changedPaths,
-        compactStorage: true,
-        ...getCatalogSerializationOptions(parsed),
       });
       devSession = nextDevSession;
       if (stopped) return;
       server.setOutputDirectoryPath(outputDirectoryPath);
       server.setBasePath(projectConfig.catalogBasePath || "/");
       servedOutputDirectoryPath = outputDirectoryPath;
-      server.triggerReload();
+      clearTimeout(slow);
+      shown = exported.manifest;
+      show(undefined);
     } catch (error) {
       changedPaths.forEach((file) => pendingChangedPaths.add(file));
       console.error("[catalog] Export failed during watch mode");
       console.error(error);
+      clearTimeout(slow);
+      if (!stopped) showError(error);
     } finally {
+      clearTimeout(slow);
       exportInFlight = false;
 
       if (exportQueued && !stopped) {
@@ -4412,7 +4484,7 @@ export async function startCatalogDevMode(
     activeRebuild = runRebuildAndReload();
   };
 
-  configureWatcher();
+  await orClose(configureWatcher);
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -4426,6 +4498,48 @@ export async function startCatalogDevMode(
     exportQueued = false;
   };
   process.on("exit", stop);
+
+  // Edits from here on wait for the first Catalog rather than being missed
+  exportInFlight = true;
+  try {
+    if (devSession) {
+      const options = { ...exportOptions, devSession };
+      const outline = await outlineCatalog(runtime, projectConfig, datasource, options);
+      const previous = await readPreviousManifest(outputDirectoryPath, outline);
+      shown = previous || outline;
+      if (previous) showWith({ updating: true });
+      else {
+        show(outline);
+        const preview = await api.previewCatalog(
+          rootDirectoryPath,
+          projectConfig,
+          datasource,
+          options,
+        );
+        shown = preview.manifest;
+        show(preview.manifest, preview.blocks);
+      }
+    }
+    const exported = await api.exportCatalog(rootDirectoryPath, projectConfig, datasource, {
+      ...exportOptions,
+      copyAssets: false,
+      preserveAssets: true,
+      devSession,
+    });
+    shown = exported.manifest;
+    show(undefined);
+  } catch (error) {
+    // Watching goes on, and the page says what to put right
+    console.error("[catalog] Export failed");
+    console.error(error);
+    showError(error);
+  } finally {
+    exportInFlight = false;
+    if (exportQueued && !stopped) {
+      exportQueued = false;
+      queueRebuild();
+    }
+  }
 
   return {
     stop: () => {

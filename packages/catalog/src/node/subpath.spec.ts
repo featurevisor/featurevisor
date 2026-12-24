@@ -124,6 +124,36 @@ describe("Catalog subpath server", () => {
     expect((await request(`${base}%00`)).status).toBe(400);
   });
 
+  it("holds the manifest until there is one, and serves one from memory with its blocks", async () => {
+    handle = await serveCatalog(
+      {} as CatalogRuntime,
+      root,
+      { catalogDirectoryPath: root, catalogBasePath: base },
+      {},
+      { waiting: true },
+    );
+    const block = `data/blocks/${"b".repeat(64)}.json`;
+    const manifest = request(`${base}data/manifest.json`);
+    const settled = jest.fn();
+    void manifest.then(settled);
+    // The page itself does not wait
+    expect((await request(base)).status).toBe(200);
+    expect(settled).not.toHaveBeenCalled();
+
+    handle.show({ manifest: '{"early":true}', blocks: new Map([[block, '{"in":"memory"}']]) });
+    expect(await manifest).toMatchObject({ status: 200, body: '{"early":true}' });
+    expect(await request(base + block)).toMatchObject({
+      status: 200,
+      body: '{"in":"memory"}',
+      headers: { "Cache-Control": "public, max-age=31536000, immutable" },
+    });
+
+    // The directory's own is back, while a page may still read the blocks from before
+    handle.show();
+    expect((await request(`${base}data/manifest.json`)).body).not.toContain("early");
+    expect((await request(base + block)).status).toBe(200);
+  });
+
   it("moves the mount and tells existing SSE clients the new prefix", async () => {
     const response = {
       setHeader: jest.fn(),
@@ -169,30 +199,68 @@ describe("Catalog subpath server", () => {
           listener = callback;
         }),
         close: jest.fn(),
+        onopen: () => {},
         onerror: () => {},
       };
+      // The app cancels a refresh it takes in place
+      const heard: string[] = [];
+      let taken = true;
+      const dispatchEvent = jest.fn((event: { type: string }) => {
+        heard.push(event.type);
+        return !taken;
+      });
+      class CustomEvent {
+        constructor(readonly type: string) {}
+      }
+      const document = { querySelector: undefined as unknown, readyState: "complete" };
+      let answer = Promise.reject(new Error("not back yet")) as Promise<unknown>;
+      const fetch = jest.fn(() => answer);
       const EventSource = jest.fn(() => source);
       const querySelector = jest.fn(() => ({
         getAttribute: (key: string) => (key === "content" ? base : null),
       }));
+      document.querySelector = querySelector;
       const setTimeout = jest.fn();
       runInNewContext(script, {
-        document: { querySelector },
-        window: { location },
+        document,
+        window: { location, dispatchEvent },
+        CustomEvent,
         EventSource,
+        fetch,
         setTimeout,
       });
+      source.onopen();
+      expect(heard).toEqual(["featurevisor-catalog:connect"]);
       expect(querySelector).toHaveBeenCalledWith('meta[name="featurevisor-catalog-base"]');
       expect(EventSource).toHaveBeenCalledWith(`${base}__featurevisor_catalog_reload`);
       listener({ data: "/new/" });
       expect(location.assign).toHaveBeenCalledWith(`/new/${route}?assertion=case#/features/cart`);
       listener({ data: base });
+      expect(heard).toEqual(["featurevisor-catalog:connect", "featurevisor-catalog:refresh"]);
+      expect(location.reload).not.toHaveBeenCalled();
+      // Without the app to take it, the page loads again, unless it still loads anyway
+      taken = false;
+      document.readyState = "interactive";
+      listener({ data: base });
+      expect(location.reload).not.toHaveBeenCalled();
+      document.readyState = "complete";
+      listener({ data: base });
       expect(location.reload).toHaveBeenCalledTimes(1);
       listener({ data: "//external.test/" });
       expect(location.assign).toHaveBeenCalledTimes(1);
+
+      // It stays on screen while the server is away, and loads again once it is back
+      location.reload.mockClear();
       source.onerror();
       expect(source.close).toHaveBeenCalled();
-      expect(setTimeout).toHaveBeenCalledWith(expect.any(Function), 1000);
+      expect(heard[heard.length - 1]).toBe("featurevisor-catalog:disconnect");
+      expect(setTimeout).toHaveBeenLastCalledWith(expect.any(Function), 1000);
+      await setTimeout.mock.calls[0][0]();
+      expect(location.reload).not.toHaveBeenCalled();
+      expect(setTimeout).toHaveBeenCalledTimes(2);
+      answer = Promise.resolve({});
+      await setTimeout.mock.calls[1][0]();
+      expect(location.reload).toHaveBeenCalledTimes(1);
     },
   );
 });

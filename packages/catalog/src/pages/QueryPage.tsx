@@ -4,14 +4,22 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { DatafileContent } from "@featurevisor/types";
 
 import { CatalogNotFoundError, fetchDatafile, fetchEntityDetail } from "../api";
-import { useCatalog } from "../context/CatalogContext";
+import { useCatalog, useRevision } from "../context/CatalogContext";
 import { decodeRouteSegment, getEntityRoute } from "../entityTypes";
 import { FullViewDialog, useFocusOnClose, useFullView } from "../components/fullView";
 import { isMac } from "../platform";
 import { Icon } from "../components/icons";
 import { TOKEN_CLASSES } from "../components/trees";
 import { variationColor } from "../components/variations";
-import { Badge, Button, EmptyState, EntityKey, PageHeader, pillClass } from "../components/ui";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  EntityKey,
+  PageHeader,
+  PageSkeleton,
+  pillClass,
+} from "../components/ui";
 import { getDeadlineClock } from "../metadata";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
@@ -69,6 +77,7 @@ function useComparedValues(
   setKey: string | undefined,
 ) {
   const [values, setValues] = React.useState<Record<string, unknown[]>>();
+  const revision = useRevision();
   React.useEffect(() => {
     if (!wanted) return;
     let active = true;
@@ -81,7 +90,7 @@ function useComparedValues(
     return () => {
       active = false;
     };
-  }, [wanted, environment, setKey]);
+  }, [wanted, environment, setKey, revision]);
   return values;
 }
 
@@ -136,7 +145,9 @@ export function QueryPage() {
   const { setKey: encodedSetKey } = useParams();
   const setKey = encodedSetKey && decodeRouteSegment(encodedSetKey);
   const { manifest } = useCatalog();
-  const { index, error } = useCatalogIndex(setKey);
+  const { index: read, error } = useCatalogIndex(setKey);
+  // A query may ask for anything, so it waits for all there is to know
+  const index = manifest.dev?.pending?.length ? null : read;
   const location = useLocation();
   const navigate = useNavigate();
   const environments = React.useMemo(
@@ -295,7 +306,7 @@ export function QueryPage() {
   }, [parsed.report]);
 
   if (error) return <EmptyState title="Unable to load catalog index" description={error} />;
-  if (!index) return null;
+  if (!index) return <PageSkeleton label="Loading the query" variant="overview" />;
   const report = parsed.report || lastGood;
   // A query that ran with errors keeps the last good one's results, dimmed and out of reach
   const stale = !parsed.report;
@@ -936,6 +947,7 @@ function useDatafiles(wanted: Array<string | null>, setKey?: string) {
     datafiles?: Map<string | null, DatafileContent>;
     error?: string;
   }>({ key: "" });
+  const revision = useRevision();
 
   React.useEffect(() => {
     if (!wanted.length) return;
@@ -962,7 +974,7 @@ function useDatafiles(wanted: Array<string | null>, setKey?: string) {
     return () => {
       active = false;
     };
-  }, [key]);
+  }, [key, revision]);
 
   return state.key === key ? state : { key, datafiles: undefined, error: undefined };
 }

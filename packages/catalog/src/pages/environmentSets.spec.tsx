@@ -109,7 +109,7 @@ beforeEach(() => {
 function render(route: string, manifest = lanes) {
   const markup = renderToStaticMarkup(
     <MemoryRouter initialEntries={[route]}>
-      <CatalogProvider initialManifest={manifest}>
+      <CatalogProvider manifest={manifest}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/:entityPath" element={<ListPage />} />
@@ -233,7 +233,7 @@ describe("a definition that differs between environments", () => {
   const show = (element: React.ReactElement) =>
     renderToStaticMarkup(
       <MemoryRouter>
-        <CatalogProvider initialManifest={lanes}>{element}</CatalogProvider>
+        <CatalogProvider manifest={lanes}>{element}</CatalogProvider>
       </MemoryRouter>,
     ).replace(/<[^>]*>/g, " ");
 

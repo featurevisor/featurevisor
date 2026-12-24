@@ -142,7 +142,7 @@ describe("the dot where features are listed", () => {
     withIndex({ feature: features });
     const html = renderToStaticMarkup(
       <MemoryRouter initialEntries={["/features"]}>
-        <CatalogProvider initialManifest={manifest}>
+        <CatalogProvider manifest={manifest}>
           <Routes>
             <Route path="/:entityPath" element={<ListPage />} />
           </Routes>

@@ -147,6 +147,9 @@ export interface SetOverview {
   lastModified?: Pick<LastModified, "timestamp" | "author">;
 }
 
+/** What a Catalog is made of, in the order watch mode has it ready */
+export type CatalogPart = "definitions" | "history" | "targets" | "datafiles";
+
 export interface CatalogManifest {
   schemaVersion: string;
   generatedAt: string;
@@ -170,8 +173,17 @@ export interface CatalogManifest {
     deadlineTypes?: Record<string, { description?: string }>;
     namespaceCharacter?: string;
   };
+  /** Watch mode, where the Catalog is made again on every change to the project */
   dev?: {
     editors: DevEditor[];
+    /** What it was made with. A later session shows it at once only when it would do the same. */
+    signature?: string;
+    /** What is still being read, which pages wait for rather than say there is none */
+    pending?: CatalogPart[];
+    /** A newer one is being made, and takes its place when it is done */
+    updating?: boolean;
+    /** Why making a newer one failed. This is the last that did not. */
+    error?: string;
   };
   /** Present when the Catalog was exported with a `featurevisor test --json` report. */
   testReport?: {

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { NavLink, Link, useLocation, useMatch, useResolvedPath } from "react-router-dom";
 
+import { useOptionalCatalog } from "../context/CatalogContext";
 import { JsonText } from "./json";
 import { Icon, KindIcon, type Kind } from "./icons";
 
@@ -102,12 +103,14 @@ function SkeletonRows(props: { count: number; className?: string }) {
 
 /**
  * Placeholder shaped like the page that is loading, so nothing jumps when it arrives. It waits a
- * moment before it shows, since most pages are there before a reader would notice one missing.
+ * moment before it shows, since most pages are there before a reader would notice one missing,
+ * but not while the project is still being read, which is sure to take longer.
  */
 export function PageSkeleton(props: {
   label: string;
   variant: "detail" | "list" | "overview" | "timeline";
 }) {
+  const reading = Boolean(useOptionalCatalog()?.manifest.dev?.pending?.length);
   const heading = (
     <div className="page-x pb-5 pt-7">
       <SkeletonBar className="my-1.5 h-5 w-44" />
@@ -116,7 +119,12 @@ export function PageSkeleton(props: {
   );
 
   return (
-    <div role="status" aria-live="polite" aria-busy="true" className="appear-late @container">
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className={`@container ${reading ? "" : "appear-late"}`}
+    >
       <span className="sr-only">{props.label}</span>
       {props.variant === "timeline" ? (
         <div className="space-y-5 py-2">

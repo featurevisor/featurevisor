@@ -45,7 +45,7 @@ function renderTab(type: string, entity: unknown, tab: React.ReactNode, route: s
   };
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[route]}>
-      <CatalogProvider initialManifest={manifest}>
+      <CatalogProvider manifest={manifest}>
         <Routes>
           <Route element={<Outlet context={{ detail: { type, key: "checkout", entity } }} />}>
             <Route path="*" element={tab} />

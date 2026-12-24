@@ -468,4 +468,50 @@ describe("core: streamed filesystem history", () => {
       new Set(["tests/line\nbreak.spec.yml"]),
     );
   });
+
+  it("continues history from a commit only where that gives what reading all of it does", async () => {
+    const git = (...args: string[]) =>
+      childProcess
+        .execFileSync(
+          "git",
+          ["-c", "user.name=user-1", "-c", "user.email=user-1@example.com", ...args],
+          {
+            cwd: root,
+            encoding: "utf8",
+            env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+          },
+        )
+        .trim();
+    const commit = (file: string, content = "") => {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), content);
+      git("add", "-A");
+      git("commit", "-qm", `Change ${file}`);
+      return git("rev-parse", "HEAD");
+    };
+    git("init", "-q");
+    const first = commit("features/first.yml");
+    commit("features/second.yml");
+    commit("elsewhere.txt");
+    const latest = commit("tests/second.spec.yml", "feature: second\nassertions: []\n");
+
+    adapter = new FilesystemAdapter(getProjectConfig(root), root);
+    const all = await adapter.listHistoryEntries();
+    expect(all).toHaveLength(3);
+    const since = await adapter.listHistoryEntriesSince(first);
+    expect(since).toEqual(all.slice(0, 2));
+    expect(await adapter.listHistoryEntriesSince(latest)).toEqual([]);
+
+    // Across a merge Git may leave out commits it listed before, so all of it is read again
+    git("checkout", "-qb", "side", first);
+    commit("features/side.yml");
+    git("checkout", "-q", "-");
+    git("merge", "-q", "--no-ff", "--no-edit", "side");
+    expect(await adapter.listHistoryEntriesSince(latest)).toBeUndefined();
+
+    // Nor does it continue from a commit that is no longer part of it, or never was
+    git("reset", "-q", "--hard", first);
+    expect(await adapter.listHistoryEntriesSince(latest)).toBeUndefined();
+    expect(await adapter.listHistoryEntriesSince("0".repeat(40))).toBeUndefined();
+  });
 });

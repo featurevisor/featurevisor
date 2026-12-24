@@ -1261,7 +1261,7 @@ export function ListPage() {
   const { manifest } = useCatalog();
   const { entityPath, setKey } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { index, error } = useCatalogIndex(setKey);
+  const { index: read, error } = useCatalogIndex(setKey);
   const [loadAll, setLoadAll] = React.useState(false);
   // "Load all" adds rows a chunk per frame, so thousands of rows never block one task.
   const [rendered, setRendered] = React.useState(LIST_INITIAL_LIMIT);
@@ -1271,6 +1271,12 @@ export function ListPage() {
   const sortOrder = getSortOrder(searchParams.get("sort"));
   const listType = isEntityPath(entityPath) ? entityPathToType[entityPath] : undefined;
   const { environments } = manifest.projectConfig;
+  const pending = manifest.dev?.pending || [];
+  // Asked for by what is still being read, a list would only seem to be the answer
+  const unanswered =
+    (sortOrder !== "name" && sortOrder !== "-name" && pending.includes("history")) ||
+    (/\btargets?\b/i.test(query) && pending.includes("targets"));
+  const index = unanswered ? null : read;
   const filtered = React.useMemo(
     () =>
       index && listType
@@ -1354,7 +1360,8 @@ export function ListPage() {
   const visible = filtered.slice(0, loadAll ? rendered : LIST_INITIAL_LIMIT);
   const hasHiddenEntities = filtered.length > LIST_INITIAL_LIMIT && !loadAll;
   const rowDate = getRowDate(sortOrder);
-  const hasTimestamps = visible.some((entity) => entity[rowDate]);
+  // The column keeps its heading while history is read, as its dates are on their way
+  const hasTimestamps = pending.includes("history") || visible.some((entity) => entity[rowDate]);
 
   const total = index.entities[type].length;
   const plural = entityLabels[type].plural.toLowerCase();

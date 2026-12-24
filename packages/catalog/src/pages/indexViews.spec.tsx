@@ -17,6 +17,7 @@ import { findNamespacedKey, getExtraKeySegments } from "./EntityDetailPage";
 import type {
   CatalogIndex,
   CatalogManifest,
+  CatalogPart,
   EntityPath,
   EntitySummary,
   HistoryEntry,
@@ -45,10 +46,10 @@ function withIndex(entities: Partial<Record<string, Array<Partial<EntitySummary>
   } as unknown as CatalogIndex;
 }
 
-function render(route: string) {
+function render(route: string, dev?: CatalogManifest["dev"]) {
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[route]}>
-      <CatalogProvider initialManifest={manifest}>
+      <CatalogProvider manifest={{ ...manifest, dev }}>
         <Routes>
           <Route path="/" element={<OverviewPage />} />
           <Route path="/:entityPath" element={<ListPage />} />
@@ -189,6 +190,22 @@ describe("Catalog index views", () => {
     expect(textContent(created)).not.toContain("Modified");
     expect(created).toContain('dateTime="2026-01-01T00:00:00Z"');
     expect(created).toMatch(/data-tip="Created [^"]* by Alice"/);
+  });
+
+  it("waits only where what is still being read decides the answer", () => {
+    withIndex({ feature: [{ key: "checkout", href: "" }] });
+    const list = (query: string, pending: CatalogPart[]) =>
+      textContent(render(`/features${query}`, { editors: [], pending }));
+    const early: CatalogPart[] = ["history", "targets", "datafiles"];
+    expect(list("", early)).toContain("Features1");
+    // Its column keeps its place for the dates on their way
+    expect(list("", early)).toContain("Modified");
+    expect(list("", [])).not.toContain("Modified");
+    for (const query of ["?sort=-modified", "?q=target:web", "?q=in:targets"]) {
+      expect(list(query, early)).toContain("Loading features");
+      expect(list(query, ["datafiles"])).not.toContain("Loading features");
+    }
+    expect(list("?sort=-name", early)).toContain("checkout");
   });
 
   it("shows one filter menu per kind of filter, with small kinds sharing Properties", () => {

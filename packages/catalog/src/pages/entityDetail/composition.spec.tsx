@@ -18,7 +18,7 @@ function renderDetail(
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[path]}>
       <CatalogProvider
-        initialManifest={{
+        manifest={{
           schemaVersion: "1",
           generatedAt: "",
           sets: !!setKey,
@@ -375,7 +375,7 @@ test("composition overview replaces ordinary default and structure sections", ()
   const html = renderToStaticMarkup(
     <MemoryRouter>
       <CatalogProvider
-        initialManifest={{
+        manifest={{
           schemaVersion: "1",
           generatedAt: "",
           sets: false,

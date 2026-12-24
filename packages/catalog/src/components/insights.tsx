@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { fetchEntityDetail } from "../api";
 import { entityLabels, getEntityRoute } from "../entityTypes";
+import { useRevision } from "../context/CatalogContext";
 import type { CatalogEntityType, EntityDetail, EntityReference } from "../types";
 import { OtherReadChip, toOtherRead } from "./conditionExpression";
 import { useEntityDependencies, useSummaryLookup } from "./dependencies";
@@ -267,6 +268,7 @@ export function generateSchemaExample(
 /** Load every schema referenced (transitively) so examples can include their shapes. */
 function useReferencedSchemas(schema: unknown, setKey?: string) {
   const [schemas, setSchemas] = React.useState<Map<string, SchemaNode>>(new Map());
+  const revision = useRevision();
 
   React.useEffect(() => {
     let active = true;
@@ -296,7 +298,7 @@ function useReferencedSchemas(schema: unknown, setKey?: string) {
     return () => {
       active = false;
     };
-  }, [schema, setKey]);
+  }, [schema, setKey, revision]);
 
   return schemas;
 }

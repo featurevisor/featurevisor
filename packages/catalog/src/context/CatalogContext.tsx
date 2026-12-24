@@ -6,19 +6,23 @@ interface CatalogContextValue {
   manifest: CatalogManifest;
   /** Watch mode, where the Catalog is exported again on every project change. */
   live: boolean;
+  /** Watch mode ended while the page was open */
+  stopped: boolean;
 }
 
 const CatalogContext = React.createContext<CatalogContextValue | null>(null);
 
 export function CatalogProvider(props: {
   children: React.ReactNode;
-  initialManifest: CatalogManifest;
+  manifest: CatalogManifest;
   live?: boolean;
+  stopped?: boolean;
 }) {
-  const live = Boolean(props.live || props.initialManifest.dev);
+  const live = Boolean(props.live || props.manifest.dev);
+  const stopped = Boolean(props.stopped);
   const value = React.useMemo(
-    () => ({ manifest: props.initialManifest, live }),
-    [props.initialManifest, live],
+    () => ({ manifest: props.manifest, live, stopped }),
+    [props.manifest, live, stopped],
   );
 
   return <CatalogContext.Provider value={value}>{props.children}</CatalogContext.Provider>;
@@ -27,6 +31,14 @@ export function CatalogProvider(props: {
 /** The Catalog's context, or null outside a CatalogProvider, for parts that also render alone */
 export function useOptionalCatalog() {
   return React.useContext(CatalogContext);
+}
+
+/**
+ * Changes with every export that watch mode shows in place. An effect that reads data depends on
+ * it to read again, and keeps what it has until then.
+ */
+export function useRevision() {
+  return useOptionalCatalog()?.manifest.generatedAt;
 }
 
 export function useCatalog() {

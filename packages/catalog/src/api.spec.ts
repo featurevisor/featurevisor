@@ -213,6 +213,37 @@ describe("Catalog browser cache", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it("answers for what is still being read once a later manifest has it", async () => {
+      const settled = jest.fn();
+      api.setCatalogStorage({ version: 2, documents: {}, groups: {} }, [
+        "definitions",
+        "history",
+        "targets",
+        "datafiles",
+      ]);
+      const detail = api.fetchEntityDetail("feature", "checkout/redesign");
+      const target = api.fetchEntityDetail("target", "web");
+      const history = api.fetchHistoryPage("data/project/history", 1);
+      const datafile = api.fetchDatafile("production");
+      for (const request of [detail, target, history, datafile]) request.then(settled, settled);
+      await new Promise(setImmediate);
+      expect(settled).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      const value = { key: "checkout/redesign" };
+      fetchMock.mockResolvedValue(response({ [firstPath]: value }));
+      api.setCatalogStorage(descriptor(), ["history", "targets", "datafiles"]);
+      expect(await detail).toEqual(value);
+      await new Promise(setImmediate);
+      expect(settled).toHaveBeenCalledTimes(1);
+
+      // Read, and there is none
+      api.setCatalogStorage(descriptor());
+      expect((await history).entries).toEqual([]);
+      await expect(target).rejects.toBeInstanceOf(api.CatalogNotFoundError);
+      await expect(datafile).rejects.toBeInstanceOf(api.CatalogNotFoundError);
+    });
+
     it("deduplicates a shared physical block and peeks neighbouring details", async () => {
       api.setCatalogStorage(descriptor());
       const first = { key: "checkout/redesign" };

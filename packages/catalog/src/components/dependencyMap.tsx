@@ -11,6 +11,7 @@ import {
   type DependencyMapSide,
 } from "../dependencyMap";
 import { getEntityRoute, parseEntityPathname } from "../entityTypes";
+import { useRevision } from "../context/CatalogContext";
 import type { CatalogEntityType, EntityDetail, EntitySummary } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { typeName, useSummaryLookup } from "./dependencies";
@@ -454,21 +455,26 @@ function useEntityDetailOf(type?: CatalogEntityType, key?: string, setKey?: stri
     detail?: EntityDetail;
     failed?: boolean;
   } | null>(null);
+  const revision = useRevision();
 
   React.useEffect(() => {
-    if (!type || !key || !id || cached) return;
+    if (!type || !key || !id) return;
     let active = true;
     fetchEntityDetail(type, key, setKey).then(
-      (detail) => active && setLoaded({ id, detail }),
+      (detail) =>
+        active &&
+        setLoaded((current) =>
+          current?.id === id || detail !== cached ? { id, detail } : current,
+        ),
       () => active && setLoaded({ id, failed: true }),
     );
     return () => {
       active = false;
     };
-  }, [type, key, setKey, id, cached]);
+  }, [type, key, setKey, id, cached, revision]);
 
   const mine = loaded?.id === id ? loaded : undefined;
-  return { detail: cached ?? mine?.detail ?? null, failed: Boolean(mine?.failed) };
+  return { detail: mine?.detail ?? cached ?? null, failed: Boolean(mine?.failed) };
 }
 
 /**
