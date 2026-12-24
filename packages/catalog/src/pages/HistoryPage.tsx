@@ -10,6 +10,8 @@ import {
   AuthorAvatar,
   PageHeader,
   PageSkeleton,
+  SearchField,
+  pillClass,
 } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
 import type { CatalogEntityType, HistoryEntity, HistoryEntry } from "../types";
@@ -186,7 +188,7 @@ function HistoryEntities(props: { entities: HistoryEntity[]; setKey?: string }) 
         >
           {groups.map(([type, items]) => (
             <React.Fragment key={type}>
-              <dt className="pt-px text-[10px] font-semibold uppercase leading-4 tracking-wide text-faint">
+              <dt className="text-xs leading-4 text-faint">
                 {getHistoryTypeLabel(type, items.length)}
               </dt>
               <dd className="leading-4 [overflow-wrap:anywhere]">
@@ -266,9 +268,9 @@ function HistoryDayRow(props: { label: DayLabel; count: number } & RailPosition)
         <span
           aria-hidden="true"
           style={{ top: offset }}
-          className="absolute left-1/2 flex h-10 w-9 -translate-x-1/2 flex-col items-center justify-center overflow-hidden rounded-lg border border-border bg-surface shadow-xs ring-4 ring-surface"
+          className="absolute left-1/2 flex h-10 w-9 -translate-x-1/2 flex-col items-center justify-center overflow-hidden rounded-[10px] bg-slate-100 ring-4 ring-surface"
         >
-          <span className="text-[9px] font-semibold uppercase leading-none tracking-wider text-muted">
+          <span className="text-[10px] font-medium leading-none text-muted">
             {props.label.month}
           </span>
           <span className="mt-0.5 text-[15px] font-semibold leading-none tabular-nums text-text">
@@ -570,18 +572,19 @@ export function HistoryPage() {
   return (
     <div>
       <PageHeader
-        title={setKey ? `History for ${setKey}` : "Project History"}
-        description="Recent Git changes for authored definitions."
+        kind="history"
+        title={setKey ? `History of ${setKey}` : "History"}
+        description="What changed in the project's definitions, commit by commit"
       />
-      <div className="space-y-4 px-6 pb-6">
-        <div className="space-y-3">
-          <input
+      <div className="page-x space-y-8 pb-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchField
             type="search"
             value={query}
             onChange={(event) => update("q", event.target.value || undefined)}
             placeholder="Search commits, authors and keys..."
             aria-label="Search history"
-            className="w-full rounded-full border border-border bg-surface px-5 py-2 text-base text-text outline-none placeholder:text-faint focus:border-primary"
+            className="w-full lg:mr-2 lg:w-80"
           />
           <div role="group" aria-label="Changed type" className="flex flex-wrap gap-1.5">
             {HISTORY_TYPES.map((item) => {
@@ -592,12 +595,7 @@ export function HistoryPage() {
                   type="button"
                   aria-pressed={active}
                   onClick={() => update("type", active ? undefined : item.type)}
-                  className={[
-                    "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
-                    active
-                      ? "border-header-active bg-header-active text-header-text"
-                      : "border-slate-300 bg-surface text-slate-700 hover:border-slate-400 hover:bg-slate-50",
-                  ].join(" ")}
+                  className={pillClass(active)}
                 >
                   {item.label}
                 </button>

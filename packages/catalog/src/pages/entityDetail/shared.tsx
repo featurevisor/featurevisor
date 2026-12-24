@@ -91,7 +91,7 @@ export function FormattedValue(props: { value: unknown }) {
     return (
       <div className="flex flex-wrap gap-2">
         {value.map((item, index) => (
-          <span key={index} className="rounded border border-border bg-elevated px-2 py-1 text-xs">
+          <span key={index} className="rounded-lg bg-slate-100 px-2 py-1 text-xs">
             <FormattedValue value={item} />
           </span>
         ))}
@@ -109,10 +109,7 @@ export function FormattedValue(props: { value: unknown }) {
     return (
       <dl className="space-y-2">
         {entries.map(([key, item]) => (
-          <div
-            key={key}
-            className="grid gap-1 rounded border border-border bg-elevated p-2 sm:grid-cols-3"
-          >
+          <div key={key} className="well grid gap-1 p-3 sm:grid-cols-3">
             <dt className="font-mono text-xs font-semibold text-muted">{key}</dt>
             <dd className="min-w-0 sm:col-span-2">
               <FormattedValue value={item} />

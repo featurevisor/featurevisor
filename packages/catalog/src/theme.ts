@@ -6,15 +6,16 @@ const media =
     ? window.matchMedia("(prefers-color-scheme: dark)")
     : undefined;
 
+/** The reader's choice, dark until they make one. index.html reads it the same way. */
 export function getThemePreference(): ThemePreference {
   try {
     const value = window.localStorage.getItem(STORAGE_KEY);
-    if (value === "light" || value === "dark") return value;
+    if (value === "light" || value === "dark" || value === "system") return value;
   } catch {
-    // Storage can be unavailable in private windows; fall back to the system theme.
+    // Storage can be unavailable in private windows, which keeps the default.
   }
 
-  return "system";
+  return "dark";
 }
 
 /** Resolve a preference to the concrete theme set on `<html data-theme>`. */
@@ -26,8 +27,7 @@ export function applyTheme(preference: ThemePreference = getThemePreference()) {
 
 export function setThemePreference(preference: ThemePreference) {
   try {
-    if (preference === "system") window.localStorage.removeItem(STORAGE_KEY);
-    else window.localStorage.setItem(STORAGE_KEY, preference);
+    window.localStorage.setItem(STORAGE_KEY, preference);
   } catch {
     // Keep the choice for this page view even when it cannot be stored.
   }

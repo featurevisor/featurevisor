@@ -10,7 +10,8 @@ import type {
   EntityReference,
   IndirectDependency,
 } from "../../types";
-import { Badge, EmptyState, EntityKey } from "../../components/ui";
+import { KindIcon } from "../../components/icons";
+import { Badge, CountBadge, EmptyState, EntityKey, SearchField } from "../../components/ui";
 import { RelatedEntities } from "../../components/relatedEntities";
 import { DependencyMapView, useDependencyMap } from "../../components/dependencyMap";
 import {
@@ -118,12 +119,10 @@ const INITIAL_LIMIT = 12;
 
 function ListHeading(props: { title: string; count: number; children?: React.ReactNode }) {
   return (
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h3 className="section-title flex items-baseline gap-2">
         {props.title}
-        <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-semibold tabular-nums tracking-normal text-slate-600">
-          {props.count}
-        </span>
+        <CountBadge>{props.count}</CountBadge>
       </h3>
       {props.children}
     </div>
@@ -152,21 +151,22 @@ function FilterableList<T>(props: {
     <section>
       <ListHeading title={props.title} count={props.items.length}>
         {long && (
-          <input
+          <SearchField
+            size="sm"
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={`Filter ${props.noun}...`}
             aria-label={`Filter ${props.title.toLowerCase()}`}
-            className="w-full rounded-md border border-border bg-surface px-2.5 py-1 text-xs text-text outline-none placeholder:text-faint focus:border-slate-400 sm:w-52"
+            className="w-full sm:w-56"
           />
         )}
       </ListHeading>
-      <div className="overflow-hidden rounded-lg border border-border">
+      <div className="card overflow-hidden">
         {visible.length > 0 ? (
           <ul className="divide-y divide-border">
             {visible.map((item) => (
-              <li key={props.itemKey(item)} className="px-4 py-3">
+              <li key={props.itemKey(item)} className="px-5 py-3.5">
                 {props.renderItem(item)}
               </li>
             ))}
@@ -180,7 +180,7 @@ function FilterableList<T>(props: {
           <button
             type="button"
             onClick={() => setExpanded((current) => !current)}
-            className="w-full border-t border-border px-3 py-2 text-xs font-medium text-muted transition-colors hover:bg-elevated hover:text-text"
+            className="w-full border-t border-border cursor-pointer px-3 py-3 text-[13px] font-medium text-muted transition-colors hover:bg-slate-100 hover:text-text"
           >
             {expanded ? "Show fewer" : `Show all ${props.items.length} ${props.noun}`}
           </button>
@@ -201,8 +201,9 @@ function ReferenceHeading(props: {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       {props.showType && (
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-faint">
-          {typeName(props.reference)}
+        <span title={typeName(props.reference)}>
+          <KindIcon kind={props.reference.type} hue className="h-4 w-4" />
+          <span className="sr-only">{typeName(props.reference)}</span>
         </span>
       )}
       <Link

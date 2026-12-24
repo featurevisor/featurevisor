@@ -64,7 +64,7 @@ function ValueDisplay(props: { value: unknown }) {
     return (
       <div className="flex flex-wrap gap-1.5">
         {props.value.map((value, index) => (
-          <span key={index} className="rounded-md border border-border bg-surface px-2 py-1">
+          <span key={index} className="rounded-lg bg-slate-100 px-2 py-1">
             <ValueDisplay value={value} />
           </span>
         ))}
@@ -79,10 +79,10 @@ function ValueDisplay(props: { value: unknown }) {
     }
 
     return (
-      <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface shadow-xs">
+      <dl className="well divide-y divide-border overflow-hidden">
         {entries.map(([key, value]) => (
-          <div key={key} className="grid gap-1 px-3 py-2 sm:grid-cols-[minmax(7rem,0.35fr)_1fr]">
-            <dt className="font-mono text-xs font-semibold text-muted [overflow-wrap:anywhere]">
+          <div key={key} className="grid gap-1 px-4 py-2.5 sm:grid-cols-[minmax(7rem,0.35fr)_1fr]">
+            <dt className="font-mono text-xs leading-5 text-muted [overflow-wrap:anywhere]">
               {key}
             </dt>
             <dd className="min-w-0 text-sm [overflow-wrap:anywhere]">
@@ -141,9 +141,7 @@ function TestDataPanel(props: { title: string; value: unknown; className?: strin
 
   return (
     <section className={`min-w-0 ${props.className || ""}`}>
-      <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
-        {props.title}
-      </h4>
+      <h4 className="caption mb-2">{props.title}</h4>
       <ValueDisplay value={props.value} />
     </section>
   );
@@ -211,8 +209,8 @@ function CheckList(props: {
           >
             <div
               className={[
-                "group flex min-w-0 items-start justify-between gap-3 rounded-md px-2 py-1",
-                selected ? "bg-primary/5 ring-2 ring-primary/20" : "hover:bg-elevated",
+                "group flex min-w-0 items-start justify-between gap-3 rounded-lg px-2.5 py-1",
+                selected ? "bg-accent/10 ring-2 ring-accent/40" : "hover:bg-slate-100",
               ].join(" ")}
             >
               <div className="min-w-0">
@@ -269,8 +267,8 @@ function TestChecksPanel(props: {
 
   return (
     <section className="min-w-0">
-      <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">Checks</h4>
-      <div className="rounded-lg border border-border p-1">
+      <h4 className="caption mb-2">Checks</h4>
+      <div className="well p-1.5">
         <CheckList {...props} checks={props.checks} parentPath={props.pathPrefix} />
       </div>
     </section>
@@ -317,13 +315,11 @@ function FeatureAssertionContent(props: { assertion: FeatureAssertion }) {
       </div>
 
       {assertion.children?.length ? (
-        <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-            Child instances
-          </h4>
+        <section className="space-y-3 border-t border-border pt-4">
+          <h4 className="caption">Child instances</h4>
           <div className="space-y-3">
             {assertion.children.map((child, index) => (
-              <div key={index} className="rounded-lg border border-border bg-elevated p-3">
+              <div key={index} className="well p-4">
                 <div className="mb-3 text-xs font-semibold text-muted">Child {index + 1}</div>
                 <ValueDisplay value={child} />
               </div>
@@ -340,9 +336,7 @@ function SegmentAssertionContent(props: { assertion: SegmentAssertion }) {
     <div className="space-y-4">
       <TestDataPanel title="Context" value={props.assertion.context} />
       <section>
-        <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
-          Expected
-        </h4>
+        <h4 className="caption mb-2">Expected</h4>
         <Badge tone={props.assertion.expectedToMatch ? "success" : "neutral"}>
           {props.assertion.expectedToMatch ? "Matches segment" : "Does not match segment"}
         </Badge>
@@ -413,7 +407,7 @@ function ExpectedList<T>(props: {
       {props.expected.map((expected, index) => {
         const message = props.message?.(expected);
         return (
-          <li key={index} className="rounded-lg border border-border bg-elevated px-3 py-2">
+          <li key={index} className="well px-4 py-2.5">
             {expected && typeof expected === "object" ? (
               <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">
                 {props.describe(expected)}
@@ -450,7 +444,7 @@ function SchemaAssertionContent(props: { assertion: SchemaAssertion }) {
       )}
       <TestDataPanel title="Value" value={assertion.value} />
       <section className="space-y-2">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-faint">Expected</h4>
+        <h4 className="caption">Expected</h4>
         {assertion.expectedToBeValid !== undefined && !assertion.expectedIssues && (
           <Badge tone={assertion.expectedToBeValid ? "success" : "neutral"}>
             {assertion.expectedToBeValid ? "Valid" : "Invalid"}
@@ -536,18 +530,13 @@ function VariableAssertionContent(props: {
         <TestDataPanel title="Sticky variables" value={props.assertion.stickyVariables} />
       )}
       {props.assertion.children?.length ? (
-        <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-            Child instances
-          </h4>
+        <section className="space-y-3 border-t border-border pt-4">
+          <h4 className="caption">Child instances</h4>
           <div className="space-y-3">
             {props.assertion.children.map((child, index) => {
               const { checks, ...value } = child;
               return (
-                <div
-                  key={index}
-                  className="space-y-3 rounded-lg border border-border bg-elevated p-3"
-                >
+                <div key={index} className="space-y-3 well p-4">
                   <div className="text-xs font-semibold text-muted">Child {index + 1}</div>
                   <ValueDisplay value={value} />
                   <TestChecksPanel
@@ -609,18 +598,13 @@ function ScenarioAssertionContent(props: {
         <TestDataPanel title="Sticky variables" value={props.assertion.stickyVariables} />
       )}
       {props.assertion.children?.length ? (
-        <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-            Child instances
-          </h4>
+        <section className="space-y-3 border-t border-border pt-4">
+          <h4 className="caption">Child instances</h4>
           <div className="space-y-3">
             {props.assertion.children.map((child, index) => {
               const { checks, ...value } = child;
               return (
-                <div
-                  key={index}
-                  className="space-y-3 rounded-lg border border-border bg-elevated p-3"
-                >
+                <div key={index} className="space-y-3 well p-4">
                   <div className="text-xs font-semibold text-muted">Child {index + 1}</div>
                   <ValueDisplay value={value} />
                   <TestChecksPanel
@@ -665,7 +649,7 @@ function ReportErrors(props: { errors: TestReportResult["cases"][number]["errors
   if (props.errors.length === 0) return null;
 
   return (
-    <ul className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs">
+    <ul className="space-y-2 rounded-xl bg-rose-50 p-4 text-xs">
       {props.errors.map((error, index) => (
         <li key={index} className="space-y-1">
           <div className="font-semibold text-rose-800">{error.message}</div>
@@ -959,11 +943,11 @@ function TestSpec(props: {
                 key={permalink}
                 aria-current={selected ? "true" : undefined}
                 className={[
-                  "scroll-mt-6 rounded-xl border bg-surface transition-shadow",
-                  selected ? "border-primary ring-2 ring-primary/20" : "border-border",
+                  "card transition-shadow",
+                  selected ? "outline-2 outline-offset-2 outline-accent" : "",
                 ].join(" ")}
               >
-                <header className={`space-y-0.5 px-4 ${open ? "pt-4" : "py-2.5"}`}>
+                <header className={`space-y-0.5 px-5 ${open ? "pt-4" : "py-3.5"}`}>
                   <div className="group flex min-w-0 items-start justify-between gap-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <h3 className="font-semibold">
@@ -971,7 +955,7 @@ function TestSpec(props: {
                           type="button"
                           aria-expanded={open}
                           aria-controls={bodyId}
-                          className="inline-flex items-center gap-1.5 rounded text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          className="inline-flex items-center gap-1.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           onClick={() =>
                             setToggled((current) => ({
                               ...current,
@@ -1016,7 +1000,7 @@ function TestSpec(props: {
                 </header>
 
                 {open && (
-                  <div id={bodyId} className="space-y-3 px-4 pb-4 pt-2">
+                  <div id={bodyId} className="space-y-4 px-5 pb-5 pt-3">
                     {result && !result.passed && <ReportErrors errors={result.errors} />}
                     {"feature" in props.test ? (
                       <FeatureAssertionContent assertion={assertion as FeatureAssertion} />

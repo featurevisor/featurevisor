@@ -16,13 +16,14 @@ import { queryHref } from "../query/link";
 import type { CatalogEntityType, CatalogIndex, EntityPath, EntitySummary } from "../types";
 import {
   AuthorAvatar,
+  BUTTON_CLASS,
   Badge,
   Button,
   EmptyState,
   EntityKey,
-  LabelValueBadge,
   PageHeader,
   PageSkeleton,
+  SearchField,
 } from "../components/ui";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { getDependencyNodes, getDependentNodes } from "../dependencyIndex";
@@ -45,21 +46,13 @@ import {
 import { DeadlineRowBadge, qualifierToken } from "../components/metadata";
 import { EnvironmentDot } from "../components/EnvironmentDot";
 import { FilterMenus, type FilterChip } from "../components/filterMenus";
+import { Icon, KindIcon } from "../components/icons";
 
 const LIST_INITIAL_LIMIT = 1000;
-/**
- * A row's first line: its key, and its badges at the right. When both fit, they share the line.
- * When they do not, the badges start a line of their own under the key, wrapping as they need,
- * so a long key is broken only when it is longer than the row itself, and then between words.
- */
-const ROW_HEAD_CLASS =
-  "row-start-1 flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1.5";
-const ROW_KEY_CLASS = "flex min-h-6 min-w-0 flex-[1_1_auto] items-center gap-2";
-const ROW_BADGES_CLASS = "flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1";
 
 // Rows off screen skip layout and paint until scrolled near, which keeps long lists cheap.
 const LIST_ROW_CLASS =
-  "group block px-6 py-3 hover:bg-elevated [content-visibility:auto] [contain-intrinsic-size:auto_73px]";
+  "group page-x flex items-center gap-6 py-2.5 outline-none transition-colors hover:bg-elevated focus-visible:bg-elevated [content-visibility:auto] [contain-intrinsic-size:auto_61px]";
 
 function isEntityPath(value: string | undefined): value is EntityPath {
   return (
@@ -373,10 +366,7 @@ function UnknownFilterNotice(props: {
   if (suggestedQuery) params.set("q", suggestedQuery);
 
   return (
-    <div
-      role="status"
-      className="mx-6 mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200"
-    >
+    <div role="status" className="mb-4 rounded-2xl bg-amber-50 px-5 py-4 text-sm text-amber-900">
       <p className="font-semibold">
         {names} {one ? "is not a filter" : "are not filters"}, so the list ignores{" "}
         {one ? "it" : "them"}
@@ -621,35 +611,18 @@ export function formatDependentCounts(entity: EntitySummary) {
     .join(" · ");
 }
 
-function RowTrailingMeta(props: { entity: EntitySummary; type: CatalogEntityType }) {
-  const dependents = formatDependentCounts(props.entity);
-  const label =
-    props.type === "segment" || props.type === "attribute"
-      ? "Used by"
-      : props.type === "feature" || props.type === "variable"
-        ? "Required by"
-        : undefined;
-
+/** What needs attention about a row, beside its key */
+function RowBadges(props: { entity: EntitySummary }) {
   const clock = getDeadlineClock();
   const pressing = props.entity.deadlines?.length
     ? getMostPressingDeadline(getSummaryDeadlines(props.entity), clock)
     : undefined;
-  const owners = props.entity.owners || [];
 
   return (
     <>
       {getStatusBadges(props.entity)}
       {pressing && !props.entity.archived && (
         <DeadlineRowBadge deadline={pressing.deadline} clock={clock} />
-      )}
-      {owners.length > 0 && (
-        <span className="hidden sm:inline-flex" title={owners.join(", ")}>
-          <LabelValueBadge
-            compact
-            label={owners.length === 1 ? "owner" : "owners"}
-            value={owners.length === 1 ? owners[0] : `${owners[0]} +${owners.length - 1}`}
-          />
-        </span>
       )}
       {/* Phones keep the key readable. The filters still find these there. */}
       {props.entity.dependsOnDeprecated && (
@@ -659,14 +632,98 @@ function RowTrailingMeta(props: { entity: EntitySummary; type: CatalogEntityType
           </Badge>
         </span>
       )}
-      {dependents && label && (
-        <span className="hidden sm:inline-flex">
-          <LabelValueBadge compact label={label} value={dependents} />
-        </span>
-      )}
     </>
   );
 }
+
+interface ListColumn {
+  label: string;
+  /** Its width, and the list width it needs before it shows, narrowest first to go */
+  className: string;
+  cell: (entity: EntitySummary) => React.ReactNode;
+}
+
+function shorten(values: string[], shown = 1) {
+  return values.length > shown
+    ? `${values.slice(0, shown).join(", ")} +${values.length - shown}`
+    : values.join(", ");
+}
+
+const COLUMNS = {
+  variableType: {
+    label: "Type",
+    className: "hidden w-32 @xl:block",
+    cell: (entity) => (
+      <code
+        className="font-mono text-xs"
+        title={
+          entity.variableType === "json" && entity.isComposed ? DECODED_JSON_DESCRIPTION : undefined
+        }
+      >
+        {formatVariableType(entity.variableType, entity.isComposed)}
+      </code>
+    ),
+  },
+  attributeType: {
+    label: "Type",
+    className: "hidden w-44 @xl:block",
+    cell: (entity) => (
+      <code className="font-mono text-xs">
+        {entity.attributeFormat
+          ? `${entity.attributeType} · ${entity.attributeFormat}`
+          : entity.attributeType}
+      </code>
+    ),
+  },
+  tags: {
+    label: "Tags",
+    className: "hidden w-44 @6xl:block",
+    cell: (entity) =>
+      entity.tags?.length ? (
+        <span title={entity.tags.map((tag) => `#${tag}`).join(" ")}>
+          {shorten(
+            sortValues(entity.tags).map((tag) => `#${tag}`),
+            2,
+          )}
+        </span>
+      ) : null,
+  },
+  owner: {
+    label: "Owner",
+    className: "hidden w-36 @4xl:block",
+    cell: (entity) =>
+      entity.owners?.length ? (
+        <span title={entity.owners.join(", ")}>{shorten(entity.owners)}</span>
+      ) : null,
+  },
+  requiredBy: {
+    label: "Required by",
+    className: "hidden w-44 @3xl:block",
+    cell: (entity) => formatDependentCounts(entity),
+  },
+  usedBy: {
+    label: "Used by",
+    className: "hidden w-44 @3xl:block",
+    cell: (entity) => formatDependentCounts(entity),
+  },
+} satisfies Record<string, ListColumn>;
+
+const TYPE_COLUMNS: Record<CatalogEntityType, ListColumn[]> = {
+  feature: [COLUMNS.tags, COLUMNS.requiredBy, COLUMNS.owner],
+  variable: [COLUMNS.variableType, COLUMNS.tags, COLUMNS.requiredBy, COLUMNS.owner],
+  attribute: [COLUMNS.attributeType, COLUMNS.usedBy, COLUMNS.owner],
+  segment: [COLUMNS.usedBy, COLUMNS.owner],
+  target: [COLUMNS.owner],
+  schema: [COLUMNS.tags, COLUMNS.owner],
+  test: [],
+};
+
+/** The columns a list needs: one that no definition in the project fills would only be a gap */
+function getListColumns(type: CatalogEntityType, entities: EntitySummary[]) {
+  return TYPE_COLUMNS[type].filter((column) => entities.some((entity) => column.cell(entity)));
+}
+
+const DATE_COLUMN_CLASS = "hidden w-48 @lg:flex";
 
 /** Row details that are useful but too noisy to show on every row, as hover text. */
 function getRowHint(entity: EntitySummary) {
@@ -683,20 +740,29 @@ function getRowHint(entity: EntitySummary) {
   );
 }
 
+/** The headings are out of a screen reader's sight inside a row, so each value names its own */
+function ColumnValue(props: { column: ListColumn; entity: EntitySummary }) {
+  const value = props.column.cell(props.entity);
+  return value ? (
+    <>
+      <span className="sr-only">{props.column.label}: </span>
+      {value}
+    </>
+  ) : null;
+}
+
 /** Rows are memoized: while typing, most visible entities stay the same between renders. */
 const ListRow = React.memo(function ListRow(props: {
   entity: EntitySummary;
   type: CatalogEntityType;
   setKey?: string;
+  columns: ListColumn[];
   /** The date on the row's right, the one the list is sorted by when it sorts by a date */
   date: RowDate;
 }) {
   const { entity, type, setKey } = props;
-  const hint = getRowHint(entity);
-  const description = entity.description || "No description";
-  const trailingMeta = <RowTrailingMeta entity={entity} type={type} />;
   const when = (
-    <span className="hidden text-right text-[11px] text-muted whitespace-nowrap sm:inline-flex">
+    <span className={`${DATE_COLUMN_CLASS} shrink-0 justify-end text-xs text-muted`}>
       <RowCommit entity={entity} date={props.date} />
     </span>
   );
@@ -705,82 +771,39 @@ const ListRow = React.memo(function ListRow(props: {
     return <TestListRow entity={entity} setKey={setKey} when={when} />;
   }
 
-  if (type === "feature") {
-    return (
-      <Link
-        to={getEntityRoute(type, entity.key, setKey)}
-        onMouseEnter={() => prefetchEntityDetail(type, entity.key, setKey)}
-        onFocus={() => prefetchEntityDetail(type, entity.key, setKey)}
-        title={hint}
-        className={LIST_ROW_CLASS}
-      >
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_auto] gap-x-3 gap-y-1">
-          <div className="col-start-1 row-start-1 flex h-6 shrink-0 items-center justify-center">
-            <EnvironmentDot summary={entity} line="text-sm leading-snug" />
-          </div>
-          <div className={`col-span-2 col-start-2 ${ROW_HEAD_CLASS}`}>
-            <div className={ROW_KEY_CLASS}>
-              <EntityKey
-                value={entity.key}
-                className="text-sm font-semibold text-primary [text-wrap:balance]"
-              />
-            </div>
-            <div className={ROW_BADGES_CLASS}>{trailingMeta}</div>
-          </div>
-          <div className="col-start-2 row-start-2 flex min-h-5 min-w-0 items-center overflow-hidden">
-            <span className="min-w-0 truncate text-sm text-muted">{description}</span>
-          </div>
-          <div className="col-start-3 row-start-2 flex min-h-5 w-full items-center justify-end">
-            {when}
-          </div>
-        </div>
-      </Link>
-    );
-  }
-
   return (
     <Link
       to={getEntityRoute(type, entity.key, setKey)}
       onMouseEnter={() => prefetchEntityDetail(type, entity.key, setKey)}
       onFocus={() => prefetchEntityDetail(type, entity.key, setKey)}
-      title={hint}
+      title={getRowHint(entity)}
       className={LIST_ROW_CLASS}
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto] gap-x-3 gap-y-1">
-        <div className={`col-span-2 col-start-1 ${ROW_HEAD_CLASS}`}>
-          <div className={ROW_KEY_CLASS}>
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        {type === "feature" && <EnvironmentDot summary={entity} line="text-sm leading-snug" />}
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <EntityKey
               value={entity.key}
-              className="text-sm font-semibold text-primary [text-wrap:balance]"
+              className="text-sm font-semibold text-text [text-wrap:balance]"
             />
-            {((type === "variable" && entity.variableType) ||
-              (type === "attribute" && entity.attributeType)) && (
-              <code
-                className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] leading-none text-slate-600"
-                title={
-                  type === "variable" && entity.variableType === "json" && entity.isComposed
-                    ? DECODED_JSON_DESCRIPTION
-                    : undefined
-                }
-              >
-                {type === "variable"
-                  ? formatVariableType(entity.variableType, entity.isComposed)
-                  : entity.attributeFormat
-                    ? `${entity.attributeType} · ${entity.attributeFormat}`
-                    : entity.attributeType}
-              </code>
-            )}
             {type === "variable" && entity.isComposed && <Badge>composed</Badge>}
+            <RowBadges entity={entity} />
           </div>
-          <div className={ROW_BADGES_CLASS}>{trailingMeta}</div>
-        </div>
-        <div className="col-start-1 row-start-2 flex min-h-5 min-w-0 items-center overflow-hidden">
-          <span className="min-w-0 truncate text-sm text-muted">{description}</span>
-        </div>
-        <div className="col-start-2 row-start-2 flex min-h-5 w-full items-center justify-end">
-          {when}
+          {entity.description && (
+            <p className="mt-0.5 truncate text-[13px] leading-5 text-muted">{entity.description}</p>
+          )}
         </div>
       </div>
+      {props.columns.map((column) => (
+        <span
+          key={column.label}
+          className={`${column.className} shrink-0 truncate text-[13px] text-muted`}
+        >
+          <ColumnValue column={column} entity={entity} />
+        </span>
+      ))}
+      {when}
     </Link>
   );
 });
@@ -821,11 +844,11 @@ function TestListRow(props: { entity: EntitySummary; setKey?: string; when: Reac
       onFocus={() => prefetchEntityDetail("test", entity.key, props.setKey)}
       className={LIST_ROW_CLASS}
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto] gap-x-3 gap-y-1">
-        <div className="col-start-1 row-start-1 flex min-h-6 min-w-0 items-center gap-2">
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <EntityKey
             value={entity.key}
-            className="text-sm font-semibold text-primary [text-wrap:balance]"
+            className="text-sm font-semibold text-text [text-wrap:balance]"
           />
           {kind && (
             <Badge tone={kind === "scenario" ? "accent" : "neutral"}>
@@ -838,17 +861,13 @@ function TestListRow(props: { entity: EntitySummary; setKey?: string; when: Reac
             </Badge>
           )}
         </div>
-        <div className="col-start-2 row-start-1 flex min-h-6 items-center justify-end">
-          <LabelValueBadge compact label={count === 1 ? unit : `${unit}s`} value={String(count)} />
-        </div>
-        <div className="col-start-1 row-start-2 flex min-h-5 min-w-0 items-center overflow-hidden">
-          {summary && <span className="min-w-0 truncate text-sm text-muted">{summary}</span>}
-        </div>
-        <div className="col-start-2 row-start-2 flex min-h-5 items-center justify-end">
-          {props.when}
-        </div>
-        {details && <p className="col-span-2 row-start-3 text-xs text-muted">{details}</p>}
+        {summary && <p className="mt-0.5 truncate text-[13px] leading-5 text-muted">{summary}</p>}
+        {details && <p className="mt-0.5 text-xs leading-5 text-muted">{details}</p>}
       </div>
+      <span className="hidden w-32 shrink-0 text-[13px] text-muted @xl:block">
+        {count} {count === 1 ? unit : `${unit}s`}
+      </span>
+      {props.when}
     </Link>
   );
 }
@@ -902,7 +921,7 @@ function SearchControls(props: {
   chips: FilterChip[];
   /** How many definitions a query finds, for the counts in the filter menus */
   countMatches: (query: string) => number;
-  /** Beside the search box on wide screens, below it on phones. */
+  /** At the end of the row, after the search box and the filters */
   sort: React.ReactNode;
   searchParams: URLSearchParams;
   setSearchParams: (params: URLSearchParams, options?: { replace?: boolean }) => void;
@@ -914,23 +933,21 @@ function SearchControls(props: {
     });
   }
 
-  // Filters span both columns, so they use the width under Sort too.
   return (
-    <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
-      <input
+    <div className="flex flex-wrap items-center gap-2">
+      <SearchField
         value={props.query}
         onChange={(event) => setQuery(event.target.value, true)}
         placeholder={`Search ${props.label.toLowerCase()}...`}
-        className="w-full rounded-full border border-border bg-surface px-5 py-2 text-xl text-text outline-none placeholder:text-faint focus:border-primary"
+        className="w-full @3xl:mr-2 @3xl:w-80"
       />
-      {props.sort}
       <FilterMenus
         query={props.query}
         chips={props.chips}
-        className="md:col-span-2"
         onChange={setQuery}
         countMatches={props.countMatches}
       />
+      <div className="ml-auto">{props.sort}</div>
     </div>
   );
 }
@@ -965,6 +982,10 @@ export function ListPage() {
   const filterChips = React.useMemo(
     () => (index && isEntityPath(entityPath) ? getFilterChips(index, entityPath) : []),
     [index, entityPath],
+  );
+  const columns = React.useMemo(
+    () => (index && listType ? getListColumns(listType, index.entities[listType] || []) : []),
+    [index, listType],
   );
   const countMatches = React.useCallback(
     (countQuery: string) =>
@@ -1022,126 +1043,140 @@ export function ListPage() {
   const rowDate = getRowDate(sortOrder);
   const hasTimestamps = visible.some((entity) => entity[rowDate]);
 
+  const total = index.entities[type].length;
+  const noun = entityLabels[type][total === 1 ? "singular" : "plural"].toLowerCase();
+
   return (
-    <div className="space-y-4">
-      <PageHeader title={entityLabels[type].plural} />
+    <div>
+      <PageHeader
+        kind={type}
+        title={entityLabels[type].plural}
+        description={
+          filtered.length === total ? `${total} ${noun}` : `${filtered.length} of ${total} ${noun}`
+        }
+        actions={
+          QUERY_TYPES.has(type) && (
+            <Link
+              to={queryHref(
+                getBasePath(setKey && decodeRouteSegment(setKey)),
+                searchToFql(type as QuerySubject, query),
+              )}
+              className={BUTTON_CLASS}
+              title="This list as an FQL report, its search written as conditions"
+            >
+              <KindIcon kind="query" className="h-4 w-4 text-faint" />
+              Open in Query
+            </Link>
+          )
+        }
+      />
 
       {type === "test" && manifest.testReport && (
-        <div className="px-6">
+        <div className="page-x pb-5">
           <TestReportSummary report={manifest.testReport} />
         </div>
       )}
 
-      <div className="px-6 pt-1">
-        <SearchControls
-          query={query}
-          label={entityLabels[type].plural}
-          chips={filterChips}
-          countMatches={countMatches}
-          sort={
-            <label className="relative inline-flex h-[46px] w-fit max-w-full cursor-pointer items-center gap-2 rounded-full border border-border bg-surface pl-3 pr-8 text-sm font-semibold text-muted focus-within:ring-2 focus-within:ring-primary">
-              <span>Sort</span>
-              <select
-                value={sortOrder}
-                onChange={(event) =>
-                  setSearchParams(
-                    setSearchParam(
-                      searchParams,
-                      "sort",
-                      event.target.value === "name" ? undefined : event.target.value,
-                    ),
-                    { replace: true },
-                  )
-                }
-                aria-label="Sort order"
-                className="cursor-pointer appearance-none bg-transparent font-bold text-text outline-none [&>option]:bg-surface [&>option]:text-text"
-              >
-                {(Object.keys(SORT_LABELS) as SortOrder[]).map((order) => (
-                  <option key={order} value={order}>
-                    {SORT_LABELS[order]}
-                  </option>
-                ))}
-              </select>
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 20 20"
-                fill="none"
-                className="pointer-events-none absolute right-3 h-4 w-4 text-muted"
-              >
-                <path
-                  d="M6 8l4 4 4-4"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+      <div className="@container">
+        <div className="page-x pb-4">
+          <SearchControls
+            query={query}
+            label={entityLabels[type].plural}
+            chips={filterChips}
+            countMatches={countMatches}
+            sort={
+              <label className="relative inline-flex h-9 w-fit max-w-full items-center gap-1.5 rounded-full pl-2.5 pr-8 text-[13px] text-muted transition-colors hover:bg-slate-100 focus-within:ring-2 focus-within:ring-accent">
+                <Icon name="sort" className="h-4 w-4 text-faint" />
+                <select
+                  value={sortOrder}
+                  onChange={(event) =>
+                    setSearchParams(
+                      setSearchParam(
+                        searchParams,
+                        "sort",
+                        event.target.value === "name" ? undefined : event.target.value,
+                      ),
+                      { replace: true },
+                    )
+                  }
+                  aria-label="Sort order"
+                  className="-mr-8 cursor-pointer appearance-none bg-transparent pr-8 [field-sizing:content] font-medium text-text outline-none [&>option]:bg-surface [&>option]:text-text"
+                >
+                  {(Object.keys(SORT_LABELS) as SortOrder[]).map((order) => (
+                    <option key={order} value={order}>
+                      {SORT_LABELS[order]}
+                    </option>
+                  ))}
+                </select>
+                <Icon
+                  name="chevronDown"
+                  className="pointer-events-none absolute right-2.5 h-4 w-4 text-faint"
                 />
-              </svg>
-            </label>
-          }
-          searchParams={searchParams}
-          setSearchParams={setSearchParams}
-        />
-      </div>
-
-      {unknownQualifiers.length > 0 && (
-        <UnknownFilterNotice query={query} unknown={unknownQualifiers} index={index} />
-      )}
-
-      {filtered.length === 0 &&
-        (query.trim().toLowerCase() === "without:usage" && USAGE_OWNERS[type] ? (
-          <EmptyState
-            title={`No unused ${entityLabels[type].plural.toLowerCase()}`}
-            description={`Every one is used by ${USAGE_OWNERS[type]}.`}
+              </label>
+            }
+            searchParams={searchParams}
+            setSearchParams={setSearchParams}
           />
-        ) : (
-          <EmptyState title="No results found" />
-        ))}
+        </div>
 
-      <div className="divide-y divide-border bg-surface">
-        {/* The list carries the timestamp column's heading as its first row, apart from the
-            filter pills, whose wrapping would otherwise crowd it. Phones hide timestamps. */}
-        {hasTimestamps && (
-          <div className="hidden justify-end px-6 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint sm:flex">
-            {ROW_DATE_LABELS[rowDate]}
+        {unknownQualifiers.length > 0 && (
+          <div className="page-x">
+            <UnknownFilterNotice query={query} unknown={unknownQualifiers} index={index} />
           </div>
         )}
-        {visible.map((entity) => (
-          <ListRow key={entity.key} entity={entity} type={type} setKey={setKey} date={rowDate} />
-        ))}
-      </div>
 
-      <div className="space-y-4 px-6 pb-6">
-        <p className="text-center text-sm text-muted">
-          {visible.length} of {index.entities[type].length}{" "}
-          {entityLabels[type].plural.toLowerCase()}
-          {filtered.length !== index.entities[type].length && visible.length < filtered.length
-            ? ` (${filtered.length} matches)`
-            : ""}
-          {QUERY_TYPES.has(type) && (
-            <>
-              {" · "}
-              <Link
-                to={queryHref(
-                  getBasePath(setKey && decodeRouteSegment(setKey)),
-                  searchToFql(type as QuerySubject, query),
-                )}
-                className="font-medium text-primary hover:underline"
-                title="This list as an FQL report, its search written as conditions"
-              >
-                Open in Query
-              </Link>
-            </>
-          )}
-        </p>
-
-        {hasHiddenEntities && (
-          <div className="flex justify-center">
-            <Button onClick={() => setLoadAll(true)}>
-              Load all {filtered.length} {entityLabels[type].plural.toLowerCase()}
-            </Button>
+        {filtered.length === 0 && (
+          <div className="page-x">
+            {query.trim().toLowerCase() === "without:usage" && USAGE_OWNERS[type] ? (
+              <EmptyState
+                title={`No unused ${entityLabels[type].plural.toLowerCase()}`}
+                description={`Every one is used by ${USAGE_OWNERS[type]}.`}
+              />
+            ) : (
+              <EmptyState title="No results found" />
+            )}
           </div>
         )}
+
+        {visible.length > 0 && (
+          // The headings stay in view below the top bar, since a long list outgrows the screen
+          <div className="page-x caption sticky top-14 z-10 hidden items-center gap-6 border-b border-border bg-surface py-2 @lg:flex">
+            <span className="flex-1">Name</span>
+            {type === "test" && <span className="hidden w-32 shrink-0 @xl:block">Cases</span>}
+            {columns.map((column) => (
+              <span key={column.label} className={`${column.className} shrink-0`}>
+                {column.label}
+              </span>
+            ))}
+            <span className={`${DATE_COLUMN_CLASS} shrink-0 justify-end pr-7`}>
+              {hasTimestamps && ROW_DATE_LABELS[rowDate]}
+            </span>
+          </div>
+        )}
+        <div className="divide-y divide-border/60">
+          {visible.map((entity) => (
+            <ListRow
+              key={entity.key}
+              entity={entity}
+              type={type}
+              setKey={setKey}
+              columns={columns}
+              date={rowDate}
+            />
+          ))}
+        </div>
       </div>
+
+      {hasHiddenEntities && (
+        <div className="page-x flex flex-col items-center gap-3 pt-6 text-sm text-muted">
+          <p>
+            Showing the first {visible.length} of {filtered.length}
+          </p>
+          <Button onClick={() => setLoadAll(true)}>
+            Load all {filtered.length} {entityLabels[type].plural.toLowerCase()}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

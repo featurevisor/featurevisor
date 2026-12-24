@@ -215,7 +215,7 @@ export function SchemaRefLink(props: { name: string; setKey?: string }) {
     <Link
       to={getEntityRoute("schema", props.name, props.setKey)}
       title={`Schema ${props.name}`}
-      className="inline-flex items-center rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[11px] leading-none text-sky-800 ring-1 ring-inset ring-sky-200 hover:bg-sky-100"
+      className="inline-flex items-center rounded-md bg-sky-50 px-1.5 py-1 font-mono text-[11px] leading-none text-sky-800 hover:bg-sky-100"
     >
       {props.name}
     </Link>
@@ -348,7 +348,7 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="well overflow-x-auto px-5 pt-3.5">
       <table className="variable-schema-table w-full table-fixed text-xs leading-snug">
         <colgroup>
           <col className="variable-schema-col-path" />
@@ -357,25 +357,26 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
           <col className="variable-schema-col-description" />
         </colgroup>
         <thead>
-          <tr className="border-b border-border text-left text-[11px] font-semibold uppercase tracking-wider text-faint">
-            <th className="pb-1.5 pr-3 font-semibold">Path</th>
-            <th className="pb-1.5 pr-3 font-semibold">Type</th>
-            <th className="pb-1.5 pr-3 font-semibold">Constraints</th>
-            <th className="pb-1.5 font-semibold">Description</th>
+          <tr className="caption border-b border-border text-left">
+            <th className="pb-2 pr-3 font-medium">Path</th>
+            <th className="pb-2 pr-3 font-medium">Type</th>
+            <th className="pb-2 pr-3 font-medium">Constraints</th>
+            <th className="pb-2 font-medium">Description</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={`${row.path}-${index}`} className="border-b border-border/60 align-top">
-              <td className="py-1.5 pr-3 [overflow-wrap:anywhere]">
+            <tr
+              key={`${row.path}-${index}`}
+              className="border-b border-border/60 align-top last:border-b-0"
+            >
+              <td className="py-2 pr-3 [overflow-wrap:anywhere]">
                 <span className="font-mono text-text">{row.path}</span>
                 {row.required && (
-                  <span className="ml-1.5 text-[9px] font-semibold uppercase text-danger">
-                    required
-                  </span>
+                  <span className="ml-1.5 text-[11px] font-medium text-danger">required</span>
                 )}
               </td>
-              <td className="py-1.5 pr-3">
+              <td className="py-2 pr-3">
                 {row.isRef ? (
                   <span className="inline-flex items-center gap-1">
                     <SchemaRefLink name={row.typeLabel} setKey={props.setKey} />
@@ -385,7 +386,7 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
                   <TypeBadge>{row.typeLabel}</TypeBadge>
                 )}
               </td>
-              <td className="py-1.5 pr-3 font-mono text-[11px] text-muted [overflow-wrap:anywhere]">
+              <td className="py-2 pr-3 font-mono text-[11px] text-muted [overflow-wrap:anywhere]">
                 {row.constraints.length > 0 ? (
                   <ul className="space-y-0.5">
                     {row.constraints.map((constraint) => (
@@ -396,7 +397,7 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
                   <span className="text-faint">—</span>
                 )}
               </td>
-              <td className="py-1.5 text-muted [overflow-wrap:anywhere]">
+              <td className="py-2 text-muted [overflow-wrap:anywhere]">
                 {row.description || <span className="text-faint">—</span>}
               </td>
             </tr>
@@ -412,9 +413,7 @@ function DefaultValueCodeBlock(props: { children: React.ReactNode; nested?: bool
     <pre
       className={[
         "overflow-x-auto font-mono text-xs leading-relaxed text-text [overflow-wrap:anywhere] whitespace-pre-wrap",
-        props.nested
-          ? "rounded bg-elevated/70 px-2.5 py-2"
-          : "rounded-md border border-border bg-elevated p-3",
+        props.nested ? "rounded-lg bg-slate-100/60 px-3 py-2" : "well p-4",
       ].join(" ")}
     >
       <code>{props.children}</code>
@@ -483,12 +482,9 @@ function VariableDefinition(props: {
   const inlineDefault = isInlineVariableValue(defaultValue);
 
   return (
-    <section
-      id={variableId}
-      className="scroll-mt-6 overflow-hidden rounded-xl border border-border bg-surface"
-    >
-      <header className="group flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-elevated px-4 py-2.5">
-        <h2 className="min-w-0 font-mono font-semibold text-text">
+    <section id={variableId} className="card overflow-hidden">
+      <header className="group flex flex-wrap items-center gap-x-2 gap-y-1 px-5 py-4">
+        <h2 className="min-w-0 font-mono text-[15px] font-semibold text-text">
           <a
             href={`#${variableId}`}
             className="text-text no-underline hover:text-primary [overflow-wrap:anywhere]"
@@ -505,46 +501,38 @@ function VariableDefinition(props: {
         <VariablePermalink targetId={variableId} />
       </header>
 
-      <div className="divide-y divide-border">
-        {description && <p className="px-4 py-3 text-sm text-muted">{description}</p>}
+      <div className="divide-y divide-border border-t border-border empty:hidden">
+        {description && <p className="px-5 py-3.5 text-sm text-muted">{description}</p>}
 
         {showStructure && (
-          <div className="px-4 py-3">
-            <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
-              Structure
-            </h3>
+          <div className="px-5 py-3.5">
+            <h3 className="caption mb-2">Structure</h3>
             <SchemaTable schema={schema} setKey={props.setKey} />
           </div>
         )}
 
         {"defaultValue" in schema &&
           (inlineDefault ? (
-            <div className="flex items-center gap-3 px-4 py-3 text-sm">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-                Default
-              </span>
+            <div className="flex items-center gap-3 px-5 py-3.5 text-sm">
+              <span className="caption">Default</span>
               <VariableValueView value={defaultValue} />
             </div>
           ) : (
-            <div className="px-4 py-3">
-              <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
-                Default
-              </h3>
+            <div className="px-5 py-3.5">
+              <h3 className="caption mb-2">Default</h3>
               <VariableValueView value={defaultValue} />
             </div>
           ))}
 
         {props.setBy && (
-          <div className="flex flex-wrap items-center gap-1.5 px-4 py-3 text-sm">
-            <span className="mr-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-              Set by
-            </span>
+          <div className="flex flex-wrap items-center gap-1.5 px-5 py-3.5 text-sm">
+            <span className="caption mr-1.5">Set by</span>
             {props.setBy.length ? (
               props.setBy.map((setter) => (
                 <Link
                   key={`${setter.label}:${setter.to}`}
                   to={setter.to}
-                  className="rounded-md border border-border bg-surface px-2 py-0.5 text-xs text-text hover:border-slate-400 hover:bg-elevated"
+                  className="rounded-full bg-slate-100 px-2.5 py-1 text-xs leading-4 text-text transition-colors hover:bg-slate-200"
                 >
                   {setter.label}
                 </Link>
@@ -558,9 +546,9 @@ function VariableDefinition(props: {
         )}
 
         {props.readBy && (
-          <div className="flex flex-wrap items-center gap-1.5 px-4 py-3 text-sm">
+          <div className="flex flex-wrap items-center gap-1.5 px-5 py-3.5 text-sm">
             <span
-              className="mr-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint"
+              className="caption mr-1.5"
               title="Their conditions or compositions read this variable, so changing its type or values changes them."
             >
               Read by

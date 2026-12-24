@@ -274,7 +274,7 @@ function RuleLinkChip(props: { link: RuleLink }) {
           ? `Mutation ${link.key}${where}, on the Mutations tab`
           : `Issue ${link.key}${where}, on the Issues tab`
       }
-      className="rounded-md border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted transition-colors hover:border-pill hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-muted transition-colors hover:bg-slate-200 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       {link.key}
     </Link>
@@ -414,7 +414,7 @@ function RuleChips(props: { rules: React.ReactNode[] }) {
       {props.rules.map((rule, index) => (
         <li
           key={index}
-          className="rounded-md border border-border px-2 py-0.5 text-xs text-muted [overflow-wrap:anywhere]"
+          className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-muted [overflow-wrap:anywhere]"
         >
           {rule}
         </li>
@@ -690,11 +690,7 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
           <code className="font-mono text-[13px] font-medium text-text [overflow-wrap:anywhere]">
             {field.name === "*" ? "any other key" : field.name}
           </code>
-          {field.required && (
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-danger">
-              required
-            </span>
-          )}
+          {field.required && <span className="text-[11px] font-medium text-danger">required</span>}
         </div>
         <TypeLabel node={field.node} setKey={props.setKey} />
       </div>
@@ -710,17 +706,13 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
         {description && <p className="text-[13px] text-muted">{description}</p>}
         {field.children?.map(({ label, rules, fields }, index) => (
           <div key={index}>
-            {label && (
-              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-                {label}
-              </p>
-            )}
+            {label && <p className="caption mb-1.5">{label}</p>}
             {rules && rules.length > 0 && (
               <div className="mb-1.5">
                 <RuleChips rules={rules} />
               </div>
             )}
-            <ul className="divide-y divide-border rounded-lg border border-border">
+            <ul className="well divide-y divide-border">
               {fields.map((child) => (
                 <FieldRow key={child.name} field={child} setKey={props.setKey} nested />
               ))}
@@ -841,7 +833,7 @@ function SchemaCard(props: {
   const changes = React.useMemo(() => collectChanges(props.schema), [props.schema]);
   return (
     <ChangesContext.Provider value={changes}>
-      <div className="overflow-hidden rounded-xl border border-border bg-elevated">
+      <div className="card overflow-hidden">
         <RootHeader node={props.schema} fieldPaths={props.fieldPaths} setKey={props.setKey} />
         {props.children}
       </div>
@@ -877,11 +869,7 @@ export function SchemaFields(props: { schema: Node; setKey?: string }) {
       )}
       {groups.map(({ label, rules, fields }, index) => (
         <React.Fragment key={index}>
-          {label && (
-            <p className="border-y border-border bg-surface px-5 py-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
-              {label}
-            </p>
-          )}
+          {label && <p className="caption border-y border-border px-5 py-2.5">{label}</p>}
           {rules && rules.length > 0 && (
             <div className="border-b border-border px-5 py-3">
               <RuleChips rules={rules} />

@@ -196,7 +196,7 @@ describe("ordered Catalog mutations", () => {
       );
       expect(html).toContain(`1 of 1 ${kind} differ`);
       expect(html).toContain("bg-amber-100");
-      const cells = html.split('<td class="px-3 py-2 align-top">');
+      const cells = html.split(/<td class="px-3 py-2\.5 [^"]*align-top">/);
       expectOrderedMutations(cells[1]);
       expect(cells[2].indexOf("final")).toBeLessThan(cells[2].indexOf("second payment"));
       expect(cells[2].indexOf("second payment")).toBeLessThan(cells[2].indexOf("first payment"));

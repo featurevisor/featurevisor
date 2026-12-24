@@ -1,14 +1,7 @@
 import * as React from "react";
 import { Navigate, useLocation, useParams } from "react-router-dom";
 
-import {
-  Badge,
-  EmptyState,
-  EntityKey,
-  OverviewChip,
-  MarkdownContent,
-  TypeLabel,
-} from "../../components/ui";
+import { Badge, EmptyState, EntityKey, OverviewChip, MarkdownContent } from "../../components/ui";
 import { ConditionTree, RootConditionsBox } from "../../components/trees";
 import { RuleOutcome } from "../../components/variations";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
@@ -213,16 +206,12 @@ function FeatureRows(props: {
               );
 
               return (
-                <section
-                  key={row.key || index}
-                  className="overflow-hidden rounded-xl border border-border bg-surface"
-                >
-                  <header className="flex min-w-0 items-center justify-between gap-4 border-b border-border bg-elevated px-4 py-2.5">
+                <section key={row.key || index} className="card @container overflow-hidden">
+                  <header className="flex min-w-0 items-center justify-between gap-6 px-5 py-4">
                     <div className="group flex min-w-0 flex-wrap items-center gap-2">
-                      <TypeLabel>{props.base === "force" ? "force" : "rule"}</TypeLabel>
                       <h2
                         id={ruleId}
-                        className="scroll-mt-6 font-mono font-semibold [overflow-wrap:anywhere]"
+                        className="font-mono text-[15px] font-semibold [overflow-wrap:anywhere]"
                       >
                         <EntityKey value={ruleKey} className="font-semibold" />
                       </h2>
@@ -235,18 +224,17 @@ function FeatureRows(props: {
                     {typeof row.percentage === "number" && <RuleProgress value={row.percentage} />}
                   </header>
 
-                  <div className="divide-y divide-border">
-                    {(row.summary || row.description) && (
-                      <div className="space-y-1 px-4 py-3">
-                        {row.summary && <p className="text-sm text-muted">{row.summary}</p>}
-                        {row.description && <MarkdownContent value={row.description} />}
-                      </div>
-                    )}
+                  {(row.summary || row.description) && (
+                    <div className="-mt-2 space-y-1 px-5 pb-4">
+                      {row.summary && <p className="text-sm text-muted">{row.summary}</p>}
+                      {row.description && <MarkdownContent value={row.description} />}
+                    </div>
+                  )}
 
-                    <div className="space-y-2 px-4 py-4">
-                      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-                        Conditions
-                      </h3>
+                  {/* Who it is for beside what they get, one over the other where it is narrow */}
+                  <div className="flex flex-col border-t border-border @4xl:flex-row">
+                    <div className="min-w-0 flex-[1.6] space-y-2.5 px-5 py-4">
+                      <h3 className="caption">Conditions</h3>
                       <ConditionTree conditions={row.conditions} setKey={props.setKey} />
                     </div>
 
@@ -254,7 +242,7 @@ function FeatureRows(props: {
                       row={row}
                       idPrefix={ruleId}
                       setKey={props.setKey}
-                      className="px-4 py-4"
+                      className="min-w-0 flex-1 border-t border-border px-5 py-4 @4xl:border-l @4xl:border-t-0"
                       ruleDefaults={
                         props.base === "rules" ? { variations: props.featureVariations } : undefined
                       }
@@ -267,7 +255,7 @@ function FeatureRows(props: {
             {props.showFallthrough &&
               props.rows.length > 0 &&
               !props.rows.some((row) => isEveryoneSelector(row.conditions)) && (
-                <p className="rounded-xl border border-dashed border-border px-4 py-3 text-sm text-muted">
+                <p className="rounded-2xl border border-dashed border-border px-5 py-4 text-sm text-muted">
                   {props.forceDecides
                     ? "Users matched by no force entry and no rule above get the feature disabled."
                     : "Users who match no rule above get the feature disabled."}
@@ -326,7 +314,7 @@ function ExposeNotice(props: { expose: unknown; environment?: string }) {
   }
 
   return (
-    <div className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">
+    <div className="rounded-2xl bg-amber-50 px-5 py-4 text-sm text-amber-900">
       <p className="font-semibold">{title}</p>
       <div className="mt-1 flex flex-col text-amber-900/90">{body}</div>
     </div>
@@ -337,9 +325,11 @@ function RuleProgress(props: { value: number }) {
   const value = Math.max(0, Math.min(100, props.value));
 
   return (
-    <div className="flex w-2/5 min-w-0 max-w-sm shrink-0 items-center gap-2">
-      <span className="w-10 shrink-0 text-right text-xs font-semibold text-muted">{value}%</span>
-      <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-200">
+    <div className="flex w-2/5 min-w-0 max-w-xs shrink-0 items-center gap-3">
+      <span className="w-12 shrink-0 text-right text-[15px] font-semibold tabular-nums text-text">
+        {value}%
+      </span>
+      <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-200">
         <div className="h-full rounded-full bg-emerald-500" style={{ width: `${value}%` }} />
       </div>
     </div>

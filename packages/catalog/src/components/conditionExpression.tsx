@@ -6,6 +6,7 @@ import { getDependencyNodes } from "../dependencyIndex";
 import { getEntityRoute } from "../entityTypes";
 import type { CatalogIndex, EntitySummary } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
+import { KindIcon } from "./icons";
 import { Badge, OverviewChip, OverviewChipLink } from "./ui";
 import { formatComparisonOperator, formatOperand, formatPath } from "./valueFormat";
 import { slugifyFragment } from "./variables";
@@ -266,11 +267,7 @@ export function describeConditions(node: ConditionNode, nested = false): string 
 
 /** and, or and not read as structure, set apart from the operands they join. */
 function Connector(props: { children: React.ReactNode }) {
-  return (
-    <span className="text-[10px] font-semibold uppercase leading-5 tracking-wider text-faint">
-      {props.children}
-    </span>
-  );
+  return <span className="caption leading-5">{props.children}</span>;
 }
 
 function ComparisonText(props: { comparison: Comparison }) {
@@ -417,8 +414,12 @@ function LeafChip(props: {
 
   return (
     <>
-      <OverviewChipLink to={props.to} title={summary?.description || undefined}>
-        <span className="mr-1 whitespace-nowrap font-normal text-faint">{props.type}</span>
+      <OverviewChipLink
+        to={props.to}
+        title={[props.type, summary?.description].filter(Boolean).join(": ")}
+      >
+        <KindIcon kind={props.type} hue className="mr-1.5 h-3.5 w-3.5" />
+        <span className="sr-only">{props.type} </span>
         {props.children}
       </OverviewChipLink>
       {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
@@ -495,7 +496,7 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
           aria-label={`${open ? "Hide" : "Show"} conditions of segment ${props.segment}`}
           title={open ? "Hide its conditions" : "Show its conditions here"}
           onClick={() => setOpen((current) => !current)}
-          className="inline-flex h-5 w-5 items-center justify-center rounded text-faint transition-colors hover:bg-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="inline-flex h-5 w-5 items-center justify-center rounded text-faint transition-colors hover:bg-slate-100 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <svg
             aria-hidden="true"
@@ -515,7 +516,7 @@ function SegmentLeaf(props: { segment: string; setKey?: string }) {
       )}
       {open && (
         <div className="basis-full">
-          <div className="mt-1 rounded-md border border-dashed border-border px-2.5 py-2">
+          <div className="mt-1 rounded-lg border border-dashed border-border px-3 py-2.5">
             {!loaded ? (
               <span className="text-xs text-muted">Loading conditions…</span>
             ) : loaded.error ? (

@@ -3,7 +3,8 @@ import { Navigate, Route, Routes } from "react-router-dom";
 
 import { CatalogProvider } from "./context/CatalogContext";
 import type { CatalogManifest } from "./types";
-import { AppShell, PageSkeleton } from "./components/ui";
+import { AppShell } from "./components/shell";
+import { PageSkeleton } from "./components/ui";
 import { PageErrorBoundary } from "./components/errorBoundary";
 
 // Pages load on demand, so the first visit only downloads the shell and the page in view.

@@ -201,10 +201,7 @@ function EntryCard(props: {
   children: React.ReactNode;
 }) {
   return (
-    <section
-      id={props.id}
-      className="group scroll-mt-24 rounded-xl border border-border bg-elevated p-4"
-    >
+    <section id={props.id} className="card group p-5">
       <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="text-sm font-semibold text-text">
           <EntityKey value={props.title} />

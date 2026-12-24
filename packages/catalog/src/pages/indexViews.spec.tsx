@@ -160,9 +160,11 @@ describe("Catalog index views", () => {
       ],
     });
     const filtered = render("/variables?q=type%3Aobject");
-    expect(textContent(filtered)).toContain("1000 of 1002 variables (1001 matches)");
+    expect(textContent(filtered)).toContain("1001 of 1002 variables");
+    expect(textContent(filtered)).toContain("Showing the first 1000 of 1001");
     expect(textContent(filtered)).toContain("Load all 1001 variables");
-    expect(textContent(render("/variables"))).toContain("1000 of 1002 variables");
+    expect(textContent(render("/variables"))).toContain("1002 variables");
+    expect(textContent(render("/variables"))).toContain("Showing the first 1000 of 1002");
   });
 
   it("shows the date a list is sorted by: the last change, or when it was created", () => {

@@ -133,7 +133,7 @@ export function FilterMenus(props: {
               ),
             )
           }
-          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-3 text-xs font-medium text-muted outline-none transition-colors hover:bg-slate-100 hover:text-text focus-visible:ring-2 focus-visible:ring-primary"
+          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-3 text-xs font-medium text-muted outline-none transition-colors hover:bg-slate-100 hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
         >
           Reset
           <CrossIcon />
@@ -266,11 +266,9 @@ function FilterMenu(props: {
           }
         }}
         className={[
-          "inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium outline-none transition-colors hover:border-slate-400 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary",
-          selected.length > 0
-            ? "border-slate-400 text-text"
-            : "border-dashed border-slate-300 text-slate-700",
-          open ? "border-slate-400 bg-slate-50" : "bg-surface",
+          "inline-flex h-9 max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13px] font-medium outline-none transition-colors hover:bg-slate-200 hover:text-text focus-visible:ring-2 focus-visible:ring-accent",
+          selected.length > 0 ? "text-text" : "text-muted",
+          open ? "bg-slate-200" : "bg-slate-100",
         ].join(" ")}
       >
         <PlusCircleIcon />
@@ -294,7 +292,7 @@ function FilterMenu(props: {
           role="dialog"
           aria-label={`${facet.name} filters`}
           onKeyDown={onPanelKeyDown}
-          className={`absolute top-full z-30 mt-1.5 w-max min-w-56 max-w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-border bg-surface shadow-lg ${alignEnd ? "right-0" : "left-0"}`}
+          className={`absolute top-full z-30 mt-2 w-max min-w-60 max-w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl bg-elevated shadow-pop ${alignEnd ? "right-0" : "left-0"}`}
         >
           {searchable && (
             <div className="flex items-center gap-2 border-b border-border px-3 text-faint">
@@ -316,16 +314,14 @@ function FilterMenu(props: {
               />
             </div>
           )}
-          <div className="max-h-72 overflow-y-auto p-1">
+          <div className="max-h-80 overflow-y-auto p-1.5">
             {sections.length === 0 && (
               <p className="px-2 py-6 text-center text-sm text-muted">No results found.</p>
             )}
             {sections.map((section) => (
               <div key={section.heading || "options"} role="group" aria-label={section.heading}>
                 {section.heading && (
-                  <div className="px-2 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-faint">
-                    {section.heading}
-                  </div>
+                  <div className="caption px-2.5 pb-1 pt-2.5">{section.heading}</div>
                 )}
                 {section.chips.map((chip) => {
                   const checked = isOn(chip);
@@ -338,14 +334,14 @@ function FilterMenu(props: {
                       aria-checked={checked}
                       data-option={chip.token}
                       onClick={() => props.onChange(toggleToken(props.query, chip.token))}
-                      className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-text outline-none hover:bg-slate-100 focus:bg-slate-100"
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-sm text-text outline-none hover:bg-slate-100 focus:bg-slate-100"
                     >
                       <span
                         aria-hidden="true"
                         className={[
-                          "flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border",
+                          "flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border",
                           checked
-                            ? "border-header-active bg-header-active text-header-text"
+                            ? "border-accent bg-accent text-white dark:text-slate-50"
                             : "border-slate-400",
                         ].join(" ")}
                       >
@@ -357,9 +353,7 @@ function FilterMenu(props: {
                         {chip.label}
                       </span>
                       {count !== undefined && (
-                        <span className="pl-3 font-mono text-xs tabular-nums text-faint">
-                          {count}
-                        </span>
+                        <span className="pl-3 text-xs tabular-nums text-faint">{count}</span>
                       )}
                     </button>
                   );
@@ -368,7 +362,7 @@ function FilterMenu(props: {
             ))}
           </div>
           {selected.length > 0 && (
-            <div className="border-t border-border p-1">
+            <div className="border-t border-border p-1.5">
               <button
                 type="button"
                 onClick={() =>
@@ -379,7 +373,7 @@ function FilterMenu(props: {
                     ),
                   )
                 }
-                className="w-full cursor-pointer rounded-md px-2 py-1.5 text-center text-sm text-muted outline-none hover:bg-slate-100 hover:text-text focus:bg-slate-100 focus:text-text"
+                className="w-full cursor-pointer rounded-[10px] px-2 py-2 text-center text-sm text-muted outline-none hover:bg-slate-100 hover:text-text focus:bg-slate-100 focus:text-text"
               >
                 Clear filters
               </button>
@@ -393,7 +387,7 @@ function FilterMenu(props: {
 
 function SelectedBadge(props: { children: React.ReactNode }) {
   return (
-    <span className="max-w-[9rem] truncate rounded bg-slate-100 px-1.5 py-px text-[11px] font-medium text-slate-800">
+    <span className="max-w-[9rem] truncate rounded-md bg-surface px-1.5 py-0.5 text-xs font-medium leading-4 text-text">
       {props.children}
     </span>
   );

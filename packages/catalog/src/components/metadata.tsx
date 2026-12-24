@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { entityLabels, entityTypeToPath, getBasePath, getEntityRoute } from "../entityTypes";
+import { entityTypeToPath, getBasePath, getEntityRoute } from "../entityTypes";
 import { formatDate, formatDateTime, formatFullTimestamp } from "../dates";
 import {
   compareDeadlines,
@@ -185,7 +185,7 @@ function MetadataValue(props: { value: unknown; depth: number }) {
           {shown.map((item, index) => (
             <span
               key={index}
-              className="inline-flex items-center rounded-full bg-surface px-2.5 py-0.5 text-xs text-slate-700 ring-1 ring-inset ring-slate-200"
+              className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs leading-4 text-slate-700"
             >
               {typeof item === "string" ? <MetadataText value={item} /> : JSON.stringify(item)}
             </span>
@@ -248,14 +248,14 @@ function MetadataRow(props: { name: string; value: unknown; depth: number }) {
   return (
     <div
       className={[
-        "flex flex-col gap-1 sm:flex-row sm:items-baseline",
-        props.depth === 0 ? "sm:gap-5" : "sm:gap-4",
+        "flex flex-col gap-1 @lg:flex-row @lg:items-baseline",
+        props.depth === 0 ? "@lg:gap-5" : "@lg:gap-4",
       ].join(" ")}
     >
       <dt
         className={[
-          "shrink-0 font-mono text-xs text-muted [overflow-wrap:anywhere]",
-          props.depth === 0 ? "sm:w-32" : "sm:w-24",
+          "shrink-0 font-mono text-xs text-faint [overflow-wrap:anywhere]",
+          props.depth === 0 ? "@lg:w-32" : "@lg:w-24",
         ].join(" ")}
       >
         {props.name}
@@ -317,7 +317,7 @@ export function DeadlineItem(props: {
   const fields = "fields" in deadline ? deadline.fields : [];
 
   return (
-    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+    <li className="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span className={`text-sm font-semibold ${done ? "text-muted" : "text-text"}`}>
@@ -338,12 +338,10 @@ export function DeadlineItem(props: {
             {fields.map(([field, value]) => (
               <div
                 key={field}
-                className="inline-flex h-5 overflow-hidden rounded-md border border-border/70 text-[10px] leading-none"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2 py-1 text-xs leading-4"
               >
-                <dt className="flex items-center bg-elevated px-1.5 font-mono text-muted">
-                  {field}
-                </dt>
-                <dd className="flex items-center bg-surface px-1.5 text-text">
+                <dt className="font-mono text-faint">{field}</dt>
+                <dd className="text-text">
                   {typeof value === "string" ? (
                     <MetadataText value={value} />
                   ) : (
@@ -382,7 +380,7 @@ export function DeadlineList(props: {
     .sort(compareDeadlines);
 
   return (
-    <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+    <ul className="card divide-y divide-border overflow-hidden">
       {sorted.map(({ deadline }) => (
         <DeadlineItem
           key={deadline.type}
@@ -402,10 +400,7 @@ export function DeadlineSubject(props: { item: ProjectDeadline; setKey?: string 
   const owners = item.entity.owners || [];
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <EntityChip
-        to={getEntityRoute(item.type, item.entity.key, props.setKey)}
-        label={entityLabels[item.type].singular}
-      >
+      <EntityChip to={getEntityRoute(item.type, item.entity.key, props.setKey)} kind={item.type}>
         <EntityKey value={item.entity.key} />
       </EntityChip>
       {owners.length > 0 && (
@@ -421,7 +416,7 @@ export function ProjectDeadlineList(props: {
   setKey?: string;
 }) {
   return (
-    <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+    <ul className="card divide-y divide-border overflow-hidden">
       {props.items.map((item) => (
         <DeadlineItem
           key={`${item.type}:${item.entity.key}:${item.deadline.type}`}

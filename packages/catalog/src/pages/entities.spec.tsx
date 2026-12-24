@@ -5,7 +5,7 @@ import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 jest.mock("react-markdown", () => () => null);
 
 import { CatalogProvider } from "../context/CatalogContext";
-import { AppShell } from "../components/ui";
+import { AppShell } from "../components/shell";
 import { ConditionTree } from "../components/trees";
 import { AttributeConditionValues } from "../components/insights";
 import { EditLink } from "../components/editLink";
@@ -336,7 +336,8 @@ describe("Catalog entity surfaces", () => {
     );
     expect(html).toContain(">Root conditions</h2>");
     // Root conditions come before the description
-    expect(html.indexOf(">Root conditions</h2>")).toBeLessThan(html.indexOf(">Description</div>"));
+    expect(html.indexOf(">Root conditions</h2>")).toBeGreaterThan(-1);
+    expect(html.indexOf(">Root conditions</h2>")).toBeLessThan(html.indexOf(">Description</h2>"));
     expect(html).toContain(">treatment</code>");
     expect(html).not.toContain("Unsupported requirement");
     for (const operator of ["and", "or", "not"]) expect(html).toContain(`>${operator}<`);
@@ -1023,7 +1024,7 @@ describe("Catalog entity surfaces", () => {
       ["segment", "ready"],
       ["variable", "limits"],
     ]) {
-      expect(html).toMatch(new RegExp(`>${type}</span>${key}</a>`));
+      expect(html).toMatch(new RegExp(`>${type} </span><span[^>]*>${key}</span></a>`));
     }
   });
 

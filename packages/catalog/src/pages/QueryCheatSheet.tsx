@@ -46,9 +46,7 @@ function Code(props: { children: string; block?: boolean }) {
 function SectionHead(props: { title: string; about?: React.ReactNode; className?: string }) {
   return (
     <div className={`min-w-0 space-y-2 ${props.className ?? ""}`}>
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-        {props.title}
-      </h3>
+      <h3 className="section-title">{props.title}</h3>
       {props.about && <p className="text-sm text-muted">{props.about}</p>}
     </div>
   );
@@ -69,7 +67,7 @@ function Section(props: { title: string; about?: React.ReactNode; children: Reac
  */
 function Rows(props: { rows: Array<[string, React.ReactNode]>; plain?: boolean }) {
   return (
-    <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+    <dl className="card divide-y divide-border overflow-hidden">
       {props.rows.map(([code, text]) => (
         <div
           key={code}
@@ -280,8 +278,8 @@ const ON_THIS_PAGE: React.ReactNode[] = [
     <Mono>#key=rollouts.inProgress</Mono>.
   </>,
   <>
-    Open in Query under a list writes its search as WHERE, and Who gets this? on an Overview asks it
-    of one feature or global variable.
+    Open in Query beside a list&apos;s title writes its search as WHERE, and Who gets this? beside a
+    feature&apos;s or global variable&apos;s name asks it of that one.
   </>,
   <>
     The query lives in the link after <Mono>#</Mono>, so Copy link shares it. Copy as Markdown
@@ -297,7 +295,7 @@ const ON_THIS_PAGE: React.ReactNode[] = [
 /** A list of sentences, each after a dot */
 function Notes(props: { items: React.ReactNode[] }) {
   return (
-    <ul className="space-y-2 rounded-lg border border-border px-4 py-3 text-sm text-muted">
+    <ul className="space-y-2 card px-5 py-4 text-sm text-muted">
       {props.items.map((item, index) => (
         <li key={index} className="flex gap-2">
           <span aria-hidden="true" className="text-faint">
@@ -451,13 +449,13 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
       <div className="h-full overflow-auto">
         <div className="mx-auto max-w-6xl space-y-8 px-4 py-5 sm:px-6">
           <div className="grid gap-3 sm:grid-cols-2 lg:gap-x-8">
-            <div className="rounded-lg border border-border bg-elevated px-4 py-3">
+            <div className="card px-5 py-4">
               <Code block>owner, tags, bucketBy</Code>
               <p className="mt-1 text-sm text-muted">
                 A bare name is a property of the row, read from what is defined.
               </p>
             </div>
-            <div className="rounded-lg border border-border bg-elevated px-4 py-3">
+            <div className="card px-5 py-4">
               <Code block>feature('checkout'), variable('supportEmail')</Code>
               <p className="mt-1 text-sm text-muted">
                 A call reads what someone gets, as the SDK evaluates it.
@@ -507,7 +505,7 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
               }
             />
             <div className="min-w-0 space-y-8 lg:col-start-2 lg:row-start-2">
-              <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+              <dl className="card divide-y divide-border overflow-hidden">
                 {TYPES.map(({ type, label, example }) => (
                   <div key={type} className="space-y-1.5 px-3 py-2">
                     <dt className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -519,7 +517,7 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
                         <span
                           key={operator}
                           title={about}
-                          className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-muted"
+                          className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-muted"
                         >
                           {operator}
                         </span>
@@ -549,16 +547,13 @@ export function QueryCheatSheet(props: { onClose: () => void; onTry: (query: str
           <Section title="Examples" about="Each runs in any project. Try one, then change it.">
             <div className="grid gap-3 lg:grid-cols-2 lg:gap-x-8">
               {CHEAT_SHEET_EXAMPLES.map((example) => (
-                <div
-                  key={example.title}
-                  className="flex min-w-0 flex-col gap-2 rounded-lg border border-border px-3 py-2.5"
-                >
+                <div key={example.title} className="flex min-w-0 flex-col card gap-2 px-4 py-3.5">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-sm font-medium text-text">{example.title}</span>
                     <button
                       type="button"
                       onClick={() => props.onTry(example.query)}
-                      className="shrink-0 cursor-pointer rounded-md border border-border bg-surface px-2 py-0.5 text-xs font-medium text-muted shadow-sm outline-none transition-colors hover:border-slate-400 hover:text-text focus-visible:ring-2 focus-visible:ring-primary"
+                      className="shrink-0 cursor-pointer rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-muted outline-none transition-colors hover:bg-slate-200 hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       Try it
                     </button>

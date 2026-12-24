@@ -142,7 +142,7 @@ export function FullViewDialog(props: {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex bg-background/80 p-3 backdrop-blur-sm sm:p-6"
+      className="fixed inset-0 z-50 flex bg-black/35 dark:bg-black/55 p-3 backdrop-blur-[2px] sm:p-6"
       onPointerDown={(event) => {
         // A press on the backdrop, outside the panel, closes it
         if (event.target === event.currentTarget) onClose();
@@ -154,16 +154,16 @@ export function FullViewDialog(props: {
         aria-modal="true"
         aria-label={props.label}
         onKeyDown={keepFocusInside}
-        className="flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl"
+        className="flex min-h-0 w-full flex-col overflow-hidden rounded-[20px] bg-surface shadow-pop"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+        <div className="flex items-center justify-between gap-3 border-b border-border py-3 pl-5 pr-3">
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold text-text">{props.title}</h2>
             {props.subtitle && <p className="truncate text-xs text-muted">{props.subtitle}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-3">
             {props.hint && (
-              <span className="hidden text-[11px] text-faint sm:inline">{props.hint}</span>
+              <span className="hidden text-xs text-faint sm:inline">{props.hint}</span>
             )}
             <button
               ref={closeRef}
@@ -171,7 +171,7 @@ export function FullViewDialog(props: {
               onClick={onClose}
               aria-label={props.closeLabel ?? "Close the full view"}
               title="Close (Esc)"
-              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface text-muted shadow-sm outline-none transition-colors hover:border-slate-400 hover:text-text focus-visible:ring-2 focus-visible:ring-primary"
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-slate-100 text-muted outline-none transition-colors hover:bg-slate-200 hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
             >
               <CloseIcon />
             </button>

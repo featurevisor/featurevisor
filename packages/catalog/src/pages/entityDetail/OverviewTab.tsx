@@ -18,8 +18,6 @@ import {
   OverviewSection,
 } from "../../components/ui";
 import { ConditionTree } from "../../components/trees";
-import { queryHref } from "../../query/link";
-import { whoGetsThisQuery } from "../../query/report";
 import { SchemaEmbedOverview, SchemaOverview } from "../../components/schemaFields";
 import {
   SchemaTable,
@@ -67,15 +65,14 @@ export function OverviewTab() {
   const entity = detail.entity as Record<string, unknown>;
 
   return (
-    <div className="space-y-6">
-      {/* A ready Query report of who gets it */}
-      {(detail.type === "feature" || detail.type === "variable") && (
-        <WhoGetsThis type={detail.type} entityKey={detail.key} setKey={setKey} />
-      )}
-      <EntityOverviewMeta detail={detail} entity={entity} setKey={setKey} />
-
-      <DeadlinesSection metadata={entity.metadata} archived={entity.archived === true} />
-
+    <OverviewColumns
+      facts={
+        <>
+          <EntityOverviewMeta detail={detail} entity={entity} setKey={setKey} />
+          <DeadlinesSection metadata={entity.metadata} archived={entity.archived === true} />
+        </>
+      }
+    >
       {(detail.type === "feature" || detail.type === "variable") &&
         entity.conditions !== undefined && (
           <OverviewSection title="Root conditions">
@@ -177,6 +174,25 @@ export function OverviewTab() {
           )}
         </>
       )}
+    </OverviewColumns>
+  );
+}
+
+/**
+ * What a definition says takes the wide column, with the facts about it in a rail beside it.
+ * Where there is no room for both, or one of them is empty, they are one column, facts last.
+ */
+function OverviewColumns(props: { facts: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="@container">
+      <div className="space-y-8 @4xl:has-[>[data-main]:not(:empty)+[data-facts]:not(:empty)]:grid @4xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] @4xl:items-start @4xl:gap-8 @4xl:space-y-0">
+        <div data-main className="min-w-0 space-y-8 empty:hidden">
+          {props.children}
+        </div>
+        <div data-facts className="space-y-6 empty:hidden">
+          {props.facts}
+        </div>
+      </div>
     </div>
   );
 }
@@ -340,13 +356,15 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
     <>
       {rulesByEnvironment.length > 0 && (
         <OverviewSection title={hasEnvironments ? "Environments" : "Rollout"}>
-          <div className="overflow-x-auto rounded-lg border border-border">
+          <div className="card overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-elevated text-left text-[11px] font-semibold uppercase tracking-wider text-faint">
+              <thead className="caption border-b border-border text-left">
                 <tr>
-                  {hasEnvironments && <th className="px-2 py-2 sm:px-3">Environment</th>}
-                  <th className="px-2 py-2 sm:px-3">Rules</th>
-                  <th className="px-2 py-2 sm:px-3">
+                  {hasEnvironments && (
+                    <th className="px-3 py-2.5 first:pl-5 last:pr-5">Environment</th>
+                  )}
+                  <th className="px-3 py-2.5 first:pl-5 last:pr-5">Rules</th>
+                  <th className="px-3 py-2.5 first:pl-5 last:pr-5">
                     <span className="sm:hidden">Rollout</span>
                     <span className="hidden sm:inline">Highest rollout</span>
                   </th>
@@ -378,7 +396,7 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
                   return (
                     <tr key={environment || "all"}>
                       {hasEnvironments && (
-                        <td className="px-2 py-2 font-medium sm:px-3">
+                        <td className="py-2.5 pl-5 pr-3 font-medium">
                           <Link to={rulesPath} className="text-primary hover:underline">
                             {environment}
                           </Link>
@@ -390,7 +408,7 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
                           {notExposed}
                         </td>
                       )}
-                      <td className="px-2 py-2 text-muted sm:px-3">
+                      <td className="px-3 py-2.5 text-muted first:pl-5">
                         {hasEnvironments ? (
                           rows.length
                         ) : (
@@ -405,7 +423,7 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
                           </>
                         )}
                       </td>
-                      <td className="px-2 py-2 sm:px-3">
+                      <td className="px-3 py-2.5 first:pl-5 last:pr-5">
                         <div className="flex items-center gap-2">
                           <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 sm:block">
                             <div
@@ -416,7 +434,7 @@ function FeatureSummary(props: { entity: Record<string, unknown> }) {
                           <span className="text-xs text-muted">{highest}%</span>
                         </div>
                       </td>
-                      <td className="hidden px-2 py-2 sm:px-3 text-muted sm:table-cell">
+                      <td className="hidden px-3 py-2.5 first:pl-5 last:pr-5 text-muted sm:table-cell">
                         {forced}
                       </td>
                     </tr>
@@ -513,7 +531,7 @@ function TargetTags(props: { entity: Record<string, unknown>; setKey?: string })
       {values.map((value, index) => (
         <React.Fragment key={`${value}-${index}`}>
           {index > 0 && operator && (
-            <span className="text-[10px] font-semibold uppercase text-faint">{operator}</span>
+            <span className="text-[11px] font-medium text-faint">{operator}</span>
           )}
           <TagChip tag={value} list="features" setKey={props.setKey} />
         </React.Fragment>
@@ -1083,28 +1101,5 @@ function UsedByRow(props: { detail: EntityDetail; dependencies: EntityDependenci
         </span>
       )}
     </OverviewMetaRow>
-  );
-}
-
-/**
- * A ready Query report for this feature or global variable: a row per value its conditions
- * compare, a column per environment, as the product manager's "where is it on?" asks.
- */
-function WhoGetsThis(props: { type: "feature" | "variable"; entityKey: string; setKey?: string }) {
-  const { manifest } = useCatalog();
-  const query = whoGetsThisQuery(
-    props.type,
-    props.entityKey,
-    manifest.projectConfig.environments || [],
-  );
-  return (
-    <div className="-mb-3 flex justify-end">
-      <Link
-        to={queryHref(getBasePath(props.setKey), query)}
-        className="text-xs font-medium text-primary hover:underline"
-      >
-        Who gets this?
-      </Link>
-    </div>
   );
 }

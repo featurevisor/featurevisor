@@ -122,9 +122,9 @@ export function EditLink(props: { sourcePath?: string; editLinks?: EntityDetail[
   const editors = (manifest.dev?.editors || []).filter((editor) => props.editLinks?.[editor.id]);
 
   const splitButtonClass =
-    "inline-flex items-center gap-2 border border-border bg-elevated px-3 py-1.5 text-sm font-semibold text-muted shadow-sm hover:bg-background hover:text-text";
+    "inline-flex h-9 cursor-pointer items-center gap-2 bg-slate-100 text-[13px] font-medium text-text outline-none transition-colors hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-accent";
   const menuItemClass =
-    "flex items-center gap-2 px-3 py-1.5 text-sm font-semibold leading-5 text-muted outline-none hover:bg-elevated hover:text-text focus:bg-elevated focus:text-text";
+    "flex items-center gap-2 rounded-[10px] px-2.5 py-2 text-[13px] font-medium leading-5 text-muted outline-none hover:bg-slate-100 hover:text-text focus:bg-slate-100 focus:text-text";
 
   // One split button: the first action is the button, the rest sit behind the caret.
   // Local serve mode leads with the editor, static exports with the Git host's view.
@@ -170,7 +170,7 @@ export function EditLink(props: { sourcePath?: string; editLinks?: EntityDetail[
         href={primary.href}
         title={primary.title}
         {...externalProps(primary.external)}
-        className={`${splitButtonClass} ${menuItems.length ? "rounded-l" : "rounded"}`}
+        className={`${splitButtonClass} ${menuItems.length ? "rounded-l-full pl-4 pr-3" : "rounded-full px-4"}`}
       >
         {primary.label}
       </a>
@@ -178,7 +178,7 @@ export function EditLink(props: { sourcePath?: string; editLinks?: EntityDetail[
         <button
           ref={toggleRef}
           type="button"
-          className={`${splitButtonClass} -ml-px rounded-r px-2`}
+          className={`${splitButtonClass} ml-px rounded-r-full pl-2 pr-3`}
           aria-label="More ways to open this file"
           aria-haspopup="menu"
           aria-expanded={open}
@@ -201,8 +201,8 @@ export function EditLink(props: { sourcePath?: string; editLinks?: EntityDetail[
           role="menu"
           aria-label="More ways to open this file"
           onKeyDown={onMenuKeyDown}
-          // Spans exactly the button and caret, so the menu reads as part of the control.
-          className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded border border-border bg-surface py-1 shadow-lg"
+          // At least as wide as the button and caret, so the menu reads as part of the control
+          className="absolute right-0 top-full z-40 mt-2 min-w-full overflow-hidden whitespace-nowrap rounded-2xl bg-elevated p-1.5 shadow-pop"
         >
           {menuItems.map((item) => (
             <a

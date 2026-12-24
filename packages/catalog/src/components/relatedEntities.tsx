@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import type { CatalogEntityType, EntitySummary } from "../types";
-import { Badge, EntityKey } from "./ui";
+import { Badge, CountBadge, EntityKey, SearchField } from "./ui";
 import { EnvironmentDot } from "./EnvironmentDot";
 import { useCatalogIndex } from "../useCatalogIndex";
 
@@ -41,7 +41,7 @@ function RelatedEntityRow(props: {
       <Link
         to={getEntityRoute(props.type, props.entityKey, props.setKey)}
         className={[
-          "group grid h-full min-w-0 content-start items-center gap-x-1.5 rounded-lg px-3 py-2 transition-colors hover:bg-elevated",
+          "group grid h-full min-w-0 content-start items-center gap-x-1.5 rounded-[10px] px-3 py-2.5 transition-colors hover:bg-slate-100",
           status ? "grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]",
         ].join(" ")}
       >
@@ -77,7 +77,7 @@ function RelatedEntityRow(props: {
   );
 }
 
-/** Linked entities with their descriptions, in two columns, filterable when the list is long. */
+/** Linked entities with their descriptions, in columns, filterable when the list is long. */
 export function RelatedEntities(props: {
   title: string;
   type: CatalogEntityType;
@@ -112,28 +112,27 @@ export function RelatedEntities(props: {
 
   return (
     <section>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="section-title flex items-baseline gap-2">
           {props.title}
-          <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-semibold tabular-nums tracking-normal text-slate-600">
-            {values.length}
-          </span>
+          <CountBadge>{values.length}</CountBadge>
         </h2>
         {long && (
-          <input
+          <SearchField
+            size="sm"
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={`Filter ${plural}...`}
             aria-label={`Filter ${plural}`}
-            className="w-full rounded-md border border-border bg-surface px-2.5 py-1 text-xs text-text outline-none placeholder:text-faint focus:border-slate-400 sm:w-52"
+            className="w-full sm:w-56"
           />
         )}
       </div>
 
-      <div className="rounded-lg border border-border bg-surface p-1">
+      <div className="card p-1.5">
         {visible.length > 0 ? (
-          <ul className="grid gap-x-1 sm:grid-cols-2">
+          <ul className="grid gap-x-1 sm:grid-cols-2 2xl:grid-cols-3">
             {visible.map((key) => (
               <RelatedEntityRow
                 key={key}
@@ -156,7 +155,7 @@ export function RelatedEntities(props: {
           <button
             type="button"
             onClick={() => setExpanded((current) => !current)}
-            className="mt-1 w-full rounded-md border-t border-border px-3 py-2 text-xs font-medium text-muted transition-colors hover:bg-elevated hover:text-text"
+            className="mt-1 w-full cursor-pointer rounded-[10px] px-3 py-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-slate-100 hover:text-text"
           >
             {expanded ? "Show fewer" : `Show all ${values.length} ${plural}`}
           </button>

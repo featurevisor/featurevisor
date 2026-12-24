@@ -13,7 +13,7 @@ import {
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { ProjectDeadlineList } from "../components/metadata";
-import { EmptyState, OverviewSection, PageHeader, PageSkeleton } from "../components/ui";
+import { EmptyState, OverviewSection, PageHeader, PageSkeleton, pillClass } from "../components/ui";
 
 const FILTERS = [
   { value: "open", label: "Open" },
@@ -40,12 +40,7 @@ function Pill(props: { active: boolean; to: string; children: React.ReactNode; c
       to={props.to}
       replace
       aria-current={props.active ? "true" : undefined}
-      className={[
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
-        props.active
-          ? "border-header-active bg-header-active text-header-text"
-          : "border-slate-300 bg-surface text-slate-700 hover:border-slate-400 hover:bg-slate-50",
-      ].join(" ")}
+      className={pillClass(props.active)}
     >
       {props.children}
       {typeof props.count === "number" && (
@@ -89,10 +84,11 @@ export function DeadlinesPage() {
   return (
     <div>
       <PageHeader
+        kind="deadlines"
         title="Deadlines"
         description="What definitions' metadata plans, from the earliest date. Nothing happens when one passes."
       />
-      <div className="space-y-6 px-6 pb-6">
+      <div className="page-x space-y-8 pb-6">
         {all.length === 0 ? (
           <EmptyState
             title="No deadlines"
@@ -115,9 +111,7 @@ export function DeadlinesPage() {
               </div>
               {types.length > 1 && (
                 <div role="group" aria-label="Type" className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">
-                    Type
-                  </span>
+                  <span className="caption mr-1">Type</span>
                   {types.map((name) => (
                     <Pill
                       key={name}

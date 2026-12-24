@@ -4,6 +4,7 @@ import { Link, Navigate, Outlet, useLocation, useParams } from "react-router-dom
 import { CatalogNotFoundError, fetchEntityDetail, fetchIndex, peekEntityDetail } from "../api";
 import {
   decodeRouteSegment,
+  getBasePath,
   entityTypeToPath,
   entityLabels,
   entityPathToType,
@@ -11,8 +12,9 @@ import {
   getEntityRoute,
   isEntityPath,
 } from "../entityTypes";
-import type { CatalogEntityType, EntityDetail } from "../types";
+import type { CatalogEntityType, EntityDetail, EntitySummary } from "../types";
 import {
+  BUTTON_CLASS,
   EmptyState,
   EntityKey,
   OverviewChipLink,
@@ -22,7 +24,20 @@ import {
 } from "../components/ui";
 import { DependencyMapFullView } from "../components/dependencyMap";
 import { DeprecatedDependencies, LifecycleBanner } from "../components/insights";
-import { useEntityDependencies } from "../components/dependencies";
+import { useEntityDependencies, useSummaryLookup } from "../components/dependencies";
+import { describeDeadline } from "../components/metadata";
+import {
+  getDeadlineClock,
+  getDeadlineLabel,
+  getMostPressingDeadline,
+  getSummaryDeadlines,
+} from "../metadata";
+import { EnvironmentDot, describeEnvironmentStatus } from "../components/EnvironmentDot";
+import { KindIcon, KindTile } from "../components/icons";
+import { useCatalog } from "../context/CatalogContext";
+import { queryHref } from "../query/link";
+import { whoGetsThisQuery } from "../query/report";
+import { formatDate, formatFullTimestamp } from "../dates";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { recordRecentEntity } from "../recentEntities";
 import { EditLink } from "../components/editLink";
@@ -118,15 +133,15 @@ function CopyEntityKeyButton(props: { entityKey: string }) {
         title={label}
         onClick={handleCopy}
         className={[
-          "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-faint outline-none transition-all",
+          "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-faint outline-none transition-all",
           "opacity-100 md:opacity-0 md:group-hover:opacity-100",
-          "hover:border-border hover:bg-elevated hover:text-text",
-          "focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-primary",
+          "hover:bg-slate-100 hover:text-text",
+          "focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent",
           status === "copied"
-            ? "border-emerald-200 bg-emerald-50 text-emerald-700 !opacity-100"
+            ? "bg-emerald-50 text-emerald-700 !opacity-100"
             : status === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-700 !opacity-100"
-              : "border-border/70 bg-surface",
+              ? "bg-rose-50 text-rose-700 !opacity-100"
+              : "",
         ].join(" ")}
       >
         {status === "copied" ? (
@@ -255,9 +270,10 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
   if (redirect) return <Navigate to={redirect} replace />;
 
   return (
-    <div className="px-6 py-12 text-center">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-faint">Not found</p>
-      <h1 className="mt-2 text-xl font-semibold text-text">
+    <div className="page-x flex flex-col items-center py-24 text-center">
+      <KindTile kind={props.type} className="h-14 w-14 rounded-2xl" />
+      <p className="mt-6 text-sm text-faint">Not found</p>
+      <h1 className="mt-1 text-2xl font-bold tracking-[-0.02em] text-text">
         {label.singular} <span className="font-mono">{fullKey}</span> does not exist
       </h1>
       <p className="mt-2 text-sm text-muted">
@@ -304,6 +320,86 @@ export function EntityDetailPage() {
         setKey={setKey ? decodeRouteSegment(setKey) : undefined}
       />
     </>
+  );
+}
+
+/**
+ * The line under an entity's key: what it is, whether users get it, a deadline it has missed and
+ * who changed it last. A feature's dot is the one its list row shows.
+ */
+function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
+  const { detail } = props;
+  const summary = useSummaryLookup(props.setKey)(detail);
+  const status = detail.type === "feature" ? describeEnvironmentStatus(summary) : undefined;
+  const changed = summary?.lastModified;
+
+  return (
+    <span className="block overflow-hidden">
+      <span className="-ml-5 flex flex-wrap items-center">
+        <BylineItem>
+          {detail.type === "test" && "scenario" in detail.entity
+            ? "Scenario"
+            : entityLabels[detail.type].singular}
+        </BylineItem>
+        {status && (
+          <BylineItem>
+            <EnvironmentDot summary={summary} size="sm" tooltip={false} />
+            {status}
+          </BylineItem>
+        )}
+        {summary && !summary.archived && <OverdueItem summary={summary} />}
+        {changed && (
+          <BylineItem title={formatFullTimestamp(changed.timestamp)}>
+            Changed {formatDate(changed.timestamp)} by {changed.author}
+          </BylineItem>
+        )}
+      </span>
+    </span>
+  );
+}
+
+/** A part of the byline after its dot, which the byline clips at the start of a line */
+function BylineItem(props: { title?: string; className?: string; children: React.ReactNode }) {
+  return (
+    <span
+      title={props.title}
+      className={`relative inline-flex items-center gap-2 pl-5 before:absolute before:left-2 before:text-faint before:content-['·'] ${props.className || ""}`}
+    >
+      {props.children}
+    </span>
+  );
+}
+
+/** The deadline missed by the most, since its own card is further down the page */
+function OverdueItem(props: { summary: EntitySummary }) {
+  const clock = getDeadlineClock();
+  const pressing = getMostPressingDeadline(getSummaryDeadlines(props.summary), clock);
+  if (!pressing) return null;
+  const view = describeDeadline(pressing.deadline, clock);
+  if (view.status !== "overdue") return null;
+  return (
+    <BylineItem className="font-medium text-rose-700">
+      {getDeadlineLabel(pressing.deadline.type)} {view.short}
+    </BylineItem>
+  );
+}
+
+/**
+ * A ready Query report for this feature or global variable: a row per value its conditions
+ * compare, a column per environment, as the product manager's "where is it on?" asks.
+ */
+function WhoGetsThis(props: { type: "feature" | "variable"; entityKey: string; setKey?: string }) {
+  const { manifest } = useCatalog();
+  const query = whoGetsThisQuery(
+    props.type,
+    props.entityKey,
+    manifest.projectConfig.environments || [],
+  );
+  return (
+    <Link to={queryHref(getBasePath(props.setKey), query)} className={BUTTON_CLASS}>
+      <KindIcon kind="query" className="h-4 w-4 text-faint" />
+      Who gets this?
+    </Link>
   );
 }
 
@@ -427,13 +523,19 @@ function EntityDetailView() {
   return (
     <div>
       <PageHeader
+        kind={type}
         // A long key breaks between its words, in lines of even length
         title={<EntityKey value={detail.key} className="[text-wrap:balance]" />}
         titleAction={<CopyEntityKeyButton entityKey={detail.key} />}
-        description={
-          type === "test" && "scenario" in detail.entity ? "Scenario" : entityLabels[type].singular
+        description={<EntityByline detail={detail} setKey={setKey} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {(detail.type === "feature" || detail.type === "variable") && (
+              <WhoGetsThis type={detail.type} entityKey={detail.key} setKey={setKey} />
+            )}
+            <EditLink sourcePath={detail.sourcePath} editLinks={detail.editLinks} />
+          </div>
         }
-        actions={<EditLink sourcePath={detail.sourcePath} editLinks={detail.editLinks} />}
       />
       <LifecycleBanner
         type={type}
@@ -445,7 +547,7 @@ function EntityDetailView() {
       />
       <DeprecatedDependencies detail={detail} setKey={setKey} />
       <Tabs items={tabs} />
-      <div className="px-6 py-6">
+      <div className="page-x py-7">
         {/* Tabs load on demand; keep the header and tab bar in place while one loads. */}
         <React.Suspense fallback={<PageSkeleton label="Loading tab" variant="timeline" />}>
           <Outlet context={{ detail, setKey }} />

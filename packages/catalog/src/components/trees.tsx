@@ -1,5 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
+
+import { SEGMENTS_CLASS, segmentClass } from "./ui";
 import { treeToExpression } from "@featurevisor/expressions";
 import type { Conditions } from "@featurevisor/types";
 
@@ -78,7 +80,7 @@ function ConditionViewToggle(props: {
     <div
       role="group"
       aria-label="Show conditions as"
-      className="inline-flex shrink-0 self-end rounded-lg bg-elevated p-0.5 sm:self-start"
+      className={`${SEGMENTS_CLASS} self-end sm:self-start`}
     >
       {VIEWS.map(({ value, label }) => (
         <button
@@ -86,12 +88,7 @@ function ConditionViewToggle(props: {
           type="button"
           aria-pressed={props.view === value}
           onClick={(event) => props.choose(value, event.currentTarget)}
-          className={[
-            "rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-            props.view === value
-              ? "bg-surface text-text shadow-sm ring-1 ring-border"
-              : "text-muted hover:text-text",
-          ].join(" ")}
+          className={segmentClass(props.view === value)}
         >
           {label}
         </button>
@@ -103,7 +100,7 @@ function ConditionViewToggle(props: {
 // The website's expression colours, in palette steps the dark theme remaps, so they read in both
 export const TOKEN_CLASSES: Record<ExpressionTokenType, string> = {
   name: "text-text",
-  segment: "rounded bg-slate-100 px-1 text-text ring-1 ring-inset ring-slate-300",
+  segment: "rounded bg-slate-100 px-1 text-text",
   logic: "font-semibold text-violet-800",
   operator: "text-slate-500",
   comment: "text-slate-500",
@@ -223,7 +220,7 @@ function ConditionBody(props: { node: ConditionNode; conditions: unknown; setKey
 export function ConditionTree(props: { conditions?: Conditions; setKey?: string }) {
   const node = parseConditions(props.conditions);
   return node ? (
-    <div className="rounded-lg border border-border bg-surface px-3 py-3 text-sm sm:px-4">
+    <div className="well px-4 py-3.5 text-sm">
       <ConditionBody node={node} conditions={props.conditions} setKey={props.setKey} />
     </div>
   ) : (
@@ -238,12 +235,10 @@ export function RootConditionsBox(props: {
   setKey?: string;
 }) {
   return (
-    <section className="rounded-xl border border-border bg-elevated p-4">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-        Root conditions
-      </h3>
+    <section className="card p-5">
+      <h3 className="section-title">Root conditions</h3>
       <p className="mt-1 text-sm text-muted">{props.children}</p>
-      <div className="mt-3 rounded-lg border border-border bg-surface px-3 py-3 sm:px-4">
+      <div className="well mt-3 px-4 py-3.5">
         <ConditionBody
           node={props.node}
           conditions={conditionsOf(props.node)}

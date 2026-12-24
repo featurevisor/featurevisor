@@ -594,7 +594,7 @@ async function runCase({ base, hash, sets, environments }, index) {
       base,
     );
     await waitFor(
-      "[...document.querySelectorAll('header img')].length >= 2 && [...document.querySelectorAll('header img')].every(img => img.complete && img.naturalWidth > 0)",
+      "[...document.querySelectorAll('aside img')].length >= 2 && [...document.querySelectorAll('aside img')].every(img => img.complete && img.naturalWidth > 0)",
       "Catalog logos load",
     );
     await click("button[aria-label=" + json("Copy " + featureKey) + "]");

@@ -38,14 +38,14 @@ export function AttributeConditionValues(props: {
 
   return (
     <OverviewSection title="Values used in conditions">
-      <div className="overflow-hidden rounded-lg border border-border">
+      <div className="card overflow-hidden">
         <table className="w-full text-sm">
-          <thead className="bg-elevated text-left text-[11px] font-semibold uppercase tracking-wider text-faint">
+          <thead className="caption border-b border-border text-left">
             <tr>
-              <th className="px-3 py-2">Path</th>
-              <th className="px-3 py-2">Operator</th>
-              <th className="px-3 py-2">Values</th>
-              <th className="px-3 py-2 text-right">Uses</th>
+              <th className="px-3 py-2.5 first:pl-5 last:pr-5">Path</th>
+              <th className="px-3 py-2.5 first:pl-5 last:pr-5">Operator</th>
+              <th className="px-3 py-2.5 first:pl-5 last:pr-5">Values</th>
+              <th className="px-3 py-2.5 first:pl-5 last:pr-5 text-right">Uses</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border align-top">
@@ -56,9 +56,13 @@ export function AttributeConditionValues(props: {
               return (
                 <React.Fragment key={`${entry.path}:${entry.operator}`}>
                   <tr>
-                    <td className="px-3 py-2 font-mono text-xs text-text">{entry.path}</td>
-                    <td className="px-3 py-2 text-xs text-slate-500">{entry.operator}</td>
-                    <td className="px-3 py-2">
+                    <td className="px-3 py-2.5 first:pl-5 last:pr-5 font-mono text-xs text-text">
+                      {entry.path}
+                    </td>
+                    <td className="px-3 py-2.5 first:pl-5 last:pr-5 text-xs text-slate-500">
+                      {entry.operator}
+                    </td>
+                    <td className="px-3 py-2.5 first:pl-5 last:pr-5">
                       {entry.values.length > 0 || entry.reads?.length ? (
                         <div className="flex flex-wrap items-center gap-1">
                           {entry.values.map((value, index) =>
@@ -108,12 +112,12 @@ export function AttributeConditionValues(props: {
                         <span className="text-xs text-faint">no value</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right text-xs tabular-nums text-muted">
+                    <td className="px-3 py-2.5 first:pl-5 last:pr-5 text-right text-xs tabular-nums text-muted">
                       {entry.uses}
                     </td>
                   </tr>
                   {users && chosen !== undefined && (
-                    <tr className="bg-elevated">
+                    <tr className="bg-slate-100/50">
                       <td colSpan={4} className="px-3 py-2.5">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
                           <span>
@@ -329,7 +333,7 @@ export function LifecycleBanner(props: {
 
   if (props.entity.archived === true) {
     return (
-      <div className="mx-6 mb-6 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-inset ring-rose-200">
+      <div className="page-mx mb-6 rounded-2xl bg-rose-50 px-5 py-4 text-sm text-rose-800">
         <p className="font-semibold">This {label} is archived</p>
         <p className="mt-0.5 text-rose-800/90">
           Archived definitions are left out of built datafiles, so SDKs no longer see it.
@@ -340,7 +344,7 @@ export function LifecycleBanner(props: {
 
   if (props.entity.deprecated === true) {
     return (
-      <div className="mx-6 mb-6 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">
+      <div className="page-mx mb-6 rounded-2xl bg-amber-50 px-5 py-4 text-sm text-amber-900">
         <p className="font-semibold">This {label} is deprecated</p>
         <p className="mt-0.5 text-amber-900/90">
           {props.type === "feature"
@@ -383,7 +387,7 @@ export function DeprecatedDependencies(props: { detail: EntityDetail; setKey?: s
   const label = entityLabels[props.detail.type].singular.toLowerCase();
 
   return (
-    <div className="mx-6 mb-6 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">
+    <div className="page-mx mb-6 rounded-2xl bg-amber-50 px-5 py-4 text-sm text-amber-900">
       <p className="font-semibold">
         This {label} depends on{" "}
         {deprecated.length === 1

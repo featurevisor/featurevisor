@@ -197,7 +197,7 @@ function CollapsibleSection(props: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="px-4 py-3">
+    <div className="px-5 py-3.5">
       <button
         type="button"
         className="flex w-full items-center gap-2 rounded-md py-0.5 text-left hover:text-text"
@@ -205,12 +205,8 @@ function CollapsibleSection(props: {
         aria-expanded={props.expanded}
       >
         <SectionCaret expanded={props.expanded} />
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-          {props.title}
-        </span>
-        <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-semibold tabular-nums text-slate-600">
-          {props.count}
-        </span>
+        <span className="text-[13px] font-medium text-text">{props.title}</span>
+        <span className="text-[13px] tabular-nums text-faint">{props.count}</span>
       </button>
       {props.expanded ? <div className="mt-3">{props.children}</div> : null}
     </div>
@@ -222,10 +218,10 @@ function VariationRollout(props: { value: number; colorClass: string }) {
 
   return (
     <div className="flex w-2/5 min-w-0 max-w-xs shrink-0 items-center gap-2">
-      <span className="w-10 shrink-0 text-right text-xs font-semibold tabular-nums text-muted">
+      <span className="w-12 shrink-0 text-right text-[15px] font-semibold tabular-nums text-text">
         {value}%
       </span>
-      <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-200">
+      <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-200">
         <div className={`h-full rounded-full ${props.colorClass}`} style={{ width: `${value}%` }} />
       </div>
     </div>
@@ -270,9 +266,9 @@ function VariableOverrideEntry(props: { override: VariableOverrideRecord; setKey
   const usesMutation = props.override.mutate !== undefined;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-surface">
+    <div className="well overflow-hidden">
       {props.override.key && (
-        <div className="border-b border-border bg-elevated px-3 py-2">
+        <div className="border-b border-border px-3.5 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <TypeLabel>override</TypeLabel>
             <span className="font-mono text-sm font-semibold [overflow-wrap:anywhere]">
@@ -287,16 +283,12 @@ function VariableOverrideEntry(props: { override: VariableOverrideRecord; setKey
       <div className="space-y-3 px-3 py-3">
         {hasConditions && (
           <div>
-            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-              Conditions
-            </div>
+            <div className="caption mb-1.5">Conditions</div>
             <ConditionTree conditions={props.override.conditions as any} setKey={props.setKey} />
           </div>
         )}
         <div>
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-            {usesMutation ? "Mutation" : "Value"}
-          </div>
+          <div className="caption mb-1.5">{usesMutation ? "Mutation" : "Value"}</div>
           {usesMutation ? (
             <MutationView value={props.override.mutate} nested />
           ) : (
@@ -374,11 +366,10 @@ function VariationCard(props: {
       : undefined;
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <header className="flex min-w-0 items-center justify-between gap-4 border-b border-border bg-elevated px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
+    <section className="card overflow-hidden">
+      <header className="flex min-w-0 items-center justify-between gap-6 px-5 py-4">
+        <div className="flex min-w-0 items-center gap-2.5">
           <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${colorClass}`} />
-          <TypeLabel>variation</TypeLabel>
           <VariationValue value={variation.value} />
         </div>
         {typeof variation.weight === "number" && (
@@ -386,11 +377,11 @@ function VariationCard(props: {
         )}
       </header>
 
-      <div className="divide-y divide-border">
-        {description && <p className="px-4 py-3 text-sm text-muted">{description}</p>}
+      <div className="divide-y divide-border border-t border-border empty:hidden">
+        {description && <p className="px-5 py-3.5 text-sm text-muted">{description}</p>}
 
         {variables.length === 0 && variableOverrides.length === 0 && props.featureHasVariables && (
-          <p className="px-4 py-3 text-sm text-faint">Uses every variable's default value.</p>
+          <p className="px-5 py-3.5 text-sm text-faint">Uses every variable's default value.</p>
         )}
 
         {variables.length > 0 && (
@@ -437,9 +428,9 @@ function VariationCard(props: {
         )}
 
         {props.checkedBy && (
-          <div className="flex flex-wrap items-center gap-1.5 px-4 py-3 text-sm">
+          <div className="flex flex-wrap items-center gap-1.5 px-5 py-3.5 text-sm">
             <span
-              className="mr-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint"
+              className="caption mr-1.5"
               title="Their conditions check for this variation, so renaming or removing it changes them."
             >
               Checked by
@@ -579,20 +570,15 @@ export function VariableValuesTable(props: {
 
   return (
     <section className="space-y-2">
-      <h2 className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-        Variable values by variation
-      </h2>
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <h2 className="section-title">Variable values by variation</h2>
+      <div className="card overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="bg-elevated text-left text-[11px] font-semibold uppercase tracking-wider text-faint">
+          <thead className="caption border-b border-border text-left">
             <tr>
-              <th className="px-3 py-2">Variable</th>
-              <th className="px-3 py-2">Default</th>
+              <th className="px-3 py-2.5 first:pl-5 last:pr-5">Variable</th>
+              <th className="px-3 py-2.5 first:pl-5 last:pr-5">Default</th>
               {props.variations.map((variation, index) => (
-                <th
-                  key={index}
-                  className="px-3 py-2 font-mono normal-case tracking-normal text-muted"
-                >
+                <th key={index} className="px-3 py-2.5 font-mono text-muted last:pr-5">
                   {String(variation.value)}
                 </th>
               ))}
@@ -603,10 +589,10 @@ export function VariableValuesTable(props: {
               const schema = props.variablesSchema[name] as Record<string, unknown> | undefined;
               return (
                 <tr key={name}>
-                  <td className="px-3 py-2 align-top font-mono text-xs font-semibold text-text">
+                  <td className="px-3 py-2.5 first:pl-5 last:pr-5 align-top font-mono text-xs font-semibold text-text">
                     {name}
                   </td>
-                  <td className="px-3 py-2 align-top text-muted">
+                  <td className="px-3 py-2.5 first:pl-5 last:pr-5 align-top text-muted">
                     {schema && hasOwn(schema, "defaultValue") ? (
                       <CompactValue value={schema.defaultValue} />
                     ) : (
@@ -623,7 +609,7 @@ export function VariableValuesTable(props: {
                       name
                     ];
                     return (
-                      <td key={index} className="px-3 py-2 align-top">
+                      <td key={index} className="px-3 py-2.5 first:pl-5 last:pr-5 align-top">
                         {hasOwn(own, name) ? (
                           <Link
                             to={anchor(getVariationVariableId(slug, name))}
@@ -757,7 +743,7 @@ export function RuleOutcome(props: {
 
   return (
     <div className={`space-y-4 ${props.className || ""}`}>
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-faint">Outcome</h3>
+      <h3 className="caption">Outcome</h3>
       {(hasEnabled || hasVariation || isRule) && (
         <div className="flex flex-wrap gap-6">
           {(hasEnabled || isRule) && (

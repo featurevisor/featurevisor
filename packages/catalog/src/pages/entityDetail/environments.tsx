@@ -2,7 +2,8 @@ import * as React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import type { EntityDetail } from "../../types";
-import { EmptyState } from "../../components/ui";
+import { Icon } from "../../components/icons";
+import { EmptyState, pillClass } from "../../components/ui";
 import { MutationView } from "../../components/mutations";
 import { parseConditions, describeConditions } from "../../components/conditionExpression";
 import { useOptionalCatalog } from "../../context/CatalogContext";
@@ -165,12 +166,7 @@ export function EnvironmentPills(props: {
           <Link
             key={environment}
             to={`../${props.base}/${environment}`}
-            className={[
-              "inline-flex rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-              environment === props.selectedEnvironment
-                ? "border-header-active bg-header-active !text-header-text"
-                : "border-slate-300 bg-surface text-slate-700 hover:border-slate-400 hover:bg-slate-50",
-            ].join(" ")}
+            className={pillClass(environment === props.selectedEnvironment)}
           >
             {environment}
           </Link>
@@ -180,22 +176,25 @@ export function EnvironmentPills(props: {
           {[0, 1].map((position) => (
             <React.Fragment key={position}>
               {position === 1 && <span className="font-semibold text-faint">vs</span>}
-              <select
-                aria-label={position === 0 ? "First environment" : "Second environment"}
-                value={props.compared![position]}
-                onChange={(event) => {
-                  const next = [...props.compared!] as [string, string];
-                  next[position] = event.target.value;
-                  props.onCompare?.(next);
-                }}
-                className="rounded-full border border-border bg-surface px-2.5 py-1 font-semibold text-text"
-              >
-                {props.environments.map((environment) => (
-                  <option key={environment} value={environment}>
-                    {environment}
-                  </option>
-                ))}
-              </select>
+              <span className="inline-flex h-8 items-center rounded-full bg-slate-100 pr-3 text-[13px] font-medium text-text transition-colors focus-within:ring-2 focus-within:ring-accent hover:bg-slate-200">
+                <select
+                  aria-label={position === 0 ? "First environment" : "Second environment"}
+                  value={props.compared![position]}
+                  onChange={(event) => {
+                    const next = [...props.compared!] as [string, string];
+                    next[position] = event.target.value;
+                    props.onCompare?.(next);
+                  }}
+                  className="-mr-4 h-full cursor-pointer appearance-none rounded-full bg-transparent pl-3 pr-5 outline-none [&>option]:bg-surface [&>option]:text-text"
+                >
+                  {props.environments.map((environment) => (
+                    <option key={environment} value={environment}>
+                      {environment}
+                    </option>
+                  ))}
+                </select>
+                <Icon name="chevronDown" className="pointer-events-none h-3.5 w-3.5 text-faint" />
+              </span>
             </React.Fragment>
           ))}
         </div>
@@ -212,7 +211,7 @@ export function EnvironmentPills(props: {
             const second = props.environments.find((environment) => environment !== first)!;
             props.onCompare?.([first, second]);
           }}
-          className="ml-auto inline-flex rounded-full border border-slate-300 bg-surface px-3 py-1 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50"
+          className={`${pillClass(false)} ml-auto`}
         >
           {props.compared ? "Done comparing" : "Compare environments"}
         </button>
@@ -354,8 +353,10 @@ export function EnvironmentComparison(props: {
   ) => {
     if (!row) {
       return (
-        <td className="bg-amber-50 px-3 py-2 align-top">
-          <span className="text-xs text-muted">Not defined</span>
+        <td className="px-3 py-2.5 first:pl-5 last:pr-5 align-top">
+          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">
+            Not defined
+          </span>
         </td>
       );
     }
@@ -366,7 +367,7 @@ export function EnvironmentComparison(props: {
       line.label === "variables" ? line.text.split(";")[0] : line.text;
 
     return (
-      <td className="px-3 py-2 align-top">
+      <td className="px-3 py-2.5 first:pl-5 last:pr-5 align-top">
         <ul className="space-y-0.5 font-mono text-xs text-text">
           {lines.map((line) => {
             const counterpart = otherLines.find((item) => item.label === line.label);
@@ -378,11 +379,12 @@ export function EnvironmentComparison(props: {
               <li
                 key={line.label}
                 className={[
-                  "rounded px-1 [overflow-wrap:anywhere]",
+                  "w-fit max-w-full rounded px-1.5 [overflow-wrap:anywhere]",
                   differs ? "bg-amber-100" : "",
                 ].join(" ")}
               >
-                <span className="text-faint">{line.label}:</span> {line.content ?? line.text}
+                <span className={differs ? "text-text/80" : "text-faint"}>{line.label}:</span>{" "}
+                {line.content ?? line.text}
               </li>
             );
           })}
@@ -402,13 +404,13 @@ export function EnvironmentComparison(props: {
           : `${props.kind === "overrides" ? "Overrides" : "Rules"} are paired by key.`}
         {inherited.length > 0 && ` ${inherited.join(" ")}`}
       </p>
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <div className="card overflow-x-auto">
         <table className="w-full table-fixed text-sm">
-          <thead className="bg-elevated text-left text-[11px] font-semibold uppercase tracking-wider text-faint">
+          <thead className="caption border-b border-border text-left">
             <tr>
-              <th className="w-32 px-3 py-2">Key</th>
-              <th className="px-3 py-2">{left}</th>
-              <th className="px-3 py-2">{right}</th>
+              <th className="w-32 px-3 py-2.5 first:pl-5 last:pr-5">Key</th>
+              <th className="px-3 py-2.5 first:pl-5 last:pr-5">{left}</th>
+              <th className="px-3 py-2.5 first:pl-5 last:pr-5">{right}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -418,7 +420,7 @@ export function EnvironmentComparison(props: {
               const differs = !a || !b || comparableRow(a) !== comparableRow(b);
               return (
                 <tr key={key}>
-                  <td className="px-3 py-2 align-top font-mono text-xs font-semibold [overflow-wrap:anywhere]">
+                  <td className="px-3 py-2.5 first:pl-5 last:pr-5 align-top font-mono text-xs font-semibold [overflow-wrap:anywhere]">
                     {key}
                     <div
                       className="mt-0.5 font-sans text-[10px] font-normal text-faint"

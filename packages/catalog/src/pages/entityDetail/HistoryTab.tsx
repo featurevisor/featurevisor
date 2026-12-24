@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { useCatalog } from "../../context/CatalogContext";
 import { encodeRouteSegment, entityLabels } from "../../entityTypes";
 import type { EntityDetail, HistoryEntry } from "../../types";
-import { EmptyState } from "../../components/ui";
+import { EmptyState, SEGMENTS_CLASS, segmentClass } from "../../components/ui";
 import { useEntityDependencies } from "../../components/dependencies";
 import type { EntityDependencies } from "../../dependencyIndex";
 import { HistoryTimeline } from "../HistoryPage";
@@ -30,24 +30,15 @@ function ScopeToggle(props: { label: string; dependencies: number; withDependenc
     else next.delete(DEPENDENCIES_PARAM);
     setSearchParams(next, { replace: true });
   };
-  const option = (active: boolean) =>
-    [
-      "rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-      active ? "bg-surface text-text shadow-sm ring-1 ring-border" : "text-muted hover:text-text",
-    ].join(" ");
 
   return (
     <div className="mb-5 flex flex-wrap items-center gap-3">
-      <div
-        role="group"
-        aria-label="History scope"
-        className="inline-flex rounded-lg bg-elevated p-0.5"
-      >
+      <div role="group" aria-label="History scope" className={SEGMENTS_CLASS}>
         <button
           type="button"
           aria-pressed={!props.withDependencies}
           onClick={() => choose(false)}
-          className={option(!props.withDependencies)}
+          className={segmentClass(!props.withDependencies)}
         >
           This {props.label}
         </button>
@@ -55,7 +46,7 @@ function ScopeToggle(props: { label: string; dependencies: number; withDependenc
           type="button"
           aria-pressed={props.withDependencies}
           onClick={() => choose(true)}
-          className={option(props.withDependencies)}
+          className={segmentClass(props.withDependencies)}
         >
           With its {props.dependencies} {props.dependencies === 1 ? "dependency" : "dependencies"}
         </button>

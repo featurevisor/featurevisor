@@ -13,6 +13,7 @@ import type {
 import { useCatalogIndex } from "../useCatalogIndex";
 import { getEntityDependencies } from "../dependencyIndex";
 import { ConditionCheck, describeConditionCheck } from "./conditionExpression";
+import { KindIcon } from "./icons";
 import { Badge, EntityChip, OverviewChipLink } from "./ui";
 
 /** One entity's direct and indirect dependencies, in both directions. */
@@ -44,7 +45,7 @@ export function useSummaryLookup(setKey?: string) {
   }, [index]);
 }
 
-/** A linked reference that names its type, so a segment never reads as a feature. */
+/** A linked reference that shows its type, so a segment never reads as a feature. */
 export function ReferenceChip(props: {
   reference: EntityReference;
   summary?: EntitySummary;
@@ -56,10 +57,11 @@ export function ReferenceChip(props: {
     <>
       <OverviewChipLink
         to={getEntityRoute(reference.type, reference.key, props.setKey)}
-        title={summary?.description || undefined}
+        title={[typeName(reference), summary?.description].filter(Boolean).join(": ")}
       >
-        <span className="mr-1 whitespace-nowrap font-normal text-faint">{typeName(reference)}</span>
-        {reference.key}
+        <KindIcon kind={reference.type} hue className="mr-1.5 h-3.5 w-3.5" />
+        <span className="sr-only">{typeName(reference)} </span>
+        <span className="min-w-0">{reference.key}</span>
       </OverviewChipLink>
       {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
     </>

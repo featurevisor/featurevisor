@@ -1,6 +1,6 @@
 import { fetchIndex } from "../api";
 import { encodeRouteSegment } from "../entityTypes";
-import { getSetSwitchPath } from "./ui";
+import { getSetSwitchPath } from "./shell";
 
 jest.mock("../api", () => ({ fetchIndex: jest.fn() }));
 

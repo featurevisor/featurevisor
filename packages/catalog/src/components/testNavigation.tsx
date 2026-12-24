@@ -52,11 +52,8 @@ export function TestReferences(props: {
   }
   const testKey = props.test.key || ("scenario" in props.test ? props.test.scenario : "");
   return (
-    <section className="space-y-3 rounded-lg border border-border bg-surface p-4">
-      <h3
-        className="text-xs font-semibold text-muted"
-        title="Declared references, not test results or proof of coverage"
-      >
+    <section className="card space-y-3 p-5">
+      <h3 className="caption" title="Declared references, not test results or proof of coverage">
         {props.entity ? "Referenced here through" : "Entities in this spec"}
       </h3>
       {[...groups.entries()].map(([id, group]) => {
@@ -111,7 +108,7 @@ export function RelatedScenarios(props: {
 }) {
   if (!props.scenarios.length) return null;
   return (
-    <details className="rounded-xl border border-border bg-surface p-4">
+    <details className="card p-5">
       <summary className="cursor-pointer text-sm font-semibold">
         Related tests through dependencies ({props.scenarios.length})
       </summary>

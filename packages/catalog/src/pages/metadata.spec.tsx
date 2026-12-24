@@ -170,13 +170,13 @@ describe("metadata in lists", () => {
       return text(html.slice(start, html.indexOf("</a>", start)));
     };
     expect(row("redesign")).toContain("overdue");
-    expect(row("redesign")).toContain("owners growth-team +1");
+    expect(row("redesign")).toContain("Owner: growth-team +1");
     expect(row("checkout")).toContain("due in 10 days");
-    expect(row("checkout")).toContain("owner checkout-team");
+    expect(row("checkout")).toContain("Owner: checkout-team");
     expect(row("banner")).not.toContain("due in");
     // an archived definition's deadline needs no attention
     expect(row("old")).not.toContain("overdue");
-    expect(row("plain")).not.toContain("owner");
+    expect(row("plain")).not.toContain("Owner");
   });
 });
 
@@ -192,7 +192,7 @@ describe("metadata on the home page", () => {
     const comingUp = text(html.slice(html.indexOf("Coming up")));
     expect(comingUp.indexOf("Remove")).toBeLessThan(comingUp.indexOf("Review"));
     expect(comingUp).toContain("Due in 10 days");
-    expect(comingUp).toContain("View all deadlines");
+    expect(comingUp).toContain("All deadlines");
     // the link counts every open deadline, overdue ones too, as the Deadlines page does
     withIndex({
       feature: Array.from({ length: 7 }, (_, index) => ({
@@ -201,7 +201,7 @@ describe("metadata on the home page", () => {
         deadlines: [deadline("review", inDays(index < 2 ? -5 : 5 + index))],
       })),
     });
-    expect(text(render("/"))).toContain("View all 7 open deadlines");
+    expect(text(render("/"))).toContain("All 7 open deadlines");
     // a project naming no owners and planning nothing sees none of it
     withIndex({ feature: [{ key: "plain", href: "" }] });
     const plain = render("/");
@@ -281,11 +281,11 @@ describe("metadata on a definition's Overview", () => {
     expect(html).toContain(`href="/features?q=${encodeURIComponent("owner:checkout-team")}"`);
     expect(html).toContain(`href="/features?q=${encodeURIComponent('owner:"payments team"')}"`);
 
-    // the rest of the metadata closes the facts panel, and deadlines come before the description
+    // the rest of the metadata closes the facts panel, and deadlines follow it
     expect(html).toContain('role="group" aria-label="Metadata"');
     expect(plain.indexOf("Bucket by")).toBeLessThan(plain.indexOf("jira"));
     expect(plain.indexOf("jira")).toBeLessThan(plain.indexOf("Deadlines"));
-    expect(plain.indexOf("Deadlines")).toBeLessThan(plain.indexOf("Description"));
+    expect(plain.indexOf("Description")).toBeLessThan(plain.indexOf("Bucket by"));
     // open deadlines first, then those done
     expect(plain.indexOf("Remove")).toBeLessThan(plain.indexOf("Review"));
     expect(plain).toContain("Remove the flag and its code");

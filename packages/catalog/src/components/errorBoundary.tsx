@@ -22,7 +22,7 @@ class Boundary extends React.Component<
     if (!this.state.error) return this.props.children;
 
     return (
-      <div className="px-6 py-12 text-center">
+      <div className="page-x py-16 text-center">
         <p className="text-sm font-semibold text-text">This page could not be loaded</p>
         <p className="mx-auto mt-1 max-w-sm text-sm text-muted">
           The Catalog may have been updated since this tab was opened. Reloading usually fixes it.
@@ -30,7 +30,7 @@ class Boundary extends React.Component<
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="mt-4 rounded-md border border-border bg-elevated px-3 py-1.5 text-sm font-medium text-text hover:bg-background"
+          className="mt-5 inline-flex h-9 cursor-pointer items-center rounded-full bg-slate-100 px-4 text-[13px] font-medium text-text hover:bg-slate-200"
         >
           Reload
         </button>

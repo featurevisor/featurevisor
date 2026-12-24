@@ -22,7 +22,7 @@ export function TestReportSummary(props: {
   const current = props.report.verification === "current";
 
   return (
-    <div className="space-y-3 rounded-lg border border-border bg-surface px-4 py-3">
+    <div className="card space-y-4 px-5 py-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <Badge tone={current ? (props.report.passed ? "success" : "danger") : "neutral"}>
           {current
