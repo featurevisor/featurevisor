@@ -59,10 +59,10 @@ describe("Catalog partial report presentation", () => {
 
   it("shows a whole spec result only when every exact case was executed", () => {
     const html = render(report(12));
-    // The badge already says it, so the status sentence is left out.
+    // The spec's badge already says it, so the status sentence and its cases do not.
     expect(html).not.toContain("cases passed");
     expect(html).not.toContain("Not in");
-    expect(html.match(/✓ Passed/g)).toHaveLength(13);
+    expect(html.match(/✓ Passed/g)).toHaveLength(1);
   });
 
   it.each([3, 12])("shows failures independently of completeness (%i rows)", (count) => {

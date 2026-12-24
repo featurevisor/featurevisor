@@ -14,7 +14,7 @@ import { useCatalogIndex } from "../useCatalogIndex";
 import { getEntityDependencies } from "../dependencyIndex";
 import { ConditionCheck, describeConditionCheck } from "./conditionExpression";
 import { KindIcon } from "./icons";
-import { Badge, EntityChip, OverviewChipLink } from "./ui";
+import { Badge, EntityChip, EntityKey, OverviewChipLink } from "./ui";
 
 /** One entity's direct and indirect dependencies, in both directions. */
 export function useEntityDependencies(detail: EntityDetail | null | undefined, setKey?: string) {
@@ -59,9 +59,14 @@ export function ReferenceChip(props: {
         to={getEntityRoute(reference.type, reference.key, props.setKey)}
         title={[typeName(reference), summary?.description].filter(Boolean).join(": ")}
       >
-        <KindIcon kind={reference.type} className="mr-1.5 h-3.5 w-3.5 text-faint" />
+        <KindIcon
+          kind={reference.type}
+          className="mr-1.5 mt-[0.1875rem] h-3.5 w-3.5 self-start text-faint"
+        />
         <span className="sr-only">{typeName(reference)} </span>
-        <span className="min-w-0">{reference.key}</span>
+        <span className="min-w-0">
+          <EntityKey value={reference.key} />
+        </span>
       </OverviewChipLink>
       {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
     </>

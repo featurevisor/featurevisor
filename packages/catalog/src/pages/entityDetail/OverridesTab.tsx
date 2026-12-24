@@ -17,6 +17,7 @@ import {
 } from "./shared";
 import {
   EnvironmentComparison,
+  EnvironmentCount,
   EnvironmentPills,
   InheritanceNotice,
   getEnvironmentItems,
@@ -194,6 +195,9 @@ function VariableOverrideRows(props: {
         selectedEnvironment={props.selectedEnvironment}
         compared={compared}
         onCompare={setCompared}
+        detailOf={(environment) => (
+          <EnvironmentCount rows={props.rowsByEnvironment?.[environment]} />
+        )}
       />
 
       {compared && props.rowsByEnvironment ? (
@@ -225,7 +229,7 @@ function VariableOverrideRows(props: {
           )}
           {props.rows.length === 0 && (
             <EmptyState
-              title="No overrides found"
+              title="No overrides"
               description={
                 props.alias
                   ? gated
@@ -400,7 +404,7 @@ function OverrideBlock(props: {
 }) {
   return (
     <div className="min-w-0 space-y-1.5">
-      <h3 className={`caption ${props.inColumn ? "@2xl:sr-only" : ""}`}>{props.title}</h3>
+      <h3 className={`caption leading-5 ${props.inColumn ? "@2xl:sr-only" : ""}`}>{props.title}</h3>
       {props.children}
     </div>
   );

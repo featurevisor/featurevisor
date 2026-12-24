@@ -7,7 +7,7 @@ import type { EntityDetail, HistoryEntry } from "../../types";
 import { EmptyState, SEGMENTS_CLASS, segmentClass } from "../../components/ui";
 import { useEntityDependencies } from "../../components/dependencies";
 import type { EntityDependencies } from "../../dependencyIndex";
-import { HistoryTimeline } from "../HistoryPage";
+import { HistoryTimeline, useHistory } from "../HistoryPage";
 import { useEntityDetail } from "./shared";
 
 const DEPENDENCIES_PARAM = "dependencies";
@@ -82,7 +82,12 @@ export function HistoryTab() {
   );
 
   if (!detail.historyPath) {
-    return <EmptyState title="No history found" />;
+    return (
+      <EmptyState
+        title="No history yet"
+        description="Commits that change it show here, read from the project's Git history."
+      />
+    );
   }
 
   const label = entityLabels[detail.type].singular.toLowerCase();
@@ -98,7 +103,7 @@ export function HistoryTab() {
       )}
       {withDependencies ? (
         // Project history lists every entity a commit touched, so it can be filtered by scope.
-        <HistoryTimeline
+        <EntityTimeline
           path={
             setKey ? `/data/sets/${encodeRouteSegment(setKey)}/history` : "/data/project/history"
           }
@@ -107,7 +112,7 @@ export function HistoryTab() {
           matches={matches}
         />
       ) : (
-        <HistoryTimeline
+        <EntityTimeline
           path={detail.historyPath}
           setKey={setKey}
           commitUrl={manifest.links?.commit}
@@ -116,4 +121,11 @@ export function HistoryTab() {
       )}
     </>
   );
+}
+
+function EntityTimeline(
+  props: { path: string } & Omit<React.ComponentProps<typeof HistoryTimeline>, "history">,
+) {
+  const { path, ...rest } = props;
+  return <HistoryTimeline history={useHistory(path)} {...rest} />;
 }

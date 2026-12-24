@@ -1,5 +1,7 @@
 import * as React from "react";
 
+import { Icon, type IconName } from "./icons";
+
 /**
  * A button and the menu it opens. Arrow keys move between items and wrap, Home and End jump, Tab
  * leaves, and Escape or a press elsewhere closes, handing focus back to the button.
@@ -92,7 +94,75 @@ export function useMenu(label: string) {
 }
 
 /** The surface of anything that floats: a menu, a list of suggestions, a filter's choices */
-export const POPOVER_CLASS = "overflow-hidden rounded-lg bg-elevated p-1 shadow-pop";
+export const POPOVER_CLASS = "pop-in overflow-hidden rounded-lg bg-elevated p-1 shadow-pop";
 
 export const MENU_ITEM_CLASS =
-  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-[5px] px-2 py-1.5 text-left text-[13px] leading-5 text-muted outline-none hover:bg-raised hover:text-text focus:bg-raised focus:text-text";
+  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded px-2 py-1.5 text-left text-[13px] leading-5 text-muted outline-none hover:bg-raised hover:text-text focus:bg-raised focus:text-text";
+
+/**
+ * One value out of several, such as a sort order or an environment: a button that says the
+ * chosen one and a menu of them all. The browser's own select would bring its own look with it.
+ */
+export function SelectMenu<Value extends string>(props: {
+  label: string;
+  value: Value;
+  options: Array<{ value: Value; label: string; detail?: React.ReactNode }>;
+  onChange: (value: Value) => void;
+  icon?: IconName;
+  /** Where it sits in its row, such as pulled out so its text lines up with the page */
+  containerClassName?: string;
+  /** The button's look, which is quiet text unless told */
+  className?: string;
+  /** What the button says, when not the chosen option's label */
+  children?: React.ReactNode;
+  align?: "left" | "right";
+  menuClassName?: string;
+}) {
+  const menu = useMenu(props.label);
+  const chosen = props.options.find((option) => option.value === props.value);
+
+  return (
+    <div ref={menu.containerRef} className={`relative min-w-0 ${props.containerClassName || ""}`}>
+      <button
+        {...menu.buttonProps}
+        aria-label={`${props.label}: ${chosen?.label ?? props.value}`}
+        className={`inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+          props.className ??
+          "px-2 text-muted hover:bg-raised hover:text-text aria-expanded:bg-raised aria-expanded:text-text"
+        }`}
+      >
+        {props.icon && <Icon name={props.icon} className="h-3.5 w-3.5 text-faint" />}
+        {props.children ?? <span className="min-w-0 truncate">{chosen?.label ?? props.value}</span>}
+        <Icon name="chevronDown" className="h-3.5 w-3.5 text-faint" />
+      </button>
+      {menu.open && (
+        <div
+          {...menu.menuProps}
+          className={`absolute top-full z-40 mt-1.5 max-h-80 min-w-44 overflow-y-auto overscroll-contain ${props.align === "right" ? "right-0 origin-top-right" : "left-0 origin-top-left"} ${POPOVER_CLASS} ${props.menuClassName || ""}`}
+        >
+          {props.options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="menuitemradio"
+              aria-checked={option.value === props.value}
+              tabIndex={-1}
+              onClick={() => {
+                menu.close(true);
+                props.onChange(option.value);
+              }}
+              className={`${MENU_ITEM_CLASS} aria-checked:text-text`}
+            >
+              <span className="min-w-0 flex-1 truncate">{option.label}</span>
+              {option.detail}
+              <Icon
+                name="check"
+                className={`h-3.5 w-3.5 text-accent ${option.value === props.value ? "" : "invisible"}`}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -155,7 +155,7 @@ describe("environments that inherit", () => {
       description: "Checkout",
       rules: { staging: [rule("everyone")], production: [rule("nl", 100)] },
     });
-    expect(html).toContain("inherited");
+    expect(html).toContain("Rules from staging");
     const order = ["dev", "staging", "production"].map((name) => html.indexOf(`/rules/${name}"`));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(order[0]).toBeGreaterThan(-1);
@@ -682,7 +682,7 @@ describe("Catalog entity surfaces", () => {
       );
       expect(compared).toContain("1 of 2 rules differ. Differences are highlighted.");
       expect(compared).toContain("Done comparing");
-      expect(compared).toContain(">vs<");
+      expect(compared).toContain(">against<");
       const same = renderRules(
         { rules: { staging: rules.staging, production: rules.staging } },
         "/features/checkout/rules?compare=staging,production",
@@ -694,6 +694,7 @@ describe("Catalog entity surfaces", () => {
   it("lets attribute values reveal their users only when the export lists them", () => {
     const html = render(
       <AttributeConditionValues
+        attribute="country"
         values={[
           {
             path: "country",
@@ -867,7 +868,7 @@ describe("Catalog entity surfaces", () => {
 
     it("tabulates every variable against every variation", () => {
       const html = renderTab(<FeatureVariationsTab />, "/features/checkout/variations");
-      expect(html).toContain("Variable values by variation");
+      expect(html).toContain("What each sets");
       // Text is bare, as in the variation below it
       expect(html).toMatch(/<code[^>]*title="&quot;blue&quot;"[^>]*>blue<\/code>/);
       expect(html).toContain('href="/features/checkout/variations#treatment-variables-color"');
@@ -875,8 +876,8 @@ describe("Catalog entity surfaces", () => {
       expect(html).toContain(">mutated</a>");
       expect(html).toContain("treatment-variables-methods-appendunique");
       expect(html).toContain(">+1 override</a>");
-      // Control sets nothing, so every cell reads default and the card says so.
-      expect(html).toContain("Uses every variable&#x27;s default value.");
+      // Control sets nothing the table does not already say, so it has no card of its own.
+      expect(html.match(/<section class="card/g)).toHaveLength(1);
       // Short sections start open.
       expect(html).toContain('aria-expanded="true"');
       expect(html).not.toContain('aria-expanded="false"');
@@ -892,20 +893,23 @@ describe("Catalog entity surfaces", () => {
 
     it("lists what sets each variable, counting mutations for their variable", () => {
       const setters = getVariableSetters(feature, "", "checkout");
-      expect(setters.color.map((setter) => setter.label)).toEqual([
-        "variation treatment",
-        "variation treatment overrides",
-        "force #1 in production",
-      ]);
+      expect(
+        setters.color.map((setter) =>
+          [setter.kind, setter.name, setter.detail].filter(Boolean).join(" "),
+        ),
+      ).toEqual(["variation treatment", "variation treatment overrides", "force #1 in production"]);
       expect(setters.methods).toEqual([
         {
-          label: "variation treatment",
+          kind: "variation",
+          name: "treatment",
           to: "/features/checkout/variations#treatment-variables-methods-appendunique",
         },
       ]);
       expect(setters.size).toEqual([
         {
-          label: "rule everyone in production",
+          kind: "rule",
+          name: "everyone",
+          detail: "in production",
           to: "/features/checkout/rules/production#rules-production-everyone",
         },
       ]);
@@ -941,9 +945,7 @@ describe("Catalog entity surfaces", () => {
     const contents = renderTab(<UsageTab />, "/targets/web/contents");
     expect(contents).toContain("Segments in this target");
     expect(contents).toContain('href="/segments/countries.netherlands"');
-    expect(renderTab(<OverviewTab />, "/targets/web")).toContain(
-      "1 feature, 0 variables, 2 segments",
-    );
+    expect(renderTab(<OverviewTab />, "/targets/web")).toContain(">1</span>");
   });
 
   it("shows a Target's schema version only when it sets one", () => {
@@ -1026,7 +1028,9 @@ describe("Catalog entity surfaces", () => {
       ["segment", "ready"],
       ["variable", "limits"],
     ]) {
-      expect(html).toMatch(new RegExp(`>${type} </span><span[^>]*>${key}</span></a>`));
+      expect(html).toMatch(
+        new RegExp(`title="${type}[^"]*"[^>]*>.*?>${key}</span></span></a>`, "i"),
+      );
     }
   });
 

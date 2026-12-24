@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { decodeRouteSegment, getBasePath } from "../entityTypes";
 import {
@@ -13,7 +13,17 @@ import {
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { ProjectDeadlineList } from "../components/metadata";
-import { EmptyState, OverviewSection, PageHeader, PageSkeleton, pillClass } from "../components/ui";
+import { DeadlineRuler } from "../components/deadlineRuler";
+import { SelectMenu } from "../components/menu";
+import {
+  BUTTON_CLASS,
+  EmptyState,
+  OverviewSection,
+  PageHeader,
+  PageSkeleton,
+  SEGMENTS_CLASS,
+  segmentClass,
+} from "../components/ui";
 
 const FILTERS = [
   { value: "open", label: "Open" },
@@ -40,7 +50,7 @@ function Pill(props: { active: boolean; to: string; children: React.ReactNode; c
       to={props.to}
       replace
       aria-current={props.active ? "true" : undefined}
-      className={pillClass(props.active)}
+      className={segmentClass(props.active)}
     >
       {props.children}
       {typeof props.count === "number" && (
@@ -56,10 +66,11 @@ export function DeadlinesPage() {
   const setKey = encodedSetKey ? decodeRouteSegment(encodedSetKey) : undefined;
   const { index, error } = useCatalogIndex(setKey);
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const clock = React.useMemo(() => getDeadlineClock(), []);
   useDocumentTitle("Deadlines", setKey);
 
-  if (error) return <EmptyState title="Unable to load catalog index" description={error} />;
+  if (error) return <EmptyState title="The Catalog could not be loaded" description={error} />;
   if (!index) return <PageSkeleton label="Loading deadlines" variant="list" />;
 
   const all = getProjectDeadlines(index, clock);
@@ -81,61 +92,93 @@ export function DeadlinesPage() {
     return `${getBasePath(setKey)}/deadlines${query ? `?${query}` : ""}`;
   };
 
+  const count = (value: Filter) => ofType.filter((item) => matches(item, value)).length;
+  const statuses = FILTERS.filter((item) => item.value === filter || count(item.value) > 0);
+  // Statuses that all list the same deadlines are no choice
+  const differ = statuses.some((item) => count(item.value) !== count(filter));
+
   return (
     <div>
       <PageHeader
         title="Deadlines"
-        description="What definitions' metadata plans, from the earliest date. Nothing happens when one passes."
+        count={all.length}
+        description="What definitions plan by a date, in their metadata. Nothing happens on its own when one passes."
       />
-      <div className="page-x space-y-7 pb-6">
+      <div className="page-x pb-10">
         {all.length === 0 ? (
           <EmptyState
+            kind="deadlines"
             title="No deadlines"
-            description="Definitions plan work with metadata deadlines, such as a review or a removal by a date."
+            description="A definition's metadata can plan work by a date, such as a review or a removal, and this page keeps track of it all."
+            action={
+              <a
+                href="https://featurevisor.com/docs/metadata/"
+                target="_blank"
+                rel="noreferrer"
+                className={BUTTON_CLASS}
+              >
+                Read about metadata
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            }
           />
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div role="group" aria-label="Status" className="flex flex-wrap items-center gap-1.5">
-                {FILTERS.map((item) => (
-                  <Pill
-                    key={item.value}
-                    active={filter === item.value}
-                    to={link({ status: item.value })}
-                    count={ofType.filter((deadline) => matches(deadline, item.value)).length}
-                  >
-                    {item.label}
-                  </Pill>
-                ))}
-              </div>
-              {types.length > 1 && (
-                <div role="group" aria-label="Type" className="flex flex-wrap items-center gap-1.5">
-                  <span className="caption mr-1">Type</span>
-                  {types.map((name) => (
+            <DeadlineRuler items={shown} clock={clock} setKey={setKey} />
+            <div className="mb-7 mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 first:mt-0">
+              {differ && (
+                <div role="group" aria-label="Status" className={`${SEGMENTS_CLASS} !flex-wrap`}>
+                  {statuses.map((item) => (
                     <Pill
-                      key={name}
-                      active={type === name}
-                      to={link({ type: type === name ? undefined : name })}
+                      key={item.value}
+                      active={filter === item.value}
+                      to={link({ status: item.value })}
+                      count={count(item.value)}
                     >
-                      {getDeadlineLabel(name)}
+                      {item.label}
                     </Pill>
                   ))}
                 </div>
               )}
+              {types.length > 1 && (
+                <SelectMenu
+                  label="Type"
+                  containerClassName={differ ? undefined : "-ml-2"}
+                  value={type || ""}
+                  options={[
+                    { value: "", label: "Any type" },
+                    ...types.map((name) => ({ value: name, label: getDeadlineLabel(name) })),
+                  ]}
+                  onChange={(value) =>
+                    navigate(link({ type: value || undefined }), { replace: true })
+                  }
+                />
+              )}
             </div>
 
             {shown.length === 0 ? (
-              <EmptyState title="No deadlines match these filters" />
+              <EmptyState
+                kind="deadlines"
+                title={filter === "open" ? "Nothing is due" : "No deadlines match these filters"}
+                description={filter === "open" ? "Every deadline so far is done." : undefined}
+                action={
+                  <Link to={link({ status: "all", type: undefined })} className={BUTTON_CLASS}>
+                    Show all {all.length}
+                  </Link>
+                }
+              />
             ) : (
-              GROUPS.map(({ status, title }) => {
-                const items = shown.filter((item) => item.status === status);
-                if (items.length === 0) return null;
-                return (
-                  <OverviewSection key={status} title={`${title} · ${items.length}`}>
-                    <ProjectDeadlineList items={items} clock={clock} setKey={setKey} />
-                  </OverviewSection>
-                );
-              })
+              <div className="space-y-8">
+                {GROUPS.map(({ status, title }) => {
+                  const items = shown.filter((item) => item.status === status);
+                  if (items.length === 0) return null;
+                  return (
+                    <OverviewSection key={status} title={title} count={items.length}>
+                      <ProjectDeadlineList items={items} clock={clock} setKey={setKey} />
+                    </OverviewSection>
+                  );
+                })}
+              </div>
             )}
           </>
         )}

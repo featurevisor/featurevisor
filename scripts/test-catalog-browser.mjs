@@ -132,11 +132,12 @@ async function click(selector) {
   await evaluate("document.querySelector(" + json(selector) + ").click()");
 }
 
+/** Clicks what a reader knows by this name, which may have a count after it, as tabs do */
 async function clickText(tag, text) {
   const expression =
     "[...document.querySelectorAll(" +
     json(tag) +
-    ")].find(el => el.textContent.trim() === " +
+    ")].find(el => el.textContent.trim().replace(/\\d+$/, '') === " +
     json(text) +
     ")";
   await waitFor("Boolean(" + expression + ")", "Find " + tag + ": " + text);
@@ -601,7 +602,7 @@ async function runCase({ base, hash, sets, environments }, index) {
     await waitFor("document.body.innerText.includes('Entity key copied')");
     assert.equal(await evaluate("window.__copiedCatalogKey"), featureKey);
 
-    await clickText("a", "Tests");
+    await clickText("main a", "Tests");
     await waitFor(at(entity + "/tests"));
     await waitFor("document.body.innerText.includes('2 matrix cases')");
     await click('a[aria-label^="Link to assertion "]');
@@ -636,7 +637,7 @@ async function runCase({ base, hash, sets, environments }, index) {
 
     await navigate(
       scope + "/features",
-      "Boolean(document.querySelector('input[placeholder=\"Search features...\"]'))",
+      "Boolean(document.querySelector('input[placeholder=\"Search features…\"]'))",
     );
     // The dot counts the features a feature depends on: mobileUploads' own rules reach users in
     // production, and the feature's own rules reach users in a project without environments
@@ -652,9 +653,9 @@ async function runCase({ base, hash, sets, environments }, index) {
         : rowSays(featureKey, "Disabled"),
       "A feature's dot counts the features it depends on",
     );
-    await input('input[placeholder="Search features..."]', "tag:web");
+    await input('input[placeholder="Search features…"]', "tag:web");
     await waitFor(
-      "document.querySelector('input[placeholder=\"Search features...\"]').value === 'tag:web' && !document.querySelector('main').innerText.includes('mobileOnly')",
+      "document.querySelector('input[placeholder=\"Search features…\"]').value === 'tag:web' && !document.querySelector('main').innerText.includes('mobileOnly')",
     );
     const filtered = await evaluate("location.href");
     assert.match(filtered, /q=tag/);
@@ -670,7 +671,7 @@ async function runCase({ base, hash, sets, environments }, index) {
     await evaluate("history.forward()");
     await waitFor(loadedEntity);
 
-    await clickText("a", "Rules");
+    await clickText("main a", "Rules");
     await waitFor("Boolean(document.querySelector('a[aria-label=\"Link to this rule\"]'))");
     assert.equal(await evaluate("document.body.innerText.includes('staging')"), environments);
     const beforeRule = await evaluate("location.href");
@@ -688,12 +689,12 @@ async function runCase({ base, hash, sets, environments }, index) {
     await waitFor("document.body.innerText.includes('Catalog change 54')");
     await navigate(
       scope + "/tests",
-      "Boolean(document.querySelector('input[placeholder=\"Search tests...\"]'))",
+      "Boolean(document.querySelector('input[placeholder=\"Search tests…\"]'))",
     );
     await clickText("button", "Kind");
     await click('[data-option="kind:scenario"]');
     await waitFor(
-      "document.querySelector('input[placeholder=\"Search tests...\"]').value.includes('kind:scenario') && !document.querySelector('main').innerText.includes(" +
+      "document.querySelector('input[placeholder=\"Search tests…\"]').value.includes('kind:scenario') && !document.querySelector('main').innerText.includes(" +
         json(specKey) +
         ")",
     );
@@ -950,7 +951,7 @@ async function runCase({ base, hash, sets, environments }, index) {
       }
       await navigate(
         scope + "/variables",
-        "Boolean(document.querySelector('input[placeholder=\"Search variables...\"]'))",
+        "Boolean(document.querySelector('input[placeholder=\"Search variables…\"]'))",
       );
       // The Type menu lists types in order, then compositions
       await clickText("button", "Type");
@@ -974,15 +975,15 @@ async function runCase({ base, hash, sets, environments }, index) {
       // The menu stays open while its filters toggle, and the page still fits around it
       await click('[data-option="with:composition"]');
       await waitFor(
-        "document.querySelector('input[placeholder=\"Search variables...\"]').value.includes('with:composition') && !document.querySelector('main').innerText.includes('checkout/policy')",
+        "document.querySelector('input[placeholder=\"Search variables…\"]').value.includes('with:composition') && !document.querySelector('main').innerText.includes('checkout/policy')",
       );
       assert.equal(
-        await evaluate("document.querySelector('main').innerText.includes('6 of 9 variables')"),
+        await evaluate("document.querySelector('main').innerText.includes('6 of 9')"),
         true,
       );
       await checkPageFits();
       await click('[data-option="type:json"]');
-      await waitFor("document.querySelector('main').innerText.includes('2 of 9 variables')");
+      await waitFor("document.querySelector('main').innerText.includes('2 of 9')");
       await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
       await waitFor("!document.querySelector('[role=dialog]')", "Escape closes the menu");
       assert.equal(
@@ -1108,14 +1109,14 @@ async function runCase({ base, hash, sets, environments }, index) {
       );
       assert.equal(
         await evaluate(
-          "[...document.querySelectorAll('tbody tr')].find(row => row.cells[0]?.textContent === 'view')?.cells[1].textContent",
+          "[...document.querySelectorAll('tbody tr')].find(row => row.cells[0]?.textContent === 'view')?.cells[2].textContent",
         ),
         "Composed variable",
       );
       assert.equal(await evaluate("document.querySelector('thead th')?.textContent"), "Property");
       assert.equal(
         await evaluate(
-          "[...document.querySelectorAll('tbody tr')].find(row => row.cells[0]?.textContent === 'alias')?.cells[1].textContent",
+          "[...document.querySelectorAll('tbody tr')].find(row => row.cells[0]?.textContent === 'alias')?.cells[2].textContent",
         ),
         "Composed variable",
         "A map property can read a string alias source",
@@ -1207,11 +1208,8 @@ async function runCase({ base, hash, sets, environments }, index) {
 
     if (sets) {
       await navigate(entity, loadedEntity);
-      await evaluate(
-        "(() => { const select = document.querySelector('select[aria-label=\"Switch catalog set\"]'); select.value = " +
-          json(setKeys[1]) +
-          "; select.dispatchEvent(new Event('change', { bubbles: true })); })()",
-      );
+      await click('button[aria-label^="Switch catalog set"]');
+      await clickText("[role=menu] [role=menuitemradio]", setKeys[1]);
       await waitFor(at("/sets/" + encode(setKeys[1]) + "/features/" + encode(featureKey)));
       await waitFor("document.body.innerText.includes(" + json("Feature in " + setKeys[1]) + ")");
     }
@@ -1260,8 +1258,7 @@ async function runInheritance(sets) {
     assert.equal(await evaluate(has("Inherited from")), false);
 
     await cdp.send("Page.navigate", { url: server.origin + entity });
-    await waitFor(has("ENVIRONMENTS") + " || " + has("Environments"));
-    await waitFor(has("inherited"), "The Overview marks it");
+    await waitFor(has("Rules from staging"), "The Overview says whose rules dev has");
 
     await cdp.send("Page.navigate", {
       url: server.origin + scope + "/features?q=" + encodeURIComponent("inherited:dev"),
@@ -1329,7 +1326,7 @@ async function runMetadata(sets) {
     );
     await waitFor(listed(featureKey));
     await click('[data-option="deadline:remove"]');
-    await waitFor(has("No results found"), "No removal is overdue");
+    await waitFor(has("No features match"), "No removal is overdue");
     await click('[data-option="deadline:overdue"]');
     await waitFor(listed(featureKey), "Its removal is coming up");
 
@@ -1341,19 +1338,20 @@ async function runMetadata(sets) {
     await waitFor(
       "location.pathname.endsWith('/deadlines') && location.search.includes('overdue')",
     );
-    await waitFor(hasText("Overdue · 1"));
+    const headed = (text) =>
+      "[...document.querySelectorAll('main h2')].some(heading => heading.textContent.startsWith(" +
+      json(text) +
+      "))";
+    await waitFor(headed("Overdue"), "The overdue deadlines have a heading");
     await click('a[href*="status=done"]');
     await waitFor("location.search.includes('done')");
     await waitFor(listed("mobileOnly"), "The done review shows");
-    assert.equal(await evaluate(hasText("Overdue ·")), false);
+    assert.equal(await evaluate(headed("Overdue")), false);
 
     if (sets) {
       // switching Sets keeps the page
-      await evaluate(
-        "(() => { const select = document.querySelector('select[aria-label=\"Switch catalog set\"]'); select.value = " +
-          json(setKeys[1]) +
-          "; select.dispatchEvent(new Event('change', { bubbles: true })); })()",
-      );
+      await click('button[aria-label^="Switch catalog set"]');
+      await clickText("[role=menu] [role=menuitemradio]", setKeys[1]);
       await waitFor(
         "location.pathname === " + json("/sets/" + encode(setKeys[1]) + "/deadlines"),
         "The Set switches on the Deadlines page",
@@ -1530,8 +1528,8 @@ async function runInteractions() {
     });
     await waitFor("!document.querySelector('[role=menu]')", "An outside click closes the menu");
 
-    // Search: stored recents with unknown types are ignored, the active option is announced,
-    // and Escape returns focus to where it was.
+    // Search: stored recents with unknown types are ignored, as is the definition on screen, the
+    // active option is announced, and Escape returns focus to where it was.
     await evaluate(
       "localStorage.setItem('featurevisor-catalog:recent:/', " +
         json(
@@ -1539,6 +1537,7 @@ async function runInteractions() {
             { type: "group", key: "removed" },
             { type: "toString", key: "inherited" },
             { type: "feature", key: featureKey },
+            { type: "feature", key: "mobileOnly" },
           ]),
         ) +
         ")",
@@ -1548,7 +1547,7 @@ async function runInteractions() {
     const searchInput = "document.querySelector('[role=dialog] input')";
     await waitFor(active + " === " + searchInput, "Slash opens search with the input focused");
     await waitFor(
-      "document.querySelector('[role=dialog]').textContent.includes('Recently viewed') && document.querySelectorAll('[role=option]').length === 1",
+      "document.querySelector('[role=dialog]').textContent.includes('Recently viewed') && document.querySelectorAll('[role=option][id*=\"option\"] code, [role=option] [translate=no]').length === 1",
       "Only the valid recent entry is listed",
     );
     await cdp.send("Input.insertText", { text: "cart" });

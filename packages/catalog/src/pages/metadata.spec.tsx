@@ -214,22 +214,18 @@ describe("metadata on the home page", () => {
 describe("the Deadlines page", () => {
   it("groups open deadlines by how they stand, and filters by status and type", () => {
     withIndex({ feature: summaries });
-    const open = text(render("/deadlines"));
-    expect(open).toContain("Overdue · 1");
-    expect(open).toContain("Due in the next 30 days · 1");
-    expect(open).toContain("Later · 1");
-    expect(open).not.toContain("Done ·");
-    expect(open).toContain("Overdue by 9 days");
-    expect(open).not.toContain("old");
+    const headings = (html: string) =>
+      [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map(([, heading]) => text(heading).trim());
+    const open = render("/deadlines");
+    expect(headings(open)).toEqual(["Overdue 1", "Due in the next 30 days 1", "Later 1"]);
+    expect(text(open)).toContain("Overdue by 9 days");
+    expect(text(open)).not.toContain("old");
 
-    const done = text(render("/deadlines?status=done"));
-    expect(done).toContain("Done · 1");
-    expect(done).not.toContain("Overdue ·");
+    expect(headings(render("/deadlines?status=done"))).toEqual(["Done 1"]);
 
     const removals = text(render("/deadlines?status=all&type=remove"));
     expect(removals).toContain("Remove");
     expect(removals).not.toContain("Deprecate checkout");
-    expect(removals).not.toContain("Overdue ·");
 
     withIndex({ feature: [{ key: "plain", href: "" }] });
     expect(text(render("/deadlines"))).toContain("No deadlines");

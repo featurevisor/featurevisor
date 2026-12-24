@@ -131,6 +131,61 @@
   }
 }
 
+/*
+ * Twenty ticks, one for every twentieth of the users: see `Ticks`. The mask cuts them out of
+ * whatever fills the element, so a fill of whole steps always ends between two ticks.
+ */
+@utility ticks {
+  --tick-step: calc(var(--tick) + var(--tick-gap));
+  width: calc(var(--tick-step) * 20 - var(--tick-gap));
+  mask-image: repeating-linear-gradient(
+    to right,
+    #000 0 var(--tick),
+    transparent var(--tick) var(--tick-step)
+  );
+}
+
+/* Ticks light up one after another, as a rollout goes out */
+@utility ticks-light {
+  animation: ticks-light 700ms steps(20) both;
+}
+
+@keyframes ticks-light {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+/* A menu or a dialog arrives from where it was asked for, quickly enough never to be waited on */
+@utility pop-in {
+  animation: pop-in 120ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+
+@utility fade-in {
+  animation: fade-in 120ms ease-out both;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* For a placeholder, so that one a reader would only glimpse never shows */
+@utility appear-late {
+  animation: fade-in 160ms ease-out 220ms both;
+}
+
 /* The page's side margins, one value for the header, the tabs and the body alike */
 @utility page-x {
   padding-inline: clamp(1rem, 2.4vw, 2.25rem);
@@ -188,7 +243,7 @@ body {
   background: var(--mv-color-background);
   color: var(--mv-color-text);
   font-family: var(--mv-font-sans);
-  letter-spacing: -0.006em;
+  letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

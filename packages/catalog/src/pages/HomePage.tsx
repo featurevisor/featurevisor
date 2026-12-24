@@ -9,82 +9,96 @@ import {
   getBasePath,
   getEntityRoute,
 } from "../entityTypes";
-import {
-  EmptyState,
-  EntityChip,
-  EntityKey,
-  OverviewChipLink,
-  OverviewSection,
-  PageSkeleton,
-} from "../components/ui";
+import { BUTTON_CLASS, EmptyState, OverviewSection, PageSkeleton } from "../components/ui";
 import type { CatalogEntityType, CatalogIndex, EntitySummary } from "../types";
-import { HistoryTimeline } from "./HistoryPage";
+import { summarizeHistoryEntities, useHistory } from "./HistoryPage";
+import { ActivityChart } from "../components/activityChart";
 import { TestReportSummary } from "../components/testReport";
+import { RolloutMap } from "../components/rolloutMap";
+import { RolloutTable } from "../components/rolloutTable";
+import { getRollout, getRolloutState, orderEnvironments, rolloutToken } from "../rolloutState";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { getDeadlineClock, getProjectDeadlines } from "../metadata";
 import { ProjectDeadlineList } from "../components/metadata";
+import { formatFullTimestamp, formatRelative } from "../dates";
 
 /** How many deadlines the home page shows before linking to the rest */
-const COMING_UP_LIMIT = 5;
+const COMING_UP_LIMIT = 4;
 
-function AttentionRow(props: {
+/** Up to this many features are a table of them all, and more become a map */
+const TABLE_LIMIT = 8;
+
+const ROLLING_OUT_LIMIT = 6;
+const RECENT_LIMIT = 6;
+
+interface Finding {
   label: string;
-  count: number;
+  /** The list it leads to, by what follows the project's or the set's path */
   to: string;
   tone?: "danger" | "warning";
-  items?: Array<{ type: CatalogEntityType; entity: EntitySummary }>;
-  setKey?: string;
-}) {
-  if (props.count === 0) return null;
-  const items = props.items || [];
-  const shown = items.slice(0, ATTENTION_LIMIT);
+  items: Array<{ type: CatalogEntityType; entity: EntitySummary }>;
+  /** When it counts something else than its definitions, such as deadlines */
+  count?: number;
+}
+
+const FINDING_TONES = { danger: "bg-danger", warning: "bg-warning" };
+
+/**
+ * What a look at every definition turned up: how many there are, and the first few by name. A
+ * row leads to all of them, and each name to its own page.
+ */
+function Findings(props: { title: string; findings: Finding[]; setKey?: string }) {
+  const findings = props.findings.filter((finding) => finding.items.length > 0);
+  if (findings.length === 0) return null;
+  const basePath = getBasePath(props.setKey);
 
   return (
-    <li className="px-4 py-3">
-      <Link
-        to={props.to}
-        className="group/row flex items-baseline justify-between gap-4 rounded text-[13px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
-      >
-        <span className="font-medium text-text group-hover/row:underline group-hover/row:underline-offset-4">
-          {props.label}
-        </span>
-        <span
-          className={`font-medium tabular-nums ${
-            props.tone === "danger"
-              ? "text-danger"
-              : props.tone === "warning"
-                ? "text-warning"
-                : "text-muted"
-          }`}
-        >
-          {props.count}
-        </span>
-      </Link>
-      {shown.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-1">
-          {shown.map(({ type, entity }) => (
-            <EntityChip
-              key={`${type}:${entity.key}`}
-              to={getEntityRoute(type, entity.key, props.setKey)}
-              kind={type}
+    <OverviewSection title={props.title}>
+      <ul className="card @container divide-y divide-border overflow-hidden">
+        {findings.map((finding) => (
+          <li
+            key={finding.label}
+            className="relative grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 px-4 py-2.5 text-[13px] leading-5 transition-colors hover:bg-raised @xl:grid-cols-[13.5rem_minmax(0,1fr)_auto]"
+          >
+            <Link
+              to={`${basePath}${finding.to}`}
+              className="flex min-w-0 items-center gap-2.5 text-text outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent"
             >
-              <EntityKey value={entity.key} />
-            </EntityChip>
-          ))}
-          {items.length > shown.length && (
-            <Link to={props.to} className="px-1 text-xs font-medium text-muted hover:text-text">
-              {items.length - shown.length} more
+              {finding.tone && (
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${FINDING_TONES[finding.tone]}`}
+                />
+              )}
+              <span className="min-w-0">{finding.label}</span>
             </Link>
-          )}
-        </div>
-      )}
-    </li>
+            {/* As many names as fit in the line, which the count beside them completes */}
+            <span className="col-span-2 row-start-2 min-w-0 truncate font-mono text-xs leading-5 text-faint @xl:col-span-1 @xl:col-start-2 @xl:row-start-1">
+              {finding.items.slice(0, FINDING_NAMES).map(({ type, entity }, index) => (
+                <React.Fragment key={`${type}:${entity.key}`}>
+                  {index > 0 && ", "}
+                  <Link
+                    to={getEntityRoute(type, entity.key, props.setKey)}
+                    className="relative z-10 text-muted outline-none hover:text-text hover:underline hover:underline-offset-4 focus-visible:text-text focus-visible:underline"
+                  >
+                    {entity.key}
+                  </Link>
+                </React.Fragment>
+              ))}
+            </span>
+            <span className="text-right font-medium tabular-nums text-text">
+              {finding.count ?? finding.items.length}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </OverviewSection>
   );
 }
 
-/** How many definitions a row of Needs attention names before linking to the rest */
-const ATTENTION_LIMIT = 6;
+/** Names a finding writes out. More would never fit in its line. */
+const FINDING_NAMES = 5;
 
 /** A part of the opening sentence that leads to the page behind it */
 function SentenceLink(props: {
@@ -109,6 +123,12 @@ function SentenceLink(props: {
   );
 }
 
+/** All there is of something, as a person says it */
+function wholeOf(total: number, noun: string) {
+  if (total === 1) return `Its one ${noun}`;
+  return total === 2 ? `Both ${noun}s` : `All ${count(total, noun)}`;
+}
+
 const count = (length: number, singular: string, plural = `${singular}s`) =>
   `${length} ${length === 1 ? singular : plural}`;
 
@@ -127,30 +147,35 @@ function ProjectSentence(props: {
   const features = (index.entities.feature || []).filter((entity) => !entity.archived);
   const live = features.filter(
     (entity) => entity.environmentStatus === "production" || entity.environmentStatus === "enabled",
-  );
+  ).length;
   const production = features.find(
     (entity) => entity.environmentStatusEnvironment,
   )?.environmentStatusEnvironment;
+  const where = production ? ` in ${production}` : "";
   const others = (["variable", "segment"] as const).filter((type) => index.counts[type] > 0);
   const cases = manifest.testReport?.cases;
   const passed = manifest.testReport?.passed && manifest.testReport.verification !== "stale";
+  const allCases = cases && cases.executed === cases.total && cases.total > 1;
+  const total = features.length;
+  const all = (text: string) => <SentenceLink to={`${basePath}/features`}>{text}</SentenceLink>;
 
   return (
-    <div className="max-w-[68ch] text-[15px] leading-7 text-muted">
-      {features.length > 0 ? (
+    <div className="max-w-[68ch] text-[15px] leading-7 text-muted [text-wrap:pretty]">
+      {total === 0 ? (
+        "No features yet"
+      ) : live === 0 ? (
         <>
-          <SentenceLink to={`${basePath}/features`}>
-            {live.length === features.length && live.length > 1
-              ? `All ${count(features.length, "feature")}`
-              : live.length === features.length
-                ? count(1, "feature")
-                : `${live.length} of ${count(features.length, "feature")}`}
-          </SentenceLink>{" "}
-          {live.length === 1 && features.length === 1 ? "is" : "are"} live
-          {production ? ` in ${production}` : ""}
+          {total === 1 ? "Its " : "None of its "}
+          {all(total === 1 ? "one feature" : count(total, "feature"))}{" "}
+          {total === 1 ? "is not" : "are"} live{where} yet
         </>
       ) : (
-        "No features yet"
+        <>
+          {live < total
+            ? all(`${live} of ${count(total, "feature")}`)
+            : all(wholeOf(total, "feature"))}{" "}
+          {live === 1 ? "is" : "are"} live{where}
+        </>
       )}
       {others.length > 0 && (
         <>
@@ -180,11 +205,9 @@ function ProjectSentence(props: {
       ) : passed ? (
         <>
           <SentenceLink to={`${basePath}/tests`}>
-            {cases && cases.executed === cases.total && cases.total > 1
-              ? `All ${count(cases.total, "test case")}`
-              : "Every reported test"}
+            {allCases ? wholeOf(cases.total, "test case") : "Every reported test"}
           </SentenceLink>{" "}
-          {cases && cases.executed === cases.total && cases.total > 1 ? "pass" : "passes"}
+          {allCases && cases.total > 1 ? "pass" : "passes"}
           {props.overdue > 0 ? ", and " : "."}
         </>
       ) : null}
@@ -203,76 +226,85 @@ function ProjectSentence(props: {
   );
 }
 
-/** Where features reach users, as one bar and a legend that counts each part */
-function ReachBar(props: { features: EntitySummary[]; basePath: string }) {
+/** The project's whole history as a small chart, and what changed last */
+function Activity(props: { setKey?: string; basePath: string }) {
   const { manifest } = useCatalog();
-  const features = props.features.filter((entity) => entity.environmentStatus);
-  if (features.length === 0) return null;
-
-  const environments = manifest.projectConfig.environments || [];
-  const { inheritEnvironments } = manifest.projectConfig;
-  const production =
-    features.find((entity) => entity.environmentStatusEnvironment)?.environmentStatusEnvironment ||
-    "production";
-  const of = (...statuses: string[]) =>
-    features.filter((entity) => statuses.includes(entity.environmentStatus!)).length;
-  const parts = [
-    {
-      label: environments.length ? `Live in ${production}` : "Live",
-      count: of("production", "enabled"),
-      className: "bg-emerald-500",
-    },
-    {
-      label: `Live outside ${production} only`,
-      count: of("other"),
-      className: "bg-amber-500",
-    },
-    { label: "Off everywhere", count: of("disabled"), className: "bg-slate-400" },
-  ].filter((part) => part.count > 0);
+  const { entries, activity, page } = useHistory(
+    props.setKey
+      ? `/data/sets/${encodeRouteSegment(props.setKey)}/history`
+      : "/data/project/history",
+  );
+  if (page > 0 && entries.length === 0) return null;
 
   return (
-    <div className="card p-4">
-      <div className="flex h-2 gap-0.5 overflow-hidden rounded-sm" aria-hidden="true">
-        {parts.map((part) => (
-          <span
-            key={part.label}
-            className={`min-w-1.5 ${part.className}`}
-            style={{ flexGrow: part.count }}
-          />
-        ))}
-      </div>
-      <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-1.5 text-[13px] leading-5">
-        {parts.map((part) => (
-          <li key={part.label} className="flex items-center gap-2 text-muted">
-            <span className={`h-2 w-2 rounded-sm ${part.className}`} />
-            <span className="font-medium tabular-nums text-text">{part.count}</span>
-            {part.label}
-          </li>
-        ))}
-      </ul>
-      {environments.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-1 border-t border-border pt-3">
-          <span className="mr-1.5 text-[13px] text-faint">Features with rules in</span>
-          {environments.map((environment) => (
-            <OverviewChipLink
-              key={environment}
-              to={`${props.basePath}/features?q=${encodeURIComponent(`in:${environment}`)}`}
-            >
-              {environment}
-              {inheritEnvironments?.[environment]?.from && (
-                <span className="ml-1 font-normal text-faint">
-                  inherits from {inheritEnvironments[environment].from}
-                </span>
-              )}
-            </OverviewChipLink>
-          ))}
+    <OverviewSection
+      title="Activity"
+      action={<MoreLink to={`${props.basePath}/history`}>All history</MoreLink>}
+    >
+      {page === 0 ? (
+        <PageSkeleton label="Loading history" variant="timeline" />
+      ) : (
+        <div className="card overflow-hidden">
+          {activity && activity.length > 0 && (
+            <div className="border-b border-border px-4 pb-2.5 pt-4">
+              <ActivityChart
+                activity={activity}
+                until={manifest.generatedAt}
+                limit={42}
+                className="h-20"
+                hrefOf={(bar) => `${props.basePath}/history?period=${bar.from}..${bar.to}`}
+              />
+            </div>
+          )}
+          <ul className="divide-y divide-border">
+            {entries.slice(0, RECENT_LIMIT).map((entry) => {
+              const subject = entry.subject || `Changes by ${entry.author}`;
+              const commitUrl = manifest.links?.commit;
+              return (
+                <li
+                  key={entry.commit}
+                  className="flex items-baseline justify-between gap-4 px-4 py-2.5 text-[13px] leading-5"
+                >
+                  <div className="min-w-0">
+                    {commitUrl ? (
+                      <a
+                        href={commitUrl.replace("{{hash}}", entry.commit)}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={subject}
+                        className="block truncate rounded text-text underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        {subject}
+                        <span className="sr-only"> (opens in a new tab)</span>
+                      </a>
+                    ) : (
+                      <span title={subject} className="block truncate text-text">
+                        {subject}
+                      </span>
+                    )}
+                    <span className="block truncate text-xs leading-5 text-faint">
+                      {summarizeHistoryEntities(entry.entities) || "No definitions"} by{" "}
+                      {entry.author}
+                    </span>
+                  </div>
+                  <time
+                    dateTime={entry.timestamp}
+                    title={formatFullTimestamp(entry.timestamp)}
+                    className="shrink-0 text-xs tabular-nums text-faint"
+                  >
+                    {formatRelative(entry.timestamp)}
+                  </time>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
-    </div>
+    </OverviewSection>
   );
 }
 
-/** Landing page for the project or one set: counts, gaps worth attention and recent changes. */
+/** Landing page for the project or one set: how far everything is rolled out, and what to look at */
 export function OverviewPage() {
   const { manifest } = useCatalog();
   const { setKey: encodedSetKey } = useParams();
@@ -281,211 +313,222 @@ export function OverviewPage() {
   const { index, error } = useCatalogIndex(setKey);
   useDocumentTitle("Overview", setKey);
 
-  if (error) return <EmptyState title="Unable to load catalog index" description={error} />;
+  if (error) return <EmptyState title="The Catalog could not be loaded" description={error} />;
   if (!index) return <PageSkeleton label="Loading overview" variant="overview" />;
 
-  const features = index.entities.feature || [];
-  const variables = index.entities.variable || [];
-  const untestedFeatures = features.filter(
-    (entity) => entity.hasTests === false && !entity.archived,
-  );
-  const untestedVariables = variables.filter(
-    (entity) => entity.hasTests === false && !entity.archived,
-  );
-  const deprecated = [
-    ...features.map((entity) => ({ type: "feature" as const, entity })),
-    ...variables.map((entity) => ({ type: "variable" as const, entity })),
-  ].filter((item) => item.entity.deprecated);
-  const archived = features.filter((entity) => entity.archived);
-  const onDeprecated = [
-    ...features.map((entity) => ({ type: "feature" as const, entity })),
-    ...variables.map((entity) => ({ type: "variable" as const, entity })),
-    ...(index.entities.segment || []).map((entity) => ({ type: "segment" as const, entity })),
-  ].filter((item) => item.entity.dependsOnDeprecated && !item.entity.archived);
-  const unused = (type: "segment" | "attribute" | "schema") =>
-    (index.entities[type] || []).filter((entity) => entity.usedByCount === 0);
-  const unusedSegments = unused("segment");
-  const unusedAttributes = unused("attribute");
-  const unusedSchemas = unused("schema");
-  const failingSpecs = (index.entities.test || []).filter((entity) => entity.testPassed === false);
+  const { environments, namespaceCharacter } = manifest.projectConfig;
+  const of = (type: CatalogEntityType) =>
+    (index.entities[type] || []).map((entity) => ({ type, entity }));
+  const kept = (type: CatalogEntityType) => of(type).filter((item) => !item.entity.archived);
+  const features = kept("feature").map((item) => item.entity);
+  const production = orderEnvironments(environments).pop();
+  const rollingOut = features
+    .filter(
+      (feature) => getRolloutState(getRollout(feature, environments, production)) === "partial",
+    )
+    .sort((a, b) =>
+      (b.lastModified?.timestamp || "").localeCompare(a.lastModified?.timestamp || ""),
+    );
+  const failing = of("test").filter((item) => item.entity.testPassed === false);
+
   // Statuses are worked out now, in the browser, so an export never shows a stale one
   const clock = getDeadlineClock();
   const deadlines = getProjectDeadlines(index, clock);
   const overdue = deadlines.filter((item) => item.status === "overdue");
-  const overdueEntities = [
-    ...new Map(overdue.map((item) => [`${item.type}:${item.entity.key}`, item])).values(),
-  ];
   const comingUp = deadlines.filter(
     (item) => item.status === "today" || item.status === "upcoming" || item.status === "later",
   );
   // As many as the Deadlines page lists as open, overdue ones too
   const openCount = deadlines.filter((item) => item.status !== "done").length;
-  // Only once a project names owners does a feature without one need attention
-  const unownedFeatures = features.some((entity) => entity.owners?.length)
-    ? features.filter((entity) => !entity.owners?.length && !entity.archived)
+
+  const list = (path: string, filter: string) => `/${path}?q=${encodeURIComponent(filter)}`;
+  // Only once a project has tests, or names owners, does a definition without one stand out
+  const untested = (type: CatalogEntityType) =>
+    index.entities.test?.length ? kept(type).filter((item) => item.entity.hasTests === false) : [];
+  const unowned = features.some((entity) => entity.owners?.length)
+    ? kept("feature").filter((item) => !item.entity.owners?.length)
     : [];
-  const historyPath = setKey
-    ? `/data/sets/${encodeRouteSegment(setKey)}/history`
-    : "/data/project/history";
-  const hasAttention =
-    overdue.length +
-      unownedFeatures.length +
-      failingSpecs.length +
-      untestedFeatures.length +
-      untestedVariables.length +
-      deprecated.length +
-      onDeprecated.length +
-      archived.length +
-      unusedSegments.length +
-      unusedAttributes.length +
-      unusedSchemas.length >
-    0;
+  const unused = (type: CatalogEntityType) =>
+    of(type).filter((item) => item.entity.usedByCount === 0);
+
+  const attention: Finding[] = [
+    {
+      label: "Overdue deadlines",
+      to: "/deadlines?status=overdue",
+      tone: "danger",
+      count: overdue.length,
+      items: [
+        ...new Map(
+          overdue.map(({ type, entity }) => [`${type}:${entity.key}`, { type, entity }]),
+        ).values(),
+      ],
+    },
+    {
+      label: "Failing test specs",
+      to: list("tests", "status:failed"),
+      tone: "danger",
+      items: failing,
+    },
+    {
+      label: "Depend on deprecated features",
+      to: list("features", "with:deprecated-dependency"),
+      tone: "warning",
+      items: [...kept("feature"), ...kept("variable"), ...kept("segment")].filter(
+        (item) => item.entity.dependsOnDeprecated,
+      ),
+    },
+  ];
+  const housekeeping: Finding[] = [
+    {
+      label: "Deprecated",
+      to: list("features", "deprecated:true"),
+      items: [...of("feature"), ...of("variable")].filter((item) => item.entity.deprecated),
+    },
+    {
+      label: "Archived features",
+      to: list("features", "archived:true"),
+      items: of("feature").filter((item) => item.entity.archived),
+    },
+    {
+      label: "Features without tests",
+      to: list("features", "without:tests"),
+      items: untested("feature"),
+    },
+    {
+      label: "Variables without tests",
+      to: list("variables", "without:tests"),
+      items: untested("variable"),
+    },
+    {
+      label: "Features without an owner",
+      to: list("features", "without:owner"),
+      items: unowned,
+    },
+    ...(["segment", "attribute", "schema"] as const).map((type) => ({
+      label: `Unused ${entityTypeToPath[type]}`,
+      to: list(entityTypeToPath[type], "without:usage"),
+      items: unused(type),
+    })),
+  ];
+
+  const isTable = features.length <= TABLE_LIMIT;
+  const actionable = [
+    !isTable && rollingOut.length > 0 && (
+      <OverviewSection
+        key="rolling-out"
+        title="Rolling out now"
+        action={
+          rollingOut.length > ROLLING_OUT_LIMIT && (
+            <MoreLink to={`${basePath}${list("features", rolloutToken("partial", production))}`}>
+              All {rollingOut.length}
+            </MoreLink>
+          )
+        }
+      >
+        <RolloutTable
+          features={rollingOut.slice(0, ROLLING_OUT_LIMIT)}
+          environments={environments}
+          setKey={setKey}
+        />
+      </OverviewSection>
+    ),
+    attention.some((finding) => finding.items.length > 0) && (
+      <Findings key="attention" title="Needs attention" findings={attention} setKey={setKey} />
+    ),
+    housekeeping.some((finding) => finding.items.length > 0) && (
+      <Findings key="housekeeping" title="Housekeeping" findings={housekeeping} setKey={setKey} />
+    ),
+  ].filter(Boolean);
+  const happening = [
+    <Activity key="activity" setKey={setKey} basePath={basePath} />,
+    comingUp.length > 0 && (
+      <OverviewSection
+        key="coming-up"
+        title="Coming up"
+        action={
+          <MoreLink to={`${basePath}/deadlines`}>
+            {openCount > COMING_UP_LIMIT ? `All ${openCount} open deadlines` : "All deadlines"}
+          </MoreLink>
+        }
+      >
+        <ProjectDeadlineList
+          items={comingUp.slice(0, COMING_UP_LIMIT)}
+          clock={clock}
+          setKey={setKey}
+        />
+      </OverviewSection>
+    ),
+    manifest.testReport && (
+      <OverviewSection
+        key="tests"
+        title="Test report"
+        action={<MoreLink to={`${basePath}/tests`}>All tests</MoreLink>}
+      >
+        <TestReportSummary report={manifest.testReport} />
+      </OverviewSection>
+    ),
+  ].filter(Boolean);
+  // With nothing to act on, what is happening takes the wider column too
+  const [main, side] =
+    actionable.length > 0 ? [actionable, happening] : [happening.slice(0, 1), happening.slice(1)];
 
   return (
-    <div className="page-x pb-6 pt-7">
+    <div className="page-x pb-10 pt-7">
       <h1 className="page-title">{setKey ? `Set ${setKey}` : "Overview"}</h1>
       <div className="mt-1.5">
         <ProjectSentence
           index={index}
           basePath={basePath}
           overdue={overdue.length}
-          failing={failingSpecs.length}
+          failing={failing.length}
         />
       </div>
 
-      {/* What to act on takes the wider column, and what is happening runs beside it. */}
-      <div className="mt-8 grid items-start gap-x-8 gap-y-8 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <div className="space-y-8">
-          {features.length > 0 && (
-            <OverviewSection title="Reach">
-              <ReachBar features={features} basePath={basePath} />
-            </OverviewSection>
-          )}
-
-          {hasAttention && (
-            <OverviewSection title="Needs attention">
-              <ul className="card divide-y divide-border">
-                <AttentionRow
-                  label="Overdue deadlines"
-                  count={overdue.length}
-                  to={`${basePath}/deadlines?status=overdue`}
-                  items={overdueEntities.map(({ type, entity }) => ({ type, entity }))}
-                  tone="danger"
-                  setKey={setKey}
-                />
-                <AttentionRow
-                  label="Failing test specs"
-                  count={failingSpecs.length}
-                  to={`${basePath}/tests?q=${encodeURIComponent("status:failed")}`}
-                  items={failingSpecs.map((entity) => ({ type: "test" as const, entity }))}
-                  tone="danger"
-                  setKey={setKey}
-                />
-                <AttentionRow
-                  label="Features without tests"
-                  count={untestedFeatures.length}
-                  to={`${basePath}/features?q=${encodeURIComponent("without:tests")}`}
-                  items={untestedFeatures.map((entity) => ({ type: "feature" as const, entity }))}
-                  setKey={setKey}
-                />
-                <AttentionRow
-                  label="Variables without tests"
-                  count={untestedVariables.length}
-                  to={`${basePath}/variables?q=${encodeURIComponent("without:tests")}`}
-                  items={untestedVariables.map((entity) => ({ type: "variable" as const, entity }))}
-                  setKey={setKey}
-                />
-                <AttentionRow
-                  label="Deprecated features and variables"
-                  count={deprecated.length}
-                  to={`${basePath}/features?q=${encodeURIComponent("deprecated:true")}`}
-                  items={deprecated}
-                  tone="warning"
-                  setKey={setKey}
-                />
-                <AttentionRow
-                  label="Depend on deprecated features"
-                  count={onDeprecated.length}
-                  to={`${basePath}/features?q=${encodeURIComponent("with:deprecated-dependency")}`}
-                  items={onDeprecated}
-                  tone="warning"
-                  setKey={setKey}
-                />
-                <AttentionRow
-                  label="Archived features"
-                  count={archived.length}
-                  to={`${basePath}/features?q=${encodeURIComponent("archived:true")}`}
-                  items={archived.map((entity) => ({ type: "feature" as const, entity }))}
-                  setKey={setKey}
-                />
-                {(
-                  [
-                    ["segment", "segments", unusedSegments],
-                    ["attribute", "attributes", unusedAttributes],
-                    ["schema", "schemas", unusedSchemas],
-                  ] as const
-                ).map(([type, path, items]) => (
-                  <AttentionRow
-                    key={type}
-                    label={`Unused ${path}`}
-                    count={items.length}
-                    to={`${basePath}/${path}?q=${encodeURIComponent("without:usage")}`}
-                    items={items.map((entity) => ({ type, entity }))}
-                    setKey={setKey}
-                  />
-                ))}
-                <AttentionRow
-                  label="Features without an owner"
-                  count={unownedFeatures.length}
-                  to={`${basePath}/features?q=${encodeURIComponent("without:owner")}`}
-                  items={unownedFeatures.map((entity) => ({ type: "feature" as const, entity }))}
-                  setKey={setKey}
-                />
-              </ul>
-            </OverviewSection>
-          )}
-        </div>
-        <div className="space-y-8">
-          {manifest.testReport && (
-            <OverviewSection
-              title="Test report"
-              action={<MoreLink to={`${basePath}/tests`}>All tests</MoreLink>}
-            >
-              <TestReportSummary report={manifest.testReport} />
-            </OverviewSection>
-          )}
-
-          {comingUp.length > 0 && (
-            <OverviewSection
-              title="Coming up"
+      <div className="mt-8">
+        {features.length === 0 ? (
+          <div className="card">
+            <EmptyState
+              kind="feature"
+              title="Define the first feature"
+              description="A feature is a file in the project that says who gets it, in which environment and how far it is rolled out."
               action={
-                <MoreLink to={`${basePath}/deadlines`}>
-                  {openCount > COMING_UP_LIMIT
-                    ? `All ${openCount} open deadlines`
-                    : "All deadlines"}
-                </MoreLink>
+                <a
+                  href="https://featurevisor.com/docs/features/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className={BUTTON_CLASS}
+                >
+                  Read about features
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
               }
-            >
-              <ProjectDeadlineList
-                items={comingUp.slice(0, COMING_UP_LIMIT)}
-                clock={clock}
+            />
+          </div>
+        ) : (
+          <OverviewSection
+            title="Rollout"
+            action={<MoreLink to={`${basePath}/features`}>All features</MoreLink>}
+          >
+            {isTable ? (
+              <RolloutTable features={features} environments={environments} setKey={setKey} />
+            ) : (
+              <RolloutMap
+                features={features}
+                environments={environments}
+                namespaceCharacter={namespaceCharacter}
                 setKey={setKey}
               />
-            </OverviewSection>
-          )}
-
-          <OverviewSection
-            title="Recent changes"
-            action={<MoreLink to={`${basePath}/history`}>All history</MoreLink>}
-          >
-            <HistoryTimeline
-              path={historyPath}
-              setKey={setKey}
-              commitUrl={manifest.links?.commit}
-              limit={5}
-            />
+            )}
           </OverviewSection>
-        </div>
+        )}
+      </div>
+
+      {/* What to act on takes the wider column, and what is happening runs beside it. */}
+      <div
+        className={`mt-10 grid items-start gap-x-8 gap-y-10 ${side.length > 0 ? "xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]" : ""}`}
+      >
+        <div className="min-w-0 space-y-10">{main}</div>
+        {side.length > 0 && <div className="min-w-0 space-y-10">{side}</div>}
       </div>
     </div>
   );

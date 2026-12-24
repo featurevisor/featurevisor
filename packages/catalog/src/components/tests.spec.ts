@@ -474,8 +474,8 @@ describe("catalog test presentation", () => {
 
       expect(html).toContain(`assertion-${encodeURIComponent(`test:${key}:1`)}`);
       expect(html).toContain(`assertion-${encodeURIComponent(`scenario:${key}:1`)}`);
-      expect(html).toContain("Assertion 1</button></h3>");
-      expect(html).toContain("Case 1</button></h3>");
+      expect(html).toContain("Assertion 1</span></button></h3>");
+      expect(html).toContain("Case 1</span></button></h3>");
       expect(html).toContain('aria-label="Link to assertion 1"');
       expect(html).toContain('aria-label="Link to case 1"');
     },

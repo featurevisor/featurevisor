@@ -15,7 +15,6 @@ import { searchToFql } from "../query/fromSearch";
 import { queryHref } from "../query/link";
 import type { CatalogEntityType, CatalogIndex, EntityPath, EntitySummary } from "../types";
 import {
-  AuthorAvatar,
   BUTTON_CLASS,
   Badge,
   Button,
@@ -25,12 +24,13 @@ import {
   PageSkeleton,
   SearchField,
   Notice,
+  getPlainLine,
 } from "../components/ui";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { getDependencyNodes, getDependentNodes } from "../dependencyIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { rememberListSearch } from "../listMemory";
-import { formatDateTime, formatFullTimestamp } from "../dates";
+import { formatFullTimestamp, formatRelative } from "../dates";
 import { DECODED_JSON_DESCRIPTION, formatVariableType } from "../components/valueFormat";
 import {
   getDeadlineClock,
@@ -47,13 +47,23 @@ import {
 import { DeadlineRowBadge, qualifierToken } from "../components/metadata";
 import { EnvironmentDot } from "../components/EnvironmentDot";
 import { FilterMenus, type FilterChip } from "../components/filterMenus";
+import { SelectMenu } from "../components/menu";
+import { RolloutCell } from "../components/rollout";
+import {
+  ROLLOUT_STATES,
+  getRollout,
+  getRolloutState,
+  matchesRolloutFilter,
+  orderEnvironments,
+  rolloutToken,
+} from "../rolloutState";
 import { Icon, KindIcon } from "../components/icons";
 
 const LIST_INITIAL_LIMIT = 1000;
 
 // Rows off screen skip layout and paint until scrolled near, which keeps long lists cheap.
 const LIST_ROW_CLASS =
-  "group page-x flex items-center gap-6 py-2.5 outline-none transition-colors hover:bg-elevated focus-visible:bg-elevated [content-visibility:auto] [contain-intrinsic-size:auto_61px]";
+  "group page-x flex scroll-mt-32 items-start gap-4 py-2.5 outline-none transition-colors hover:bg-elevated focus-visible:bg-elevated focus-visible:shadow-[inset_2px_0_0_var(--mv-color-accent)] [content-visibility:auto] [contain-intrinsic-size:auto_41px] @lg:gap-6 @3xl:items-center";
 
 function isEntityPath(value: string | undefined): value is EntityPath {
   return (
@@ -70,8 +80,8 @@ function isEntityPath(value: string | undefined): value is EntityPath {
 type SortOrder = "name" | "-name" | "modified" | "created";
 
 const SORT_LABELS: Record<SortOrder, string> = {
-  name: "Name A-Z",
-  "-name": "Name Z-A",
+  name: "Name, A to Z",
+  "-name": "Name, Z to A",
   modified: "Recently modified",
   created: "Recently created",
 };
@@ -144,7 +154,11 @@ function sortValuesOf(values: Array<string | undefined>) {
 }
 
 /** Filters shown as chips, each backed by a search qualifier token. */
-export function getFilterChips(index: CatalogIndex, entityPath: EntityPath): FilterChip[] {
+export function getFilterChips(
+  index: CatalogIndex,
+  entityPath: EntityPath,
+  environments?: string[],
+): FilterChip[] {
   const type = entityPathToType[entityPath];
   const entities = index.entities[type] || [];
   const chips: FilterChip[] = [];
@@ -164,6 +178,20 @@ export function getFilterChips(index: CatalogIndex, entityPath: EntityPath): Fil
       chips.push({ label: environment, token: `in:${environment}`, group: "Environment" }),
     );
     pushInheritedChips();
+    // Where a feature ends up is what most ask of it, so only the last environment has filters
+    const last = orderEnvironments(environments).pop();
+    const states = new Set(
+      entities
+        .filter((entity) => entity.rollouts)
+        .map((entity) => getRolloutState(getRollout(entity, environments, last))),
+    );
+    ROLLOUT_STATES.filter((item) => states.has(item.state)).forEach((item) =>
+      chips.push({
+        label: `${item.label}${last ? ` in ${last}` : ""}`,
+        token: rolloutToken(item.state, last),
+        group: "Rollout",
+      }),
+    );
     if (entities.some((entity) => entity.hasVariations))
       chips.push({ label: "With variations", token: "with:variations", group: "Contains" });
     if (entities.some((entity) => entity.hasVariables))
@@ -303,6 +331,7 @@ const KNOWN_QUALIFIERS = new Set([
   "tag",
   "in",
   "inherited",
+  "rollout",
   "archived",
   "deprecated",
   "type",
@@ -394,8 +423,8 @@ function UnknownFilterNotice(props: {
         </>
       )}
       <code className="font-mono">usedby:</code> lists what an entity depends on. Other filters are
-      tag, in, type, kind, status, variation, variable, owner, deadline, metadata, with, without,
-      deprecated and archived.
+      tag, in, rollout, type, kind, status, variation, variable, owner, deadline, metadata, with,
+      without, deprecated and archived.
     </Notice>
   );
 }
@@ -410,6 +439,8 @@ function matchesReference(node: string, value: string) {
 interface QueryContext {
   index?: CatalogIndex;
   type?: CatalogEntityType;
+  /** The project's environments, in its own order, as rollouts are listed */
+  environments?: string[];
   /** The day deadline statuses are worked out on, today unless a test fixes it */
   clock?: DeadlineClock;
 }
@@ -429,6 +460,7 @@ function matchesQualifier(
   if (key === "tag") return listIncludes(entity.tags, value);
   if (key === "in") return listIncludes(entity.environments, value);
   if (key === "inherited") return listIncludes(entity.inheritedEnvironments, value);
+  if (key === "rollout") return matchesRolloutFilter(entity, value, context.environments);
   if (key === "archived") return String(Boolean(entity.archived)) === value;
   if (key === "deprecated") return String(Boolean(entity.deprecated)) === value;
   if (key === "type")
@@ -653,6 +685,36 @@ function shorten(values: string[], shown = 1) {
     : values.join(", ");
 }
 
+/** Environments a list has room for: those nearest production, which sorts last */
+const ROLLOUT_COLUMNS = 3;
+
+/** How far each feature is rolled out, a column per environment, or one in a project without any */
+function getRolloutColumns(environments: string[] | undefined): ListColumn[] {
+  if (!environments?.length) {
+    return [
+      {
+        label: "Rollout",
+        className: "block w-34",
+        cell: (entity) => entity.rollouts && <RolloutCell rollout={entity.rollouts[0]} />,
+      },
+    ];
+  }
+  const shown = orderEnvironments(environments).slice(-ROLLOUT_COLUMNS);
+  // The last one, production in most projects, stays even on a phone
+  const widths = ["block w-34", "hidden w-34 @3xl:block", "hidden w-34 @6xl:block"];
+  return shown.map((environment, index) => {
+    const position = environments.indexOf(environment);
+    return {
+      label: environment,
+      className: widths[shown.length - 1 - index],
+      cell: (entity) =>
+        entity.rollouts?.[position] && (
+          <RolloutCell rollout={entity.rollouts[position]} environment={environment} />
+        ),
+    };
+  });
+}
+
 const COLUMNS = {
   variableType: {
     label: "Type",
@@ -681,7 +743,7 @@ const COLUMNS = {
   },
   tags: {
     label: "Tags",
-    className: "hidden w-44 @6xl:block",
+    className: "hidden w-36 @7xl:block",
     cell: (entity) =>
       entity.tags?.length ? (
         <span title={entity.tags.map((tag) => `#${tag}`).join(" ")}>
@@ -694,7 +756,7 @@ const COLUMNS = {
   },
   owner: {
     label: "Owner",
-    className: "hidden w-36 @4xl:block",
+    className: "hidden w-32 @5xl:block",
     cell: (entity) =>
       entity.owners?.length ? (
         <span title={entity.owners.join(", ")}>{shorten(entity.owners)}</span>
@@ -702,7 +764,7 @@ const COLUMNS = {
   },
   requiredBy: {
     label: "Required by",
-    className: "hidden w-44 @3xl:block",
+    className: "hidden w-36 @4xl:block",
     cell: (entity) => formatDependentCounts(entity),
   },
   usedBy: {
@@ -713,7 +775,7 @@ const COLUMNS = {
 } satisfies Record<string, ListColumn>;
 
 const TYPE_COLUMNS: Record<CatalogEntityType, ListColumn[]> = {
-  feature: [COLUMNS.tags, COLUMNS.requiredBy, COLUMNS.owner],
+  feature: [COLUMNS.tags, COLUMNS.owner],
   variable: [COLUMNS.variableType, COLUMNS.tags, COLUMNS.requiredBy, COLUMNS.owner],
   attribute: [COLUMNS.attributeType, COLUMNS.usedBy, COLUMNS.owner],
   segment: [COLUMNS.usedBy, COLUMNS.owner],
@@ -723,18 +785,27 @@ const TYPE_COLUMNS: Record<CatalogEntityType, ListColumn[]> = {
 };
 
 /** The columns a list needs: one that no definition in the project fills would only be a gap */
-function getListColumns(type: CatalogEntityType, entities: EntitySummary[]) {
-  return TYPE_COLUMNS[type].filter((column) => entities.some((entity) => column.cell(entity)));
+function getListColumns(
+  type: CatalogEntityType,
+  entities: EntitySummary[],
+  environments?: string[],
+) {
+  return [
+    ...(type === "feature" ? getRolloutColumns(environments) : []),
+    ...TYPE_COLUMNS[type],
+  ].filter((column) => entities.some((entity) => column.cell(entity)));
 }
 
-const DATE_COLUMN_CLASS = "hidden w-48 @lg:flex";
+const DATE_COLUMN_CLASS = "hidden w-20 shrink-0 text-right @lg:block";
 
 /** Row details that are useful but too noisy to show on every row, as hover text. */
 function getRowHint(entity: EntitySummary) {
   const targets = sortValues(entity.targets);
+  const dependents = formatDependentCounts(entity);
 
   return (
     [
+      entity.rollouts && dependents && `Required by ${dependents}`,
       entity.hasVariations && "Has variations",
       entity.hasVariables && "Has variables",
       targets.length > 0 && `Targets: ${targets.join(", ")}`,
@@ -755,6 +826,40 @@ function ColumnValue(props: { column: ListColumn; entity: EntitySummary }) {
   ) : null;
 }
 
+/**
+ * A definition's key and, after it on the same line, what it is. The key goes first: where too
+ * little room is left for a description it wraps out of sight. A narrow list puts it below. The
+ * namespace the row's group already names recedes.
+ */
+function RowName(props: {
+  entityKey: string;
+  namespace?: string;
+  badges?: React.ReactNode;
+  description?: React.ReactNode;
+}) {
+  const { namespace, entityKey } = props;
+  const rest = namespace ? entityKey.slice(namespace.length) : entityKey;
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-x-3 @3xl:max-h-5 @3xl:flex-row @3xl:flex-wrap @3xl:content-start @3xl:items-center @3xl:gap-y-2 @3xl:overflow-hidden">
+      <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1 @3xl:flex-nowrap">
+        <span
+          translate="no"
+          className="min-w-0 font-mono text-[13px] font-medium leading-5 text-text [overflow-wrap:anywhere] @3xl:truncate @3xl:[&_wbr]:hidden"
+        >
+          {namespace && <span className="font-normal text-faint">{namespace}</span>}
+          <EntityKey value={rest} />
+        </span>
+        {props.badges}
+      </div>
+      {props.description && (
+        <p className="min-w-0 truncate text-[13px] leading-5 text-muted @3xl:flex-1 @3xl:basis-28">
+          {props.description}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Rows are memoized: while typing, most visible entities stay the same between renders. */
 const ListRow = React.memo(function ListRow(props: {
   entity: EntitySummary;
@@ -763,16 +868,13 @@ const ListRow = React.memo(function ListRow(props: {
   columns: ListColumn[];
   /** The date on the row's right, the one the list is sorted by when it sorts by a date */
   date: RowDate;
+  namespace?: string;
 }) {
   const { entity, type, setKey } = props;
-  const when = (
-    <span className={`${DATE_COLUMN_CLASS} shrink-0 justify-end text-xs text-muted`}>
-      <RowCommit entity={entity} date={props.date} />
-    </span>
-  );
+  const when = <RowDateValue entity={entity} date={props.date} />;
 
   if (type === "test") {
-    return <TestListRow entity={entity} setKey={setKey} when={when} />;
+    return <TestListRow entity={entity} setKey={setKey} when={when} namespace={props.namespace} />;
   }
 
   return (
@@ -781,27 +883,29 @@ const ListRow = React.memo(function ListRow(props: {
       onMouseEnter={() => prefetchEntityDetail(type, entity.key, setKey)}
       onFocus={() => prefetchEntityDetail(type, entity.key, setKey)}
       title={getRowHint(entity)}
+      data-row=""
       className={LIST_ROW_CLASS}
     >
       <div className="flex min-w-0 flex-1 items-start gap-3">
         {type === "feature" && (
-          <EnvironmentDot summary={entity} line="font-mono text-[13px] leading-snug" />
+          <EnvironmentDot summary={entity} line="font-mono text-[13px] leading-5" />
         )}
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <EntityKey value={entity.key} className="font-mono text-[13px] font-medium text-text" />
-            {type === "variable" && entity.isComposed && <Badge>composed</Badge>}
-            <RowBadges entity={entity} />
-          </div>
-          {entity.description && (
-            <p className="mt-0.5 truncate text-[13px] leading-5 text-muted">{entity.description}</p>
-          )}
-        </div>
+        <RowName
+          entityKey={entity.key}
+          namespace={props.namespace}
+          description={getPlainLine(entity.description)}
+          badges={
+            <>
+              {type === "variable" && entity.isComposed && <Badge>composed</Badge>}
+              <RowBadges entity={entity} />
+            </>
+          }
+        />
       </div>
       {props.columns.map((column) => (
         <span
           key={column.label}
-          className={`${column.className} shrink-0 truncate text-[13px] text-muted`}
+          className={`${column.className} shrink-0 truncate text-[13px] leading-5 text-muted`}
         >
           <ColumnValue column={column} entity={entity} />
         </span>
@@ -819,7 +923,12 @@ const TEST_KIND_LABELS: Record<string, string> = {
   query: "Query",
 };
 
-function TestListRow(props: { entity: EntitySummary; setKey?: string; when: React.ReactNode }) {
+function TestListRow(props: {
+  entity: EntitySummary;
+  setKey?: string;
+  when: React.ReactNode;
+  namespace?: string;
+}) {
   const { entity } = props;
   const kind = entity.testKind;
   const count = entity.assertionCount ?? 0;
@@ -830,13 +939,13 @@ function TestListRow(props: { entity: EntitySummary; setKey?: string; when: Reac
     (entity.key === entity.testSubject || entity.key.endsWith(`.${entity.testSubject}`)),
   );
   const summary =
-    entity.description ||
+    getPlainLine(entity.description) ||
     (kind === "scenario"
       ? "Standalone scenario"
       : subjectIsInKey
         ? undefined
         : `Tests ${TEST_KIND_LABELS[kind || ""]?.toLowerCase() || "entity"} ${entity.testSubject || ""}`);
-  // A whole spec result reads as one badge, such as "✓ 13 cases passed". Any caveats follow.
+  // A whole spec result reads as one status, such as "✓ 13 cases passed". Any caveats follow.
   const [outcome, ...caveats] = (entity.testReportStatus || "").split(". ");
   const details = entity.testPassed === undefined ? entity.testReportStatus : caveats.join(". ");
 
@@ -845,61 +954,170 @@ function TestListRow(props: { entity: EntitySummary; setKey?: string; when: Reac
       to={getEntityRoute("test", entity.key, props.setKey)}
       onMouseEnter={() => prefetchEntityDetail("test", entity.key, props.setKey)}
       onFocus={() => prefetchEntityDetail("test", entity.key, props.setKey)}
+      data-row=""
       className={LIST_ROW_CLASS}
     >
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <EntityKey value={entity.key} className="font-mono text-[13px] font-medium text-text" />
-          {kind && <Badge>{TEST_KIND_LABELS[kind]}</Badge>}
-          {entity.testPassed !== undefined && (
-            <Badge tone={entity.testPassed ? "success" : "danger"}>
-              <Icon name={entity.testPassed ? "check" : "close"} className="h-3 w-3" />
-              {outcome || (entity.testPassed ? "Passed" : "Failed")}
-            </Badge>
-          )}
-        </div>
-        {summary && <p className="mt-0.5 truncate text-[13px] leading-5 text-muted">{summary}</p>}
-        {details && <p className="mt-0.5 text-xs leading-5 text-muted">{details}</p>}
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <KindIcon
+          kind={kind && kind in KIND_ICONS ? (kind as "feature") : "test"}
+          className="mt-0.5 h-4 w-4 text-faint"
+        />
+        <RowName
+          entityKey={entity.key}
+          namespace={props.namespace}
+          description={[summary, details].filter(Boolean).join(". ") || undefined}
+        />
       </div>
-      <span className="hidden w-32 shrink-0 text-[13px] text-muted @xl:block">
-        {count} {count === 1 ? unit : `${unit}s`}
+      {entity.testPassed !== undefined && (
+        <span
+          className={`flex shrink-0 items-center gap-1.5 text-[13px] leading-5 ${entity.testPassed ? "text-success" : "text-danger"}`}
+        >
+          <Icon name={entity.testPassed ? "check" : "close"} className="h-3.5 w-3.5" />
+          {outcome || (entity.testPassed ? "Passed" : "Failed")}
+        </span>
+      )}
+      <span
+        title={`${count} ${count === 1 ? unit : `${unit}s`}`}
+        className="hidden w-16 shrink-0 text-right text-[13px] tabular-nums leading-5 text-muted @xl:block"
+      >
+        {count}
+        <span className="sr-only"> {count === 1 ? unit : `${unit}s`}</span>
       </span>
       {props.when}
     </Link>
   );
 }
 
+/** The kinds of tests that are definitions with an icon of their own */
+const KIND_ICONS: Record<string, true> = { feature: true, segment: true, variable: true };
+
 const ROW_DATE_LABELS: Record<RowDate, string> = {
-  lastModified: "Last modified",
+  lastModified: "Modified",
   created: "Created",
 };
 
-/**
- * Who made the commit a row shows, as an avatar named on hover, and when, to the minute: the
- * last change, or the one that created it when the list is sorted by that.
- */
-function RowCommit(props: { entity: EntitySummary; date: RowDate }) {
+/** When the commit a row is about was made: its last change, or the one that created it */
+function RowDateValue(props: { entity: EntitySummary; date: RowDate }) {
   const commit = props.entity[props.date];
 
-  if (!commit) return null;
-
-  const formatted = formatDateTime(commit.timestamp);
-
   return (
-    // The avatar sits last, on the row's right edge, so avatars line up in one column
-    // however long each timestamp is.
-    <span className="inline-flex items-center gap-2">
-      <time
-        dateTime={commit.timestamp}
-        title={`${ROW_DATE_LABELS[props.date]} ${formatFullTimestamp(commit.timestamp)} by ${commit.author}`}
-        className="tabular-nums"
-      >
-        {formatted}
-      </time>
-      <AuthorAvatar name={commit.author} />
+    <span className={`${DATE_COLUMN_CLASS} text-[13px] tabular-nums leading-5 text-muted`}>
+      {commit && (
+        <time
+          dateTime={commit.timestamp}
+          title={`${ROW_DATE_LABELS[props.date]} ${formatFullTimestamp(commit.timestamp)} by ${commit.author}`}
+        >
+          {formatRelative(commit.timestamp)}
+        </time>
+      )}
     </span>
   );
 }
+
+/** Rows under one namespace, or those outside any, which come first and need no heading */
+export interface ListGroup {
+  /** Its first part with the character after it, such as `accounts.` */
+  namespace?: string;
+  entities: EntitySummary[];
+}
+
+/** Below this a list fits on a screen, where headings would only push rows off it */
+const GROUPED_FROM = 12;
+
+/**
+ * A list by name split by the first part of its keys, when most keys have one. Other orders
+ * would scatter a namespace over many groups, so they stay one list.
+ */
+export function getListGroups(
+  entities: EntitySummary[],
+  sortOrder: SortOrder,
+  namespaceCharacter: string | undefined,
+): ListGroup[] {
+  const whole = [{ entities }];
+  if (!namespaceCharacter || entities.length < GROUPED_FROM) return whole;
+  if (sortOrder !== "name" && sortOrder !== "-name") return whole;
+
+  const groups = new Map<string, EntitySummary[]>();
+  const outside: EntitySummary[] = [];
+  for (const entity of entities) {
+    const end = entity.key.indexOf(namespaceCharacter);
+    if (end <= 0) {
+      outside.push(entity);
+      continue;
+    }
+    const namespace = entity.key.slice(0, end + namespaceCharacter.length);
+    const group = groups.get(namespace);
+    if (group) group.push(entity);
+    else groups.set(namespace, [entity]);
+  }
+  // A few namespaces of one or two keys each would be headings with nothing under them
+  if (groups.size < 2 || outside.length > entities.length / 2) return whole;
+  if ((entities.length - outside.length) / groups.size < 2) return whole;
+  return [
+    ...(outside.length ? [{ entities: outside }] : []),
+    ...[...groups].map(([namespace, grouped]) => ({ namespace, entities: grouped })),
+  ];
+}
+
+/** Arrow keys, or j and k, move between rows, from the page as well as from a row */
+function useRowKeys(ref: React.RefObject<HTMLElement | null>) {
+  React.useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      const target = event.target as HTMLElement;
+      const onRow = target.hasAttribute?.("data-row");
+      const step =
+        event.key === "j" || (onRow && event.key === "ArrowDown")
+          ? 1
+          : event.key === "k" || (onRow && event.key === "ArrowUp")
+            ? -1
+            : 0;
+      if (!step || (!onRow && target !== document.body && target.id !== "main-content")) return;
+      const rows = [...(ref.current?.querySelectorAll<HTMLElement>("[data-row]") || [])];
+      const current = rows.indexOf(target);
+      const next = rows[current === -1 ? 0 : current + step];
+      if (!next) return;
+      event.preventDefault();
+      next.focus({ preventScroll: true });
+      next.scrollIntoView({ block: "nearest" });
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [ref]);
+}
+
+/** What each type is for, for a project that has none of it yet */
+const TYPE_INTRODUCTIONS: Record<CatalogEntityType, { text: string; docs: string }> = {
+  feature: {
+    text: "Features turn functionality on for the right users, with variations and variables of their own.",
+    docs: "features",
+  },
+  variable: {
+    text: "Global variables hold configuration that belongs to no single feature, and change by context as features do.",
+    docs: "global-variables",
+  },
+  attribute: {
+    text: "Attributes describe the context applications pass, such as a country or a plan.",
+    docs: "attributes",
+  },
+  segment: {
+    text: "Segments name a group of users once, so that rules can share it.",
+    docs: "segments",
+  },
+  target: {
+    text: "Targets decide which definitions go into the datafile each application loads.",
+    docs: "targets",
+  },
+  schema: {
+    text: "Schemas describe the shape of values, for variables and forms alike.",
+    docs: "schemas",
+  },
+  test: {
+    text: "Tests check what users get before a change is merged.",
+    docs: "testing",
+  },
+};
 
 function sortValues(values?: string[]) {
   return Array.from(new Set(values || [])).sort((left, right) => left.localeCompare(right));
@@ -935,16 +1153,18 @@ function SearchControls(props: {
       <SearchField
         value={props.query}
         onChange={(event) => setQuery(event.target.value, true)}
-        placeholder={`Search ${props.label.toLowerCase()}...`}
-        className="w-full @3xl:mr-2 @3xl:w-80"
+        placeholder={`Search ${props.label.toLowerCase()}…`}
+        className="w-full @3xl:mr-3 @3xl:w-72"
       />
       <FilterMenus
         query={props.query}
         chips={props.chips}
         onChange={setQuery}
         countMatches={props.countMatches}
+        // Buttons without an edge line up with the page by their text, also where they wrap
+        className="-ml-2"
       />
-      <div className="ml-auto">{props.sort}</div>
+      <div className="-mr-2 ml-auto">{props.sort}</div>
     </div>
   );
 }
@@ -966,32 +1186,40 @@ export function ListPage() {
   const listQuery = React.useDeferredValue(query);
   const sortOrder = getSortOrder(searchParams.get("sort"));
   const listType = isEntityPath(entityPath) ? entityPathToType[entityPath] : undefined;
+  const { environments } = manifest.projectConfig;
   const filtered = React.useMemo(
     () =>
       index && listType
         ? getListEntities(index.entities[listType] || [], listQuery, sortOrder, {
             index,
             type: listType,
+            environments,
           })
         : [],
-    [index, listType, listQuery, sortOrder],
+    [index, listType, listQuery, sortOrder, environments],
   );
   const filterChips = React.useMemo(
-    () => (index && isEntityPath(entityPath) ? getFilterChips(index, entityPath) : []),
-    [index, entityPath],
+    () =>
+      index && isEntityPath(entityPath) ? getFilterChips(index, entityPath, environments) : [],
+    [index, entityPath, environments],
   );
   const columns = React.useMemo(
-    () => (index && listType ? getListColumns(listType, index.entities[listType] || []) : []),
-    [index, listType],
+    () =>
+      index && listType
+        ? getListColumns(listType, index.entities[listType] || [], environments)
+        : [],
+    [index, listType, environments],
   );
+  const rowsRef = React.useRef<HTMLDivElement | null>(null);
+  useRowKeys(rowsRef);
   const countMatches = React.useCallback(
     (countQuery: string) =>
       index && listType
         ? (index.entities[listType] || []).filter(
-            createQueryMatcher(countQuery, { index, type: listType }),
+            createQueryMatcher(countQuery, { index, type: listType, environments }),
           ).length
         : 0,
-    [index, listType],
+    [index, listType, environments],
   );
   const unknownQualifiers = React.useMemo(() => getUnknownQualifiers(listQuery), [listQuery]);
   const location = useLocation();
@@ -1041,17 +1269,27 @@ export function ListPage() {
   const hasTimestamps = visible.some((entity) => entity[rowDate]);
 
   const total = index.entities[type].length;
-  const noun = entityLabels[type][total === 1 ? "singular" : "plural"].toLowerCase();
+  const plural = entityLabels[type].plural.toLowerCase();
+  // Features keep a column with a heading at every width
+  const headed = type === "feature";
+  const groups = getListGroups(visible, sortOrder, manifest.projectConfig.namespaceCharacter);
+  const setSearch = (key: string, value?: string) =>
+    setSearchParams(setSearchParam(searchParams, key, value), { replace: true });
 
   return (
     <div>
       <PageHeader
         title={entityLabels[type].plural}
-        description={
-          filtered.length === total ? `${total} ${noun}` : `${filtered.length} of ${total} ${noun}`
+        count={
+          total === 0
+            ? undefined
+            : filtered.length === total
+              ? total
+              : `${filtered.length} of ${total}`
         }
         actions={
-          QUERY_TYPES.has(type) && (
+          QUERY_TYPES.has(type) &&
+          total > 0 && (
             <Link
               to={queryHref(
                 getBasePath(setKey && decodeRouteSegment(setKey)),
@@ -1074,46 +1312,31 @@ export function ListPage() {
       )}
 
       <div className="@container">
-        <div className="page-x pb-4">
-          <SearchControls
-            query={query}
-            label={entityLabels[type].plural}
-            chips={filterChips}
-            countMatches={countMatches}
-            sort={
-              <label className="relative inline-flex h-8 w-fit max-w-full items-center gap-1.5 rounded-md pl-2 pr-7 text-[13px] text-muted transition-colors hover:bg-raised focus-within:ring-2 focus-within:ring-accent">
-                <Icon name="sort" className="h-3.5 w-3.5 text-faint" />
-                <select
+        {total > 0 && (
+          <div className="page-x pb-3">
+            <SearchControls
+              query={query}
+              label={entityLabels[type].plural}
+              chips={filterChips}
+              countMatches={countMatches}
+              sort={
+                <SelectMenu
+                  label="Sort order"
+                  icon="sort"
+                  align="right"
                   value={sortOrder}
-                  onChange={(event) =>
-                    setSearchParams(
-                      setSearchParam(
-                        searchParams,
-                        "sort",
-                        event.target.value === "name" ? undefined : event.target.value,
-                      ),
-                      { replace: true },
-                    )
-                  }
-                  aria-label="Sort order"
-                  className="-mr-7 cursor-pointer appearance-none bg-transparent pr-7 [field-sizing:content] font-medium text-text outline-none [&>option]:bg-surface [&>option]:text-text"
-                >
-                  {(Object.keys(SORT_LABELS) as SortOrder[]).map((order) => (
-                    <option key={order} value={order}>
-                      {SORT_LABELS[order]}
-                    </option>
-                  ))}
-                </select>
-                <Icon
-                  name="chevronDown"
-                  className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-faint"
+                  options={(Object.keys(SORT_LABELS) as SortOrder[]).map((order) => ({
+                    value: order,
+                    label: SORT_LABELS[order],
+                  }))}
+                  onChange={(order) => setSearch("sort", order === "name" ? undefined : order)}
                 />
-              </label>
-            }
-            searchParams={searchParams}
-            setSearchParams={setSearchParams}
-          />
-        </div>
+              }
+              searchParams={searchParams}
+              setSearchParams={setSearchParams}
+            />
+          </div>
+        )}
 
         {unknownQualifiers.length > 0 && (
           <div className="page-x">
@@ -1123,15 +1346,38 @@ export function ListPage() {
 
         {filtered.length === 0 && (
           <div className="page-x">
-            {query.trim().toLowerCase() === "without:usage" && USAGE_OWNERS[type] ? (
+            {total === 0 ? (
               <EmptyState
-                title={`No unused ${entityLabels[type].plural.toLowerCase()}`}
+                kind={type}
+                title={`No ${plural} yet`}
+                description={TYPE_INTRODUCTIONS[type].text}
+                action={
+                  <a
+                    href={`https://featurevisor.com/docs/${TYPE_INTRODUCTIONS[type].docs}/`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={BUTTON_CLASS}
+                  >
+                    Read about {plural}
+                    <Icon name="external" className="h-3.5 w-3.5 text-faint" />
+                  </a>
+                }
+              />
+            ) : query.trim().toLowerCase() === "without:usage" && USAGE_OWNERS[type] ? (
+              <EmptyState
+                title={`No unused ${plural}`}
                 description={`Every one is used by ${USAGE_OWNERS[type]}.`}
+                action={<Button onClick={() => setSearch("q")}>Show all {plural}</Button>}
               />
             ) : (
               <EmptyState
-                title="No results found"
+                title={
+                  <>
+                    No {plural} match <span className="font-mono text-[13px]">{query.trim()}</span>
+                  </>
+                }
                 description="Try a shorter search, or fewer filters."
+                action={<Button onClick={() => setSearch("q")}>Clear search</Button>}
               />
             )}
           </div>
@@ -1139,29 +1385,49 @@ export function ListPage() {
 
         {visible.length > 0 && (
           // The headings stay in view below the top bar, since a long list outgrows the screen
-          <div className="page-x caption sticky top-13 z-10 hidden items-center gap-6 border-b border-border bg-surface py-2 @lg:flex">
-            <span className="flex-1">Name</span>
-            {type === "test" && <span className="hidden w-32 shrink-0 @xl:block">Cases</span>}
+          <div
+            className={`page-x caption sticky top-13 z-10 h-9 items-center gap-4 border-b border-border bg-surface @lg:flex @lg:gap-6 ${headed ? "flex" : "hidden"}`}
+          >
+            <span className={type === "feature" ? "flex-1 pl-5" : "flex-1"}>Name</span>
+            {type === "test" && (
+              <span className="hidden w-16 shrink-0 text-right @xl:block">Cases</span>
+            )}
             {columns.map((column) => (
-              <span key={column.label} className={`${column.className} shrink-0`}>
+              <span key={column.label} className={`${column.className} shrink-0 truncate`}>
                 {column.label}
               </span>
             ))}
-            <span className={`${DATE_COLUMN_CLASS} shrink-0 justify-end pr-7`}>
-              {hasTimestamps && ROW_DATE_LABELS[rowDate]}
-            </span>
+            <span className={DATE_COLUMN_CLASS}>{hasTimestamps && ROW_DATE_LABELS[rowDate]}</span>
           </div>
         )}
-        <div className="divide-y divide-border/60">
-          {visible.map((entity) => (
-            <ListRow
-              key={entity.key}
-              entity={entity}
-              type={type}
-              setKey={setKey}
-              columns={columns}
-              date={rowDate}
-            />
+        <div ref={rowsRef}>
+          {groups.map((group) => (
+            <section key={group.namespace || ""} aria-label={group.namespace}>
+              {group.namespace && (
+                <h2
+                  translate="no"
+                  className={`page-x sticky z-[9] flex h-9 items-center gap-2 border-b border-border/60 bg-surface font-mono text-xs font-medium text-text @lg:top-22 ${headed ? "top-22" : "top-13"}`}
+                >
+                  {group.namespace.slice(0, -1)}
+                  <span className="font-sans font-normal tabular-nums text-faint">
+                    {group.entities.length}
+                  </span>
+                </h2>
+              )}
+              <div className="divide-y divide-border/60 border-b border-border/60 empty:hidden">
+                {group.entities.map((entity) => (
+                  <ListRow
+                    key={entity.key}
+                    entity={entity}
+                    type={type}
+                    setKey={setKey}
+                    columns={columns}
+                    date={rowDate}
+                    namespace={group.namespace}
+                  />
+                ))}
+              </div>
+            </section>
           ))}
         </div>
       </div>
@@ -1172,7 +1438,7 @@ export function ListPage() {
             Showing the first {visible.length} of {filtered.length}
           </p>
           <Button onClick={() => setLoadAll(true)}>
-            Load all {filtered.length} {entityLabels[type].plural.toLowerCase()}
+            Load all {filtered.length} {plural}
           </Button>
         </div>
       )}

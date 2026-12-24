@@ -1,0 +1,151 @@
+import { Link } from "react-router-dom";
+
+import { CompactValue } from "../../components/compactValue";
+import { EntityKey, OverviewSection } from "../../components/ui";
+import { rootVariableKey } from "../../components/variations";
+import { getInheritedFrom, withInherited } from "../../environmentInheritance";
+import { sortEnvironmentKeys } from "../../environmentOrder";
+import type { EntityDetail } from "../../types";
+import { useInheritEnvironments } from "./environments";
+import { describeWho } from "./rollout";
+import { getEnvironmentMap } from "./shared";
+
+interface OverrideRow {
+  key?: string;
+  conditions?: unknown;
+  value?: unknown;
+  mutate?: unknown;
+  overrides?: unknown[];
+}
+
+/** Overrides an environment shows before the rest are left to the Overrides tab */
+const OVERRIDE_LIMIT = 6;
+
+/**
+ * Who gets which value of a variable, an environment after another as a change travels: each
+ * override in the order it is checked, and at last the default, for whoever none of them matches.
+ */
+export function ValuesOverview(props: { detail: EntityDetail }) {
+  const entity = props.detail.entity as Record<string, unknown>;
+  const inherit = useInheritEnvironments();
+  const lists = getEnvironmentMap(
+    Array.isArray(entity.overrides)
+      ? entity.overrides
+      : withInherited(entity.overrides as Record<string, unknown> | undefined, inherit),
+  ).sort(([left], [right]) => sortEnvironmentKeys(left || "", right || ""));
+
+  if (!lists.some(([, rows]) => Array.isArray(rows) && rows.length > 0)) return null;
+
+  return (
+    <OverviewSection
+      title="Who gets what"
+      action={
+        <Link to="overrides" className="text-[13px] text-primary hover:underline">
+          All overrides
+        </Link>
+      }
+    >
+      <div className="card @container divide-y divide-border">
+        {lists.map(([environment, value]) => {
+          const rows = (Array.isArray(value) ? value : []) as OverrideRow[];
+          const path = environment ? `overrides/${environment}` : "overrides";
+          const inheritedFrom = getInheritedFrom(entity.overrides, environment, inherit);
+          // One for everyone leaves nobody for the default
+          const reachesDefault = !rows.some((row) => describeWho(row, 0) === "Everyone");
+
+          return (
+            <section
+              key={environment || "all"}
+              aria-label={environment}
+              className="grid gap-x-8 gap-y-2 p-4 @2xl:grid-cols-[7rem_minmax(0,1fr)]"
+            >
+              {environment ? (
+                <div className="leading-6">
+                  <Link
+                    to={path}
+                    translate="no"
+                    className="block truncate rounded font-mono text-[13px] font-medium text-text outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    {environment}
+                  </Link>
+                  {inheritedFrom && (
+                    <span className="block text-xs leading-5 text-muted">From {inheritedFrom}</span>
+                  )}
+                </div>
+              ) : (
+                <span className="text-[13px] leading-6 text-muted">All users</span>
+              )}
+              <ol className="min-w-0 space-y-1.5">
+                {rows.slice(0, OVERRIDE_LIMIT).map((row, index) => (
+                  <Row
+                    key={row.key || index}
+                    name={<EntityKey value={String(row.key || `#${index + 1}`)} />}
+                    who={describeWho(row, index)}
+                  >
+                    <OverrideValue row={row} />
+                  </Row>
+                ))}
+                {rows.length > OVERRIDE_LIMIT && (
+                  <li>
+                    <Link to={path} className="text-[13px] leading-6 text-primary hover:underline">
+                      {rows.length - OVERRIDE_LIMIT} more{" "}
+                      {rows.length - OVERRIDE_LIMIT === 1 ? "override" : "overrides"}
+                    </Link>
+                  </li>
+                )}
+                {reachesDefault && entity.compose === undefined && (
+                  <Row
+                    name={<span className="font-sans text-faint">Default</span>}
+                    who={rows.length === 0 ? "Everyone" : "Everyone else"}
+                  >
+                    <CompactValue value={entity.defaultValue} />
+                  </Row>
+                )}
+              </ol>
+            </section>
+          );
+        })}
+      </div>
+    </OverviewSection>
+  );
+}
+
+function Row(props: { name: React.ReactNode; who?: string; children: React.ReactNode }) {
+  return (
+    <li className="grid gap-x-4 text-[13px] leading-6 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,1.3fr)_minmax(0,1.6fr)]">
+      <span className="min-w-0 font-mono text-text [overflow-wrap:anywhere]">{props.name}</span>
+      <span title={props.who} className="min-w-0 truncate text-muted">
+        {props.who}
+      </span>
+      <span className="min-w-0 truncate text-text">{props.children}</span>
+    </li>
+  );
+}
+
+function OverrideValue(props: { row: OverrideRow }) {
+  const { row } = props;
+  const nested = row.overrides?.length || 0;
+  const changed =
+    row.mutate && typeof row.mutate === "object"
+      ? [...new Set(Object.keys(row.mutate).map(rootVariableKey))]
+      : [];
+
+  return (
+    <>
+      {row.value !== undefined ? (
+        <CompactValue value={row.value} />
+      ) : row.mutate !== undefined ? (
+        <>
+          <span className="text-muted">changes</span>{" "}
+          <span className="font-mono text-xs">{changed.join(", ") || "it"}</span>
+        </>
+      ) : null}
+      {nested > 0 && (
+        <span className="text-muted">
+          {row.value !== undefined || row.mutate !== undefined ? ", then " : ""}
+          {nested} nested {nested === 1 ? "override" : "overrides"}
+        </span>
+      )}
+    </>
+  );
+}

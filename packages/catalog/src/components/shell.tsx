@@ -15,11 +15,11 @@ import {
   sortSetKeys,
 } from "../entityTypes";
 import { useCatalog } from "../context/CatalogContext";
-import { GlobalSearch } from "./search";
+import { GlobalSearch, type Command } from "./search";
 import { KeyboardShortcuts } from "./shortcuts";
 import { ScrollRestoration } from "./scrollRestoration";
 import { Icon, KindIcon, type IconName, type Kind } from "./icons";
-import { MENU_ITEM_CLASS, POPOVER_CLASS, useMenu } from "./menu";
+import { MENU_ITEM_CLASS, POPOVER_CLASS, SelectMenu, useMenu } from "./menu";
 import { getThemePreference, setThemePreference, type ThemePreference } from "../theme";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { recallListSearch } from "../listMemory";
@@ -183,10 +183,10 @@ const FOCUS_RING = "outline-none focus-visible:ring-2 focus-visible:ring-accent"
 
 function navItemClass(isActive: boolean, empty: boolean, collapsed: boolean) {
   return [
-    "group flex h-8 items-center rounded-md text-[13px] font-medium transition-colors",
+    "group flex h-7.5 items-center rounded-md text-[13px] transition-colors",
     FOCUS_RING,
     collapsed ? "w-8 justify-center" : "gap-2.5 px-2",
-    isActive ? "bg-raised text-text" : "text-muted hover:bg-raised/50 hover:text-text",
+    isActive ? "bg-raised font-medium text-text" : "text-muted hover:bg-raised/50 hover:text-text",
     // Sections with nothing in them stay reachable but recede.
     empty && !isActive ? "text-faint hover:text-text" : "",
   ].join(" ");
@@ -218,15 +218,13 @@ function SidebarNav(props: { setKey?: string; collapsed: boolean }) {
                   <span className={props.collapsed ? "sr-only" : "min-w-0 flex-1 truncate"}>
                     {item.label}
                   </span>
-                  {!props.collapsed && typeof item.count === "number" && (
+                  {!props.collapsed && Boolean(item.count) && (
                     <span className="text-xs font-normal tabular-nums text-faint">
                       {item.count}
                     </span>
                   )}
                   {!props.collapsed && item.badge && (
-                    <span className="rounded border border-edge px-1 text-[11px] font-medium leading-4 text-faint">
-                      {item.badge}
-                    </span>
+                    <span className="text-xs font-normal text-faint">{item.badge}</span>
                   )}
                 </>
               )}
@@ -265,7 +263,7 @@ function RecentlyViewed(props: { setKey?: string }) {
               to={getEntityRoute(item.type, item.key, props.setKey)}
               title={`${entityLabels[item.type].singular} ${item.key}`}
               className={({ isActive }) =>
-                `group flex h-7 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors ${FOCUS_RING} ${
+                `group flex h-7.5 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors ${FOCUS_RING} ${
                   isActive ? "text-text" : "text-muted hover:bg-raised/50 hover:text-text"
                 }`
               }
@@ -349,7 +347,6 @@ function SetSwitcher(props: { currentSetKey?: string }) {
   const { manifest } = useCatalog();
   const location = useLocation();
   const navigate = useNavigate();
-  const setSelectId = React.useId();
   const setKeys = sortSetKeys(manifest.setKeys);
   const selectedSetKey = props.currentSetKey || setKeys[0] || "";
 
@@ -358,32 +355,21 @@ function SetSwitcher(props: { currentSetKey?: string }) {
   }
 
   return (
-    // The select covers the whole control, so a click anywhere on it opens the list
-    <label
-      htmlFor={setSelectId}
-      className="relative mb-4 flex h-9 items-center gap-2 rounded-md border border-border bg-surface px-2.5 transition-colors hover:border-edge focus-within:ring-2 focus-within:ring-accent"
-    >
-      <span className="text-xs text-faint">Set</span>
-      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text">
-        {selectedSetKey}
-      </span>
-      <Icon name="chevronDown" className="h-3.5 w-3.5 text-faint" />
-      <select
-        id={setSelectId}
+    <div className="mb-4">
+      <SelectMenu
+        label="Switch catalog set"
         value={selectedSetKey}
-        onChange={async (event) => {
-          navigate(await getSetSwitchPath(location.pathname, event.target.value));
-        }}
-        className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0 [&>option]:bg-surface [&>option]:text-text"
-        aria-label="Switch catalog set"
+        options={setKeys.map((setKey) => ({ value: setKey, label: setKey }))}
+        onChange={async (setKey) => navigate(await getSetSwitchPath(location.pathname, setKey))}
+        className="w-full border border-border bg-surface px-2.5 hover:border-edge aria-expanded:border-edge"
+        menuClassName="w-full"
       >
-        {setKeys.map((setKey) => (
-          <option key={setKey} value={setKey}>
-            {setKey}
-          </option>
-        ))}
-      </select>
-    </label>
+        <span className="text-xs text-faint">Set</span>
+        <span className="min-w-0 flex-1 truncate text-left font-medium text-text">
+          {selectedSetKey}
+        </span>
+      </SelectMenu>
+    </div>
   );
 }
 
@@ -438,7 +424,7 @@ function SidebarDrawer(props: { setKey?: string; showNav: boolean; onClose: () =
 
   return (
     <div className="fixed inset-0 z-50 lg:hidden" onKeyDown={onKeyDown}>
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="fade-in absolute inset-0 bg-black/50" onClick={onClose} />
       <div
         ref={panelRef}
         role="dialog"
@@ -482,8 +468,11 @@ const THEMES: Array<{ value: ThemePreference; label: string; icon: IconName }> =
 ];
 
 /** Dark, light or as the system says. The choice is remembered in this browser only. */
-function ThemeMenu() {
-  const [preference, setPreference] = React.useState<ThemePreference>(() => getThemePreference());
+function ThemeMenu(props: {
+  preference: ThemePreference;
+  onChange: (preference: ThemePreference) => void;
+}) {
+  const { preference } = props;
   const menu = useMenu("Theme");
   const current = THEMES.find((theme) => theme.value === preference) || THEMES[0];
 
@@ -508,8 +497,7 @@ function ThemeMenu() {
               aria-checked={preference === theme.value}
               tabIndex={-1}
               onClick={() => {
-                setThemePreference(theme.value);
-                setPreference(theme.value);
+                props.onChange(theme.value);
                 menu.close(true);
               }}
               className={`${MENU_ITEM_CLASS} aria-checked:text-text`}
@@ -570,7 +558,9 @@ function Breadcrumbs(props: { setKey?: string }) {
     ? entityLabels[entityPathToType[section as EntityPath]].plural
     : PAGE_LABELS[section || ""];
 
-  if (!label) return <span className="truncate text-[13px] font-medium text-text">Overview</span>;
+  if (!label) {
+    return <span className="block truncate text-[13px] font-medium text-text">Overview</span>;
+  }
 
   // useLocation keeps the URL encoding, unlike useParams which also restores encoded slashes.
   const entityKey = key && decodeRouteSegment(key).replace(/%2F/g, "/");
@@ -653,6 +643,48 @@ export function AppShell(props: { children: React.ReactNode }) {
     }
   }
 
+  const [theme, setTheme] = React.useState<ThemePreference>(() => getThemePreference());
+  const chooseTheme = React.useCallback((preference: ThemePreference) => {
+    setThemePreference(preference);
+    setTheme(preference);
+  }, []);
+  const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
+  const navigate = useNavigate();
+  // The palette lists these only while it is open, so they need no memo of their own
+  const commands: Command[] = [
+    ...manifest.setKeys
+      .filter((key) => key !== setKey)
+      .map((key) => ({
+        label: `Switch to set ${key}`,
+        icon: "arrowRight" as const,
+        run: () => {
+          getSetSwitchPath(location.pathname, key).then((path) => navigate(path));
+        },
+      })),
+    ...THEMES.filter((item) => item.value !== theme).map((item) => ({
+      label: `Theme: ${item.label.toLowerCase()}`,
+      icon: item.icon,
+      run: () => chooseTheme(item.value),
+    })),
+    {
+      label: collapsed ? "Expand the sidebar" : "Collapse the sidebar",
+      icon: "sidebar",
+      keys: ["["],
+      run: toggleSidebar,
+    },
+    {
+      label: "Keyboard shortcuts",
+      icon: "keyboard",
+      keys: ["?"],
+      run: () => setShortcutsOpen(true),
+    },
+    {
+      label: "Documentation",
+      icon: "book",
+      run: () => window.open(DOCUMENTATION_URL, "_blank", "noreferrer"),
+    },
+  ];
+
   return (
     <div className="min-h-screen">
       <a
@@ -666,7 +698,12 @@ export function AppShell(props: { children: React.ReactNode }) {
       >
         Skip to content
       </a>
-      <KeyboardShortcuts setKey={setKey} onToggleSidebar={toggleSidebar} />
+      <KeyboardShortcuts
+        setKey={setKey}
+        onToggleSidebar={toggleSidebar}
+        open={shortcutsOpen}
+        setOpen={setShortcutsOpen}
+      />
       <ScrollRestoration />
 
       {/* The sidebar and the top bar stay dark in the light theme, and only the page changes */}
@@ -704,8 +741,8 @@ export function AppShell(props: { children: React.ReactNode }) {
           <div className="ml-1 mr-2 min-w-0 flex-1">
             <Breadcrumbs setKey={setKey} />
           </div>
-          <GlobalSearch />
-          <ThemeMenu />
+          <GlobalSearch commands={commands} />
+          <ThemeMenu preference={theme} onChange={chooseTheme} />
           <RepositoryLink />
           <PageEdge />
         </header>

@@ -10,17 +10,18 @@ import {
 } from "../../components/trees";
 import { isNode, mutateEntries, walkSchemaNodes } from "../../components/schemaNodes";
 import type { Node } from "../../components/schemaNodes";
-import { VariableValueView } from "../../components/variables";
+import { MutationEntry } from "../../components/mutations";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import { getEntityRoute } from "../../entityTypes";
 import { getEmbeddedByEnvironment } from "../../environmentInheritance";
 import { RulePermalink, slugifyFragment, useEntityDetail, useScrollToHash } from "./shared";
 import {
+  EnvironmentCount,
   EnvironmentPills,
-  sortEnvironmentKeys,
   useInheritEnvironments,
   useSelectedEnvironment,
 } from "./environments";
+import { sortEnvironmentKeys } from "../../environmentOrder";
 
 /**
  * For a schema that embeds, the schema an environment embeds: its key, the
@@ -175,15 +176,8 @@ function Changes(props: { mutate: unknown }) {
   return (
     <ul className="space-y-1.5">
       {changes.map(([path, value], index) => (
-        // As the file writes it, `path: value`, with a structured value below its path.
-        <li key={index} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          <code className="font-mono text-xs leading-5 text-text [overflow-wrap:anywhere]">
-            {path}
-            <span className="text-faint">:</span>
-          </code>
-          <div className="min-w-0 max-w-full">
-            <VariableValueView value={value} />
-          </div>
+        <li key={index}>
+          <MutationEntry path={path} value={value} />
         </li>
       ))}
     </ul>
@@ -404,6 +398,15 @@ export function SchemaMutationsTab() {
               base="mutations"
               environments={environments}
               selectedEnvironment={selected}
+              detailOf={
+                embeds
+                  ? undefined
+                  : (environment) => (
+                      <EnvironmentCount
+                        rows={rootListFor(byEnvironment, environment, inherit).list}
+                      />
+                    )
+              }
             />
             {embeds && (
               <EmbeddedSchemaLine
@@ -490,6 +493,15 @@ export function SchemaIssuesTab() {
               base="issues"
               environments={environments}
               selectedEnvironment={selected}
+              detailOf={
+                embeds
+                  ? undefined
+                  : (environment) => (
+                      <EnvironmentCount
+                        rows={rootListFor(byEnvironment, environment, inherit).list}
+                      />
+                    )
+              }
             />
             {embeds && (
               <EmbeddedSchemaLine

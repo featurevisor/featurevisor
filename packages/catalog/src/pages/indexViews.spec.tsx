@@ -88,8 +88,8 @@ describe("Catalog index views", () => {
     expect(keys("type:object with:composition")).toEqual(["screen"]);
     expect(keys("without:composition")).toEqual(["legacy", "settings"]);
     expect(render("/variables?q=with%3Acomposition")).not.toContain(">settings<");
-    expect(textContent(render("/variables?q=with%3Acomposition"))).toContain("1 of 3 variables");
-    expect(textContent(render("/variables?q=missing"))).toContain("0 of 3 variables");
+    expect(textContent(render("/variables?q=with%3Acomposition"))).toContain("Variables1 of 3");
+    expect(textContent(render("/variables?q=missing"))).toContain("Variables0 of 3");
     withIndex({ variable: [entities[1]] });
     expect(
       getFilterChips(mockIndex as CatalogIndex, "variables").map((chip) => chip.token),
@@ -160,10 +160,10 @@ describe("Catalog index views", () => {
       ],
     });
     const filtered = render("/variables?q=type%3Aobject");
-    expect(textContent(filtered)).toContain("1001 of 1002 variables");
+    expect(textContent(filtered)).toContain("Variables1001 of 1002");
     expect(textContent(filtered)).toContain("Showing the first 1000 of 1001");
     expect(textContent(filtered)).toContain("Load all 1001 variables");
-    expect(textContent(render("/variables"))).toContain("1002 variables");
+    expect(textContent(render("/variables"))).toContain("Variables1002");
     expect(textContent(render("/variables"))).toContain("Showing the first 1000 of 1002");
   });
 
@@ -180,13 +180,13 @@ describe("Catalog index views", () => {
     });
 
     const modified = render("/features?sort=modified");
-    expect(textContent(modified)).toContain("Last modified");
+    expect(textContent(modified)).toContain("Modified");
     expect(modified).toContain('dateTime="2026-03-01T00:00:00Z"');
-    expect(modified).toContain('<option value="created">Recently created</option>');
+    expect(modified).toContain("Recently modified");
 
     const created = render("/features?sort=created");
     expect(textContent(created)).toContain("Created");
-    expect(textContent(created)).not.toContain("Last modified");
+    expect(textContent(created)).not.toContain("Modified");
     expect(created).toContain('dateTime="2026-01-01T00:00:00Z"');
     expect(created).toMatch(/title="Created [^"]* by Alice"/);
   });
@@ -258,7 +258,7 @@ describe("Catalog index views", () => {
     expect(keys("without:usage")).toEqual(["unused"]);
     withIndex({ [type]: [entities[0]] });
     expect(render(`/${entityPath}?q=without%3Ausage`)).toContain(`No unused ${entityPath}`);
-    expect(render(`/${entityPath}?q=without%3Ausage%20x`)).toContain("No results found");
+    expect(render(`/${entityPath}?q=without%3Ausage%20x`)).toContain(`No ${entityPath} match`);
 
     // Types without a usage count never match either.
     expect(getListEntities([{ key: "x", href: "" }], "with:usage", "name")).toEqual([]);

@@ -21,6 +21,7 @@ import {
   PageHeader,
   PageSkeleton,
   Tabs,
+  getLead,
 } from "../components/ui";
 import { DependencyMapFullView } from "../components/dependencyMap";
 import { DeprecatedDependencies, LifecycleBanner } from "../components/insights";
@@ -37,7 +38,7 @@ import { Icon, KindIcon } from "../components/icons";
 import { useCatalog } from "../context/CatalogContext";
 import { queryHref } from "../query/link";
 import { whoGetsThisQuery } from "../query/report";
-import { formatDate, formatFullTimestamp } from "../dates";
+import { formatFullTimestamp, formatRelative } from "../dates";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { recordRecentEntity } from "../recentEntities";
 import { EditLink } from "../components/editLink";
@@ -153,24 +154,35 @@ function CopyEntityKeyButton(props: { entityKey: string }) {
   );
 }
 
-function getKeySuggestions(keys: string[], wanted: string) {
-  const needle = wanted.toLowerCase();
+/** Every two letters in a row, which a mistyped or moved key still mostly shares */
+function getLetterPairs(key: string) {
+  const pairs = new Map<string, number>();
+  for (let index = 0; index < key.length - 1; index++) {
+    const pair = key.slice(index, index + 2);
+    pairs.set(pair, (pairs.get(pair) || 0) + 1);
+  }
+  return pairs;
+}
 
+/** How alike two keys need to be, from 0 to 1, for one to be what a reader meant by the other */
+const ALIKE = 0.45;
+
+/** The keys most like the wanted one, or that hold it, or that it holds */
+export function getKeySuggestions(keys: string[], wanted: string) {
+  const needle = wanted.toLowerCase();
+  const wantedPairs = getLetterPairs(needle);
   return keys
     .map((key) => {
       const candidate = key.toLowerCase();
-      let score = 0;
-      if (candidate.includes(needle) || needle.includes(candidate)) score += 3;
-      let prefix = 0;
-      while (
-        prefix < Math.min(candidate.length, needle.length) &&
-        candidate[prefix] === needle[prefix]
-      )
-        prefix += 1;
-      score += Math.min(prefix, 6) / 2;
-      return { key, score };
+      let shared = 0;
+      for (const [pair, times] of getLetterPairs(candidate)) {
+        shared += Math.min(times, wantedPairs.get(pair) || 0);
+      }
+      const holds = candidate.includes(needle) || needle.includes(candidate);
+      const total = Math.max(1, candidate.length + needle.length - 2);
+      return { key, score: (2 * shared) / total + (holds ? 0.5 : 0) };
     })
-    .filter((item) => item.score >= 1.5)
+    .filter((item) => item.score >= ALIKE)
     .sort((left, right) => right.score - left.score || left.key.localeCompare(right.key))
     .slice(0, 5)
     .map((item) => item.key);
@@ -252,11 +264,12 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
         {label.singular} <span className="font-mono text-[0.92em]">{fullKey}</span> does not exist
       </h1>
       <p className="mt-2 text-sm text-muted">
-        It may have been renamed or removed, or it may belong to another set.
+        It may have been renamed or removed
+        {props.setKey ? ", or it may belong to another set." : "."}
       </p>
       {suggestions.length > 0 && (
         <div className="mt-6">
-          <p className="text-sm text-muted">Did you mean:</p>
+          <p className="caption">Did you mean</p>
           <div className="mt-2 flex flex-wrap justify-center gap-2">
             {suggestions.map((key) => (
               <OverviewChipLink key={key} to={getEntityRoute(props.type, key, props.setKey)}>
@@ -266,10 +279,7 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
           </div>
         </div>
       )}
-      <Link
-        to={getEntityListRoute(props.type, props.setKey)}
-        className="mt-6 inline-flex text-sm font-medium text-primary hover:underline"
-      >
+      <Link to={getEntityListRoute(props.type, props.setKey)} className={`mt-6 ${BUTTON_CLASS}`}>
         Browse all {label.plural.toLowerCase()}
       </Link>
     </div>
@@ -325,7 +335,7 @@ function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
         {summary && !summary.archived && <OverdueItem summary={summary} />}
         {changed && (
           <BylineItem title={formatFullTimestamp(changed.timestamp)}>
-            Changed {formatDate(changed.timestamp)} by {changed.author}
+            Changed {formatRelative(changed.timestamp)} by {changed.author}
           </BylineItem>
         )}
       </span>
@@ -443,8 +453,8 @@ function EntityDetailView() {
     );
   }
 
-  // Tabs with nothing to show are disabled and marked "(0)". History is left enabled,
-  // since its entries are only known once they load.
+  // Tabs with nothing to show are faint and cannot be opened. History is left enabled, since its
+  // entries are only known once they load.
   const entity = detail.entity as Record<string, unknown>;
   const tabs = [
     { to: ".", label: "Overview" },
@@ -501,6 +511,7 @@ function EntityDetailView() {
         // A long key breaks between its words, in lines of even length
         title={<EntityKey value={detail.key} className="[text-wrap:balance]" />}
         titleAction={<CopyEntityKeyButton entityKey={detail.key} />}
+        lead={getLead(entity.description)}
         description={<EntityByline detail={detail} setKey={setKey} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">

@@ -62,7 +62,7 @@ describe("ordered Catalog mutations", () => {
     (value) => {
       const html = renderToStaticMarkup(<MutationView value={{ "policy.limit": value }} />);
       expect(html).toMatch(
-        /<code class="block [^"]*">policy\.limit<\/code><div data-mutation-value="">/,
+        /<code class="block [^"]*">policy\.limit<\/code><div data-mutation-value=""/,
       );
     },
   );

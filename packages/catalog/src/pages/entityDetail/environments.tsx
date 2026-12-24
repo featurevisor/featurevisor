@@ -2,10 +2,11 @@ import * as React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import type { EntityDetail } from "../../types";
-import { Icon } from "../../components/icons";
-import { EmptyState, pillClass, BUTTON_CLASS } from "../../components/ui";
+import { EmptyState, BUTTON_CLASS } from "../../components/ui";
+import { SelectMenu } from "../../components/menu";
 import { MutationView } from "../../components/mutations";
 import { parseConditions, describeConditions } from "../../components/conditionExpression";
+import { sortEnvironmentKeys } from "../../environmentOrder";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import {
   getInheritedFrom,
@@ -73,31 +74,6 @@ export function InheritanceNotice(props: {
   );
 }
 
-function getEnvironmentSortGroup(value: string) {
-  const normalized = value.toLowerCase();
-
-  if (normalized.startsWith("dev")) {
-    return 0;
-  }
-
-  if (normalized.startsWith("prod")) {
-    return 2;
-  }
-
-  return 1;
-}
-
-export function sortEnvironmentKeys(left: string, right: string) {
-  const leftGroup = getEnvironmentSortGroup(left);
-  const rightGroup = getEnvironmentSortGroup(right);
-
-  if (leftGroup !== rightGroup) {
-    return leftGroup - rightGroup;
-  }
-
-  return left.localeCompare(right);
-}
-
 const ENVIRONMENT_STORAGE_KEY = "featurevisor-catalog:environment";
 
 function readRememberedEnvironment() {
@@ -146,12 +122,15 @@ export function useComparedEnvironments(environments: string[]) {
   return { compared, setCompared };
 }
 
+/** The environments a list is written for, each with what it comes to there */
 export function EnvironmentPills(props: {
   base: string;
   environments: string[];
   selectedEnvironment?: string;
   compared?: [string, string];
   onCompare?: (value?: [string, string]) => void;
+  /** Beside each name, such as its rollout or how many entries it has */
+  detailOf?: (environment: string) => React.ReactNode;
 }) {
   if (props.environments.length === 0) {
     return null;
@@ -160,41 +139,45 @@ export function EnvironmentPills(props: {
   const canCompare = props.environments.length >= 2 && props.onCompare;
 
   return (
-    <nav className="flex flex-wrap items-center gap-2">
+    <nav aria-label="Environments" className="flex flex-wrap items-center gap-2">
       {!props.compared &&
-        props.environments.map((environment) => (
-          <Link
-            key={environment}
-            to={`../${props.base}/${environment}`}
-            className={pillClass(environment === props.selectedEnvironment)}
-          >
-            {environment}
-          </Link>
-        ))}
+        props.environments.map((environment) => {
+          const selected = environment === props.selectedEnvironment;
+          return (
+            <Link
+              key={environment}
+              to={`../${props.base}/${environment}`}
+              aria-current={selected ? "true" : undefined}
+              className={`inline-flex h-9 items-center gap-3 rounded-md border px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+                selected
+                  ? "border-edge bg-raised font-medium text-text"
+                  : "border-border text-muted hover:border-edge hover:text-text"
+              }`}
+            >
+              {environment}
+              {props.detailOf?.(environment)}
+            </Link>
+          );
+        })}
       {props.compared && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
           {[0, 1].map((position) => (
             <React.Fragment key={position}>
-              {position === 1 && <span className="text-faint">vs</span>}
-              <span className="inline-flex h-8 items-center rounded-md border border-border bg-elevated pr-2.5 text-[13px] font-medium text-text transition-colors focus-within:ring-2 focus-within:ring-accent hover:border-edge">
-                <select
-                  aria-label={position === 0 ? "First environment" : "Second environment"}
-                  value={props.compared![position]}
-                  onChange={(event) => {
-                    const next = [...props.compared!] as [string, string];
-                    next[position] = event.target.value;
-                    props.onCompare?.(next);
-                  }}
-                  className="-mr-4 h-full cursor-pointer appearance-none bg-transparent pl-2.5 pr-5 outline-none [&>option]:bg-surface [&>option]:text-text"
-                >
-                  {props.environments.map((environment) => (
-                    <option key={environment} value={environment}>
-                      {environment}
-                    </option>
-                  ))}
-                </select>
-                <Icon name="chevronDown" className="pointer-events-none h-3.5 w-3.5 text-faint" />
-              </span>
+              {position === 1 && <span className="text-xs text-faint">against</span>}
+              <SelectMenu
+                label={position === 0 ? "First environment" : "Second environment"}
+                value={props.compared![position]}
+                options={props.environments.map((environment) => ({
+                  value: environment,
+                  label: environment,
+                }))}
+                onChange={(environment) => {
+                  const next = [...props.compared!] as [string, string];
+                  next[position] = environment;
+                  props.onCompare?.(next);
+                }}
+                className="h-9 border border-edge bg-raised px-3 font-medium text-text"
+              />
             </React.Fragment>
           ))}
         </div>
@@ -217,6 +200,15 @@ export function EnvironmentPills(props: {
         </button>
       )}
     </nav>
+  );
+}
+
+/** How many entries an environment has, for lists that are not rollouts */
+export function EnvironmentCount(props: { rows: unknown }) {
+  return (
+    <span className="text-xs font-normal tabular-nums text-faint">
+      {Array.isArray(props.rows) ? props.rows.length : 0}
+    </span>
   );
 }
 

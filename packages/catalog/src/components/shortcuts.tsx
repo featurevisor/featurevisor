@@ -2,20 +2,8 @@ import * as React from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getBasePath } from "../entityTypes";
-
-/** Second key after "g", and the section it opens. */
-const GO_TO: Array<{ key: string; path: string; label: string }> = [
-  { key: "o", path: "", label: "Overview" },
-  { key: "f", path: "features", label: "Features" },
-  { key: "v", path: "variables", label: "Variables" },
-  { key: "a", path: "attributes", label: "Attributes" },
-  { key: "s", path: "segments", label: "Segments" },
-  { key: "t", path: "targets", label: "Targets" },
-  { key: "c", path: "schemas", label: "Schemas" },
-  { key: "e", path: "tests", label: "Tests" },
-  { key: "q", path: "query", label: "Query" },
-  { key: "h", path: "history", label: "History" },
-];
+import { CATALOG_PAGES, getPageRoute } from "./pages";
+import { DIALOG_CLASS, Key, OVERLAY_CLASS } from "./ui";
 
 const SEQUENCE_TIMEOUT = 1200;
 
@@ -31,18 +19,37 @@ function isTyping(target: EventTarget | null) {
   );
 }
 
-function Key(props: { children: React.ReactNode }) {
+/** The rest of the shortcuts, each with the keys that do it */
+const GENERAL: Array<{ label: string; keys: string[] }> = [
+  { label: "Search, or run a command", keys: ["⌘", "K"] },
+  { label: "The next and the previous row of a list", keys: ["j", "k"] },
+  { label: "The next and the previous tab", keys: ["←", "→"] },
+  { label: "Collapse or expand the sidebar", keys: ["["] },
+  { label: "This list", keys: ["?"] },
+];
+
+function ShortcutRow(props: { label: string; keys: string[] }) {
   return (
-    <kbd className="inline-flex min-w-5 items-center justify-center rounded-md bg-raised px-1.5 py-0.5 font-mono text-[11px] text-text">
-      {props.children}
-    </kbd>
+    <div className="flex items-center justify-between gap-4 text-[13px] leading-6">
+      <dt className="text-muted">{props.label}</dt>
+      <dd className="flex shrink-0 gap-1">
+        {props.keys.map((key) => (
+          <Key key={key}>{key}</Key>
+        ))}
+      </dd>
+    </div>
   );
 }
 
 /** "g" then a letter jumps to a section; "?" lists every shortcut. */
-export function KeyboardShortcuts(props: { setKey?: string; onToggleSidebar?: () => void }) {
+export function KeyboardShortcuts(props: {
+  setKey?: string;
+  onToggleSidebar?: () => void;
+  open: boolean;
+  setOpen: React.Dispatch<React.SetStateAction<boolean>>;
+}) {
   const navigate = useNavigate();
-  const [open, setOpen] = React.useState(false);
+  const { open, setOpen } = props;
   const pendingSince = React.useRef(0);
   const basePath = getBasePath(props.setKey);
   // The document listener outlives a render, so it reaches the latest handler through a ref.
@@ -74,12 +81,12 @@ export function KeyboardShortcuts(props: { setKey?: string; onToggleSidebar?: ()
 
       if (pending) {
         pendingSince.current = 0;
-        const target = GO_TO.find((item) => item.key === event.key.toLowerCase());
+        const target = CATALOG_PAGES.find((item) => item.key === event.key.toLowerCase());
 
         if (target) {
           event.preventDefault();
           setOpen(false);
-          navigate(target.path ? `${basePath}/${target.path}` : basePath || "/");
+          navigate(getPageRoute(basePath, target));
         }
         return;
       }
@@ -89,62 +96,46 @@ export function KeyboardShortcuts(props: { setKey?: string; onToggleSidebar?: ()
 
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [basePath, navigate]);
+  }, [basePath, navigate, setOpen]);
 
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/35 dark:bg-black/55 px-4 pt-[12vh] backdrop-blur-[2px]"
-      onClick={() => setOpen(false)}
-    >
+    <div className={OVERLAY_CLASS} onClick={() => setOpen(false)}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Keyboard shortcuts"
-        className="w-full max-w-md rounded-lg bg-elevated p-6 shadow-pop"
+        className={`${DIALOG_CLASS} max-w-md`}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between">
+        <div className="flex items-center justify-between border-b border-border py-3 pl-5 pr-3">
           <h2 className="section-title">Keyboard shortcuts</h2>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="rounded-md px-1.5 py-0.5 text-xs text-muted outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+            aria-label="Close"
+            className="cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-accent"
             autoFocus
           >
-            Esc
+            <Key>Esc</Key>
           </button>
         </div>
-        <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
-          <dt className="flex gap-1">
-            <Key>⌘</Key>
-            <Key>K</Key>
-          </dt>
-          <dd className="text-muted">Search everything (or /)</dd>
-          {GO_TO.map((item) => (
-            <React.Fragment key={item.key}>
-              <dt className="flex gap-1">
-                <Key>g</Key>
-                <Key>{item.key}</Key>
-              </dt>
-              <dd className="text-muted">Go to {item.label}</dd>
-            </React.Fragment>
-          ))}
-          <dt className="flex gap-1">
-            <Key>←</Key>
-            <Key>→</Key>
-          </dt>
-          <dd className="text-muted">Move between focused tabs</dd>
-          <dt>
-            <Key>[</Key>
-          </dt>
-          <dd className="text-muted">Collapse or expand the sidebar</dd>
-          <dt>
-            <Key>?</Key>
-          </dt>
-          <dd className="text-muted">Show this list</dd>
-        </dl>
+        <div className="max-h-[70vh] space-y-5 overflow-y-auto overscroll-contain px-5 py-4">
+          <dl className="space-y-1.5">
+            {GENERAL.map((item) => (
+              <ShortcutRow key={item.label} {...item} />
+            ))}
+          </dl>
+          <section>
+            <h3 className="caption mb-2">Go to a page</h3>
+            <dl className="grid gap-x-10 gap-y-1.5 sm:grid-cols-2">
+              {CATALOG_PAGES.map((page) => (
+                <ShortcutRow key={page.key} label={page.label} keys={["g", page.key]} />
+              ))}
+            </dl>
+          </section>
+        </div>
       </div>
     </div>
   );

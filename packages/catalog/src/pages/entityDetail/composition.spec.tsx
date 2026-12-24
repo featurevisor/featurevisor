@@ -106,7 +106,7 @@ test.each([undefined, "release/eu"])(
     expect(html).toContain(">object</span>");
     expect(html).toContain(">composed</span>");
     const overrides = renderDetail(detail, <VariableOverridesTab />, setKey);
-    expect(overrides).toContain("No overrides found");
+    expect(overrides).toContain("No overrides");
     expect(overrides).toContain("object assembled from the composition sources");
     expect(overrides).not.toMatch(/default value|staging|production/i);
   },
@@ -226,7 +226,7 @@ test.each([
   expect(html.includes("Each property starts with its source value.")).toBe(hasOverrides);
   expect(html.includes("Overrides then run in order and can change it.")).toBe(hasOverrides);
   expect(html.includes("Each property contains its source value.")).toBe(!hasOverrides);
-  expect(html).toContain("<th>Property</th>");
+  expect(html).toMatch(/<th[^>]*>Property<\/th>/);
   expect(html).not.toMatch(/Each alias|<th>Alias</);
   expect(html).toContain("False and null values do not gate other members.");
 });
@@ -244,8 +244,8 @@ test("composition overview uses exported source kinds without fetching source de
     },
     composedSourceAliases: ["nested"],
   });
-  expect(html).toMatch(/nested<\/span><\/td><td>Composed variable<\/td>/);
-  expect(html).toMatch(/ordinary<\/span><\/td><td>Global variable<\/td>/);
+  expect(html).toMatch(/>nested<\/span><\/td>.*?>config<.*?<td[^>]*>Composed variable<\/td>/);
+  expect(html).toMatch(/>ordinary<\/span><\/td>.*?>policy<.*?<td[^>]*>Global variable<\/td>/);
   expect(html).toContain("Feature variable");
 });
 
@@ -304,7 +304,7 @@ test.each([false, true])("composed overrides render authored behaviour, environm
       undefined,
       "/overrides/production",
     );
-    expect(empty).toContain("No overrides found");
+    expect(empty).toContain("No overrides");
     expect(empty).not.toContain("regional");
     expect(empty).not.toMatch(/default value/i);
   } else {

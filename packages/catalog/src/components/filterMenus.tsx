@@ -267,9 +267,9 @@ function FilterMenu(props: {
           }
         }}
         className={[
-          "inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md border bg-elevated px-2.5 text-[13px] font-medium outline-none transition-colors hover:border-edge hover:text-text focus-visible:ring-2 focus-visible:ring-accent",
+          "inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-[13px] outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent",
           selected.length > 0 || open ? "text-text" : "text-muted",
-          open ? "border-edge" : "border-border",
+          open ? "bg-raised" : "",
         ].join(" ")}
       >
         <span className="shrink-0">{facet.name}</span>
@@ -293,7 +293,7 @@ function FilterMenu(props: {
           role="dialog"
           aria-label={`${facet.name} filters`}
           onKeyDown={onPanelKeyDown}
-          className={`absolute top-full z-30 mt-2 w-max min-w-60 max-w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-lg bg-elevated shadow-pop ${alignEnd ? "right-0" : "left-0"}`}
+          className={`absolute top-full z-30 mt-1.5 w-max min-w-60 max-w-[min(20rem,calc(100vw-2rem))] pop-in overflow-hidden rounded-lg bg-elevated shadow-pop ${alignEnd ? "right-0" : "left-0"}`}
         >
           {searchable && (
             <div className="flex items-center gap-2 border-b border-border px-3 text-faint">
@@ -311,13 +311,13 @@ function FilterMenu(props: {
                 }}
                 placeholder={facet.name}
                 aria-label={`Search ${facet.name.toLowerCase()}`}
-                className="h-9 w-full bg-transparent text-[13px] text-text outline-none placeholder:text-faint"
+                className="h-9 w-full bg-transparent text-[13px] text-text outline-none placeholder:text-faint max-sm:text-base"
               />
             </div>
           )}
           <div className="max-h-80 overflow-y-auto p-1">
             {sections.length === 0 && (
-              <p className="px-2 py-6 text-center text-sm text-muted">No results found.</p>
+              <p className="px-2 py-6 text-center text-sm text-muted">Nothing matches</p>
             )}
             {sections.map((section) => (
               <div key={section.heading || "options"} role="group" aria-label={section.heading}>

@@ -120,7 +120,7 @@ describe("a schema's structure on its Overview", () => {
     expect(fields).toContain("below attribute topRate above 0");
     expect(fields).toContain("up to attribute limits.name characters a version");
     expect(fields).toContain("one of variable documentKinds by field country");
-    expect(fields).toContain("city required with street");
+    expect(fields).toContain("city string required with street");
   });
 
   test("variants show the choice with the fields they share, then each one's own", () => {

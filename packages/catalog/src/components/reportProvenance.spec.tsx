@@ -72,7 +72,8 @@ describe("Catalog report provenance presentation", () => {
       if (verification === "current") {
         expect(summary).toContain("Reported cases passed");
         expect(summary).not.toContain("This report covers");
-        expect(tests.match(/✓ Passed/g)).toHaveLength(2);
+        // A complete pass is said once, by the spec
+        expect(tests.match(/✓ Passed/g)).toHaveLength(1);
         expect(summary).toContain("bg-emerald-500");
       } else {
         const reason = verification === "stale" ? "stale inputs" : "unverified inputs";

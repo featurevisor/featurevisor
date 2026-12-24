@@ -10,7 +10,7 @@ import type {
   VariableAssertion,
 } from "@featurevisor/types";
 
-import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent } from "./ui";
+import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent, getLead } from "./ui";
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import { TestReferences } from "./testNavigation";
 import { CheckSentence, getCheckLogic } from "./checkSentence";
@@ -82,16 +82,17 @@ function ValueDisplay(props: { value: unknown }) {
     }
 
     return (
-      <dl className="space-y-0.5">
+      // One column for every key, as wide as the longest, so a value stays near its key
+      <dl className="grid grid-cols-[fit-content(9rem)_minmax(0,1fr)] gap-x-4 gap-y-0.5 sm:grid-cols-[fit-content(14rem)_minmax(0,1fr)] sm:gap-x-6">
         {entries.map(([key, value]) => (
-          <div key={key} className="grid gap-x-4 sm:grid-cols-[minmax(7rem,0.35fr)_1fr]">
+          <React.Fragment key={key}>
             <dt className="font-mono text-xs leading-6 text-faint [overflow-wrap:anywhere]">
               {key}
             </dt>
             <dd className="min-w-0 text-[13px] leading-6 [overflow-wrap:anywhere]">
               <ValueDisplay value={value} />
             </dd>
-          </div>
+          </React.Fragment>
         ))}
       </dl>
     );
@@ -790,6 +791,11 @@ function TestSpec(props: {
     return { expanded, permalink, result, open };
   });
   const allOpen = items.every((item) => item.open);
+  // Every name starts at the same place, whatever its number
+  const longestLabel = Math.max(...items.map((item) => item.expanded.label.length), 1);
+  const passedWhole = Boolean(
+    report?.verification === "current" && report.passed && coverage?.complete && coverage.passed,
+  );
 
   const showScenarioName = "scenario" in props.test && props.test.scenario !== testKey;
   // On a spec's own page, name the entity it tests instead of repeating the spec key.
@@ -803,11 +809,18 @@ function TestSpec(props: {
     assertionKind === "assertion" ||
     hasMatrix;
 
-  return (
+  const references = (
+    <TestReferences test={props.test} entity={props.entity} setKey={props.setKey} />
+  );
+  // A scenario's own page starts with all it checks. Elsewhere the heading says whose spec it is.
+  const leadsWithReferences = "scenario" in props.test && !props.entity;
+
+  const spec = (
     <section className="space-y-3">
       {(hasHeader || items.length > 1) && (
         <header className="flex min-h-6 flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+            {leadsWithReferences && <h2 className="section-title">Cases</h2>}
             {props.entity && (
               <h2 className="font-mono text-[13px] font-medium [overflow-wrap:anywhere]">
                 <EntityKey value={testKey} />
@@ -849,15 +862,15 @@ function TestSpec(props: {
               )}
             {!report && props.reportSupplied && <Badge>{NOT_IN_REPORT}</Badge>}
             {props.test.promotable === false && <Badge>not promotable</Badge>}
-            {assertionKind === "assertion" && (
-              <Badge>
-                {authoredCount} assertion{authoredCount === 1 ? "" : "s"}
-              </Badge>
-            )}
-            {hasMatrix && (
-              <Badge>
-                {assertions.length} matrix case{assertions.length === 1 ? "" : "s"}
-              </Badge>
+            {(assertionKind === "assertion" || hasMatrix) && (
+              <span className="ml-1 text-xs text-muted">
+                {[
+                  assertionKind === "assertion" && pluralize(authoredCount, "assertion"),
+                  hasMatrix && pluralize(assertions.length, "matrix case"),
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </span>
             )}
             {items.length > 1 && (
               <button
@@ -882,30 +895,25 @@ function TestSpec(props: {
       )}
 
       {/* A complete current pass is already said by the badge. */}
-      {report &&
-        coverage &&
-        !(
-          report.verification === "current" &&
-          coverage.complete &&
-          coverage.passed &&
-          report.passed
-        ) && (
-          <p className="text-sm text-muted">
-            {getTestReportStatus(report, props.test, props.setKey)}
-          </p>
-        )}
-      <TestReferences test={props.test} entity={props.entity} setKey={props.setKey} />
+      {report && coverage && !passedWhole && (
+        <p className="text-sm text-muted">
+          {getTestReportStatus(report, props.test, props.setKey)}
+        </p>
+      )}
+      {!leadsWithReferences && references}
 
       {assertions.length === 0 ? (
         <EmptyState
-          title={`No ${assertionKind === "case" ? "cases" : "assertions"} found in this test spec`}
+          title={`No ${assertionKind === "case" ? "cases" : "assertions"} in this test spec`}
         />
       ) : (
-        <div className="card divide-y divide-border">
+        <div className="card @container divide-y divide-border">
           {items.map(({ expanded, permalink, result, open }) => {
             const selected = props.selectedPermalink === permalink;
             const assertion = expanded.assertion;
             const bodyId = `${getAssertionElementId(permalink)}-body`;
+            // A one line description is what the case is called, a longer one follows the name
+            const lead = getLead(assertion.description);
             const summary = getAssertionSummary(
               props.test,
               assertion,
@@ -919,15 +927,15 @@ function TestSpec(props: {
                 aria-current={selected ? "true" : undefined}
                 className={selected ? "rounded-lg outline-2 -outline-offset-1 outline-accent" : ""}
               >
-                <header className={`px-4 ${open ? "pt-3" : "py-3"}`}>
+                <header className="px-4 py-2.5">
                   <div className="group flex min-w-0 items-start justify-between gap-3">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <h3 className="text-[13px] font-medium leading-6 text-text">
+                    <div className="grid min-w-0 flex-1 gap-x-6 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                      <h3 className="min-w-0 text-[13px] font-normal leading-5 text-text">
                         <button
                           type="button"
                           aria-expanded={open}
                           aria-controls={bodyId}
-                          className="inline-flex items-center gap-1.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          className="flex w-full items-start gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           onClick={() =>
                             setToggled((current) => ({
                               ...current,
@@ -935,27 +943,52 @@ function TestSpec(props: {
                             }))
                           }
                         >
-                          <Chevron open={open} />
-                          {assertionKind === "case" ? "Case" : "Assertion"} {expanded.label}
+                          <span className="flex h-5 shrink-0 items-center">
+                            <Chevron open={open} />
+                          </span>
+                          {lead ? (
+                            <>
+                              <span className="sr-only">
+                                {assertionKind === "case" ? "Case" : "Assertion"}
+                              </span>{" "}
+                              <span
+                                className="shrink-0 tabular-nums text-faint"
+                                style={{ minWidth: `${longestLabel}ch` }}
+                              >
+                                {expanded.label}
+                              </span>
+                              <span className="min-w-0">{lead}</span>
+                            </>
+                          ) : (
+                            <span>
+                              {assertionKind === "case" ? "Case" : "Assertion"} {expanded.label}
+                            </span>
+                          )}
                         </button>
                       </h3>
-                      {result && (
-                        <ResultBadge passed={result.passed} verification={report?.verification} />
-                      )}
-                      {!result && (report || props.reportSupplied) && (
-                        <Badge>
-                          {report && report.verification !== "current"
-                            ? "Not in earlier report"
-                            : NOT_IN_REPORT}
-                        </Badge>
-                      )}
-                      {assertion.promotable === false && <Badge>not promotable</Badge>}
-                      {expanded.matrixValues &&
-                        Object.entries(expanded.matrixValues).map(([key, value]) => (
-                          <LabelValueBadge key={key} label={key} value={String(value)} compact />
-                        ))}
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-[1.375rem] text-xs leading-5 text-muted @3xl:pl-0">
+                        {/* A complete pass is said once, by the spec's own badge */}
+                        {result && !(passedWhole && result.passed) && (
+                          <ResultBadge passed={result.passed} verification={report?.verification} />
+                        )}
+                        {!result && (report || props.reportSupplied) && (
+                          <Badge>
+                            {report && report.verification !== "current"
+                              ? "Not in earlier report"
+                              : NOT_IN_REPORT}
+                          </Badge>
+                        )}
+                        {assertion.promotable === false && <Badge>not promotable</Badge>}
+                        {expanded.matrixValues &&
+                          Object.entries(expanded.matrixValues).map(([key, value]) => (
+                            <LabelValueBadge key={key} label={key} value={String(value)} compact />
+                          ))}
+                        {!open && summary && (
+                          <span className="min-w-0 flex-1 basis-56">{summary}</span>
+                        )}
+                      </div>
                     </div>
-                    <div className="shrink-0">
+                    <div className="-my-0.5 shrink-0">
                       <TestPermalink
                         permalink={permalink}
                         label={expanded.label}
@@ -963,16 +996,15 @@ function TestSpec(props: {
                       />
                     </div>
                   </div>
-                  {assertion.description && (
-                    <div className="pl-5">
+                  {assertion.description && !lead && (
+                    <div className="mt-1 pl-[1.375rem]">
                       <MarkdownContent value={assertion.description} quiet />
                     </div>
                   )}
-                  {!open && summary && <p className="pl-5 text-xs text-muted">{summary}</p>}
                 </header>
 
                 {open && (
-                  <div id={bodyId} className="space-y-4 px-4 pb-4 pl-9 pt-2">
+                  <div id={bodyId} className="space-y-4 px-4 pb-4 pl-[2.375rem] pt-1">
                     {result && !result.passed && <ReportErrors errors={result.errors} />}
                     {"feature" in props.test ? (
                       <FeatureAssertionContent assertion={assertion as FeatureAssertion} />
@@ -1006,6 +1038,14 @@ function TestSpec(props: {
         </div>
       )}
     </section>
+  );
+  return leadsWithReferences ? (
+    <div className="space-y-10">
+      {references}
+      {spec}
+    </div>
+  ) : (
+    spec
   );
 }
 

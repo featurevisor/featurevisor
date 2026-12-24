@@ -23,18 +23,21 @@ function formatConditionValue(value: unknown) {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-const valueChipClass = "rounded px-1.5 py-0.5 font-mono text-xs";
+const valueChipClass = "rounded px-1.5 py-0.5 font-mono text-xs leading-5";
 
 /**
  * The values conditions compare this attribute against, grouped by path and operator.
  * Choosing a value lists the segments, features and variables comparing with it.
  */
 export function AttributeConditionValues(props: {
+  attribute: string;
   values?: EntityDetail["conditionValues"];
   setKey?: string;
 }) {
   const [selected, setSelected] = React.useState<{ row: number; value: number }>();
   if (!props.values?.length) return null;
+  // Only an attribute read by its fields has paths to tell apart
+  const hasPaths = props.values.some((entry) => entry.path !== props.attribute);
 
   return (
     <OverviewSection title="Values used in conditions">
@@ -42,7 +45,7 @@ export function AttributeConditionValues(props: {
         <table className="w-full text-[13px]">
           <thead className="caption border-b border-border text-left">
             <tr>
-              <th className="px-3 py-2 first:pl-4 last:pr-4">Path</th>
+              {hasPaths && <th className="px-3 py-2 first:pl-4 last:pr-4">Path</th>}
               <th className="px-3 py-2 first:pl-4 last:pr-4">Operator</th>
               <th className="px-3 py-2 first:pl-4 last:pr-4">Values</th>
               <th className="px-3 py-2 first:pl-4 last:pr-4 text-right">Uses</th>
@@ -56,10 +59,12 @@ export function AttributeConditionValues(props: {
               return (
                 <React.Fragment key={`${entry.path}:${entry.operator}`}>
                   <tr>
-                    <td className="px-3 py-2 first:pl-4 last:pr-4 font-mono text-xs text-text">
-                      {entry.path}
-                    </td>
-                    <td className="px-3 py-2 first:pl-4 last:pr-4 text-xs text-muted">
+                    {hasPaths && (
+                      <td className="px-3 py-2 font-mono text-xs leading-6 text-text first:pl-4 last:pr-4">
+                        {entry.path}
+                      </td>
+                    )}
+                    <td className="w-32 px-3 py-2 leading-6 text-muted first:pl-4 last:pr-4">
                       {entry.operator}
                     </td>
                     <td className="px-3 py-2 first:pl-4 last:pr-4">
@@ -106,16 +111,16 @@ export function AttributeConditionValues(props: {
                           })}
                         </div>
                       ) : (
-                        <span className="text-xs text-faint">no value</span>
+                        <span className="leading-6 text-faint">no value</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 first:pl-4 last:pr-4 text-right text-xs tabular-nums text-muted">
+                    <td className="px-3 py-2 first:pl-4 last:pr-4 text-right leading-6 tabular-nums text-muted">
                       {entry.uses}
                     </td>
                   </tr>
                   {users && chosen !== undefined && (
                     <tr className="bg-raised/40">
-                      <td colSpan={4} className="px-3 py-2.5">
+                      <td colSpan={hasPaths ? 4 : 3} className="px-4 py-2.5">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
                           <span>
                             <span className="font-mono text-text">{entry.path}</span>{" "}

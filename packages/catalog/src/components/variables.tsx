@@ -1,5 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
+import { JsonText } from "./json";
+import { ColorSwatch } from "./colorSwatch";
 
 import { getEntityRoute } from "../entityTypes";
 import { Badge, EntityKey } from "./ui";
@@ -432,11 +434,20 @@ export function VariableValueView(props: { value: unknown }) {
   }
 
   if (typeof value === "string") {
-    return <DefaultValueCodeBlock>{value}</DefaultValueCodeBlock>;
+    return (
+      <DefaultValueCodeBlock>
+        <ColorSwatch value={value} />
+        {value}
+      </DefaultValueCodeBlock>
+    );
   }
 
   if (typeof value === "object") {
-    return <DefaultValueCodeBlock>{JSON.stringify(value, null, 2)}</DefaultValueCodeBlock>;
+    return (
+      <DefaultValueCodeBlock>
+        <JsonText value={value} />
+      </DefaultValueCodeBlock>
+    );
   }
 
   return <code className="font-mono text-xs leading-5 text-text">{String(value)}</code>;
@@ -458,7 +469,11 @@ function VariableFact(props: { label: string; title?: string; children: React.Re
 
 /** A place in the feature that sets a variable, linked to that place. */
 export interface VariableSetter {
-  label: string;
+  /** What sets it, such as "variation", and which one */
+  kind: string;
+  name: string;
+  /** Where or how, such as "in production" */
+  detail?: string;
   to: string;
 }
 
@@ -486,28 +501,33 @@ function VariableDefinition(props: {
   const defaultValue = "defaultValue" in schema ? schema.defaultValue : undefined;
 
   return (
-    <section id={variableId} className="p-4">
-      <header className="group flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <h2 className="min-w-0 font-mono text-[13px] font-medium leading-6 text-text">
-          <a
-            href={`#${variableId}`}
-            className="text-text no-underline hover:text-primary [overflow-wrap:anywhere]"
-          >
-            <EntityKey value={props.name} />
-          </a>
-        </h2>
-        {schemaRef ? (
-          <SchemaRefLink name={String(schema.schema)} setKey={props.setKey} />
-        ) : type ? (
-          <TypeBadge>{plainList || type}</TypeBadge>
-        ) : null}
-        {schema.deprecated === true && <Badge tone="warning">deprecated</Badge>}
-        <VariablePermalink targetId={variableId} />
-      </header>
+    <section
+      id={variableId}
+      className="grid scroll-mt-6 gap-x-8 gap-y-3 px-4 py-3.5 @3xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
+    >
+      <div className="min-w-0">
+        <header className="group flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <h2 className="min-w-0 font-mono text-[13px] font-medium leading-6 text-text">
+            <a
+              href={`#${variableId}`}
+              className="text-text no-underline hover:text-primary [overflow-wrap:anywhere]"
+            >
+              <EntityKey value={props.name} />
+            </a>
+          </h2>
+          {schemaRef ? (
+            <SchemaRefLink name={String(schema.schema)} setKey={props.setKey} />
+          ) : type ? (
+            <TypeBadge>{plainList || type}</TypeBadge>
+          ) : null}
+          {schema.deprecated === true && <Badge tone="warning">deprecated</Badge>}
+          <VariablePermalink targetId={variableId} />
+        </header>
 
-      {description && <p className="text-[13px] leading-5 text-muted">{description}</p>}
+        {description && <p className="mt-0.5 text-[13px] leading-5 text-muted">{description}</p>}
+      </div>
 
-      <dl className="mt-3 space-y-2.5 empty:hidden">
+      <dl className="min-w-0 space-y-2 empty:hidden">
         {"defaultValue" in schema && (
           <VariableFact label="Default">
             <VariableValueView value={defaultValue} />
@@ -519,16 +539,17 @@ function VariableDefinition(props: {
             {props.setBy.length ? (
               props.setBy.map((setter) => (
                 <Link
-                  key={`${setter.label}:${setter.to}`}
+                  key={`${setter.kind}:${setter.to}`}
                   to={setter.to}
-                  className="rounded bg-raised px-1.5 py-0.5 text-xs leading-5 text-text outline-none transition-colors hover:bg-accent-surface hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
+                  className="rounded bg-raised px-1.5 py-0.5 text-xs leading-5 text-muted outline-none transition-colors hover:bg-accent-surface hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  {setter.label}
+                  {setter.kind} <span className="font-mono text-text">{setter.name}</span>
+                  {setter.detail && ` ${setter.detail}`}
                 </Link>
               ))
             ) : (
               <span className="text-[13px] leading-6 text-muted">
-                No variation, rule or force entry changes it, so it is always the default.
+                nothing, so it is always the default
               </span>
             )}
           </VariableFact>
@@ -600,7 +621,7 @@ export function FeatureVariablesList(props: {
   }
 
   return (
-    <div className="card divide-y divide-border">
+    <div className="card @container divide-y divide-border">
       {entries.map(([name, schema]) => (
         <VariableDefinition
           key={name}

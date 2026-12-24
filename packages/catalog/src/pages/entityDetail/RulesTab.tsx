@@ -7,7 +7,6 @@ import {
   EntityKey,
   OverviewChip,
   MarkdownContent,
-  Meter,
   Notice,
 } from "../../components/ui";
 import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
@@ -24,6 +23,7 @@ import {
 } from "./shared";
 import {
   EnvironmentComparison,
+  EnvironmentCount,
   EnvironmentPills,
   InheritanceNotice,
   getEnvironmentItems,
@@ -33,6 +33,8 @@ import {
 } from "./environments";
 import { withInheritedEntries } from "../../environmentInheritance";
 import { Icon } from "../../components/icons";
+import { describeRollout, formatPercentage, RolloutValue, Ticks } from "../../components/rollout";
+import { useRollouts } from "./rollout";
 
 export function FeatureRulesTab() {
   const { detail, setKey } = useEntityDetail();
@@ -43,6 +45,7 @@ export function FeatureRulesTab() {
   const selectedEnvironment = useSelectedEnvironment(environments, environmentKey);
   const resolved = withInheritedEntries(entity, inherit);
   const rules = environments.length > 0 ? resolved.rules?.[selectedEnvironment] : entity.rules;
+  const rolloutOf = useRollouts(detail, setKey);
   const expose = environments.length > 0 ? resolved.expose?.[selectedEnvironment] : entity.expose;
 
   const { hash } = useLocation();
@@ -65,6 +68,18 @@ export function FeatureRulesTab() {
       authored={entity.rules}
       list="this feature's rules"
       expose={expose}
+      environmentDetail={(environment) => {
+        const rollout = rolloutOf(environment, resolved.rules?.[environment] || []);
+        return (
+          <span
+            title={describeRollout(rollout, environment)}
+            className="flex items-center gap-2 text-xs font-normal"
+          >
+            <Ticks everyone={rollout[0]} highest={rollout[1]} />
+            <RolloutValue rollout={rollout} />
+          </span>
+        );
+      }}
       requirement={parseEntityConditions(entity)}
       featureVariations={Array.isArray(entity.variations) ? entity.variations : undefined}
       showFallthrough
@@ -104,7 +119,7 @@ export function FeatureForceTab() {
   return (
     <FeatureRows
       title="Force"
-      emptyTitle="No forced rules found"
+      emptyTitle="No forced entries"
       base="force"
       environments={environments}
       selectedEnvironment={selectedEnvironment}
@@ -112,6 +127,7 @@ export function FeatureForceTab() {
       rowsByEnvironment={environments.length > 0 ? resolved.force : undefined}
       authored={entity.force}
       list="this feature's force entries"
+      environmentDetail={(environment) => <EnvironmentCount rows={resolved.force?.[environment]} />}
       setKey={setKey}
     />
   );
@@ -138,6 +154,8 @@ function FeatureRows(props: {
   /** Rules only: the feature's variations, which rules without their own allocation use. */
   featureVariations?: Array<{ value?: unknown; weight?: unknown }>;
   observedRuleKeys?: Set<string>;
+  /** What each environment's name in the picker is followed by */
+  environmentDetail?: (environment: string) => React.ReactNode;
   setKey?: string;
 }) {
   useScrollToHash([props.base, props.selectedEnvironment, props.rows.length]);
@@ -159,6 +177,7 @@ function FeatureRows(props: {
         selectedEnvironment={props.selectedEnvironment}
         compared={compared}
         onCompare={setCompared}
+        detailOf={props.environmentDetail}
       />
 
       {compared && props.rowsByEnvironment ? (
@@ -196,7 +215,7 @@ function FeatureRows(props: {
 
           {props.rows.length === 0 && (
             <EmptyState
-              title={props.emptyTitle || `No ${props.title.toLowerCase()} found`}
+              title={props.emptyTitle || `No ${props.title.toLowerCase()}`}
               description={
                 props.showFallthrough
                   ? props.forceDecides
@@ -249,7 +268,7 @@ function RuleList(props: {
 }) {
   const hasRollout = props.rows.some((row) => typeof row.percentage === "number");
   const columns = hasRollout
-    ? "@2xl:grid-cols-[minmax(7.5rem,1.1fr)_minmax(0,2fr)_minmax(8rem,0.9fr)_minmax(0,1.6fr)]"
+    ? "@2xl:grid-cols-[minmax(7.5rem,1.1fr)_minmax(0,2fr)_minmax(9.5rem,0.9fr)_minmax(0,1.6fr)]"
     : "@2xl:grid-cols-[minmax(7.5rem,1fr)_minmax(0,2fr)_minmax(0,1.8fr)]";
 
   return (
@@ -338,11 +357,13 @@ function RuleList(props: {
 /** A rule's share of the users it matches */
 function Rollout(props: { value: number }) {
   return (
-    <div className="flex items-center gap-2.5 leading-6">
-      <span className="w-10 shrink-0 text-[13px] font-medium tabular-nums text-text">
-        {props.value}%
+    <div className="flex h-6 items-center gap-2.5">
+      <Ticks everyone={props.value} size="md" />
+      <span
+        className={`text-[13px] font-medium tabular-nums ${props.value ? "text-text" : "text-faint"}`}
+      >
+        {formatPercentage(props.value)}
       </span>
-      <Meter value={props.value} className="min-w-0 flex-1" />
     </div>
   );
 }

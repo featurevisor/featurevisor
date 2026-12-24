@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import type { CatalogEntityType, EntitySummary } from "../types";
-import { Badge, CountBadge, EntityKey, SearchField } from "./ui";
+import { Badge, CountBadge, EntityKey, SearchField, getPlainLine } from "./ui";
 import { EnvironmentDot } from "./EnvironmentDot";
 import { useCatalogIndex } from "../useCatalogIndex";
 
@@ -62,7 +62,7 @@ function RelatedEntityRow(props: {
           <span
             className={`mt-0.5 block truncate text-xs text-muted ${status ? "col-start-2" : ""}`}
           >
-            {summary.description}
+            {getPlainLine(summary.description)}
           </span>
         )}
         {props.note && (
@@ -121,7 +121,7 @@ export function RelatedEntities(props: {
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={`Filter ${plural}...`}
+            placeholder={`Filter ${plural}…`}
             aria-label={`Filter ${plural}`}
             className="w-full sm:w-56"
           />

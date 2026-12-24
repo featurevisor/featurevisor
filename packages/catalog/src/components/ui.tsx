@@ -2,6 +2,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { NavLink, Link, useLocation, useMatch, useResolvedPath } from "react-router-dom";
 
+import { JsonText } from "./json";
 import { Icon, KindIcon, type Kind } from "./icons";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
@@ -146,72 +147,92 @@ function SkeletonBar(props: { className?: string }) {
   );
 }
 
-/** Placeholder shaped like the page that is loading, so nothing jumps when it arrives. */
+/** Rows as a list has them: a key, what it is for, and two short facts at the end */
+function SkeletonRows(props: { count: number; className?: string }) {
+  return (
+    <>
+      {Array.from({ length: props.count }, (_, index) => (
+        <div
+          key={index}
+          className={`flex h-[2.5625rem] items-center gap-6 border-b border-border/60 ${props.className || ""}`}
+        >
+          <SkeletonBar className={`h-3 ${["w-40", "w-28", "w-48", "w-36"][index % 4]}`} />
+          <SkeletonBar className="hidden h-3 w-1/4 @3xl:block" />
+          <SkeletonBar className="ml-auto h-3 w-20" />
+          <SkeletonBar className="h-3 w-10" />
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Placeholder shaped like the page that is loading, so nothing jumps when it arrives. It waits a
+ * moment before it shows, since most pages are there before a reader would notice one missing.
+ */
 export function PageSkeleton(props: {
   label: string;
   variant: "detail" | "list" | "overview" | "timeline";
 }) {
-  const rows = props.variant === "timeline" ? 4 : props.variant === "list" ? 7 : 3;
-
-  return (
-    <div role="status" aria-live="polite" aria-busy="true">
-      <span className="sr-only">{props.label}</span>
-      {props.variant !== "timeline" && (
-        <div className="page-x pb-5 pt-7">
-          <SkeletonBar className="my-1 h-6 w-56" />
-          <SkeletonBar className="mt-2.5 h-3 w-72" />
-        </div>
-      )}
-      {props.variant === "detail" && (
-        <div className="page-x flex gap-6 border-b border-border py-4">
-          {["w-16", "w-20", "w-16", "w-12"].map((width, index) => (
-            <SkeletonBar key={index} className={`h-3 ${width}`} />
-          ))}
-        </div>
-      )}
-      <div className={props.variant === "timeline" ? "space-y-6" : "page-x space-y-5 py-6"}>
-        {props.variant === "overview" && (
-          <div className="grid gap-4 lg:grid-cols-2">
-            {Array.from({ length: 2 }, (_, index) => (
-              <SkeletonBar key={index} className="h-36 rounded-lg" />
-            ))}
-          </div>
-        )}
-        {Array.from({ length: rows }, (_, index) => (
-          <div key={index} className="flex items-start gap-3">
-            {props.variant === "timeline" && <SkeletonBar className="h-6 w-6 rounded-full" />}
-            <div className="flex-1 space-y-2">
-              <SkeletonBar className={index % 2 ? "h-3.5 w-1/2" : "h-3.5 w-2/3"} />
-              <SkeletonBar className="h-3 w-5/6" />
-            </div>
-          </div>
-        ))}
-      </div>
+  const heading = (
+    <div className="page-x pb-5 pt-7">
+      <SkeletonBar className="my-1.5 h-5 w-44" />
+      {props.variant !== "list" && <SkeletonBar className="mt-4 h-3 w-80 max-w-full" />}
     </div>
   );
-}
 
-function getInitials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-
-  return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : name.slice(0, 2))
-    .toUpperCase()
-    .slice(0, 2);
-}
-
-/** A person's initials in a circle, with their full name on hover. */
-export function AuthorAvatar(props: { name: string; className?: string }) {
   return (
-    // An empty title stops a surrounding element's hover text from covering the name.
-    <span title="" className="inline-flex">
-      <HoverTooltip label={props.name} className="rounded-full">
-        <span
-          className={`flex h-6 w-6 cursor-default items-center justify-center rounded-full bg-slate-200 text-[11px] font-medium text-slate-700 ${props.className || ""}`}
-        >
-          {getInitials(props.name)}
-        </span>
-      </HoverTooltip>
-    </span>
+    <div role="status" aria-live="polite" aria-busy="true" className="appear-late @container">
+      <span className="sr-only">{props.label}</span>
+      {props.variant === "timeline" ? (
+        <div className="space-y-5 py-2">
+          {Array.from({ length: 6 }, (_, index) => (
+            <div key={index} className="flex items-center gap-4">
+              <SkeletonBar className="h-3 w-12" />
+              <SkeletonBar className={`h-3 ${index % 2 ? "w-1/3" : "w-1/2"}`} />
+            </div>
+          ))}
+        </div>
+      ) : props.variant === "list" ? (
+        <>
+          {heading}
+          <div className="page-x flex items-center gap-4 pb-8">
+            <SkeletonBar className="h-8 w-72" />
+            <SkeletonBar className="h-3 w-14" />
+            <SkeletonBar className="h-3 w-14" />
+          </div>
+          <SkeletonRows count={12} className="page-x" />
+        </>
+      ) : props.variant === "detail" ? (
+        <>
+          {heading}
+          <div className="page-x flex h-10 items-center gap-6 border-b border-border">
+            {["w-16", "w-20", "w-16", "w-12"].map((width, index) => (
+              <SkeletonBar key={index} className={`h-3 ${width}`} />
+            ))}
+          </div>
+          <div className="page-x grid gap-10 py-6 @4xl:grid-cols-[minmax(0,1fr)_21rem]">
+            <SkeletonBar className="h-44 rounded-lg" />
+            <div className="space-y-5 py-1">
+              {["w-3/4", "w-1/2", "w-2/3", "w-3/5"].map((width) => (
+                <SkeletonBar key={width} className={`h-3 ${width}`} />
+              ))}
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {heading}
+          <div className="page-x space-y-10 py-6">
+            <SkeletonBar className="h-56 rounded-lg" />
+            <div className="grid gap-8 @4xl:grid-cols-2">
+              <SkeletonBar className="h-64 rounded-lg" />
+              <SkeletonBar className="h-64 rounded-lg" />
+            </div>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -222,12 +243,11 @@ export function Button(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
 }
 
 export function CodeBlock(props: { value: unknown }) {
-  const value =
-    typeof props.value === "string" ? props.value : JSON.stringify(props.value, null, 2);
-
   return (
     <pre className="well max-w-full whitespace-pre-wrap p-4 text-xs leading-5 text-text [overflow-wrap:anywhere]">
-      <code>{value}</code>
+      <code>
+        {typeof props.value === "string" ? props.value : <JsonText value={props.value} />}
+      </code>
     </pre>
   );
 }
@@ -279,6 +299,28 @@ export function MarkdownContent(props: { value?: unknown; quiet?: boolean }) {
         <ReactMarkdown>{markdown}</ReactMarkdown>
       </React.Suspense>
     </div>
+  );
+}
+
+/**
+ * A description short enough to follow a definition's name in its header: one line of plain
+ * writing. A longer one, or one with Markdown in it, is a section of the page instead.
+ */
+export function getLead(description: unknown): string | undefined {
+  if (typeof description !== "string") return undefined;
+  const text = description.trim();
+  return text && text.length <= 200 && !/[\n`*_[\]<>#|]|https?:/.test(text) ? text : undefined;
+}
+
+/** A description's first line without its Markdown, for a row or a table with one line to give it */
+export function getPlainLine(description: unknown): string | undefined {
+  if (typeof description !== "string") return undefined;
+  const line = description.trim().split("\n", 1)[0];
+  return (
+    line
+      .replace(/^(?:#+|[-*>])\s+/, "")
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/(`+|\*\*|__)(.+?)\1/g, "$2") || undefined
   );
 }
 
@@ -353,8 +395,8 @@ export function OverviewMetaPanel(props: {
   footerLabel?: string;
 }) {
   return (
-    <div className="card @container p-4">
-      <dl className="peer space-y-2.5 empty:hidden">{props.children}</dl>
+    <div className="@container">
+      <dl className="peer space-y-2 empty:hidden">{props.children}</dl>
       {props.footer && (
         <div
           role="group"
@@ -385,6 +427,8 @@ export function OverviewMetaRow(props: { label: string; children?: React.ReactNo
 
 export function OverviewSection(props: {
   title: string;
+  /** How many things it lists, beside the title */
+  count?: number;
   /** On the heading's right, such as a link to the page that has it all */
   action?: React.ReactNode;
   children?: React.ReactNode;
@@ -396,7 +440,14 @@ export function OverviewSection(props: {
   return (
     <section>
       <div className="mb-3 flex items-baseline justify-between gap-4">
-        <h2 className="section-title">{props.title}</h2>
+        <h2 className="section-title">
+          {props.title}
+          {props.count !== undefined && (
+            <span className="ml-2 font-sans text-[13px] font-normal tabular-nums text-faint">
+              {props.count}
+            </span>
+          )}
+        </h2>
         {props.action}
       </div>
       {props.children}
@@ -404,14 +455,25 @@ export function OverviewSection(props: {
   );
 }
 
-export function EmptyState(props: { title: string; description?: string }) {
+/** Nothing to show, said plainly: what is missing, what it would be, and what to do next */
+export function EmptyState(props: {
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  /** What is missing, as its icon, where the page is about nothing else */
+  kind?: Kind;
+  action?: React.ReactNode;
+}) {
   return (
-    <div className="card px-6 py-14 text-center">
-      <p className="section-title">{props.title}</p>
+    <div className="flex flex-col items-center px-6 py-16 text-center">
+      {props.kind && <KindIcon kind={props.kind} className="mb-4 h-6 w-6 text-faint" />}
+      <p className="section-title max-w-lg [overflow-wrap:anywhere]">{props.title}</p>
       {props.description && (
-        <p className="mx-auto mt-1.5 max-w-md text-sm text-muted [overflow-wrap:anywhere] [text-wrap:balance]">
+        <p className="mt-1.5 max-w-md text-[13px] leading-5 text-muted [overflow-wrap:anywhere] [text-wrap:balance]">
           {props.description}
         </p>
+      )}
+      {props.action && (
+        <div className="mt-5 flex flex-wrap justify-center gap-2">{props.action}</div>
       )}
     </div>
   );
@@ -432,9 +494,24 @@ export function pillClass(active: boolean) {
   }`;
 }
 
+/** What a dialog floats over: the page, dimmed. Search and the shortcuts open in the same place. */
+export const OVERLAY_CLASS =
+  "fade-in fixed inset-0 z-50 flex items-start justify-center overscroll-contain bg-slate-950/40 px-4 pt-[12vh] dark:bg-black/60";
+
+export const DIALOG_CLASS = "pop-in w-full overflow-hidden rounded-xl bg-elevated shadow-pop";
+
+/** A key of the keyboard */
+export function Key(props: { children: React.ReactNode }) {
+  return (
+    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-raised px-1 font-sans text-[11px] leading-none text-muted">
+      {props.children}
+    </kbd>
+  );
+}
+
 /** One segment of a small two or three way switch, whose track is `SEGMENTS_CLASS` */
 export function segmentClass(active: boolean) {
-  return `${CONTROL_CLASS} h-6 !rounded px-2 text-xs ${
+  return `${CONTROL_CLASS} h-6 gap-1.5 !rounded px-2 text-xs ${
     active ? "bg-elevated text-text shadow-soft dark:bg-slate-200" : "text-muted hover:text-text"
   }`;
 }
@@ -500,7 +577,7 @@ export function SearchField(
       <Icon name="search" className="h-3.5 w-3.5" />
       <input
         {...input}
-        className="h-full min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:appearance-none"
+        className="h-full min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint max-sm:text-base [&::-webkit-search-cancel-button]:appearance-none"
       />
     </label>
   );
@@ -518,7 +595,11 @@ export function CountBadge(props: { children: React.ReactNode }) {
 /** Opens a page: its name, what it is, and what to do with it */
 export function PageHeader(props: {
   title: React.ReactNode;
+  /** How many it lists, beside its name */
+  count?: React.ReactNode;
   titleAction?: React.ReactNode;
+  /** What it is for, in the words of its definition */
+  lead?: React.ReactNode;
   description?: React.ReactNode;
   actions?: React.ReactNode;
 }) {
@@ -527,10 +608,22 @@ export function PageHeader(props: {
       <div className="min-w-0 flex-1">
         <div className="group flex min-w-0 items-center gap-2">
           <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">{props.title}</h1>
+          {props.count !== undefined && (
+            <span className="mt-1.5 text-[15px] tabular-nums leading-6 text-faint">
+              {props.count}
+            </span>
+          )}
           {props.titleAction ? <div className="shrink-0">{props.titleAction}</div> : null}
         </div>
+        {props.lead && (
+          <p className="mt-1 max-w-[75ch] text-[15px] leading-6 text-text [overflow-wrap:anywhere] [text-wrap:pretty]">
+            {props.lead}
+          </p>
+        )}
         {props.description && (
-          <div className="mt-1 min-w-0 text-[13px] leading-5 text-muted [overflow-wrap:anywhere]">
+          <div
+            className={`min-w-0 text-[13px] leading-5 text-muted [overflow-wrap:anywhere] ${props.lead ? "mt-2" : "mt-1"}`}
+          >
             {props.description}
           </div>
         )}
@@ -569,12 +662,6 @@ function TabItem(props: { to: string; label: string; count?: number }) {
   const resolved = useResolvedPath(props.to);
   const isActive = Boolean(useMatch({ path: resolved.pathname, end: props.to === "." }));
   const empty = props.count === 0;
-  const label = (
-    <>
-      {props.label}
-      {empty && <span className="ml-1 tabular-nums">(0)</span>}
-    </>
-  );
 
   // Empty tabs are not links, unless already open through a direct URL.
   if (empty && !isActive) {
@@ -582,9 +669,10 @@ function TabItem(props: { to: string; label: string; count?: number }) {
       <span
         aria-disabled="true"
         title="Nothing to show"
-        className={`${TAB_CLASS} cursor-not-allowed text-faint opacity-60`}
+        className={`${TAB_CLASS} cursor-default text-slate-400`}
       >
-        {label}
+        {props.label}
+        <span className="sr-only"> (none)</span>
       </span>
     );
   }
@@ -598,7 +686,10 @@ function TabItem(props: { to: string; label: string; count?: number }) {
         isActive ? "text-text after:bg-accent" : "text-muted hover:text-text",
       ].join(" ")}
     >
-      {label}
+      {props.label}
+      {!empty && props.count !== undefined && (
+        <span className="ml-1.5 text-xs font-normal tabular-nums text-faint">{props.count}</span>
+      )}
     </NavLink>
   );
 }
@@ -636,7 +727,7 @@ function useScrollFade(ref: React.RefObject<HTMLElement | null>) {
 }
 
 export function Tabs(props: {
-  /** A count of 0 disables the tab and marks it "(0)", as there is nothing to show. */
+  /** A count of 0 disables the tab, as there is nothing to show. Others say theirs. */
   items: { to: string; label: string; count?: number }[];
   children?: React.ReactNode;
 }) {
@@ -690,6 +781,7 @@ function keyParts(key: string): string[] {
 export function EntityKey(props: { value: string; className?: string }) {
   return (
     <span
+      translate="no"
       className={["inline leading-snug [overflow-wrap:anywhere]", props.className || ""].join(" ")}
     >
       {keyParts(props.value).flatMap((part, index) =>

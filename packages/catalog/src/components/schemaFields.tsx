@@ -7,6 +7,7 @@ import {
   mutateEntries,
   mutationPath,
   READ_KEYWORDS,
+  readParts,
   walkSchemaNodes,
 } from "./schemaNodes";
 import { OverviewSection } from "./ui";
@@ -339,17 +340,36 @@ function TypeLabel(props: { node: Node; setKey?: string }) {
   return null;
 }
 
+/** A key or a value inside a sentence */
+function Name(props: { children: React.ReactNode }) {
+  return <code className="font-mono text-xs text-text">{props.children}</code>;
+}
+
+/** A read in words, as `describeRead` says it, with what it names set apart */
+function ReadText(props: { read: unknown }) {
+  return (
+    <>
+      {readParts(props.read)?.map((part, index) =>
+        typeof part === "string" ? part : <Name key={index}>{part.name}</Name>,
+      )}
+    </>
+  );
+}
+
 /** What each keyword asks with what it reads, as `range` words a written one: `at least variable minimumOrderTotal`. */
-const READ_RULES: Record<(typeof READ_KEYWORDS)[number], (read: string) => string> = {
-  minimum: (read) => `at least ${read}`,
-  maximum: (read) => `at most ${read}`,
-  exclusiveMinimum: (read) => `above ${read}`,
-  exclusiveMaximum: (read) => `below ${read}`,
-  minLength: (read) => `at least ${read} characters`,
-  maxLength: (read) => `up to ${read} characters`,
-  minItems: (read) => `at least ${read} items`,
-  maxItems: (read) => `up to ${read} items`,
-  enum: (read) => `one of ${read}`,
+const READ_RULES: Record<
+  (typeof READ_KEYWORDS)[number],
+  (read: React.ReactNode) => React.ReactNode
+> = {
+  minimum: (read) => <>at least {read}</>,
+  maximum: (read) => <>at most {read}</>,
+  exclusiveMinimum: (read) => <>above {read}</>,
+  exclusiveMaximum: (read) => <>below {read}</>,
+  minLength: (read) => <>at least {read} characters</>,
+  maxLength: (read) => <>up to {read} characters</>,
+  minItems: (read) => <>at least {read} items</>,
+  maxItems: (read) => <>up to {read} items</>,
+  enum: (read) => <>one of {read}</>,
 };
 
 /** What each `format` asks of text, as a person reads it. */
@@ -367,8 +387,8 @@ function rulesOf(node: Node): React.ReactNode[] {
   const bounds = range(node.minimum, node.maximum);
   if (bounds) rules.push(bounds);
   for (const keyword of READ_KEYWORDS) {
-    const read = describeRead(node[keyword]);
-    if (read) rules.push(READ_RULES[keyword](read));
+    if (describeRead(node[keyword]))
+      rules.push(READ_RULES[keyword](<ReadText read={node[keyword]} />));
   }
   if (typeof node.exclusiveMinimum === "number") rules.push(`above ${node.exclusiveMinimum}`);
   if (typeof node.exclusiveMaximum === "number") rules.push(`below ${node.exclusiveMaximum}`);
@@ -376,7 +396,7 @@ function rulesOf(node: Node): React.ReactNode[] {
   if (typeof node.pattern === "string") {
     rules.push(
       <>
-        matches <code className="font-mono text-xs text-text">{node.pattern}</code>
+        matches <Name>{node.pattern}</Name>
       </>,
     );
   }
@@ -388,7 +408,7 @@ function rulesOf(node: Node): React.ReactNode[] {
   if ("const" in node && !isChoiceList(node)) {
     rules.push(
       <>
-        always <code className="font-mono text-xs text-text">{JSON.stringify(node.const)}</code>
+        always <Name>{JSON.stringify(node.const)}</Name>
       </>,
     );
   }
@@ -396,9 +416,19 @@ function rulesOf(node: Node): React.ReactNode[] {
   if (node.excluded === true) rules.push("left out until a mutation includes it");
   if (node.trim === true) rules.push("white space around it ignored");
   if (node.blank === "value") rules.push("empty counts as entered");
+  // The fields it lists say so themselves. One listed elsewhere has nowhere else to say it.
   if (isNode(node.dependentRequired)) {
-    for (const [key, brings] of Object.entries(node.dependentRequired))
-      if (Array.isArray(brings)) rules.push(`${brings.join(" and ")} required with ${key}`);
+    const own = isNode(node.properties) ? node.properties : {};
+    for (const [key, brings] of Object.entries(node.dependentRequired)) {
+      const elsewhere = Array.isArray(brings) ? brings.filter((name) => !isNode(own[name])) : [];
+      if (elsewhere.length > 0) {
+        rules.push(
+          <>
+            <Name>{elsewhere.join(" and ")}</Name> required with <Name>{key}</Name>
+          </>,
+        );
+      }
+    }
   }
   if (node.additionalProperties === true) rules.push("any other keys too");
   // Without `properties` or `additionalProperties`, an object holds flat values only.
@@ -495,6 +525,8 @@ interface Field {
   path: string;
   node: Node;
   required: boolean;
+  /** Fields of the same object it is required with, which it otherwise is not */
+  requiredWith: string[];
   /** The node its details come from: a nullable field's other branch. */
   details: Node;
   /** Annotations it shows: its own, and for a list its items' too. */
@@ -542,6 +574,7 @@ function toField(name: string, path: string, node: Node, required: boolean, scop
     path,
     node,
     required,
+    requiredWith: [],
     details,
     annotations,
     messages: [...messages],
@@ -574,17 +607,21 @@ function fieldsOf(node: Node, prefix = "", scopes?: Node[]): Field[] {
     ),
     ...Object.keys(properties).filter((key) => !listed.includes(key)),
   ];
+  const together = isNode(node.dependentRequired) ? Object.entries(node.dependentRequired) : [];
   const fields = keys
     .filter((key) => isNode(properties[key]))
-    .map((key) =>
-      toField(
+    .map((key) => ({
+      ...toField(
         key,
         joinPath(prefix, key),
         properties[key] as Node,
         required.has(key),
         scopesFor(around, key),
       ),
-    );
+      requiredWith: together
+        .filter(([, brings]) => Array.isArray(brings) && brings.includes(key))
+        .map(([other]) => other),
+    }));
   if (isNode(node.additionalProperties)) {
     fields.push(
       toField("*", joinPath(prefix, "*"), node.additionalProperties, false, scopesFor(around, "*")),
@@ -628,7 +665,7 @@ function groupsOf(node: Node, prefix = "", scopes?: Node[], label?: string): Fie
       );
       return {
         label: `When ${key} is ${formatValue(value)}`,
-        rules: rulesOf({ dependentRequired: branch.dependentRequired }),
+        rules: rulesOf({ dependentRequired: branch.dependentRequired, properties }),
         fields: fieldsOf({ ...branch, properties }, prefix, [
           ...(scopes ?? messagesOf(node)),
           ...messagesOf(branch),
@@ -693,7 +730,16 @@ function FieldRow(props: { field: Field; setKey?: string; nested?: boolean }) {
         </code>
         <div className="flex flex-wrap items-baseline gap-x-2">
           <TypeLabel node={field.node} setKey={props.setKey} />
-          {field.required && <span className="text-xs text-faint">required</span>}
+          {field.required ? (
+            <span className="text-xs text-faint">required</span>
+          ) : (
+            field.requiredWith.length > 0 && (
+              <span className="text-xs text-faint">
+                required with{" "}
+                <code className="font-mono text-muted">{field.requiredWith.join(" or ")}</code>
+              </span>
+            )
+          )}
         </div>
       </div>
       <div className="min-w-0 space-y-2">

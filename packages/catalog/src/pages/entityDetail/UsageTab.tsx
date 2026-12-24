@@ -11,7 +11,14 @@ import type {
   IndirectDependency,
 } from "../../types";
 import { KindIcon } from "../../components/icons";
-import { Badge, CountBadge, EmptyState, EntityKey, SearchField } from "../../components/ui";
+import {
+  Badge,
+  CountBadge,
+  EmptyState,
+  EntityKey,
+  SearchField,
+  getPlainLine,
+} from "../../components/ui";
 import { RelatedEntities } from "../../components/relatedEntities";
 import { DependencyMapView, useDependencyMap } from "../../components/dependencyMap";
 import {
@@ -215,7 +222,9 @@ function ReferenceHeading(props: {
       {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
       {summary?.archived && <Badge>archived</Badge>}
       {summary?.description && (
-        <span className="min-w-0 truncate text-[13px] text-muted">{summary.description}</span>
+        <span className="min-w-0 truncate text-[13px] text-muted">
+          {getPlainLine(summary.description)}
+        </span>
       )}
     </div>
   );
@@ -302,7 +311,7 @@ function IndirectList(props: { entries: IndirectDependency[]; setKey?: string })
       renderItem={(entry) => (
         <>
           <ReferenceHeading reference={entry} showType setKey={props.setKey} />
-          <div className="mt-1">
+          <div className="flex">
             <ViaChain via={entry.via} setKey={props.setKey} />
           </div>
         </>
@@ -524,7 +533,12 @@ export function UsageTab() {
   const label = entityLabels[detail.type].singular.toLowerCase();
 
   if (countUsage(detail, dependencies) === 0) {
-    return <EmptyState title="No usage found" />;
+    return (
+      <EmptyState
+        title="No usage"
+        description={`Nothing uses this ${label}, and it uses no other definition.`}
+      />
+    );
   }
 
   return (

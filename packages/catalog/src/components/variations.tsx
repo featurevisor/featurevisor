@@ -1,7 +1,8 @@
 import * as React from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
-import { EntityKey, TypeLabel, Meter } from "./ui";
+import { CompactValue, fitsCell } from "./compactValue";
+import { EntityKey, TypeLabel } from "./ui";
 import { ConditionTree } from "./trees";
 import { slugifyFragment, VariablePermalink, VariableValueView } from "./variables";
 import { MutationView } from "./mutations";
@@ -195,19 +196,6 @@ function CollapsibleSection(props: {
   );
 }
 
-function VariationRollout(props: { value: number; colorClass: string }) {
-  const value = Math.max(0, Math.min(100, props.value));
-
-  return (
-    <div className="flex w-2/5 min-w-0 max-w-64 shrink-0 items-center gap-2.5">
-      <span className="w-10 shrink-0 text-right text-[13px] font-medium tabular-nums text-text">
-        {value}%
-      </span>
-      <Meter value={value} colorClass={props.colorClass} className="min-w-0 flex-1" />
-    </div>
-  );
-}
-
 function VariationValue(props: { value: unknown }) {
   if (typeof props.value === "string") {
     return (
@@ -233,7 +221,7 @@ export function VariableAssignment(props: { id: string; name: string; value: unk
           </a>
           <VariablePermalink targetId={props.id} />
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 text-xs leading-5">
           <VariableValueView value={props.value} />
         </div>
       </div>
@@ -328,10 +316,6 @@ function VariationCard(props: {
   overridesExpanded: boolean;
   onToggleVariables: () => void;
   onToggleOverrides: () => void;
-  /** Whether the feature declares variables, so a variation without values uses defaults. */
-  featureHasVariables?: boolean;
-  /** Entities whose conditions check for this variation. */
-  checkedBy?: React.ReactNode;
   setKey?: string;
 }) {
   const variation = props.variation;
@@ -340,32 +324,14 @@ function VariationCard(props: {
   const variableOverrides = sortedRecordEntries(
     variation.variableOverrides as Record<string, unknown> | undefined,
   );
-  const description =
-    typeof variation.description === "string" && variation.description.trim().length > 0
-      ? variation.description.trim()
-      : undefined;
-
   return (
     <section className="card overflow-hidden">
-      <header className="flex min-w-0 items-center justify-between gap-6 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-sm ${colorClass}`} />
-          <VariationValue value={variation.value} />
-        </div>
-        {typeof variation.weight === "number" && (
-          <VariationRollout value={variation.weight} colorClass={colorClass} />
-        )}
+      <header className="flex min-w-0 items-center gap-2.5 px-4 py-3">
+        <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-sm ${colorClass}`} />
+        <VariationValue value={variation.value} />
       </header>
 
       <div className="divide-y divide-border border-t border-border empty:hidden">
-        {description && <p className="px-4 py-3 text-[13px] leading-5 text-muted">{description}</p>}
-
-        {variables.length === 0 && variableOverrides.length === 0 && props.featureHasVariables && (
-          <p className="px-4 py-3 text-[13px] leading-5 text-faint">
-            Uses every variable's default value.
-          </p>
-        )}
-
         {variables.length > 0 && (
           <CollapsibleSection
             title="Variables"
@@ -408,30 +374,25 @@ function VariationCard(props: {
             </div>
           </CollapsibleSection>
         )}
-
-        {props.checkedBy && (
-          <div className="flex flex-wrap items-center gap-1 px-4 py-3">
-            <span
-              className="caption mr-1.5"
-              title="Their conditions check for this variation, so renaming or removing it changes them."
-            >
-              Checked by
-            </span>
-            {props.checkedBy}
-          </div>
-        )}
       </div>
     </section>
   );
 }
 
-export function FeatureVariationsList(props: {
-  variations: VariationRecord[];
-  featureHasVariables?: boolean;
-  /** Who checks each variation, by its value. */
-  checkedBy?: Map<string, React.ReactNode>;
-  setKey?: string;
-}) {
+/**
+ * Whether a variation sets something its column of the table cannot say: a value too large for a
+ * cell, a change to a value or overrides.
+ */
+function saysMoreThanTable(variation: VariationRecord) {
+  return (
+    Object.keys((variation.variableOverrides as object) || {}).length > 0 ||
+    Object.entries((variation.variables as object) || {}).some(
+      ([key, value]) => rootVariableKey(key) !== key || !fitsCell(value),
+    )
+  );
+}
+
+export function FeatureVariationsList(props: { variations: VariationRecord[]; setKey?: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const listParam = (name: string) => parseListParam(searchParams.get(name));
@@ -481,9 +442,14 @@ export function FeatureVariationsList(props: {
     );
   }
 
+  const detailed = props.variations.filter(saysMoreThanTable);
+  if (detailed.length === 0) return null;
+
   return (
-    <div className="space-y-4">
+    <section className="space-y-3">
+      <h2 className="section-title">In full</h2>
       {props.variations.map((variation, index) => {
+        if (!detailed.includes(variation)) return null;
         const variationSlug = getVariationSlug(variation);
         const variableCount = Object.keys((variation.variables as object) || {}).length;
         const overrideCount = Object.keys((variation.variableOverrides as object) || {}).length;
@@ -498,13 +464,11 @@ export function FeatureVariationsList(props: {
             overridesExpanded={isOpen(OVERRIDES_PARAM, variationSlug, overrideCount)}
             onToggleVariables={() => toggleSection(VARIABLES_PARAM, variationSlug, variableCount)}
             onToggleOverrides={() => toggleSection(OVERRIDES_PARAM, variationSlug, overrideCount)}
-            featureHasVariables={props.featureHasVariables}
-            checkedBy={props.checkedBy?.get(String(variation.value))}
             setKey={props.setKey}
           />
         );
       })}
-    </div>
+    </section>
   );
 }
 
@@ -517,28 +481,8 @@ function hasOwn(value: unknown, key: string) {
   return Boolean(value) && Object.prototype.hasOwnProperty.call(value, key);
 }
 
-// Text that would read as a number, a boolean or nothing at all without its quotes
-const AMBIGUOUS_TEXT = /^(|true|false|null|-?\d+(\.\d+)?)$/;
-
-/**
- * A value short enough for a table cell. Text is bare, as in the variation below, unless it
- * would read as another type. The full value is in the title.
- */
-function CompactValue(props: { value: unknown }) {
-  const value = props.value;
-  const text = Array.isArray(value)
-    ? `[${value.length} item${value.length === 1 ? "" : "s"}]`
-    : value && typeof value === "object"
-      ? `{${Object.keys(value).length} key${Object.keys(value).length === 1 ? "" : "s"}}`
-      : typeof value === "string" && !AMBIGUOUS_TEXT.test(value)
-        ? value
-        : JSON.stringify(value);
-  const shortened = text.length > 32 ? `${text.slice(0, 31)}…` : text;
-  return (
-    <code className="font-mono text-xs [overflow-wrap:anywhere]" title={JSON.stringify(value)}>
-      {shortened}
-    </code>
-  );
+function getDescription(variation: VariationRecord) {
+  return typeof variation.description === "string" ? variation.description.trim() : "";
 }
 
 /**
@@ -548,10 +492,27 @@ function CompactValue(props: { value: unknown }) {
 export function VariableValuesTable(props: {
   variations: VariationRecord[];
   variablesSchema: Record<string, unknown>;
+  /** Who checks each variation, by its value. */
+  checkedBy?: Map<string, React.ReactNode>;
 }) {
   const location = useLocation();
   const names = Object.keys(props.variablesSchema).sort((left, right) => left.localeCompare(right));
-  if (names.length === 0 || props.variations.length === 0) return null;
+  // A variable no variation touches has nothing to compare, so it is a name below the table
+  const isSet = (name: string) =>
+    props.variations.some((variation) =>
+      [variation.variables, variation.variableOverrides].some((values) =>
+        Object.keys((values as object) || {}).some((key) => rootVariableKey(key) === name),
+      ),
+    );
+  const compared = names.filter(isSet);
+  const untouched = names.filter((name) => !isSet(name));
+  // What is said of the variations themselves, before and after what they set
+  const described = props.variations.some((variation) => getDescription(variation));
+  const checked = props.variations.some((variation) =>
+    props.checkedBy?.has(String(variation.value)),
+  );
+  const hasTable = compared.length > 0 || described || checked;
+  if (!hasTable && untouched.length === 0) return null;
   const anchor = (id: string) => ({
     pathname: location.pathname,
     search: location.search,
@@ -559,81 +520,146 @@ export function VariableValuesTable(props: {
   });
 
   return (
-    <section className="space-y-2">
-      <h2 className="section-title">Variable values by variation</h2>
-      <div className="card overflow-x-auto">
-        <table className="w-full text-[13px]">
-          <thead className="caption border-b border-border text-left">
-            <tr>
-              <th className="px-3 py-2 first:pl-4 last:pr-4">Variable</th>
-              <th className="px-3 py-2 first:pl-4 last:pr-4">Default</th>
-              {props.variations.map((variation, index) => (
-                <th key={index} className="px-3 py-2 font-mono text-text last:pr-4">
-                  {String(variation.value)}
+    <section>
+      <h2 className="section-title mb-3">{names.length > 0 ? "What each sets" : "About each"}</h2>
+      {hasTable && (
+        <div className="card overflow-x-auto">
+          <table className="w-full text-[13px]">
+            <thead className="caption border-b border-border text-left">
+              <tr>
+                <th className="px-3 py-2 font-normal first:pl-4">
+                  {compared.length > 0 ? "Variable" : <span className="sr-only">About</span>}
                 </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {names.map((name) => {
-              const schema = props.variablesSchema[name] as Record<string, unknown> | undefined;
-              return (
-                <tr key={name}>
-                  <td className="px-3 py-2 first:pl-4 last:pr-4 align-top font-mono text-xs leading-5 text-text">
-                    {name}
-                  </td>
-                  <td className="px-3 py-2 first:pl-4 last:pr-4 align-top text-muted">
-                    {schema && hasOwn(schema, "defaultValue") ? (
-                      <CompactValue value={schema.defaultValue} />
-                    ) : (
-                      <span className="text-faint">none</span>
-                    )}
-                  </td>
-                  {props.variations.map((variation, index) => {
-                    const slug = getVariationSlug(variation);
-                    const own = variation.variables as Record<string, unknown> | undefined;
-                    const mutation = Object.keys(own || {}).find(
-                      (key) => key !== name && rootVariableKey(key) === name,
-                    );
-                    const overrides = (variation.variableOverrides as Record<string, unknown[]>)?.[
-                      name
-                    ];
-                    return (
-                      <td key={index} className="px-3 py-2 first:pl-4 last:pr-4 align-top">
-                        {hasOwn(own, name) ? (
-                          <Link
-                            to={anchor(getVariationVariableId(slug, name))}
-                            className="text-text underline-offset-2 hover:text-primary hover:underline"
-                          >
-                            <CompactValue value={own![name]} />
-                          </Link>
-                        ) : mutation ? (
-                          <Link
-                            to={anchor(getVariationVariableId(slug, mutation))}
-                            className="text-xs text-text underline-offset-2 hover:text-primary hover:underline"
-                          >
-                            mutated
-                          </Link>
-                        ) : (
-                          <span className="text-xs text-faint">default</span>
-                        )}
-                        {Array.isArray(overrides) && overrides.length > 0 && (
-                          <Link
-                            to={anchor(getVariationOverrideId(slug, name))}
-                            className="mt-0.5 block text-xs text-muted hover:text-text hover:underline"
-                          >
-                            +{overrides.length} override{overrides.length === 1 ? "" : "s"}
-                          </Link>
-                        )}
-                      </td>
-                    );
-                  })}
+                {compared.length > 0 && <th className="px-3 py-2 font-normal">Default</th>}
+                {props.variations.map((variation, index) => (
+                  <th key={index} className="px-3 py-2 font-normal text-text last:pr-4">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 shrink-0 rounded-sm ${variationColor(index)}`}
+                      />
+                      <span className="font-mono">{String(variation.value)}</span>
+                    </span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {described && (
+                <tr>
+                  <td className="py-2 pl-4 pr-3 align-top text-muted">Description</td>
+                  {compared.length > 0 && <td />}
+                  {props.variations.map((variation, index) => (
+                    <td key={index} className="px-3 py-2 align-top leading-5 text-muted last:pr-4">
+                      {getDescription(variation)}
+                    </td>
+                  ))}
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              )}
+              {compared.map((name) => {
+                const schema = props.variablesSchema[name] as Record<string, unknown> | undefined;
+                return (
+                  <tr key={name}>
+                    <td className="px-3 py-2 first:pl-4 last:pr-4 align-top font-mono text-xs leading-5 text-text">
+                      {name}
+                    </td>
+                    <td className="px-3 py-2 first:pl-4 last:pr-4 align-top text-muted">
+                      {schema && hasOwn(schema, "defaultValue") ? (
+                        <CompactValue value={schema.defaultValue} />
+                      ) : (
+                        <span className="text-faint">none</span>
+                      )}
+                    </td>
+                    {props.variations.map((variation, index) => {
+                      const slug = getVariationSlug(variation);
+                      // With no card below, a link to this value lands on its cell
+                      const inCard = saysMoreThanTable(variation);
+                      const own = variation.variables as Record<string, unknown> | undefined;
+                      const mutation = Object.keys(own || {}).find(
+                        (key) => key !== name && rootVariableKey(key) === name,
+                      );
+                      const overrides = (
+                        variation.variableOverrides as Record<string, unknown[]>
+                      )?.[name];
+                      return (
+                        <td
+                          key={index}
+                          id={inCard ? undefined : getVariationVariableId(slug, name)}
+                          className="scroll-mt-20 px-3 py-2 align-top last:pr-4 target:bg-accent-surface"
+                        >
+                          {hasOwn(own, name) && !inCard ? (
+                            <CompactValue value={own![name]} />
+                          ) : hasOwn(own, name) ? (
+                            <Link
+                              to={anchor(getVariationVariableId(slug, name))}
+                              className="text-text underline-offset-2 hover:text-primary hover:underline"
+                            >
+                              <CompactValue value={own![name]} />
+                            </Link>
+                          ) : mutation ? (
+                            <Link
+                              to={anchor(getVariationVariableId(slug, mutation))}
+                              className="text-xs text-text underline-offset-2 hover:text-primary hover:underline"
+                            >
+                              mutated
+                            </Link>
+                          ) : (
+                            <span className="text-xs text-faint">default</span>
+                          )}
+                          {Array.isArray(overrides) && overrides.length > 0 && (
+                            <Link
+                              to={anchor(getVariationOverrideId(slug, name))}
+                              className="mt-0.5 block text-xs text-muted hover:text-text hover:underline"
+                            >
+                              +{overrides.length} override{overrides.length === 1 ? "" : "s"}
+                            </Link>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+              {checked && (
+                <tr>
+                  <td
+                    className="py-2.5 pl-4 pr-3 align-top leading-6 text-muted"
+                    title="Their conditions check for this variation, so renaming or removing it changes them."
+                  >
+                    Checked by
+                  </td>
+                  {compared.length > 0 && <td />}
+                  {props.variations.map((variation, index) => (
+                    <td key={index} className="px-3 py-2.5 align-top last:pr-4">
+                      <div className="flex flex-wrap gap-1">
+                        {props.checkedBy?.get(String(variation.value))}
+                      </div>
+                    </td>
+                  ))}
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {untouched.length > 0 && (
+        <p className={`text-[13px] leading-6 text-muted ${hasTable ? "mt-3" : ""}`}>
+          {compared.length > 0
+            ? "Every variation leaves these at their default:"
+            : "No variation sets a variable, so these keep their default unless a rule says otherwise:"}{" "}
+          {untouched.map((name, index) => (
+            <React.Fragment key={name}>
+              {index > 0 && ", "}
+              <Link
+                to={{ pathname: "../variables", hash: slugifyFragment(name) }}
+                className="font-mono text-xs text-text hover:text-primary hover:underline"
+              >
+                {name}
+              </Link>
+            </React.Fragment>
+          ))}
+        </p>
+      )}
     </section>
   );
 }
@@ -660,8 +686,9 @@ export function AllocationBar(props: {
   const total = props.items.reduce((sum, item) => sum + Math.max(0, item.weight), 0);
 
   return (
-    <div className="space-y-2">
-      <div aria-hidden="true" className="flex h-2 w-full gap-0.5 overflow-hidden rounded-sm">
+    <div className="space-y-2.5">
+      {/* A share of people, so in ticks as every rollout is, though of whatever number fits */}
+      <div aria-hidden="true" className="ticks !w-full flex h-3 [--tick-gap:2px] [--tick:3px]">
         {props.items.map((item, index) =>
           item.weight > 0 ? (
             <div
