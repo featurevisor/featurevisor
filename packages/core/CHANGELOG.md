@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.23.1](https://github.com/featurevisor/featurevisor/compare/v4.23.0...v4.23.1) (2026-12-24)
+
+### Bug Fixes
+
+* install without audit warnings, and clean up after a cut download ([#459](https://github.com/featurevisor/featurevisor/issues/459)) ([bcd0799](https://github.com/featurevisor/featurevisor/commit/bcd0799ae915ff727c4a9bfcf84d56e2f3879709))
+
+
 ## [4.23.0](https://github.com/featurevisor/featurevisor/compare/v4.22.0...v4.23.0) (2026-12-24)
 
 ### Features
