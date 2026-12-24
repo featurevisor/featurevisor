@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as os from "os";
+import nodeOs from "os";
 import * as path from "path";
 import { execFileSync } from "child_process";
 import childProcess from "child_process";
@@ -609,6 +610,8 @@ describe("core: filesystemAdapter", () => {
     const root = createProject("module.exports = {};");
     const config = getProjectConfig(root);
     const adapter = new FilesystemAdapter(config, root);
+    // Without temporary files, Git's output comes through a pipe
+    const temporary = jest.spyOn(nodeOs, "tmpdir").mockReturnValue(path.join(root, "missing"));
     const spawn = mockHistoryProcess(
       [
         "",
@@ -616,7 +619,8 @@ describe("core: filesystemAdapter", () => {
         "Test Author",
         "2026-09-13T12:00:00.000Z",
         "Scenario subject",
-        "\ntests/scenarios/checkout/readiness.spec.yml",
+        "\n:000000 100644 0000000 1111111 A",
+        "tests/scenarios/checkout/readiness.spec.yml",
         "",
       ].join("\0"),
     );
@@ -634,6 +638,7 @@ describe("core: filesystemAdapter", () => {
     ]);
     await expect(adapter.listHistoryEntries("test")).resolves.toEqual([]);
     spawn.mockRestore();
+    temporary.mockRestore();
     fs.rmSync(root, { recursive: true, force: true });
   });
 

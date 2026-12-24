@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as os from "os";
+import nodeOs from "os";
 import * as path from "path";
 import childProcess from "child_process";
 import { EventEmitter } from "events";
@@ -7,13 +8,23 @@ import { PassThrough } from "stream";
 
 import { getProjectConfig, getProjectConfigForSet } from "../config";
 import { FilesystemAdapter } from "./filesystemAdapter";
+import { getHistoryRanges } from "./historyRanges";
+
+jest.mock("./historyRanges", () => ({
+  getHistoryRanges: jest.fn(
+    jest.requireActual<typeof import("./historyRanges")>("./historyRanges").getHistoryRanges,
+  ),
+}));
+const actual = jest.requireActual<typeof import("./historyRanges")>("./historyRanges");
 
 const timestamp = "2026-09-30T12:34:56+02:00";
 
 function record(commit: string, files: string[], subject = "Subject", author = "Author") {
-  return ["", commit, author, timestamp, subject, "\n" + files[0], ...files.slice(1), ""].join(
-    "\0",
-  );
+  const changes = files.flatMap((file, index) => [
+    `${index ? "" : "\n"}:100644 100644 1111111 2222222 M`,
+    file,
+  ]);
+  return ["", commit, author, timestamp, subject, ...changes, ""].join("\0");
 }
 
 describe("core: streamed filesystem history", () => {
@@ -31,7 +42,13 @@ describe("core: streamed filesystem history", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  function useTemporaryDirectory(directory: string) {
+    jest.spyOn(nodeOs, "tmpdir").mockReturnValue(directory);
+  }
+
+  /** Git as a child that a test writes for, through a pipe since there are no temporary files */
   function mockChild() {
+    useTemporaryDirectory(path.join(root, "missing"));
     const child = Object.assign(new EventEmitter(), {
       stdout: new PassThrough(),
       stderr: new PassThrough(),
@@ -109,6 +126,7 @@ describe("core: streamed filesystem history", () => {
       expect(spawn).toHaveBeenCalledWith(
         "git",
         expect.arrayContaining([
+          "--raw",
           "-z",
           "--no-renames",
           "--no-merges",
@@ -463,10 +481,63 @@ describe("core: streamed filesystem history", () => {
     // A deleted spec is classified from the parent revision.
     expect(byCommit[deleted]).toEqual([{ type: "scenario", key: "flag" }]);
     expect(await adapter.listHistoryEntries("scenario")).toHaveLength(3);
-    // Only the path with a line break, which cat-file cannot name, is read individually.
-    expect(new Set(read.mock.calls.map(([, file]) => file))).toEqual(
-      new Set(["tests/line\nbreak.spec.yml"]),
+    // By the ids of their contents, so even a path with a line break needs no process of its own
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("reads the same through files, a pipe and several logs at once, and leaves no files", async () => {
+    const commits = Array.from({ length: 40 }, (_, index) => {
+      const changed = [`features/f${index % 7}.yml`, `tests/t${index % 5}.spec.yml`];
+      const content = [`description: ${index}\n`, index % 3 ? "checks: []\n" : "feature: f1\n"];
+      return [
+        "commit refs/heads/main",
+        `mark :${index + 1}`,
+        `committer user-1 <user-1@example.com> ${1700000000 + index * 60} +0000`,
+        `data 1\nx`,
+        ...(index ? [`from :${index}`] : []),
+        ...changed.map((file, at) => {
+          const text = `${content[at]}# ${index}\n`;
+          return `M 100644 inline ${file}\ndata ${text.length}\n${text}`;
+        }),
+      ].join("\n");
+    });
+    childProcess.execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
+    childProcess.execFileSync("git", ["fast-import", "--quiet"], {
+      cwd: root,
+      input: commits.join("\n") + "\n",
+    });
+    const temporary = path.join(root, "temporary");
+    fs.mkdirSync(temporary);
+    useTemporaryDirectory(temporary);
+
+    const throughFiles = await adapter.listHistoryEntries();
+    expect(throughFiles).toHaveLength(40);
+    expect(throughFiles.flatMap((entry) => entry.entities.map(({ type }) => type))).toContain(
+      "scenario",
     );
+
+    const spawn = jest.spyOn(childProcess, "spawn");
+    jest
+      .mocked(getHistoryRanges)
+      .mockImplementationOnce((...args) =>
+        actual.getHistoryRanges(args[0], args[1], { minCommitsPerPart: 5, maxParts: 4 }),
+      );
+    await expect(adapter.listHistoryEntries()).resolves.toEqual(throughFiles);
+    const logs = spawn.mock.calls.filter(([, args]) => args[0] === "log");
+    expect(logs).toHaveLength(4);
+    const isFile = ([, , { stdio }]: (typeof logs)[number]) =>
+      typeof (stdio as unknown[])[1] === "number";
+    expect(logs.every(isFile)).toBe(true);
+    expect(fs.readdirSync(temporary)).toEqual([]);
+
+    // A log that fails is what a caller hears of, and nothing is left behind then either
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.mocked(getHistoryRanges).mockResolvedValueOnce(["HEAD~1..HEAD", "missing"]);
+    await expect(adapter.listHistoryEntries()).rejects.toBe(128);
+    expect(fs.readdirSync(temporary)).toEqual([]);
+
+    useTemporaryDirectory(path.join(root, "missing"));
+    await expect(adapter.listHistoryEntries()).resolves.toEqual(throughFiles);
   });
 
   it("continues history from a commit only where that gives what reading all of it does", async () => {

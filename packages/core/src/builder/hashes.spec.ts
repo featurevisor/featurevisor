@@ -1,8 +1,11 @@
 import type { DatafileContent, DatafileVariable, Feature } from "@featurevisor/types";
 
+import * as crypto from "crypto";
+
 import {
   generateHashForFeature,
   generateHashForVariable,
+  generateHashFromString,
   getSegmentHashes,
   refreshDatafileHashes,
 } from "./hashes";
@@ -16,6 +19,27 @@ function feature(overrides: Partial<Feature> = {}): Feature {
 }
 
 describe("builder: dependency-aware hashes", () => {
+  test("are the leading digits of a SHA-256 hash in base 62", () => {
+    const digits = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const inFull = (text: string) => {
+      let number = BigInt("0x" + crypto.createHash("sha256").update(text).digest("hex"));
+      let written = "";
+      for (; number > 0n; number /= 62n) written = digits[Number(number % 62n)] + written;
+      return written;
+    };
+    expect(generateHashFromString("featurevisor")).toHaveLength(10);
+    // Enough of them for some to have fewer digits in full than most
+    const lengths = new Set<number>();
+    for (let index = 0; index < 5000; index++) {
+      const full = inFull(`text ${index}`);
+      lengths.add(full.length);
+      expect(generateHashFromString(`text ${index}`)).toBe(full.slice(0, 10));
+      expect(generateHashFromString(`text ${index}`, 42)).toBe(full.slice(0, 42));
+      expect(generateHashFromString(`text ${index}`, 64)).toBe(full);
+    }
+    expect(lengths.size).toBeGreaterThan(1);
+  });
+
   test("hashes dependencies in every boolean branch", () => {
     const requirements = [{ or: [{ feature: "a" }, { not: [{ feature: "b" }] }] }];
     const features = {
