@@ -32,6 +32,16 @@ function isCut(anchor: HTMLElement) {
   );
 }
 
+/** Text that wraps leaves its box as wide as it may be, so the box is made as wide as its lines */
+function fitToLines(tooltip: HTMLElement, text: HTMLElement) {
+  const lines = document.createRange();
+  lines.selectNodeContents(text);
+  // Measured on screen, where it may be growing, and set in the page's own pixels
+  const scale = tooltip.getBoundingClientRect().width / tooltip.offsetWidth || 1;
+  const width = Math.ceil(lines.getBoundingClientRect().width / scale);
+  if (width < text.offsetWidth) text.style.width = `${width}px`;
+}
+
 /** Where the tooltip goes, always whole and inside the window */
 export function placeTooltip(
   anchor: Pick<DOMRect, "left" | "right" | "top" | "bottom" | "width" | "height">,
@@ -88,6 +98,7 @@ export function placeTooltip(
 export function TooltipLayer() {
   const [shown, setShown] = React.useState<Shown | null>(null);
   const ref = React.useRef<HTMLDivElement | null>(null);
+  const textRef = React.useRef<HTMLSpanElement | null>(null);
   const id = React.useId();
 
   React.useEffect(() => {
@@ -197,6 +208,7 @@ export function TooltipLayer() {
   React.useLayoutEffect(() => {
     const tooltip = ref.current;
     if (!shown || !tooltip) return;
+    if (textRef.current) fitToLines(tooltip, textRef.current);
     const { anchor } = shown;
     const root = document.documentElement;
     const place = placeTooltip(
@@ -231,7 +243,10 @@ export function TooltipLayer() {
       role="tooltip"
       className={`pointer-events-none fixed left-0 top-0 z-[70] flex w-max max-w-[min(22rem,calc(100vw-1rem))] items-center gap-2 rounded-md bg-slate-900 px-2 py-1 text-xs font-medium text-white shadow-tip dark:bg-slate-200 ${shown.instant ? "" : "pop-in"}`}
     >
-      <span className="min-w-0 whitespace-pre-line text-pretty [overflow-wrap:anywhere]">
+      <span
+        ref={textRef}
+        className="min-w-0 whitespace-pre-line text-pretty [overflow-wrap:anywhere]"
+      >
         {shown.text}
       </span>
       {shown.keys.length > 0 && (
