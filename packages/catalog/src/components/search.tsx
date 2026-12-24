@@ -351,10 +351,10 @@ export function GlobalSearch(props: { commands: Command[] }) {
 }
 
 /** Pages that the sidebar only has for a project with something to show there */
-const OPTIONAL_PAGES = new Set<Kind>(["rollout", "deadlines"]);
+const OPTIONAL_PAGES = new Set<Kind>(["rollouts", "deadlines"]);
 
 function hasPage(index: CatalogIndex, page: CatalogPage) {
-  if (page.kind === "rollout") return !getRolloutFeatures(index).isTable;
+  if (page.kind === "rollouts") return !getRolloutFeatures(index).isTable;
   return page.kind !== "deadlines" || hasDeadlines(index);
 }
 

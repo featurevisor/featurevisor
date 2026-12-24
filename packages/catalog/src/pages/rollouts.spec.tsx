@@ -11,7 +11,7 @@ jest.mock("../useCatalogIndex", () => ({
 import { CatalogProvider } from "../context/CatalogContext";
 import { getListEntities, getMetadataChips } from "./ListPage";
 import { OverviewPage } from "./HomePage";
-import { RolloutPage } from "./RolloutPage";
+import { RolloutsPage } from "./RolloutsPage";
 import type { CatalogIndex, CatalogManifest, EntitySummary, Rollout } from "../types";
 
 const environments = ["staging", "production"];
@@ -55,7 +55,7 @@ const render = (route: string) =>
       <CatalogProvider manifest={manifest}>
         <Routes>
           <Route path="/" element={<OverviewPage />} />
-          <Route path="/rollout" element={<RolloutPage />} />
+          <Route path="/rollouts" element={<RolloutsPage />} />
         </Routes>
       </CatalogProvider>
     </MemoryRouter>,
@@ -88,8 +88,8 @@ describe("the rollout of a project", () => {
       { key: "11% of features", reads: "only users that a rule matches get them" },
       { key: "22% of features", reads: "nobody gets them" },
     ]);
-    expect(html).toContain('href="/rollout"');
-    expect(text(html)).toContain("Rollout in production");
+    expect(html).toContain('href="/rollouts"');
+    expect(text(html)).toContain("Rollouts in production");
     expect(search(html, "4 on for everyone")).toBe("rollout:production=everyone");
     expect(search(html, "2 rolling out")).toBe("rollout:production=partial");
     expect(search(html, "1 on for some users")).toBe("rollout:production=some");
@@ -121,20 +121,20 @@ describe("the rollout of a project", () => {
   it("stays a table on the overview while it is short", () => {
     withFeatures([...features.slice(0, 8), features[9]]);
     const html = render("/");
-    expect(html).not.toContain('href="/rollout"');
+    expect(html).not.toContain('href="/rollouts"');
     expect(html).toContain('href="/features/cart.a"');
-    const page = render("/rollout");
+    const page = render("/rollouts");
     expect(marks(page)).toEqual([]);
     expect(page).toContain('href="/features/cart.a"');
     expect(page).not.toContain("home.old");
   });
 });
 
-describe("the Rollout page", () => {
+describe("the Rollouts page", () => {
   beforeEach(() => withFeatures(features));
 
   it("has a square for each feature, by namespace and the furthest first", () => {
-    const html = render("/rollout");
+    const html = render("/rollouts");
     expect(marks(html).map(({ key }) => key)).toEqual([
       ...["cart.a", "cart.b", "cart.c"],
       ...["chat.b", "chat.a", "chat.c"],
@@ -147,18 +147,18 @@ describe("the Rollout page", () => {
   });
 
   it("shows the environment and the grouping in its address, and no others", () => {
-    const staging = render("/rollout?in=staging&by=none");
+    const staging = render("/rollouts?in=staging&by=none");
     expect(groups(staging)).toEqual([]);
     expect(search(staging, "9 on for everyone")).toBe("rollout:staging=everyone");
     // Every feature keeps its place from one environment to the next
     expect(marks(staging).map(({ key }) => key)).toEqual(
-      marks(render("/rollout?by=none")).map(({ key }) => key),
+      marks(render("/rollouts?by=none")).map(({ key }) => key),
     );
-    expect(render("/rollout?in=nowhere&by=mood")).toBe(render("/rollout"));
+    expect(render("/rollouts?in=nowhere&by=mood")).toBe(render("/rollouts"));
   });
 
   it("filters as the list of features does, and passes the filters on to it", () => {
-    const html = render(`/rollout?q=${encodeURIComponent("owner:helpers tag:web")}`);
+    const html = render(`/rollouts?q=${encodeURIComponent("owner:helpers tag:web")}`);
     expect(marks(html).map(({ key }) => key)).toEqual([
       "home.b",
       "home.c",
@@ -170,9 +170,9 @@ describe("the Rollout page", () => {
     expect(search(html, "1 off")).toBe(
       "rollout:production=off archived:false owner:helpers tag:web",
     );
-    const none = render("/rollout?q=owner:nobody");
+    const none = render("/rollouts?q=owner:nobody");
     expect(text(none)).toContain("No features match these filters");
-    expect(none).toMatch(/href="\/rollout"[^>]*>Show all 9</);
+    expect(none).toMatch(/href="\/rollouts"[^>]*>Show all 9</);
   });
 
   it("offers every owner, however many teams there are", () => {

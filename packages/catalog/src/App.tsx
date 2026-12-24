@@ -16,7 +16,7 @@ const home = onDemand(() => import("./pages/HomePage"));
 const list = onDemand(() => import("./pages/ListPage"));
 const detail = onDemand(() => import("./pages/EntityDetailPage"));
 const history = onDemand(() => import("./pages/HistoryPage"));
-const rollout = onDemand(() => import("./pages/RolloutPage"));
+const rollouts = onDemand(() => import("./pages/RolloutsPage"));
 const deadlines = onDemand(() => import("./pages/DeadlinesPage"));
 // The SDK evaluates only on the Query page, so it loads with that page alone
 const query = onDemand(() => import("./pages/QueryPage"));
@@ -37,7 +37,7 @@ const HomePage = lazyPage(home, "HomePage");
 const OverviewPage = lazyPage(home, "OverviewPage");
 const ListPage = lazyPage(list, "ListPage");
 const HistoryPage = lazyPage(history, "HistoryPage");
-const RolloutPage = lazyPage(rollout, "RolloutPage");
+const RolloutsPage = lazyPage(rollouts, "RolloutsPage");
 const DeadlinesPage = lazyPage(deadlines, "DeadlinesPage");
 const QueryPage = lazyPage(query, "QueryPage");
 const EntityDetailPage = lazyPage(detail, "EntityDetailPage");
@@ -128,14 +128,14 @@ function PageRoutes(props: { manifest: CatalogManifest }) {
           <Route path="sets/:setKey/:entityPath" element={<ListPage />} />
           {EntityRoutes({ prefix: "sets/:setKey/" })}
           <Route path="sets/:setKey/history" element={<HistoryPage />} />
-          <Route path="sets/:setKey/rollout" element={<RolloutPage />} />
+          <Route path="sets/:setKey/rollouts" element={<RolloutsPage />} />
           <Route path="sets/:setKey/deadlines" element={<DeadlinesPage />} />
           <Route path="sets/:setKey/query" element={<QueryPage />} />
           <Route path=":page/*" element={<IntoSet setKey={setKeys[0]} />} />
         </>
       ) : (
         <>
-          <Route path="rollout" element={<RolloutPage />} />
+          <Route path="rollouts" element={<RolloutsPage />} />
           <Route path="deadlines" element={<DeadlinesPage />} />
           <Route path="query" element={<QueryPage />} />
           <Route path=":entityPath" element={<ListPage />} />
@@ -166,7 +166,7 @@ function useHeadStart() {
     // Query brings the SDK along, so it waits to be opened
     const load = () =>
       Promise.all(
-        [home, list, detail, history, rollout, deadlines].map((page) => page.load()),
+        [home, list, detail, history, rollouts, deadlines].map((page) => page.load()),
       ).catch(() => undefined);
     let cancel: (() => void) | undefined;
     // After the page itself has what it needs

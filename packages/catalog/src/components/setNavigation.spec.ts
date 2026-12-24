@@ -32,7 +32,7 @@ describe("Catalog Set navigation", () => {
     );
   });
 
-  it.each(["features", "tests", "rollout", "deadlines", "query", "history"])(
+  it.each(["features", "tests", "rollouts", "deadlines", "query", "history"])(
     "preserves the %s page",
     async (page) => {
       expect(await getSetSwitchPath(`/sets/dev/${page}`, "production")).toBe(

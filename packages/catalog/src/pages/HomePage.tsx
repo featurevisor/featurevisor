@@ -317,16 +317,16 @@ function Activity(props: { setKey?: string; basePath: string }) {
   );
 }
 
-/** How far the features are, as one bar. The Rollout page has them one by one. */
+/** How far the features are, as one bar. The Rollouts page has them one by one. */
 function RolloutSummary(props: { index: CatalogIndex; environments?: string[]; basePath: string }) {
   const { index, environments } = props;
   const production = orderEnvironments(environments).pop();
 
   return (
     <OverviewSection
-      title="Rollout"
+      title="Rollouts"
       count={production && `in ${production}`}
-      action={<MoreLink to={`${props.basePath}/rollout`}>See every feature</MoreLink>}
+      action={<MoreLink to={`${props.basePath}/rollouts`}>See every feature</MoreLink>}
     >
       <div className="card @container p-4 sm:p-5">
         <RolloutShares
@@ -593,7 +593,7 @@ export function OverviewPage() {
           </div>
         ) : isTable ? (
           <OverviewSection
-            title="Rollout"
+            title="Rollouts"
             action={<MoreLink to={`${basePath}/features`}>All features</MoreLink>}
           >
             <RolloutTable features={features} environments={environments} setKey={setKey} />

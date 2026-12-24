@@ -1498,7 +1498,7 @@ async function runMetadata(sets) {
     await waitFor(has("Overdue deadlines"), "The home row shows");
     await waitFor(hasText("Coming up"), "What is coming up shows");
     assert.equal(
-      await evaluate("document.querySelector('a[href$=\"/rollout\"]')"),
+      await evaluate("document.querySelector('a[href$=\"/rollouts\"]')"),
       null,
       "A few features need no page beside the table",
     );
@@ -1599,13 +1599,13 @@ async function runRollout() {
     await evaluate("history.back()");
     await waitFor(has("See every feature"));
     await clickText("main a", "See every feature");
-    await waitFor(at(scope + "/rollout"), "The overview leads to the Rollout page");
+    await waitFor(at(scope + "/rollouts"), "The overview leads to the Rollouts page");
     await waitFor(squares(11), "Every feature has a square");
     await waitFor(has("1 rolling out"), "Production has one feature on its way");
 
     // What the page shows is in its address
     await clickText("main button", "staging");
-    await waitFor(at(scope + "/rollout?in=staging"), "The environment is in the address");
+    await waitFor(at(scope + "/rollouts?in=staging"), "The environment is in the address");
     await waitFor(has("10 on for everyone"));
     await clickText("main button", "Owner");
     await click('[data-option="owner:checkout-team"]');
@@ -1616,19 +1616,19 @@ async function runRollout() {
     await click('[aria-label^="Switch catalog set"]');
     await clickText("[role=menu] [role=menuitemradio]", setKeys[1]);
     await waitFor(
-      "location.pathname === " + json("/sets/" + encode(setKeys[1]) + "/rollout"),
-      "The Set switches on the Rollout page",
+      "location.pathname === " + json("/sets/" + encode(setKeys[1]) + "/rollouts"),
+      "The Set switches on the Rollouts page",
     );
 
     // A count leads to the features it counts, and the keyboard back to them all
-    await cdp.send("Page.navigate", { url: server.origin + scope + "/rollout" });
+    await cdp.send("Page.navigate", { url: server.origin + scope + "/rollouts" });
     await waitFor(squares(11));
     await clickText("main li a", "10 off");
     await waitFor("location.pathname === " + json(scope + "/features"));
     await waitFor(has("10 of 11"), "The list has as many as the count says");
     await press("g");
     await press("r");
-    await waitFor(at(scope + "/rollout"), "g then r opens the page");
+    await waitFor(at(scope + "/rollouts"), "g then r opens the page");
 
     assert.deepEqual(errors, []);
     console.log("✓ rollout, on the overview and on a page of its own");

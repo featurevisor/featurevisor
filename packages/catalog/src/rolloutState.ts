@@ -58,7 +58,7 @@ export function getRolloutFeatures(index: CatalogIndex) {
 }
 
 /** The same from a count alone, for before the index is here */
-export function hasRolloutPage(features: number) {
+export function hasRolloutsPage(features: number) {
   return features > TABLE_LIMIT;
 }
 

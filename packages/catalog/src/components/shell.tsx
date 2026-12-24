@@ -27,7 +27,7 @@ import { recallListSearch } from "../listMemory";
 import { readRecentEntities, watchRecentEntities, type RecentEntity } from "../recentEntities";
 import { formatDate, formatFullTimestamp, formatTime, formatTimeWithSeconds } from "../dates";
 import { getDeadlineClock, getProjectDeadlines } from "../metadata";
-import { getRolloutFeatures, hasRolloutPage } from "../rolloutState";
+import { getRolloutFeatures, hasRolloutsPage } from "../rolloutState";
 
 const DOCUMENTATION_URL = "https://featurevisor.com/docs/";
 const SIDEBAR_STORAGE_KEY = "featurevisor-catalog:sidebar";
@@ -50,7 +50,7 @@ function hasEntity(index: CatalogIndex, entityPath: EntityPath, entityKey: strin
 }
 
 /** The pages of a set beside its lists, which switching to another set stays on */
-const SET_PAGES = new Set(["rollout", "deadlines", "query", "history"]);
+const SET_PAGES = new Set(["rollouts", "deadlines", "query", "history"]);
 
 export async function getSetSwitchPath(pathname: string, nextSetKey: string) {
   const encodedSetKey = encodeRouteSegment(nextSetKey);
@@ -141,7 +141,7 @@ function useNavGroups(setKey?: string): NavItem[][] {
   const known = counts[setKey || "root"] || index?.counts;
   const mapsRollouts = index
     ? !getRolloutFeatures(index).isTable
-    : hasRolloutPage(known?.feature || 0);
+    : hasRolloutsPage(known?.feature || 0);
   const plansDeadlines = index ? hasDeadlines(index) : !!projectConfig.deadlineTypes;
   const basePath = getBasePath(setKey);
 
@@ -171,9 +171,9 @@ function useNavGroups(setKey?: string): NavItem[][] {
       ...(mapsRollouts
         ? [
             {
-              to: `${basePath}/rollout`,
-              kind: "rollout" as const,
-              label: "Rollout",
+              to: `${basePath}/rollouts`,
+              kind: "rollouts" as const,
+              label: "Rollouts",
               end: false,
             },
           ]
@@ -683,7 +683,7 @@ function RepositoryLink() {
 }
 
 const PAGE_LABELS: Record<string, string> = {
-  rollout: "Rollout",
+  rollouts: "Rollouts",
   deadlines: "Deadlines",
   query: "Query",
   history: "History",

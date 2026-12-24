@@ -24,7 +24,7 @@ import { createQueryMatcher, getFilterChips } from "./ListPage";
 const FILTER_GROUPS = new Set(["Tags", "Owner"]);
 
 /** Every feature of the project or a set side by side, by how far each is rolled out */
-export function RolloutPage() {
+export function RolloutsPage() {
   const { manifest } = useCatalog();
   const { setKey: encodedSetKey } = useParams();
   const setKey = encodedSetKey ? decodeRouteSegment(encodedSetKey) : undefined;
@@ -57,10 +57,10 @@ export function RolloutPage() {
     () => getGroupings(features, namespaceCharacter),
     [features, namespaceCharacter],
   );
-  useDocumentTitle("Rollout", setKey);
+  useDocumentTitle("Rollouts", setKey);
 
   if (error) return <EmptyState title="The Catalog could not be loaded" description={error} />;
-  if (!index || !all) return <PageSkeleton label="Loading rollout" variant="list" />;
+  if (!index || !all) return <PageSkeleton label="Loading rollouts" variant="list" />;
 
   const ordered = orderEnvironments(environments);
   const last = ordered[ordered.length - 1];
@@ -80,7 +80,7 @@ export function RolloutPage() {
   return (
     <div>
       <PageHeader
-        title="Rollout"
+        title="Rollouts"
         count={features.length === total ? undefined : `${features.length} of ${total}`}
         description={`${
           all.isTable
@@ -90,7 +90,7 @@ export function RolloutPage() {
       />
       <div className="page-x pb-10">
         {total === 0 ? (
-          <EmptyState kind="rollout" title="No features" />
+          <EmptyState kind="rollouts" title="No features" />
         ) : all.isTable ? (
           <RolloutTable features={all.features} environments={environments} setKey={setKey} />
         ) : (
@@ -139,11 +139,11 @@ export function RolloutPage() {
 
             {features.length === 0 ? (
               <EmptyState
-                kind="rollout"
+                kind="rollouts"
                 title="No features match these filters"
                 action={
                   <Link
-                    to={`${getBasePath(setKey)}/rollout`}
+                    to={`${getBasePath(setKey)}/rollouts`}
                     className={BUTTON_CLASS}
                   >{`Show all ${total}`}</Link>
                 }
