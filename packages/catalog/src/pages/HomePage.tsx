@@ -261,7 +261,6 @@ function Activity(props: { setKey?: string; basePath: string }) {
               <ActivityChart
                 activity={activity}
                 until={manifest.generatedAt}
-                limit={42}
                 height={68}
                 hrefOf={(bar) => `${props.basePath}/history?period=${bar.from}..${bar.to}`}
               />

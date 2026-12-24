@@ -20,7 +20,6 @@ import { useDocumentTitle } from "../useDocumentTitle";
 import { joinWords } from "../environmentSets";
 import { formatFullTimestamp, formatMonth, formatTime, toDate } from "../dates";
 import { Icon } from "../components/icons";
-import { useContainerWidth } from "../useContainerWidth";
 
 /** Definitions a commit names beside its subject before the rest wait behind a button */
 const HISTORY_INLINE_ENTITY_LIMIT = 2;
@@ -578,7 +577,6 @@ export function HistoryPage() {
   const periodText = searchParams.get("period");
   const period = React.useMemo(() => parsePeriod(periodText), [periodText]);
   const matches = React.useMemo(() => getHistoryMatcher(query, type), [query, type]);
-  const [chartRef, chartWidth] = useContainerWidth<HTMLDivElement>();
   const withParam = (key: string, value?: string) => {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
@@ -599,12 +597,11 @@ export function HistoryPage() {
         description="What changed in the project’s definitions, commit by commit"
       />
       <div className="page-x pb-10">
-        <div ref={chartRef} className={hasSettled ? "pt-3" : "h-41"}>
-          {activity && activity.length > 0 && chartWidth > 0 && (
+        <div className={hasSettled ? "pt-3" : "h-41"}>
+          {activity && activity.length > 0 && (
             <ActivityChart
               activity={activity}
               until={manifest.generatedAt}
-              limit={Math.max(20, Math.floor(chartWidth / 14))}
               selected={period}
               hrefOf={(bar) => {
                 const chosen = period?.from === bar.from && period.to === bar.to;
