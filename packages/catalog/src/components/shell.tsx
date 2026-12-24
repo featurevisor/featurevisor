@@ -353,39 +353,47 @@ function Logo(props: { collapsed?: boolean }) {
 
 const ALL_SETS = "All sets";
 
+/** Which of the project's sets the page is about, before where in it the page sits */
 function SetSwitcher(props: { currentSetKey?: string }) {
   const { manifest } = useCatalog();
   const location = useLocation();
   const navigate = useNavigate();
   // In the exported order, which follows the project's promotion flows
-  const { setKeys } = manifest;
+  const { setKeys, counts } = manifest;
   const selectedSetKey = props.currentSetKey || "";
 
-  if (!manifest.sets || manifest.setKeys.length === 0) {
+  if (!manifest.sets || setKeys.length === 0) {
     return null;
   }
 
   return (
-    <div className="mb-4">
+    <>
       <SelectMenu
         label="Switch catalog set"
+        icon="set"
         value={selectedSetKey}
         options={[
           { value: "", label: ALL_SETS },
-          ...setKeys.map((setKey) => ({ value: setKey, label: setKey })),
+          ...setKeys.map((setKey) => ({
+            value: setKey,
+            label: setKey,
+            detail: (
+              <span className="text-xs tabular-nums text-faint">
+                {counts[setKey]?.feature ?? 0}
+                <span className="sr-only"> features</span>
+              </span>
+            ),
+          })),
         ]}
         onChange={async (setKey) =>
           navigate(setKey ? await getSetSwitchPath(location.pathname, setKey) : "/")
         }
-        className="w-full border border-border bg-surface px-2.5 hover:border-edge aria-expanded:border-edge"
-        menuClassName="w-full"
-      >
-        {selectedSetKey && <span className="text-xs text-faint">Set</span>}
-        <span className="min-w-0 flex-1 truncate text-left font-medium text-text">
-          {selectedSetKey || ALL_SETS}
-        </span>
-      </SelectMenu>
-    </div>
+        containerClassName="max-w-[60%] shrink-0 sm:max-w-64"
+        className="px-2 font-medium text-text hover:bg-raised aria-expanded:bg-raised"
+        menuClassName="min-w-56 max-w-[min(20rem,calc(100vw-1rem))]"
+      />
+      <BreadcrumbSlash className="ml-1 mr-2.5" />
+    </>
   );
 }
 
@@ -397,7 +405,6 @@ function SidebarContent(props: { setKey?: string; collapsed: boolean }) {
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-3 [scrollbar-width:thin]">
-        {!props.collapsed && <SetSwitcher currentSetKey={props.setKey} />}
         <SidebarNav setKey={props.setKey} collapsed={props.collapsed} />
         {showRecent && <RecentlyViewed setKey={props.setKey} />}
       </div>
@@ -568,6 +575,15 @@ const PAGE_LABELS: Record<string, string> = {
   history: "History",
 };
 
+/** Between where a page sits and what it is about, after the set and after the section alike */
+function BreadcrumbSlash(props: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={`shrink-0 text-[13px] text-faint ${props.className || ""}`}>
+      /
+    </span>
+  );
+}
+
 /** Where the page sits: its section, and the definition it is about, which stays named on scroll */
 function Breadcrumbs(props: { setKey?: string }) {
   const location = useLocation();
@@ -586,7 +602,7 @@ function Breadcrumbs(props: { setKey?: string }) {
   const entityKey = key && decodeRouteSegment(key).replace(/%2F/g, "/");
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
-      <ol className="flex min-w-0 items-center gap-1.5 text-[13px]">
+      <ol className="flex min-w-0 items-center gap-2 text-[13px]">
         <li className={entityKey ? "hidden shrink-0 sm:block" : "min-w-0 truncate"}>
           {entityKey ? (
             <Link
@@ -601,8 +617,8 @@ function Breadcrumbs(props: { setKey?: string }) {
         </li>
         {entityKey && (
           <>
-            <li aria-hidden="true" className="hidden text-faint sm:block">
-              <Icon name="chevronRight" className="h-3.5 w-3.5" />
+            <li aria-hidden="true" className="hidden sm:block">
+              <BreadcrumbSlash />
             </li>
             <li className="min-w-0 truncate font-medium text-text" title={entityKey}>
               {entityKey}
@@ -760,7 +776,8 @@ export function AppShell(props: { children: React.ReactNode }) {
             className="max-lg:hidden"
             onClick={toggleSidebar}
           />
-          <div className="ml-1 mr-2 min-w-0 flex-1">
+          <div className="ml-1 mr-2 flex min-w-0 flex-1 items-center">
+            <SetSwitcher currentSetKey={setKey} />
             <Breadcrumbs setKey={setKey} />
           </div>
           <GlobalSearch commands={commands} />

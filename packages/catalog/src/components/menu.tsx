@@ -3,8 +3,9 @@ import * as React from "react";
 import { Icon, type IconName } from "./icons";
 
 /**
- * A button and the menu it opens. Arrow keys move between items and wrap, Home and End jump, Tab
- * leaves, and Escape or a press elsewhere closes, handing focus back to the button.
+ * A button and the menu it opens. Arrow keys move between items and wrap, Home and End jump, a
+ * letter goes to the next item starting with it, Tab leaves, and Escape or a press elsewhere
+ * closes, handing focus back to the button.
  */
 export function useMenu(label: string) {
   const id = React.useId();
@@ -88,6 +89,13 @@ export function useMenu(label: string) {
         else if (event.key === "Home") move(0);
         else if (event.key === "End") move(items.length - 1);
         else if (event.key === "Tab") close(false);
+        else if (/^\S$/u.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+          const letter = event.key.toLowerCase();
+          const next = [...items.slice(current + 1), ...items.slice(0, current + 1)].find((item) =>
+            item.textContent?.trim().toLowerCase().startsWith(letter),
+          );
+          if (next) move(items.indexOf(next));
+        }
       },
     },
   };

@@ -2,7 +2,13 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 
 import { getEntityRoute } from "../entityTypes";
-import { getDifferingEnvironments, joinWords, type Underway } from "../environmentSets";
+import {
+  describeDifference,
+  describePresence,
+  joinWords,
+  type VersionedEntity,
+} from "../environmentSets";
+import type { EntitySummary } from "../types";
 import { KindIcon } from "./icons";
 import { EntityKey, OverviewSection } from "./ui";
 
@@ -13,24 +19,54 @@ const UNDERWAY_LIMIT = 6;
 const ENVIRONMENT_LIMIT = 4;
 
 /** What a row says beside its key, for who reads rather than looks */
-export function describeUnderway({ versions }: Underway, environments: string[]) {
-  return versions[versions.length - 1] === 0
-    ? `New in ${joinWords(environments.filter((_, position) => versions[position] > 0))}`
-    : `Changed in ${joinWords(getDifferingEnvironments(versions, environments))}`;
+export function describeMovement(entity: EntitySummary, environments: string[]) {
+  const { versions = [], underway = [] } = entity;
+  if (underway.length > 0 && versions[versions.length - 1] === 0) {
+    return `New in ${joinWords(environments.filter((_, position) => versions[position] > 0))}`;
+  }
+  const text = describeDifference(entity, environments) || describePresence(versions, environments);
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
 }
+
+type Stop = "moving" | "behind" | "arrived" | "empty";
+
+/**
+ * How far a change has come, for each environment: `moving` where it has the newest definition,
+ * which is still to reach the last one, `behind` where it has another, `arrived` where it has what
+ * the last one has, and `empty` where it has none.
+ */
+export function getStops(
+  { versions = [], underway = [] }: Pick<EntitySummary, "versions" | "underway">,
+  environments: string[],
+): Stop[] {
+  const last = versions[versions.length - 1];
+  const newest = versions[environments.indexOf(underway[0])];
+  return versions.map((version) =>
+    version <= 0
+      ? "empty"
+      : version === last
+        ? "arrived"
+        : version === newest
+          ? "moving"
+          : "behind",
+  );
+}
+
+const STOP_CLASSES: Record<Stop, string> = {
+  moving: "bg-accent",
+  behind: "bg-accent/50",
+  arrived: "bg-slate-400",
+  empty: "border border-edge bg-elevated",
+};
 
 /**
  * How far a change has come, as a stop for each environment. The line and its stops are lit as
- * far as the newest definition has travelled, a dim stop still has the one before it, and an
- * empty one has none.
+ * far as the newest definition has travelled, a dim stop has another one, a grey one has what the
+ * last environment has, and an empty one has none.
  */
-export function PromotionTrack(props: { versions: number[]; label: string }) {
-  const { versions } = props;
-  const last = versions[versions.length - 1];
-  // What the first environment has is on its way, unless it is what the last one has already
-  const newest = versions[0];
-  const isLit = (version: number) => version > 0 && version === newest && version !== last;
-  const step = 100 / versions.length;
+export function PromotionTrack(props: { stops: Stop[]; label: string }) {
+  const { stops } = props;
+  const step = 100 / stops.length;
 
   return (
     <span role="img" aria-label={props.label} title={props.label} className="relative block h-5">
@@ -39,9 +75,9 @@ export function PromotionTrack(props: { versions: number[]; label: string }) {
         className="absolute top-1/2 h-px -translate-y-1/2 bg-edge"
         style={{ left: "5px", right: `calc(${step}% - 5px)` }}
       />
-      {versions.map((version, position) => (
+      {stops.map((stop, position) => (
         <React.Fragment key={position}>
-          {position > 0 && isLit(version) && (
+          {stop === "moving" && stops[position - 1] === "moving" && (
             <span
               aria-hidden="true"
               className="absolute top-1/2 h-0.5 -translate-y-1/2 bg-accent"
@@ -50,15 +86,7 @@ export function PromotionTrack(props: { versions: number[]; label: string }) {
           )}
           <span
             aria-hidden="true"
-            className={`absolute top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full ring-4 ring-elevated transition-shadow group-hover/row:ring-raised ${
-              isLit(version)
-                ? "bg-accent"
-                : version === 0
-                  ? "border border-edge bg-elevated"
-                  : version === last
-                    ? "bg-slate-400"
-                    : "bg-accent/50"
-            }`}
+            className={`absolute top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full ring-4 ring-elevated transition-shadow group-hover/row:ring-raised ${STOP_CLASSES[stop]}`}
             style={{ left: `${position * step}%` }}
           />
         </React.Fragment>
@@ -72,7 +100,8 @@ export function PromotionTrack(props: { versions: number[]; label: string }) {
  * always differ from one environment to the next, so only what a definition says besides counts.
  */
 export function UnderwaySection(props: {
-  items: Underway[];
+  title: string;
+  items: VersionedEntity[];
   environments: string[];
   setKey?: string;
 }) {
@@ -80,13 +109,12 @@ export function UnderwaySection(props: {
   const { items, environments } = props;
   const shown = environments.slice(-ENVIRONMENT_LIMIT);
   const skipped = environments.length - shown.length;
-  const last = environments[environments.length - 1];
   const rows = all ? items : items.slice(0, UNDERWAY_LIMIT);
   if (items.length === 0) return null;
 
   return (
     <OverviewSection
-      title={`On the way to ${last}`}
+      title={props.title}
       action={
         items.length > UNDERWAY_LIMIT && (
           <button
@@ -120,7 +148,7 @@ export function UnderwaySection(props: {
           </thead>
           <tbody className="divide-y divide-border">
             {rows.map((item) => {
-              const label = describeUnderway(item, environments);
+              const label = describeMovement(item.entity, environments);
               return (
                 <tr
                   key={`${item.type}:${item.entity.key}`}
@@ -141,7 +169,10 @@ export function UnderwaySection(props: {
                     </span>
                   </td>
                   <td className="hidden py-2.5 pr-4 @lg:table-cell">
-                    <PromotionTrack versions={item.versions.slice(skipped)} label={label} />
+                    <PromotionTrack
+                      stops={getStops(item.entity, environments).slice(skipped)}
+                      label={label}
+                    />
                   </td>
                 </tr>
               );

@@ -1,11 +1,13 @@
 import {
+  describeDifference,
   describePresence,
   getAbsence,
   getDefinitionIn,
   getDetailIn,
   getDifferingEnvironments,
   getEnvironmentChoices,
-  getUnderway,
+  getMovement,
+  getSummaryVersions,
   joinWords,
 } from "./environmentSets";
 import type { EntityDetail, EntitySummary } from "./types";
@@ -22,6 +24,8 @@ describe("where a definition is", () => {
   it("tells a definition on its way from one that is gone", () => {
     expect(getAbsence([1, 1, 0], environments, "production")).toBe("yet");
     expect(getAbsence([0, 1, 1], environments, "dev")).toBe("gone");
+    expect(getAbsence([1, -1, 1], environments, "staging")).toBe("removed");
+    expect(getAbsence([-1, 1, 1], environments, "dev")).toBe("removed");
     expect(getAbsence([1, 1, 0], environments, "dev")).toBeUndefined();
     expect(getAbsence(undefined, environments, "dev")).toBeUndefined();
     expect(getAbsence([1, 0], undefined, undefined)).toBeUndefined();
@@ -30,8 +34,28 @@ describe("where a definition is", () => {
   it("names the environments with it or without it, whichever are fewer", () => {
     expect(describePresence([1, 0, 0], environments)).toBe("only in dev");
     expect(describePresence([1, 1, 0], environments)).toBe("not in production");
+    expect(describePresence([1, -1, 1], environments)).toBe("removed from staging");
+    expect(describePresence([1, -1, 0], environments)).toBe("only in dev");
     expect(describePresence([1, 2, 2], environments)).toBeUndefined();
     expect(describePresence(undefined, environments)).toBeUndefined();
+  });
+
+  it("names where it was changed when that is known, and where it differs otherwise", () => {
+    const describe = (versions: number[] | undefined, more: Partial<EntitySummary> = {}) =>
+      describeDifference({ versions, ...more }, environments);
+    expect(describe([1, 1, 2], { underway: ["dev", "staging"] })).toBe(
+      "changed in dev and staging",
+    );
+    expect(describe([1, 1, 2], { undone: ["production"] })).toBe("changed in production");
+    expect(describe([1, 2, 1], { undone: ["staging"] })).toBe("changed in staging");
+    expect(describe([1, 2, 0], { underway: ["dev", "staging"] })).toBe("changed in dev");
+    expect(describe([1, 2, 2], { unsure: true })).toBe("differs in dev");
+    // Only its rollout is undone, which its columns show
+    expect(describe([1, 2, 2], { underway: ["dev"], undone: ["production"] })).toBe(
+      "changed in dev",
+    );
+    expect(describe([1, 0, 0], { underway: ["dev"] })).toBeUndefined();
+    expect(describe(undefined)).toBeUndefined();
   });
 
   it("compares with the last environment that has it", () => {
@@ -104,22 +128,48 @@ describe("a definition as one environment has it", () => {
   });
 });
 
-describe("getUnderway", () => {
-  const item = (key: string, versions?: number[], more: Partial<EntitySummary> = {}) => ({
+describe("getMovement", () => {
+  const item = (key: string, more: Partial<EntitySummary> = {}) => ({
     type: "feature" as const,
-    entity: { key, href: "", versions, ...more } as EntitySummary,
+    entity: { key, href: "", ...more } as EntitySummary,
   });
+  const at = (timestamp: string) => ({ lastModified: { commit: "", author: "", timestamp } });
 
-  it("lists what the last environment is to get, the newest change first", () => {
-    const at = (timestamp: string) => ({ lastModified: { commit: "", author: "", timestamp } });
-    const underway = getUnderway([
+  it("lists what is on its way, the newest change first, and what only differs", () => {
+    const { underway, unsure } = getMovement([
       item("same"),
-      item("changed", [1, 2, 2], at("2026-12-01T00:00:00Z")),
-      item("new", [1, 0, 0], at("2026-12-05T00:00:00Z")),
-      item("goneFromDev", [0, 1, 1]),
-      item("neverPromoted", [1, 2, 2], { promotable: false }),
-      { ...item("spec", [1, 2, 2]), type: "test" as const },
+      item("changed", { underway: ["dev"], ...at("2026-12-01T00:00:00Z") }),
+      item("new", { underway: ["dev"], ...at("2026-12-05T00:00:00Z") }),
+      item("fixed", { versions: [1, 1, 2], undone: ["production"] }),
+      item("unknown", { versions: [1, 2, 2], unsure: true }),
+      { ...item("spec", { underway: ["dev"] }), type: "test" as const },
     ]);
     expect(underway.map(({ entity }) => entity.key)).toEqual(["new", "changed"]);
+    expect(unsure.map(({ entity }) => entity.key)).toEqual(["unknown"]);
+  });
+});
+
+describe("getSummaryVersions", () => {
+  it("reads a summary as each environment has it, and keeps where it exists", () => {
+    const entity = {
+      key: "cart",
+      href: "",
+      description: "The cart",
+      tags: ["web"],
+      environments,
+      elsewhere: [{ description: "A new cart", archived: true, environments: ["dev"] }],
+    } as EntitySummary;
+    const versions = getSummaryVersions(entity);
+    expect(versions[0]).toBe(entity);
+    expect(versions[1]).toMatchObject({
+      key: "cart",
+      description: "A new cart",
+      archived: true,
+      tags: ["web"],
+      environments,
+    });
+    expect(getSummaryVersions(entity)).toBe(versions);
+    const plain = { key: "same", href: "" } as EntitySummary;
+    expect(getSummaryVersions(plain)).toEqual([plain]);
   });
 });

@@ -132,12 +132,12 @@ async function click(selector) {
   await evaluate("document.querySelector(" + json(selector) + ").click()");
 }
 
-/** Clicks what a reader knows by this name, which may have a count after it, as tabs do */
+/** Clicks what a reader knows by this name, which may have a count after it, as tabs and sets do */
 async function clickText(tag, text) {
   const expression =
     "[...document.querySelectorAll(" +
     json(tag) +
-    ")].find(el => el.textContent.trim().replace(/\\d+$/, '') === " +
+    ")].find(el => el.textContent.trim().replace(/\\s*\\d+( features?)?$/, '') === " +
     json(text) +
     ")";
   await waitFor("Boolean(" + expression + ")", "Find " + tag + ": " + text);
@@ -214,6 +214,8 @@ function fixture(
     sets,
     names = setKeys,
     promotionFlows,
+    asEnvironments = false,
+    promotions = {},
     environments,
     inherit,
     metadata,
@@ -225,6 +227,7 @@ function fixture(
   const configuration = {
     sets,
     promotionFlows,
+    catalogSetsAsEnvironments: asEnvironments,
     tags: ["web", "mobile"],
     namespaceCharacter: "/",
     catalogBasePath: base,
@@ -487,6 +490,7 @@ function fixture(
         datasource: source(set),
       })),
     getCatalogTargetMemberships: async () => ({}),
+    previewPromotions: async () => promotions,
   };
   return { configuration, datasource, runtime };
 }
@@ -1288,9 +1292,22 @@ async function runInheritance(sets) {
   }
 }
 
-/** Sets that are a project's environments, which show as one project, and sets kept apart */
+/** Sets shown as a project's environments when it asks for that, and sets kept apart otherwise */
 async function runEnvironmentSets() {
-  const names = ["dev", "staging", "production"];
+  const lanes = {
+    names: ["dev", "staging", "production"],
+    promotionFlows: [
+      { from: "dev", to: "staging" },
+      { from: "staging", to: "production" },
+    ],
+  };
+  const changed = (from, to, undoes) => ({
+    from,
+    to,
+    changes: [
+      { path: ["description"], current: "Feature in " + to, next: "Feature in " + from, undoes },
+    ],
+  });
   const has = (text) => "document.body.innerText.includes(" + json(text) + ")";
   const at = (path) => "location.pathname + location.search === " + json(path);
   const errors = [];
@@ -1309,11 +1326,14 @@ async function runEnvironmentSets() {
   };
   try {
     await open("lanes", {
-      names,
-      promotionFlows: [
-        { from: "dev", to: "staging" },
-        { from: "staging", to: "production" },
-      ],
+      ...lanes,
+      asEnvironments: true,
+      promotions: {
+        ["feature:" + featureKey]: [
+          changed("dev", "staging", false),
+          changed("staging", "production", true),
+        ],
+      },
     });
     const entity = "/features/" + encode(featureKey);
 
@@ -1330,14 +1350,45 @@ async function runEnvironmentSets() {
     await clickText("[role=menu] [role=menuitemradio]", "production");
     await waitFor(at(entity), "Production is where a page starts");
     await waitFor(has("Feature in production"));
-    await waitFor(has("Differs between environments"), "What a promotion would change shows");
+    await waitFor(
+      has("Promoting staging to production would undo"),
+      "What only production has shows",
+    );
+    await waitFor(has("Differs between environments"), "Everything else that differs shows");
 
     await cdp.send("Page.navigate", { url: server.origin + "/" });
     await waitFor(has("On the way to production"), "The overview says what is underway");
+    await clickText("main a", "Promoting to production would undo");
+    await waitFor(
+      "location.pathname === '/features' && new URLSearchParams(location.search).get('q') === 'undone:production'",
+      "The overview leads to what a promotion would undo",
+    );
+    await waitFor(has("Changed only in production"), "The filter chip shows");
+    await waitFor(has(featureKey), "The filter finds it");
     await cdp.send("Page.navigate", { url: server.origin + "/sets/staging" });
     await waitFor(at("/"), "A set's overview is the project's");
     await cdp.send("Page.navigate", { url: server.origin + "/sets/dev/features?q=cart" });
     await waitFor(at("/features?q=cart"), "A set's list is the project's, with its search");
+    await close();
+
+    // The same sets and flows stay apart in a project that does not ask for one
+    await open("lanes-apart", lanes);
+    await cdp.send("Page.navigate", { url: server.origin + "/" });
+    await waitFor(
+      "document.querySelectorAll('main a[href^=\"/sets/\"]').length === 3",
+      "The page about every set links to each",
+    );
+    assert.equal(await evaluate(has("On the way to production")), false);
+    await cdp.send("Page.navigate", { url: server.origin + "/sets/dev" + entity });
+    await waitFor(has("Feature in dev"));
+    await waitFor(
+      "Boolean(document.querySelector('header button[aria-label^=\"Switch catalog set\"]'))",
+      "The switcher is in the top bar",
+    );
+    await click('button[aria-label^="Switch catalog set"]');
+    await clickText("[role=menu] [role=menuitemradio]", "production");
+    await waitFor(at("/sets/production" + entity), "The switcher keeps the definition");
+    await waitFor(has("Feature in production"));
     await close();
 
     await open("apart", { environments: true });

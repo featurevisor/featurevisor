@@ -49,7 +49,19 @@ const complete: Required<EntitySummary> = {
   attributeType: "string",
   attributeFormat: "date-time",
   environmentsDiffer: true,
-  versions: [2, 1, 0],
+  versions: [2, 1, -1],
+  underway: ["dev"],
+  undone: ["staging"],
+  unsure: true,
+  elsewhere: [
+    {
+      description: "Elsewhere",
+      tags: ["shared"],
+      archived: true,
+      environments: ["dev"],
+      lastModified: { commit: "c", author: "a", timestamp: "2026-01-01T00:00:00.000Z" },
+    },
+  ],
   inheritedEnvironments: ["dev"],
   searchTerms: ["rule:shared", "value:shared", "assertion:日本語"],
   owners: ["shared", "checkout-team"],
@@ -162,6 +174,12 @@ describe("Catalog index codec", () => {
     },
     (wire: any) => {
       wire.entities.feature.columns.href = [];
+    },
+    (wire: any) => {
+      wire.entities.feature.columns.elsewhere[0][0].invented = 0;
+    },
+    (wire: any) => {
+      wire.entities.feature.columns.elsewhere[0][0].description = 10000;
     },
     (wire: any) => {
       wire.entities.feature.columns.archived[0] = 0;

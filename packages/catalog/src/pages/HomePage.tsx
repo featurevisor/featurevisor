@@ -14,7 +14,7 @@ import type { CatalogEntityType, CatalogIndex, EntitySummary } from "../types";
 import { getHistorySets, summarizeHistoryEntities, useHistory } from "./HistoryPage";
 import { ActivityChart } from "../components/activityChart";
 import { UnderwaySection } from "../components/underway";
-import { getAbsence, getUnderway, joinWords } from "../environmentSets";
+import { getAbsence, getMovement, joinWords } from "../environmentSets";
 import { TestReportSummary } from "../components/testReport";
 import { RolloutMap } from "../components/rolloutMap";
 import { RolloutTable } from "../components/rolloutTable";
@@ -62,16 +62,16 @@ function Findings(props: { title: string; findings: Finding[]; setKey?: string }
         {findings.map((finding) => (
           <li
             key={finding.label}
-            className="relative grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 px-4 py-2.5 text-[13px] leading-5 transition-colors hover:bg-raised @xl:grid-cols-[13.5rem_minmax(0,1fr)_auto]"
+            className="relative grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 px-4 py-2.5 text-[13px] leading-5 transition-colors hover:bg-raised @xl:grid-cols-[15rem_minmax(0,1fr)_auto]"
           >
             <Link
               to={`${basePath}${finding.to}`}
-              className="flex min-w-0 items-center gap-2.5 text-text outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent"
+              className="flex min-w-0 items-baseline gap-2.5 text-text outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent"
             >
               {finding.tone && (
                 <span
                   aria-hidden="true"
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${FINDING_TONES[finding.tone]}`}
+                  className={`h-1.5 w-1.5 shrink-0 self-center rounded-full ${FINDING_TONES[finding.tone]}`}
                 />
               )}
               <span className="min-w-0">{finding.label}</span>
@@ -164,7 +164,7 @@ function ProjectSentence(props: {
   const all = (text: string) => <SentenceLink to={`${basePath}/features`}>{text}</SentenceLink>;
 
   return (
-    <div className="max-w-[68ch] text-[15px] leading-7 text-muted [text-wrap:pretty]">
+    <div className="max-w-[96ch] text-[15px] leading-7 text-muted [text-wrap:pretty]">
       {total === 0 ? (
         "No features yet"
       ) : live === 0 ? (
@@ -383,15 +383,26 @@ export function OverviewPage() {
       ),
     },
   ];
+  const definitions = (
+    ["feature", "variable", "segment", "attribute", "schema", "target"] as const
+  ).flatMap(kept);
+  // What an environment changed for itself, which the environment before it knows nothing of
+  const undone = orderEnvironments(environments).map((environment): Finding => {
+    const items = definitions.filter(({ entity }) => entity.undone?.includes(environment));
+    return {
+      label: `Promoting to ${environment} would undo`,
+      to: list(entityTypeToPath[items[0]?.type || "feature"], `undone:${environment}`),
+      tone: "warning",
+      items,
+    };
+  });
   const [first] = orderEnvironments(environments);
   const housekeeping: Finding[] = [
     {
       // Left over where a promotion could not take them away, or made there and never brought back
       label: `Not in ${first}`,
       to: list("features", `missing:${first}`),
-      items: (["feature", "variable", "segment", "attribute", "schema", "target"] as const)
-        .flatMap(kept)
-        .filter((item) => getAbsence(item.entity.versions, environments, first)),
+      items: definitions.filter((item) => getAbsence(item.entity.versions, environments, first)),
     },
     {
       label: "Deprecated",
@@ -425,19 +436,23 @@ export function OverviewPage() {
     })),
   ];
 
-  const underway = manifest.projectConfig.environmentSets
-    ? getUnderway(
-        (["feature", "variable", "segment", "attribute", "schema", "target"] as const).flatMap(
-          kept,
-        ),
-      )
-    : [];
+  const { underway, unsure } = getMovement(definitions);
   const isTable = features.length <= TABLE_LIMIT;
   const actionable = [
     underway.length > 0 && (
       <UnderwaySection
         key="underway"
+        title={`On the way to ${production}`}
         items={underway}
+        environments={environments || []}
+        setKey={setKey}
+      />
+    ),
+    unsure.length > 0 && (
+      <UnderwaySection
+        key="unsure"
+        title="Differs between environments"
+        items={unsure}
         environments={environments || []}
         setKey={setKey}
       />
@@ -461,15 +476,24 @@ export function OverviewPage() {
         />
       </OverviewSection>
     ),
-    attention.some((finding) => finding.items.length > 0) && (
-      <Findings key="attention" title="Needs attention" findings={attention} setKey={setKey} />
+  ].filter(Boolean);
+  const findings = [
+    [...attention, ...undone].some((finding) => finding.items.length > 0) && (
+      <Findings
+        key="attention"
+        title="Needs attention"
+        findings={[...attention, ...undone]}
+        setKey={setKey}
+      />
     ),
     housekeeping.some((finding) => finding.items.length > 0) && (
       <Findings key="housekeeping" title="Housekeeping" findings={housekeeping} setKey={setKey} />
     ),
   ].filter(Boolean);
+  // Outside a Git repository nothing says what happened, so the findings take that column
+  const hasHistory = definitions.some(({ entity }) => entity.lastModified);
   const happening = [
-    <Activity key="activity" setKey={setKey} basePath={basePath} />,
+    hasHistory && <Activity key="activity" setKey={setKey} basePath={basePath} />,
     comingUp.length > 0 && (
       <OverviewSection
         key="coming-up"
@@ -497,9 +521,10 @@ export function OverviewPage() {
       </OverviewSection>
     ),
   ].filter(Boolean);
-  // With nothing to act on, what is happening takes the wider column too
-  const [main, side] =
-    actionable.length > 0 ? [actionable, happening] : [happening.slice(0, 1), happening.slice(1)];
+  const wide = hasHistory ? [...actionable, ...findings] : actionable;
+  const narrow = hasHistory ? happening : [...happening, ...findings];
+  // With nothing for the wider column, it takes the first of the other
+  const [main, side] = wide.length > 0 ? [wide, narrow] : [narrow.slice(0, 1), narrow.slice(1)];
 
   return (
     <div className="page-x pb-10 pt-7">
@@ -602,7 +627,7 @@ function SetsPage() {
   return (
     <div className="page-x pb-10 pt-7">
       <h1 className="page-title">Overview</h1>
-      <p className="mt-1.5 max-w-[68ch] text-[15px] leading-7 text-muted [text-wrap:pretty]">
+      <p className="mt-1.5 max-w-[96ch] text-[15px] leading-7 text-muted [text-wrap:pretty]">
         {count(setKeys.length, "set")} with {count(totalOf("feature"), "feature")}
         {others.length > 0 &&
           `, alongside ${others.map((type) => count(totalOf(type), type)).join(" and ")}`}

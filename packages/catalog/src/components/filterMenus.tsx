@@ -382,7 +382,7 @@ function FilterMenu(props: {
 
 function SelectedBadge(props: { children: React.ReactNode }) {
   return (
-    <span className="max-w-[9rem] truncate rounded bg-accent-surface px-1.5 py-0.5 text-xs font-medium leading-4 text-primary">
+    <span className="max-w-[11rem] truncate rounded bg-accent-surface px-1.5 py-0.5 text-xs font-medium leading-4 text-primary">
       {props.children}
     </span>
   );

@@ -232,6 +232,30 @@ describe("Catalog entity surfaces", () => {
     expect(html).not.toContain(">Groups<");
   });
 
+  it("switches sets from the top bar, and only in a project that has them", () => {
+    const shell = (initialManifest: CatalogManifest, route: string) =>
+      renderToStaticMarkup(
+        <MemoryRouter initialEntries={[route]}>
+          <CatalogProvider initialManifest={initialManifest}>
+            <AppShell>Content</AppShell>
+          </CatalogProvider>
+        </MemoryRouter>,
+      );
+    const sets = {
+      ...manifest,
+      sets: true,
+      setKeys: ["admin", "storefront"],
+      counts: {},
+    } as CatalogManifest;
+    const header = (html: string) => html.slice(html.indexOf("<header"), html.indexOf("</header>"));
+    const html = shell(sets, "/sets/storefront/features");
+    expect(header(html)).toContain('aria-label="Switch catalog set: storefront"');
+    expect(html.match(/Switch catalog set/g)).toHaveLength(1);
+    expect(header(shell(sets, "/"))).toContain('aria-label="Switch catalog set: All sets"');
+    const plain = { ...manifest, sets: false, setKeys: [] } as CatalogManifest;
+    expect(shell(plain, "/features")).not.toContain("Switch catalog set");
+  });
+
   it("links Query from the sidebar, marked Beta, in every Catalog", () => {
     const shell = renderToStaticMarkup(
       <MemoryRouter initialEntries={["/features"]}>

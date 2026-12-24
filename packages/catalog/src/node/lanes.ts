@@ -1,9 +1,5 @@
-import type { CatalogEntityType } from "../types";
-import {
-  compareEnvironmentGroups,
-  isEnvironmentName,
-  orderEnvironments,
-} from "../environmentOrder";
+import type { CatalogEntityType, EntityPromotion, EntitySummary } from "../types";
+import { sortEnvironmentKeys } from "../environmentOrder";
 import { ENVIRONMENT_FIELDS } from "../environmentSets";
 
 interface PromotionFlow {
@@ -11,68 +7,28 @@ interface PromotionFlow {
   to: string;
 }
 
-/** The flows as one line through every set, or undefined when they are anything else */
-function followFlows(sets: string[], flows: PromotionFlow[]) {
-  const next = new Map<string, string>();
-  const targets = new Set<string>();
-  for (const { from, to } of flows) {
-    // A second way out of a set, or into one, is a branch
-    if ((next.has(from) && next.get(from) !== to) || (targets.has(to) && next.get(from) !== to)) {
-      return undefined;
-    }
-    next.set(from, to);
-    targets.add(to);
-  }
-  const line = sets.filter((set) => next.has(set) && !targets.has(set)).slice(0, 1);
-  while (line.length && line.length <= sets.length) {
-    const following = next.get(line[line.length - 1]);
-    if (following === undefined) break;
-    line.push(following);
-  }
-  return line.length === sets.length && sets.every((set) => line.includes(set)) ? line : undefined;
-}
-
-/** Whether flows join every set to every other, whichever way they point */
-function areConnected(sets: string[], flows: PromotionFlow[]) {
-  const reached = new Set(sets.slice(0, 1));
-  let size = 0;
-  while (reached.size !== size) {
-    size = reached.size;
-    for (const { from, to } of flows) {
-      if (reached.has(from)) reached.add(to);
-      if (reached.has(to)) reached.add(from);
-    }
-  }
-  return sets.every((set) => reached.has(set));
-}
-
-/**
- * The project's sets in the order a change moves through them, when they stand for environments,
- * and undefined when they are projects of their own, such as a storefront and an admin tool.
- *
- * Promotion flows that form one line through every set say so, whatever the sets are called.
- * Flows that branch or lead back, such as a hotfix from production to staging, and a project
- * without any flows, only do when every set has the name of an environment. Sets with environments
- * inside them never stand for environments themselves.
- */
-export function getReleaseLanes(
-  projectConfig: { environments?: unknown; promotionFlows?: PromotionFlow[] },
-  sets: string[],
-): string[] | undefined {
-  if (sets.length < 2 || Array.isArray(projectConfig.environments)) return undefined;
-  const flows = (projectConfig.promotionFlows || []).filter(
+const getFlowsBetween = (promotionFlows: PromotionFlow[] | undefined, sets: string[]) =>
+  (promotionFlows || []).filter(
     ({ from, to }) => from !== to && sets.includes(from) && sets.includes(to),
   );
-  const line = followFlows(sets, flows);
-  if (line) return line;
-  if (!sets.every(isEnvironmentName)) return undefined;
-  if (flows.length && !areConnected(sets, flows)) return undefined;
-  return orderEnvironments(sortByFlows(sets, flows));
+
+/**
+ * The project's sets in the order a change moves through them, when it asks for them to be shown
+ * as environments, and undefined when they stay apart. Promotion flows decide the order, and
+ * names where flows leave it open, lead back or are missing: development first, production last.
+ */
+export function getReleaseLanes(
+  projectConfig: { catalogSetsAsEnvironments?: boolean; promotionFlows?: PromotionFlow[] },
+  sets: string[],
+): string[] | undefined {
+  return projectConfig.catalogSetsAsEnvironments && sets.length > 0
+    ? sortByFlows(sets, getFlowsBetween(projectConfig.promotionFlows, sets))
+    : undefined;
 }
 
 /** Sets no flow leads to first, then those they lead to, and by name where flows say nothing */
 function sortByFlows(sets: string[], flows: PromotionFlow[]) {
-  const left = [...sets].sort((a, b) => compareEnvironmentGroups(a, b) || a.localeCompare(b));
+  const left = [...sets].sort(sortEnvironmentKeys);
   const sorted: string[] = [];
   while (left.length) {
     const ready = left.findIndex(
@@ -89,9 +45,7 @@ export function sortSetsByFlows(
   projectConfig: { promotionFlows?: PromotionFlow[] },
   sets: string[],
 ): string[] | undefined {
-  const flows = (projectConfig.promotionFlows || []).filter(
-    ({ from, to }) => from !== to && sets.includes(from) && sets.includes(to),
-  );
+  const flows = getFlowsBetween(projectConfig.promotionFlows, sets);
   return flows.length ? sortByFlows(sets, flows) : undefined;
 }
 
@@ -161,5 +115,54 @@ export function mergeDefinition<T>(
   return {
     definition: { ...definitions[shown], ...byEnvironment } as unknown as T,
     versions: { environments: lanes, shown, versions, definitions },
+  };
+}
+
+/**
+ * What promotions would do to a definition, for its summary: the environments whose definition is
+ * on its way to the last one, and those with a change of their own that a promotion would undo.
+ * `versions` comes back with -1 for an environment it was taken out of. Without a preview of the
+ * promotions, or where it cannot tell the two apart, the definition is only known to differ.
+ */
+export function readPromotions(
+  type: CatalogEntityType,
+  { environments, versions }: Pick<DefinitionVersions, "environments" | "versions">,
+  promotions: EntityPromotion[] | undefined,
+): Pick<EntitySummary, "underway" | "undone" | "unsure"> & { versions: number[] } {
+  if (!promotions) return { versions, unsure: !isSameEverywhere(versions) || undefined };
+  const fields = ENVIRONMENT_FIELDS[type] || [];
+  const undoes = (environment: string, isWhole?: boolean) =>
+    promotions.some(
+      ({ to, changes }) =>
+        to === environment &&
+        changes.some((change) => change.undoes && (!isWhole || change.path.length === 0)),
+    );
+  // Rollouts are never the same everywhere, so only what a definition says besides is on its way
+  const shared = promotions.map(({ from, changes }) => ({
+    from,
+    changes: changes.filter(({ path }) => !fields.includes(path[0])),
+  }));
+  const last = versions[versions.length - 1];
+  const moving = new Set(
+    shared
+      .filter(({ changes }) => changes.some((change) => change.undoes === false))
+      .map(({ from }) => versions[environments.indexOf(from)])
+      .filter((version) => version > 0 && version !== last),
+  );
+  // Every environment it has come to, also where the promotion that goes on leads past one
+  const names = environments.filter((_, position) => moving.has(versions[position]));
+  const undone = environments.filter((environment) => undoes(environment));
+  const isUnsure =
+    names.length === 0 &&
+    undone.length === 0 &&
+    shared.some(({ changes }) => changes.some((change) => change.undoes === undefined));
+
+  return {
+    versions: versions.map((version, position) =>
+      version === 0 && undoes(environments[position], true) ? -1 : version,
+    ),
+    underway: names.length ? names : undefined,
+    undone: undone.length ? undone : undefined,
+    unsure: isUnsure || undefined,
   };
 }

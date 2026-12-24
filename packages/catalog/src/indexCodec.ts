@@ -1,7 +1,15 @@
 import type { CatalogEntityType, CatalogIndex, EntitySummary, Rollout, SavedQuery } from "./types";
 import { entityTypeToPath } from "./entityTypes";
 
-type Kind = "string" | "strings" | "numbers" | "boolean" | "number" | "modified" | "rollouts";
+type Kind =
+  | "string"
+  | "strings"
+  | "numbers"
+  | "boolean"
+  | "number"
+  | "modified"
+  | "rollouts"
+  | "summaries";
 
 // Keep this exhaustive so adding a summary field requires a wire format decision.
 const fields: Record<keyof EntitySummary, Kind> = {
@@ -41,6 +49,10 @@ const fields: Record<keyof EntitySummary, Kind> = {
   attributeFormat: "string",
   environmentsDiffer: "boolean",
   versions: "numbers",
+  underway: "strings",
+  undone: "strings",
+  unsure: "boolean",
+  elsewhere: "summaries",
   searchTerms: "strings",
   owners: "strings",
   deadlines: "strings",
@@ -86,6 +98,14 @@ export function encodeCatalogIndex(index: CatalogIndex): unknown {
       }
       case "rollouts":
         return intern(encodeRollouts(value as Rollout[]));
+      case "summaries":
+        return (value as Array<Partial<EntitySummary>>).map((summary) =>
+          Object.fromEntries(
+            Object.entries(summary)
+              .filter(([, item]) => item !== undefined)
+              .map(([field, item]) => [field, encode(fields[field as keyof EntitySummary], item)]),
+          ),
+        );
       default:
         return value;
     }
@@ -210,6 +230,15 @@ export function decodeCatalogIndex(raw: unknown): CatalogIndex {
       case "numbers":
         if (!array(value).every(Number.isFinite)) invalid();
         return value;
+      case "summaries":
+        return array(value).map((summary) =>
+          Object.fromEntries(
+            Object.entries(record(summary)).map(([field, item]) => {
+              if (!Object.prototype.hasOwnProperty.call(fields, field)) invalid();
+              return [field, decode(fields[field as keyof EntitySummary], item)];
+            }),
+          ),
+        );
       case "modified": {
         const modified = array(value);
         if (modified.length !== 3) invalid();

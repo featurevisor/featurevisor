@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { decodeRouteSegment, entityLabels, getBasePath, getEntityRoute } from "../entityTypes";
 import { useCatalog } from "../context/CatalogContext";
+import { joinWords } from "../environmentSets";
 import { getRollout, orderEnvironments } from "../rolloutState";
 import type { CatalogEntityType, CatalogIndex } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
@@ -401,7 +402,10 @@ function PaletteRow(props: { item: Item; active: boolean; index?: CatalogIndex |
         </span>
         {result.match ? (
           <span className="block truncate text-xs leading-4 text-muted">
-            <span className="text-faint">{getSearchMatchLabel(result.match.kind)}:</span>{" "}
+            <span className="text-faint">
+              {getSearchMatchLabel(result.match.kind)}
+              {result.match.environments && ` in ${joinWords(result.match.environments)}`}:
+            </span>{" "}
             {result.match.value}
           </span>
         ) : (

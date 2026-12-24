@@ -14,7 +14,7 @@ import { Icon } from "../../components/icons";
 import { useSummaryLookup } from "../../components/dependencies";
 import { useCatalog } from "../../context/CatalogContext";
 import { getInheritedFrom, withInheritedEntries } from "../../environmentInheritance";
-import { getAbsence } from "../../environmentSets";
+import { getAbsence, type Absence } from "../../environmentSets";
 import { compareEnvironments } from "../../environmentOrder";
 import type { EntityDetail } from "../../types";
 import { useInheritEnvironments } from "./environments";
@@ -208,7 +208,13 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
 }
 
 /** An environment that does not have the feature, in the place its rollout takes once it does */
-function AbsentEnvironment(props: { environment: string; absence: "yet" | "gone" }) {
+const ABSENCE_SENTENCES: Record<Absence, (environment: string) => string> = {
+  yet: (environment) => `Not promoted to ${environment} yet.`,
+  gone: (environment) => `Not defined in ${environment}.`,
+  removed: (environment) => `Taken out of ${environment}.`,
+};
+
+function AbsentEnvironment(props: { environment: string; absence: Absence }) {
   return (
     <section
       aria-label={props.environment}
@@ -220,11 +226,7 @@ function AbsentEnvironment(props: { environment: string; absence: "yet" | "gone"
         </span>
         <NoRollout absence={props.absence} />
       </div>
-      <p className="text-faint">
-        {props.absence === "yet"
-          ? `Not promoted to ${props.environment} yet.`
-          : `Not defined in ${props.environment}.`}
-      </p>
+      <p className="text-faint">{ABSENCE_SENTENCES[props.absence](props.environment)}</p>
     </section>
   );
 }

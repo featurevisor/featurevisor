@@ -68,6 +68,31 @@ describe("Catalog search", () => {
     expect(searchCatalog(catalog, "   ")).toHaveLength(0);
   });
 
+  it("finds what only another environment says, and names it", () => {
+    const catalog = index({
+      feature: [
+        {
+          key: "checkout",
+          description: "Cart flow",
+          elsewhere: [
+            { description: "One page", searchTerms: ["rule:beta"], environments: ["dev"] },
+          ],
+        },
+      ],
+    });
+    expect(searchCatalog(catalog, "page")[0].match).toEqual({
+      kind: "description",
+      value: "One page",
+      environments: ["dev"],
+    });
+    expect(searchCatalog(catalog, "beta")[0].match).toEqual({
+      kind: "rule",
+      value: "beta",
+      environments: ["dev"],
+    });
+    expect(searchCatalog(catalog, "cart")[0].match).toBeUndefined();
+  });
+
   it("finds variation values and variable keys from their own index columns", () => {
     const catalog = index({
       feature: [{ key: "checkout", variationValues: ["treatment"], variableKeys: ["buttonColor"] }],

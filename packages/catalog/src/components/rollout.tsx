@@ -1,4 +1,4 @@
-import { getAbsence } from "../environmentSets";
+import { getAbsence, type Absence } from "../environmentSets";
 import { getRollout } from "../rolloutState";
 import type { EntitySummary, Rollout } from "../types";
 import { KindIcon } from "./icons";
@@ -106,19 +106,24 @@ export function describeFeatureRollout(
   environment: string | undefined,
 ) {
   const absence = getAbsence(feature.versions, environments, environment);
+  if (absence === "removed") return `Removed from ${environment}`;
   return absence
     ? `Not in ${environment}${absence === "yet" ? " yet" : ""}`
     : describeRollout(getRollout(feature, environments, environment), environment);
 }
 
 /** In place of ticks where an environment does not have the feature, which is not the same as off */
-export function NoRollout(props: { absence: "yet" | "gone"; className?: string }) {
+export function NoRollout(props: { absence: Absence; className?: string }) {
   return (
-    <span className={`text-faint ${props.className || ""}`}>
-      {props.absence === "yet" ? "Not yet" : "Not there"}
-    </span>
+    <span className={`text-faint ${props.className || ""}`}>{ABSENCE_LABELS[props.absence]}</span>
   );
 }
+
+const ABSENCE_LABELS: Record<Absence, string> = {
+  yet: "Not yet",
+  gone: "Not there",
+  removed: "Removed",
+};
 
 /** One environment's rollout in a row: its ticks, then what they come to */
 export function RolloutCell(props: { rollout: Rollout; environment?: string }) {

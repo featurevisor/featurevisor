@@ -12,12 +12,21 @@ const lanes = ["dev", "staging", "production"];
 const everyone = (percentage: number) => [{ key: "everyone", conditions: "*", percentage }];
 
 /** A project that keeps each environment in a set, a change of which is on its way */
-function fixture(root: string, options: { flows?: boolean; names?: string[] } = {}) {
+function fixture(
+  root: string,
+  options: {
+    flows?: boolean;
+    names?: string[];
+    apart?: boolean;
+    previewPromotions?: CatalogRuntime["previewPromotions"];
+  } = {},
+) {
   const names = options.names || lanes;
   const config = (set = "") => {
     const base = set ? path.join(root, "sets", set) : root;
     return {
       sets: true,
+      catalogSetsAsEnvironments: !options.apart,
       tags: ["web"],
       promotionFlows:
         options.flows === false
@@ -98,6 +107,7 @@ function fixture(root: string, options: { flows?: boolean; names?: string[] } = 
   };
   const sources = new Map<string, any>(names.map((set) => [set, createDatasource(set)]));
   const runtime: CatalogRuntime = {
+    previewPromotions: options.previewPromotions,
     getProjectSetExecutions: async () =>
       [...sources].map(([set, datasource]) => ({ set, projectConfig: config(set), datasource })),
     getCatalogTargetMemberships: async (_configuration, source) => ({
@@ -221,24 +231,99 @@ describe("a project whose sets are its environments", () => {
     ]);
   });
 
-  it("goes by the sets' names without flows, and keeps other sets apart with an overview", async () => {
-    const named = await exportFixture({ flows: false });
-    expect(named.manifest.projectConfig.environments).toEqual(lanes);
-    fs.rmSync(path.join(root, "catalog"), { recursive: true, force: true });
+  it("goes by the sets' names without flows", async () => {
+    const { manifest } = await exportFixture({ flows: false });
+    expect(manifest.projectConfig).toMatchObject({ environments: lanes, environmentSets: true });
+  });
 
-    const { manifest } = await exportFixture({ flows: false, names: ["admin", "storefront"] });
-    expect(manifest.sets).toBe(true);
-    expect(manifest.setKeys).toEqual(["admin", "storefront"]);
-    expect(manifest.projectConfig.environmentSets).toBeUndefined();
-    expect(manifest.setOverviews).toEqual({
-      admin: {
-        rollouts: { everyone: 1, partial: 0, some: 1, off: 0 },
-        lastModified: { timestamp: "2026-01-02T00:00:00.000Z", author: "Catalog tests" },
-      },
-      storefront: {
-        rollouts: { everyone: 0, partial: 1, some: 0, off: 0 },
-        lastModified: { timestamp: "2026-01-01T00:00:00.000Z", author: "Catalog tests" },
+  it("writes what promotions would do into the index and the details", async () => {
+    const seen: string[][] = [];
+    const { manifest } = await exportFixture({
+      previewPromotions: async ({ sets, getRevisions }) => {
+        seen.push(sets.map(({ set }) => set));
+        seen.push(getRevisions("dev", "feature", "gifts").map(({ commit }) => commit));
+        seen.push(getRevisions("staging", "feature", "gifts").map(({ commit }) => commit));
+        return {
+          "feature:cart": [
+            {
+              from: "dev",
+              to: "staging",
+              changes: [
+                { path: ["description"], current: "The cart", next: "A new cart", undoes: false },
+                { path: ["rules", "everyone", "percentage"], current: 50, next: 100, undoes: true },
+              ],
+            },
+          ],
+          "feature:gifts": [
+            { from: "dev", to: "staging", changes: [{ path: [], next: {}, undoes: true }] },
+          ],
+        };
       },
     });
+    expect(seen).toEqual([lanes, ["gifts"], []]);
+    const index = readIndex(manifest.paths.root!);
+    const [cart, gifts] = ["cart", "gifts"].map(
+      (key) => index.entities.feature.find((feature) => feature.key === key)!,
+    );
+    expect(cart).toMatchObject({ underway: ["dev"], undone: ["staging"] });
+    expect(cart.unsure).toBeUndefined();
+    expect(cart.elsewhere).toEqual([{ description: "A new cart", environments: ["dev"] }]);
+    // Taken out of staging alone, which is not the same as not there yet
+    expect(gifts).toMatchObject({ versions: [1, -1, 0], undone: ["staging"] });
+    expect(gifts.elsewhere).toBeUndefined();
+
+    expect((read(`data/root/${cart.href}`) as EntityDetail).perEnvironment!.undone).toEqual([
+      {
+        from: "dev",
+        to: "staging",
+        changes: [
+          { path: ["rules", "everyone", "percentage"], current: 50, next: 100, undoes: true },
+        ],
+      },
+    ]);
+    expect((read(`data/root/${gifts.href}`) as EntityDetail).perEnvironment!.undone).toEqual([
+      { from: "dev", to: "staging", changes: [{ path: [] }] },
+    ]);
+  });
+});
+
+describe("a project that keeps its sets apart", () => {
+  it.each([
+    ["even when they are called as environments", lanes],
+    ["whatever they are called", ["admin", "storefront"]],
+  ])("has an overview of each, %s", async (_name, names) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-sets-apart-"));
+    jest.spyOn(console, "log").mockImplementation(() => undefined);
+    const previewPromotions = jest.fn();
+    try {
+      const project = fixture(root, { apart: true, names, previewPromotions });
+      const { manifest } = await exportCatalog(
+        project.runtime,
+        root,
+        project.projectConfig as any,
+        project.datasource,
+        { copyAssets: false, compactStorage: false } as any,
+      );
+      expect(manifest.sets).toBe(true);
+      expect(manifest.setKeys).toEqual(names);
+      expect(manifest.projectConfig.environmentSets).toBeUndefined();
+      expect(manifest.projectConfig.environments).toBeUndefined();
+      expect(previewPromotions).not.toHaveBeenCalled();
+      expect(Object.keys(manifest.setOverviews!)).toEqual(names);
+      expect(manifest.setOverviews![names[0]]).toEqual({
+        rollouts: { everyone: 1, partial: 0, some: 1, off: 0 },
+        lastModified: { timestamp: "2026-01-02T00:00:00.000Z", author: "Catalog tests" },
+      });
+      // A commit that changed several of them is still one commit
+      const history: HistoryPage = JSON.parse(
+        fs.readFileSync(path.join(root, "catalog/data/project/history/page-1.json"), "utf8"),
+      );
+      expect(history.entries.map(({ commit }) => commit)).toEqual(["gifts", "shared"]);
+      const changedIn = history.entries[1].entities.flatMap(({ set }) => set || []);
+      expect(changedIn.sort()).toEqual([...names].sort());
+    } finally {
+      jest.restoreAllMocks();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

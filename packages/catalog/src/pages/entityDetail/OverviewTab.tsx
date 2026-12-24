@@ -53,7 +53,7 @@ import {
   getMetadataEntries,
 } from "../../components/metadata";
 import { getDeadlineClock, getOwners } from "../../metadata";
-import { DifferencesSection } from "./differences";
+import { DifferencesSection, UndoneSection } from "./differences";
 import { RolloutOverview } from "./rollout";
 import { FeaturesReached } from "./reach";
 import { ValuesOverview } from "./values";
@@ -122,6 +122,8 @@ export function OverviewTab() {
       )}
 
       {detail.type === "variable" && <ValuesOverview detail={detail} />}
+
+      <UndoneSection detail={detail} setKey={setKey} />
 
       <DifferencesSection detail={detail} setKey={setKey} />
 

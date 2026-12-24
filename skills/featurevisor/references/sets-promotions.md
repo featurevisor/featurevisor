@@ -211,6 +211,23 @@ promotionFlows: [
 
 Now `promote --from=dev --to=production` fails, so no lane is skipped. Check this config value before suggesting a promotion path.
 
+### Sets that are environments
+
+The Catalog keeps sets apart, with a switcher in its top bar. When every set is one environment of the same project, such as `dev`, `staging` and `production`, show them as one:
+
+```js
+module.exports = {
+  sets: true,
+  promotionFlows: [
+    { from: 'dev', to: 'staging' },
+    { from: 'staging', to: 'production' },
+  ],
+  catalogSetsAsEnvironments: true,
+}
+```
+
+Each definition then has one page with every environment side by side, in the order of `promotionFlows`. What is on its way to production shows apart from what a promotion would undo, such as a fix made in production only. Make such a fix in the earlier sets too, or protect it with `promotable: false`. The option needs `sets: true`, does not go with `environments`, and changes only the Catalog, never datafiles or promotions. Leave it out for sets split by product or platform.
+
 ### Audit files
 
 `--audit=markdown` (human) or `--audit=json` (machine) writes a promotion record under `.featurevisor/promotions/`: useful with `--apply` for a compliance trail.

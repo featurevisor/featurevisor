@@ -11,7 +11,7 @@ jest.mock("../useCatalogIndex", () => ({
 import { RolloutTable } from "../components/rolloutTable";
 import { CatalogProvider } from "../context/CatalogContext";
 import type { CatalogManifest, EntityDetail, EntitySummary, HistoryEntity } from "../types";
-import { DifferencesSection, EnvironmentSwitch } from "./entityDetail/differences";
+import { DifferencesSection, EnvironmentSwitch, UndoneSection } from "./entityDetail/differences";
 import { getHistorySets, getSharedPlaces } from "./HistoryPage";
 import { HomePage } from "./HomePage";
 import { ListPage } from "./ListPage";
@@ -43,7 +43,10 @@ const surfaces = {
 const features = [
   {
     key: "cart",
+    description: "The cart",
     versions: [1, 2, 2],
+    underway: ["dev"],
+    elsewhere: [{ description: "Quick checkout", tags: ["new"], environments: ["dev"] }],
     rollouts: [
       [100, 100],
       [100, 100],
@@ -53,6 +56,7 @@ const features = [
   {
     key: "gifts",
     versions: [1, 0, 0],
+    underway: ["dev"],
     rollouts: [
       [100, 100],
       [0, 0],
@@ -69,6 +73,16 @@ const features = [
     ],
   },
   {
+    key: "hotfix",
+    versions: [1, 1, 2],
+    undone: ["production"],
+    rollouts: [
+      [100, 100],
+      [100, 100],
+      [100, 100],
+    ],
+  },
+  {
     key: "same",
     rollouts: [
       [100, 100],
@@ -80,6 +94,7 @@ const features = [
 
 const segments = [
   { key: "vip", href: "", versions: [1, 0, 0] },
+  { key: "dach", href: "", versions: [1, 1, 2], undone: ["production"], owners: ["platform"] },
   { key: "everywhere", href: "" },
 ] as unknown as EntitySummary[];
 
@@ -113,6 +128,63 @@ describe("a project whose sets are its environments", () => {
     expect(text).toContain("Changed in dev");
     // What production has and dev has not is not on its way anywhere
     expect(text).toContain("Not in dev");
+  });
+
+  it("lights only what moves forward, and asks to look at what a promotion would undo", () => {
+    const { markup, text } = render("/");
+    const [, section] = markup.split("On the way to production");
+    const track = section.slice(0, section.indexOf("</table>"));
+    expect(track).toContain("cart");
+    expect(track).not.toContain("hotfix");
+    expect(text).toContain("Promoting to production would undo hotfix , dach 2");
+    expect(markup).toContain('href="/features?q=undone%3Aproduction"');
+    expect(text).not.toContain("Differs between environments");
+  });
+
+  it("only says what differs where nothing tells which way it goes", () => {
+    const [cart] = features;
+    mockIndex = {
+      ...(mockIndex as object),
+      entities: {
+        feature: [{ ...cart, underway: undefined, unsure: true }],
+        segment: [],
+        variable: [],
+        attribute: [],
+      },
+    };
+    const { text } = render("/");
+    expect(text).toContain("Differs between environments");
+    expect(text).toContain("Differs in dev");
+    expect(text).not.toContain("On the way to");
+  });
+
+  it("marks what was changed in one environment, and finds what a promotion would undo", () => {
+    const list = render("/features").text;
+    expect(list).toContain("changed in dev");
+    expect(list).toContain("changed in production");
+    const { text } = render("/features?q=undone%3Aproduction");
+    expect(text).toContain("hotfix");
+    expect(text).not.toContain("gifts");
+    expect(text).not.toContain("is not a filter");
+  });
+
+  it("says which other kinds a filter finds, as one list shows only its own", () => {
+    const { markup, text } = render("/features?q=undone%3Aproduction");
+    expect(text).toContain("1 of 5 , also 1 segment");
+    expect(markup).toContain('href="/segments?q=undone%3Aproduction"');
+    expect(render("/segments?q=undone%3Aproduction").text).toContain("1 of 3 , also 1 feature");
+    expect(render("/features?q=owner%3Aplatform").text).toContain("0 of 5 , also 1 segment");
+    // Words, and filters only one kind has, are about the list they are in
+    expect(render("/features?q=undone%3Aproduction+hot").text).not.toContain("also");
+    expect(render("/features?q=without%3Atests").text).not.toContain("also");
+    expect(render("/features").text).not.toContain("also");
+  });
+
+  it("finds a definition by what another environment says of it", () => {
+    for (const query of ["quick", "tag:new", "the cart"]) {
+      expect(render(`/features?q=${encodeURIComponent(query)}`).text).toContain("changed in dev");
+    }
+    expect(render("/features?q=nowhere").text).not.toContain("changed in dev");
   });
 
   it("says in a list where a definition is not", () => {
@@ -171,6 +243,29 @@ describe("a definition that differs between environments", () => {
     expect(text).toContain("userId");
     expect(text).not.toContain("The cart");
     expect(show(<EnvironmentSwitch detail={detail} />)).toContain("production");
+  });
+
+  it("shows what a promotion would undo, and how to keep it", () => {
+    const undone = [
+      {
+        from: "dev",
+        to: "staging",
+        changes: [
+          { path: ["rules", "everyone", "percentage"], current: 100, next: 0, undoes: true },
+        ],
+      },
+      { from: "staging", to: "production", changes: [{ path: [] }] },
+    ];
+    const changed = {
+      ...detail,
+      perEnvironment: { ...detail.perEnvironment!, undone },
+    } as EntityDetail;
+    const text = show(<UndoneSection detail={changed} />).replace(/\s+/g, " ");
+    expect(text).toContain("Promoting dev to staging would undo");
+    expect(text).toContain("everyone › percentage In staging 100 After promoting 0");
+    expect(text).toContain("promotable: false");
+    expect(text).toContain("This feature was removed from production");
+    expect(show(<UndoneSection detail={detail} />).trim()).toBe("");
   });
 
   it("shows neither where every environment has the same", () => {

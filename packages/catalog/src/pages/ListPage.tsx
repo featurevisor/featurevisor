@@ -8,6 +8,7 @@ import {
   decodeRouteSegment,
   entityLabels,
   entityPathToType,
+  entityTypeToPath,
   getBasePath,
   getEntityRoute,
 } from "../entityTypes";
@@ -49,7 +50,12 @@ import { EnvironmentDot } from "../components/EnvironmentDot";
 import { FilterMenus, type FilterChip } from "../components/filterMenus";
 import { SelectMenu } from "../components/menu";
 import { NoRollout, RolloutCell } from "../components/rollout";
-import { describePresence, getAbsence } from "../environmentSets";
+import {
+  describeDifference,
+  describePresence,
+  getAbsence,
+  getSummaryVersions,
+} from "../environmentSets";
 import {
   ROLLOUT_STATES,
   getRollout,
@@ -161,7 +167,8 @@ export function getFilterChips(
   environments?: string[],
 ): FilterChip[] {
   const type = entityPathToType[entityPath];
-  const entities = index.entities[type] || [];
+  // A filter finds a definition by what any environment says, so each of those counts here too
+  const entities = (index.entities[type] || []).flatMap(getSummaryVersions);
   const chips: FilterChip[] = [];
 
   const pushInheritedChips = () =>
@@ -244,6 +251,14 @@ export function getFilterChips(
   });
   if (entities.some((entity) => entity.environmentsDiffer))
     chips.push({ label: "Differs across environments", token: "with:drift", group: "Status" });
+  orderEnvironments(environments).forEach((environment) => {
+    if (entities.some((entity) => entity.undone?.includes(environment)))
+      chips.push({
+        label: `Changed only in ${environment}`,
+        token: `undone:${environment}`,
+        group: "Status",
+      });
+  });
   if (entities.some((entity) => entity.hasTests === false))
     chips.push({ label: "Without tests", token: "without:tests", group: "Status" });
   // Segments, attributes and schemas export a usage count, so both chips always apply. An
@@ -341,6 +356,7 @@ const KNOWN_QUALIFIERS = new Set([
   "tag",
   "in",
   "missing",
+  "undone",
   "inherited",
   "rollout",
   "archived",
@@ -476,6 +492,8 @@ function matchesQualifier(
         environment.toLowerCase() === value &&
         Boolean(getAbsence(entity.versions, context.environments, environment)),
     );
+  if (key === "undone")
+    return (entity.undone || []).some((environment) => environment.toLowerCase() === value);
   if (key === "inherited") return listIncludes(entity.inheritedEnvironments, value);
   if (key === "rollout") return matchesRolloutFilter(entity, value, context.environments);
   if (key === "archived") return String(Boolean(entity.archived)) === value;
@@ -605,7 +623,7 @@ export function createQueryMatcher(
   const askedForArchived = parsedQuery.qualifiers.some(
     (qualifier) => qualifier.key === "archived" && qualifier.value === "true",
   );
-  return (entity) =>
+  const matches = (entity: EntitySummary) =>
     parsedQuery.qualifiers.every((qualifier) =>
       matchesQualifier(entity, qualifier.key, qualifier.value, related, context),
     ) &&
@@ -613,10 +631,43 @@ export function createQueryMatcher(
       ((!entity.archived || !byStatus || askedForArchived) &&
         matchesDeadlineFilters(getSummaryDeadlines(entity), deadlineValues, clock))) &&
     parsedQuery.terms.every((term) => getHaystack(entity).includes(term));
+  return (entity) => getSummaryVersions(entity).some(matches);
 }
 
 export function matchesQuery(entity: EntitySummary, query: string, context?: QueryContext) {
   return createQueryMatcher(query, context)(entity);
+}
+
+/** Filters that mean the same for every kind of definition, such as an owner */
+const SHARED_FILTERS = new Set(["undone", "missing", "deprecated", "archived", "owner", "with"]);
+
+const DEFINITION_TYPES = [
+  "feature",
+  "variable",
+  "segment",
+  "attribute",
+  "schema",
+  "target",
+] as const;
+
+/**
+ * How many definitions of each other kind the filters of a list find too, as a page that leads
+ * to one list may count all of them. Words are left out, being about the list they are typed in.
+ */
+export function getMatchesElsewhere(
+  index: CatalogIndex,
+  type: CatalogEntityType,
+  query: string,
+  environments?: string[],
+) {
+  const { terms, qualifiers } = parseSearchQuery(query);
+  const isShared = qualifiers.every(({ key }) => SHARED_FILTERS.has(key));
+  if (type === "test" || terms.length > 0 || qualifiers.length === 0 || !isShared) return [];
+  return DEFINITION_TYPES.filter((other) => other !== type).flatMap((other) => {
+    const matches = createQueryMatcher(query, { index, type: other, environments });
+    const count = (index.entities[other] || []).filter(matches).length;
+    return count > 0 ? [{ type: other, count }] : [];
+  });
 }
 
 const keyCollator = new Intl.Collator();
@@ -669,7 +720,10 @@ function RowBadges(props: { entity: EntitySummary; type: CatalogEntityType }) {
   const { environments } = useCatalog().manifest.projectConfig;
   // A feature says where it is missing in the environment's own column
   const presence =
-    props.type === "feature" ? undefined : describePresence(props.entity.versions, environments);
+    (props.type === "feature"
+      ? undefined
+      : describePresence(props.entity.versions, environments)) ||
+    describeDifference(props.entity, environments);
   const clock = getDeadlineClock();
   const pressing = props.entity.deadlines?.length
     ? getMostPressingDeadline(getSummaryDeadlines(props.entity), clock)
@@ -1249,6 +1303,10 @@ export function ListPage() {
         : 0,
     [index, listType, environments],
   );
+  const elsewhere = React.useMemo(
+    () => (index && listType ? getMatchesElsewhere(index, listType, listQuery, environments) : []),
+    [index, listType, listQuery, environments],
+  );
   const unknownQualifiers = React.useMemo(() => getUnknownQualifiers(listQuery), [listQuery]);
   const location = useLocation();
 
@@ -1309,11 +1367,33 @@ export function ListPage() {
       <PageHeader
         title={entityLabels[type].plural}
         count={
-          total === 0
-            ? undefined
-            : filtered.length === total
-              ? total
-              : `${filtered.length} of ${total}`
+          total === 0 ? undefined : (
+            <>
+              {filtered.length === total ? total : `${filtered.length} of ${total}`}
+              {elsewhere.length > 0 && (
+                <span className="text-[13px]">
+                  {elsewhere.map((other, position) => (
+                    <React.Fragment key={other.type}>
+                      {position === 0
+                        ? ", also "
+                        : position === elsewhere.length - 1
+                          ? " and "
+                          : ", "}
+                      <Link
+                        to={`${getBasePath(setKey && decodeRouteSegment(setKey))}/${entityTypeToPath[other.type]}?q=${encodeURIComponent(query)}`}
+                        className="whitespace-nowrap rounded text-primary outline-none hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        {other.count}{" "}
+                        {entityLabels[other.type][
+                          other.count === 1 ? "singular" : "plural"
+                        ].toLowerCase()}
+                      </Link>
+                    </React.Fragment>
+                  ))}
+                </span>
+              )}
+            </>
+          )
         }
         actions={
           QUERY_TYPES.has(type) &&

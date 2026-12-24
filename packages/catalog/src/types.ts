@@ -94,10 +94,21 @@ export interface EntitySummary {
   /**
    * Only where each environment has a set of its own and does not have the same definition as the
    * others: a number for each environment, in the project's order. Environments share a number
-   * when theirs is the same, a feature's rules and a variable's overrides aside, and it is 0
-   * where there is none.
+   * when theirs is the same, a feature's rules and a variable's overrides aside. It is 0 where
+   * there is none, and -1 where there was one until it was taken out there alone.
    */
   versions?: number[];
+  /** Of those, the ones whose definition, or a change in it, is still to reach the last one */
+  underway?: string[];
+  /** Of those, the ones with a change of their own that a promotion would undo, rules included */
+  undone?: string[];
+  /** `versions` differ, and there is too little history to tell which of them is newer */
+  unsure?: boolean;
+  /**
+   * What the definitions of environments other than the one shown say differently, of all that
+   * lists filter and search by, each with the `environments` that say so.
+   */
+  elsewhere?: Array<Partial<EntitySummary>>;
   /** Authored names and values for search, as "kind:value" strings. */
   searchTerms?: string[];
   /** Owners from the definition's metadata. */
@@ -147,8 +158,8 @@ export interface CatalogManifest {
     tags: string[];
     environments?: string[];
     /**
-     * Each environment is a set of its own in the project, which its promotion flows lead
-     * through. The Catalog shows them as one project, and says where a definition differs.
+     * Each environment is a set of its own in the project, listed as promotions lead through them,
+     * and the project asks for them to be shown as one with `catalogSetsAsEnvironments`.
      */
     environmentSets?: boolean;
     /** Environments that use another environment's lists where a definition leaves theirs out */
@@ -272,6 +283,26 @@ export interface IndirectDependency extends EntityReference {
   via: EntityReference[];
 }
 
+/** One place in a definition that a promotion would change in the set it goes to */
+export interface PromotionChange {
+  /** Names on the way there, such as `["rules", "everyone", "percentage"]`, none for all of it */
+  path: string[];
+  /** What the set it goes to has there, and what it would have */
+  current?: unknown;
+  next?: unknown;
+  /** The same entries in another order, which `current` and `next` name */
+  order?: boolean;
+  /** Whether it would undo what was changed there alone. Left out when history does not tell. */
+  undoes?: boolean;
+}
+
+/** What a promotion from one set to the next would change in one definition */
+export interface EntityPromotion {
+  from: string;
+  to: string;
+  changes: PromotionChange[];
+}
+
 /** A definition in one environment, where each has a set of its own */
 export interface EnvironmentDefinition {
   /**
@@ -356,6 +387,8 @@ export interface EntityDetail<T = Record<string, unknown>> {
     /** As `versions` of its summary, also when every environment has the same one */
     versions: number[];
     others: Record<string, EnvironmentDefinition>;
+    /** Changes an environment made for itself that a promotion would undo, by where it leads */
+    undone?: EntityPromotion[];
   };
   historyPath?: string;
   /** Targets only: size of each environment's built datafile. */

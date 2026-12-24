@@ -74,6 +74,12 @@ export interface ProjectConfig {
   catalogDirectoryPath: string;
   catalogBasePath?: string;
   setsDirectoryPath: string;
+  /**
+   * Shows the project's sets as environments of one project in the Catalog, for a project that
+   * keeps each environment in a set of its own. Nothing but the Catalog reads it. Without it the
+   * Catalog keeps sets apart. Defaults to false.
+   */
+  catalogSetsAsEnvironments?: boolean;
 
   environments?: string[];
   /**
@@ -189,6 +195,7 @@ export function getProjectConfig(rootDirectoryPath: string): ProjectConfig {
     revisionFileName: REVISION_FILE_NAME,
     catalogDirectoryPath: path.join(rootDirectoryPath, CATALOG_DIRECTORY_NAME),
     catalogBasePath: "/",
+    catalogSetsAsEnvironments: false,
 
     enforceCatchAllRule: false,
     plugins: [],
@@ -275,6 +282,22 @@ export function getProjectConfig(rootDirectoryPath: string): ProjectConfig {
     );
   }
   finalConfig.catalogBasePath = finalConfig.catalogBasePath.replace(/\/$/, "") + "/";
+
+  if (typeof finalConfig.catalogSetsAsEnvironments !== "boolean") {
+    throw new Error(
+      `Invalid catalogSetsAsEnvironments: ${finalConfig.catalogSetsAsEnvironments}. It must be a boolean.`,
+    );
+  }
+  if (finalConfig.catalogSetsAsEnvironments && !finalConfig.sets) {
+    throw new Error(
+      "Invalid catalogSetsAsEnvironments: the project has no sets to show as environments. Add sets: true, or remove it.",
+    );
+  }
+  if (finalConfig.catalogSetsAsEnvironments && finalConfig.environments !== undefined) {
+    throw new Error(
+      "Invalid catalogSetsAsEnvironments: each set stands for one environment, so the project cannot have environments as well. Remove one of the two.",
+    );
+  }
 
   if (typeof finalConfig.precomputeMutations !== "boolean") {
     throw new Error(

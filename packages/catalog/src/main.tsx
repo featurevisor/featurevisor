@@ -5,6 +5,7 @@ import { BrowserRouter, HashRouter } from "react-router-dom";
 import { fetchManifest, setCatalogCacheTtl, setCatalogRouterMode, setCatalogStorage } from "./api";
 import { App } from "./App";
 import { getCatalogBasePath } from "./basePath";
+import { setPromotionOrder } from "./environmentOrder";
 import { applyTheme, watchSystemTheme } from "./theme";
 import "@fontsource-variable/inter/wght.css";
 import "@fontsource-variable/lexend/wght.css";
@@ -20,6 +21,8 @@ fetchManifest()
   .then((manifest) => {
     setCatalogRouterMode(manifest.router);
     setCatalogStorage(manifest.storage);
+    const { environments, environmentSets } = manifest.projectConfig;
+    setPromotionOrder(environmentSets ? environments : undefined);
     // Dev mode re-exports data on project changes, so only dedupe close requests there.
     if (import.meta.env.DEV || manifest.dev) setCatalogCacheTtl(2000);
     const Router = manifest.router === "hash" ? HashRouter : BrowserRouter;

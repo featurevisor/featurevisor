@@ -24,6 +24,7 @@ import type {
   CatalogManifest,
   DevEditor,
   EntityDetail,
+  EntityPromotion,
   EntityReference,
   EntitySummary,
   HistoryEntity,
@@ -76,6 +77,7 @@ import {
   getReleaseLanes,
   isSameEverywhere,
   mergeDefinition,
+  readPromotions,
   sortSetsByFlows,
   type DefinitionVersions,
 } from "./lanes";
@@ -133,6 +135,19 @@ export interface CatalogRuntime {
   ) => Promise<{ projectConfig: any; datasource: any }>;
   /** Apply one authored global override to a value, using the builder's own semantics. */
   resolveOverrideValue?: (variable: any, override: any, baseValue: any) => any;
+  /**
+   * What promoting everything from each set to the next would change, by definition as `type:key`,
+   * and whether it would undo a change made in the set it goes to.
+   */
+  previewPromotions?: (options: {
+    rootDirectoryPath: string;
+    projectConfig: any;
+    /** In the order a change moves through them */
+    sets: Array<{ set: string; datasource: any }>;
+    /** Commits that changed a definition in a set */
+    getRevisions: (set: string, type: any, key: string) => Array<{ commit: string }>;
+    cache?: Map<string, any>;
+  }) => Promise<Record<string, EntityPromotion[]>>;
   /** The whole project's datafile per environment, which the Query page evaluates with. */
   getCatalogDatafiles?: (
     projectConfig: any,
@@ -226,6 +241,8 @@ interface CatalogDevSession {
   definitions?: CatalogDefinitionCache;
   /** Real paths for editor links, resolved once per session. */
   realPaths?: Map<string, string>;
+  /** Definitions as commits left them, read once per session for what promotions would change */
+  revisions?: Map<string, unknown>;
 }
 
 interface CatalogBuildContext {
@@ -242,6 +259,9 @@ interface CatalogBuildContext {
   testReport?: CatalogTestReportIndex;
   definitions?: CatalogDefinitionCache;
   realPaths?: Map<string, string>;
+  revisions?: Map<string, unknown>;
+  /** Commits that changed a definition in one environment's set, where each has one */
+  getRevisions?: (set: string, type: string, key: string) => CatalogHistoryEntry[];
   /** Builds and writes the Query page's datafiles, unless false */
   datafiles?: boolean;
   /**
@@ -880,7 +900,7 @@ function getMetadataSummary(entity: Record<string, any>): Partial<EntitySummary>
 }
 
 function getEntitySummary(
-  entity: Record<string, any>,
+  definition: Partial<EntitySummary>,
   type: CatalogEntityType,
   key: string,
   historyIndex: CatalogHistoryIndex,
@@ -889,12 +909,7 @@ function getEntitySummary(
 ): EntitySummary {
   return {
     key,
-    description: entity.description,
-    archived: entity.archived,
-    deprecated: entity.deprecated,
-    promotable: entity.promotable,
-    searchTerms: getSearchTerms(type, entity),
-    ...(type === "test" ? {} : getMetadataSummary(entity)),
+    ...definition,
     ...extra,
     lastModified: getLastModified(historyIndex, type, key, set),
     created: getCreated(historyIndex, type, key, set),
@@ -1230,6 +1245,17 @@ function indexHistoryEntries(entries: CatalogHistoryEntry[]) {
   return { byEntity, lastModifiedByEntity };
 }
 
+/** One entry for each commit, where every set it changed has one of its own */
+function joinCommits(entries: CatalogHistoryEntry[]): CatalogHistoryEntry[] {
+  const commits = new Map<string, CatalogHistoryEntry>();
+  for (const entry of entries) {
+    const known = commits.get(entry.commit);
+    if (known) known.entities.push(...entry.entities);
+    else commits.set(entry.commit, { ...entry, entities: [...entry.entities] });
+  }
+  return [...commits.values()];
+}
+
 /**
  * The history of a project whose environments are sets, as one project's: a commit that changed a
  * definition in several of them is listed once, with the environments it changed it in.
@@ -1262,6 +1288,67 @@ function mergeLaneHistory(history: CatalogHistoryIndex, lanes: string[]): Catalo
   }));
 
   return { entries, bySet: {}, ...indexHistoryEntries(entries) };
+}
+
+/** Fields of a summary that come from the definition alone, which lists filter and search by */
+function getDefinitionSummary(
+  type: CatalogEntityType,
+  entity: Record<string, any>,
+  maps: EntityMaps,
+): Partial<EntitySummary> {
+  return {
+    description: entity.description,
+    archived: entity.archived,
+    deprecated: entity.deprecated,
+    promotable: entity.promotable,
+    searchTerms: getSearchTerms(type, entity),
+    ...(type === "test" ? {} : getMetadataSummary(entity)),
+    tags: type === "test" ? undefined : getSummaryTags(entity, type),
+    ...(type === "feature" && {
+      bucketBy: describeBucketBy(entity.bucketBy as BucketBy | undefined),
+      variationValues: getFeatureVariationValues(entity as ParsedFeature),
+      variableKeys: getFeatureVariableKeys(entity as ParsedFeature),
+      hasVariations: Boolean(entity.variations?.length),
+      hasVariables: Object.keys(entity.variablesSchema || {}).length > 0,
+    }),
+    ...(type === "variable" && {
+      variableType: getVariableType(entity, maps),
+      isComposed: entity.compose !== undefined || undefined,
+    }),
+    ...(type === "attribute" && {
+      attributeType:
+        typeof entity.type === "string"
+          ? entity.type
+          : Array.isArray(entity.oneOf)
+            ? "oneOf"
+            : undefined,
+      attributeFormat: typeof entity.format === "string" ? entity.format : undefined,
+    }),
+  };
+}
+
+/** What the definitions of environments other than the one shown say differently, for search */
+function getOtherSummaries(
+  type: CatalogEntityType,
+  versions: DefinitionVersions | undefined,
+  shown: Partial<EntitySummary>,
+  maps: EntityMaps,
+) {
+  const summaries = getOtherVersions(versions).flatMap(({ definition, in: environments }) => {
+    const summary = getDefinitionSummary(type, definition, maps);
+    const known = new Set(shown.searchTerms);
+    const searchTerms = summary.searchTerms?.filter((term) => !known.has(term));
+    const differing = Object.entries({
+      ...summary,
+      searchTerms: searchTerms?.length ? searchTerms : undefined,
+    }).filter(
+      ([field, value]) =>
+        value !== undefined &&
+        JSON.stringify(value) !== JSON.stringify(shown[field as keyof EntitySummary]),
+    );
+    return differing.length > 0 ? [{ ...Object.fromEntries(differing), environments }] : [];
+  });
+  return summaries.length ? summaries : undefined;
 }
 
 /** Commits and the definitions they changed on each day that has any, oldest first */
@@ -2632,6 +2719,18 @@ async function buildSetCatalog(
     });
   }
   const merged = lanes && mergeEntityMaps(sources);
+  // With flows that allow no promotion at all, definitions only differ
+  const isPromoted = !projectConfig.promotionFlows || projectConfig.promotionFlows.length > 0;
+  const promotions =
+    lanes &&
+    isPromoted &&
+    (await context.runtime.previewPromotions?.({
+      rootDirectoryPath: context.rootDirectoryPath,
+      projectConfig,
+      sets: sources,
+      getRevisions: context.getRevisions!,
+      cache: context.revisions,
+    }));
   const { maps } = merged || sources[0];
   const versionsOf: VersionsReader = (id) => merged?.versions.get(id);
   const sourceOf = (id: string) =>
@@ -2817,9 +2916,17 @@ async function buildSetCatalog(
     if (!versions) return undefined;
     const numberOf = (environment: string) =>
       versions.versions[versions.environments.indexOf(environment)];
+    const undone = (promotions?.[id] || []).flatMap(({ from, to, changes }) => {
+      const own = changes.filter((change) => change.undoes);
+      // One it took out is said by its name alone, rather than with all it would bring back
+      return own.length > 0
+        ? [{ from, to, changes: own.map((change) => (change.path.length ? change : { path: [] })) }]
+        : [];
+    });
     return {
       shown: versions.shown,
-      versions: versions.versions,
+      versions: type === "test" ? versions.versions : getPromotion(type, id)!.versions,
+      undone: undone.length ? undone : undefined,
       others: Object.fromEntries(
         sources
           .filter((source) => source.set !== versions.shown && numberOf(source.set) > 0)
@@ -2858,9 +2965,10 @@ async function buildSetCatalog(
     const versions = versionsOf(id);
     return versions?.environments.filter((_, position) => versions.versions[position] > 0);
   };
-  const getSummaryVersions = (id: string) => {
-    const versions = versionsOf(id)?.versions;
-    return versions && !isSameEverywhere(versions) ? versions : undefined;
+  /** What promotions would do to a definition, where each environment has a set of its own */
+  const getPromotion = (type: CatalogEntityType, id: string) => {
+    const versions = versionsOf(id);
+    return versions && readPromotions(type, versions, promotions && (promotions[id] || []));
   };
 
   const detailsStartedAt = context.progress.step("Writing entity details");
@@ -2881,6 +2989,10 @@ async function buildSetCatalog(
             }
           : {};
       const id = `${plan.type}:${key}`;
+      const summary = getDefinitionSummary(plan.type, entity, maps);
+      const promotion = getPromotion(plan.type, id);
+      const differing =
+        promotion && !isSameEverywhere(promotion.versions) ? promotion.versions : undefined;
       const lastModified = getLastModified(context.historyIndex, plan.type, key, set);
       const entityRelationships = getEntityRelationships(plan.type, key, relationships, maps);
       const testIdentities = (
@@ -3014,8 +3126,7 @@ async function buildSetCatalog(
       );
 
       index.entities[plan.type].push(
-        getEntitySummary(entity, plan.type, key, context.historyIndex, set, {
-          tags: getSummaryTags(entity, plan.type),
+        getEntitySummary(summary, plan.type, key, context.historyIndex, set, {
           targets:
             plan.type === "feature"
               ? sortSet(relationships.featureTargets[key])
@@ -3040,41 +3151,18 @@ async function buildSetCatalog(
             plan.type === "feature" || plan.type === "variable"
               ? getInheritedEnvironments(entity, projectConfig.inheritEnvironments)
               : undefined,
-          bucketBy:
-            plan.type === "feature"
-              ? describeBucketBy((entity as { bucketBy?: BucketBy }).bucketBy)
-              : undefined,
-          variationValues: plan.type === "feature" ? getFeatureVariationValues(entity) : undefined,
-          variableKeys: plan.type === "feature" ? getFeatureVariableKeys(entity) : undefined,
-          hasVariations: plan.type === "feature" ? Boolean(entity.variations?.length) : undefined,
-          hasVariables:
-            plan.type === "feature"
-              ? Object.keys(entity.variablesSchema || {}).length > 0
-              : undefined,
-          variableType: plan.type === "variable" ? getVariableType(entity, maps) : undefined,
-          isComposed: plan.type === "variable" && entity.compose !== undefined ? true : undefined,
           hasTests:
             plan.type === "feature" || plan.type === "segment" || plan.type === "variable"
               ? Boolean(entityTests?.length)
               : undefined,
-          attributeType:
-            plan.type === "attribute"
-              ? typeof entity.type === "string"
-                ? entity.type
-                : Array.isArray((entity as { oneOf?: unknown }).oneOf)
-                  ? "oneOf"
-                  : undefined
-              : undefined,
-          attributeFormat:
-            plan.type === "attribute" && typeof (entity as { format?: unknown }).format === "string"
-              ? ((entity as { format?: string }).format as string)
-              : undefined,
           environmentsDiffer:
-            Boolean(getSummaryVersions(id)) ||
+            Boolean(differing) ||
             (plan.type === "feature"
               ? getFeatureEnvironmentsDiffer(resolved as ParsedFeature, projectConfig.environments)
               : undefined),
-          versions: getSummaryVersions(id),
+          ...(differing && { ...promotion, versions: differing }),
+          undone: promotion?.undone,
+          elsewhere: getOtherSummaries(plan.type, versionsOf(id), summary, maps),
           ...featureEnvironmentStatus,
         }),
       );
@@ -3127,16 +3215,23 @@ async function buildSetCatalog(
       context.historyIndex.byEntity[getHistoryEntityKey(historyType, testSpec.key, set)] || [],
     );
     index.entities.test.push({
-      ...getEntitySummary(testSpec.test, "test", testSpec.key, context.historyIndex, set, {
-        ...getTestSummaryFields(testSpec),
-        testPassed: allPassed ? true : shown.passed,
-        testReportStatus: getSpecStatus(all, shown),
-        ...(lanes
-          ? {
-              environments: getPresentEnvironments(id),
-            }
-          : {}),
-      }),
+      ...getEntitySummary(
+        getDefinitionSummary("test", testSpec.test, maps),
+        "test",
+        testSpec.key,
+        context.historyIndex,
+        set,
+        {
+          ...getTestSummaryFields(testSpec),
+          testPassed: allPassed ? true : shown.passed,
+          testReportStatus: getSpecStatus(all, shown),
+          ...(lanes
+            ? {
+                environments: getPresentEnvironments(id),
+              }
+            : {}),
+        },
+      ),
       lastModified,
       created: getCreated(context.historyIndex, historyType, testSpec.key, set),
       href: `entities/test/${encodeKeyUrlPath(storageKey)}.json`,
@@ -3351,6 +3446,7 @@ export async function exportCatalog(
       writer,
       definitions: options.devSession?.definitions,
       realPaths: options.devSession?.realPaths,
+      revisions: options.devSession?.revisions,
     };
     // Fingerprints already catch edits. Paths the watcher reports are dropped regardless,
     // including their real paths, in case a symbolic link was replaced.
@@ -3373,6 +3469,9 @@ export async function exportCatalog(
       projectConfig = { ...projectConfig, sets: false, environments: laneKeys };
       executions = [{ set: "", projectConfig, datasource }];
       context.historyIndex = mergeLaneHistory(historyIndex, laneKeys);
+      const bySet = historyIndex.byEntity;
+      context.getRevisions = (set, type, key) =>
+        bySet[getHistoryEntityKey(type as CatalogHistoryEntityType, key, set)] || [];
     }
     progress.done(
       stepStartedAt,
@@ -3384,16 +3483,14 @@ export async function exportCatalog(
     );
 
     stepStartedAt = progress.step("Writing project history");
+    const projectHistory = joinCommits(context.historyIndex.entries);
     await writeHistoryPages(
       writer,
       path.join(dataDirectoryPath, "project", "history"),
-      context.historyIndex.entries,
+      projectHistory,
       { activity: true },
     );
-    progress.done(
-      stepStartedAt,
-      `(${pluralize(context.historyIndex.entries.length, "entry", "entries")})`,
-    );
+    progress.done(stepStartedAt, `(${pluralize(projectHistory.length, "entry", "entries")})`);
 
     const setIndexes: Record<string, CatalogIndex> = Object.create(null);
     const changedPaths = options.changedPaths && [
@@ -4003,6 +4100,7 @@ export async function createCatalogDevSession(
     setIndexes: Object.create(null),
     definitions: createCatalogDefinitionCache(),
     realPaths: new Map(),
+    revisions: new Map(),
   };
 }
 

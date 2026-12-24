@@ -22,12 +22,25 @@ export function sortEnvironmentKeys(left: string, right: string) {
   return compareEnvironmentGroups(left, right) || left.localeCompare(right);
 }
 
+/** The order promotions lead through environments that are sets, which no name changes */
+let promotionOrder: string[] | undefined;
+
+/** Has every list of the project's environments follow promotions, or names again without any */
+export function setPromotionOrder(environments: string[] | undefined) {
+  promotionOrder = environments;
+}
+
 /**
  * The project's environments as a change travels through them, which ends at production. Those
  * between development and production keep the order the project lists them in.
  */
 export function orderEnvironments(environments: string[] | undefined) {
-  return [...(environments || [])].sort(compareEnvironmentGroups);
+  const order = promotionOrder;
+  return [...(environments || [])].sort((left, right) =>
+    order?.includes(left) && order.includes(right)
+      ? order.indexOf(left) - order.indexOf(right)
+      : compareEnvironmentGroups(left, right),
+  );
 }
 
 /**
@@ -40,12 +53,4 @@ export function compareEnvironments(environments: string[] | undefined) {
     const [from, to] = [order.indexOf(left), order.indexOf(right)];
     return from !== -1 && to !== -1 ? from - to : sortEnvironmentKeys(left, right);
   };
-}
-
-/** Names teams give the places a change passes on its way to users, such as `qa` or `prod-eu` */
-const ENVIRONMENT_NAME =
-  /^(dev|develop|development|local|sandbox|int|integration|test|testing|qa|uat|acc|acceptance|stage|staging|preview|beta|canary|pre-?prod|pre-?production|prod|production|live)([-_.]?\d+|[-_.].+)?$/i;
-
-export function isEnvironmentName(value: string) {
-  return ENVIRONMENT_NAME.test(value);
 }
