@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { execFileSync } from "child_process";
+import { randomBytes } from "crypto";
 import { Readable } from "stream";
 
 import * as tar from "tar";
@@ -392,6 +393,24 @@ test("rejects extraction failures and cleans staging", async () => {
     false,
   );
   expect(log).not.toHaveBeenCalled();
+});
+
+test("leaves nothing behind when the archive is cut short", async () => {
+  // Bytes that do not compress, so that the cut falls among files that are being written
+  const files = Array.from({ length: 40 }, (_, index) => [
+    `file-${index}.bin`,
+    randomBytes(20_000).toString("base64"),
+  ]);
+  const file = await archive("featurevisor-main", { yml: "cut" }, Object.fromEntries(files));
+  const content = fs.readFileSync(file);
+  get.mockResolvedValue({
+    data: Readable.from([content.subarray(0, Math.floor(content.length * 0.8))]),
+  });
+
+  await expect(initProject(destinationPath)).rejects.toThrow(
+    "Could not extract the Featurevisor example archive (main): ",
+  );
+  expect(fs.existsSync(destinationPath)).toBe(false);
 });
 
 test("rejects a stream failure without fallback or partial output", async () => {
