@@ -141,9 +141,12 @@ interface NavItem {
 
 /** The sidebar's links in their groups: the project, its definitions, and what reads across them */
 function useNavGroups(setKey?: string): NavItem[][] {
-  const { sets } = useCatalog().manifest;
+  const { sets, counts, projectConfig } = useCatalog().manifest;
   const isAllSets = sets && !setKey;
   const { index } = useCatalogIndex(setKey, !isAllSets);
+  // From the manifest as far as it goes, so nothing moves or appears once the index is here
+  const known = counts[setKey || "root"] || index?.counts;
+  const plansDeadlines = index ? hasDeadlines(index) : !!projectConfig.deadlineTypes;
   const basePath = getBasePath(setKey);
 
   if (isAllSets) {
@@ -163,22 +166,24 @@ function useNavGroups(setKey?: string): NavItem[][] {
         to: `${basePath}/${entityPath}${recallListSearch(setKey, entityPath)}`,
         kind: type,
         label: entityLabels[type].plural,
-        count: index?.counts[type],
+        count: known?.[type],
         end: false,
       };
     }),
     [
       // Only projects that plan deadlines get the page, counting those still open
-      ...(index && hasDeadlines(index)
+      ...(plansDeadlines
         ? [
             {
               to: `${basePath}/deadlines`,
               kind: "deadlines" as const,
               label: "Deadlines",
               end: false,
-              count: getProjectDeadlines(index, getDeadlineClock()).filter(
-                (item) => item.status !== "done",
-              ).length,
+              count: index
+                ? getProjectDeadlines(index, getDeadlineClock()).filter(
+                    (item) => item.status !== "done",
+                  ).length
+                : undefined,
             },
           ]
         : []),

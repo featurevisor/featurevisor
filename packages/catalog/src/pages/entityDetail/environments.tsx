@@ -2,10 +2,8 @@ import * as React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import type { EntityDetail } from "../../types";
-import { EmptyState, BUTTON_CLASS } from "../../components/ui";
+import { BUTTON_CLASS } from "../../components/ui";
 import { SelectMenu } from "../../components/menu";
-import { MutationView } from "../../components/mutations";
-import { parseConditions, describeConditions } from "../../components/conditionExpression";
 import { compareEnvironments } from "../../environmentOrder";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import {
@@ -85,10 +83,30 @@ function readRememberedEnvironment() {
 }
 
 /**
+ * The environment a tab opens with: production, as the header says it, or the nearest one before
+ * it with something in its list, so that no tab opens empty while another environment has entries.
+ */
+export function getDefaultEnvironment(
+  environments: string[],
+  lists?: Record<string, unknown>,
+): string | undefined {
+  const latestFirst = [...environments].reverse();
+  const hasEntries = (environment: string) => {
+    const list = lists?.[environment];
+    return Array.isArray(list) && list.length > 0;
+  };
+  return latestFirst.find(hasEntries) ?? latestFirst[0];
+}
+
+/**
  * Pick the environment from the URL when present, otherwise the last one the
  * viewer chose, so moving between tabs and entities keeps the same context.
  */
-export function useSelectedEnvironment(environments: string[], environmentKey?: string) {
+export function useSelectedEnvironment(
+  environments: string[],
+  environmentKey?: string,
+  lists?: Record<string, unknown>,
+) {
   React.useEffect(() => {
     if (!environmentKey || !environments.includes(environmentKey)) return;
 
@@ -103,7 +121,9 @@ export function useSelectedEnvironment(environments: string[], environmentKey?: 
 
   const remembered = readRememberedEnvironment();
 
-  return remembered && environments.includes(remembered) ? remembered : environments[0];
+  return remembered && environments.includes(remembered)
+    ? remembered
+    : getDefaultEnvironment(environments, lists);
 }
 
 export function useComparedEnvironments(environments: string[]) {
@@ -190,9 +210,14 @@ export function EnvironmentPills(props: {
               props.onCompare?.(undefined);
               return;
             }
-            const first = props.selectedEnvironment || props.environments[0];
-            const second = props.environments.find((environment) => environment !== first)!;
-            props.onCompare?.([first, second]);
+            // In the order a change travels, so what is on the right came after what is on the left
+            const [before, last] = props.environments.slice(-2);
+            const selected = props.selectedEnvironment;
+            props.onCompare?.(
+              !selected || selected === before || selected === last
+                ? [before, last]
+                : [selected, last],
+            );
           }}
           className={`${BUTTON_CLASS} ml-auto`}
         >
@@ -209,227 +234,5 @@ export function EnvironmentCount(props: { rows: unknown }) {
     <span className="text-xs font-normal tabular-nums text-faint">
       {Array.isArray(props.rows) ? props.rows.length : 0}
     </span>
-  );
-}
-
-function summarizeCondition(value: unknown) {
-  const node = parseConditions(value);
-  return node ? describeConditions(node) : "No conditions";
-}
-
-function truncate(value: string, length = 90) {
-  return value.length > length ? `${value.slice(0, length - 1)}…` : value;
-}
-
-type SummaryLine = { label: string; text: string; content?: React.ReactNode };
-
-function getDifferentKeys(left: unknown, right: unknown) {
-  const a = (left || {}) as Record<string, unknown>;
-  const b = (right || {}) as Record<string, unknown>;
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
-    (key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]),
-  );
-}
-
-/** Labelled lines describing a rule, force entry or override, for side by side comparison. */
-function summarizeRow(
-  row: Record<string, unknown>,
-  kind: "rules" | "force" | "overrides",
-  other?: Record<string, unknown>,
-): SummaryLine[] {
-  const lines: SummaryLine[] = [];
-  const push = (label: string, text: string) => lines.push({ label, text });
-  if (kind === "rules" && typeof row.percentage === "number")
-    push("percentage", `${row.percentage}%`);
-  if (row.conditions !== undefined) push("conditions", summarizeCondition(row.conditions));
-  if (typeof row.enabled === "boolean") push("enabled", String(row.enabled));
-  if (row.variation !== undefined) push("variation", String(row.variation));
-  if (row.variationWeights && typeof row.variationWeights === "object")
-    push(
-      "weights",
-      Object.entries(row.variationWeights)
-        .map(([variation, weight]) => `${variation} ${weight}%`)
-        .join(", "),
-    );
-  // A rule without its own allocation uses the feature's weights. Saying so keeps rows comparable.
-  if (
-    kind === "rules" &&
-    row.enabled !== false &&
-    row.variation === undefined &&
-    !row.variationWeights
-  )
-    push("variation", "from feature weights");
-  if (row.variables) {
-    const keys = Object.keys(row.variables as object);
-    const different = other ? getDifferentKeys(row.variables, other.variables) : [];
-    push(
-      "variables",
-      different.length
-        ? `${keys.length} set; different: ${different.join(", ")}`
-        : `${keys.length} set`,
-    );
-  }
-  if (row.value !== undefined) push("value", truncate(JSON.stringify(row.value)));
-  if (row.mutate !== undefined)
-    lines.push({
-      label: "mutate",
-      text: JSON.stringify(row.mutate),
-      content: <MutationView value={row.mutate} />,
-    });
-  if (row.variableOverrides && typeof row.variableOverrides === "object") {
-    for (const [name, overrides] of Object.entries(row.variableOverrides)) {
-      if (!Array.isArray(overrides)) continue;
-      overrides.forEach((override, index) => {
-        if (!override || typeof override !== "object") return;
-        lines.push({
-          label: `variableOverrides ${name} #${index + 1}`,
-          text: JSON.stringify(override),
-          content:
-            override.mutate !== undefined ? <MutationView value={override.mutate} /> : undefined,
-        });
-      });
-    }
-  }
-  if (row.continue === true) push("continue", "true");
-  if (Array.isArray(row.overrides)) push("nested", `${row.overrides.length} override(s)`);
-  return lines;
-}
-
-function comparableRow(row: Record<string, unknown>) {
-  // Descriptions are documentation, not behaviour, so they never count as a difference.
-  return JSON.stringify({ ...row, description: undefined });
-}
-
-export function EnvironmentComparison(props: {
-  compared: [string, string];
-  rowsByEnvironment: Record<string, unknown>;
-  kind: "rules" | "force" | "overrides";
-  /** The lists as written, to say which of the compared environments inherits */
-  authored?: unknown;
-  inherit?: InheritEnvironments;
-}) {
-  const [left, right] = props.compared;
-  const inherited = props.compared.flatMap((environment) => {
-    const from = getInheritedFrom(props.authored, environment, props.inherit);
-    return from ? [`${environment} inherits these from ${from}.`] : [];
-  });
-  const rowsFor = (environment: string) => {
-    const rows = props.rowsByEnvironment?.[environment];
-    return (Array.isArray(rows) ? rows : []) as Array<Record<string, unknown>>;
-  };
-  const keyOf = (row: Record<string, unknown>, index: number) =>
-    typeof row.key === "string" ? row.key : `#${index + 1}`;
-  const leftRows = new Map(rowsFor(left).map((row, index) => [keyOf(row, index), row]));
-  const rightRows = new Map(rowsFor(right).map((row, index) => [keyOf(row, index), row]));
-  // Rows are paired by key. Order also matters, since the first match wins, so show it.
-  const positionIn = (rows: Map<string, unknown>, key: string) => {
-    const position = [...rows.keys()].indexOf(key);
-    return position === -1 ? "none" : `#${position + 1}`;
-  };
-  const keys = [...new Set([...leftRows.keys(), ...rightRows.keys()])];
-  const differences = keys.filter((key) => {
-    const a = leftRows.get(key);
-    const b = rightRows.get(key);
-    return !a || !b || comparableRow(a) !== comparableRow(b);
-  }).length;
-
-  if (keys.length === 0) {
-    return <EmptyState title={`No ${props.kind} in either environment`} />;
-  }
-
-  const cell = (
-    row: Record<string, unknown> | undefined,
-    other: Record<string, unknown> | undefined,
-  ) => {
-    if (!row) {
-      return (
-        <td className="px-3 py-2 first:pl-4 last:pr-4 align-top">
-          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">
-            Not defined
-          </span>
-        </td>
-      );
-    }
-
-    const lines = summarizeRow(row, props.kind, other);
-    const otherLines = other ? summarizeRow(other, props.kind, row) : [];
-    const plain = (line: SummaryLine) =>
-      line.label === "variables" ? line.text.split(";")[0] : line.text;
-
-    return (
-      <td className="px-3 py-2 first:pl-4 last:pr-4 align-top">
-        <ul className="space-y-0.5 font-mono text-xs text-text">
-          {lines.map((line) => {
-            const counterpart = otherLines.find((item) => item.label === line.label);
-            // Beside "Not defined" everything differs, so marking every line would say nothing more
-            const differs =
-              Boolean(other) &&
-              (!counterpart ||
-                plain(counterpart) !== plain(line) ||
-                (line.label === "variables" && line.text.includes("different")));
-            return (
-              <li
-                key={line.label}
-                className={[
-                  "w-fit max-w-full rounded px-1.5 [overflow-wrap:anywhere]",
-                  differs ? "bg-amber-100" : "",
-                ].join(" ")}
-              >
-                <span className={differs ? "text-text/80" : "text-faint"}>{line.label}:</span>{" "}
-                {line.content ?? line.text}
-              </li>
-            );
-          })}
-        </ul>
-      </td>
-    );
-  };
-
-  return (
-    <div className="space-y-2">
-      <p className="text-sm text-muted">
-        {differences === 0
-          ? "Both environments are identical."
-          : `${differences} of ${keys.length} ${props.kind === "overrides" ? "overrides" : props.kind === "force" ? "force entries" : "rules"} differ. Differences are highlighted.`}{" "}
-        {props.kind === "force"
-          ? "Entries are paired by position."
-          : `${props.kind === "overrides" ? "Overrides" : "Rules"} are paired by key.`}
-        {inherited.length > 0 && ` ${inherited.join(" ")}`}
-      </p>
-      <div className="card overflow-x-auto">
-        <table className="w-full table-fixed text-ui">
-          <thead className="caption border-b border-border text-left">
-            <tr>
-              <th className="w-32 px-3 py-2 first:pl-4 last:pr-4">Key</th>
-              <th className="px-3 py-2 first:pl-4 last:pr-4">{left}</th>
-              <th className="px-3 py-2 first:pl-4 last:pr-4">{right}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {keys.map((key) => {
-              const a = leftRows.get(key);
-              const b = rightRows.get(key);
-              const differs = !a || !b || comparableRow(a) !== comparableRow(b);
-              return (
-                <tr key={key}>
-                  <td className="px-3 py-2 first:pl-4 last:pr-4 align-top font-mono text-xs font-medium [overflow-wrap:anywhere]">
-                    {key}
-                    <div
-                      className="mt-0.5 font-sans text-2xs font-normal text-faint"
-                      data-tip={`Position in ${left} and ${right}`}
-                    >
-                      {positionIn(leftRows, key)} · {positionIn(rightRows, key)}
-                      {!differs && " · identical"}
-                    </div>
-                  </td>
-                  {cell(a, b)}
-                  {cell(b, a)}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
   );
 }

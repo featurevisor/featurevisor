@@ -21,3 +21,14 @@ if (typeof document !== "undefined") {
 
 /** The key pressed last, unless a pointer has been since */
 export const getLastKey = () => lastKey;
+
+/** Runs what can wait once the browser has nothing better to do. Gives back what calls it off. */
+export function whenIdle(callback: () => void): () => void {
+  if (window.requestIdleCallback) {
+    const handle = window.requestIdleCallback(callback);
+    return () => window.cancelIdleCallback(handle);
+  }
+  // Safari has no idle callback
+  const timer = window.setTimeout(callback, 1);
+  return () => window.clearTimeout(timer);
+}

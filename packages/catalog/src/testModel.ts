@@ -7,7 +7,11 @@ import type {
   VariableAssertion,
   Test,
 } from "@featurevisor/types";
+import { getDifferences } from "./definitionDiff";
 import type { TestReportResult } from "./types";
+
+/** What a spec can be of, by the property that names it, as the runner writes it in a case's identity */
+const SPEC_KINDS = ["scenario", "feature", "segment", "schema", "variable"] as const;
 
 /** Match the complete public case identity, including keyed assertions and matrix position. */
 export function findTestReportCase(
@@ -28,14 +32,7 @@ export function findTestReportCase(
 }
 
 function getTestCaseId(test: Test, expanded: ExpandedTestAssertion, set?: string) {
-  const type =
-    "scenario" in test
-      ? "scenario"
-      : "feature" in test
-        ? "feature"
-        : "segment" in test
-          ? "segment"
-          : "variable";
+  const type = SPEC_KINDS.find((kind) => kind in test);
   return JSON.stringify([
     set || null,
     type,
@@ -80,31 +77,37 @@ function cases(count: number) {
   return `${count} case${count === 1 ? "" : "s"}`;
 }
 
-export const NOT_IN_REPORT = "Not in supplied report";
+export const NOT_IN_REPORT = "Not in the report";
+export const NOT_IN_EARLIER_REPORT = "Not in the earlier report";
+
+/** Why a report's results are earlier ones, which say nothing about the definitions as they are */
+export function getEarlierReason(verification: TestReportResult["verification"]) {
+  if (verification === "current") return undefined;
+  return verification === "stale"
+    ? "Definitions have changed since these tests ran."
+    : "The report does not say which definitions it tested, so they may have changed since.";
+}
 
 /** Short sentences describing which cases a report covers and how they ended. */
 export function getTestReportStatus(report: TestReportResult, test: Test, set?: string) {
   const coverage = getTestReportCoverage(report, test, set);
   const { executed, total, failed, duplicates, unmatched } = coverage;
-  const historical = report.verification !== "current";
+  // Results of other definitions than these are never said in the present
+  const isEarlier = report.verification !== "current";
+  const when = isEarlier ? " earlier" : "";
   const parts: string[] = [];
 
-  if (historical) {
-    parts.push(
-      `${executed} of ${cases(total)} found in an earlier report`,
-      report.verification === "stale"
-        ? "Inputs changed since that report"
-        : "Report inputs could not be verified",
-    );
-  } else if (executed === 0) {
-    parts.push(NOT_IN_REPORT);
+  if (executed === 0) {
+    parts.push(isEarlier ? NOT_IN_EARLIER_REPORT : NOT_IN_REPORT);
   } else if (executed === total) {
     parts.push(
-      failed === 0 ? `${cases(total)} passed` : `${executed - failed} passed, ${failed} failed`,
+      failed === 0
+        ? `${cases(total)} passed${when}`
+        : `${executed - failed} passed, ${failed} failed${when}`,
     );
   } else {
     parts.push(
-      `${executed} of ${cases(total)} in report`,
+      `${executed} of ${cases(total)} in ${isEarlier ? "an earlier report" : "report"}`,
       failed === 0 ? "All reported cases passed" : `${failed} failed`,
     );
   }
@@ -113,9 +116,88 @@ export function getTestReportStatus(report: TestReportResult, test: Test, set?: 
   if (unmatched) parts.push(`${unmatched} unmatched case result${unmatched === 1 ? "" : "s"}`);
   if (duplicates || unmatched) parts.push("Completeness cannot be confirmed");
   // Keep the runner's raw outcome visible even when its case rows disagree.
-  if (historical || report.passed !== coverage.passed || duplicates || unmatched)
+  if (report.passed !== coverage.passed || duplicates || unmatched)
     parts.push(`Reported result: ${report.passed ? "passed" : "failed"}`);
   return parts.join(". ");
+}
+
+type ReportedError = TestReportResult["cases"][number]["errors"][number];
+
+/** One thing a failed case says: what was compared and both sides, or what the runner wrote */
+export interface TestFailure {
+  /** Where it is, when not on the case itself, such as `Child 2` */
+  scope?: string;
+  /** What was compared, as the case names it */
+  name?: string;
+  message?: string;
+  compared?: { expected: unknown; actual: unknown };
+}
+
+/** Said by the runner when there is nothing to add to what was compared */
+const ONLY_COMPARED = /^(?:\w+ expectation|Check) did not match$/;
+
+const EXPECTED_NAMES: Record<string, string> = {
+  expectedToBeEnabled: "enabled",
+  expectedVariation: "variation",
+  expectedToMatch: "matches",
+  expectedValue: "value",
+};
+
+/** Where a failure is, in the words the case's own expectations are shown with */
+function describeFailurePath(path: Array<string | number>) {
+  const rest = path[0] === "assertions" ? path.slice(2) : [...path];
+  const scopes: string[] = [];
+  while ((rest[0] === "children" || rest[0] === "checks") && typeof rest[1] === "number") {
+    const [kind, index] = rest.splice(0, 2);
+    scopes.push(`${kind === "children" ? "Child" : "Check"} ${Number(index) + 1}`);
+  }
+  const [field, ...keys] = rest.map(String);
+  const name =
+    field === "expectedVariables" || field === "expectedEvaluation"
+      ? keys.join(".")
+      : field === "expectedEvaluations"
+        ? keys.slice(keys[0] === "variables" ? 1 : 0).join(" ")
+        : field && [EXPECTED_NAMES[field] || field, ...keys].join(".");
+  return { scope: scopes.join(", ") || undefined, name: name || undefined };
+}
+
+/** A value as the runner had it. JSON has no way to write a missing value or `NaN`, so a report names those. */
+function readReportValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(readReportValue);
+  if (!value || typeof value !== "object") return value;
+  const { $type, ...rest } = value as Record<string, unknown>;
+  if (typeof $type === "string" && !Object.keys(rest).length) {
+    return $type === "undefined" ? undefined : Number($type);
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, readReportValue(item)]),
+  );
+}
+
+/** What a failed case has to say, an object only by the parts of it that differ */
+export function describeTestFailure(error: ReportedError): TestFailure[] {
+  const place = describeFailurePath(error.path || []);
+  if (!ONLY_COMPARED.test(error.message)) {
+    return [{ ...place, name: undefined, message: error.message }];
+  }
+  // A check has said what it compares, so only that it failed is left
+  if (error.message.startsWith("Check") || !("expected" in error || "actual" in error)) {
+    return [{ ...place, message: "did not match" }];
+  }
+  const differences = getDifferences([
+    ["expected", readReportValue(error.expected)],
+    ["actual", readReportValue(error.actual)],
+  ]);
+  if (!differences.length) return [{ ...place, message: "did not match" }];
+  return differences.map(({ path, values }) => {
+    const side = (name: string) =>
+      values.find(({ environments }) => environments.includes(name))?.value;
+    return {
+      ...place,
+      name: [place.name, ...path].filter(Boolean).join("."),
+      compared: { expected: side("expected"), actual: side("actual") },
+    };
+  });
 }
 
 export interface ExpandedTestAssertion {
@@ -317,6 +399,21 @@ function applyCombinationToAssertion(
 
 // A test is not changed once it is read, and its cases are counted, named and shown
 const expansions = new WeakMap<Test, ExpandedTestAssertion[]>();
+
+/** How many cases a test comes to, with every combination of a matrix one of its own */
+export function countTestCases(test: Test) {
+  return (Array.isArray(test.assertions) ? test.assertions : []).reduce(
+    (total, { matrix }) =>
+      total +
+      (matrix
+        ? Object.values(matrix).reduce(
+            (combinations, values) => combinations * values.length,
+            Object.keys(matrix).length > 0 ? 1 : 0,
+          )
+        : 1),
+    0,
+  );
+}
 
 export function expandTestAssertions(test: Test): ExpandedTestAssertion[] {
   let expanded = expansions.get(test);

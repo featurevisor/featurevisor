@@ -53,8 +53,8 @@ describe("Catalog partial report presentation", () => {
   it("distinguishes selected passing cases from a whole spec pass", () => {
     const html = render(report(3));
     expect(html).toContain("3 of 12 cases in report. All reported cases passed");
-    expect(html.match(/Not in supplied report/g)).toHaveLength(9);
-    expect(html.match(/✓ Passed/g)).toHaveLength(3);
+    expect(html.match(/Not in the report/g)).toHaveLength(9);
+    expect(html.match(/>Passed</g)).toHaveLength(3);
   });
 
   it("shows a whole spec result only when every exact case was executed", () => {
@@ -62,7 +62,7 @@ describe("Catalog partial report presentation", () => {
     // The spec's badge already says it, so the status sentence and its cases do not.
     expect(html).not.toContain("cases passed");
     expect(html).not.toContain("Not in");
-    expect(html.match(/✓ Passed/g)).toHaveLength(1);
+    expect(html.match(/>Passed</g)).toHaveLength(1);
   });
 
   it.each([3, 12])("shows failures independently of completeness (%i rows)", (count) => {
@@ -71,11 +71,76 @@ describe("Catalog partial report presentation", () => {
     saved.cases[0].passed = false;
     saved.cases[0].errors = [{ message: "Wrong value" }];
     const html = render(saved);
-    expect(html).toContain(
-      count === 12 ? "11 passed, 1 failed" : "3 of 12 cases in report. 1 failed",
-    );
+    // With every case in, the spec's own result says it, and nothing repeats it
+    expect(html).toContain(count === 12 ? ">1 failed<" : "3 of 12 cases in report. 1 failed.");
+    expect(html).not.toContain("11 passed");
     expect(html).toContain("Wrong value");
-    expect(html.match(/✗ Failed/g)).toHaveLength(count === 12 ? 2 : 1);
+    expect(html.match(/>Failed</g)).toHaveLength(1);
+    expect(html.match(/>Passed</g)).toHaveLength(count - 1);
+  });
+
+  it("says what a failed case expected and got, by the part that differs", () => {
+    const saved = report(12);
+    saved.passed = false;
+    saved.cases[0].passed = false;
+    saved.cases[0].errors = [
+      {
+        message: "variable expectation did not match",
+        path: ["assertions", 0, "expectedValue"],
+        expected: { currency: "EUR", limit: 10 },
+        actual: { currency: "EUR", limit: 20 },
+      },
+    ];
+    const text = render(saved).replace(/<[^>]*>/g, "");
+    expect(text).toContain("value.limitexpected 10, got 20");
+    expect(text).not.toContain("did not match");
+    expect(text).not.toContain("assertions.0");
+  });
+
+  it("keeps the red of a failure for results of these definitions", () => {
+    const failing = (verification: TestReportResult["verification"]) => {
+      const saved = report(12, verification);
+      saved.passed = false;
+      saved.cases[0].passed = false;
+      saved.cases[0].errors = [{ message: "Wrong value" }];
+      return render(saved);
+    };
+    expect(failing("current")).toContain("bg-rose-50");
+    expect(failing("stale")).toContain("Wrong value");
+    expect(failing("stale")).not.toMatch(/rose|danger/);
+  });
+
+  it("reads a schema's reported issues as its expected ones read", () => {
+    const spec = {
+      key: "signUp",
+      schema: "signUp",
+      assertions: [{ value: {}, expectedIssues: [{ path: ["email"], code: "required" }] }],
+    } as Test;
+    const html = render(
+      {
+        verification: "current",
+        passed: false,
+        cases: [
+          {
+            id: JSON.stringify(["dev", "schema", "signUp", 0, null]),
+            passed: false,
+            errors: [
+              {
+                message:
+                  'The issues differ from expectedIssues:\n       missing: {"path":["email"],"code":"required"}\n       unexpected: {"path":["rows",1,"name"],"code":"minLength","message":"Use 2","params":{"minLength":2}}',
+                path: ["assertions", 0],
+              },
+            ],
+          },
+        ],
+      },
+      false,
+      spec,
+    );
+    const text = html.replace(/<[^>]*>/g, "");
+    expect(text).toContain("missingemail · required");
+    expect(text).toContain("unexpectedrows.1.name · minLengthUse 2");
+    expect(text).not.toContain('{"path"');
   });
 
   it("does not imply cases were skipped when no report was supplied", () => {
@@ -87,20 +152,20 @@ describe("Catalog partial report presentation", () => {
 
   it("marks every case in an entirely omitted spec when a report was supplied", () => {
     const html = render(undefined, true);
-    expect(html.match(/Not in supplied report/g)).toHaveLength(13);
+    expect(html.match(/Not in the report/g)).toHaveLength(13);
     expect(html).not.toContain("Passed");
   });
 
   it("marks an empty spec report without claiming a passing execution", () => {
     const html = render(report(0));
-    expect(html.match(/Not in supplied report/g)).toHaveLength(13);
-    expect(html).not.toContain("✓ Passed");
+    expect(html.match(/Not in the report/g)).toHaveLength(13);
+    expect(html).not.toContain(">Passed<");
   });
 
   it("does not confuse Sets even when all other case fields match", () => {
     const html = render(report(12), false, test, "production");
-    expect(html).toContain("Not in supplied report. 12 unmatched case results");
-    expect(html).not.toContain("✓ Passed");
+    expect(html).toContain("Not in the report. 12 unmatched case results");
+    expect(html).not.toContain(">Passed<");
   });
 
   it.each(["stale", "unverified", undefined] as const)(
@@ -109,17 +174,15 @@ describe("Catalog partial report presentation", () => {
       const saved = report(3);
       saved.verification = verification;
       const html = render(saved);
-      expect(html).toContain("3 of 12 cases found in an earlier report");
+      expect(html).toContain("3 of 12 cases in an earlier report. All reported cases passed");
       expect(html).toContain(
         verification === "stale"
-          ? "Inputs changed since that report"
-          : "Report inputs could not be verified",
+          ? "Definitions have changed since these tests ran."
+          : "The report does not say which definitions it tested",
       );
-      expect(html).toContain(verification === "stale" ? "stale inputs" : "unverified inputs");
-      expect(html.match(/Not in earlier report/g)).toHaveLength(9);
+      expect(html.match(/Not in the earlier report/g)).toHaveLength(9);
       expect(html).not.toContain("cases in report");
-      expect(html).not.toContain("All reported cases passed");
-      expect(html).not.toContain("✓ Passed");
+      expect(html).not.toContain(">Passed<");
     },
   );
 
@@ -128,8 +191,8 @@ describe("Catalog partial report presentation", () => {
     saved.passed = false;
     saved.cases[0].passed = false;
     const html = render(saved);
-    expect(html).toContain("Historical failure (stale inputs)");
-    expect(html).not.toContain("✗ Failed");
+    expect(html).toContain("Failed earlier");
+    expect(html).not.toContain(">Failed<");
     expect(html).not.toContain("cases in report");
   });
 
@@ -139,11 +202,11 @@ describe("Catalog partial report presentation", () => {
       const saved = report(3, verification);
       saved.cases = [...saved.cases, ...saved.cases, ...saved.cases, ...saved.cases];
       const html = render(saved);
-      expect(html).toContain("3 of 12 cases found in an earlier report");
+      expect(html).toContain("3 of 12 cases in an earlier report");
       expect(html).toContain("9 duplicate case results. Completeness cannot be confirmed");
-      expect(html.match(/Not in earlier report/g)).toHaveLength(9);
+      expect(html.match(/Not in the earlier report/g)).toHaveLength(9);
       expect(html).not.toContain("cases in report");
-      expect(html).not.toContain("✓ Passed");
+      expect(html).not.toContain(">Passed<");
     },
   );
 
@@ -155,8 +218,8 @@ describe("Catalog partial report presentation", () => {
     const html = render(saved);
     expect(html).toContain("11 passed, 1 failed. 1 duplicate case result. 1 unmatched case result");
     expect(html).toContain("Completeness cannot be confirmed. Reported result: passed");
-    expect(html.match(/✓ Passed/g)).toHaveLength(11);
-    expect(html.match(/✗ Failed/g)).toHaveLength(1);
+    expect(html.match(/>Passed</g)).toHaveLength(11);
+    expect(html.match(/>Failed</g)).toHaveLength(1);
     expect(JSON.stringify(saved)).toBe(before);
   });
 
@@ -177,12 +240,12 @@ describe("Catalog partial report presentation", () => {
         expect(html).toContain("Second duplicate failure");
         if (verification === "current") {
           expect(html).toContain("11 passed, 1 failed");
-          expect(html.match(/✓ Passed/g)).toHaveLength(11);
-          expect(html.match(/✗ Failed/g)).toHaveLength(1);
+          expect(html.match(/>Passed</g)).toHaveLength(11);
+          expect(html.match(/>Failed</g)).toHaveLength(1);
         } else {
-          expect(html).toContain(`Historical failure (${verification} inputs)`);
-          expect(html).not.toContain("✓ Passed");
-          expect(html).not.toContain("✗ Failed");
+          expect(html).toContain("Failed earlier");
+          expect(html).not.toContain(">Passed<");
+          expect(html).not.toContain(">Failed<");
           expect(html).not.toContain("cases in report");
         }
       }
@@ -214,6 +277,6 @@ describe("Catalog partial report presentation", () => {
     saved.cases[0].id = JSON.stringify(["dev", "scenario", "readiness", "ready", null]);
     const html = render(saved, false, scenario);
     expect(html).toContain("1 of 2 cases in report. All reported cases passed");
-    expect(html.match(/Not in supplied report/g)).toHaveLength(1);
+    expect(html.match(/Not in the report/g)).toHaveLength(1);
   });
 });

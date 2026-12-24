@@ -70,17 +70,22 @@ describe("Catalog report provenance presentation", () => {
         </MemoryRouter>,
       );
       if (verification === "current") {
-        expect(summary).toContain("Reported cases passed");
+        expect(summary).toContain("Tests pass");
         expect(summary).not.toContain("This report covers");
         // A complete pass is said once, by the spec
-        expect(tests.match(/✓ Passed/g)).toHaveLength(1);
+        expect(tests.match(/>Passed</g)).toHaveLength(1);
         expect(summary).toContain("bg-emerald-500");
       } else {
-        const reason = verification === "stale" ? "stale inputs" : "unverified inputs";
-        expect(summary).toContain(`Historical report (${reason})`);
-        expect(tests.match(new RegExp(`Historical pass \\(${reason}\\)`, "g"))).toHaveLength(2);
+        const reason =
+          verification === "stale"
+            ? "Definitions have changed since these tests ran."
+            : "The report does not say which definitions it tested";
+        expect(summary).toContain("Earlier results");
+        // Said once by the spec, like a current pass, and the reason once beside it
+        for (const html of [summary, tests]) expect(html.split(reason)).toHaveLength(2);
+        expect(tests.match(/Passed earlier/g)).toHaveLength(1);
         expect(summary).not.toContain("bg-emerald-500");
-        expect(tests).not.toContain("✓ Passed");
+        expect(tests).not.toContain(">Passed<");
       }
     },
   );

@@ -4,7 +4,7 @@ import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { CompositionTable, OverviewTab } from "./OverviewTab";
 import { CatalogProvider } from "../../context/CatalogContext";
 import { VariableOverridesTab } from "./OverridesTab";
-import { UsageTab } from "./UsageTab";
+import { Usage } from "./UsageTab";
 import type { EntityDetail } from "../../types";
 
 jest.mock("react-markdown", () => () => null);
@@ -167,7 +167,7 @@ test.each([undefined, "release/eu"])(
         { type: "variable", key: "screen", locations: ["compose alias", "compose policy"] },
       ],
     };
-    const html = renderDetail(detail, <UsageTab />, setKey);
+    const html = renderDetail(detail, <Usage />, setKey);
     expect(html).toContain("policyAlias");
     // The page is the source, so a string alias needs no repeat of its key.
     expect(html).toContain(">alias</a>");
@@ -361,7 +361,7 @@ test("composed environment comparison shows variable selectors without evaluated
     undefined,
     "/overrides/staging?compare=staging,production",
   );
-  for (const text of ["eligible", "conditions", "policy", "mutate", "continue", "Not defined"])
+  for (const text of ["eligible", "policy", "Mutations", "Continue", "Not in production"])
     expect(html).toContain(text);
   expect(html).not.toMatch(/default value|Accumulation when|Resulting value/i);
 });

@@ -16,6 +16,7 @@ import {
   CountBadge,
   EmptyState,
   EntityKey,
+  PageSkeleton,
   SearchField,
   getPlainLine,
 } from "../../components/ui";
@@ -525,6 +526,15 @@ export function countUsage(detail: EntityDetail, dependencies: EntityDependencie
 }
 
 export function UsageTab() {
+  const { setKey } = useEntityDetail();
+  const { index, error } = useCatalogIndex(setKey);
+  // What it reaches indirectly is in the index, and the map would grow under the reader once it is
+  if (!index && !error) return <PageSkeleton label="Loading usage" variant="timeline" />;
+  return <Usage />;
+}
+
+/** What uses a definition and what it uses, with a map of both when it is linked to any */
+export function Usage() {
   const { detail, setKey } = useEntityDetail();
   const { index } = useCatalogIndex(setKey);
   const dependencies = useEntityDependencies(detail, setKey);

@@ -703,16 +703,20 @@ function getStatusBadges(entity: EntitySummary) {
   );
 }
 
-/** "2 features · 1 variable", counting everything that depends on an entity, directly or not. */
-export function formatDependentCounts(entity: EntitySummary) {
-  const count = (value: number | undefined, noun: string) =>
-    value ? `${value} ${noun}${value === 1 ? "" : "s"}` : undefined;
-  return [
-    count(entity.usedInFeatureCount, "feature"),
-    count(entity.usedInVariableCount, "variable"),
-  ]
-    .filter(Boolean)
+/** "2 features · 1 variable", leaving out what there is none of */
+function formatCounts(counts: Array<[count: number | undefined, noun: string]>) {
+  return counts
+    .filter(([count]) => count)
+    .map(([count, noun]) => `${count} ${noun}${count === 1 ? "" : "s"}`)
     .join(" · ");
+}
+
+/** Everything that depends on an entity, directly or not */
+export function formatDependentCounts(entity: EntitySummary) {
+  return formatCounts([
+    [entity.usedInFeatureCount, "feature"],
+    [entity.usedInVariableCount, "variable"],
+  ]);
 }
 
 /** What needs attention about a row, beside its key */
@@ -855,6 +859,14 @@ const COLUMNS = {
     className: "hidden w-44 @3xl:block",
     cell: (entity) => formatDependentCounts(entity),
   },
+  /** No definition has to refer to a schema that applications check values with */
+  schemaUsedBy: {
+    label: "Used by",
+    className: "hidden w-44 @3xl:block",
+    cell: (entity) =>
+      formatDependentCounts(entity) ||
+      (entity.targets?.length ? "applications" : entity.usedByCount ? "other schemas" : null),
+  },
 } satisfies Record<string, ListColumn>;
 
 const TYPE_COLUMNS: Record<CatalogEntityType, ListColumn[]> = {
@@ -863,18 +875,37 @@ const TYPE_COLUMNS: Record<CatalogEntityType, ListColumn[]> = {
   attribute: [COLUMNS.attributeType, COLUMNS.usedBy, COLUMNS.owner],
   segment: [COLUMNS.usedBy, COLUMNS.owner],
   target: [COLUMNS.owner],
-  schema: [COLUMNS.tags, COLUMNS.owner],
+  schema: [COLUMNS.tags, COLUMNS.schemaUsedBy, COLUMNS.owner],
   test: [],
 };
 
+/** What applications that load a Target's datafiles get from it, counted once for the whole list */
+function getContentsColumn(index: CatalogIndex): ListColumn {
+  const count = (type: CatalogEntityType) => {
+    const counts: Record<string, number> = {};
+    for (const entity of index.entities[type] || [])
+      for (const target of entity.targets || []) counts[target] = (counts[target] || 0) + 1;
+    return counts;
+  };
+  const features = count("feature");
+  const variables = count("variable");
+  return {
+    label: "Contents",
+    className: "hidden w-44 @xl:block",
+    cell: (entity) =>
+      formatCounts([
+        [features[entity.key], "feature"],
+        [variables[entity.key], "variable"],
+      ]),
+  };
+}
+
 /** The columns a list needs: one that no definition in the project fills would only be a gap */
-function getListColumns(
-  type: CatalogEntityType,
-  entities: EntitySummary[],
-  environments?: string[],
-) {
+function getListColumns(type: CatalogEntityType, index: CatalogIndex, environments?: string[]) {
+  const entities = index.entities[type] || [];
   return [
     ...(type === "feature" ? getRolloutColumns(environments) : []),
+    ...(type === "target" ? [getContentsColumn(index)] : []),
     ...TYPE_COLUMNS[type],
   ].filter((column) => entities.some((entity) => column.cell(entity)));
 }
@@ -1014,8 +1045,8 @@ function TestListRow(props: {
 }) {
   const { entity } = props;
   const kind = entity.testKind;
-  const count = entity.assertionCount ?? 0;
-  const unit = kind === "scenario" ? "check" : "assertion";
+  const count = entity.caseCount ?? 0;
+  const unit = kind === "scenario" ? "check" : "case";
   // The key usually names its subject already, as in features.checkout for checkout.
   const subjectIsInKey = Boolean(
     entity.testSubject &&
@@ -1028,9 +1059,10 @@ function TestListRow(props: {
       : subjectIsInKey
         ? undefined
         : `Tests ${TEST_KIND_LABELS[kind || ""]?.toLowerCase() || "entity"} ${entity.testSubject || ""}`);
-  // A whole spec result reads as one status, such as "✓ 13 cases passed". Any caveats follow.
-  const [outcome, ...caveats] = (entity.testReportStatus || "").split(". ");
-  const details = entity.testPassed === undefined ? entity.testReportStatus : caveats.join(". ");
+  // How the spec ended has a place of its own, and any caveats follow what the test is
+  const [status, ...caveats] = (entity.testReportStatus || "").split(". ");
+  // The cases have a column, so one that they all share goes without their number
+  const outcome = status.replace(/^\d+ cases? p/, "P");
 
   return (
     <Link
@@ -1048,7 +1080,7 @@ function TestListRow(props: {
         <RowName
           entityKey={entity.key}
           namespace={props.namespace}
-          description={[summary, details].filter(Boolean).join(". ") || undefined}
+          description={[summary, ...caveats].filter(Boolean).join(". ") || undefined}
         />
       </div>
       {entity.testPassed !== undefined && (
@@ -1058,6 +1090,10 @@ function TestListRow(props: {
           <Icon name={entity.testPassed ? "check" : "close"} className="h-3.5 w-3.5" />
           {outcome || (entity.testPassed ? "Passed" : "Failed")}
         </span>
+      )}
+      {/* An earlier result, or part of one, is no verdict on the definitions as they are */}
+      {entity.testPassed === undefined && outcome && (
+        <span className="shrink-0 text-ui leading-5 text-muted">{outcome}</span>
       )}
       <span
         data-tip={`${count} ${count === 1 ? unit : `${unit}s`}`}
@@ -1294,10 +1330,7 @@ export function ListPage() {
     [index, entityPath, environments],
   );
   const columns = React.useMemo(
-    () =>
-      index && listType
-        ? getListColumns(listType, index.entities[listType] || [], environments)
-        : [],
+    () => (index && listType ? getListColumns(listType, index, environments) : []),
     [index, listType, environments],
   );
   const rowsRef = React.useRef<HTMLDivElement | null>(null);

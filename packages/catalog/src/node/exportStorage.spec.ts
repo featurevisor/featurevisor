@@ -207,10 +207,11 @@ function coveragePhrase(executed: number, total: number, failed: number) {
   return failed ? `${total - failed} passed, ${failed} failed` : `${total} cases passed`;
 }
 
-function historicalPhrase(verification: string) {
-  return verification === "stale"
-    ? "Inputs changed since that report"
-    : "Report inputs could not be verified";
+/** The same for a report of other definitions, or of ones it does not name. */
+function earlierPhrase(executed: number, total: number, failed: number) {
+  return executed < total
+    ? `${executed} of ${total} cases in an earlier report`
+    : `${coveragePhrase(executed, total, failed)} earlier`;
 }
 
 function storageScope(manifest: Manifest, set: string) {
@@ -671,13 +672,12 @@ describe("Catalog export storage integration", () => {
       expect(spec.testReportStatus).toContain(coveragePhrase(executed, 12, options.passed ? 0 : 1));
     } else {
       expect(spec.testReportStatus).toContain(
-        `${options.count} of 12 cases found in an earlier report`,
+        earlierPhrase(options.count, 12, options.passed ? 0 : 1),
       );
-      expect(spec.testReportStatus).toContain(historicalPhrase(options.verification));
       expect(spec.testReportStatus).not.toContain("cases in report");
     }
     const omitted = index.entities.test.find((item: any) => item.key === scenarioKey);
-    expect(omitted.testReportStatus).toBe("Not in supplied report");
+    expect(omitted.testReportStatus).toBe("Not in the report");
     expect(omitted.testPassed).toBeUndefined();
     const detail = readLogical(
       exported.outputDirectoryPath,
@@ -815,13 +815,11 @@ describe("Catalog export storage integration", () => {
       unmatched: options.kind === "mismatched failure" ? mismatches.length : 0,
     });
     expect(spec.testReportStatus).toContain(
-      options.verification === "current"
-        ? coveragePhrase(
-            partial ? 2 : 3,
-            3,
-            ["duplicate failure", "split failure"].includes(options.kind) ? 1 : 0,
-          )
-        : `${partial ? 2 : 3} of 3 cases found in an earlier report`,
+      (options.verification === "current" ? coveragePhrase : earlierPhrase)(
+        partial ? 2 : 3,
+        3,
+        ["duplicate failure", "split failure"].includes(options.kind) ? 1 : 0,
+      ),
     );
     if (!complete && !partial) {
       expect(spec.testReportStatus).toContain("Completeness cannot be confirmed");

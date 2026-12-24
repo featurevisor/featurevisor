@@ -561,10 +561,7 @@ function EntityDetailView() {
         search={shownIn ? `?${new URLSearchParams({ [ENVIRONMENT_PARAM]: shownIn })}` : undefined}
       />
       <div className="page-x py-6">
-        {/* Tabs load on demand; keep the header and tab bar in place while one loads. */}
-        <React.Suspense fallback={<PageSkeleton label="Loading tab" variant="timeline" />}>
-          <Outlet context={{ detail, setKey }} />
-        </React.Suspense>
+        <Outlet context={{ detail, setKey }} />
       </div>
     </div>
   );

@@ -42,7 +42,7 @@ const complete: Required<EntitySummary> = {
   hasTests: true,
   testKind: "scenario",
   testSubject: "checkout/日本語",
-  assertionCount: 42,
+  caseCount: 42,
   childCount: 0,
   testPassed: false,
   testReportStatus: "1 of 2 cases in report. 1 failed",

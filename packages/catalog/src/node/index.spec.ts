@@ -2640,7 +2640,7 @@ describe("catalog export", () => {
     ).toMatchObject({
       testKind: "feature",
       testSubject: "checkout",
-      assertionCount: 1,
+      caseCount: 1,
     });
     expect(index.entities.variable[0]).toMatchObject({ variableType: "object", hasTests: true });
     expect(index.entities.test[0].testPassed).toBeUndefined();

@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { ColorSwatch } from "./colorSwatch";
+import { ColorSwatch, isColor } from "./colorSwatch";
 
 // Text that would read as a number, a boolean or nothing at all without its quotes
 const AMBIGUOUS_TEXT = /^(|true|false|null|-?\d+(\.\d+)?|.*[,{}[\]].*)$/;
@@ -14,7 +14,10 @@ export function CompactValue(props: { value: unknown }) {
   const text = getCellText(value);
   const shortened = text.length > CELL_LENGTH ? `${text.slice(0, CELL_LENGTH - 1)}…` : text;
   return (
-    <code className="font-mono text-xs [overflow-wrap:anywhere]" data-tip={JSON.stringify(value)}>
+    <code
+      className={`font-mono text-xs ${isColor(value) ? "whitespace-nowrap" : "[overflow-wrap:anywhere]"}`}
+      data-tip={JSON.stringify(value)}
+    >
       <ColorSwatch value={value} />
       {shortened}
     </code>

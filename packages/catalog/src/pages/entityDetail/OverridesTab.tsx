@@ -16,7 +16,6 @@ import {
   RuleColumns,
 } from "./shared";
 import {
-  EnvironmentComparison,
   EnvironmentCount,
   EnvironmentPills,
   InheritanceNotice,
@@ -25,6 +24,7 @@ import {
   useInheritEnvironments,
   useSelectedEnvironment,
 } from "./environments";
+import { EnvironmentComparison } from "./comparison";
 import { getInheritedFrom, withInherited } from "../../environmentInheritance";
 import { getDefinitionIn } from "../../environmentSets";
 import { Icon } from "../../components/icons";
@@ -35,8 +35,8 @@ export function VariableOverridesTab() {
   const entity = detail.entity as Record<string, any>;
   const inherit = useInheritEnvironments();
   const environments = getEnvironmentItems(detail, "overrides", inherit);
-  const selectedEnvironment = useSelectedEnvironment(environments, environmentKey);
   const resolved = withInherited(entity.overrides, inherit);
+  const selectedEnvironment = useSelectedEnvironment(environments, environmentKey, resolved);
   const rows = environments.length > 0 ? resolved?.[selectedEnvironment] : entity.overrides;
   // A preview is worked out where the list is written
   const previewEnvironment =
@@ -186,7 +186,7 @@ function VariableOverrideRows(props: {
   if (props.environments.length > 0 && props.selectedEnvironment) {
     const isKnown = props.environments.includes(props.selectedEnvironment);
     if (!isKnown) {
-      return <Navigate to={`../${base}/${props.environments[0]}`} replace />;
+      return <Navigate to={`../${base}`} replace />;
     }
   }
 

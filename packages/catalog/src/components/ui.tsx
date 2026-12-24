@@ -2,6 +2,7 @@ import * as React from "react";
 import { NavLink, Link, useLocation, useMatch, useResolvedPath } from "react-router-dom";
 
 import { useOptionalCatalog } from "../context/CatalogContext";
+import { onDemand, useOnDemand } from "../onDemand";
 import { JsonText } from "./json";
 import { Icon, KindIcon, type Kind } from "./icons";
 
@@ -195,7 +196,23 @@ export function CodeBlock(props: { value: unknown }) {
 }
 
 // The Markdown renderer is the largest dependency; load it only when a page has Markdown.
-const ReactMarkdown = React.lazy(() => import("react-markdown"));
+const markdownRenderer = onDemand(() => import("react-markdown"));
+
+function RichText(props: { markdown: string }) {
+  const Markdown = useOnDemand(markdownRenderer)?.default;
+  if (!Markdown) return <p className="whitespace-pre-wrap">{props.markdown}</p>;
+  return <Markdown>{props.markdown}</Markdown>;
+}
+
+/**
+ * One line that Markdown would show as it is written: nothing that starts a list, a quote, a
+ * heading, code or a rule, and nothing in it that is more than text. Most descriptions are this.
+ */
+export function isPlainText(markdown: string) {
+  return (
+    /^[^\n\\`*_[\]<&]+$/.test(markdown) && !/^(?:\s|#{1,6}(?:\s|$)|[-+=>~]|\d+[.)])/.test(markdown)
+  );
+}
 
 function toMarkdownString(value: unknown): string | undefined {
   if (value === undefined || value === null) {
@@ -223,7 +240,7 @@ function toMarkdownString(value: unknown): string | undefined {
 
 /** Authored Markdown. The quiet variant suits one line notes under a heading or row. */
 export function MarkdownContent(props: { value?: unknown; quiet?: boolean }) {
-  const markdown = toMarkdownString(props.value);
+  const markdown = toMarkdownString(props.value)?.trimEnd();
 
   if (!markdown?.trim()) {
     return <span className="text-muted">n/a</span>;
@@ -237,9 +254,7 @@ export function MarkdownContent(props: { value?: unknown; quiet?: boolean }) {
           : "prose prose-sm prose-slate max-w-[75ch] text-text dark:prose-invert"
       }
     >
-      <React.Suspense fallback={<p className="whitespace-pre-wrap">{markdown}</p>}>
-        <ReactMarkdown>{markdown}</ReactMarkdown>
-      </React.Suspense>
+      {isPlainText(markdown) ? <p>{markdown}</p> : <RichText markdown={markdown} />}
     </div>
   );
 }
@@ -651,8 +666,8 @@ export function PageHeader(props: {
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="page-x flex flex-wrap items-start justify-between gap-4 pb-5 pt-7 md:flex-nowrap">
-      <div className="min-w-0 max-w-full grow md:flex-1">
+    <div className="page-x flex flex-wrap items-start justify-between gap-4 pb-5 pt-7 sm:flex-nowrap">
+      <div className="min-w-0 max-w-full grow sm:flex-1">
         <div className="group flex min-w-0 items-center gap-2">
           <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">{props.title}</h1>
           {props.count !== undefined && (
@@ -676,7 +691,7 @@ export function PageHeader(props: {
         )}
       </div>
       {/* On a phone they wrap rather than run off the page */}
-      {props.actions ? <div className="max-w-full md:shrink-0">{props.actions}</div> : null}
+      {props.actions ? <div className="max-w-full sm:shrink-0">{props.actions}</div> : null}
     </div>
   );
 }
@@ -711,13 +726,15 @@ function TabItem(props: { to: string; label: string; count?: number; search?: st
   const isActive = Boolean(useMatch({ path: resolved.pathname, end: props.to === "." }));
   const empty = props.count === 0;
 
-  // Empty tabs are not links, unless already open through a direct URL.
+  // Empty tabs are not links, unless already open through a direct URL. They hold their place, so
+  // the others stay where they are from one definition to the next, but not on a phone, where they
+  // would push the others out of sight.
   if (empty && !isActive) {
     return (
       <span
         aria-disabled="true"
         data-tip="Nothing to show"
-        className={`${TAB_CLASS} cursor-default text-slate-400`}
+        className={`${TAB_CLASS} cursor-default text-slate-400 max-sm:hidden`}
       >
         {props.label}
         <span className="sr-only"> (none)</span>

@@ -41,7 +41,7 @@ const fields: Record<keyof EntitySummary, Kind> = {
   hasTests: "boolean",
   testKind: "string",
   testSubject: "string",
-  assertionCount: "number",
+  caseCount: "number",
   childCount: "number",
   testPassed: "boolean",
   testReportStatus: "string",

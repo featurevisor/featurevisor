@@ -358,7 +358,7 @@ export function SchemaMutationsTab() {
           compareEnvironments(configured),
         )
       : [];
-  const selected = useSelectedEnvironment(environments, environmentKey);
+  const selected = useSelectedEnvironment(environments, environmentKey, rootByEnvironment);
   useScrollToHash([detail.key]);
   const embedded = useEmbeddedSchema(detail, embeds ? selected : undefined);
   const schema = embeds ? embedded?.schema || {} : root;
@@ -460,7 +460,7 @@ export function SchemaIssuesTab() {
           compareEnvironments(configured),
         )
       : [];
-  const selected = useSelectedEnvironment(environments, environmentKey);
+  const selected = useSelectedEnvironment(environments, environmentKey, rootByEnvironment);
   useScrollToHash([detail.key]);
   const embedded = useEmbeddedSchema(detail, embeds ? selected : undefined);
   const schema = embeds ? embedded?.schema || {} : root;

@@ -18,7 +18,7 @@ import { readRecentEntities } from "../recentEntities";
 import { Icon, KindIcon, type IconName } from "./icons";
 import { CATALOG_PAGES, getPageRoute, type CatalogPage } from "./pages";
 import { describeRollout, RolloutValue, Ticks } from "./rollout";
-import { getSearchKeys, isMac } from "../platform";
+import { getSearchKeys, isMac, whenIdle } from "../platform";
 import { CloseButton, DIALOG_CLASS, Key, OVERLAY_CLASS, SEARCH_INPUT, getPlainLine } from "./ui";
 
 function findDescription(index: CatalogIndex | undefined, type: CatalogEntityType, key: string) {
@@ -117,11 +117,7 @@ export function GlobalSearch(props: { commands: Command[] }) {
   // is still reaching for the keyboard, not on the first keystroke.
   React.useEffect(() => {
     if (!open || !index) return;
-    const idle =
-      window.requestIdleCallback || ((callback: () => void) => window.setTimeout(callback, 1));
-    const cancel = window.cancelIdleCallback || window.clearTimeout;
-    const handle = idle(() => prepareCatalogSearch(index));
-    return () => cancel(handle);
+    return whenIdle(() => prepareCatalogSearch(index));
   }, [open, index]);
 
   // Remember focus before the input takes it, so closing can hand it back.

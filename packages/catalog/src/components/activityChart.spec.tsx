@@ -1,6 +1,10 @@
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+
 import type { ActivityDay } from "../types";
 import { parsePeriod } from "../pages/HistoryPage";
-import { describePeriodRange, getActivityPeriods } from "./activityChart";
+import { ActivityChart, describePeriodRange, getActivityPeriods } from "./activityChart";
 
 jest.mock("react-markdown", () => () => null);
 
@@ -34,6 +38,28 @@ describe("the activity chart's periods", () => {
     const { periods } = getActivityPeriods([["2026-01-01", 1, 1]], 40, "2026-02-01T10:00:00Z");
     expect(periods[periods.length - 1].to).toBe("2026-02-01");
     expect(getActivityPeriods([], 40).periods).toEqual([]);
+  });
+
+  it("is as tall as its busiest period needs, and names that period's count", () => {
+    const chart = (commits: number) =>
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <ActivityChart
+            activity={[
+              ["2026-01-01", 1, 1],
+              ["2026-01-02", commits, commits],
+            ]}
+            limit={40}
+            hrefOf={() => ""}
+          />
+        </MemoryRouter>,
+      );
+    expect(chart(1)).toContain("height:25px");
+    expect(chart(2)).toContain("height:50px");
+    expect(chart(4)).toContain("height:100px");
+    expect(chart(40)).toContain("height:100px");
+    expect(chart(1)).toContain(">1 commit<");
+    expect(chart(40)).toContain(">40 commits<");
   });
 
   it("names a period by what it is", () => {

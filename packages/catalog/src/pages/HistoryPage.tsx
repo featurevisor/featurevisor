@@ -403,6 +403,8 @@ export function HistoryTimeline(props: {
   showEntities?: boolean;
   /** Where a commit changed what this is the history of, when not in every environment */
   environmentsOf?: (entry: HistoryEntry) => string[] | undefined;
+  /** Name the author of each commit, also when these are all by the same one */
+  showAuthor?: boolean;
   /** Keep only matching commits. Applies to the pages loaded so far. */
   matches?: (entry: HistoryEntry) => boolean;
   /** Days to keep, as "2026-11-16". Pages load until they are all in. */
@@ -441,7 +443,7 @@ export function HistoryTimeline(props: {
     : entries;
   const shown = matches ? within.filter(matches) : within;
   const canLoadMore = hasMore && !period;
-  const showAuthor = new Set(entries.map((entry) => entry.author)).size > 1;
+  const showAuthor = props.showAuthor || new Set(entries.map((entry) => entry.author)).size > 1;
 
   const months: Array<{ key: string; label: string; entries: HistoryEntry[] }> = [];
   for (const entry of shown) {
@@ -587,6 +589,7 @@ export function HistoryPage() {
     setSearchParams(withParam(key, value), { replace: true });
   const { activity } = history;
   const commits = activity?.reduce((total, day) => total + day[1], 0);
+  const hasSettled = history.page > 0 || Boolean(history.error);
 
   return (
     <div>
@@ -596,7 +599,7 @@ export function HistoryPage() {
         description="What changed in the project’s definitions, commit by commit"
       />
       <div className="page-x pb-10">
-        <div ref={chartRef} className="min-h-41 pt-3">
+        <div ref={chartRef} className={hasSettled ? "pt-3" : "h-41"}>
           {activity && activity.length > 0 && chartWidth > 0 && (
             <ActivityChart
               activity={activity}
@@ -610,7 +613,10 @@ export function HistoryPage() {
             />
           )}
         </div>
-        <div className="mb-6 mt-6 flex flex-wrap items-center gap-2">
+        {/* Below a chart whose height is not known yet, they would move once it is */}
+        <div
+          className={`mb-6 mt-6 flex flex-wrap items-center gap-2 ${hasSettled ? "" : "invisible"}`}
+        >
           <SearchField
             type="search"
             value={query}

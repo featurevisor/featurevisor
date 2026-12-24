@@ -134,7 +134,7 @@ function getAxisLabels(periods: ActivityPeriod[], unit: Unit) {
   );
 }
 
-/** The least a full bar stands for */
+/** The least a bar as tall as the whole chart stands for */
 const LOWEST_SCALE = 4;
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -161,15 +161,17 @@ export function ActivityChart(props: {
   hrefOf: (period: ActivityPeriod) => string;
   /** The chosen period, as its first and last day */
   selected?: { from: string; to: string };
-  className?: string;
+  /** How tall the bars can get, in pixels */
+  height?: number;
 }) {
   const { unit, periods } = React.useMemo(
     () => getActivityPeriods(props.activity, props.limit, props.until),
     [props.activity, props.limit, props.until],
   );
   if (periods.length === 0) return null;
-  // A single commit stays a small bar where none has more
-  const most = Math.max(LOWEST_SCALE, ...periods.map((period) => period.commits));
+  // A single commit stays a small bar where none has more, in a chart no taller than that needs
+  const most = Math.max(1, ...periods.map((period) => period.commits));
+  const height = Math.round((props.height || 100) * Math.min(1, most / LOWEST_SCALE));
   const { selected } = props;
   const isSelected = (period: ActivityPeriod) =>
     !selected || (period.from <= selected.to && period.to >= selected.from);
@@ -187,7 +189,8 @@ export function ActivityChart(props: {
         </span>
         <MarkField
           label={`Commits by ${unit}`}
-          className={`flex items-end gap-[2px] border-b border-border pt-3 ${props.className || "h-28"}`}
+          className="box-content flex items-end gap-[2px] border-b border-border pt-3"
+          style={{ height }}
         >
           {periods.map((period) => (
             <span

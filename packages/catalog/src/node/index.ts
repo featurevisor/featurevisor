@@ -38,7 +38,12 @@ import { getComparisonReads } from "@featurevisor/expressions";
 import { sortSetKeys } from "../entityTypes";
 import { swapSides } from "../comparisonSides";
 import { getTestReferences } from "../testReferences";
-import { NOT_IN_REPORT, getTestReportCoverage, getTestReportStatus } from "../testModel";
+import {
+  NOT_IN_REPORT,
+  countTestCases,
+  getTestReportCoverage,
+  getTestReportStatus,
+} from "../testModel";
 import { getCatalogInputWatchPaths, watchCatalogInputs } from "./watch";
 import {
   canServeFromThread,
@@ -747,7 +752,7 @@ function getTestSummaryFields(testSpec: CatalogTestSpec): Partial<EntitySummary>
       description: typeof root.description === "string" ? root.description : undefined,
       testKind: "scenario",
       testSubject: testSpec.key,
-      assertionCount: checks,
+      caseCount: checks,
       childCount: children,
     };
   }
@@ -759,7 +764,7 @@ function getTestSummaryFields(testSpec: CatalogTestSpec): Partial<EntitySummary>
   return {
     testKind: kind,
     testSubject: kind ? String(test[kind]) : undefined,
-    assertionCount: assertions.length,
+    caseCount: countTestCases(testSpec.test),
   };
 }
 
@@ -2266,6 +2271,7 @@ function getDependentCounts(type: CatalogEntityType, key: string, relationships:
       relationships.attributesUsedInFeatures[key],
       relationships.attributesUsedInVariables[key],
     ],
+    schema: [relationships.schemasUsedInFeatures[key], relationships.schemasUsedInVariables[key]],
   };
   const [features, variables] = sets[type] || [];
   return {

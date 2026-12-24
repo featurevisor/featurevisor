@@ -146,8 +146,8 @@ describe("catalog test navigation", () => {
         testReport,
       );
       for (const html of [overview, entityTests]) {
-        expect(html.match(/Not in supplied report/g)).toHaveLength(2);
-        expect(html).not.toContain("✓ Passed");
+        expect(html.match(/Not in the report/g)).toHaveLength(2);
+        expect(html).not.toContain(">Passed<");
         expect(html).not.toContain("cases in report");
       }
       const withoutReport = renderTab(React.createElement(TestsTab), {

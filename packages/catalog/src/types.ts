@@ -80,7 +80,8 @@ export interface EntitySummary {
   hasTests?: boolean;
   testKind?: "feature" | "segment" | "variable" | "scenario";
   testSubject?: string;
-  assertionCount?: number;
+  /** How many cases a test comes to, or how many checks a scenario has */
+  caseCount?: number;
   childCount?: number;
   /** Whole spec outcome only when current results cover every exact case identity. */
   testPassed?: boolean;

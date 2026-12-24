@@ -3,11 +3,12 @@ import { useSearchParams } from "react-router-dom";
 
 import { useCatalog } from "../../context/CatalogContext";
 import { encodeRouteSegment, entityLabels } from "../../entityTypes";
-import type { EntityDetail, HistoryEntry } from "../../types";
+import type { CatalogIndex, EntityDetail, HistoryEntry } from "../../types";
 import { EmptyState, Segments } from "../../components/ui";
 import { useEntityDependencies } from "../../components/dependencies";
 import type { EntityDependencies } from "../../dependencyIndex";
 import { HistoryTimeline, useHistory } from "../HistoryPage";
+import { useCatalogIndex } from "../../useCatalogIndex";
 import { useEntityDetail } from "./shared";
 
 const DEPENDENCIES_PARAM = "dependencies";
@@ -20,6 +21,18 @@ function getHistoryScope(detail: EntityDetail, dependencies: EntityDependencies)
   }
   for (const schema of detail.relationships?.schemas || []) scope.add(`schema:${schema}`);
   return scope;
+}
+
+/** Whether more than one person works on the project, by who last changed its definitions */
+export function hasSeveralAuthors(index: CatalogIndex | null) {
+  let first: string | undefined;
+  for (const entities of Object.values(index?.entities || {})) {
+    for (const { lastModified } of entities) {
+      first ??= lastModified?.author;
+      if (lastModified && lastModified.author !== first) return true;
+    }
+  }
+  return false;
 }
 
 function ScopeToggle(props: { label: string; dependencies: number; withDependencies: boolean }) {
@@ -125,5 +138,8 @@ function EntityTimeline(
   props: { path: string } & Omit<React.ComponentProps<typeof HistoryTimeline>, "history">,
 ) {
   const { path, ...rest } = props;
-  return <HistoryTimeline history={useHistory(path)} {...rest} />;
+  // One person often makes every change to a definition, and in a team it matters who
+  const { index } = useCatalogIndex(props.setKey);
+  const isShared = React.useMemo(() => hasSeveralAuthors(index), [index]);
+  return <HistoryTimeline history={useHistory(path)} showAuthor={isShared} {...rest} />;
 }

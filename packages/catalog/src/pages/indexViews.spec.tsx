@@ -289,7 +289,7 @@ describe("Catalog index views", () => {
           key: "features.checkout",
           testKind: "feature",
           testSubject: "checkout",
-          assertionCount: 3,
+          caseCount: 13,
           testPassed: true,
           testReportStatus: "13 cases passed. 2 skipped by the runner",
         },
@@ -297,15 +297,43 @@ describe("Catalog index views", () => {
           key: "legacy-spec",
           testKind: "segment",
           testSubject: "netherlands",
-          assertionCount: 1,
+          caseCount: 1,
         },
       ],
     });
     const html = render("/tests");
-    expect(html).toMatch(/<\/svg>13 cases passed/);
+    // Its cases have a column, so the outcome does not count them again
+    expect(html).toMatch(/<\/svg>Passed</);
+    expect(html).toContain('data-tip="13 cases"');
+    expect(html).not.toContain("13 cases passed");
     expect(html).toContain("2 skipped by the runner");
     expect(html).not.toContain("Tests feature checkout");
     expect(html).toContain("Tests segment netherlands");
+  });
+
+  it("says what a target delivers and what uses a schema", () => {
+    withIndex({
+      target: [{ key: "web" }, { key: "ios" }],
+      feature: [
+        { key: "checkout", targets: ["web"] },
+        { key: "search", targets: ["web", "ios"] },
+      ],
+      variable: [{ key: "limit", targets: ["web"] }],
+      schema: [
+        { key: "address", targets: ["web"], usedByCount: 1 },
+        { key: "country", usedByCount: 1 },
+        { key: "price", usedInFeatureCount: 2, usedByCount: 2 },
+      ],
+    });
+    const targets = render("/targets");
+    expect(targets).toContain("Contents");
+    expect(targets).toContain("2 features · 1 variable");
+    expect(targets).toContain("1 feature<");
+    const schemas = render("/schemas");
+    // No definition refers to a schema that applications load to check values with
+    expect(schemas).toContain("applications<");
+    expect(schemas).toContain("other schemas<");
+    expect(schemas).toContain("2 features<");
   });
 
   it("lists unused segments, attributes and schemas and failing specs on the Overview", () => {

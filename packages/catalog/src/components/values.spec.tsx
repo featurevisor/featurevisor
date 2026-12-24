@@ -8,7 +8,7 @@ import { isColor } from "./colorSwatch";
 import { CompactValue, fitsCell } from "./compactValue";
 import { getKeySuggestions } from "../pages/EntityDetailPage";
 import { JsonText } from "./json";
-import { getLead, getPlainLine } from "./ui";
+import { getLead, getPlainLine, isPlainText } from "./ui";
 
 jest.mock("react-markdown", () => () => null);
 
@@ -78,6 +78,25 @@ describe("a description where there is one line for it", () => {
     expect(getLead(" The new checkout ")).toBe("The new checkout");
     for (const value of ["one\ntwo", "with `code`", "see https://example.com", "x".repeat(201), ""])
       expect(getLead(value)).toBeUndefined();
+  });
+
+  it("needs no Markdown renderer when it is one line of plain writing", () => {
+    for (const plain of ["The redesigned checkout", "Prices, 10% off (EU only)!", "#1 in the list"])
+      expect(isPlainText(plain)).toBe(true);
+    for (const markdown of [
+      "Two\nlines",
+      "Uses `price`",
+      "**Bold**",
+      "[A link](https://example.com)",
+      "<b>HTML</b>",
+      "Terms &amp; conditions",
+      "# Heading",
+      "- An item",
+      "1. A step",
+      "> A quote",
+      "  indented",
+    ])
+      expect(isPlainText(markdown)).toBe(false);
   });
 
   it("loses its Markdown in a row", () => {

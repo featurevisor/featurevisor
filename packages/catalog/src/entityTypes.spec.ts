@@ -55,12 +55,28 @@ describe("catalog entity path encoding", () => {
   it("reads an entity page's set and tab from its pathname", () => {
     expect(isEntityPath("features")).toBe(true);
     expect(isEntityPath("history")).toBe(false);
-    expect(parseEntityPathname("/features/checkout")).toEqual({ set: [], tab: [] });
-    expect(parseEntityPathname("/features/checkout/usage")).toEqual({ set: [], tab: ["usage"] });
+    expect(parseEntityPathname("/features/checkout")).toEqual({
+      set: [],
+      setKey: undefined,
+      type: "feature",
+      key: "checkout",
+      tab: [],
+    });
+    expect(parseEntityPathname("/features/checkout/usage")).toMatchObject({ tab: ["usage"] });
     expect(parseEntityPathname("/sets/web/segments/countries.nl/tests")).toEqual({
       set: ["sets", "web"],
+      setKey: "web",
+      type: "segment",
+      key: "countries.nl",
       tab: ["tests"],
     });
+    // As links write a slash within a key, which the router leaves encoded once
+    expect(parseEntityPathname("/sets/release%252Feu/variables/page%252Fconfig")).toMatchObject({
+      set: ["sets", "release%252Feu"],
+      setKey: "release/eu",
+      key: "page/config",
+    });
+    expect(parseEntityPathname("/features/100%")).toMatchObject({ key: "100%" });
     expect(parseEntityPathname("/features")).toBeUndefined();
     expect(parseEntityPathname("/sets/web")).toBeUndefined();
     expect(parseEntityPathname("/sets/web/history")).toBeUndefined();

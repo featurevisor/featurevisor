@@ -17,7 +17,6 @@ import {
   FeatureVariablesTab,
   FeatureVariationsTab,
   OverviewTab,
-  UsageTab,
   VariableOverridesTab,
   getVariableSetters,
 } from "./EntityDetailPage";
@@ -30,7 +29,8 @@ import {
   matchesQuery,
   parseSearchQuery,
 } from "./ListPage";
-import { EnvironmentComparison } from "./entityDetail/environments";
+import { EnvironmentComparison } from "./entityDetail/comparison";
+import { Usage } from "./entityDetail/UsageTab";
 import type { CatalogIndex, CatalogManifest, EntitySummary } from "../types";
 
 const manifest: CatalogManifest = {
@@ -175,7 +175,7 @@ describe("environments that inherit", () => {
     );
     expect(html).toContain("Both environments are identical.");
     expect(html).toContain("dev inherits these from staging.");
-    expect(html).not.toContain("Not defined");
+    expect(html).not.toContain("Not in dev");
   });
 
   it("finds who has not adopted an environment", () => {
@@ -230,6 +230,28 @@ describe("Catalog entity surfaces", () => {
     }
     expect(html).not.toContain("/groups");
     expect(html).not.toContain(">Groups<");
+  });
+
+  it("fills the sidebar from the manifest while the index is on its way", () => {
+    const shell = (deadlineTypes?: Record<string, object>) =>
+      renderToStaticMarkup(
+        <MemoryRouter initialEntries={["/features"]}>
+          <CatalogProvider
+            manifest={
+              {
+                ...manifest,
+                projectConfig: { tags: [], deadlineTypes },
+                counts: { root: { feature: 53, schema: 0 } },
+              } as unknown as CatalogManifest
+            }
+          >
+            <AppShell>Content</AppShell>
+          </CatalogProvider>
+        </MemoryRouter>,
+      );
+    expect(shell()).toContain(">53<");
+    expect(shell()).not.toContain(">Deadlines<");
+    expect(shell({ review: {} })).toContain(">Deadlines<");
   });
 
   it("switches sets from the top bar, and only in a project that has them", () => {
@@ -652,7 +674,7 @@ describe("Catalog entity surfaces", () => {
         conditions: [{ feature: "foo" }],
         rules: { staging: [], production: [] },
         force: {
-          staging: [
+          production: [
             {
               conditions: [{ attribute: "userId", operator: "equals", value: "qa" }],
               enabled: true,
@@ -721,16 +743,19 @@ describe("Catalog entity surfaces", () => {
         },
         "/features/checkout/rules?compare=staging,production",
       );
-      expect(compared).toContain("Rules are paired by key.");
-      expect(compared).toContain("#2 · #1");
-      expect(compared).toContain("#1 · none");
+      expect(compared).toContain("2 of 2 rules differ.");
+      expect(compared).toContain("Not in production");
       expect(compared).toContain("control 10%, treatment 90%");
-      expect(compared).toContain("from feature weights");
+      // The rule only staging has says nothing of a variation, so neither does its row
+      expect(compared).not.toContain("From the feature’s weights");
+      // One rule before this one is missing in production, which is not a change of its order
+      expect(compared).not.toContain(">Order<");
     });
 
     it("explains an empty rule list as disabled for everyone", () => {
       const html = renderRules({ rules: { staging: [], production: [] } });
-      expect(html).toContain("The feature is disabled for everyone in staging.");
+      // With nothing in any of them, the tab opens where the header speaks of
+      expect(html).toContain("The feature is disabled for everyone in production.");
       expect(html).not.toContain("evaluated only when");
     });
 
@@ -750,7 +775,10 @@ describe("Catalog entity surfaces", () => {
         { rules },
         "/features/checkout/rules?compare=staging,production",
       );
-      expect(compared).toContain("1 of 2 rules differ. Differences are highlighted.");
+      expect(compared).toContain("1 of 2 rules differ.");
+      // A rule that both have the same takes one line, and only the percentages differ
+      expect(compared.match(/>Conditions</g)).toHaveLength(1);
+      expect(compared.match(/bg-accent\/10/g)).toHaveLength(2);
       expect(compared).toContain("Done comparing");
       expect(compared).toContain(">against<");
       const same = renderRules(
@@ -1030,7 +1058,7 @@ describe("Catalog entity surfaces", () => {
         </Routes>,
         route,
       );
-    const contents = renderTab(<UsageTab />, "/targets/web/contents");
+    const contents = renderTab(<Usage />, "/targets/web/contents");
     expect(contents).toContain("Segments in this target");
     expect(contents).toContain('href="/segments/countries.netherlands"');
     expect(renderTab(<OverviewTab />, "/targets/web")).toContain(">1</span>");
@@ -1064,6 +1092,52 @@ describe("Catalog entity surfaces", () => {
     expect(overview({ tag: "ios" })).not.toContain("Schema version");
   });
 
+  it("compares a target's datafiles by environment, and gives a single one's size", () => {
+    const overview = (datafiles: unknown[]) =>
+      render(
+        <Routes>
+          <Route
+            element={
+              <Outlet context={{ detail: { type: "target", key: "ios", entity: {}, datafiles } }} />
+            }
+          >
+            <Route path="*" element={<OverviewTab />} />
+          </Route>
+        </Routes>,
+        "/targets/ios",
+      ).replace(/<[^>]*>/g, "");
+    expect(
+      overview([
+        { environment: "staging", bytes: 4096, gzipBytes: 1024 },
+        { environment: "production", bytes: 2048, gzipBytes: 512 },
+      ]),
+    ).toMatch(/Datafiles.*staging.*4\.0 kB.*production.*2\.0 kB/);
+    const single = overview([{ bytes: 2048, gzipBytes: 512 }]);
+    expect(single).toContain("Datafile2.0 kB, 0.5 kB gzipped");
+    // A project without environments never hears of them
+    expect(single).not.toMatch(/environment/i);
+  });
+
+  it("says what a target without selectors holds", () => {
+    const overview = (entity: Record<string, unknown>) =>
+      render(
+        <Routes>
+          <Route element={<Outlet context={{ detail: { type: "target", key: "all", entity } }} />}>
+            <Route path="*" element={<OverviewTab />} />
+          </Route>
+        </Routes>,
+        "/targets/all",
+      );
+    expect(overview({})).toContain("Every feature and variable");
+    for (const entity of [
+      { tag: "web" },
+      { tags: { or: ["web", "ios"] } },
+      { includeFeatures: ["checkout"] },
+      { excludeVariables: ["*"] },
+    ])
+      expect(overview(entity)).not.toContain("Every feature and variable");
+  });
+
   it("starts long usage lists collapsed with a filter", () => {
     const usedBy = Array.from({ length: 20 }, (_, index) => ({
       type: "segment" as const,
@@ -1079,7 +1153,7 @@ describe("Catalog entity surfaces", () => {
             />
           }
         >
-          <Route path="*" element={<UsageTab />} />
+          <Route path="*" element={<Usage />} />
         </Route>
       </Routes>,
       "/attributes/country/usage",

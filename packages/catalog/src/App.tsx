@@ -2,52 +2,54 @@ import * as React from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { CatalogProvider } from "./context/CatalogContext";
-import { decodeRouteSegment, encodeRouteSegment } from "./entityTypes";
+import { prefetchEntityDetail } from "./api";
+import { decodeRouteSegment, encodeRouteSegment, parseEntityPathname } from "./entityTypes";
+import { onDemand, useOnDemand, type OnDemand } from "./onDemand";
+import { whenIdle } from "./platform";
 import type { CatalogManifest } from "./types";
 import { AppShell } from "./components/shell";
 import { PageSkeleton } from "./components/ui";
 import { PageErrorBoundary } from "./components/errorBoundary";
 
 // Pages load on demand, so the first visit only downloads the shell and the page in view.
-function lazyPage<K extends string>(
-  load: () => Promise<Record<K, unknown>>,
-  name: K,
-): React.ComponentType {
-  const Component = React.lazy(() =>
-    load().then((module) => ({ default: module[name] as React.ComponentType })),
-  );
+const home = onDemand(() => import("./pages/HomePage"));
+const list = onDemand(() => import("./pages/ListPage"));
+const detail = onDemand(() => import("./pages/EntityDetailPage"));
+const history = onDemand(() => import("./pages/HistoryPage"));
+const deadlines = onDemand(() => import("./pages/DeadlinesPage"));
+// The SDK evaluates only on the Query page, so it loads with that page alone
+const query = onDemand(() => import("./pages/QueryPage"));
 
+function lazyPage<Name extends string>(
+  code: OnDemand<Record<Name, unknown>>,
+  name: Name,
+): React.ComponentType {
   return function LazyPage() {
-    return <Component />;
+    const module = useOnDemand(code);
+    if (!module) return <PageSkeleton label="Loading page" variant="list" />;
+    const Page = module[name] as React.ComponentType;
+    return <Page />;
   };
 }
 
-const loadHome = () => import("./pages/HomePage");
-const loadList = () => import("./pages/ListPage");
-const loadDetail = () => import("./pages/EntityDetailPage");
-const loadHistory = () => import("./pages/HistoryPage");
-const loadDeadlines = () => import("./pages/DeadlinesPage");
-// The SDK evaluates only on the Query page, so it loads with that page alone
-const loadQuery = () => import("./pages/QueryPage");
-
-const HomePage = lazyPage(loadHome, "HomePage");
-const OverviewPage = lazyPage(loadHome, "OverviewPage");
-const ListPage = lazyPage(loadList, "ListPage");
-const HistoryPage = lazyPage(loadHistory, "HistoryPage");
-const DeadlinesPage = lazyPage(loadDeadlines, "DeadlinesPage");
-const QueryPage = lazyPage(loadQuery, "QueryPage");
-const EntityDetailPage = lazyPage(loadDetail, "EntityDetailPage");
-const OverviewTab = lazyPage(loadDetail, "OverviewTab");
-const FeatureVariationsTab = lazyPage(loadDetail, "FeatureVariationsTab");
-const FeatureVariablesTab = lazyPage(loadDetail, "FeatureVariablesTab");
-const FeatureRulesTab = lazyPage(loadDetail, "FeatureRulesTab");
-const FeatureForceTab = lazyPage(loadDetail, "FeatureForceTab");
-const VariableOverridesTab = lazyPage(loadDetail, "VariableOverridesTab");
-const SchemaMutationsTab = lazyPage(loadDetail, "SchemaMutationsTab");
-const SchemaIssuesTab = lazyPage(loadDetail, "SchemaIssuesTab");
-const TestsTab = lazyPage(loadDetail, "TestsTab");
-const UsageTab = lazyPage(loadDetail, "UsageTab");
-const HistoryTab = lazyPage(loadDetail, "HistoryTab");
+const HomePage = lazyPage(home, "HomePage");
+const OverviewPage = lazyPage(home, "OverviewPage");
+const ListPage = lazyPage(list, "ListPage");
+const HistoryPage = lazyPage(history, "HistoryPage");
+const DeadlinesPage = lazyPage(deadlines, "DeadlinesPage");
+const QueryPage = lazyPage(query, "QueryPage");
+const EntityDetailPage = lazyPage(detail, "EntityDetailPage");
+const OverviewTab = lazyPage(detail, "OverviewTab");
+const FeatureVariationsTab = lazyPage(detail, "FeatureVariationsTab");
+const FeatureVariablesTab = lazyPage(detail, "FeatureVariablesTab");
+const FeatureRulesTab = lazyPage(detail, "FeatureRulesTab");
+const FeatureForceTab = lazyPage(detail, "FeatureForceTab");
+const VariableOverridesTab = lazyPage(detail, "VariableOverridesTab");
+const SchemaMutationsTab = lazyPage(detail, "SchemaMutationsTab");
+const SchemaIssuesTab = lazyPage(detail, "SchemaIssuesTab");
+const TestsTab = lazyPage(detail, "TestsTab");
+const UsageTab = lazyPage(detail, "UsageTab");
+const HistoryTab = lazyPage(detail, "HistoryTab");
 
 function EntityRoutes(props: { prefix?: string } = {}) {
   const prefix = props.prefix || "";
@@ -143,14 +145,43 @@ function PageRoutes(props: { manifest: CatalogManifest }) {
   );
 }
 
+/**
+ * Asks for what is certain to be needed before the page that needs it can: the definition in the
+ * address while that page's code still loads, and, once the browser is idle, the code of the other
+ * pages, so that opening one does not wait for it.
+ */
+function useHeadStart() {
+  const { pathname } = useLocation();
+  const [first] = React.useState(pathname);
+
+  React.useEffect(() => {
+    const entity = parseEntityPathname(first);
+    if (entity) prefetchEntityDetail(entity.type, entity.key, entity.setKey);
+    const { connection } = navigator as { connection?: { saveData?: boolean } };
+    if (connection?.saveData) return;
+    // Query brings the SDK along, so it waits to be opened
+    const load = () =>
+      Promise.all([home, list, detail, history, deadlines].map((page) => page.load())).catch(
+        () => undefined,
+      );
+    let cancel: (() => void) | undefined;
+    // After the page itself has what it needs
+    const timer = window.setTimeout(() => (cancel = whenIdle(load)), 1000);
+    return () => {
+      window.clearTimeout(timer);
+      cancel?.();
+    };
+  }, [first]);
+}
+
 export function App(props: { manifest: CatalogManifest; live?: boolean; stopped?: boolean }) {
+  useHeadStart();
+
   return (
     <CatalogProvider manifest={props.manifest} live={props.live} stopped={props.stopped}>
       <AppShell>
         <PageErrorBoundary>
-          <React.Suspense fallback={<PageSkeleton label="Loading page" variant="list" />}>
-            <PageRoutes manifest={props.manifest} />
-          </React.Suspense>
+          <PageRoutes manifest={props.manifest} />
         </PageErrorBoundary>
       </AppShell>
     </CatalogProvider>

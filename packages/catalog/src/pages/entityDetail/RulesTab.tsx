@@ -22,7 +22,6 @@ import {
   RuleColumns,
 } from "./shared";
 import {
-  EnvironmentComparison,
   EnvironmentCount,
   EnvironmentPills,
   InheritanceNotice,
@@ -31,6 +30,7 @@ import {
   useInheritEnvironments,
   useSelectedEnvironment,
 } from "./environments";
+import { EnvironmentComparison } from "./comparison";
 import { withInheritedEntries } from "../../environmentInheritance";
 import { getDefinitionIn } from "../../environmentSets";
 import { Icon } from "../../components/icons";
@@ -43,8 +43,8 @@ export function FeatureRulesTab() {
   const entity = detail.entity as Record<string, any>;
   const inherit = useInheritEnvironments();
   const environments = getEnvironmentItems(detail, "rules", inherit);
-  const selectedEnvironment = useSelectedEnvironment(environments, environmentKey);
   const resolved = withInheritedEntries(entity, inherit);
+  const selectedEnvironment = useSelectedEnvironment(environments, environmentKey, resolved.rules);
   // What the rules of an environment read besides, as that environment has it
   const definition = (getDefinitionIn(detail, selectedEnvironment) || entity) as typeof entity;
   const rules = environments.length > 0 ? resolved.rules?.[selectedEnvironment] : entity.rules;
@@ -113,8 +113,8 @@ export function FeatureForceTab() {
   const entity = detail.entity as Record<string, any>;
   const inherit = useInheritEnvironments();
   const environments = getEnvironmentItems(detail, "force", inherit);
-  const selectedEnvironment = useSelectedEnvironment(environments, environmentKey);
   const resolved = withInheritedEntries(entity, inherit);
+  const selectedEnvironment = useSelectedEnvironment(environments, environmentKey, resolved.force);
   const rows = environments.length > 0 ? resolved.force?.[selectedEnvironment] : entity.force;
 
   if (detail.type !== "feature") return <Navigate to=".." replace />;
@@ -168,7 +168,7 @@ function FeatureRows(props: {
   if (props.environments.length > 0 && props.selectedEnvironment) {
     const isKnown = props.environments.includes(props.selectedEnvironment);
     if (!isKnown) {
-      return <Navigate to={`../${props.base}/${props.environments[0]}`} replace />;
+      return <Navigate to={`../${props.base}`} replace />;
     }
   }
 

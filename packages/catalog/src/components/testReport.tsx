@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { getEarlierReason } from "../testModel";
 import type { CatalogManifest } from "../types";
 import { Badge } from "./ui";
 import { Icon } from "./icons";
@@ -33,11 +34,7 @@ export function TestReportSummary(props: {
           {current && (
             <Icon name={props.report.passed ? "check" : "close"} className="h-3.5 w-3.5" />
           )}
-          {current
-            ? props.report.passed
-              ? "Reported cases passed"
-              : "Some reported cases failed"
-            : `Historical report (${props.report.verification === "stale" ? "stale inputs" : "unverified inputs"})`}
+          {current ? (props.report.passed ? "Tests pass" : "Some tests fail") : "Earlier results"}
         </span>
         {counters.map(([key, value]) => (
           <span key={key} className="text-muted">
@@ -54,6 +51,11 @@ export function TestReportSummary(props: {
         {props.report.hasCoverage && <Badge tone="info">with coverage</Badge>}
         {props.action && <span className="ml-auto">{props.action}</span>}
       </div>
+      {!current && (
+        <p className="text-xs leading-5 text-muted">
+          {getEarlierReason(props.report.verification)}
+        </p>
+      )}
       {props.report.cases && props.report.cases.executed < props.report.cases.total && (
         <p className="text-xs text-muted">
           This report covers {props.report.cases.executed} of {props.report.cases.total} cases.

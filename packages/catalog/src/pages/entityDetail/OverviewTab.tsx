@@ -500,9 +500,14 @@ function TargetSelection(props: { entity: Record<string, unknown>; setKey?: stri
       .map((type) => ({ type, value: entity[`${action}${entityLabels[type].plural}`] }))
       .filter(({ value }) => value !== undefined);
   const engines = (entity.engines as { featurevisor?: unknown } | undefined)?.featurevisor;
+  const selects =
+    Boolean(entity.tag || entity.tags) ||
+    patterns("include").length > 0 ||
+    patterns("exclude").length > 0;
 
   return (
     <OverviewSection title="Selection">
+      {!selects && <p className="mb-2 text-ui text-muted">Every feature and variable</p>}
       <OverviewMetaPanel>
         <TargetTags entity={entity} setKey={setKey} />
         {(["include", "exclude"] as const).map((action) => {
@@ -598,23 +603,22 @@ function TargetDefinition(props: {
       </OverviewSection>
       {datafiles.length > 0 && (
         <OverviewSection title={datafiles.length === 1 ? "Datafile" : "Datafiles"}>
-          <ul className="card divide-y divide-border">
-            {datafiles.map((datafile) => (
-              <MeterRow
-                key={datafile.environment ?? ""}
-                label={
-                  datafile.environment ? (
-                    <span className="font-mono text-xs">{datafile.environment}</span>
-                  ) : (
-                    "Every environment"
-                  )
-                }
-                share={(datafile.bytes / largest) * 100}
-                value={formatKilobytes(datafile.bytes)}
-                note={`${formatKilobytes(datafile.gzipBytes)} gzipped`}
-              />
-            ))}
-          </ul>
+          {/* A bar compares datafiles, so one of them is only its size */}
+          {datafiles.length === 1 ? (
+            <DatafileSize datafile={datafiles[0]} />
+          ) : (
+            <ul className="card divide-y divide-border">
+              {datafiles.map((datafile) => (
+                <MeterRow
+                  key={datafile.environment ?? ""}
+                  label={<span className="font-mono text-xs">{datafile.environment}</span>}
+                  share={(datafile.bytes / largest) * 100}
+                  value={formatKilobytes(datafile.bytes)}
+                  note={`${formatKilobytes(datafile.gzipBytes)} gzipped`}
+                />
+              ))}
+            </ul>
+          )}
           <p className="mt-2 text-xs text-faint">
             Estimated. The revision is a placeholder, and your host may compress differently.
           </p>
@@ -629,6 +633,17 @@ function TargetDefinition(props: {
         </OverviewSection>
       ) : null}
     </>
+  );
+}
+
+function DatafileSize(props: { datafile: NonNullable<EntityDetail["datafiles"]>[number] }) {
+  const { environment, bytes, gzipBytes } = props.datafile;
+  return (
+    <p className="text-ui tabular-nums text-muted">
+      {environment && <span className="mr-3 font-mono text-xs text-text">{environment}</span>}
+      <span className="text-text">{formatKilobytes(bytes)}</span>, {formatKilobytes(gzipBytes)}{" "}
+      gzipped
+    </p>
   );
 }
 

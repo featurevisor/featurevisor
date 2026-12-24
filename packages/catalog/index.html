@@ -6,6 +6,8 @@
     <!-- The top bar's colour, which is dark in both themes -->
     <meta name="theme-color" content="#0a0c12" />
     <link rel="icon" type="image/png" href="/favicon.png" />
+    <!-- Every page starts from this file, so it loads beside the script rather than after it -->
+    <link rel="preload" href="./data/manifest.json" as="fetch" crossorigin />
     <title>Featurevisor Catalog</title>
     <script>
       // Resolve the theme before first paint; src/theme.ts keeps it in sync afterwards.

@@ -257,7 +257,7 @@ function Activity(props: { setKey?: string; basePath: string }) {
                 activity={activity}
                 until={manifest.generatedAt}
                 limit={42}
-                className="h-20"
+                height={68}
                 hrefOf={(bar) => `${props.basePath}/history?period=${bar.from}..${bar.to}`}
               />
             </div>

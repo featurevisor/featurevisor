@@ -17,15 +17,18 @@ import { CheckSentence, getCheckLogic } from "./checkSentence";
 import { formatFieldPath } from "./valueFormat";
 import type { CatalogEntityType, TestReportResult } from "../types";
 import {
+  describeTestFailure,
   expandTestAssertions,
   findTestReportCase,
   getTestReportCoverage,
+  getEarlierReason,
   getTestReportStatus,
   getTestAssertionPermalink,
   getTestCheckDisplayLabel,
   getTestCheckPath,
   getTestCheckPermalink,
   getTestValuePresence,
+  NOT_IN_EARLIER_REPORT,
   NOT_IN_REPORT,
   type ExpandedTestAssertion,
   type TestCheckPathPart,
@@ -611,47 +614,124 @@ function ScenarioAssertionContent(props: {
   );
 }
 
-function ResultBadge(props: { passed: boolean; verification?: TestReportResult["verification"] }) {
+/** How a whole spec ended, on its heading */
+function SpecResult(props: {
+  passed: boolean;
+  /** Of more cases than one */
+  failed?: number;
+  verification?: TestReportResult["verification"];
+}) {
   if (props.verification !== "current")
-    return (
-      <Badge>
-        Historical {props.passed ? "pass" : "failure"} (
-        {props.verification === "stale" ? "stale inputs" : "unverified inputs"})
-      </Badge>
-    );
+    return <Badge>{props.passed ? "Passed" : "Failed"} earlier</Badge>;
   return (
     <Badge tone={props.passed ? "success" : "danger"}>
-      {props.passed ? "✓ Passed" : "✗ Failed"}
+      <Icon name={props.passed ? "check" : "close"} className="h-3 w-3" />
+      {props.passed ? "Passed" : props.failed ? `${props.failed} failed` : "Failed"}
     </Badge>
   );
 }
 
-function formatReportValue(value: unknown) {
-  if (value === undefined) return "undefined";
-  return typeof value === "string" ? value : JSON.stringify(value);
+/** How one case ended, at the end of its line. Only a failure stands out. */
+function CaseResult(props: { passed: boolean; verification?: TestReportResult["verification"] }) {
+  if (props.verification === "current" && !props.passed) {
+    return <SpecResult passed={false} verification="current" />;
+  }
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs leading-5 text-muted">
+      {props.verification === "current" ? (
+        <>
+          <Icon name="check" className="h-3 w-3 text-success" />
+          Passed
+        </>
+      ) : (
+        `${props.passed ? "Passed" : "Failed"} earlier`
+      )}
+    </span>
+  );
 }
 
-function ReportErrors(props: { errors: TestReportResult["cases"][number]["errors"] }) {
-  if (props.errors.length === 0) return null;
+function FailureValue(props: { value: unknown; className: string }) {
+  if (props.value === undefined) return <span className={props.className}>nothing</span>;
+  return (
+    <code className={`font-mono text-xs [overflow-wrap:anywhere] ${props.className}`}>
+      {typeof props.value === "string" && props.value !== ""
+        ? props.value
+        : typeof props.value === "number"
+          ? String(props.value)
+          : JSON.stringify(props.value)}
+    </code>
+  );
+}
+
+/** An issue the runner lists as missing or unexpected, or nothing when the line is not one */
+function readReportedIssue(line: string) {
+  const [, label, json] = line.match(/^(missing|unexpected): (\{.*\})$/) || [];
+  if (!json) return undefined;
+  try {
+    const { path, code, mutation, message } = JSON.parse(json);
+    return { label, issue: describeExpectedIssue({ path, code, mutation }), message };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The lines below a failure's first, the issues among them as a case's expected ones read */
+function FailureDetail(props: { line: string }) {
+  const reported = readReportedIssue(props.line);
+  return (
+    <span className="block leading-5">
+      {reported && <span className="mr-2">{reported.label}</span>}
+      <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">
+        {reported ? reported.issue : props.line}
+      </code>
+      {reported?.message && <span className="ml-2">{String(reported.message)}</span>}
+    </span>
+  );
+}
+
+/** What went wrong in a case, a line each, such as `enabled expected false, got true` */
+function TestFailures(props: {
+  errors: TestReportResult["cases"][number]["errors"];
+  /** Results of these definitions, and not of earlier ones */
+  current: boolean;
+}) {
+  const failures = props.errors.flatMap(describeTestFailure);
+  if (failures.length === 0) return null;
+  const wrong = props.current ? "text-danger" : "text-text";
 
   return (
-    <ul className="space-y-2 rounded-md bg-rose-50 px-3 py-2.5 text-xs leading-5">
-      {props.errors.map((error, index) => (
-        <li key={index} className="space-y-1">
-          <div className="font-medium text-rose-800">{error.message}</div>
-          {error.path && <div className="font-mono text-rose-700">{error.path.join(".")}</div>}
-          {("expected" in error || "actual" in error) && (
-            <div className="grid gap-1 font-mono text-rose-900 sm:grid-cols-2">
-              <span className="[overflow-wrap:anywhere]">
-                expected: {formatReportValue(error.expected)}
-              </span>
-              <span className="[overflow-wrap:anywhere]">
-                actual: {formatReportValue(error.actual)}
-              </span>
-            </div>
-          )}
-        </li>
-      ))}
+    <ul
+      className={`space-y-1.5 rounded-md px-3 py-2 text-ui leading-6 text-muted ${
+        props.current ? "bg-rose-50" : "bg-raised"
+      }`}
+    >
+      {failures.map(({ scope, name, message, compared }, index) => {
+        const [line, ...details] = (message || "")
+          .split("\n")
+          .map((part) => part.trim())
+          .filter(Boolean);
+        return (
+          <li key={index}>
+            {scope && <span className="mr-2 text-text">{scope}</span>}
+            {name && (
+              <code className="mr-3 font-mono text-xs text-text [overflow-wrap:anywhere]">
+                {name}
+              </code>
+            )}
+            {compared ? (
+              <>
+                expected <FailureValue value={compared.expected} className="text-text" />, got{" "}
+                <FailureValue value={compared.actual} className={`font-medium ${wrong}`} />
+              </>
+            ) : (
+              <span className={`${wrong} [overflow-wrap:anywhere]`}>{line}</span>
+            )}
+            {details.map((detail, detailIndex) => (
+              <FailureDetail key={detailIndex} line={detail} />
+            ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -793,9 +873,20 @@ function TestSpec(props: {
   const allOpen = items.every((item) => item.open);
   // Every name starts at the same place, whatever its number
   const longestLabel = Math.max(...items.map((item) => item.expanded.label.length), 1);
-  const passedWhole = Boolean(
-    report?.verification === "current" && report.passed && coverage?.complete && coverage.passed,
+  const passedWhole = Boolean(report?.passed && coverage?.complete && coverage.passed);
+  // Every case ran once against these definitions, and some failed
+  const failedWhole = Boolean(
+    report?.verification === "current" && !report.passed && coverage?.complete && !coverage.passed,
   );
+  // What the badge leaves to say
+  const reportNote =
+    report &&
+    [
+      !passedWhole && !failedWhole && `${getTestReportStatus(report, props.test, props.setKey)}.`,
+      getEarlierReason(report.verification),
+    ]
+      .filter(Boolean)
+      .join(" ");
 
   const showScenarioName = "scenario" in props.test && props.test.scenario !== testKey;
   // On a spec's own page, name the entity it tests instead of repeating the spec key.
@@ -858,7 +949,11 @@ function TestSpec(props: {
               coverage &&
               (report.verification !== "current" ||
                 (coverage.complete && report.passed === coverage.passed)) && (
-                <ResultBadge passed={report.passed} verification={report.verification} />
+                <SpecResult
+                  passed={report.passed}
+                  failed={failedWhole && items.length > 1 ? coverage.failed : undefined}
+                  verification={report.verification}
+                />
               )}
             {report?.environment && (
               <span className="text-xs text-muted">in {report.environment}</span>
@@ -897,12 +992,7 @@ function TestSpec(props: {
         </header>
       )}
 
-      {/* A complete current pass is already said by the badge. */}
-      {report && coverage && !passedWhole && (
-        <p className="text-sm text-muted">
-          {getTestReportStatus(report, props.test, props.setKey)}
-        </p>
-      )}
+      {reportNote && <p className="text-ui text-muted">{reportNote}</p>}
       {!leadsWithReferences && references}
 
       {assertions.length === 0 ? (
@@ -922,6 +1012,10 @@ function TestSpec(props: {
               assertion,
               props.test.assertions?.[expanded.assertionIndex] as Record<string, unknown>,
             );
+            const matrixValues = Object.entries(expanded.matrixValues || {});
+            // Without anything beside it, the name has the whole line
+            const hasAside =
+              assertion.promotable === false || matrixValues.length > 0 || (!open && summary);
 
             return (
               <article
@@ -932,7 +1026,11 @@ function TestSpec(props: {
               >
                 <header className="px-4 py-2.5">
                   <div className="group flex min-w-0 items-start justify-between gap-3">
-                    <div className="grid min-w-0 flex-1 gap-x-6 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                    <div
+                      className={`grid min-w-0 flex-1 gap-x-6 ${
+                        hasAside ? "@3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : ""
+                      }`}
+                    >
                       <h3 className="min-w-0 text-ui font-normal leading-5 text-text">
                         <button
                           type="button"
@@ -969,34 +1067,35 @@ function TestSpec(props: {
                           )}
                         </button>
                       </h3>
-                      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-[1.375rem] text-xs leading-5 text-muted @3xl:pl-0">
-                        {/* A complete pass is said once, by the spec's own badge */}
-                        {result && !(passedWhole && result.passed) && (
-                          <ResultBadge passed={result.passed} verification={report?.verification} />
-                        )}
-                        {!result && (report || props.reportSupplied) && (
-                          <Badge>
-                            {report && report.verification !== "current"
-                              ? "Not in earlier report"
-                              : NOT_IN_REPORT}
-                          </Badge>
-                        )}
-                        {assertion.promotable === false && <Badge>not promotable</Badge>}
-                        {expanded.matrixValues &&
-                          Object.entries(expanded.matrixValues).map(([key, value]) => (
+                      {hasAside && (
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-[1.375rem] text-xs leading-5 text-muted @3xl:pl-0">
+                          {assertion.promotable === false && <Badge>not promotable</Badge>}
+                          {matrixValues.map(([key, value]) => (
                             <LabelValueBadge key={key} label={key} value={String(value)} compact />
                           ))}
-                        {!open && summary && (
-                          <span className="min-w-0 flex-1 basis-56">{summary}</span>
-                        )}
-                      </div>
+                          {!open && summary && (
+                            <span className="min-w-0 flex-1 basis-56">{summary}</span>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <div className="-my-0.5 shrink-0">
+                    <div className="-my-0.5 flex shrink-0 items-center gap-2">
                       <TestPermalink
                         permalink={permalink}
                         label={expanded.label}
                         kind={assertionKind}
                       />
+                      {/* A complete pass is said once, by the spec's own badge */}
+                      {result && !(passedWhole && result.passed) && (
+                        <CaseResult passed={result.passed} verification={report?.verification} />
+                      )}
+                      {!result && (report || props.reportSupplied) && (
+                        <span className="whitespace-nowrap text-xs leading-5 text-muted">
+                          {report && report.verification !== "current"
+                            ? NOT_IN_EARLIER_REPORT
+                            : NOT_IN_REPORT}
+                        </span>
+                      )}
                     </div>
                   </div>
                   {assertion.description && !lead && (
@@ -1008,7 +1107,12 @@ function TestSpec(props: {
 
                 {open && (
                   <div id={bodyId} className="space-y-4 px-4 pb-4 pl-[2.375rem] pt-1">
-                    {result && !result.passed && <ReportErrors errors={result.errors} />}
+                    {result && !result.passed && (
+                      <TestFailures
+                        errors={result.errors}
+                        current={report?.verification === "current"}
+                      />
+                    )}
                     {"feature" in props.test ? (
                       <FeatureAssertionContent assertion={assertion as FeatureAssertion} />
                     ) : "variable" in props.test ? (
