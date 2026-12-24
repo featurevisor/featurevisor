@@ -1,5 +1,6 @@
 import type { ParsedFeature } from "@featurevisor/types";
 
+import type { Rollout } from "../types";
 import { type InheritEnvironments, withInheritedEntries } from "../environmentInheritance";
 
 /**
@@ -9,6 +10,17 @@ import { type InheritEnvironments, withInheritedEntries } from "../environmentIn
  * features it depends on let it through.
  */
 export type Reach = "none" | "some" | "everyone";
+
+/** A feature's reach in one environment, with the shares of users its rules give it to */
+export interface FeatureRollout {
+  reach: Reach;
+  /** The share of users no narrower rule decides for, 0 when only some contexts can get it */
+  everyone: number;
+  /** The largest share any rule gives the users it matches */
+  highest: number;
+}
+
+const NO_ROLLOUT: FeatureRollout = { reach: "none", everyone: 0, highest: 0 };
 
 /** A condition read with three values: true, false, or undefined when context would decide. */
 export type Reading = boolean | undefined;
@@ -145,15 +157,15 @@ export function readConditions(conditions: unknown, lookup: Lookup): Reading {
 const IN_PROGRESS = Symbol("in progress");
 
 /**
- * Reads a feature's reach in an environment. Each environment is walked only when first asked
+ * Reads how far a feature is rolled out in an environment. Each environment is walked only when first asked
  * about, then each feature and segment in it once, through a memo. A cycle, which lint rejects,
  * reads as unknown, so the walk always ends.
  */
-export function createReachReader(input: {
+export function createRolloutReader(input: {
   features: Record<string, ParsedFeature>;
   segments: Record<string, SegmentLike>;
   inheritEnvironments?: InheritEnvironments;
-}): (key: string, environment: string) => Reach {
+}): (key: string, environment: string) => FeatureRollout {
   const resolved = new Map<string, ParsedFeature | undefined>();
   const featureOf = (key: string) => {
     if (!resolved.has(key)) {
@@ -164,9 +176,9 @@ export function createReachReader(input: {
   };
 
   function readerFor(environment: string) {
-    const walks = new Map<string, Reach | typeof IN_PROGRESS>();
+    const walks = new Map<string, FeatureRollout | typeof IN_PROGRESS>();
     const segmentReads = new Map<string, Reading | typeof IN_PROGRESS>();
-    const lookup: Lookup = { featureReach: walk, readSegment };
+    const lookup: Lookup = { featureReach: (key) => walk(key)?.reach, readSegment };
 
     function readSegment(key: string): Reading {
       if (segmentReads.has(key)) {
@@ -182,7 +194,7 @@ export function createReachReader(input: {
       return reading;
     }
 
-    function walk(key: string): Reach | undefined {
+    function walk(key: string): FeatureRollout | undefined {
       const memo = walks.get(key);
       if (memo === IN_PROGRESS) return undefined;
       if (memo) return memo;
@@ -194,37 +206,45 @@ export function createReachReader(input: {
         feature.archived === true ||
         !isFeatureExposedInEnvironment(feature, environment)
       ) {
-        walks.set(key, "none");
-        return "none";
+        walks.set(key, NO_ROLLOUT);
+        return NO_ROLLOUT;
       }
 
       walks.set(key, IN_PROGRESS);
-      const reach = walkRules(feature, environment, lookup);
-      walks.set(key, reach);
-      return reach;
+      const rollout = walkRules(feature, environment, lookup);
+      walks.set(key, rollout);
+      return rollout;
     }
 
     return walk;
   }
 
-  const readers = new Map<string, (key: string) => Reach | undefined>();
+  const readers = new Map<string, (key: string) => FeatureRollout | undefined>();
   return (key, environment) => {
     let reader = readers.get(environment);
     if (!reader) readers.set(environment, (reader = readerFor(environment)));
     // Only a walk in progress reads as unknown, and none is when the caller asks
-    return reader(key) as Reach;
+    return reader(key) as FeatureRollout;
   };
 }
 
-function walkRules(feature: ParsedFeature, environment: string, lookup: Lookup): Reach {
+/** The same reading for callers that need the reach alone */
+export function createReachReader(
+  input: Parameters<typeof createRolloutReader>[0],
+): (key: string, environment: string) => Reach {
+  const rolloutOf = createRolloutReader(input);
+  return (key, environment) => rolloutOf(key, environment).reach;
+}
+
+function walkRules(feature: ParsedFeature, environment: string, lookup: Lookup): FeatureRollout {
   const root = feature.conditions === undefined ? true : readConditions(feature.conditions, lookup);
-  if (root === false) return "none";
+  if (root === false) return NO_ROLLOUT;
 
   const rules = getFeatureRulesForEnvironment(feature, environment) as Array<{
     conditions?: unknown;
     percentage?: number;
   }>;
-  let reached = false;
+  let highest = 0;
   let stopPercentage: number | undefined;
   let everyRuleBeforeFalse = true;
 
@@ -235,7 +255,7 @@ function walkRules(feature: ParsedFeature, environment: string, lookup: Lookup):
 
     if (reading === false) continue;
 
-    if (percentage > 0) reached = true;
+    highest = Math.max(highest, percentage);
 
     if (reading === true) {
       // Every context that reaches this rule stops here, so later rules are never reached
@@ -246,14 +266,30 @@ function walkRules(feature: ParsedFeature, environment: string, lookup: Lookup):
     everyRuleBeforeFalse = false;
   }
 
-  if (!reached) return "none";
-  if (root !== true || !everyRuleBeforeFalse || stopPercentage !== 100) return "some";
+  if (highest === 0) return NO_ROLLOUT;
+
+  const everyone = root === true ? stopPercentage || 0 : 0;
+  const some: FeatureRollout = { reach: "some", everyone, highest };
+  if (everyone !== 100 || !everyRuleBeforeFalse) return some;
 
   const forces = Array.isArray(feature.force)
     ? feature.force
     : (feature.force as Record<string, Array<{ enabled?: boolean }>> | undefined)?.[environment] ||
       [];
-  return forces.some((force) => force && force.enabled === false) ? "some" : "everyone";
+  return forces.some((force) => force && force.enabled === false)
+    ? some
+    : { reach: "everyone", everyone, highest };
+}
+
+/** The index's `rollouts`: one for each environment in the project's order, or one without any */
+export function getRollouts(
+  rolloutIn: (environment: string) => FeatureRollout,
+  environments?: string[],
+): Rollout[] {
+  return (environments?.length ? environments : [NO_ENVIRONMENT]).map((environment) => {
+    const { everyone, highest } = rolloutIn(environment);
+    return [everyone, highest];
+  });
 }
 
 /** The first of the project's environments whose name starts with `prod`, as generated types find it */

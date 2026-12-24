@@ -25,6 +25,14 @@ export interface LastModified {
   timestamp: string;
 }
 
+/**
+ * How far a feature is rolled out in one environment, as `[everyone, highest]` percentages. The
+ * first is the share of users no narrower rule decides for, so 0 when only some contexts can get
+ * it. The second is the largest share any rule gives the users it matches. Both count what the
+ * features it depends on let through.
+ */
+export type Rollout = readonly [everyone: number, highest: number];
+
 export interface EntitySummary {
   key: string;
   description?: string;
@@ -55,6 +63,11 @@ export interface EntitySummary {
   environments?: string[];
   /** Environments whose rules or overrides come from another, for `inherited:` */
   inheritedEnvironments?: string[];
+  /**
+   * Features only: how far it is rolled out in each of the project's environments, in the
+   * project's order, or once in a project without environments.
+   */
+  rollouts?: Rollout[];
   /** Features only: what it buckets by, in words, such as `userId and deviceId` */
   bucketBy?: string;
   variationValues?: string[];
@@ -177,7 +190,12 @@ export interface HistoryPage {
   pageSize: number;
   totalPages: number;
   entries: HistoryEntry[];
+  /** First page of a project's or a set's history only: every day with commits, oldest first */
+  activity?: ActivityDay[];
 }
+
+/** A day of the whole history, so a chart of it needs no other page */
+export type ActivityDay = [day: string, commits: number, definitions: number];
 
 export interface TestReportResult {
   verification?: "current" | "stale" | "unverified";

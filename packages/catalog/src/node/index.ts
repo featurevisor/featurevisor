@@ -18,6 +18,7 @@ import type {
 } from "@featurevisor/types";
 
 import type {
+  ActivityDay,
   CatalogEntityType,
   CatalogIndex,
   CatalogManifest,
@@ -61,7 +62,7 @@ import {
   toMetadataJson,
 } from "../metadata";
 import { getInheritedEnvironments, withInheritedEntries } from "../environmentInheritance";
-import { createReachReader, getFeatureEnvironmentStatus } from "./featureReach";
+import { createRolloutReader, getFeatureEnvironmentStatus, getRollouts } from "./featureReach";
 import { rewriteCatalogHtml } from "./html";
 
 const CATALOG_SCHEMA_VERSION = "1";
@@ -1197,10 +1198,29 @@ async function getGitHistoryIndex(
   };
 }
 
+/** Commits and the definitions they changed on each day that has any, oldest first */
+function getActivity(entries: CatalogHistoryEntry[]): ActivityDay[] {
+  const days = new Map<string, ActivityDay>();
+  for (const entry of entries) {
+    const time = new Date(entry.timestamp).getTime();
+    if (Number.isNaN(time)) continue;
+    const day = new Date(time).toISOString().slice(0, 10);
+    const counted = days.get(day);
+    if (counted) {
+      counted[1] += 1;
+      counted[2] += entry.entities.length;
+    } else {
+      days.set(day, [day, 1, entry.entities.length]);
+    }
+  }
+  return [...days.values()].sort((a, b) => a[0].localeCompare(b[0]));
+}
+
 async function writeHistoryPages(
   writer: Pick<CatalogStorageWriter, "write">,
   outputDirectoryPath: string,
   entries: CatalogHistoryEntry[],
+  options: { activity?: boolean } = {},
 ) {
   const totalPages = Math.max(1, Math.ceil(entries.length / CATALOG_HISTORY_PAGE_SIZE));
 
@@ -1213,6 +1233,7 @@ async function writeHistoryPages(
         (page - 1) * CATALOG_HISTORY_PAGE_SIZE,
         page * CATALOG_HISTORY_PAGE_SIZE,
       ),
+      ...(options.activity && page === 1 ? { activity: getActivity(entries) } : {}),
     });
   }
 }
@@ -2424,7 +2445,9 @@ async function buildSetCatalog(
   if (queries.length) index.queries = queries;
 
   const historyStartedAt = context.progress.step("Writing history pages");
-  await writeHistoryPages(context.writer, path.join(outputDirectoryPath, "history"), history);
+  await writeHistoryPages(context.writer, path.join(outputDirectoryPath, "history"), history, {
+    activity: true,
+  });
   context.progress.done(historyStartedAt, `(${pluralize(history.length, "entry", "entries")})`);
 
   const entityPlan: Array<{
@@ -2440,9 +2463,9 @@ async function buildSetCatalog(
     { type: "variable", keys: variableKeys, entities: maps.variable },
   ];
 
-  // Each feature's reach per environment, counting what the features it depends on get there,
-  // for the status dot. Read lazily, each environment walked once per set.
-  const reachOf = createReachReader({
+  // Each feature's rollout per environment, counting what the features it depends on get there,
+  // for the status dot and every rollout shown. Each environment is walked once per set.
+  const rolloutOf = createRolloutReader({
     features: maps.feature,
     segments: maps.segment,
     inheritEnvironments: projectConfig.inheritEnvironments,
@@ -2456,7 +2479,13 @@ async function buildSetCatalog(
       const resolved = withInheritedEntries(entity, projectConfig.inheritEnvironments);
       const featureEnvironmentStatus =
         plan.type === "feature"
-          ? getFeatureEnvironmentStatus((environment) => reachOf(key, environment), environments)
+          ? {
+              ...getFeatureEnvironmentStatus(
+                (environment) => rolloutOf(key, environment).reach,
+                environments,
+              ),
+              rollouts: getRollouts((environment) => rolloutOf(key, environment), environments),
+            }
           : {};
       const sourceFileInfo = getSourceFileInfo(
         context.repositorySourceRootDirectoryPath,
@@ -2971,6 +3000,7 @@ export async function exportCatalog(
       writer,
       path.join(dataDirectoryPath, "project", "history"),
       historyIndex.entries,
+      { activity: true },
     );
     progress.done(stepStartedAt, `(${pluralize(historyIndex.entries.length, "entry", "entries")})`);
 

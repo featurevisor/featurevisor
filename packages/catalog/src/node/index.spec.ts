@@ -983,6 +983,43 @@ describe("catalog compact integration", () => {
     expect(lookup[0][2]).toMatchObject({ input: "bbb123" });
   });
 
+  it("sums the whole history by day on the first page alone", async () => {
+    const entities = [
+      { type: "feature" as const, key: "checkout" },
+      { type: "segment" as const, key: "everyone" },
+    ];
+    const datasource = {
+      ...createDatasource(),
+      listHistoryEntries: async () => [
+        ...Array.from({ length: 50 }, (_, index) => ({
+          commit: `aaa${index}`,
+          author: "Author",
+          timestamp: "2026-01-05T09:00:00Z",
+          subject: "Same day",
+          entities,
+        })),
+        {
+          commit: "bbb",
+          author: "Author",
+          timestamp: "2026-01-02T23:30:00-05:00",
+          subject: "Earlier",
+          entities: [entities[0]],
+        },
+      ],
+    };
+    await exportCatalog(createRuntime(), root, createProjectConfig(root), datasource, {
+      compactStorage: false,
+      copyAssets: false,
+    });
+    for (const history of ["project/history", "root/history"]) {
+      expect(read(path.join(root, `catalog/data/${history}/page-1.json`)).activity).toEqual([
+        ["2026-01-03", 1, 1],
+        ["2026-01-05", 50, 100],
+      ]);
+      expect(read(path.join(root, `catalog/data/${history}/page-2.json`)).activity).toBeUndefined();
+    }
+  });
+
   it("watches exact Git and report paths, refreshes spec history and stops once", async () => {
     jest.useFakeTimers();
     git(root, ["init", "-q"]);

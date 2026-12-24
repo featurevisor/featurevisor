@@ -1,7 +1,7 @@
-import type { CatalogEntityType, CatalogIndex, EntitySummary, SavedQuery } from "./types";
+import type { CatalogEntityType, CatalogIndex, EntitySummary, Rollout, SavedQuery } from "./types";
 import { entityTypeToPath } from "./entityTypes";
 
-type Kind = "string" | "strings" | "boolean" | "number" | "modified";
+type Kind = "string" | "strings" | "boolean" | "number" | "modified" | "rollouts";
 
 // Keep this exhaustive so adding a summary field requires a wire format decision.
 const fields: Record<keyof EntitySummary, Kind> = {
@@ -22,6 +22,7 @@ const fields: Record<keyof EntitySummary, Kind> = {
   dependsOnDeprecated: "boolean",
   environments: "strings",
   inheritedEnvironments: "strings",
+  rollouts: "rollouts",
   bucketBy: "string",
   variationValues: "strings",
   variableKeys: "strings",
@@ -54,7 +55,8 @@ type Columns = Record<string, unknown[]>;
 /**
  * Version 1 stores one column per present field and one shared string dictionary.
  * Null cells mean absent fields. Empty strings, arrays, false and zero remain values.
- * Commits use three references.
+ * Commits use three references. Rollouts are one string such as `100 20-100 0`, an environment
+ * each, since most features share theirs with many others.
  * Every summary field is included, so consumers still need only one request.
  */
 export function encodeCatalogIndex(index: CatalogIndex): unknown {
@@ -81,6 +83,8 @@ export function encodeCatalogIndex(index: CatalogIndex): unknown {
         const modified = value as NonNullable<EntitySummary["lastModified"]>;
         return [modified.commit, modified.author, modified.timestamp].map(intern);
       }
+      case "rollouts":
+        return intern(encodeRollouts(value as Rollout[]));
       default:
         return value;
     }
@@ -107,6 +111,23 @@ export function encodeCatalogIndex(index: CatalogIndex): unknown {
     // few, and read whole by the Query page, so kept as written
     ...(index.queries?.length ? { queries: index.queries } : {}),
   };
+}
+
+function encodeRollouts(rollouts: Rollout[]): string {
+  return rollouts
+    .map(([everyone, highest]) => (everyone === highest ? `${everyone}` : `${everyone}-${highest}`))
+    .join(" ");
+}
+
+function decodeRollouts(value: string): Rollout[] {
+  return value.split(" ").map((part) => {
+    const [everyone, highest = everyone] = part.split("-").map((share) => {
+      const percentage = share === "" ? NaN : Number(share);
+      if (!(percentage >= 0 && percentage <= 100)) invalid();
+      return percentage;
+    });
+    return [everyone, highest];
+  });
 }
 
 /** Saved queries as the index holds them, each with a key and its FQL */
@@ -165,8 +186,16 @@ export function decodeCatalogIndex(raw: unknown): CatalogIndex {
     }
     return strings[value as number] as string;
   };
+  // Features sharing a rollout share its decoded value, which nothing changes
+  const rollouts = new Map<string, Rollout[]>();
   const decode = (kind: Kind, value: unknown): unknown => {
     switch (kind) {
+      case "rollouts": {
+        const text = resolve(value);
+        let decoded = rollouts.get(text);
+        if (!decoded) rollouts.set(text, (decoded = decodeRollouts(text)));
+        return decoded;
+      }
       case "string":
         return resolve(value);
       case "strings":

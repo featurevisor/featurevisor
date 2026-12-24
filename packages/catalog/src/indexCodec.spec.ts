@@ -27,6 +27,11 @@ const complete: Required<EntitySummary> = {
   references: ["segment:shared", "feature:checkout/日本語", "attribute:shared"],
   dependsOnDeprecated: true,
   environments: ["production"],
+  rollouts: [
+    [100, 100],
+    [12.5, 50],
+    [0, 0],
+  ],
   bucketBy: "userId and deviceId",
   variationValues: ["", "shared"],
   variableKeys: ["shared"],
