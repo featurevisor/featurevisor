@@ -57,7 +57,7 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
             <section
               key={environment || "all"}
               aria-label={environment}
-              className="grid gap-x-8 gap-y-2 p-4 @2xl:grid-cols-[7rem_minmax(0,1fr)]"
+              className="grid gap-x-8 gap-y-2 p-4 @2xl:grid-cols-[6rem_minmax(0,1fr)]"
             >
               {environment ? (
                 <div className="leading-6">
@@ -110,14 +110,15 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
   );
 }
 
+/** The value is the answer, so it has the most room and wraps rather than being cut short */
 function Row(props: { name: React.ReactNode; who?: string; children: React.ReactNode }) {
   return (
-    <li className="grid gap-x-4 text-[13px] leading-6 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,1.3fr)_minmax(0,1.6fr)]">
+    <li className="grid gap-x-4 text-[13px] leading-6 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,1.15fr)_minmax(0,2.6fr)]">
       <span className="min-w-0 font-mono text-text [overflow-wrap:anywhere]">{props.name}</span>
       <span title={props.who} className="min-w-0 truncate text-muted">
         {props.who}
       </span>
-      <span className="min-w-0 truncate text-text">{props.children}</span>
+      <span className="min-w-0 text-text [overflow-wrap:anywhere]">{props.children}</span>
     </li>
   );
 }
