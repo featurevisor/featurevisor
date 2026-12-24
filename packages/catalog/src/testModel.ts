@@ -315,7 +315,16 @@ function applyCombinationToAssertion(
   return result;
 }
 
+// A test is not changed once it is read, and its cases are counted, named and shown
+const expansions = new WeakMap<Test, ExpandedTestAssertion[]>();
+
 export function expandTestAssertions(test: Test): ExpandedTestAssertion[] {
+  let expanded = expansions.get(test);
+  if (!expanded) expansions.set(test, (expanded = computeTestAssertions(test)));
+  return expanded;
+}
+
+function computeTestAssertions(test: Test): ExpandedTestAssertion[] {
   if (!Array.isArray(test.assertions)) return [];
   return test.assertions.flatMap((assertion, assertionIndex) => {
     const assertionLabel = assertion.key || String(assertionIndex + 1);

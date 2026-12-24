@@ -280,13 +280,20 @@ interface CatalogDevSession {
   revisions?: Map<string, unknown>;
 }
 
+interface CatalogShownHistory {
+  historyIndex: CatalogHistoryIndex;
+  /** Commits that changed a definition in one environment's set, where each has one */
+  getRevisions?: (set: string, type: string, key: string) => CatalogHistoryEntry[];
+}
+
 interface CatalogBuildContext {
   runtime: CatalogRuntime;
   rootDirectoryPath: string;
   repositorySourceRootDirectoryPath: string;
   outputDirectoryPath: string;
   dataDirectoryPath: string;
-  historyIndex: CatalogHistoryIndex;
+  /** Waits for history, which Git reads while definitions are read and related to each other */
+  getHistory: () => Promise<CatalogShownHistory>;
   devEditors: DevEditor[];
   progress: CatalogProgressReporter;
   writer: Pick<CatalogStorageWriter, "write">;
@@ -295,8 +302,6 @@ interface CatalogBuildContext {
   definitions?: CatalogDefinitionCache;
   realPaths?: Map<string, string>;
   revisions?: Map<string, unknown>;
-  /** Commits that changed a definition in one environment's set, where each has one */
-  getRevisions?: (set: string, type: string, key: string) => CatalogHistoryEntry[];
   /** Writes history, unless false, which is before it is there */
   history?: boolean;
   /** Builds and writes the Query page's datafiles, unless false */
@@ -789,6 +794,21 @@ async function readSavedQueries(datasource: any): Promise<SavedQuery[]> {
   return queries;
 }
 
+/**
+ * Tests by the definition they come from, so what is worked out of a test in one rebuild is there
+ * in the next. Only of frozen definitions, which are the same object for as long as nobody edits
+ * them.
+ */
+const testsByDefinition = new WeakMap<object, Test>();
+
+function getCatalogTest(definition: any, create: () => Test): Test {
+  if (!definition || typeof definition !== "object" || !Object.isFrozen(definition))
+    return create();
+  let test = testsByDefinition.get(definition);
+  if (!test) testsByDefinition.set(definition, (test = create()));
+  return test;
+}
+
 async function readCatalogTestSpecs(datasource: any, testKeys: string[], scenarioKeys: string[]) {
   const result: Record<string, CatalogTestSpec> = {};
   const entityKeys = new Set(testKeys);
@@ -801,18 +821,20 @@ async function readCatalogTestSpecs(datasource: any, testKeys: string[], scenari
   }
 
   for (const key of testKeys) {
+    const definition = await datasource.readTest(key);
     result[getCatalogTestIdentity("test", key)] = {
       key,
       source: "test",
-      test: { ...(await datasource.readTest(key)), key },
+      test: getCatalogTest(definition, () => ({ ...definition, key })),
     };
   }
 
   for (const key of scenarioKeys) {
+    const definition = await datasource.readScenario(key);
     result[getCatalogTestIdentity("scenario", key)] = {
       key,
       source: "scenario",
-      test: { ...normalizeScenario(await datasource.readScenario(key), key), key },
+      test: getCatalogTest(definition, () => ({ ...normalizeScenario(definition, key), key })),
     };
   }
 
@@ -1258,13 +1280,13 @@ async function getGitHistoryIndex(
   projectConfig: any,
   datasource: any,
   rootDirectoryPath?: string,
-  /** History read before, which is continued where Git allows it */
-  known?: CatalogReadHistory,
+  /** For a session, which keeps what is read, and continues what one before it read where it can */
+  session?: { known?: CatalogReadHistory },
 ): Promise<CatalogHistoryIndex> {
   const sets: string[] = projectConfig.sets ? await datasource.listSets() : [];
-  const head = rootDirectoryPath && getHistoryHead(rootDirectoryPath);
+  const head = session && rootDirectoryPath && getHistoryHead(rootDirectoryPath);
   const signature = getHistorySignature(projectConfig);
-  const before = head && known?.signature === signature ? known : undefined;
+  const before = head && session.known?.signature === signature ? session.known : undefined;
   const read = async (source: any, set: string): Promise<HistoryEntry[]> => {
     const entries = before?.entries[set];
     if (entries && before.head === head) return entries;
@@ -2841,16 +2863,16 @@ async function buildSetCatalog(
   const merged = lanes && mergeEntityMaps(sources);
   // With flows that allow no promotion at all, definitions only differ
   const isPromoted = !projectConfig.promotionFlows || projectConfig.promotionFlows.length > 0;
+  // Which way a change goes is in history
+  const { getRevisions } = lanes && isPromoted ? await context.getHistory() : {};
   const promotions =
     lanes &&
-    isPromoted &&
-    // Which way a change goes is in history
-    context.getRevisions &&
+    getRevisions &&
     (await context.runtime.previewPromotions?.({
       rootDirectoryPath: context.rootDirectoryPath,
       projectConfig,
       sets: sources,
-      getRevisions: context.getRevisions,
+      getRevisions,
       cache: context.revisions,
     }));
   const { maps } = merged || sources[0];
@@ -2911,7 +2933,8 @@ async function buildSetCatalog(
   }
   context.progress.done(relationshipsStartedAt);
 
-  const history = set ? context.historyIndex.bySet[set] || [] : context.historyIndex.entries;
+  const { historyIndex } = await context.getHistory();
+  const history = set ? historyIndex.bySet[set] || [] : historyIndex.entries;
   const index: CatalogIndex = {
     set,
     counts,
@@ -3121,7 +3144,7 @@ async function buildSetCatalog(
       const promotion = getPromotion(plan.type, id);
       const differing =
         promotion && !isSameEverywhere(promotion.versions) ? promotion.versions : undefined;
-      const lastModified = getLastModified(context.historyIndex, plan.type, key, set);
+      const lastModified = getLastModified(historyIndex, plan.type, key, set);
       const entityRelationships = getEntityRelationships(plan.type, key, relationships, maps);
       const testIdentities = (
         {
@@ -3252,11 +3275,11 @@ async function buildSetCatalog(
       await writeHistory(
         context.writer,
         path.join(outputDirectoryPath, "entity-history", plan.type, encodeKeyPath(key)),
-        context.historyIndex.byEntity[getHistoryEntityKey(plan.type, key, set)] || [],
+        historyIndex.byEntity[getHistoryEntityKey(plan.type, key, set)] || [],
       );
 
       index.entities[plan.type].push(
-        getEntitySummary(summary, plan.type, key, context.historyIndex, set, {
+        getEntitySummary(summary, plan.type, key, historyIndex, set, {
           targets:
             plan.type === "feature"
               ? sortSet(relationships.featureTargets[key])
@@ -3305,7 +3328,7 @@ async function buildSetCatalog(
     const storageKey = testSpec.key;
     const id = `test:${identity}`;
     const historyType: CatalogHistoryEntityType = testSpec.source;
-    const lastModified = getLastModified(context.historyIndex, historyType, testSpec.key, set);
+    const lastModified = getLastModified(historyIndex, historyType, testSpec.key, set);
     const { all, shown } = resultsByTest.get(identity)!;
     if (context.testReport) {
       const totals = reportCaseTotals.get(index) || { executed: 0, total: 0 };
@@ -3342,14 +3365,14 @@ async function buildSetCatalog(
     await writeHistory(
       context.writer,
       path.join(outputDirectoryPath, "entity-history", "test", encodeKeyPath(storageKey)),
-      context.historyIndex.byEntity[getHistoryEntityKey(historyType, testSpec.key, set)] || [],
+      historyIndex.byEntity[getHistoryEntityKey(historyType, testSpec.key, set)] || [],
     );
     index.entities.test.push({
       ...getEntitySummary(
         getDefinitionSummary("test", testSpec.test, maps),
         "test",
         testSpec.key,
-        context.historyIndex,
+        historyIndex,
         set,
         {
           ...getTestSummaryFields(testSpec),
@@ -3363,7 +3386,7 @@ async function buildSetCatalog(
         },
       ),
       lastModified,
-      created: getCreated(context.historyIndex, historyType, testSpec.key, set),
+      created: getCreated(historyIndex, historyType, testSpec.key, set),
       href: `entities/test/${encodeKeyUrlPath(storageKey)}.json`,
     });
   }
@@ -3466,6 +3489,11 @@ export async function buildCatalogQueryData(
   options: { targets?: boolean } = {},
 ): Promise<CatalogQueryData> {
   const execution = await getCatalogQueryExecution(runtime, projectConfig, datasource, set);
+  const history = getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath).then(
+    (historyIndex): CatalogShownHistory => ({ historyIndex }),
+  );
+  // A definition that cannot be read ends this sooner, with an error of its own
+  history.catch(() => undefined);
   const context: CatalogBuildContext = {
     runtime,
     // The report builds only the datafiles it reads, after it parses
@@ -3475,7 +3503,7 @@ export async function buildCatalogQueryData(
     // Nothing is written, so these only name where files would go
     outputDirectoryPath: rootDirectoryPath,
     dataDirectoryPath: rootDirectoryPath,
-    historyIndex: await getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath),
+    getHistory: () => history,
     devEditors: [],
     progress: new CatalogProgressReporter(rootDirectoryPath, rootDirectoryPath, () => {}),
     writer: { write: async () => {} },
@@ -3531,7 +3559,7 @@ async function getCatalogProject(
 function getShownHistory(
   { laneKeys }: CatalogProject,
   history: CatalogHistoryIndex,
-): Pick<CatalogBuildContext, "historyIndex" | "getRevisions"> {
+): CatalogShownHistory {
   if (!laneKeys) return { historyIndex: history };
   return {
     historyIndex: mergeLaneHistory(history, laneKeys),
@@ -3698,6 +3726,7 @@ export async function previewCatalog(
   const dataDirectoryPath = path.join(outputDirectoryPath, "data");
   const project = await getCatalogProject(runtime, authoredConfig, datasource);
   const history = session.historyIndex;
+  const shownHistory = getShownHistory(project, history || NO_HISTORY);
   const blocks = new Map<string, string>();
   const writer = new CatalogStorageWriter(dataDirectoryPath, {
     compactStorage: true,
@@ -3711,7 +3740,8 @@ export async function previewCatalog(
     repositorySourceRootDirectoryPath: session.repositorySourceRootDirectoryPath,
     outputDirectoryPath,
     dataDirectoryPath,
-    historyIndex: getShownHistory(project, history || NO_HISTORY).historyIndex,
+    // Without what promotions would change, which waits for the export
+    getHistory: async () => ({ historyIndex: shownHistory.historyIndex }),
     history: Boolean(history),
     targets: false,
     datafiles: false,
@@ -3726,7 +3756,7 @@ export async function previewCatalog(
     await writeHistoryPages(
       writer,
       path.join(dataDirectoryPath, "project", "history"),
-      joinCommits(context.historyIndex.entries),
+      joinCommits(shownHistory.historyIndex.entries),
       { activity: true },
     );
   }
@@ -3750,7 +3780,7 @@ export async function previewCatalog(
         pending: [...(history ? [] : ["history" as const]), "targets", "datafiles"],
       },
       setIndexes,
-      history: context.historyIndex,
+      history: shownHistory.historyIndex,
     }),
   );
   return { manifest, blocks };
@@ -3792,6 +3822,13 @@ export async function exportCatalog(
       await fs.promises.rm(getHistoryCachePath(outputDirectoryPath), { force: true });
     progress.done(stepStartedAt);
 
+    // Git takes the longest in most projects, and works on it while all else is found out and read
+    const reading =
+      options.devSession?.history ||
+      getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath);
+    // What fails before it is waited for ends the export with an error of its own
+    reading.catch(() => undefined);
+
     if (options.copyAssets !== false) {
       stepStartedAt = progress.step("Copying Catalog UI assets");
       await copyCatalogAssets(outputDirectoryPath);
@@ -3814,11 +3851,6 @@ export async function exportCatalog(
       options.devSession?.links || getRepoLinks(repositoryRootDirectoryPath, options.branch);
     progress.done(stepStartedAt, links?.repository ? `(${links.repository})` : "(none)");
 
-    stepStartedAt = progress.step("Reading Git history");
-    const historyIndex = await (options.devSession?.history ||
-      getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath));
-    progress.done(stepStartedAt, `(${pluralize(historyIndex.entries.length, "commit")})`);
-
     let testReport: CatalogTestReportIndex | undefined;
     if (options.testReport) {
       stepStartedAt = progress.step("Reading test report");
@@ -3826,6 +3858,13 @@ export async function exportCatalog(
       progress.done(stepStartedAt, `(${testReport.specs.size} specs)`);
     }
 
+    let shownHistory: Promise<CatalogShownHistory> | undefined;
+    const readShownHistory = async () => {
+      const startedAt = progress.step("Reading Git history");
+      const history = await reading;
+      progress.done(startedAt, `(${pluralize(history.entries.length, "commit")})`);
+      return getShownHistory(project, history);
+    };
     const context: CatalogBuildContext = {
       compactStorage: options.compactStorage,
       testReport,
@@ -3834,7 +3873,7 @@ export async function exportCatalog(
       repositorySourceRootDirectoryPath,
       outputDirectoryPath,
       dataDirectoryPath,
-      historyIndex,
+      getHistory: () => (shownHistory ||= readShownHistory()),
       devEditors,
       progress,
       writer,
@@ -3855,7 +3894,6 @@ export async function exportCatalog(
     const { executions, setKeys, laneKeys } = project;
     // From here on it may be one project, with an environment for each of its sets
     projectConfig = project.projectConfig;
-    Object.assign(context, getShownHistory(project, historyIndex));
     progress.done(
       stepStartedAt,
       projectConfig.sets
@@ -3864,16 +3902,6 @@ export async function exportCatalog(
           ? `(${laneKeys.join(" → ")}, as environments)`
           : "(root)",
     );
-
-    stepStartedAt = progress.step("Writing project history");
-    const projectHistory = joinCommits(context.historyIndex.entries);
-    await writeHistoryPages(
-      writer,
-      path.join(dataDirectoryPath, "project", "history"),
-      projectHistory,
-      { activity: true },
-    );
-    progress.done(stepStartedAt, `(${pluralize(projectHistory.length, "entry", "entries")})`);
 
     const setIndexes: Record<string, CatalogIndex> = Object.create(null);
     const changedPaths = options.changedPaths && [
@@ -3947,6 +3975,17 @@ export async function exportCatalog(
       setIndexes[execution.set || "root"] = built.index;
     }
 
+    const { historyIndex } = await context.getHistory();
+    stepStartedAt = progress.step("Writing project history");
+    const projectHistory = joinCommits(historyIndex.entries);
+    await writeHistoryPages(
+      writer,
+      path.join(dataDirectoryPath, "project", "history"),
+      projectHistory,
+      { activity: true },
+    );
+    progress.done(stepStartedAt, `(${pluralize(projectHistory.length, "entry", "entries")})`);
+
     stepStartedAt = progress.step("Writing manifest");
     if (testReport) {
       const statuses = [...testReport.specs.values()].map((spec) => spec.verification);
@@ -3961,7 +4000,7 @@ export async function exportCatalog(
       links,
       dev: options.dev ? { editors: devEditors, signature: exportSignature } : undefined,
       setIndexes,
-      history: context.historyIndex,
+      history: historyIndex,
       testReport,
     });
 
@@ -4107,7 +4146,9 @@ export async function createCatalogDevSession(
     : projectConfig.catalogDirectoryPath;
   const before = known || loadHistory(outputDirectoryPath);
   // Git works on it while the rest is found out
-  const history = getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath, before);
+  const history = getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath, {
+    known: before,
+  });
   const repositoryRootDirectoryPath = getRepositoryRootDirectoryPath(rootDirectoryPath);
   const repositorySourceRootDirectoryPath = getRepositorySourceRootDirectoryPath(rootDirectoryPath);
 

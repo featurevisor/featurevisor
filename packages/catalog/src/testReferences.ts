@@ -23,8 +23,16 @@ export function getTestOwner(test: Test): TestEntityReference | undefined {
   if ("schema" in test) return { type: "schema", key: test.schema, reason: "Own test spec" };
 }
 
+const knownReferences = new WeakMap<Test, TestEntityReference[]>();
+
 /** Static references describe authored expectations, not observed test coverage. */
 export function getTestReferences(test: Test): TestEntityReference[] {
+  let references = knownReferences.get(test);
+  if (!references) knownReferences.set(test, (references = computeTestReferences(test)));
+  return references;
+}
+
+function computeTestReferences(test: Test): TestEntityReference[] {
   const references: TestEntityReference[] = [];
   const owner = getTestOwner(test);
   if (owner) references.push(owner);

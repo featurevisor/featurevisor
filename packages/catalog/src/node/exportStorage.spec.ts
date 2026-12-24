@@ -425,6 +425,110 @@ describe("Catalog export storage integration", () => {
     },
   );
 
+  it("reads definitions while Git reads history, and writes nothing of it before it is there", async () => {
+    const { projectConfig, datasource, runtime } = fixture(root);
+    const entries = await datasource.listHistoryEntries();
+    datasource.listHistoryEntries.mockClear();
+    let finish: (value: typeof entries) => void = () => {};
+    datasource.listHistoryEntries.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    // Git answers only once every definition was read and Targets are worked out
+    const getMemberships = runtime.getCatalogTargetMemberships;
+    runtime.getCatalogTargetMemberships = async (...args) => {
+      expect(datasource.listHistoryEntries).toHaveBeenCalledTimes(1);
+      expect(datasource.readFeature).toHaveBeenCalled();
+      const memberships = await getMemberships(...args);
+      setTimeout(() => finish(entries), 20);
+      return memberships;
+    };
+    await exportCatalog(runtime, root, projectConfig, datasource, { copyAssets: false });
+    const output = projectConfig.catalogDirectoryPath;
+    const manifest: Manifest = readJSON(path.join(output, "data/manifest.json"));
+    expect(readLogical(output, manifest, "data/project/history/page-1.json").entries[0]).toEqual(
+      expect.objectContaining({ commit: "root-54" }),
+    );
+    const index = readLogical(output, manifest, "data/root/index.json");
+    expect(index.entities.feature[0].lastModified).toEqual(
+      expect.objectContaining({ commit: "root-54" }),
+    );
+  });
+
+  it("ends with Git's error when history cannot be read, however early that is known", async () => {
+    const { projectConfig, datasource, runtime } = fixture(root);
+    const unhandled = jest.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      datasource.listHistoryEntries.mockImplementation(async () => {
+        throw new Error("Git has no memory left");
+      });
+      const read = datasource.readFeature.getMockImplementation()!;
+      datasource.readFeature.mockImplementation(async (key: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return read(key);
+      });
+      const run = () =>
+        exportCatalog(runtime, root, projectConfig, datasource, { copyAssets: false });
+      await expect(run()).rejects.toThrow("Git has no memory left");
+      expect(
+        fs.existsSync(path.join(projectConfig.catalogDirectoryPath, "data/manifest.json")),
+      ).toBe(false);
+      // And with the definition's, when that is what is known first
+      datasource.readFeature.mockRejectedValue(new Error("Not a feature"));
+      await expect(run()).rejects.toThrow("Not a feature");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("follows a test that is edited between rebuilds, and keeps the others", async () => {
+    const { projectConfig, datasource, runtime } = fixture(root);
+    const session = await createCatalogDevSession(root, projectConfig, datasource, {
+      devEditors: [],
+    });
+    let expected = true;
+    const source = Object.assign(datasource, {
+      getEntityFingerprint: async (type: string, key: string) =>
+        `${type}/${key}\0${type === "test" ? expected : ""}`,
+      readTest: jest.fn(async () => ({
+        feature: featureKey,
+        assertions: [
+          {
+            matrix: { country: expected ? ["nl", "de"] : ["nl"] },
+            context: { country: "${{ country }}" },
+            expectedToBeEnabled: expected,
+          },
+        ],
+      })),
+    });
+    const output = projectConfig.catalogDirectoryPath;
+    const build = async () => {
+      const options = { copyAssets: false, devSession: session };
+      await exportCatalog(runtime, root, projectConfig, source, options);
+      const manifest: Manifest = readJSON(path.join(output, "data/manifest.json"));
+      const { tests } = readLogical(
+        output,
+        manifest,
+        "data/root/entities/feature/checkout/cart%20v2%25%C3%A9.json",
+      ) as EntityDetail;
+      const test = tests!.find((item) => "feature" in item)!;
+      return expandTestAssertions(test).map(({ assertion }) => [
+        assertion.context,
+        (assertion as { expectedToBeEnabled?: boolean }).expectedToBeEnabled,
+      ]);
+    };
+    const both = [
+      [{ country: "nl" }, true],
+      [{ country: "de" }, true],
+    ];
+    await expect(build()).resolves.toEqual(both);
+    await expect(build()).resolves.toEqual(both);
+    expect(source.readTest).toHaveBeenCalledTimes(1);
+    expected = false;
+    await expect(build()).resolves.toEqual([[{ country: "nl" }, false]]);
+    expect(source.readTest).toHaveBeenCalledTimes(2);
+  });
+
   it("rebuilds only changed sets and retains the other set's immutable storage", async () => {
     const { runtime, datasource, projectConfig, sets } = fixture(root, ["dev.eu", "production"]);
     const devSession = await createCatalogDevSession(root, projectConfig, datasource, {
