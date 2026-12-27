@@ -90,3 +90,42 @@ export function suggestMessage(files: UncommittedFile[]): string {
   const options = [tell(true), tell(false), `Change ${told.length} definitions`];
   return options.find((option) => option.length <= MOST_LETTERS)!;
 }
+
+/** A name for a branch as Git takes it, of whatever is typed for one. Nothing where none is left. */
+export function toBranchName(typed: string): string | undefined {
+  const name = typed
+    // What Git has a meaning for, and what cannot be seen
+    .replace(/[\s~^:?*[\]\\\p{Cc}]+|@\{|\.{2,}/gu, "-")
+    .split("/")
+    .map((part) => part.replace(/^[-.]+|(\.lock|[-.])+$/g, ""))
+    .filter(Boolean)
+    .join("/");
+  return name === "" || name === "@" ? undefined : name;
+}
+
+/** As long as the list of branches shows it whole */
+const LONGEST_NAME = 38;
+/** What a name that was cut off must not end with */
+const LEADS_ON = /(-(a|an|and|as|by|for|from|in|of|on|or|the|to|with))+$/;
+
+/** What a branch for a commit might be called: the same as the commit, said as a name */
+export function suggestBranch(message: string, taken: string[]): string | undefined {
+  const toName = (text: string) =>
+    toBranchName(
+      text
+        // A word that begins a sentence is one like any other, and a key stays as it is
+        .replace(/(?<![\p{L}\p{N}._-])\p{Lu}(?=\p{Ll}*(\s|$))/gu, (letter) => letter.toLowerCase())
+        .replace(/[^\p{L}\p{N}._]+/gu, "-"),
+    );
+  let name = toName(message);
+  // Of several things the first one says enough, and of a long one its first words
+  if (name && name.length > LONGEST_NAME) name = toName(message.split(/, | and /)[0]);
+  if (name && name.length > LONGEST_NAME) {
+    const cut = name.slice(0, LONGEST_NAME + 1).replace(/-[^-]*$/, "");
+    name = toBranchName(cut.slice(0, LONGEST_NAME).replace(LEADS_ON, ""));
+  }
+  if (!name) return undefined;
+  let free = name;
+  for (let count = 2; taken.includes(free); count++) free = `${name}-${count}`;
+  return free;
+}

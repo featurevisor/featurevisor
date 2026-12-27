@@ -91,6 +91,11 @@ html {
   scroll-padding-bottom: 6rem;
 }
 
+/* What is in it is in sight already, and would have the page scroll to its end */
+.save-bar * {
+  scroll-margin-bottom: -6rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .save-bar,
   .change-line,

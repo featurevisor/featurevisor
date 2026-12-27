@@ -1,7 +1,7 @@
 import type { EntityType } from "@featurevisor/types";
 
 import type { UncommittedFile } from "../repository";
-import { suggestMessage } from "./suggest";
+import { suggestBranch, suggestMessage, toBranchName } from "./suggest";
 
 function file(
   change: UncommittedFile["change"],
@@ -96,5 +96,43 @@ describe("the message that is suggested for a commit", () => {
     expect(suggestMessage([share(5, 10), spec])).toBe("Roll out checkout to 10% in production");
     expect(suggestMessage([spec])).toBe("Update test checkout");
     expect(suggestMessage([])).toBe("");
+  });
+});
+
+describe("a name for a branch", () => {
+  test("is what was typed, as far as Git takes it", () => {
+    const names = {
+      "checkout tweaks ": "checkout-tweaks",
+      "frodo/ABC-1": "frodo/ABC-1",
+      "a..b~c^d:e?f*g[h\\i": "a-b-c-d-e-f-g-h-i",
+      "-f": "f",
+      "/.hidden//x.lock/": "hidden/x",
+      "@{-1}": "1}",
+      länder: "länder",
+      "@": undefined,
+      " .. ": undefined,
+    };
+    for (const [typed, name] of Object.entries(names)) {
+      expect([typed, toBranchName(typed)]).toEqual([typed, name]);
+    }
+  });
+
+  test("is suggested by what the commit says", () => {
+    const names = {
+      "Roll out checkoutFlow to 12.5% in production, for germany": "roll-out-checkoutFlow-to-12.5",
+      "Roll out checkoutFlow to 20% in dev": "roll-out-checkoutFlow-to-20-in-dev",
+      "ABC-1: Reach a few more": "ABC-1-reach-a-few-more",
+      "Add a segment, update 2 features and a variable, and rename a feature": "add-a-segment",
+      "Say on every page of the checkout who it is that sells what is in there":
+        "say-on-every-page-of-the-checkout-who",
+      [`Add feature ${"x".repeat(60)}`]: "add-feature",
+      ["x".repeat(60)]: "x".repeat(38),
+      "": undefined,
+      "…": undefined,
+    };
+    for (const [message, name] of Object.entries(names)) {
+      expect([message, suggestBranch(message, [])]).toEqual([message, name]);
+    }
+    expect(suggestBranch("Add city", ["add-city", "add-city-2"])).toBe("add-city-3");
   });
 });

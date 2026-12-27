@@ -14,8 +14,9 @@ import {
 import { useCatalog, useRevision } from "../context/CatalogContext";
 import { joinWords } from "../environmentSets";
 import { isMac } from "../platform";
-import type { UncommittedFile } from "../repository";
+import type { RepositoryState, UncommittedFile } from "../repository";
 import { useDocumentTitle } from "../useDocumentTitle";
+import { BranchPicker, NextStep } from "./branch";
 import { definitionOf, execute, idOf, type Definition } from "./client";
 import { useOffer } from "./commands";
 import { Diff, readDiff } from "./diff";
@@ -37,39 +38,66 @@ function countKinds(files: UncommittedFile[]) {
     .join(", ");
 }
 
-/** In the top bar: that something of the project is not committed, and the way to it */
+/** In the top bar: the branch that is checked out, what of it is not committed, and the way there */
 export function Uncommitted() {
   const { state } = useCommitting();
   const navigate = useNavigate();
   useRepository(useRevision());
-  const files = state?.files ?? [];
-  useOffer(
-    "repository",
-    files.length > 0
+  const { files = [], branch, remote } = state ?? {};
+  const unpushed = remote?.unpushed ?? 0;
+  const icon = { kind: "history" } as const;
+  useOffer("repository", [
+    ...(files.length > 0
       ? [
           {
             label: `Commit ${plural(files.length, "file")}`,
-            icon: { kind: "history" },
+            icon,
             run: () => navigate(CHANGES_ROUTE),
           },
         ]
-      : [],
-  );
-  if (files.length === 0) return null;
+      : []),
+    ...(unpushed > 0
+      ? [
+          {
+            label: `Push ${plural(unpushed, "commit")} to ${remote!.name}`,
+            icon,
+            run: () => {
+              navigate(CHANGES_ROUTE);
+              void committing.push();
+            },
+          },
+        ]
+      : []),
+  ]);
+  if (!state) return null;
+  // What there is to do next, or else only where this is
+  const [count, what] = files.length > 0 ? [files.length, "uncommitted"] : [unpushed, "to push"];
   return (
     <NavLink
       to={CHANGES_ROUTE}
-      data-tip={[countKinds(files), state?.branch && `on ${state.branch}`]
-        .filter(Boolean)
-        .join(", ")}
+      data-tip={
+        files.length > 0 ? countKinds(files) : unpushed > 0 ? undefined : "Everything is committed"
+      }
       data-tip-side="bottom"
-      className="pressable mr-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui tabular-nums text-muted outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-raised aria-[current=page]:text-text pointer-coarse:h-10"
+      className="pressable mr-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui text-muted outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-raised aria-[current=page]:text-text pointer-coarse:h-10"
     >
-      <EditIcon name="commit" />
-      <span>
-        {files.length}
-        <span className="max-sm:sr-only"> uncommitted</span>
+      <EditIcon name="branch" />
+      <span
+        className={`max-w-28 truncate xl:max-w-48 ${count > 0 ? "max-lg:sr-only" : "max-sm:sr-only"}`}
+      >
+        {branch ?? "No branch"}
       </span>
+      {count > 0 && (
+        <>
+          <span aria-hidden="true" className="text-faint max-lg:hidden">
+            ·
+          </span>
+          <span className="tabular-nums text-text">
+            {count}
+            <span className="max-sm:sr-only"> {what}</span>
+          </span>
+        </>
+      )}
     </NavLink>
   );
 }
@@ -264,6 +292,19 @@ function Unsaved() {
   );
 }
 
+/** What there is to know once nothing is left to commit */
+function describeCommitted({ branch, remote }: RepositoryState) {
+  if (branch === undefined) return "No branch is checked out. Choose one before you go on.";
+  if (remote && remote.unpushed > 0) {
+    const [commits, are] = [
+      plural(remote.unpushed, "commit"),
+      remote.unpushed === 1 ? "is" : "are",
+    ];
+    return `${commits} ${are} not on ${remote.name} yet.`;
+  }
+  return "What you save from here on goes on this branch.";
+}
+
 export function ChangesPage() {
   const { state, isKnown, left } = useCommitting();
   const files = state?.files ?? [];
@@ -349,15 +390,15 @@ export function ChangesPage() {
       {files.length === 0 && (
         <EmptyState
           title="Everything is committed"
-          description={
-            state.unpushed
-              ? `${plural(state.unpushed, "commit")} on ${state.branch} ${state.unpushed === 1 ? "is" : "are"} not pushed yet.`
-              : "What you save from here on shows up here."
-          }
+          description={describeCommitted(state)}
           action={
-            <Link to="/history" className={BUTTON_CLASS}>
-              History
-            </Link>
+            <>
+              <BranchPicker className="max-w-72" />
+              <NextStep isPrimary />
+              <Link to="/history" className={BUTTON_CLASS}>
+                History
+              </Link>
+            </>
           }
         />
       )}

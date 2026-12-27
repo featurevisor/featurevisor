@@ -23,7 +23,8 @@ npx featurevisor catalog --editorial
 ```
 
 Where the project is in a Git repository, what was changed can be looked at and
-committed there as well. Nothing is pushed.
+committed there as well, on the branch that is checked out or on a new one.
+Commits stay on your machine until you push them, which can be done there too.
 
 This package contains the UI assets used by the CLI. See the guide for static exports and hosting.
 

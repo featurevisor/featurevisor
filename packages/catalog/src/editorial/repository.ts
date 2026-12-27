@@ -1,6 +1,7 @@
 import * as React from "react";
 
-import { askRepository, onWritten } from "./client";
+import type { RepositoryBranch } from "../repository";
+import { askRepository, onWritten, readBranches } from "./client";
 import { createCommitting } from "./committing";
 import { drafts } from "./state";
 
@@ -31,4 +32,21 @@ export function useRepository(revision: unknown) {
       document.removeEventListener("visibilitychange", onBack);
     };
   }, []);
+}
+
+/** All the branches there are, looked at again whenever the repository is */
+export function useBranches() {
+  const { state } = useCommitting();
+  const [branches, setBranches] = React.useState<RepositoryBranch[]>([]);
+  React.useEffect(() => {
+    let isActive = true;
+    readBranches().then(
+      (found) => isActive && setBranches(found),
+      () => undefined,
+    );
+    return () => {
+      isActive = false;
+    };
+  }, [state]);
+  return branches;
 }

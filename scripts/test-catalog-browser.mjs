@@ -3519,6 +3519,10 @@ async function runEditorial() {
     writeFileSync(file("features", "checkout.yml"), written);
     git("add", "--all");
     git("commit", "--quiet", "--message=Start");
+    const remote = join(temporary, "editorial-remote.git");
+    git("init", "--quiet", "--bare", "--initial-branch=main", remote);
+    git("remote", "add", "origin", remote);
+    git("push", "--quiet", "origin", "main");
     writeFileSync(
       file("features", "checkout.yml"),
       written.replace("percentage: 10", "percentage: 20"),
@@ -3555,6 +3559,24 @@ async function runEditorial() {
     assert.equal(git("rev-list", "--count", "HEAD"), "1");
     rmSync(hook);
 
+    // On a branch of its own, called as the commit is unless something else is typed
+    const branch = () => git("branch", "--show-current");
+    const branches = "[data-commits] button[aria-haspopup]";
+    await click(branches);
+    await waitFor(has("New branch"));
+    await press("Enter");
+    await waitFor(has("Switched to the new branch roll-out-checkout-to-20"));
+    assert.equal(branch(), "roll-out-checkout-to-20");
+    await commit("Undo");
+    await waitFor("document.querySelector(" + json(branches) + ").innerText.includes('main')");
+    assert.equal(git("branch", "--format=%(refname:short)"), "main");
+    await click(branches);
+    await waitFor(has("New branch"));
+    await type("frodo/reach more");
+    await press("Enter");
+    await waitFor(has("Switched to the new branch frodo/reach-more"));
+    assert.equal(branch(), "frodo/reach-more");
+
     // What is suggested is typed over, and Enter goes on to say why
     await evaluate(message + ".focus()");
     await type("ABC-1: Reach more of them");
@@ -3573,7 +3595,26 @@ async function runEditorial() {
     await commit("Commit 2 files");
     await waitFor(has("Everything is committed"));
     assert.equal(git("status", "--porcelain"), "");
-    assert.equal(await evaluate("document.querySelector(" + json(uncommitted) + ")"), null);
+
+    // Only then it goes anywhere else, and to a branch of the same name
+    const there = (name) => git("--git-dir", remote, "rev-parse", name);
+    assert.equal(there("main"), git("rev-parse", "main"));
+    await commit("Push 1");
+    await waitFor(has("Pushed 1 commit to origin"));
+    assert.equal(there("frodo/reach-more"), git("rev-parse", "HEAD"));
+    assert.equal(there("main"), git("rev-parse", "HEAD~1"));
+    assert.equal(
+      await evaluate("document.querySelector(" + json(uncommitted) + ").innerText"),
+      "frodo/reach-more",
+    );
+
+    // Back to where it began, with the files as they were there
+    await click("main button[aria-haspopup]");
+    await waitFor(has("New branch") + " || " + has("frodo/reach-more"));
+    await type("main");
+    await press("Enter");
+    await waitFor(has("Switched to main"));
+    await until(async () => read("features", "checkout.yml") === written, "Files of main");
     assert.deepEqual(await evaluate("window.__errors"), []);
   } catch (error) {
     throw new Error(error.message + "\n" + output, { cause: error });

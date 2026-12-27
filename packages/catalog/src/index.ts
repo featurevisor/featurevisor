@@ -4,6 +4,7 @@ export { createQueryPlugin, runQuery, type QueryIO, type QueryRuntime } from "./
 export { parseFql, type FqlProject } from "./query/fql";
 export { fqlReferences, type FqlReference } from "./query/references";
 export type {
+  RepositoryBranch,
   RepositoryRequest,
   RepositoryResponse,
   RepositoryState,

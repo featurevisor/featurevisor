@@ -14,6 +14,7 @@ import { hashText } from "../instructions/hash";
 import { placeOf } from "../instructions/place";
 import { unifiedDiff } from "../rewrite/diff";
 import type { Git } from "./git";
+import { readRemote } from "./remote";
 
 /** What the repository has, along with what it takes to commit it */
 export interface Repository {
@@ -50,7 +51,6 @@ const literal = (file: string) => `:(top,literal)${file}`;
 /** The status of some of the project, as `git status --porcelain=v2 -z` prints it */
 function parseStatus(output: string) {
   let branch: string | undefined;
-  let unpushed: number | undefined;
   const changed = new Map<string, Changed>();
   const add = (file: string, more: Omit<Changed, "file">) =>
     changed.set(file, { ...changed.get(file), ...more, file });
@@ -58,8 +58,6 @@ function parseStatus(output: string) {
     if (record.startsWith("# branch.head ")) {
       const name = record.slice("# branch.head ".length);
       if (name !== "(detached)") branch = name;
-    } else if (record.startsWith("# branch.ab ")) {
-      unpushed = Number(/\+(\d+)/.exec(record)?.[1]);
     } else if (record[0] === "?") add(record.slice(2), { isUntracked: true });
     else if (record[0] === "1" || record[0] === "u") {
       // What says something of the file stands before it, and only the file may have spaces
@@ -72,7 +70,7 @@ function parseStatus(output: string) {
       });
     }
   }
-  return { branch, unpushed, changed };
+  return { branch, changed };
 }
 
 /** What Git has by these names, all of it asked for at once */
@@ -246,6 +244,7 @@ export async function readRepository(
       "status",
       "--porcelain=v2",
       "--branch",
+      "--no-ahead-behind",
       "-z",
       "--no-renames",
       `--untracked-files=${untracked}`,
@@ -257,7 +256,7 @@ export async function readRepository(
     status("normal", [prefix]),
   ]);
   if (!ofDefinitions.ok) return undefined;
-  const { branch, unpushed, changed } = parseStatus(ofDefinitions.output.toString("utf8"));
+  const { branch, changed } = parseStatus(ofDefinitions.output.toString("utf8"));
 
   const identify = createIdentify(config);
   const isWithin = (file: string, directory: string) => `${file}/`.startsWith(`${directory}/`);
@@ -271,8 +270,9 @@ export async function readRepository(
     )
     .map(toProject);
 
-  const blobs = await readBlobs(git, [
-    ...new Set([...changed.values()].flatMap(({ blob }) => blob ?? [])),
+  const [blobs, remote] = await Promise.all([
+    readBlobs(git, [...new Set([...changed.values()].flatMap(({ blob }) => blob ?? []))]),
+    branch === undefined ? undefined : readRemote(git, branch),
   ]);
   const found: Found[] = [];
   for (const each of changed.values()) {
@@ -357,14 +357,11 @@ export async function readRepository(
   const blocked =
     conflicted.length > 0
       ? `Git has conflicts in ${conflicted.map(({ file }) => toProject(file)).join(" and ")}. Settle them first.`
-      : (underway?.[1] ??
-        (branch === undefined
-          ? "No branch is checked out, so a commit could get lost. Switch to one first."
-          : undefined));
+      : underway?.[1];
   return {
     state: {
       ...(branch !== undefined && { branch }),
-      ...(unpushed !== undefined && { unpushed }),
+      ...(remote && { remote }),
       ...(blocked !== undefined && { blocked }),
       files,
       others,

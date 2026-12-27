@@ -435,7 +435,9 @@ export function OptionList(props: {
   options: Option[];
   chosen?: string[];
   onChoose: (value: string) => void;
-  create?: (typed: string) => string | undefined;
+  create?: (typed: string) => React.ReactNode;
+  /** What is likely to be made, which comes first for as long as nothing is typed */
+  suggested?: string;
   /** Offered besides once something is typed, where they are too many to be read through */
   listDeeper?: () => Option[];
   /** As wide as what is said of any of them may need, for one of several lists in one place */
@@ -472,10 +474,14 @@ export function OptionList(props: {
       (option.label ?? option.value).toLowerCase().startsWith(words[0]) ? 0 : 1;
     return words.length > 0 ? matches.sort((a, b) => starts(a) - starts(b)) : matches;
   }, [props.options, deeper, typed]);
-  const made = typed.trim() && !options.some(({ value }) => value === typed.trim());
-  const create = made ? props.create?.(typed.trim()) : undefined;
+  const wanted = typed.trim() || props.suggested;
+  const made = wanted && !options.some(({ value }) => value === wanted);
+  const create = made ? props.create?.(wanted) : undefined;
   const shown = found.slice(0, MOST_OPTIONS);
   const count = shown.length + (create ? 1 : 0);
+  // Where the one to make stands, and with it where the others begin
+  const at = isTyped ? shown.length : 0;
+  const first = create && at === 0 ? 1 : 0;
   const active = Math.min(position, count - 1);
   // Names alone need little, and what is told from others by a description has room to be read
   const isDescribed = React.useMemo(
@@ -488,11 +494,12 @@ export function OptionList(props: {
   }, [active]);
 
   const choose = (index: number) => {
-    const value = index < shown.length ? shown[index]?.value : create && typed.trim();
+    const option = create && index === at ? undefined : shown[index - first];
+    const value = create && index === at ? wanted : option?.value;
     if (value === undefined) return;
     props.onChoose(value);
     setTyped("");
-    if (shown[index]?.isMode) setPosition(0);
+    if (option?.isMode) setPosition(0);
   };
   const optionProps = (index: number) => ({
     id: `${id}-${index}`,
@@ -505,6 +512,13 @@ export function OptionList(props: {
       index === active ? "bg-raised text-text" : "text-muted"
     }`,
   });
+
+  const making = create && (
+    <div aria-selected={false} {...optionProps(at)}>
+      <Icon name="plus" className="h-3.5 w-3.5 text-faint" />
+      {create}
+    </div>
+  );
 
   return (
     <div
@@ -575,10 +589,11 @@ export function OptionList(props: {
         aria-label={props.label}
         className="max-h-72 overflow-y-auto overscroll-contain p-1"
       >
+        {first === 1 && making}
         {shown.map((option, index) => {
           const isChosen = chosen.includes(option.value);
           return (
-            <div key={option.value} aria-selected={isChosen} {...optionProps(index)}>
+            <div key={option.value} aria-selected={isChosen} {...optionProps(index + first)}>
               {option.kind && <KindIcon kind={option.kind} className="h-3.5 w-3.5 text-faint" />}
               {option.icon && <EditIcon name={option.icon} className="h-3.5 w-3.5 text-faint" />}
               {/* What it says of itself gives way to its name, down to nothing */}
@@ -594,12 +609,7 @@ export function OptionList(props: {
             </div>
           );
         })}
-        {create && (
-          <div aria-selected={false} {...optionProps(shown.length)}>
-            <Icon name="plus" className="h-3.5 w-3.5 text-faint" />
-            {create}
-          </div>
-        )}
+        {first === 0 && making}
         {count === 0 && (
           <p className="px-2 py-5 text-center text-ui text-muted">
             {options.length === 0 ? props.empty || "Nothing to choose from" : "Nothing matches"}

@@ -1,0 +1,26 @@
+import type { RepositoryResponse } from "@featurevisor/catalog";
+
+import type { Git, GitAnswer } from "./git";
+
+/** What came of something that was asked of the repository */
+export type Outcome = Pick<RepositoryResponse, "committed" | "error">;
+
+/** What a hook prints may be more than anybody reads, and its last words say what went wrong */
+const MOST_SAID = 8000;
+
+export function refuse(message: string, answer?: GitAnswer): Outcome {
+  const output = answer?.said
+    // Without what colours it in a terminal
+    .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
+    .replace(/.*\r(?!\n)/g, "")
+    .trim();
+  return { error: { message, ...(output && { output: output.slice(-MOST_SAID) }) } };
+}
+
+/** The commit that is checked out, which a new repository has none of */
+export async function readHead(git: Git) {
+  const { ok, output } = await git(["rev-parse", "--verify", "--quiet", "HEAD"]);
+  return ok ? output.toString("utf8").trim() : undefined;
+}
+
+export const NO_BRANCH = "No branch is checked out, so a commit could get lost.";

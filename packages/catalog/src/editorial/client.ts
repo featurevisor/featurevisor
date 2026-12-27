@@ -8,7 +8,7 @@ import type {
 } from "@featurevisor/types";
 
 import { getCatalogBasePath } from "../basePath";
-import type { RepositoryRequest, RepositoryResponse } from "../repository";
+import type { RepositoryBranch, RepositoryRequest, RepositoryResponse } from "../repository";
 import { inPlainWords } from "./plainWords";
 
 /** A definition, in the set it is in where the project has sets */
@@ -67,6 +67,12 @@ export async function askRepository(request?: RepositoryRequest): Promise<Reposi
     },
   );
   return answer.json();
+}
+
+/** Every branch that the repository of the project has, here or on a remote */
+export async function readBranches(): Promise<RepositoryBranch[]> {
+  const answer = await fetch(`${getCatalogBasePath()}repository?branches`);
+  return ((await answer.json()) as RepositoryResponse).branches ?? [];
 }
 
 /** One place is told one thing at a time, as what is written there next may settle the others */

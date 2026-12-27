@@ -27,8 +27,14 @@ export interface UncommittedFile {
 export interface RepositoryState {
   /** The branch that a commit would be on. Without one nothing can be committed. */
   branch?: string;
-  /** How many commits the branch has that are not pushed, where it is pushed anywhere */
-  unpushed?: number;
+  /** Where the branch is pushed to, in a repository that has such a place */
+  remote?: {
+    name: string;
+    /** Whether the branch is there already, as far as is known here */
+    isPushed: boolean;
+    /** How many commits it has that are not there */
+    unpushed: number;
+  };
   /** Why nothing can be committed as things are */
   blocked?: string;
   files: UncommittedFile[];
@@ -36,15 +42,34 @@ export interface RepositoryState {
   others: string[];
 }
 
+export interface RepositoryBranch {
+  name: string;
+  /** The remote that has it, where it is not here yet */
+  remote?: string;
+}
+
+/** One of these at a time */
 export interface RepositoryRequest {
   commit?: { message: string; files: Array<Pick<UncommittedFile, "file" | "hash">> };
   /** Takes back a commit that was made here, by its hash, and leaves its files as they are */
   undo?: string;
+  /** Checks out a branch, along with whatever is not committed */
+  branch?: {
+    name: string;
+    /** Makes it first, from what is checked out */
+    isNew?: boolean;
+    /** Removes the one that was made here, which is how making it is taken back */
+    remove?: string;
+  };
+  /** Pushes this branch, which has to be the one that is checked out, to one of the same name */
+  push?: string;
 }
 
 export interface RepositoryResponse {
   /** Nothing where the project is in no repository */
   repository?: RepositoryState;
+  /** The latest first, those that are only on a remote after all others, where that was asked for */
+  branches?: RepositoryBranch[];
   /** The hash of the commit that was made */
   committed?: string;
   error?: {

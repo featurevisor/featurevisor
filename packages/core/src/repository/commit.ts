@@ -1,30 +1,12 @@
-import type { RepositoryResponse, UncommittedFile } from "@featurevisor/catalog";
+import type { UncommittedFile } from "@featurevisor/catalog";
 
-import type { Git, GitAnswer } from "./git";
+import type { Git } from "./git";
+import { NO_BRANCH, readHead, refuse, type Outcome } from "./outcome";
 import type { Repository } from "./read";
-
-type Outcome = Pick<RepositoryResponse, "committed" | "error">;
 
 /** A list of paths as Git reads one from its input, however many and whatever is in their names */
 const FROM_INPUT = ["--pathspec-from-file=-", "--pathspec-file-nul"];
 const toInput = (paths: string[]) => paths.map((path) => `:(top,literal)${path}`).join("\0");
-
-/** What a hook prints may be more than anybody reads, and its last words say what went wrong */
-const MOST_SAID = 8000;
-
-function refuse(message: string, answer?: GitAnswer): Outcome {
-  // Without what colours it in a terminal
-  const output = answer?.said
-    .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
-    .replace(/.*\r(?!\n)/g, "")
-    .trim();
-  return { error: { message, ...(output && { output: output.slice(-MOST_SAID) }) } };
-}
-
-const readHead = async (git: Git) => {
-  const { ok, output } = await git(["rev-parse", "--verify", "--quiet", "HEAD"]);
-  return ok ? output.toString("utf8").trim() : undefined;
-};
 
 /**
  * Commits files as they are in the project, and nothing else, also where something else is staged.
@@ -37,6 +19,7 @@ export async function commitFiles(
   wanted: Array<Pick<UncommittedFile, "file" | "hash">>,
 ): Promise<Outcome> {
   if (state.blocked !== undefined) return refuse(state.blocked);
+  if (state.branch === undefined) return refuse(NO_BRANCH);
   if (message.trim() === "") return refuse("A commit needs a message.");
   if (wanted.length === 0) return refuse("Choose at least one file to commit.");
   const changed = wanted.filter(
@@ -61,7 +44,7 @@ export async function commitFiles(
   const answer = await write(["commit", "--only", `--message=${message}`], chosen);
   if (!answer.ok) {
     if (added.length > 0) await write(["rm", "--cached", "--force", "--quiet"], added);
-    return refuse("Nothing was committed. This is what Git and its hooks had to say.", answer);
+    return refuse("Nothing was committed, as Git or one of its hooks did not take it.", answer);
   }
   return { committed: await readHead(git) };
 }

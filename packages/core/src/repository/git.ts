@@ -11,6 +11,8 @@ export interface GitOptions {
   input?: string;
   /** It changes the repository, so it may wait for hooks, and for the locks that Git takes */
   writes?: boolean;
+  /** Nothing it runs may ask in the terminal of whoever started this, as SSH would for a password */
+  isApart?: boolean;
 }
 
 export type Git = (args: string[], options?: GitOptions) => Promise<GitAnswer>;
@@ -23,7 +25,7 @@ const LEFT_OPEN_MS = 500;
 
 /** Runs Git in a directory without waiting for it, and without a terminal that it could ask in */
 export function createGit(directory: string): Git {
-  return (args, { input = "", writes = false } = {}) =>
+  return (args, { input = "", writes = false, isApart = false } = {}) =>
     new Promise((resolve) => {
       const child = spawn("git", args, {
         cwd: directory,
@@ -34,6 +36,8 @@ export function createGit(directory: string): Git {
           ...(!writes && { GIT_OPTIONAL_LOCKS: "0" }),
         },
         timeout: writes ? WRITE_MS : READ_MS,
+        // In a session of its own there is no terminal to find
+        detached: isApart,
       });
       const output: Buffer[] = [];
       const said: Buffer[] = [];
