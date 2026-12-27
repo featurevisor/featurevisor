@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "build": "lerna run build",
-    "test": "lerna run test && npm run test:skills",
+    "test": "lerna run test --no-bail && npm run test:skills",
     "test:skills": "node --test skills/tests/*.test.mjs",
     "test:react-minimum": "node scripts/test-react-minimum.mjs",
     "test:vue-minimum": "node scripts/test-vue-minimum.mjs",

@@ -44,15 +44,13 @@ jobs:
       - name: Build
         run: make build
 
+      # Tests ran on the pull request (checks.yml), and are not run again here. These two are
+      # quick, and catch two pull requests that pass alone and not together.
       - name: Lint
         run: make lint
 
       - name: Typecheck
         run: make typecheck
-
-      - name: Test
-        # Slower checks run locally through `make check` before releasing.
-        run: make test
 
       - name: Bump version
         # Conventional commits choose each bump: fix is a patch, feat a minor, and a ! header

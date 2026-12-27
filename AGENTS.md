@@ -17,8 +17,9 @@ make typecheck
 make format
 ```
 
-CI runs install, build, lint, typecheck and test. `make check` adds the slower
-checks listed in the Makefile, and runs before publishing. Build packages
+CI runs install, build, lint, typecheck and test on a pull request. Publishing
+does not test again. `make check` adds the slower checks listed in the Makefile,
+and runs before publishing. Build packages
 before checks that import their output, and never rebuild one while such a
 check runs.
 
