@@ -4,6 +4,7 @@ import { preferExpressions } from "../conditionView";
 import { useRevision } from "../context/CatalogContext";
 import type { Editorial } from "../editable";
 import "./editorial.css";
+import { endWalk, onArrive, onArrowKey } from "./arrows";
 import { GivenControl, MutationControl } from "./changes";
 import { AssertionControl, EmbedControl, SelectionControl } from "./records";
 import { ClipboardLayer } from "./clipboard";
@@ -43,6 +44,16 @@ function Provider(props: { children: React.ReactNode }) {
 }
 
 function Page(props: { children?: React.ReactNode }) {
+  React.useEffect(() => {
+    document.addEventListener("keydown", onArrowKey);
+    document.addEventListener("focusin", onArrive);
+    document.addEventListener("pointerdown", endWalk);
+    return () => {
+      document.removeEventListener("keydown", onArrowKey);
+      document.removeEventListener("focusin", onArrive);
+      document.removeEventListener("pointerdown", endWalk);
+    };
+  }, []);
   return (
     <div className="flex min-h-[calc(100vh-7.25rem)] flex-col">
       <div className="flex-1">{props.children}</div>

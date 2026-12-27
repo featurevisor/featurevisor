@@ -33,3 +33,12 @@ export function getFreeName(wanted: string, taken: string[]) {
   while (taken.includes(`${stem}-${count}`)) count++;
   return `${stem}-${count}`;
 }
+
+/**
+ * A name is one word, and a space typed in it is most likely meant as a dash. Which item a path is
+ * about is said in brackets by any words there are: `sections[title=For you].limit`.
+ */
+export const toName = (text: string) =>
+  text.replace(/\s+/g, (space, at: number) =>
+    text.lastIndexOf("[", at) > text.lastIndexOf("]", at) ? space : "-",
+  );

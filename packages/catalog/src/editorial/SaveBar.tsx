@@ -180,16 +180,37 @@ export function SaveBar() {
         event.preventDefault();
         if (now.definitions.length > 0) void now.save(now.definitions);
       } else if (key === "z") {
-        // A field takes back its own letters
-        if ((event.target as Element).closest?.("input, textarea")) return;
+        // A field takes back its own letters, for as long as there are any
+        if (hasOwn(event.target, event.shiftKey)) return;
         event.preventDefault();
         // Also with nothing unsaved, as what was saved or discarded can be gone back from
         if (event.shiftKey) drafts.redo(getOpened());
         else drafts.undo(getOpened());
       }
     }
+    // What a field said before anything was typed in it
+    let entered: { field: EventTarget | null; text: string } | undefined;
+    const getText = (field: EventTarget | null) =>
+      field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement
+        ? field.value
+        : undefined;
+    const onFocusIn = () => (entered = undefined);
+    const onBeforeInput = ({ target: field }: InputEvent) => {
+      const text = getText(field);
+      if (entered?.field !== field && text !== undefined) entered = { field, text };
+    };
+    const hasOwn = (field: EventTarget | null, isRedo: boolean) =>
+      getText(field) !== undefined &&
+      (Boolean((field as Element).closest("dialog, [aria-modal]")) ||
+        (entered?.field === field && (isRedo || entered.text !== getText(field))));
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("beforeinput", onBeforeInput);
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("beforeinput", onBeforeInput);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   const group = "Unsaved changes";

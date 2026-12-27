@@ -40,6 +40,7 @@ import { getFirstValue, type Read, type Schema } from "./schemas";
 import { Grip, useSortable } from "./sortable";
 import { useField, useOpened, useReached, useRead, useShown } from "./state";
 import { NameInput } from "./texts";
+import { takeValue, useClip } from "./clipboard";
 import { useAdder, ValueFrame, ValueInput } from "./valueEditor";
 import { RemoveButton } from "./valueInputs";
 import { changeAt, equal, stepOf, type Value } from "./values";
@@ -228,8 +229,18 @@ function GivenArea(
     before.current = amended ? undefined : known;
   };
 
+  const { place: clip } = useClip({
+    at: valueAt,
+    label,
+    take: (piece, isItem) => {
+      const taken = takeValue(value, schema, read, label, say)(piece, isItem);
+      return taken && { ...taken, run: () => (taken.run(), { at: valueAt }) };
+    },
+  });
+
   return (
     <EditArea
+      {...clip}
       label={isWhole ? `Edit ${label}` : "Edit these changes"}
       field={said.field}
       // One without any does not say what it is for

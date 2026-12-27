@@ -446,6 +446,7 @@ export function CodeEditor(props: {
   return (
     <div
       ref={boxRef}
+      data-code=""
       className={`group/code relative ${props.className ?? "card transition-colors focus-within:border-accent"}`}
       style={numbered ? ({ "--digits": digits } as React.CSSProperties) : undefined}
     >

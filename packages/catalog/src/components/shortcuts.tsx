@@ -131,7 +131,8 @@ export function KeyboardShortcuts(props: {
                 ))}
               </dl>
               <p className="mt-2 text-xs leading-5 text-faint">
-                What is pointed at is what is copied, and where something is pasted.
+                What is pointed at, or has the keyboard, is what is copied or moved, and is where
+                something is pasted.
               </p>
             </section>
           )}

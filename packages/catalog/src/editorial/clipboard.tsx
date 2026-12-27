@@ -5,7 +5,6 @@ import { copyText } from "../components/copyButton";
 import type { Listed, Path } from "../editable";
 import { getLastKey, isMac } from "../platform";
 import { getFreeName, getNames } from "./names";
-import { getFormat } from "./outline";
 import { canHaveOverrides } from "./ownSettings";
 import type { Action, Option } from "./parts";
 import {
@@ -21,7 +20,7 @@ import {
   writePiece,
 } from "./pieces";
 import { getValueKind, resolveSchema, type Read, type Schema } from "./schemas";
-import { drafts, useChange, useLocate, useRead } from "./state";
+import { drafts, useChange, useFormat, useRead } from "./state";
 import { isObject, type Value } from "./values";
 
 /*
@@ -39,22 +38,27 @@ export interface Taken {
 }
 
 interface Outcome {
-  /** Where it is now, and how many there are of it */
+  /** Where it is now, by its place in the file or on the page, and how many there are of it */
   at?: Path;
+  find?: () => Element | null | undefined;
   count?: number;
   /** What was left out, as there is nothing of that name here */
   missing?: string[];
 }
 
 interface Clip {
-  at: Path;
+  /** Where it is in the file, where it is not an item of a value that is open */
+  at?: Path;
   /** What it is called, after “Copied” */
   label: string;
   /** What there is to copy, where that is anything */
   read?: () => unknown;
   /** Without it, where it can be taken away */
   remove?: () => void;
-  take?: (piece: unknown) => Taken | undefined;
+  /** What it makes of something, which may have been copied as one or more items of a list */
+  take?: (piece: unknown, isItem: boolean) => Taken | undefined;
+  /** Whether one more of it can stand after it, which a setting cannot */
+  canRepeat?: boolean;
   /** At the end of a list, which something goes into wherever on the page it is pasted */
   isList?: boolean;
   format: () => "yml" | "json" | undefined;
@@ -67,7 +71,10 @@ const toId = (at: Path) => at.join("\u0000");
 interface Copied {
   label: string;
   piece: unknown;
+  text: string;
+  isItem: boolean;
 }
+
 /** What is said beside the pointer or the keyboard, and what it is about */
 interface Said {
   text?: string;
@@ -80,6 +87,7 @@ function createStore<State>() {
   let state: State | undefined;
   const listeners = new Set<() => void>();
   return {
+    get: () => state,
     set(next: State | undefined) {
       state = next;
       listeners.forEach((listener) => listener());
@@ -120,8 +128,9 @@ function getArea(first: Element, last = first) {
 function copy(id: string, clip: Clip, isByKeyboard: boolean, isCut = false) {
   const piece = clip.read?.();
   if (piece === undefined) return;
+  const text = writePiece(piece, clip.format());
   const onCopied = () => {
-    copied.set({ label: clip.label, piece });
+    copied.set({ label: clip.label, piece, text, isItem: !clip.at });
     const element = findElement(id);
     said.set({
       ...getOrigin(isByKeyboard),
@@ -131,36 +140,40 @@ function copy(id: string, clip: Clip, isByKeyboard: boolean, isCut = false) {
     });
     if (isCut) clip.remove?.();
   };
-  void copyText(writePiece(piece, clip.format())).then(onCopied, () =>
+  void copyText(text).then(onCopied, () =>
     drafts.setNotice({ text: `The browser did not copy ${clip.label}`, tone: "danger" }),
   );
 }
 
 /** What was pasted and is still to be drawn, which is shown where it came to once it is */
-let arriving: { id: string; count: number; isByKeyboard: boolean } | undefined;
+let arriving: (Required<Pick<Outcome, "find" | "count">> & { isByKeyboard: boolean }) | undefined;
 
 function paste(taken: Taken, isByKeyboard: boolean) {
-  const { at, count = 1, missing = [] } = taken.run();
+  const { at, find = at && (() => findAt(at)), count = 1, missing = [] } = taken.run();
   if (missing.length > 0) {
     drafts.setNotice({
-      text: at
+      text: find
         ? `Pasted without ${joinNames(missing)}, which this feature does not have`
         : `This feature has no ${joinNames(missing, "or")}`,
       tone: "danger",
     });
   }
-  if (!at) return;
-  arriving = { id: toId(at), count, isByKeyboard };
+  if (!find) return;
+  arriving = { find, count, isByKeyboard };
   // It may be there already, where it took the place of another
   setTimeout(arrive);
 }
 
+function findAt(at: Path) {
+  const isThere = (clip: Clip) => !clip.isList && clip.at && toId(clip.at) === toId(at);
+  const [id] = [...clips].find(([, clip]) => isThere(clip)) ?? [];
+  return id && findElement(id);
+}
+
 function arrive() {
-  if (!arriving) return;
-  const { id, count, isByKeyboard } = arriving;
-  const [key] = [...clips].find(([, clip]) => toId(clip.at) === id && !clip.isList) ?? [];
-  const element = key && findElement(key);
-  if (!element) return;
+  const element = arriving?.find();
+  if (!arriving || !element) return;
+  const { count, isByKeyboard } = arriving;
   arriving = undefined;
   const isOutOfView = (y: number) => y < 0 || y > window.innerHeight;
   const { top: above, bottom: below } = element.getBoundingClientRect();
@@ -171,13 +184,21 @@ function arrive() {
     last = last.nextElementSibling;
   }
   said.set({ x: 0, y: 0, around: getArea(element, last) });
-  if (!isByKeyboard) return;
+  // One that is open has the keyboard in it by itself
+  if (!isByKeyboard || element.contains(document.activeElement)) return;
   // Its own menu, rather than that of something in it
   [...element.querySelectorAll<HTMLElement>("[aria-haspopup=menu]")]
     .find((button) => button.closest("[data-clip]") === element)
     ?.focus({ preventScroll: true });
 }
 
+/** One more of what is pointed at, after it, whatever was copied before */
+function repeat(clip: Clip, isByKeyboard: boolean) {
+  const taken = clip.take?.(clip.read?.(), !clip.at);
+  if (taken) paste(taken, isByKeyboard);
+}
+
+export const DUPLICATE_KEYS = isMac() ? "⇧⌥↓" : "Shift Alt ↓";
 const COPY_KEYS = isMac() ? "⌘C" : "Ctrl C";
 const PASTE_KEYS = isMac() ? "⌘V" : "Ctrl V";
 
@@ -187,22 +208,19 @@ const PASTE_KEYS = isMac() ? "⌘V" : "Ctrl V";
  */
 export function useClip(props: Omit<Clip, "format">) {
   const id = React.useId();
-  const locate = useLocate();
+  const format = useFormat();
   const held = copied.use();
-  const clip: Clip = {
-    ...props,
-    format: () => getFormat(drafts.get(locate(props.at).definition)?.file?.path),
-  };
+  const clip: Clip = { ...props, format };
   const latest = React.useRef(clip);
   React.useEffect(() => {
     latest.current = clip;
     clips.set(id, clip);
     // Once every other row knows where it has moved to
-    if (arriving?.id === toId(props.at)) setTimeout(arrive);
+    if (arriving) setTimeout(arrive);
   });
   React.useEffect(() => () => void clips.delete(id), [id]);
 
-  const taken = held && props.take?.(held.piece);
+  const taken = held && props.take?.(held.piece, held.isItem);
   const isByKeyboard = () => getLastKey() !== undefined;
   const actions: Action[] = [
     ...(props.read
@@ -220,6 +238,74 @@ export function useClip(props: Omit<Clip, "format">) {
       : []),
   ];
   return { place: { "data-clip": id }, actions };
+}
+
+/**
+ * An item of a list that is open to be changed: a row of a table, or whatever else stands there.
+ * It is copied as its list has it, so that it is one more of any other list of its kind.
+ */
+export function useItemClip(props: {
+  label: string;
+  read: () => unknown;
+  remove?: () => void;
+  /** Puts something after it, where that is of its kind */
+  insert: (piece: unknown) => { count: number; run: () => void } | undefined;
+}) {
+  const { insert, ...clip } = props;
+  const { place } = useClip({
+    ...clip,
+    canRepeat: true,
+    take: (piece) => {
+      const found = insert(piece);
+      if (!found) return undefined;
+      return {
+        label: found.count === 1 ? "an item" : `${found.count} items`,
+        run: () => {
+          found.run();
+          const find = () => findElement(place["data-clip"])?.nextElementSibling;
+          return { find, count: found.count };
+        },
+      };
+    },
+  });
+  return place;
+}
+
+/** The items there are in what is pasted, where all of them are of the kind that a list has */
+export function toItems(piece: unknown, schema: Schema | undefined, read: Read, like: unknown) {
+  const isLike = (each: unknown) =>
+    schema ? isValueOf(schema, each, read) : isObject(each) === isObject(like);
+  const items = Array.isArray(piece) ? (piece as unknown[]) : [piece];
+  return items.length > 0 && items.every(isLike) ? items : undefined;
+}
+
+/** What a value as a whole makes of what is pasted: it is that from now on, or has it as well */
+export function takeValue(
+  value: unknown,
+  schema: Schema | undefined,
+  read: Read,
+  label: string,
+  say: (next: unknown) => void,
+) {
+  return (
+    piece: unknown,
+    isItem: boolean,
+  ): (Omit<Taken, "run"> & { run: () => void }) | undefined => {
+    const list = resolveSchema(schema, read);
+    if (Array.isArray(value) && (isItem || !Array.isArray(piece))) {
+      const items = toItems(piece, list?.items as Schema | undefined, read, value[0]);
+      return (
+        items && {
+          label: items.length === 1 ? "an item" : `${items.length} items`,
+          detail: `At the end of ${label}`,
+          run: () => say([...(value as unknown[]), ...items]),
+        }
+      );
+    }
+    return !isItem && isValueOf(schema, piece, read)
+      ? { label: `as the ${label}`, run: () => say(piece) }
+      : undefined;
+  };
 }
 
 const PASTE = "\u0000paste";
@@ -337,6 +423,17 @@ const isInField = (target: EventTarget | null) =>
   target instanceof Element &&
   Boolean(target.closest("input, textarea, select, [contenteditable]"));
 
+/**
+ * Whether a field is one of an item's, with nothing selected in it. The keys then have no text to
+ * act on, and are for the whole item, as they are for a whole line in an editor of code.
+ */
+const isForItem = (target: EventTarget | null, [clip]: Clip[]) =>
+  (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) &&
+  !target.closest("[data-code]") &&
+  target.selectionStart === target.selectionEnd &&
+  clip !== undefined &&
+  !clip.at;
+
 /** What has the keyboard where that can be seen, or else what the pointer is on */
 function findPointedAt() {
   const { activeElement } = document;
@@ -356,37 +453,82 @@ function listClips(element: Element | null | undefined): Array<[string, Clip]> {
   return [...(clip ? [[id, clip] as [string, Clip]] : []), ...listClips(place.parentElement)];
 }
 
-const isBusy = () => Boolean(document.querySelector("[role=dialog], [role=menu]"));
+/** Whether something is open over the page that it is not a part of */
+const isCovered = (element: Element | null | undefined) =>
+  [...document.querySelectorAll("[role=dialog], [role=menu]")].some(
+    (layer) => !element || !layer.contains(element),
+  );
+
+/** Moves what is pointed at, as its own keys do where it has the keyboard, or adds one more of it */
+function onLineKey(event: KeyboardEvent) {
+  const { element, isByKeyboard } = findPointedAt();
+  if (event.defaultPrevented || isCovered(element)) return;
+  if (event.shiftKey) {
+    const found = listClips(element).find(([, clip]) => clip.canRepeat);
+    if (event.key !== "ArrowDown" || !found) return;
+    event.preventDefault();
+    return repeat(found[1], isByKeyboard);
+  }
+  if (isByKeyboard || isInField(event.target)) return;
+  const grip = element?.closest("[data-sort]")?.querySelector(":scope > [data-grip]");
+  if (!grip) return;
+  event.preventDefault();
+  grip.dispatchEvent(new KeyboardEvent("keydown", { key: event.key, bubbles: true }));
+}
 
 function onKeyDown(event: KeyboardEvent) {
+  if (event.altKey && !event.metaKey && !event.ctrlKey && /^Arrow(Up|Down)$/.test(event.key)) {
+    return onLineKey(event);
+  }
   const isCommand = isMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   const key = event.key.toLowerCase();
   if (!isCommand || event.shiftKey || event.altKey || !["c", "x"].includes(key)) return;
-  // Words that are selected are what is to be copied, here as anywhere
-  if (isInField(event.target) || isBusy() || window.getSelection()?.isCollapsed === false) return;
   const { element, isByKeyboard } = findPointedAt();
+  const around = listClips(element);
+  if (isCovered(element)) return;
+  // Words that are selected are what is to be copied, here as anywhere
+  if (isInField(event.target)) {
+    if (
+      !isForItem(
+        event.target,
+        around.map(([, clip]) => clip),
+      )
+    )
+      return;
+  } else if (window.getSelection()?.isCollapsed === false) return;
   const isCut = key === "x";
-  const found = listClips(element).find(([, clip]) => clip.read && (!isCut || clip.remove));
+  const found = around.find(([, clip]) => clip.read && (!isCut || clip.remove));
   if (!found) return;
   event.preventDefault();
   copy(...found, isByKeyboard, isCut);
 }
 
 function onPaste(event: ClipboardEvent) {
-  if (isInField(event.target) || isBusy()) return;
-  const piece = readPiece(event.clipboardData?.getData("text/plain") || "");
-  if (piece === undefined) return;
   const { element, isByKeyboard } = findPointedAt();
+  const around = listClips(element).map(([, clip]) => clip);
+  if (isCovered(element)) return;
+  const text = event.clipboardData?.getData("text/plain") || "";
+  // The same as was copied here, whatever else has the clipboard now
+  const held = copied.get()?.text === text ? copied.get() : undefined;
+  const isItem = Boolean(held?.isItem);
+  // In a field text is text, unless it was an item that was copied and is wanted after this one
+  if (isInField(event.target) && !(isItem && isForItem(event.target, around))) return;
+  const piece = held ? held.piece : readPiece(text);
+  if (piece === undefined) return;
   const lists = [...clips.values()].filter((clip) => clip.isList);
-  const takes = (all: Clip[]) => all.flatMap((clip) => clip.take?.(piece) ?? []);
-  const [pointedAt] = takes(listClips(element).map(([, clip]) => clip));
+  const takes = (all: Clip[]) => all.flatMap((clip) => clip.take?.(piece, isItem) ?? []);
+  const [pointedAt] = takes(around);
   const others = pointedAt ? [] : takes(lists);
   const taken = pointedAt ?? (others.length === 1 ? others[0] : undefined);
   if (taken) {
     event.preventDefault();
     return paste(taken, isByKeyboard);
   }
-  const where = others.length > 1 ? "Point at the one it goes after" : tellWhere(piece);
+  const where =
+    others.length > 1
+      ? "Point at the one it goes after"
+      : (tellWhere(piece) ??
+        (around.length > 0 ? "What was copied is none of the kind that goes here" : undefined));
   if (where) drafts.setNotice({ text: where, tone: "danger" });
 }
 

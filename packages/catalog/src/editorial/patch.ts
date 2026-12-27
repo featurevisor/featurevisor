@@ -65,11 +65,45 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
     const toNames = getNames(to, property);
     if (fromNames && toNames) {
       visitNamed(from, fromNames, to, toNames, tokens);
+    } else if (from.every(isObject) && to.every(isObject) && isStepAway(from, to, tokens)) {
+      return;
     } else if (from.length === to.length && from.every(isObject) && to.every(isObject)) {
       from.forEach((item, index) => visit(item, to[index], [...tokens, String(index)]));
     } else {
       replace(tokens, to);
     }
+  }
+
+  /** Items without names, where some were only added, taken out or moved, as others stay as they are */
+  function isStepAway(from: unknown[], to: unknown[], tokens: string[]) {
+    const shorter = Math.min(from.length, to.length);
+    let start = 0;
+    while (start < shorter && equal(from[start], to[start])) start++;
+    let end = 0;
+    while (end < shorter - start && equal(from[from.length - 1 - end], to[to.length - 1 - end]))
+      end++;
+    const before = from.slice(start, from.length - end);
+    const after = to.slice(start, to.length - end);
+    const at = (index: number) => toPointer([...tokens, String(index)]);
+
+    if (before.length === 0 && start + end > 0) {
+      after.forEach((value, index) =>
+        operations.push({ op: "add", path: at(start + index), value }),
+      );
+      return true;
+    }
+    if (after.length === 0 && start + end > 0) {
+      before.forEach(() => operations.push({ op: "remove", path: at(start) }));
+      return true;
+    }
+    if (before.length !== after.length) return false;
+    const last = before.length - 1;
+    const isDown = equal(before[0], after[last]) && equal(before.slice(1), after.slice(0, last));
+    const isUp = equal(before[last], after[0]) && equal(before.slice(0, last), after.slice(1));
+    if (!isDown && !isUp) return false;
+    const [first, second] = [at(start), at(start + last)];
+    operations.push({ op: "move", from: isDown ? first : second, path: isDown ? second : first });
+    return true;
   }
 
   function visitNamed(

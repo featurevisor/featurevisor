@@ -29,6 +29,9 @@ export interface Shift {
 /** How items look when they are lifted: rows of one card, cards themselves, or what has no ground */
 type Look = "rows" | "cards" | "loose";
 
+/** What of an item can have the keyboard, in the order it is in */
+const FOCUSABLE = "button, textarea, input, [tabindex='0']";
+
 /** The items of a list, which its parent has as its own children */
 const getRows = (parent: Element) => [
   ...parent.querySelectorAll<HTMLElement>(":scope > [data-sort]"),
@@ -256,6 +259,16 @@ export function useSortable(options: {
     latest.current = options;
   });
 
+  /** Has the keyboard stay in what it moved, on the same part of it where that is one */
+  function follow(moved: Element | null | undefined, from: number) {
+    const next = moved?.querySelectorAll<HTMLElement>(FOCUSABLE)[from];
+    (next ?? moved?.querySelector<HTMLElement>("[data-grip]"))?.focus({ preventScroll: true });
+    if (next instanceof HTMLTextAreaElement) next.select();
+    moved?.scrollIntoView({ block: "nearest" });
+  }
+  const getFocused = (row: Element) =>
+    [...row.querySelectorAll(FOCUSABLE)].indexOf(document.activeElement!);
+
   function step(by: number) {
     const row = ref.current;
     const parent = row?.parentElement;
@@ -269,11 +282,9 @@ export function useSortable(options: {
       from,
       to,
     );
+    const focused = getFocused(row);
     glide(parent, order, () => options.onMove(from, to), from);
-    // The keyboard stays with what it moved
-    const moved = getRows(parent)[to];
-    moved?.querySelector<HTMLElement>("[data-grip]")?.focus({ preventScroll: true });
-    moved?.scrollIntoView({ block: "nearest" });
+    follow(getRows(parent)[to], focused);
     announce(`${label}, ${to + 1} of ${rows.length}`);
   }
 
@@ -285,11 +296,11 @@ export function useSortable(options: {
     const from = rows.indexOf(row);
     if (!shift.can(from, from, by)) return;
     const holder = by > 0 ? rows[from - 1] : parent.closest("[data-sort]");
+    const focused = getFocused(row);
     flushSync(() => shift.run(from, from, by));
     const group = holder?.querySelector(":scope > [role=rowgroup]");
     const moved = by > 0 ? group && getRows(group).pop() : holder?.nextElementSibling;
-    moved?.querySelector<HTMLElement>("[data-grip]")?.focus({ preventScroll: true });
-    moved?.scrollIntoView({ block: "nearest" });
+    follow(moved, focused);
     announce(`${label}, ${by > 0 ? "now inside the one before it" : "now after what it was in"}`);
   }
 
@@ -297,9 +308,15 @@ export function useSortable(options: {
     const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
     const target = event.target as Element;
     // Anywhere in it with Alt, and by its grip without
-    if (!by || !(event.altKey || target.closest("[data-grip]"))) return;
+    // With Shift as well it is one more of it that is wanted: see the clipboard
+    if (!by || event.shiftKey || !(event.altKey || target.closest("[data-grip]"))) return;
     const isAside = layout === "rows" && /Left|Right/.test(event.key);
-    if ((isAside && !shift) || target.closest("textarea, input")) return;
+    if (isAside && !shift) return;
+    // Within a text they are the caret's, which on one line has nowhere to go up or down
+    if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
+      if (/Left|Right/.test(event.key) || target.value.includes("\n")) return;
+      if (target.closest("[data-code]")) return;
+    }
     event.preventDefault();
     event.stopPropagation();
     if (isAside) stepAside(by);
@@ -393,7 +410,7 @@ export function Grip(props: GripProps & { className?: string; dotsClassName?: st
       className={`group/grip absolute inset-y-0 flex w-4 cursor-grab touch-none select-none text-faint outline-none transition-[opacity,color] hover:text-text focus-visible:text-text active:cursor-grabbing ${className}`}
     >
       <span
-        className={`flex h-6 items-center rounded transition-colors group-hover/grip:bg-raised group-focus-visible/grip:ring-2 group-focus-visible/grip:ring-accent ${dotsClassName}`}
+        className={`flex h-6 items-center rounded transition-colors group-hover/grip:bg-raised group-focus-visible/grip:ring-2 group-focus-visible/grip:ring-inset group-focus-visible/grip:ring-accent ${dotsClassName}`}
       >
         <EditIcon name="grip" className="h-3.5 w-3.5" />
       </span>

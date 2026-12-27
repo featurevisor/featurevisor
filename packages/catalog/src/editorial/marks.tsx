@@ -1,8 +1,12 @@
 import * as React from "react";
 
+import { getSettings } from "../components/changes";
+import { useDefinition } from "../components/mutations";
 import { toPlainMessage } from "../components/ui";
 import type { Path } from "../editable";
 import { compareLists, orderLike } from "./lists";
+import { withSetting } from "./ownSettings";
+import { joinNames } from "./pieces";
 import { removeNamed } from "./references";
 import { useField, usePutBack, type Field } from "./state";
 import { changeAt, getAt, type Value } from "./values";
@@ -140,6 +144,16 @@ export function RowMarks(props: {
   const isListed = list.changed && Array.isArray(now) && Array.isArray(file);
   const { gone, moved } = isListed ? compareLists(file, now, name) : NOTHING;
   const was: number | undefined = moved.get(index);
+  // Without any that it sets there is nothing left within it that could say so
+  const definition = useDefinition();
+  const lost =
+    field.changed && getSettings(definition, field.value).length === 0
+      ? getSettings(definition, field.original)
+      : [];
+  const giveBack = () =>
+    (field as Field<Value>).update((row) =>
+      lost.reduce((rest, setting) => withSetting(definition, rest, setting.name, setting), row!),
+    );
 
   /** The file as if its list were another one, which is what putting something back starts from */
   const putBackFrom = (change: (list: unknown[], now: unknown[]) => unknown[]) =>
@@ -170,10 +184,19 @@ export function RowMarks(props: {
         field={{
           ...field,
           problems: [],
-          changed: field.added || was !== undefined,
-          putBack: () => putBackFrom((all, page) => orderLike(all, page, name)),
+          changed: field.added || was !== undefined || lost.length > 0,
+          putBack:
+            was === undefined
+              ? giveBack
+              : () => putBackFrom((all, page) => orderLike(all, page, name)),
         }}
-        was={was === undefined ? undefined : `${toOrdinal(was + 1)} in the list`}
+        was={
+          was !== undefined
+            ? `${toOrdinal(was + 1)} in the list`
+            : lost.length > 0
+              ? `setting ${joinNames(lost.map((each) => each.name))}`
+              : undefined
+        }
         className={className}
       />
       <GoneMark {...missingBefore(index)} className={className} />

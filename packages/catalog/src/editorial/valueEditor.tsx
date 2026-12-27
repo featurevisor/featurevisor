@@ -41,6 +41,8 @@ import {
   type Shape,
 } from "../components/valueShape";
 import { moveItem } from "./arrange";
+import { isMac } from "../platform";
+import { DUPLICATE_KEYS, toItems, useItemClip } from "./clipboard";
 import { EditIcon } from "./icons";
 import {
   ADD_CLASS,
@@ -165,6 +167,7 @@ export function ValueInput(props: ValueInputProps) {
         onChange={onChange}
         parse={(typed) => parseNumber(typed, isWhole)}
         takes={isWhole ? "A whole number" : "A number"}
+        isAmongOthers={props.isPart}
         autoFocus={autoFocus}
         className="font-mono text-xs leading-[inherit]"
       />
@@ -682,11 +685,12 @@ function ItemActions(props: {
 }) {
   const { noun, onCopy, onNest, onRemove } = props;
   const first = onNest ?? onCopy ?? onRemove;
-  const button = (label: string, icon: React.ReactNode, onClick: () => void) => (
+  const button = (label: string, icon: React.ReactNode, onClick: () => void, keys?: string) => (
     <button
       type="button"
       aria-label={label}
       data-tip={label}
+      data-tip-keys={keys && (isMac() ? [...keys].join(" ") : keys)}
       tabIndex={onClick === first ? 0 : -1}
       data-action=""
       onClick={onClick}
@@ -700,18 +704,26 @@ function ItemActions(props: {
       data-own=""
       onKeyDown={(event) => {
         const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-        if (!step) return;
         const actions = [
           ...event.currentTarget.querySelectorAll<HTMLElement>(":scope > [data-action]"),
         ];
-        actions[actions.indexOf(event.target as HTMLElement) + step]?.focus();
+        const next = step && actions[actions.indexOf(event.target as HTMLElement) + step];
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
       }}
       className={`flex ${props.className || ""}`}
     >
       {props.children}
       {onNest &&
         button(`Add one inside ${noun}`, <EditIcon name="nest" className="h-3.5 w-3.5" />, onNest)}
-      {onCopy && button(`Copy ${noun}`, <Icon name="copy" className="h-3.5 w-3.5" />, onCopy)}
+      {onCopy &&
+        button(
+          `Duplicate ${noun}`,
+          <Icon name="copy" className="h-3.5 w-3.5" />,
+          onCopy,
+          DUPLICATE_KEYS,
+        )}
       {onRemove &&
         button(`Remove ${noun}`, <Icon name="close" className="h-3.5 w-3.5" />, onRemove)}
     </span>
@@ -723,9 +735,9 @@ function ItemsInput(props: ValueInputProps & { items: unknown[]; itemSchema?: Sc
   const [ref, goTo] = useNextItem<HTMLOListElement>();
   const noun = getText(props.schema?.noun) ?? "item";
   const [shown, more] = useMost(items, 50);
-  const insert = (index: number, item: unknown) => {
+  const insert = (index: number, ...more: unknown[]) => {
     const place = ref.current?.parentElement;
-    onChange([...items.slice(0, index), item, ...items.slice(index)]);
+    onChange([...items.slice(0, index), ...more, ...items.slice(index)]);
     goTo(index);
     // The first of them may have the list be laid out as another
     if (items.length === 0) {
@@ -743,6 +755,10 @@ function ItemsInput(props: ValueInputProps & { items: unknown[]; itemSchema?: Sc
           onMove={(from, to) => onChange(moveItem(items, from, to))}
           onCopy={() => insert(index + 1, copy(item))}
           onRemove={() => onChange(items.filter((_, position) => position !== index))}
+          insert={(piece) => {
+            const more = toItems(piece, itemSchema, read, item);
+            return more && { count: more.length, run: () => insert(index + 1, ...more) };
+          }}
           label={`${label} ${index + 1}`}
           schema={itemSchema}
           value={item}
@@ -780,15 +796,23 @@ function Item(
     onMove: (from: number, to: number) => void;
     onCopy: () => void;
     onRemove: () => void;
+    insert: Parameters<typeof useItemClip>[0]["insert"];
   },
 ) {
-  const { noun, number, canMove, onMove, onCopy, onRemove, ...input } = props;
+  const { noun, number, canMove, onMove, onCopy, onRemove, insert, ...input } = props;
+  const clip = useItemClip({
+    label: noun,
+    read: () => [props.value],
+    remove: onRemove,
+    insert,
+  });
   const { item, grip } = useSortable({ label: noun, onMove, look: "loose" });
   const [adder, adderPlace] = useAdder();
   const hasRows = isObject(props.value) && getShape(props.value).kind !== "table";
   return (
     <li
       {...item}
+      {...clip}
       data-part="item"
       data-same={isBase(props.base, props.value) || undefined}
       className={ITEM_CLASS}
@@ -1069,6 +1093,8 @@ function TableRows(props: TableRowsProps) {
     onChange(next);
     if (focused !== undefined) goTo(focused);
   };
+  const insert = (after: number, more: Value[]) =>
+    set([...items.slice(0, after + 1), ...more, ...items.slice(after + 1)], after + 1);
   const shift: Shift | undefined =
     nest === undefined || table.names
       ? undefined
@@ -1105,17 +1131,12 @@ function TableRows(props: TableRowsProps) {
               onChange(putOutside(items, nest!, index, position, isKeptEmpty))
             }
             onChange={(next) => onChange(changeAt(items, [index], () => next) as Value[])}
-            onCopy={
-              name === undefined
-                ? () => {
-                    const copied = copy(item) as Value;
-                    set(
-                      [...items.slice(0, index + 1), copied, ...items.slice(index + 1)],
-                      index + 1,
-                    );
-                  }
-                : undefined
-            }
+            onCopy={name === undefined ? () => insert(index, [copy(item) as Value]) : undefined}
+            insert={(piece) => {
+              const more = toItems(piece, table.schemaOf(item, name), table.read, item);
+              if (!more || name !== undefined) return undefined;
+              return { count: more.length, run: () => insert(index, more as Value[]) };
+            }}
             onRemove={
               canGo
                 ? () =>
@@ -1144,6 +1165,7 @@ function TableRow(props: {
   onChange: (item: Value) => void;
   onCopy?: () => void;
   onRemove?: () => void;
+  insert: Parameters<typeof useItemClip>[0]["insert"];
   base?: Base;
 }) {
   const { table, label, index, item, depth, onChange, base } = props;
@@ -1157,6 +1179,12 @@ function TableRow(props: {
   const within = nest === undefined ? undefined : getWithin(schema, nest, read);
   const [innerRef, goToInner] = useNextItem<HTMLDivElement>();
   const noun = names?.[index] ?? `${table.noun} ${index + 1}`;
+  const clip = useItemClip({
+    label: noun,
+    read: () => (names ? { [names[index]]: item } : [item]),
+    remove: props.onRemove,
+    insert: props.insert,
+  });
   const canName = names && !table.isFixed?.(names[index]);
   const setInner = (next: Value[]) =>
     onChange(
@@ -1166,7 +1194,7 @@ function TableRow(props: {
     );
 
   return (
-    <div {...sorted} className="relative col-span-full grid grid-cols-subgrid">
+    <div {...sorted} {...clip} className="relative col-span-full grid grid-cols-subgrid">
       {props.canMove && <Grip {...grip} className="in-table" dotsClassName="mt-1.5" />}
       <div role="row" data-part="row" className={TABLE_ROW_CLASS}>
         {names && (

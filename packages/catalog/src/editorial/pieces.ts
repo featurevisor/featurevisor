@@ -103,6 +103,10 @@ export const findSettings = (feature: unknown, value: unknown): Value | undefine
   const names = Object.keys(value);
   if (names.length === 0) return undefined;
   if (names.every((name) => SETTINGS.includes(name) && isObject(value[name]))) return value;
+  // A variable that was copied from where it is defined says what it is, not what it gets here
+  if (Object.values(value).every((each) => isDefinition(each) && has(each, "defaultValue"))) {
+    return undefined;
+  }
   return names.every((name) => readKey(feature, name)) ? { variables: value } : undefined;
 };
 

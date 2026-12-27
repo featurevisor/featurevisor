@@ -73,10 +73,10 @@ export function SettingControl(props: Places["setting"] & React.PropsWithChildre
     label: name,
     read: () => getSettingPiece(definition, row.value, name),
     remove: () => say(),
-    take: (piece) =>
+    take: (piece, isItem) =>
       takeSettings(piece) ??
       (canHaveOverrides(at) ? takeOverrides(piece) : undefined) ??
-      (isValueOf(schema, piece, read)
+      (!isItem && isValueOf(schema, piece, read)
         ? {
             label: `as its value`,
             run: () => {

@@ -16,6 +16,7 @@ import { followNames } from "./follow";
 import { merge } from "./merge";
 import { fromPointer } from "./patch";
 import type { Read } from "./schemas";
+import { getFormat } from "./outline";
 import { SELECTOR_POINTERS, toSelection, type Selection } from "./targets";
 import {
   changeAt,
@@ -302,6 +303,16 @@ export function useLocate() {
   const shown = useShown();
   const manifest = useOptionalCatalog()?.manifest;
   return (at: Path) => locate(shown, at, manifest);
+}
+
+/** What the file a page is about is written in, asked once that matters. A dialog is about none. */
+export function useFormat() {
+  const shown = React.useContext(ShownContext);
+  const manifest = useOptionalCatalog()?.manifest;
+  return () => {
+    if (!shown) return undefined;
+    return getFormat(drafts.get(locate(shown, [], manifest).definition)?.file?.path);
+  };
 }
 
 /** The definition a page shows, as its files have it now and with what is unsaved on top */

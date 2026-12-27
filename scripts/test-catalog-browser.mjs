@@ -3136,6 +3136,37 @@ async function runEditorial() {
     await waitFor(has("A rule goes on a feature’s Rules tab"));
     writeFileSync(file("features", "checkout.yml"), written);
 
+    // The keys of a code editor add one more of what has the keyboard, and move it, and the arrow
+    // keys lead from value to value without changing any
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    await waitFor("Boolean(" + more + ")");
+    const key = (name, modifiers = "") =>
+      evaluate(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '" +
+          name +
+          "', bubbles: true, cancelable: true, " +
+          modifiers +
+          " }))",
+      );
+    const order =
+      "[...document.querySelectorAll('textarea[aria-label^=\"Rollout of\"]')]" +
+      ".map(el => el.ariaLabel.match(/of (.+),/)[1]).join()";
+    await evaluate(more + ".focus({ focusVisible: true })");
+    await key("ArrowDown", "altKey: true, shiftKey: true");
+    await waitFor(order + " === 'everyone-2,everyone'", "One like it, where it matches any");
+    await key("ArrowDown", "altKey: true");
+    await waitFor(order + " === 'everyone,everyone-2'", "Which has the keyboard, and is moved");
+    const percentage = "document.querySelector('textarea[aria-label^=\"Rollout of\"]')";
+    const untouched = await evaluate(percentage + ".value");
+    await evaluate("document.querySelector('" + named("Edit conditions") + "').focus()");
+    await key("ArrowRight");
+    assert.equal(await evaluate("document.activeElement === " + percentage), true);
+    await key("ArrowDown");
+    assert.equal(await evaluate(percentage + ".value"), untouched);
+    assert.equal(await evaluate("document.activeElement === " + percentage), false);
+    await clickText("button", "Cancel");
+    await waitFor("!" + save);
+
     // A query that was typed can be kept, and is then typed over like anything else
     await cdp.send("Page.navigate", { url: origin + "/query" });
     await clickText("button", "Save query");

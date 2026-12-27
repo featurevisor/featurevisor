@@ -7,7 +7,7 @@ import type { Path, Places } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
 import type { Definition } from "./client";
 import { EditIcon } from "./icons";
-import { isValueOf, useClip } from "./clipboard";
+import { takeValue, useClip } from "./clipboard";
 import { ChangeMark } from "./marks";
 import {
   EditArea,
@@ -133,16 +133,10 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
     label,
     // What is one of a row's settings is copied as that, with who else gets another
     read: isLarge && field.value !== undefined && !isInRow(at) ? () => field.value : undefined,
-    take: (piece) =>
-      isLarge && isValueOf(schema, piece, read)
-        ? {
-            label: `as the ${label}`,
-            run: () => {
-              change(piece);
-              return { at };
-            },
-          }
-        : undefined,
+    take: (piece, isItem) => {
+      const taken = isLarge && takeValue(field.value, schema, read, label, change)(piece, isItem);
+      return taken ? { ...taken, run: () => (taken.run(), { at }) } : undefined;
+    },
   });
   const canRemove = isOptional(at, cell) && field.value !== undefined;
   const remove = canRemove && (

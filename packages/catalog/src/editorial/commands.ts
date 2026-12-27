@@ -38,13 +38,16 @@ export function getCommands(setKey?: string, missing?: string): Command[] {
 
 /** What the keys do that only editing has */
 export function getShortcuts() {
-  const [command, shift] = isMac() ? ["⌘", "⇧"] : ["Ctrl", "Shift"];
+  const [command, shift, alt] = isMac() ? ["⌘", "⇧", "⌥"] : ["Ctrl", "Shift", "Alt"];
   return [
+    { label: "Next value", keys: ["↑", "↓", "←", "→"] },
     { label: "Copy", keys: [command, "C"] },
-    { label: "Undo", keys: [command, "Z"] },
+    { label: "Move", keys: [alt, "↑", "↓"] },
     { label: "Cut", keys: [command, "X"] },
-    { label: "Redo", keys: [command, shift, "Z"] },
+    { label: "Duplicate", keys: [shift, alt, "↓"] },
     { label: "Paste", keys: [command, "V"] },
+    { label: "Undo", keys: [command, "Z"] },
     { label: "Save", keys: [command, "S"] },
+    { label: "Redo", keys: [command, shift, "Z"] },
   ];
 }

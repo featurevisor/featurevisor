@@ -52,6 +52,12 @@ describe("what was copied", () => {
     });
   });
 
+  it("does not take what defines a variable for what one is given", () => {
+    const feature = { variablesSchema: { hero: { type: "object" } } };
+    expect(findSettings(feature, { hero: { type: "sale" } })).toBeDefined();
+    expect(findSettings(feature, { hero: { type: "object", defaultValue: {} } })).toBeUndefined();
+  });
+
   it("says something of variables, with its headings or by names that are known", () => {
     expect(findSettings(feature, { variables: { hero: {} } })).toEqual({ variables: { hero: {} } });
     expect(findSettings(feature, { "hero.title": "Hi", size: 1 })).toEqual({

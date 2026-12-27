@@ -3,7 +3,7 @@ import * as React from "react";
 import type { Path, Places } from "../editable";
 import { ChangeMark, NewContext, type Marked } from "./marks";
 import { AddButton, Hint, Problems, TypedText, WITH_ROW_CLASS } from "./parts";
-import { getNames, NAMED_BY } from "./names";
+import { getNames, NAMED_BY, toName } from "./names";
 import { renameNamed } from "./references";
 import { drafts, openAt, useField, useOpened } from "./state";
 
@@ -161,8 +161,7 @@ export function NameInput(props: {
         placeholder={props.label}
         autoFocus="all"
         invalid={isTaken}
-        // A name is one word, and a space typed in it is most likely meant as a dash
-        onChange={(text) => setTyped(text.replace(/\s+/g, "-"))}
+        onChange={(text) => setTyped(toName(text))}
         onDone={(kept) => finish(kept, kept)}
         onBlur={() => finish(true)}
         // One that is still to be named has nothing yet to be as wide as

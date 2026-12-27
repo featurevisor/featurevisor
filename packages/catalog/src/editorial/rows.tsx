@@ -21,7 +21,7 @@ import { moveItem } from "./arrange";
 import { asChanges, writeChanges } from "./asChanges";
 import { withSaid } from "./ownSettings";
 import { nameRows } from "./pieces";
-import { isValueOf, useClip, useTake, useTakeSettings } from "./clipboard";
+import { DUPLICATE_KEYS, isValueOf, useClip, useTake, useTakeSettings } from "./clipboard";
 import { AddEntry, getSchemaOf, insert, startEntry, useOverridden } from "./entries";
 import { Setter } from "./ownVariables";
 import { removeNamed } from "./references";
@@ -115,13 +115,15 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
   const clip = useClip({
     at,
     label: nameRows(what, [item]),
+    canRepeat: true,
     // One of a list, as its file has it
     read: () => [item],
     remove,
-    take: (piece) =>
+    take: (piece, isItem) =>
       takeRows(piece, index) ??
       (what === "rule" || what === "force" ? takeSettings(piece) : undefined) ??
       ((what === "override" || what === "variableOverride") &&
+      !isItem &&
       isValueOf(getSchemaOf(at, read), piece, readOther)
         ? {
             label: "as its value",
@@ -202,6 +204,7 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
               },
             {
               label: "Duplicate",
+              keys: DUPLICATE_KEYS,
               run: () => {
                 const copy = { ...item };
                 if (typeof item.key === "string") {
@@ -361,6 +364,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
   const clip = useClip({
     at,
     label: isVariable ? `variable ${name}` : nameRows(what, [item]),
+    canRepeat: true,
     read: () => (isVariable ? { [name]: item } : [item]),
     take: (piece) =>
       takeRows(piece, isVariable ? undefined : Number(at[at.length - 1])) ??
@@ -407,6 +411,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
             ]),
         {
           label: "Duplicate",
+          keys: DUPLICATE_KEYS,
           run: () => {
             const free = getFreeName(name, names);
             if (isVariable) {
@@ -518,10 +523,11 @@ export function AddControl(props: Places["add"]) {
     { variation: AddVariation, variable: AddVariable, assertion: AddAssertion }[what as string] ??
     AddEntry;
   const { names, putBack } = useEmptied(props);
+  const take = useTake(props.at, what);
   const { place } = useClip({
     at: props.at,
     label: "",
-    take: useTake(props.at, what),
+    take: (piece) => take(piece),
     isList: true,
   });
   if (names.length === 0) {

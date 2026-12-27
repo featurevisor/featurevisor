@@ -262,6 +262,7 @@ export function ResetButton(props: {
     <button
       type="button"
       aria-label={`${props.label} as it is ${base.when}`}
+      data-put-back=""
       data-tip={`Back to ${tellBrief(base.value)}`}
       onClick={() => props.onReset(base.value)}
       className={`${ICON_BUTTON_CLASS} with-part`}

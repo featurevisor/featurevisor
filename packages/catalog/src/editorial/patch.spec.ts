@@ -82,6 +82,24 @@ describe("createPatch", () => {
     );
   });
 
+  test("says of items without names which was added, taken out or moved", () => {
+    const [a, b, c, d] = [2, 5, 10, 20].map((from) => ({ from, percentage: from }));
+    const list = [a, b, c, d];
+
+    expect(patch(list, [b, a, c, d])).toEqual([{ op: "move", from: "/0", path: "/1" }]);
+    expect(patch(list, [a, d, b, c])).toEqual([{ op: "move", from: "/3", path: "/1" }]);
+    expect(patch(list, [a, b, b, c, d])).toEqual([{ op: "add", path: "/2", value: b }]);
+    expect(patch(list, [a, d])).toEqual([
+      { op: "remove", path: "/1" },
+      { op: "remove", path: "/1" },
+    ]);
+    expect(patch(list, [a, { ...b, percentage: 6 }, c, d])).toEqual([
+      { op: "replace", path: "/1/percentage", value: 6 },
+    ]);
+    // Nothing of it is left to go by
+    expect(patch([a], [b, c]).map(({ op }) => op)).toEqual(["replace"]);
+  });
+
   test("moves a rule once, up or down", () => {
     const list = ["a", "b", "c", "d"].map((key) => rule(key));
     const [a, b, c, d] = list;
@@ -155,8 +173,11 @@ describe("createPatch", () => {
   });
 
   test("replaces a list that names cannot tell apart", () => {
-    expect(patch([rule("a"), rule("a", 5)], [rule("a", 5)])).toEqual([
-      { op: "replace", path: "", value: [rule("a", 5)] },
+    expect(patch([rule("a"), rule("a", 5)], [rule("b", 5), rule("b")])).toEqual([
+      { op: "replace", path: "/0/key", value: "b" },
+      { op: "replace", path: "/0/percentage", value: 5 },
+      { op: "replace", path: "/1/key", value: "b" },
+      { op: "replace", path: "/1/percentage", value: 0 },
     ]);
     expect(patch({ in: [1, 2, 3] }, { in: [1, 3] })).toEqual([
       { op: "replace", path: "/in", value: [1, 3] },

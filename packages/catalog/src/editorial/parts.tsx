@@ -7,6 +7,7 @@ import { usePresence } from "../components/presence";
 import { isLeaving } from "../components/tabOrder";
 import { BUTTON_CLASS, Message, SEARCH_INPUT } from "../components/ui";
 import { getLastKey } from "../platform";
+import { isWalkedTo } from "./arrows";
 import { EditIcon, type EditIconName } from "./icons";
 import { ChangeMark, type Marked } from "./marks";
 import type { Field } from "./state";
@@ -256,7 +257,8 @@ export function ActionMenu(props: {
         {...floating.button}
         aria-haspopup="menu"
         onKeyDown={(event) => {
-          if (event.key !== "ArrowDown") return;
+          // With Alt it is the row that is meant, and on a walk what comes below it
+          if (event.key !== "ArrowDown" || event.altKey || isWalkedTo(event.currentTarget)) return;
           event.preventDefault();
           floating.setOpen(true);
         }}
@@ -707,7 +709,7 @@ export function TypedText(props: {
 }
 
 /**
- * A number that can be typed over, or moved with the arrow keys. What is none, or too much, stays in
+ * A number that can be typed over, or moved with the arrow keys where it stands alone. What is none, or too much, stays in
  * the field for as long as it is typed, and has the definition as it was before. A part of it, such
  * as the 15 of 150, is not what was meant either.
  */
@@ -717,6 +719,8 @@ export function NumberText(props: {
   onChange: (value: number) => void;
   parse: (typed: string) => number | undefined;
   onStep?: (value: number, step: number) => number;
+  /** Among others, where the arrow keys lead to the next of them instead */
+  isAmongOthers?: boolean;
   suffix?: string;
   /** What it takes, said to whoever types something else */
   takes?: string;
@@ -737,7 +741,7 @@ export function NumberText(props: {
       onFocus={(event) => (event.target as EventTarget as HTMLTextAreaElement).select?.()}
       onKeyDown={(event) => {
         const step = { ArrowUp: 1, ArrowDown: -1 }[event.key];
-        if (!step) return;
+        if (!step || props.isAmongOthers || isWalkedTo(event.target)) return;
         event.preventDefault();
         setLast(undefined);
         const size = step * (event.shiftKey ? 10 : 1);
@@ -911,6 +915,7 @@ export function EditArea(props: {
   /** Shows where to press besides, as what reads it may be links for the most part */
   hasPencil?: boolean;
   className?: string;
+  "data-clip"?: string;
 }) {
   const { open, setOpen } = props;
   const buttonRef = React.useRef<HTMLButtonElement | null>(null);
@@ -935,6 +940,8 @@ export function EditArea(props: {
       <div
         ref={editorRef}
         role="group"
+        data-clip={props["data-clip"]}
+        data-open=""
         aria-label={props.label}
         onPointerDownCapture={noteInside}
         onClickCapture={(event) => {
@@ -949,6 +956,12 @@ export function EditArea(props: {
           if (isDone && props.onDone) return props.onDone();
           requestAnimationFrame(() => buttonRef.current?.focus());
         }}
+        onBlur={({ relatedTarget, currentTarget }) => {
+          // Left with the keyboard, it closes as it does by a press elsewhere
+          if (getLastKey() === undefined || !(relatedTarget instanceof Element)) return;
+          if (currentTarget.contains(relatedTarget)) return;
+          if (!relatedTarget.closest("[role=dialog], [role=menu]")) close();
+        }}
         className={`relative ${props.className || ""}`}
       >
         <ChangeMark field={props.field} />
@@ -960,6 +973,8 @@ export function EditArea(props: {
 
   return (
     <div
+      data-area=""
+      data-clip={props["data-clip"]}
       className={`group/area relative cursor-text rounded-md outline-offset-4 transition-colors ${props.className || ""}`}
       onClick={(event) => {
         // Reading goes on: links lead, buttons act, and a selection is to be copied
