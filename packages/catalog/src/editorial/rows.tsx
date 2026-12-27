@@ -19,6 +19,7 @@ import {
 } from "./parts";
 import { moveItem } from "./arrange";
 import { asChanges, writeChanges } from "./asChanges";
+import { withSaid } from "./ownSettings";
 import { AddEntry, insert, startEntry, useOverridden } from "./entries";
 import { Setter } from "./ownVariables";
 import { removeNamed } from "./references";
@@ -227,14 +228,7 @@ function getOverrideSayings(
   change: (next: (now: Value) => Value) => void,
 ): Action[] {
   const say = (field: "value" | "mutate", said: unknown) =>
-    change((now) => {
-      const other = field === "value" ? "mutate" : "value";
-      // In the place of what says it so far
-      const entries = Object.entries(now).map(([key, own]) =>
-        key === other ? [field, said] : [key, own],
-      );
-      return other in now ? Object.fromEntries(entries) : { ...now, [field]: said };
-    });
+    change((now) => withSaid(now, field, said));
   if (item.mutate !== undefined) {
     const value = getOverridden(item, base);
     return value === undefined

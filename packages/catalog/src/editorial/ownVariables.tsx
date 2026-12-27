@@ -33,7 +33,6 @@ import { changeAt, getAt, isObject, omit, type Value } from "./values";
  * here they are one thing.
  */
 
-const hasParts = (value: unknown) => value !== null && typeof value === "object";
 const isWhole = ({ path }: { path: string }) => path === "";
 
 /** Everyone a force entry matches gets the same, so none of them can have another value */
@@ -104,11 +103,6 @@ export function SettingControl(props: Places["setting"] & React.PropsWithChildre
           className={`${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}`}
           actions={[
             ...getSayings(setting, defaultValue, say),
-            entries.length === 0 &&
-              hasParts(defaultValue) && {
-                label: "Change a part of it",
-                run: () => openAt([...at, "variables", name, "mutate"]),
-              },
             {
               label: "Remove",
               detail:
@@ -226,6 +220,7 @@ function SetterList(props: React.ComponentProps<typeof Setter> & { onDone: () =>
   const schemas = (page(["variablesSchema"]) || {}) as Record<string, Schema>;
   const names = Object.keys(schemas);
   const set = (isObject(value.variables) ? value.variables : {}) as Value;
+  const isSet = (name: string) => getSetting(definition, value, name).entries.length > 0;
   const toOption = (kind: string, name: string): Option => ({
     value: `${kind}:${name}`,
     label: name,
@@ -244,7 +239,11 @@ function SetterList(props: React.ComponentProps<typeof Setter> & { onDone: () =>
         ...(what === "rule" && variations.length > 1 && value.variationWeights === undefined
           ? [{ value: "weights", label: "weights", detail: "split them another way" }]
           : []),
-        ...names.filter((name) => !(name in set)).map((name) => toOption("variable", name)),
+        ...names.filter((name) => !isSet(name)).map((name) => toOption("variable", name)),
+        // Whoever looks for one that has a value already is led there
+        ...names
+          .filter(isSet)
+          .map((name) => ({ ...toOption("variable", name), detail: "has a value here" })),
         ...(names.length > 0 && canHaveOverrides(at)
           ? [
               {
@@ -298,7 +297,7 @@ function SetterList(props: React.ComponentProps<typeof Setter> & { onDone: () =>
           change((now) => ({ ...omit(now, "variation"), variationWeights: weights }));
         }
         if (kind === "variable") {
-          setOne(name, first());
+          if (!isSet(name)) setOne(name, first());
           openAt([...at, "variables", name]);
         }
         if (kind === "part") {

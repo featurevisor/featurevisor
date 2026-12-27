@@ -1,6 +1,7 @@
 import {
   adaptOperand,
   anything,
+  askForSchemas,
   completeValue,
   findBranch,
   getBranches,
@@ -30,6 +31,21 @@ const schemas: Record<string, Record<string, unknown>> = {
 const read: Read = (_kind, key) => schemas[key];
 
 describe("a schema", () => {
+  test("asks for all that it leads to before any of it is needed", () => {
+    const asked: string[] = [];
+    const ask: Read = (kind, key) => {
+      asked.push(key);
+      return read(kind, key);
+    };
+    const people = {
+      type: "array",
+      items: { type: "object", properties: { at: { schema: "address" } } },
+    };
+    askForSchemas({ oneOf: [people, { schema: "missing" }] }, ask);
+    expect([...new Set(asked)]).toEqual(["address", "country", "missing"]);
+    askForSchemas({ schema: "loop" }, read);
+  });
+
   test("that refers to another is that one, with what it says itself on top", () => {
     expect(resolveSchema({ schema: "country", description: "Ours" }, read)).toEqual({
       ...country,

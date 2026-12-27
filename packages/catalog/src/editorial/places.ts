@@ -48,13 +48,13 @@ export function listPlaces(
   const names = [...new Set([...Object.keys(properties), ...Object.keys(has)])];
   return names.flatMap((name) => {
     const property = getPropertySchema(resolved, [name], read);
+    if (property === undefined) return [];
     const next = [...way, name];
-    return property === undefined
-      ? []
-      : [
-          { value: joinPath(next), detail: tellNow(has[name], property) },
-          ...listPlaces(property, has[name], read, next),
-        ];
+    const places = listPlaces(property, has[name], read, next);
+    // One that has parts is changed by those, and as a whole only for as long as there is none
+    return isObject(has[name]) && places.length > 0
+      ? places
+      : [{ value: joinPath(next), detail: tellNow(has[name], property) }, ...places];
   });
 }
 

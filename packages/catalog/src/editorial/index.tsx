@@ -4,6 +4,7 @@ import { preferExpressions } from "../conditionView";
 import { useRevision } from "../context/CatalogContext";
 import type { Editorial } from "../editable";
 import "./editorial.css";
+import { GivenControl, MutationControl } from "./changes";
 import { AssertionControl, EmbedControl, SelectionControl } from "./records";
 import { getCommands } from "./commands";
 import { CompositionControl } from "./composition";
@@ -22,7 +23,7 @@ import { ConfigProvider, drafts, ShownDefinition, useDraft } from "./state";
 import { StructureControl } from "./structure";
 import { NameControl, TextControl } from "./texts";
 import { Recent, UnsavedIn } from "./Unsaved";
-import { MutationControl, TypeControl, ValueControl } from "./variables";
+import { TypeControl, ValueControl } from "./variables";
 
 preferExpressions();
 
@@ -82,6 +83,7 @@ export const editorial: Editorial = {
     weight: WeightControl,
     value: ValueControl,
     mutation: MutationControl,
+    given: GivenControl,
     setting: SettingControl,
     type: TypeControl,
     structure: StructureControl,

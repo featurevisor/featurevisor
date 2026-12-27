@@ -5,6 +5,7 @@ import { isColor } from "../components/colorSwatch";
 import { CompactValue } from "../components/compactValue";
 import { Icon } from "../components/icons";
 import {
+  CORNER_CLASS,
   getCellClass,
   getColumnWidths,
   isBrief,
@@ -1206,7 +1207,8 @@ function TableRow(props: {
                 flushSync(() => onChange(omit(item, column)));
                 focusFirst(cell);
               }}
-              className={getCellClass(numeric[position], !names && position === 0)}
+              // A few words take lines of their own, which what leaves them out would come below
+              className={`${getCellClass(numeric[position], !names && position === 0)} ${Array.isArray(item[column]) ? "flex items-start" : ""}`}
               style={position === 0 && depth > 0 ? getStep(depth) : undefined}
             >
               {isLeftOut && !canSay(schema, column) ? null : isLeftOut ? (
@@ -1227,7 +1229,7 @@ function TableRow(props: {
                   aria-keyshortcuts="Delete"
                   data-tip={`Leave out ${column}`}
                   onClick={() => cell.onChange(undefined)}
-                  className="with-cell in-hand -mr-6 ml-1 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded align-middle text-faint outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+                  className="with-cell in-hand -mr-6 ml-1 inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded align-middle text-faint outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Icon name="minus" className="h-3 w-3" />
                 </button>
@@ -1319,8 +1321,13 @@ export function LargeValue(
 }
 
 /** A value with parts while it is changed, in the box that it is read in, as parts or as JSON */
-export function ValueFrame(props: ValueInputProps & { isFloating?: boolean }) {
-  const { isFloating, ...input } = props;
+export function ValueFrame(
+  props: ValueInputProps & {
+    isFloating?: boolean;
+    /** What else stands there */ corner?: React.ReactNode;
+  },
+) {
+  const { isFloating, corner, ...input } = props;
   const { value, onChange, label } = props;
   const [look] = useValueLook();
   const isText = typeof value === "string";
@@ -1356,7 +1363,13 @@ export function ValueFrame(props: ValueInputProps & { isFloating?: boolean }) {
       ) : (
         <ValueInput {...input} isOuter={!isFloating} />
       )}
-      {!isPlainList && <ValueCorner value={value} isKept />}
+      {isPlainList ? (
+        corner && <div className={CORNER_CLASS}>{corner}</div>
+      ) : (
+        <ValueCorner value={value} isKept>
+          {corner}
+        </ValueCorner>
+      )}
     </div>
   );
 }

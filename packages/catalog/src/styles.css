@@ -176,12 +176,32 @@
   box-shadow: -1rem 0 0 var(--mv-color-elevated);
 }
 
+/* Until any does there is nothing to cover, and what is behind it stays one piece */
+@supports (animation-timeline: scroll()) {
+  [data-pinned] .first-column {
+    background: none;
+    box-shadow: none;
+    animation: cover-column linear both;
+    animation-timeline: scroll(nearest inline);
+    animation-range: 0 1rem;
+  }
+}
+
+@keyframes cover-column {
+  1%,
+  to {
+    background: linear-gradient(to left, transparent, var(--mv-color-elevated) 1.5rem);
+    box-shadow: -1rem 0 0 var(--mv-color-elevated);
+  }
+}
+
 /* With hardly room for a second one beside it, it goes by as well */
 @container (width < 16rem) {
   [data-pinned] .first-column {
     position: static;
     background: none;
     box-shadow: none;
+    animation: none;
   }
 }
 

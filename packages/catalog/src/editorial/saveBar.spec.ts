@@ -18,4 +18,17 @@ describe("what the bar counts", () => {
     expect(countChanges(toEntry(before, after))).toBe(1);
     expect(countChanges(toEntry(before, rule(is("country", "de"), 20)))).toBe(2);
   });
+
+  it("takes a value that is told in another way for one, and two parts of it for two", () => {
+    const row = (variables: Value, override: Value = {}) => ({
+      variables: { size: 1, ...variables },
+      variableOverrides: { hero: [{ conditions: "*", ...override }] },
+    });
+    const whole = row({ hero: { title: "Hi", label: "Buy" } }, { value: { title: "Hi" } });
+    const parts = row({ "hero.title": "Hi", "hero.label": "Buy" }, { mutate: { title: "Hi" } });
+    expect(countChanges(toEntry(whole, parts))).toBe(2);
+    const others = row({ "hero.title": "Yo", "hero.label": "Get" }, { mutate: { title: "Hi" } });
+    expect(countChanges(toEntry(parts, others))).toBe(2);
+    expect(countChanges(toEntry(parts, row({}, { mutate: { title: "Hi" } })))).toBe(2);
+  });
 });

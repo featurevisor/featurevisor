@@ -1,4 +1,13 @@
-import { getSetting, toDifference, toWhole, withOwnChanges, withSetting } from "./ownSettings";
+import {
+  getSetting,
+  toDifference,
+  toWhole,
+  withDifference,
+  withOwnChanges,
+  withSaid,
+  withSetting,
+  withWhole,
+} from "./ownSettings";
 
 const HERO = { title: "Hi", cta: { label: "Buy", style: "solid" }, tags: ["a"] };
 const feature = {
@@ -39,6 +48,24 @@ describe("what a row says of one variable", () => {
     const only = { variables: { size: 1 }, variableOverrides: { size: [{}] }, percentage: 5 };
     expect(withSetting(feature, only, "size")).toEqual({ percentage: 5 });
     expect(withSetting(feature, { percentage: 5 }, "size")).toEqual({ percentage: 5 });
+  });
+
+  it("has one way of saying it take the place of the other", () => {
+    const whole = withWhole(hero, HERO);
+    expect(whole.entries).toEqual([{ key: "hero", path: "", value: HERO }]);
+    const changed = withDifference(whole, [["title", "Oh"]]);
+    expect(changed.entries).toEqual([{ key: "hero.title", path: "title", value: "Oh" }]);
+    expect(changed.overrides).toBe(hero.overrides);
+
+    const override = { key: "nl", value: HERO, conditions: "*" };
+    const mutated = withSaid(override, "mutate", { title: "Oh" });
+    expect(Object.entries(mutated)).toEqual([
+      ["key", "nl"],
+      ["mutate", { title: "Oh" }],
+      ["conditions", "*"],
+    ]);
+    expect(withSaid(mutated, "value", HERO)).toEqual(override);
+    expect(withSaid({ key: "nl" }, "value", 1)).toEqual({ key: "nl", value: 1 });
   });
 
   it("is told whole, and as what it changes", () => {

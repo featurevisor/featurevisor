@@ -57,19 +57,38 @@ export function withOwnChanges(setting: Setting, changes: Change[]): Setting {
   return { ...setting, entries: [...whole, ...toEntries(setting.name, changes)] };
 }
 
+/** A value of its own in place of all that is said so far */
+export const withWhole = (setting: Setting, value: unknown): Setting => ({
+  ...setting,
+  entries: toEntries(setting.name, [["", value]]),
+});
+
+/** What it changes of the default in place of all that is said so far */
+export const withDifference = (setting: Setting, changes: Change[]): Setting => ({
+  ...setting,
+  entries: toEntries(setting.name, changes),
+});
+
+/** An override that gives a value, or changes one, in the place of what it says so far */
+export function withSaid(override: Value, field: "value" | "mutate", said: unknown): Value {
+  const other = field === "value" ? "mutate" : "value";
+  return other in override
+    ? Object.fromEntries(
+        Object.entries(override).map(([key, own]) => (key === other ? [field, said] : [key, own])),
+      )
+    : { ...override, [field]: said };
+}
+
 /** The same said by what it changes of the default, for one that has a value of its own */
 export function toDifference(setting: Setting, defaultValue: unknown): Setting | undefined {
   if (!setting.entries.some(({ path }) => path === "")) return undefined;
   // A key can only be there once, so what goes to one place twice is told by all of that place
   const changes = asChanges(getGiven(setting, defaultValue), defaultValue, true);
-  return changes && { ...setting, entries: toEntries(setting.name, changes) };
+  return changes && withDifference(setting, changes);
 }
 
 /** The same as a value of its own, for one that is told by its changes */
 export function toWhole(setting: Setting, defaultValue: unknown): Setting | undefined {
   if (defaultValue === undefined || getOwnChanges(setting).length === 0) return undefined;
-  return {
-    ...setting,
-    entries: toEntries(setting.name, [["", getGiven(setting, defaultValue)]]),
-  };
+  return withWhole(setting, getGiven(setting, defaultValue));
 }

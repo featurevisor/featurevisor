@@ -63,6 +63,8 @@ describe("listPlaces", () => {
 
   test("has the names in an object that takes any, and what can be done to words", () => {
     expect(at("rates.nl")?.detail).toBe("now 3");
+    expect(at("rates")).toBeUndefined();
+    expect(listPlaces(schema, { title: "Pay" }, read).map(({ value }) => value)).toContain("rates");
     expect(at("tags:removeValue")).toBeDefined();
     expect(at("methods:removeValue")).toBeUndefined();
   });

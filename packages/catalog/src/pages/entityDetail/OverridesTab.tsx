@@ -11,9 +11,9 @@ import {
 } from "../../components/ui";
 import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
+import { Given } from "../../components/given";
 import { ValueView, type Base } from "../../components/value";
 import { getOverridden } from "../../components/changes";
-import { MutationView } from "../../components/mutations";
 import {
   RulePermalink,
   isEveryoneSelector,
@@ -397,15 +397,13 @@ function VariableOverrideSection(props: {
           )}
 
           <OverrideBlock title="Value">
-            {override.mutate !== undefined ? (
-              <Editable kind="mutation" at={[...at, "mutate"]} base={base}>
-                <MutationView value={override.mutate} base={base} />
-              </Editable>
-            ) : (
-              <Editable kind="value" at={[...at, "value"]} label="value" base={base}>
-                <ValueView value={override.value} base={base} />
-              </Editable>
-            )}
+            <Given
+              at={at}
+              label="value"
+              value={override.mutate === undefined ? override.value : undefined}
+              mutate={override.mutate}
+              base={base}
+            />
           </OverrideBlock>
 
           {override.overrides?.length ? (

@@ -73,4 +73,13 @@ describe("what a rule sets", () => {
     expect(html).toMatch(/data-tip="The same otherwise"[^>]*text-muted[^>]*>Pay/);
     expect(html).toMatch(/data-tip="Otherwise: solid"[^>]*text-text[^>]*>link/);
   });
+
+  it("offers all that changes come to, unless that has no parts", () => {
+    const { html } = tell({
+      variables: { "hero.title": "Pay", "gone.title": "Pay" },
+      variableOverrides: { limit: [{ conditions: "nl", value: 3 }] },
+    });
+    expect(html.match(/aria-label="Show all of it"/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-pressed="false" aria-label="Show all of it"/);
+  });
 });

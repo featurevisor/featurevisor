@@ -435,7 +435,7 @@ function Table(props: { value: unknown; shape: TableShape; isOuter?: boolean; ba
 /** What stands in the corner of a value once it is pointed at, and at its end on a touch screen */
 export const CORNER_CLASS =
   "z-10 flex gap-px rounded bg-elevated transition-opacity focus-within:opacity-100 pointer-coarse:mt-2 pointer-fine:opacity-0 pointer-fine:group-hover/value:opacity-100 pointer-coarse:justify-end pointer-fine:absolute pointer-fine:right-[calc(0.5rem+var(--corner,0rem))] pointer-fine:top-2 [.card_&]:pointer-fine:right-[calc(var(--menu,0rem)+var(--corner,0rem))] [.card_&]:pointer-fine:top-0";
-const CORNER_BUTTON_CLASS =
+export const CORNER_BUTTON_CLASS =
   "inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:h-9 pointer-coarse:w-9";
 
 /** Shows every value as JSON or laid out, and copies this one */
@@ -480,7 +480,12 @@ const WRITTEN_CLASS =
 export const isShort = (text: string) => text.length <= 120 && !text.includes("\n");
 
 /** A value in full: long text and what has parts in a box of its own, and anything else as it is */
-export function ValueView(props: { value: unknown; base?: Base }) {
+export function ValueView(props: {
+  value: unknown;
+  base?: Base;
+  /** What else stands in its corner */
+  corner?: React.ReactNode;
+}) {
   const [look] = useValueLook();
   const { value: text, base } = props;
   const value = readJson(text) ?? text;
@@ -529,7 +534,11 @@ export function ValueView(props: { value: unknown; base?: Base }) {
       ) : (
         <ValueParts value={value} isOuter base={base} />
       )}
-      {hasLooks && <ValueCorner value={text} />}
+      {hasLooks ? (
+        <ValueCorner value={text}>{props.corner}</ValueCorner>
+      ) : (
+        props.corner && <div className={CORNER_CLASS}>{props.corner}</div>
+      )}
     </div>
   );
 }

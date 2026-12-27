@@ -1,4 +1,4 @@
-import { applyChanges, type Change } from "../components/changes";
+import { applyChanges, isOrdered, type Change } from "../components/changes";
 import { getIdentity, isEntries, isPlain, isSame, type Entries } from "../components/valueShape";
 
 /*
@@ -86,10 +86,11 @@ function ofItems(value: unknown[], base: unknown[], isByPlace: boolean): Change[
   if (!identity || getIdentity(value) !== identity) return undefined;
   const nameOf = (item: unknown) => (item as Entries)[identity];
   const find = (items: unknown[], name: unknown) => items.find((item) => nameOf(item) === name);
-  if (![...value, ...base].every((item) => canSelect(nameOf(item)))) return undefined;
+  if (!base.every((item) => canSelect(nameOf(item)))) return undefined;
   const select = (item: unknown) => `[${identity}=${String(nameOf(item))}]`;
 
   const changes: Change[] = [];
+  let isTold = true;
   for (const item of base) {
     const own = find(value, nameOf(item));
     if (own === undefined) changes.push([`${select(item)}:remove`, true]);
@@ -100,9 +101,12 @@ function ofItems(value: unknown[], base: unknown[], isByPlace: boolean): Change[
     const isLast = value.slice(index).every((each) => find(base, nameOf(each)) === undefined);
     if (isLast) changes.push([":append", item]);
     else if (index === 0) changes.push([":prepend", item]);
-    else changes.push([`${select(value[index - 1])}:after`, item]);
+    else {
+      isTold &&= canSelect(nameOf(value[index - 1]));
+      changes.push([`${select(value[index - 1])}:after`, item]);
+    }
   });
-  return changes;
+  return isTold ? changes : undefined;
 }
 
 /** The changes that make one value of another, where there is a way to tell it as those */
@@ -110,6 +114,81 @@ export function asChanges(value: unknown, base: unknown, isByPlace = false): Cha
   if (base === undefined || value === undefined) return undefined;
   const changes = listChanges(value, base, isByPlace);
   return changes.length > 0 && changes.every(([path]) => path !== "") ? changes : undefined;
+}
+
+/** Whether a path leads to a place, or to something in it, or does something to it */
+const isWithin = (path: string, place: string) =>
+  place === "" || (path.startsWith(place) && /^([.:[]|$)/.test(path.slice(place.length)));
+
+/** The one place that holds all that two values differ by, by the names that lead there */
+function findDifference(value: unknown, other: unknown): string[] {
+  const way: string[] = [];
+  let [mine, theirs] = [value, other];
+  while (isEntries(mine) && isEntries(theirs)) {
+    const [left, right]: Entries[] = [mine, theirs];
+    const names = Object.keys({ ...left, ...right }).filter(
+      (name) => !(name in left && name in right && isSame(left[name], right[name])),
+    );
+    if (names.length !== 1) break;
+    way.push(names[0]);
+    [mine, theirs] = [left[names[0]], right[names[0]]];
+  }
+  return way;
+}
+
+const getIn = (value: unknown, way: string[]) =>
+  way.reduce<unknown>((part, name) => (isEntries(part) ? part[name] : undefined), value);
+
+/**
+ * The changes that there are once what they come to is another value. Only those of the place that
+ * is different now are told anew, and all others stay as they were written.
+ */
+export function amendChanges(
+  changes: Change[],
+  base: unknown,
+  value: unknown,
+  isByPlace = false,
+): Change[] | undefined {
+  const way = findDifference(value, applyChanges(base, changes));
+  // One that is made around the place has what is in it say another thing
+  const depth = way.findIndex((_, index) => {
+    const around = way.slice(0, index + 1).join(".");
+    return changes.some(([path]) => path === around);
+  });
+  const names = depth === -1 ? way : way.slice(0, depth + 1);
+  const place = names.join(".");
+  const [now, before] = [getIn(value, names), getIn(base, names)];
+  const isTold = ([path]: Change) => isWithin(path, place);
+  const told = changes.filter(isTold).map(([path]) => path);
+  const rank = ([path]: Change) => (told.includes(path) ? told.indexOf(path) : told.length);
+  let anew: Change[] =
+    now === undefined
+      ? before === undefined
+        ? []
+        : [[`${place}:remove`, true]]
+      : before === undefined
+        ? [[place, now]]
+        : listChanges(now, before, isByPlace, place);
+  // What a removal is given means nothing, and is left as its file has it
+  anew = anew.map((change) =>
+    change[0].endsWith(":remove")
+      ? (changes.find(([path]) => path === change[0]) ?? change)
+      : change,
+  );
+  if (!isOrdered(anew.map(([path]) => path))) {
+    anew = [...anew].sort((left, right) => rank(left) - rank(right));
+  }
+  const first = changes.findIndex(isTold);
+  const others = changes.filter((change) => !isTold(change));
+  const at = first === -1 ? others.length : first;
+  const amended = [...others.slice(0, at), ...anew, ...others.slice(at)];
+  const isRight =
+    names.every(canName) &&
+    amended.length > 0 &&
+    amended.every(([path]) => path !== "") &&
+    !(isByPlace && isRepeated(amended)) &&
+    isSame(applyChanges(base, amended), value);
+  return isRight ? amended : asChanges(value, base, isByPlace);
 }
 
 const isRepeated = (changes: Change[]) =>

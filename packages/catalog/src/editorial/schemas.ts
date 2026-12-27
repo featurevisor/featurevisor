@@ -76,6 +76,27 @@ export function resolveSchema(schema: Schema | undefined, read: Read): Schema | 
   return current;
 }
 
+/**
+ * Asks for every schema that one leads to, however deep. A value is read before it is changed, and
+ * by then all that decides how it is changed is to be here.
+ */
+export function askForSchemas(schema: unknown, read: Read, asked: Set<string> = new Set()): void {
+  if (!isObject(schema)) return;
+  if (typeof schema.schema === "string") {
+    if (asked.has(schema.schema)) return;
+    asked.add(schema.schema);
+  }
+  const { properties, items, additionalProperties, oneOf } = resolveSchema(schema, read) ?? {};
+  for (const each of [
+    ...(isObject(properties) ? Object.values(properties) : []),
+    ...(Array.isArray(oneOf) ? oneOf : []),
+    items,
+    additionalProperties,
+  ]) {
+    askForSchemas(each, read, asked);
+  }
+}
+
 export function getValueKind(schema: Schema | undefined): ValueKind | undefined {
   if (!schema) return undefined;
   if (schema.format === "semver" || schema.type === "semver") return "semver";

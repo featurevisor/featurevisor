@@ -73,6 +73,11 @@ body:has(.save-bar) .project-error {
   bottom: 5rem;
 }
 
+/* Whatever gets the keyboard is scrolled clear of it */
+html {
+  scroll-padding-bottom: 6rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .save-bar,
   .change-line,

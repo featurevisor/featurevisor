@@ -2,11 +2,12 @@ import * as React from "react";
 
 import { Editable, type Path } from "../editable";
 import { getGiven, getSettings, type Setting, type VariableOverrideRecord } from "./changes";
-import { MutationView, useDefinition } from "./mutations";
+import { Given } from "./given";
+import { useDefinition } from "./mutations";
 import { ConditionTree } from "./trees";
 import { EntityKey } from "./ui";
-import { ValueView, type Base } from "./value";
-import { isEntries, isLarge } from "./valueShape";
+import type { Base } from "./value";
+import { isEntries } from "./valueShape";
 import { slugifyFragment, VariablePermalink } from "./variables";
 
 /** Where a variable of a variation, a rule or a force entry is on its page */
@@ -40,11 +41,7 @@ function Exception(props: {
   const { override, at, base } = props;
   return (
     <Editable kind="row" at={at} what="variableOverride">
-      <div
-        className={`grid min-w-0 gap-x-6 gap-y-1 ${
-          isLarge(override.value) ? "" : "@lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
-        }`}
-      >
+      <div className="grid min-w-0 gap-x-6 gap-y-1 @lg:not-has-[[data-large]]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="min-w-0">
           {override.key && (
             <p className="font-mono text-xs leading-6 text-text [overflow-wrap:anywhere]">
@@ -63,15 +60,13 @@ function Exception(props: {
           </Editable>
         </div>
         <div className="min-w-0 @container">
-          {override.mutate !== undefined ? (
-            <Editable kind="mutation" at={[...at, "mutate"]} base={base}>
-              <MutationView value={override.mutate} variable={props.name} base={base} />
-            </Editable>
-          ) : (
-            <Editable kind="value" at={[...at, "value"]} label="value" base={base}>
-              <ValueView value={override.value} base={base} />
-            </Editable>
-          )}
+          <Given
+            at={at}
+            label="value"
+            value={override.mutate === undefined ? override.value : undefined}
+            mutate={override.mutate}
+            base={base}
+          />
         </div>
       </div>
     </Editable>
@@ -117,20 +112,20 @@ function SettingRow(props: {
               </span>
             </Editable>
           )}
-          {whole && (
-            <Editable kind="value" at={[...at, "variables", whole.key]} label={name} base={base}>
-              <ValueView value={whole.value} base={base} />
-            </Editable>
+          {entries.length > 0 && (
+            <Given
+              at={at}
+              of={name}
+              label={name}
+              value={whole?.value}
+              mutate={
+                changes.length > 0
+                  ? Object.fromEntries(changes.map(({ path, value }) => [path, value]))
+                  : undefined
+              }
+              base={base}
+            />
           )}
-          <Editable kind="mutation" at={[...at, "variables"]} of={name} base={base}>
-            {changes.length > 0 && (
-              <MutationView
-                value={Object.fromEntries(changes.map(({ path, value }) => [path, value]))}
-                variable={name}
-                base={base}
-              />
-            )}
-          </Editable>
           {overrides.length > 0 && (
             <div className="space-y-3 border-l border-edge pl-4">
               {overrides.map((override, index) => (

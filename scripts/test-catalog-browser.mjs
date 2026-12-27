@@ -2856,7 +2856,7 @@ async function runEditorial() {
     await clickText("button", "Put it back");
     await until(() => existsSync(file("segments", "hobbits.yml")), "Its file is back");
     assert.match(read("segments", "hobbits.yml"), /description: Those with a second breakfast\n/);
-    await waitFor("!" + save);
+    await waitFor("!" + has("Put it back"));
     rmSync(file("segments", "hobbits.yml"));
     await waitFor(has("Segment hobbits does not exist"), "Without a change it is only gone");
     rmSync(file("segments"), { recursive: true });
@@ -3057,6 +3057,23 @@ async function runEditorial() {
     await waitFor(has("Saved 2 files"));
     assert.equal(read("variables", "methods.yml"), shared.replaceAll("cost", "price"));
     assert.match(read("schemas", "method.yml"), /^ {2}price:$/m);
+
+    // An override that changes a part is read as what it comes to, and changed there as well
+    await cdp.send("Page.navigate", { url: origin + "/variables/methods/overrides" });
+    await waitFor("Boolean(document.querySelector('" + named("Show all of it") + "'))");
+    await click(named("Show all of it"));
+    await pressText(0, "Credit card");
+    await waitFor("document.activeElement.value === 'Credit card'");
+    await evaluate("document.activeElement.select()");
+    await type("Kaart");
+    await waitFor(save);
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved variables/methods.yml"));
+    assert.match(
+      read("variables", "methods.yml"),
+      /mutate:\n {6}"\[key=invoice\]\.price": 0\n {6}"\[key=card\]\.label": Kaart\n/,
+      "Only what differs is said",
+    );
     rmSync(file("variables"), { recursive: true });
     rmSync(file("schemas"), { recursive: true });
 

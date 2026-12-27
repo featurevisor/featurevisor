@@ -649,7 +649,11 @@ export function TypedText(props: {
             multiline ? event.target.value : event.target.value.replace(/\s*\n\s*/g, " "),
           )
         }
-        onFocus={() => (first.current = value)}
+        onFocus={(event) => {
+          first.current = value;
+          // Whoever goes from one to the next types over it, as in any field of one line
+          if (getLastKey() === "Tab") event.currentTarget.select();
+        }}
         onBlur={props.onBlur}
         onKeyDown={(event) => {
           const { nativeEvent } = event;
@@ -778,11 +782,25 @@ const SAYS_VALUE =
 const CONTROL = `${SAYS_VALUE}, [data-set]`;
 
 /** The first thing in an element that can be typed in, chosen from or pressed */
-export function focusFirst(element: Element | null | undefined, isWhole = true) {
-  const control = element?.querySelector<HTMLElement>(CONTROL);
+export function focusFirst(element: Element | null | undefined) {
+  return takeKeyboard(element?.querySelector<HTMLElement>(CONTROL));
+}
+
+/** Goes on in a control, where typing takes the place of what it says */
+function takeKeyboard(control: HTMLElement | null | undefined) {
   control?.focus();
-  if (isWhole) (control as HTMLTextAreaElement | undefined)?.select?.();
+  (control as HTMLTextAreaElement | undefined)?.select?.();
   return control;
+}
+
+/** What the header takes of the window at its top, and the bar with what is unsaved at its end */
+const [COVERED_ABOVE, COVERED_BELOW] = [128, 96];
+
+/** Has all of what was just added be seen, or as much of it from its start as there is room for */
+function bringIntoView(element: Element) {
+  const { top, bottom } = element.getBoundingClientRect();
+  const below = bottom - (window.innerHeight - COVERED_BELOW);
+  if (below > 0) window.scrollBy({ top: Math.min(below, top - COVERED_ABOVE), behavior: "smooth" });
 }
 
 /** The first value there is in it, before its names and what arranges it */
@@ -886,8 +904,8 @@ export function EditArea(props: {
     const editor = editorRef.current;
     if (!open || !(byKeyboard.current || autoFocus) || !editor) return;
     byKeyboard.current = false;
-    if (editor.contains(document.activeElement)) return;
-    findFirst(editor)?.focus();
+    if (!editor.contains(document.activeElement)) takeKeyboard(findFirst(editor));
+    if (autoFocus) bringIntoView(editor);
   }, [open, autoFocus]);
 
   if (open) {
@@ -931,7 +949,7 @@ export function EditArea(props: {
       <ChangeMark field={props.field} />
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -inset-1.5 rounded-md bg-raised/50 opacity-0 transition-opacity group-hover/area:opacity-100"
+        className="pointer-events-none absolute -inset-1.5 rounded-md bg-raised/50 opacity-0 transition-opacity group-hover/area:opacity-100 group-has-[>button:focus-visible]/area:opacity-100 group-has-[>button:focus-visible]/area:ring-2 group-has-[>button:focus-visible]/area:ring-accent"
       />
       <div className="relative">
         {props.children}
@@ -945,14 +963,15 @@ export function EditArea(props: {
           byKeyboard.current = event.detail === 0;
           setOpen(true);
         }}
-        // The whole area is there to be pressed, so mostly this is for whoever comes by keyboard
-        className={`absolute right-0 top-0 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded bg-raised opacity-0 outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent ${
+        // The whole area is there to be pressed, so mostly this is for whoever comes by keyboard,
+        // which is around all of it then
+        className={`absolute right-0 top-0 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded bg-raised opacity-0 outline-none transition-opacity ${
           props.hasPencil
-            ? "text-muted hover:text-text pointer-fine:group-hover/area:opacity-100"
-            : "pointer-events-none text-text"
+            ? "text-muted hover:text-text focus-visible:opacity-100 pointer-fine:group-hover/area:opacity-100"
+            : "pointer-events-none"
         }`}
       >
-        <EditIcon name="pencil" className="h-3.5 w-3.5" />
+        {props.hasPencil && <EditIcon name="pencil" className="h-3.5 w-3.5" />}
       </button>
     </div>
   );

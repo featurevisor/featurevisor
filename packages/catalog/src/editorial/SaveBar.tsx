@@ -19,6 +19,7 @@ import type { Entry, Notice } from "./drafts";
 import type { Conflict } from "./merge";
 import { usePressElsewhere } from "./parts";
 import { createPatch, fromPointer } from "./patch";
+import { getRoot } from "./references";
 import { getRoute } from "./routes";
 import { drafts, getOpened, useCurrent, useDrafted, useIsWriting, useNotice } from "./state";
 
@@ -32,13 +33,28 @@ const SLOW = 250;
 
 /**
  * Changes as a reader counts them. A text that was typed is one, and so is an expression, however
- * many of its conditions it changed.
+ * many of its conditions it changed, and a value that is told in another way than it was.
  */
 export function countChanges({ draft }: Entry) {
   if (!draft) return 0;
   const patch = createPatch(draft.text?.value ?? draft.base.value, draft.value);
-  const places = new Set(patch.map(({ path }) => path.replace(/^(.*?\/conditions)\/.*$/, "$1")));
+  const isTold = (one: string, op: string) =>
+    patch.some((each) => each.op === op && getTold(each.path) === one);
+  const places = new Set(
+    patch.map(({ path }) => {
+      const told = getTold(path);
+      return told && isTold(told, "add") && isTold(told, "remove")
+        ? told
+        : path.replace(/^(.*?\/conditions)\/.*$/, "$1");
+    }),
+  );
   return places.size + (draft.text ? 1 : 0);
+}
+
+/** What a value is of that can be told whole or by its changes: a variable of a row, or an override */
+function getTold(path: string): string | undefined {
+  const [, row, key] = /^(.*)\/variables\/([^/]+)$/.exec(path) ?? [];
+  return key ? `${row}/${getRoot(key)}` : /^(.*)\/(?:value|mutate)$/.exec(path)?.[1];
 }
 
 const plural = (count: number, one: string, many = `${one}s`) =>

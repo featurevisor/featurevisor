@@ -98,11 +98,24 @@ export interface Places {
    * only room for a short one.
    */
   value: { at: Path; label: string; cell?: boolean; base?: Base };
+  /** The changes made to a value, one after another */
+  mutation: { at: Path; base?: Base };
   /**
-   * The changes made to a value, which is their `base`, rather than one in its place. Those `of` a
-   * variable are among others in the `variables` that it is the place of.
+   * What some get of a value that others get their `base` of, by the place of the override that says
+   * so, or of the row of a feature that says it `of` a variable. It is written whole or as changes,
+   * and may be shown whole either way.
    */
-  mutation: { at: Path; base?: Base; of?: string };
+  given: {
+    at: Path;
+    of?: string;
+    label: string;
+    value: unknown;
+    base?: Base;
+    isWhole: boolean;
+    onWhole: (isWhole: boolean) => void;
+    /** What stands in its corner, open or not */
+    corner: React.ReactNode;
+  };
   /**
    * Around all that a variation, a rule or a force entry says of one variable, by the place of that
    * row: its value there, and what some get instead

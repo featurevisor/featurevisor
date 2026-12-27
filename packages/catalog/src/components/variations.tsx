@@ -11,7 +11,7 @@ import { useDefinition } from "./mutations";
 import { Icon } from "./icons";
 import { ConditionViewToggle, SharedConditionView, useConditionViews } from "./trees";
 import { getSettingId, Settings, useSettings } from "./settings";
-import { readMutation } from "./valueShape";
+import { isSame, readMutation } from "./valueShape";
 import { Editable, useEditorial, type Path } from "../editable";
 
 type VariationRecord = Record<string, unknown>;
@@ -292,15 +292,19 @@ export function VariationRows(props: {
 const MOST_CHANGES = 2;
 
 /** What is too much for a cell, as much as it has room for, and leads to the whole of it */
-function SettingBrief({ setting }: { setting: Setting }) {
-  const { entries, overrides } = setting;
+function SettingBrief(props: { setting: Setting; defaultValue: unknown }) {
+  const { entries, overrides } = props.setting;
   const whole = entries.find(({ path }) => path === "");
   const changes = entries.filter(({ path }) => path !== "");
   return (
     <span className="block text-xs leading-5 underline-offset-2 group-hover/cell:underline">
       {whole && (
         <span className="block">
-          <CompactValue value={whole.value} />
+          {isSame(whole.value, props.defaultValue) ? (
+            <span className="text-faint">same as default</span>
+          ) : (
+            <CompactValue value={whole.value} />
+          )}
         </span>
       )}
       <DifferenceLines
@@ -436,7 +440,7 @@ export function VariableValuesTable(props: {
                               to={anchor(getSettingId(slug, name))}
                               className="group/cell block text-text"
                             >
-                              <SettingBrief setting={setting} />
+                              <SettingBrief setting={setting} defaultValue={schema?.defaultValue} />
                             </Link>
                           )}
                         </td>
