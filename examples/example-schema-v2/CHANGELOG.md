@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.23.1](https://github.com/featurevisor/featurevisor/compare/v4.23.0...v4.23.1) (2026-12-24)
+
+**Note:** Version bump only for package @featurevisor/example-schema-v2
+
+
+
+
+
 ## [4.23.0](https://github.com/featurevisor/featurevisor/compare/v4.22.0...v4.23.0) (2026-12-24)
 
 **Note:** Version bump only for package @featurevisor/example-schema-v2
