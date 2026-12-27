@@ -197,7 +197,15 @@ export type EntityChange = EntityReference & {
   previousFile?: string;
   hash?: InstructionHash;
   previousHash?: InstructionHash;
-  /** The file's unified diff, as Git prints it. All of them joined are a patch for `git apply`. */
+  /**
+   * What the change means for users that is easily missed, such as that every one of them is
+   * bucketed again
+   */
+  hints?: { code: string; message: string }[];
+  /**
+   * The file's unified diff, as Git prints it. All of them joined are a patch for `git apply`.
+   * After each `@@` is where in the definition it is, as a pointer.
+   */
   diff: string;
 };
 

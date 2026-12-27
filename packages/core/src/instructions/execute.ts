@@ -50,6 +50,7 @@ function present(change: StagedChange, stage: Stage): EntityChange {
     ...(previousFile !== undefined ? { previousFile } : {}),
     ...(change.hash !== undefined ? { hash: change.hash } : {}),
     ...(change.previousHash !== undefined ? { previousHash: change.previousHash } : {}),
+    ...(change.hints.length ? { hints: change.hints } : {}),
     diff: change.diff,
   } as EntityChange;
 }

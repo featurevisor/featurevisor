@@ -93,7 +93,8 @@ Prefer `@key` to indexes: it cannot point at the wrong rule. `add` or `move` to 
 ```
 
 - `results` has one entry per instruction, until the first that fails.
-- `changes` has each changed definition with its new `hash` and its `diff`, as Git prints it. The diffs joined together are a patch, so `git apply -R` takes a whole request back, comments included. Only a rename that changes nothing but capitals cannot go back that way on macOS and Windows, where Git sees one file.
+- `changes` has each changed definition with its new `hash` and its `diff`, as Git prints it. The diffs joined together are a patch, so `git apply -R` takes a whole request back, comments included. After each `@@` is where in the definition it is, such as `/rules/production/@everyone`. Only a rename that changes nothing but capitals cannot go back that way on macOS and Windows, where Git sees one file.
+- A change also has `hints` where it means something for users that its lines do not say, such as `bucket_by_changed` for everyone being bucketed again, or `rule_percentage_lowered`. They stop nothing. Relay their `message` to the user before writing.
 - `errors` and `warnings` have a `code`, a `message`, the definition, a `path` inside it and the `instruction`, which is the last one that changed the definition, or that changed what it names. Decide on `code`. Paths name list items by key where they can, such as `/rules/production/@2/conditions/@blackFriday`, so they can go straight into a patch. A problem inside a condition expression has the path of the whole expression, and the `line` and `column` of the problem in the file.
 - The exit code is 1 when `ok` is false.
 

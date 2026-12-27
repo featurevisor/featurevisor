@@ -26,4 +26,18 @@ describe("unifiedDiff", () => {
     expect(diff).toContain("-line 1\n+line one\n");
     expect(diff).toContain("-line 18\n+line eighteen\n");
   });
+
+  it("says where a hunk stands, by the first line in it that changed and says something", () => {
+    const told: string[] = [];
+    const placeOf = (lines: string[], index: number) => {
+      told.push(lines[index]);
+      return "/somewhere";
+    };
+    expect(unifiedDiff("f", "f", "a\nb\nc\n", "a\n\nB\nc\n", placeOf)).toContain(
+      "@@ -1,3 +1,4 @@ /somewhere\n",
+    );
+    unifiedDiff("f", "f", "a\nb\n", "a\nb\n\nnew\n", placeOf);
+    expect(told).toEqual(["b", "new"]);
+    expect(unifiedDiff("f", "f", "a\nb\n", "a\n\nb\n", placeOf)).toContain(" @@\n");
+  });
 });

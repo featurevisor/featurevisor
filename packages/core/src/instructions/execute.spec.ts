@@ -626,6 +626,39 @@ describe("instructions on Example 1", () => {
     expect((await example.lint()).errors).toEqual([]);
   });
 
+  it("says what a change means for users, and where each part of it is", async () => {
+    const response = await example.run([
+      {
+        op: "update",
+        feature: "bar",
+        patch: [
+          { op: "replace", path: "/rules/production/0/percentage", value: 40 },
+          { op: "add", path: "/bucketBy", value: "deviceId" },
+          { op: "replace", path: "/description", value: "Another one" },
+        ],
+      },
+    ]);
+    const [change] = response.changes;
+    expect(change.hints?.map(({ code }) => code)).toEqual([
+      "bucket_by_changed",
+      "rule_percentage_lowered",
+    ]);
+    expect(change.hints?.[0].message).toBe("Bucket by changed, so every user is bucketed again.");
+    expect(change.diff).toMatch(/^@@ -\d+,\d+ \+\d+,\d+ @@$/m);
+    expect(change.diff).toMatch(/^@@ [^@]+ @@ \/rules\/production\/@[^/]+$/m);
+  });
+
+  it("says nothing of what a change means where that is all there is to see", async () => {
+    const response = await example.run([
+      {
+        op: "update",
+        feature: "bar",
+        patch: [{ op: "replace", path: "/description", value: "Another one" }],
+      },
+    ]);
+    expect(response.changes[0]).not.toHaveProperty("hints");
+  });
+
   it("renames an attribute in conditions and in the contexts of tests", async () => {
     const response = await example.run([{ op: "rename", attribute: "country", to: "region" }]);
     expect(codes(response)).toEqual([]);

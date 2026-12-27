@@ -13,6 +13,7 @@ import { Datasource } from "../datasource/datasource";
 import { FilesystemAdapter, getExistingStateFilePath } from "../datasource/filesystemAdapter";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import type { Dependencies } from "../dependencies";
+import { describeHints, type DiffHint } from "../diff/hints";
 import { suggestKey } from "../linter/suggestKey";
 import { unifiedDiff } from "../rewrite/diff";
 import { BUILT_IN_PARSERS } from "../rewrite/lines";
@@ -26,6 +27,7 @@ import {
   reference,
 } from "./errors";
 import { hashText } from "./hash";
+import { placeOf } from "./place";
 import { formatPointer, listed } from "./pointer";
 import { ENTITY_TYPES } from "./request";
 import { stagedDatasource } from "./stagedDatasource";
@@ -85,6 +87,8 @@ export interface StagedChange {
   /** The file's new text */
   text?: string;
   diff: string;
+  /** What it means for users, as `featurevisor diff` tells it */
+  hints: DiffHint[];
   merged: boolean;
   instruction: number;
 }
@@ -719,6 +723,7 @@ export class Stage {
           previousPath: source.file,
           previousHash: source.hash,
           diff: this.diff(type, key, source, undefined),
+          hints: [],
           merged,
           instruction,
         });
@@ -732,6 +737,7 @@ export class Stage {
           hash: entry.hash,
           text: entry.text,
           diff: this.diff(type, key, source.exists ? source : undefined, entry),
+          hints: source.exists ? this.hints(type, source, entry) : [],
           merged,
           instruction,
         });
@@ -743,18 +749,14 @@ export class Stage {
       const created = changes.get(at);
       const deleted = changes.get(id(type, from));
       if (created?.change !== "create" || deleted?.change !== "delete") continue;
+      const [source, entry] = [await this.source(type, from), this.entries.get(at)!];
       Object.assign(created, {
         change: "rename",
         from,
         previousPath: deleted.previousPath,
         previousHash: deleted.previousHash,
-        diff: this.diff(
-          type,
-          created.key,
-          await this.source(type, from),
-          this.entries.get(at),
-          from,
-        ),
+        diff: this.diff(type, created.key, source, entry, from),
+        hints: this.hints(type, source, entry),
       });
       changes.delete(id(type, from));
     }
@@ -797,6 +799,7 @@ export class Stage {
   /**
    * A unified diff as Git prints it, so `git apply` makes a response's changes from their diffs
    * joined together, and with -R takes them back. A definition without a file is named by its key.
+   * Each hunk says where in the definition it is.
    */
   private diff(
     type: EntityType,
@@ -818,8 +821,25 @@ export class Stage {
     const lines =
       was === is
         ? ""
-        : unifiedDiff(from ? `a/${from}` : "/dev/null", to ? `b/${to}` : "/dev/null", was, is);
+        : unifiedDiff(
+            from ? `a/${from}` : "/dev/null",
+            to ? `b/${to}` : "/dev/null",
+            was,
+            is,
+            placeOf,
+          );
     return `${header.join("\n")}\n${lines}`;
+  }
+
+  /** What a change means for users. One that cannot be read, before or after, says nothing. */
+  private hints(type: EntityType, before: State, after: State): DiffHint[] {
+    const valueOf = ({ file, text, hash, value }: State) =>
+      value ?? (text === undefined ? undefined : this.parse(file!, text, hash!));
+    try {
+      return describeHints(type, valueOf(before), valueOf(after), this.config.defaultBucketBy);
+    } catch {
+      return [];
+    }
   }
 
   /** What Core's commands take, to run on the project as the request leaves it */

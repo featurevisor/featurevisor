@@ -36,9 +36,19 @@ function splitLines(text: string): string[] {
   return lines;
 }
 
-/** A unified diff of two texts, as `diff -u` prints it, with three lines of context. */
-export function unifiedDiff(fromName: string, toName: string, before: string, after: string) {
-  const edits = lineEdits(splitLines(before), splitLines(after));
+/**
+ * A unified diff of two texts, as `diff -u` prints it, with three lines of context. After the lines
+ * a hunk is about, `placeOf` may say where they stand, as Git does with the name of a function.
+ */
+export function unifiedDiff(
+  fromName: string,
+  toName: string,
+  before: string,
+  after: string,
+  placeOf?: (lines: string[], index: number) => string,
+) {
+  const [beforeLines, afterLines] = [splitLines(before), splitLines(after)];
+  const edits = lineEdits(beforeLines, afterLines);
   const context = 3;
   const output = [`--- ${fromName}`, `+++ ${toName}`];
 
@@ -71,8 +81,17 @@ export function unifiedDiff(fromName: string, toName: string, before: string, af
     const beforeCount = hunk.filter((edit) => edit.kind !== "+").length;
     const afterCount = hunk.filter((edit) => edit.kind !== "-").length;
 
+    const says = hunk.findIndex(({ kind, line }) => kind !== " " && line.trim());
+    let place = "";
+    if (placeOf && says >= 0) {
+      const { kind } = hunk[says];
+      const [lines, first] = kind === "+" ? [afterLines, afterStart] : [beforeLines, beforeStart];
+      const above = hunk.slice(0, says).filter((edit) => edit.kind === " " || edit.kind === kind);
+      place = placeOf(lines, first - 1 + above.length);
+    }
+
     output.push(
-      `@@ -${beforeCount ? beforeStart : beforeStart - 1},${beforeCount} +${afterCount ? afterStart : afterStart - 1},${afterCount} @@`,
+      `@@ -${beforeCount ? beforeStart : beforeStart - 1},${beforeCount} +${afterCount ? afterStart : afterStart - 1},${afterCount} @@${place && ` ${place}`}`,
     );
     for (const edit of hunk) output.push(`${edit.kind}${edit.line}`);
 

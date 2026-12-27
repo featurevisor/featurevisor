@@ -229,6 +229,7 @@ export function formatReport(instructions: Instruction[], response: Instructions
       const hunks = change.diff.indexOf("\n@@") + 1;
       out.push(
         `  ${verb}  ${change.previousFile ? `${change.previousFile} ${dim("→")} ` : ""}${change.file ?? named(change)}`,
+        ...(change.hints ?? []).map(({ message }) => `    ${yellow(message)}`),
       );
       out.push(
         hunks > 0 ? indent(paintDiff(change.diff.slice(hunks))) : dim("    same content"),
