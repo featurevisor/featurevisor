@@ -22,6 +22,10 @@ checks listed in the Makefile, and runs before publishing. Build packages
 before checks that import their output, and never rebuild one while such a
 check runs.
 
+Core's tests run under `node --no-maglev`, since V8's Maglev compiler can crash
+a Jest worker on Node 24.16 (nodejs/node#64841). Run Jest in packages/core the
+same way, through `npm test` or `node --no-maglev ../../node_modules/jest/bin/jest.js`.
+
 ## Where things live
 
 - Packages live under packages, and example projects under examples. The
@@ -40,6 +44,10 @@ check runs.
   `make test-catalog-browser`.
 - packages/signals holds the reactive engine the React and Vue hooks and
   composables build on. They have no other way to update.
+- Instructions, JSON requests that read and change definitions all or
+  nothing, live in packages/core/src/instructions, with their types in
+  packages/types. `featurevisor execute` runs them, and they write files
+  through packages/core/src/rewrite as promote does.
 
 ## Contribution boundaries
 

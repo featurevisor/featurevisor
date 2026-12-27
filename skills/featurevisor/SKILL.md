@@ -164,6 +164,7 @@ Every CLI command is local and safe to run without asking, `fmt` included, excep
 - `migrate` **rewrites a v3 project's definitions for v4**. Show `migrate --diff` first, then run it on the user's go ahead ([upgrading-to-v4.md](references/upgrading-to-v4.md)).
 - `convert --apply` **restructures the whole project** between environments, sets and neither, or rewrites every condition as an expression or as a tree. Run `convert --to=<target>` without `--apply` first, show the preview, then apply on the user's go ahead ([cli.md](references/cli.md#convert)).
 - `fmt --simplify` **changes the shape of datafiles**, writing each condition in its simplest form that evaluates the same. Show `fmt --simplify --diff` first, then apply on the user's go ahead.
+- `execute` without `--dry-run` **writes definition files** when its request changes them. Preview with `--dry-run`, show the diffs, then run it on the user's go ahead for anything beyond a routine change ([instructions.md](references/instructions.md)).
 
 | Command                                                                                   | Purpose                                                              |
 | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
@@ -215,6 +216,7 @@ Read the matching file in full **before** authoring or debugging in that area. D
 | Build and deploy datafiles, CI                                                                              | [building-datafiles.md](references/building-datafiles.md)                                                     |
 | Write specs, checks and scenarios, read reports                                                             | [testing.md](references/testing.md)                                                                           |
 | Any CLI command and its options                                                                             | [cli.md](references/cli.md)                                                                                   |
+| Change several definitions at once, rename everywhere, or preview edits exactly with `execute`              | [instructions.md](references/instructions.md)                                                                 |
 | Answer questions about a project, debug an evaluation, browse the Catalog                                   | [querying.md](references/querying.md)                                                                         |
 | Write FQL reports on the Catalog's Query page, in beta, with `--with-query`                                 | [catalog-query.md](references/catalog-query.md)                                                               |
 | JavaScript or TypeScript SDK in any runtime                                                                 | [sdk-javascript.md](references/sdk-javascript.md)                                                             |

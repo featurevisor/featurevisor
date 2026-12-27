@@ -1,0 +1,41 @@
+import type { EntityType } from "@featurevisor/types";
+
+/** What an issue may say beyond its code and message */
+export type IssueExtra = {
+  path?: string;
+  file?: string;
+  hint?: string;
+  details?: Record<string, unknown>;
+} & { [K in EntityType]?: string };
+
+/** A problem with a stable code, which ends the instruction it happens in */
+export class InstructionError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly extra: IssueExtra = {},
+  ) {
+    super(message);
+    this.name = "InstructionError";
+  }
+}
+
+/** `{ "feature": "checkout" }`, the way instructions name a definition */
+export function reference(type: EntityType, key: string) {
+  return { [type]: key } as { [K in EntityType]?: string };
+}
+
+/** `feature "checkout"`, for messages, or `Feature "checkout"` to start one */
+export function describe(type: EntityType, key: string, start = false) {
+  const text = `${type === "variable" ? "global variable" : type} "${key}"`;
+  return start ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
+/** A definition that does not exist, with a hint of one that does */
+export function notFound(type: EntityType, key: string, suggestion = "") {
+  return new InstructionError(
+    "not_found",
+    `${describe(type, key, true)} does not exist.${suggestion}`,
+    reference(type, key),
+  );
+}

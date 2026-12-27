@@ -15,6 +15,8 @@ export * from "./info";
 export * from "./list";
 export * from "./sets";
 export * from "./promoter";
+export { executeInstructions } from "./instructions";
+export type { ExecuteOptions, InstructionsDependencies } from "./instructions";
 export * from "./cli";
 export * from "./error";
 

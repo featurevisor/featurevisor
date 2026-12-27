@@ -143,6 +143,14 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     importSdkPath: { type: "string", hidden: true },
     importReactPath: { type: "string", hidden: true },
   },
+  execute: {
+    ...outputOptions,
+    ...setOption,
+    dryRun: {
+      type: "boolean",
+      description: "do everything the request asks except writing, and show what would change",
+    },
+  },
   fmt: {
     ...outputOptions,
     ...setOption,

@@ -19,6 +19,7 @@ import { diffPlugin } from "../diff";
 import { fmtPlugin } from "../formatter";
 import { migratePlugin } from "../migrate";
 import { convertPlugin } from "../convert";
+import { executePlugin } from "../instructions";
 import { getProjectSetExecutions } from "../sets";
 import { getTestInputFingerprint, getTestInputStatePaths } from "../tester/provenance";
 import {
@@ -59,6 +60,7 @@ export const projectBasedPlugins: Plugin[] = [
   promotePlugin,
   diffPlugin,
   convertPlugin,
+  executePlugin,
   createCatalogPlugin(catalogRuntime),
 ];
 

@@ -61,6 +61,7 @@ function execute(projectDirectoryPath, args, options = {}) {
       TZ: options.timeZone || "UTC",
     },
     timeout: 120_000,
+    ...(options.input !== undefined ? { input: options.input } : {}),
   });
 
   if (result.error) {
@@ -820,6 +821,82 @@ function testScenarioChecks(projectDirectoryPath) {
   } finally {
     rmSync(integrationDirectory, { recursive: true, force: true });
   }
+}
+
+function testInstructions() {
+  const project = join(temporaryDirectoryPath, "example-1-instructions");
+  cpSync(join(rootDirectoryPath, "examples", "example-1"), project, {
+    recursive: true,
+    filter: (path) => !/[/\\](catalog|datafiles|node_modules)$/.test(path),
+  });
+  const discount = join(project, "features", "discount.yml");
+  const original = readFileSync(discount, "utf8");
+
+  // one instruction on its own is a request with just that instruction
+  runJson(project, ["execute", '{"op":"describe"}'], (response) => {
+    assert.equal(response.ok, true);
+    assert.equal(response.results[0].counts.feature, 45);
+    assert.match(response.results[0].hash, /^[0-9a-f]{16}$/);
+  });
+
+  const read = execute(project, ["execute", "-"], {
+    input: JSON.stringify([{ op: "read", feature: "discount", path: "/rules/production/@1" }]),
+  });
+  assert.equal(read.status, 0, read.stderr);
+  const readResponse = parseJson(read, "featurevisor execute -");
+  assert.deepEqual(readResponse.results[0].value, { key: "1", conditions: "*", percentage: 0 });
+  assert.equal(readResponse.results[0].file, "features/discount.yml");
+  pass("featurevisor execute - reads a request from standard input");
+
+  const requestPath = join(project, "rollout.json");
+  writeFileSync(
+    requestPath,
+    JSON.stringify({
+      instructions: [
+        {
+          op: "update",
+          feature: "discount",
+          ifMatch: readResponse.results[0].hash,
+          patch: [{ op: "replace", path: "/rules/production/@1/percentage", value: 25 }],
+        },
+        {
+          op: "evaluate",
+          feature: "discount",
+          environment: "production",
+          context: { userId: "user-1" },
+        },
+      ],
+    }),
+  );
+  runJson(project, ["execute", "rollout.json", "--dry-run"], (response) => {
+    assert.equal(response.dryRun, true);
+    assert.equal(response.written, false);
+    assert.equal(response.changes[0].file, "features/discount.yml");
+    assert.match(response.changes[0].diff, /-\s+percentage: 0\n\+\s+percentage: 25/);
+    // user-1 falls above rule 1's 25%, and the response says where
+    assert.equal(response.results[1].evaluations.flag.reason, "no_match");
+    assert.equal(typeof response.results[1].evaluations.flag.bucketValue, "number");
+  });
+  assert.equal(readFileSync(discount, "utf8"), original, "a dry run wrote a file");
+
+  runJson(project, ["execute", "rollout.json"], (response) => {
+    assert.equal(response.written, true);
+  });
+  assert.equal(
+    readFileSync(discount, "utf8"),
+    original.replace(/percentage: 0\n$/, "percentage: 25\n"),
+    "the update changed more than its line",
+  );
+  run(project, ["lint"]);
+
+  fail(project, ["execute", "rollout.json"], /"code": ?"conflict"/);
+  fail(
+    project,
+    ["execute", '[{"op":"delete","segment":"blackFridayWeekend"}]'],
+    /Unknown segment \\?"blackFridayWeekend\\?"/,
+  );
+  fail(project, ["execute", "{ not json"], /The request is not JSON/);
+  fail(project, ["execute", "missing.json"], /Could not read the request/);
 }
 
 function testStandardProject(projectDirectoryPath) {
@@ -2358,6 +2435,7 @@ try {
 
   testDefinitionDiff(standardProject);
   testDefinitionDiff(setProject, true);
+  testInstructions();
 
   console.log(`\nFeaturevisor CLI integration checks passed: ${checks}`);
 } finally {
