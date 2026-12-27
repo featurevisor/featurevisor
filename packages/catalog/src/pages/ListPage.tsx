@@ -242,6 +242,7 @@ export function getFilterChips(
       feature: "Features",
       segment: "Segments",
       variable: "Variables",
+      schema: "Schemas",
       scenario: "Scenarios",
     };
     sortValuesOf(entities.map((entity) => entity.testKind)).forEach((kind) =>
@@ -1098,6 +1099,7 @@ const TEST_KIND_LABELS: Record<string, string> = {
   feature: "Feature",
   segment: "Segment",
   variable: "Variable",
+  schema: "Schema",
   scenario: "Scenario",
   query: "Query",
 };

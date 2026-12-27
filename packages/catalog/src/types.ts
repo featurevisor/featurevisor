@@ -80,7 +80,7 @@ export interface EntitySummary {
   defaultValue?: string[];
   isComposed?: boolean;
   hasTests?: boolean;
-  testKind?: "feature" | "segment" | "variable" | "scenario";
+  testKind?: "feature" | "segment" | "variable" | "schema" | "scenario";
   testSubject?: string;
   /** How many cases a test comes to, or how many checks a scenario has */
   caseCount?: number;

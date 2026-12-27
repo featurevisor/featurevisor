@@ -30,6 +30,7 @@ import {
   openAt,
   useChange,
   useConfig,
+  useEntry,
   useField,
   useLocate,
   usePutBack,
@@ -42,7 +43,8 @@ import { getFreeName, getNames, NAMED_BY } from "./names";
 import { getOnlyName, replaceSame } from "./sameConditions";
 import { startConditions } from "./conditions";
 import { openCreate } from "./wanted";
-import { NameInput, openName } from "./texts";
+import { getFormat } from "./outline";
+import { NameInput, openName, useGoToSource } from "./texts";
 import { getFirstAssertion } from "./shapes";
 import { useExpecting } from "./testsOf";
 import { useSwitch } from "./rollout";
@@ -119,6 +121,9 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
       return left.length > 0 || staysEmpty(listAt) ? left : undefined;
     });
   };
+  const located = useLocate()(at);
+  const file = useEntry(located.definition)?.file;
+  const goToSource = useGoToSource();
   const takeRows = useTake(listAt, what);
   const takeSettings = useTakeSettings(at);
   const segment = useMakeSegment(at, item, what);
@@ -187,6 +192,13 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
               what !== "force" && {
                 label: "Add a description",
                 run: () => openAt([...at, "description"]),
+              },
+            // It has no place for one, so why it is there is said beside it
+            what === "force" &&
+              getFormat(file?.path) === "yml" && {
+                label: "Add a comment",
+                detail: "In its file, right above it",
+                run: () => goToSource(located.definition, JSON.stringify(located.path)),
               },
             ...(what === "override" || what === "variableOverride"
               ? getOverrideSayings(item, getBase(at), (change) =>

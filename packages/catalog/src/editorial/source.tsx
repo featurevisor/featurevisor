@@ -8,6 +8,7 @@ import { useCatalogIndex } from "../useCatalogIndex";
 import { idOf, type Definition } from "./client";
 import { completeSource, isDashDoubled, type SourceProject } from "./completeSource";
 import { getText, type DefinitionFile, type Entry } from "./drafts";
+import { startComment } from "./comments";
 import { useSettled } from "./expressionEditor";
 import { getGrammar } from "./grammar";
 import { highlightSource } from "./highlightSource";
@@ -106,16 +107,29 @@ function SourceEditor(props: { definition: Definition; entry: Entry; file: Defin
     if (select) field.setSelectionRange(...select);
   }
 
-  // A comment that was read on a page is changed here, where it may have moved since
+  function show(from: number) {
+    const row = source.slice(0, from).split("\n").length - 1;
+    const lines = textareaRef.current?.parentElement?.querySelector("pre")?.children;
+    lines?.[row]?.scrollIntoView({ block: "center" });
+  }
+
   useOpened(["source"], (hint = "") => {
+    // One of a list is given a comment, on a line of its own above it
+    if (hint.startsWith("[")) {
+      const line = startComment(source, outline, JSON.parse(hint));
+      if (!line) return;
+      show(line.from);
+      // Not before the page is there, as what is typed until then loses its caret
+      return void window.setTimeout(() => type(line));
+    }
+    // One that was read on a page is changed here, where it may have moved since
     const [start, line] = [parseInt(hint, 10), hint.slice(hint.indexOf(" ") + 1)];
     const from = source.startsWith(line, start) ? start : source.indexOf(line);
     const field = textareaRef.current;
     if (from < 0 || !field) return;
     field.focus({ preventScroll: true });
     field.setSelectionRange(from, from + line.length);
-    const row = source.slice(0, from).split("\n").length - 1;
-    field.parentElement?.querySelector("pre")?.children[row]?.scrollIntoView({ block: "center" });
+    show(from);
   });
 
   const slots = useSlots({

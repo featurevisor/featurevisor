@@ -471,9 +471,23 @@ function EntityDetailView() {
         ]
       : []),
     ...(type === "target"
-      ? [{ to: "contents", label: "Contents", count: countUsage(detail, dependencies) }]
+      ? [
+          {
+            to: "contents",
+            label: "Contents",
+            count: countUsage(detail, dependencies),
+            whenEmpty: "Nothing is in it yet",
+          },
+        ]
       : type !== "test"
-        ? [{ to: "usage", label: "Usage", count: countUsage(detail, dependencies) }]
+        ? [
+            {
+              to: "usage",
+              label: "Usage",
+              count: countUsage(detail, dependencies),
+              whenEmpty: "Nothing uses it yet",
+            },
+          ]
         : []),
     { to: "history", label: "History" },
     ...(isEditorial ? [{ to: "source", label: "Source" }] : []),

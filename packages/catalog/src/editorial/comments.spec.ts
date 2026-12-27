@@ -1,4 +1,4 @@
-import { findRow, getComments, listComments } from "./comments";
+import { findRow, getComments, listComments, startComment } from "./comments";
 import { readOutline } from "./outline";
 
 const list = (source: string) =>
@@ -111,5 +111,24 @@ describe("getComments", () => {
     ]);
     expect(getComments(file, "features/homepage.yml")).toBe(getComments(file, "features/x.yml"));
     expect(getComments({ source: "{}", value: {} }, "features/homepage.json").size).toBe(0);
+  });
+
+  it("begins one right above what it is about, as far in as that", () => {
+    const source =
+      "force:\n  staging:\n    - conditions: a\n      enabled: true\n    - conditions: b\n";
+    const outline = readOutline(source, "yml");
+    const typed = startComment(source, outline, ["force", "staging", 1])!;
+    const next = source.slice(0, typed.from) + typed.text + source.slice(typed.to);
+    expect(next).toBe(
+      "force:\n  staging:\n    - conditions: a\n      enabled: true\n    # \n    - conditions: b\n",
+    );
+    expect(next.slice(0, typed.select![0]).endsWith("    # ")).toBe(true);
+    const said = next.replace("# ", "# Until March");
+    expect(listComments(said, readOutline(said, "yml").tokens)).toMatchObject([
+      { at: ["force", "staging", 1], text: "Until March" },
+    ]);
+    expect(startComment(source, outline, ["force", "staging", 5])).toBeUndefined();
+    const inline = "force: [{ conditions: a, enabled: true }]\n";
+    expect(startComment(inline, readOutline(inline, "yml"), ["force", 0])).toBeUndefined();
   });
 });

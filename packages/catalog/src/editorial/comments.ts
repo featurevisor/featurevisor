@@ -1,6 +1,7 @@
 import type { Path } from "../editable";
-import { getFormat, readOutline, type Token } from "./outline";
-import { getAt, isObject, type Value } from "./values";
+import { getFormat, readOutline, type Outline, type Token } from "./outline";
+import type { Typed } from "./sourceKeys";
+import { equal, getAt, isObject, type Value } from "./values";
 
 /** What a file says beside its values, which its own page has as well */
 export interface Comment {
@@ -107,6 +108,19 @@ export function listComments(source: string, tokens: Token[]): Array<Comment & {
     found.push({ at, text, start: token.start, line, ...(beside && { beside: beside.join(".") }) });
   }
   return found;
+}
+
+/** What is typed for a comment above one of a list, which leaves the caret where its words go */
+export function startComment(source: string, { tokens }: Outline, at: Path): Typed | undefined {
+  const first = tokens.findIndex(({ part }) => part && equal(part.path.slice(0, at.length), at));
+  const dash = tokens[first - 1];
+  if (!dash || source[dash.start] !== "-") return undefined;
+  const from = source.lastIndexOf("\n", dash.start - 1) + 1;
+  const room = source.slice(from, dash.start);
+  // In brackets there is no line of its own for it
+  if (room.trim() !== "") return undefined;
+  const text = `${room}# `;
+  return { from, to: from, text: `${text}\n`, select: [from + text.length, from + text.length] };
 }
 
 interface Text {

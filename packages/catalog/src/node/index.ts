@@ -767,7 +767,7 @@ function getTestSummaryFields(testSpec: CatalogTestSpec): Partial<EntitySummary>
     };
   }
 
-  const kind = (["feature", "segment", "variable"] as const).find(
+  const kind = (["feature", "segment", "variable", "schema"] as const).find(
     (candidate) => typeof test[candidate] === "string",
   );
 

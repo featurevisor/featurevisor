@@ -776,6 +776,7 @@ function TabItem(props: {
   count?: number;
   search?: string;
   opensEmpty?: boolean;
+  whenEmpty?: string;
 }) {
   const resolved = useResolvedPath(props.to);
   const isActive = Boolean(useMatch({ path: resolved.pathname, end: props.to === "." }));
@@ -809,7 +810,7 @@ function TabItem(props: {
     <NavLink
       to={{ pathname: props.to, search: props.search }}
       end={props.to === "."}
-      data-tip={isEmpty && !isActive ? "Nothing here yet" : undefined}
+      data-tip={isEmpty && !isActive ? (props.whenEmpty ?? "None yet, add one here") : undefined}
       className={[
         TAB_CLASS,
         isActive
@@ -856,8 +857,11 @@ function useScrollFade(ref: React.RefObject<HTMLElement | null>) {
 }
 
 export function Tabs(props: {
-  /** A tab with a count of 0 is dimmed, as there is nothing to show. Others say theirs. */
-  items: { to: string; label: string; count?: number }[];
+  /**
+   * A tab with a count of 0 is dimmed, as there is nothing to show. Others say theirs. What it says
+   * of that is for one that opens and has nothing to add.
+   */
+  items: { to: string; label: string; count?: number; whenEmpty?: string }[];
   /** Empty tabs open too, where something can be added to them. Otherwise they are no links. */
   opensEmpty?: boolean;
   /** What every tab's address carries, such as the environment a definition is shown as in */

@@ -2,6 +2,7 @@ import * as React from "react";
 import { useNavigate } from "react-router-dom";
 
 import type { Path, Places } from "../editable";
+import type { Definition } from "./client";
 import { getComments, type Comment } from "./comments";
 import { ChangeMark, NewContext, type Marked } from "./marks";
 import { AddButton, Hint, Problems, TypedText, WITH_ROW_CLASS } from "./parts";
@@ -16,6 +17,16 @@ const OPEN_CLASS = "-mx-1 rounded bg-surface px-1 ring-1 ring-accent";
 const CLOSED_CLASS =
   "-mx-1 cursor-text rounded px-1 outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent";
 
+/** Goes to a definition's file, where a hint says what to do there: see `SourceEditor` */
+export function useGoToSource() {
+  const { setKey } = useShown();
+  const navigate = useNavigate();
+  return ({ kind, key }: Definition, hint: string) => {
+    navigate(`${getRoute(kind, key, setKey)}/source`);
+    openAt(["source"], hint);
+  };
+}
+
 /** What a file says of one of a list in comments, which are changed where they are */
 export function RowComments({ at, className = "mt-0.5" }: { at: Path; className?: string }) {
   const { definition } = useLocate()(at);
@@ -28,18 +39,14 @@ export function RowComments({ at, className = "mt-0.5" }: { at: Path; className?
 function CommentsOf(props: { at: Path; comments: Map<unknown, Comment[]>; className: string }) {
   const { at, comments, className } = props;
   const { definition, value, original } = useField<Value>(at);
-  const { setKey } = useShown();
-  const navigate = useNavigate();
+  const goToSource = useGoToSource();
   const found = comments.get(value) ?? comments.get(original);
   return found?.map(({ text, start, line, beside }) => (
     <button
       key={start}
       type="button"
       data-tip={`A comment ${beside ? `beside ${beside} ` : ""}in its file\nPress to go to it`}
-      onClick={() => {
-        navigate(`${getRoute(definition.kind, definition.key, setKey)}/source`);
-        openAt(["source"], `${start} ${line}`);
-      }}
+      onClick={() => goToSource(definition, `${start} ${line}`)}
       className={`${className} block max-w-full cursor-pointer rounded-sm text-left text-xs leading-5 text-faint outline-none transition-colors [overflow-wrap:anywhere] hover:text-muted focus-visible:ring-2 focus-visible:ring-accent`}
     >
       <span className="line-clamp-3">
