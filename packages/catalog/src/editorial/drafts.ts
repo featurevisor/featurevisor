@@ -593,7 +593,10 @@ export function createDrafts(options: {
           ...response.warnings.filter(
             (issue) => FILE_WARNINGS.includes(issue.code) && isAbout(issue, definition),
           ),
-        ].map(({ message }) => message),
+          // Its path is right above, wherever this is read
+        ].map(({ message, file }: Pick<InstructionIssue, "message" | "file">) =>
+          file && message.startsWith(file) ? `This file${message.slice(file.length)}` : message,
+        ),
         diff: change?.diff || "",
         ...(result?.source !== undefined && {
           text: { source: result.source, value: result.value as Value },
@@ -782,10 +785,10 @@ export function createDrafts(options: {
       }
     },
 
-    /** Changes a definition's whole file, as text */
-    type(definition: Definition, typed: string) {
+    /** Changes a definition's whole file, as text, and tells whether that is another one */
+    type(definition: Definition, typed: string): boolean {
       const entry = entries.get(idOf(definition));
-      if (!entry?.file) return;
+      if (!entry?.file) return false;
       const { base, value } = getNow(entry);
       const source = withBreaksOf(base.source, typed);
       // What was changed on the page and is not in the text yet goes on top of it
@@ -794,7 +797,9 @@ export function createDrafts(options: {
         source === base.source
           ? { base, value: merge(read, value, base.value).value as Value }
           : { base, value, text: { source, value: read } };
+      const isOther = source !== getText(entry)!.source;
       setDraft(definition, draft, remember(entry, "text"));
+      return isOther;
     },
 
     /** Whether a page has a change to take back, saved or not, and one that was taken back */

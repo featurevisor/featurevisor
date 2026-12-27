@@ -318,6 +318,36 @@ describe("the repository of a project", () => {
     expect(await askBranches()).toHaveLength(3);
   });
 
+  it("reads what a definition said as of a commit", async () => {
+    // Paths are from the project, wherever it is in its repository
+    await startWithCommit("apps/flags");
+    const first = git("rev-parse", "HEAD").trim();
+    write("features/checkout.yml", FEATURE.replace("percentage: 5", "percentage: 50"));
+    await commit("More");
+
+    const { port } = server.address() as AddressInfo;
+    const ask = async (at: string, file: string) => {
+      const asked = new URLSearchParams({ commit: at, file });
+      const answer = await fetch(`http://127.0.0.1:${port}/?${asked}`);
+      return (await answer.json()) as RepositoryResponse;
+    };
+    expect(await ask(first, "features/checkout.yml")).toEqual({ version: FEATURE });
+    expect((await ask(first, "features/other.yml")).error?.message).toBe(
+      "features/other.yml is not there as of that commit.",
+    );
+    // Nothing else of the repository is, and nothing that is not a commit
+    for (const [at, file] of [
+      [first, "featurevisor.config.js"],
+      [first, "../../features/checkout.yml"],
+      ["HEAD", "features/checkout.yml"],
+      ["--batch", "features/checkout.yml"],
+    ]) {
+      const { version, error } = await ask(at, file);
+      expect(version).toBeUndefined();
+      expect(error?.message).toMatch(/^Ask for the file of a definition/);
+    }
+  });
+
   it("switches between branches, unless that would lose something", async () => {
     await startWithCommit();
     git("checkout", "--quiet", "-b", "other");
@@ -391,8 +421,8 @@ describe("the repository of a project", () => {
     git("init", "--quiet", "--bare", "--initial-branch=main", remote);
     git("remote", "add", "origin", remote);
     const at = (branch: string) => git("--git-dir", remote, "rev-parse", branch).trim();
-    const known = { name: "origin", isPushed: false, unpushed: 0, unpulled: 0 };
-    expect((await read()).remote).toEqual({ ...known, unpushed: 1 });
+    const known = { name: "origin", isPushed: false, unpushed: 0, unpulled: 0, messages: [] };
+    expect((await read()).remote).toEqual({ ...known, unpushed: 1, messages: ["First"] });
     expect((await ask({ push: "main" })).repository!.remote).toEqual({ ...known, isPushed: true });
     git("fetch", "--quiet");
 
@@ -400,7 +430,10 @@ describe("the repository of a project", () => {
     git("checkout", "--quiet", "--track", "-b", "city", "origin/main");
     write("attributes/city.yml", ATTRIBUTE);
     expect((await read()).remote).toEqual(known);
-    expect((await commit("Add city")).repository!.remote).toMatchObject({ unpushed: 1 });
+    expect((await commit("Add city")).repository!.remote).toMatchObject({
+      unpushed: 1,
+      messages: ["Add city"],
+    });
     const first = at("main");
     expect((await ask({ push: "main" })).error?.message).toMatch(/not checked out any more/);
     expect((await ask({ push: "city" })).error).toBeUndefined();

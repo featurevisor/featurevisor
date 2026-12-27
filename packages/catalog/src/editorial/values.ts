@@ -213,3 +213,6 @@ export const writeLoose = (value: unknown): string =>
   typeof value === "string" && (value === "" || !needsQuotes(value))
     ? value
     : (JSON.stringify(value) ?? "");
+
+export const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;

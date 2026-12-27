@@ -360,6 +360,11 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
         initiallyOpen={isAdding}
         options={options}
         chosen={wantsSeveral ? [...names, SEVERAL] : names}
+        missing={
+          name === "tags" || (name === "owner" && namedOwners)
+            ? `None of the ${name === "tags" ? "tags" : "owners"} that the project’s config names`
+            : undefined
+        }
         onChoose={toggle}
         create={
           name === "owner" && !namedOwners

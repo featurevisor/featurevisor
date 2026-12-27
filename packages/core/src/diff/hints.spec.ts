@@ -65,6 +65,47 @@ describe("core: diff review hints", () => {
     ).toBe("Rule all goes down from 80% to 50%, so some matching users lose the feature.");
   });
 
+  it("says when a feature is turned off, and of nobody who loses one that was", () => {
+    const off = { production: [{ conditions: "*", enabled: false }] };
+    const rules = (percentage: number) => ({ production: [rule("all", percentage)] });
+    expect(
+      describeHints("feature", { rules: rules(80) }, { rules: rules(80), force: off }),
+    ).toEqual([
+      {
+        code: "turned_off",
+        message: "Turned off in production, so everyone its rules gave it to loses the feature.",
+      },
+    ]);
+    // Nobody had it, or it is on again for fewer than it once was
+    expect(codes({ rules: rules(0) }, { rules: rules(0), force: off })).toEqual([]);
+    expect(codes({ rules: rules(80), force: off }, { rules: rules(10) })).toEqual([]);
+    expect(
+      describeHints(
+        "feature",
+        feature({ variations, rules: rules(80), force: off }),
+        feature({ variations, rules: rules(10) }),
+      )[0].message,
+    ).toBe(
+      "Rule all in production goes down from 80% to 10%, so its allocation restarts and users may switch variation.",
+    );
+    // Forced for some of them only, it is still up to the rules
+    const some = { production: [{ conditions: "staff", enabled: false }] };
+    expect(codes({ rules: rules(80) }, { rules: rules(80), force: some })).toEqual([]);
+  });
+
+  it("says who decides once a rule is gone, where it gave the feature to anyone", () => {
+    const [dutch, all] = [rule("dutch", 50), rule("all")];
+    const tell = (before: unknown[], after: unknown[]) =>
+      describeHints("feature", { rules: before }, { rules: after }).map(({ message }) => message);
+    expect(tell([dutch, all], [all])).toEqual([
+      "Rule dutch is removed, so the users it matched go on to the rules below it.",
+    ]);
+    expect(tell([dutch, all], [dutch])).toEqual([
+      "Rule all is removed, so users that no other rule matches lose the feature.",
+    ]);
+    expect(tell([rule("dutch", 0), all], [all])).toEqual([]);
+  });
+
   it("says when a rule sets its own weights, is renamed, added above another, or reordered", () => {
     const weights = { variationWeights: { control: 10, treatment: 90 } };
     expect(

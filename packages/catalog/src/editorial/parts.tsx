@@ -446,6 +446,8 @@ export function OptionList(props: {
   within?: { label: string; onLeave: () => void };
   /** What to say when there is nothing to choose from */
   empty?: string;
+  /** Why what was typed is not there, where that is for a reason */
+  missing?: string;
   /** Where several can be chosen, Enter once more, which would only take back the last one */
   onDone?: () => void;
   /** Whether a text that is pasted was more than something to look for, and is done with */
@@ -605,6 +607,7 @@ export function OptionList(props: {
               {option.detail && (
                 <span className="min-w-0 truncate text-xs text-faint">{option.detail}</span>
               )}
+              {option.kind && <span className="sr-only">{option.kind}</span>}
               {isChosen && <Icon name="check" className="ml-auto h-3.5 w-3.5 text-accent" />}
             </div>
           );
@@ -612,7 +615,9 @@ export function OptionList(props: {
         {first === 0 && making}
         {count === 0 && (
           <p className="px-2 py-5 text-center text-ui text-muted">
-            {options.length === 0 ? props.empty || "Nothing to choose from" : "Nothing matches"}
+            {options.length === 0
+              ? props.empty || "Nothing to choose from"
+              : props.missing || "Nothing matches"}
           </p>
         )}
         {found.length > shown.length && (
@@ -827,6 +832,8 @@ export function TypedText(props: {
             (event.shiftKey || value.includes("\n"));
           if (event.key === "Enter" && !isNewLine) {
             event.preventDefault();
+            // Right away, as Escape may come before what came of it is shown
+            first.current = value;
             if (props.onDone) props.onDone(true);
             else stay();
           } else if (event.key === "Escape") {

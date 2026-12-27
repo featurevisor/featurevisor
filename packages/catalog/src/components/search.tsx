@@ -30,6 +30,8 @@ function findDescription(index: CatalogIndex | undefined, type: CatalogEntityTyp
 export interface Command {
   label: string;
   icon: IconName | { kind: Kind };
+  /** What others may look for it by */
+  besides?: string;
   /** What it is about, for one that is about what is on the page */
   group?: string;
   /** For what is not to be done by whoever presses Enter a letter too soon */
@@ -57,6 +59,12 @@ function matchesName(name: string, query: string) {
     .split(/\s+/)
     .filter(Boolean)
     .every((term) => words.some((word) => word.startsWith(term)));
+}
+
+/** Whether a name was typed as it is said, which no definition can be called with a space in it */
+function isSaid(name: string, query: string) {
+  const typed = query.trim().toLowerCase();
+  return typed.includes(" ") && name.toLowerCase().startsWith(typed);
 }
 
 function useCurrentSetKey() {
@@ -175,8 +183,8 @@ export function GlobalSearch(props: { commands: Command[] }) {
         matches(page.label) &&
         (searching || (index ? hasPage(index, page) : !OPTIONAL_PAGES.has(page.kind))),
     );
-    const all = [...getEditorialCommands(setKey), ...commands].filter(({ label }) =>
-      matches(label),
+    const all = [...getEditorialCommands(setKey), ...commands].filter(({ label, besides = "" }) =>
+      matches(`${label} ${besides}`),
     );
     const toPage = (page: (typeof pages)[number]) => ({
       group: "Pages",
@@ -187,7 +195,9 @@ export function GlobalSearch(props: { commands: Command[] }) {
     // What it is called is a better match than what some definition says somewhere
     const isNamed = found.some(({ key }) => matchesName(key, searchQuery));
     const isFirst = searching && found.length > 0 && !isNamed;
-    const first = isFirst ? all.filter(({ tone }) => tone !== "danger") : [];
+    const first = all.filter(
+      ({ label, tone }) => tone !== "danger" && (isFirst || isSaid(label, searchQuery)),
+    );
     const left = all.filter((command) => !first.includes(command));
     const items = [
       ...(isFirst ? pages.map(toPage) : []),
@@ -211,6 +221,14 @@ export function GlobalSearch(props: { commands: Command[] }) {
       ?.querySelector(`[data-index="${active}"]`)
       ?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
+
+  // Enter is about what was typed, and what is found for that may be a moment behind
+  const entered = React.useRef(false);
+  React.useEffect(() => {
+    if (!entered.current || query !== searchQuery) return;
+    entered.current = false;
+    choose(items[active]);
+  });
 
   function choose(item: Item | undefined) {
     if (!item) return;
@@ -236,7 +254,8 @@ export function GlobalSearch(props: { commands: Command[] }) {
       setActive((current) => Math.max(current - 1, 0));
     } else if (event.key === "Enter") {
       event.preventDefault();
-      choose(items[active]);
+      if (query === searchQuery) choose(items[active]);
+      else entered.current = true;
     } else if (event.key === "Escape") {
       close();
     } else if (event.key === "Tab") {
@@ -288,6 +307,7 @@ export function GlobalSearch(props: { commands: Command[] }) {
                   autoFocus
                   value={query}
                   onChange={(event) => {
+                    entered.current = false;
                     setQuery(event.target.value);
                     setActive(0);
                   }}

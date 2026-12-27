@@ -72,6 +72,7 @@ export function CreateControl({ type, setKey, subject, name }: Places["create"])
 export const getCreateCommands = (setKey?: string, name?: string): Command[] =>
   CREATABLE.map((type) => ({
     label: `New ${getNoun(type)}`,
+    besides: "add create",
     icon: { kind: type },
     run: () => openCreate({ type, setKey, name }),
   }));
@@ -397,21 +398,22 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     if (getLastKey() !== undefined) window.setTimeout(() => goOn(true));
   }
 
-  const isUnreached =
-    isSelectable(type) &&
-    Boolean(targets?.length) &&
-    Boolean(name || tagSchema) &&
-    !targets!.some((target) => selects(target, type, name, value));
+  const takers =
+    isSelectable(type) && targets?.length && (name || tagSchema)
+      ? targets.filter((target) => selects(target, type, name, value)).map(({ key }) => key)
+      : undefined;
   /** What it starts as, where that could surprise */
   function getNote() {
     if (missing.length > 0) {
       return `Comes with the attribute ${missing.join(" and ")}, to bucket users by.`;
     }
-    if (isUnreached) {
-      return tagSchema && tags.length === 0
-        ? "No application gets it until it has a tag."
-        : "In no target, so no application gets it.";
+    if (takers && tagSchema && tags.length === 0) {
+      const most = takers.length > 3 ? [...takers.slice(0, 2), "others"] : takers;
+      return most.length > 0
+        ? `Goes to ${joinWords(most)} only, until it has a tag.`
+        : "No application gets it until it has a tag.";
     }
+    if (takers?.length === 0) return "In no target, so no application gets it.";
     if (lanes) return `Starts in ${set}.`;
     if (from) return "";
     if (type === "feature") return "Off for everyone until its rules say otherwise.";

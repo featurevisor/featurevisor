@@ -32,6 +32,7 @@ function createRepository(...files: UncommittedFile[]) {
       isPushed: true,
       unpushed: repository.unpushed,
       unpulled: repository.unpulled,
+      messages: Array.from({ length: repository.unpushed }, () => "Something"),
     },
     files: seen,
     others: [],

@@ -18,6 +18,8 @@ export interface DiffHint {
     | "rule_renamed"
     | "rule_added_above"
     | "rules_reordered"
+    | "rule_removed"
+    | "turned_off"
     | "exposure_removed"
     | "archived";
   message: string;
@@ -47,6 +49,14 @@ type Rule = {
 const keyOf = (rule: unknown) =>
   record(rule) && typeof rule.key === "string" ? rule.key : undefined;
 
+/** Whether anyone it matches gets the feature by a rule */
+const reaches = (rule: Rule) =>
+  rule.enabled !== false && typeof rule.percentage === "number" && rule.percentage > 0;
+
+/** Whether an entry forces the feature off for everyone, whom no rule is asked about then */
+const isTurnedOff = (force: unknown[] = []) =>
+  force.some((entry) => record(entry) && entry.conditions === "*" && entry.enabled === false);
+
 /** Two rules alike in everything but their key */
 function alike(before: unknown, after: unknown) {
   if (!record(before) || !record(after)) return false;
@@ -56,11 +66,18 @@ function alike(before: unknown, after: unknown) {
 /**
  * What a lowered rule means for its users. A rule's `enabled` decides the flag whatever the
  * bucket, unless it drops to 0%, and nobody has a feature a rule disables. Its `variation`
- * decides the variation, so allocation moves nobody.
+ * decides the variation, so allocation moves nobody. Where it was turned off for everyone, nobody
+ * has a feature to lose.
  */
-function lowered(rule: Rule, was: number, now: number, variations: boolean): string | undefined {
+function lowered(
+  rule: Rule,
+  was: number,
+  now: number,
+  variations: boolean,
+  wasOff: boolean,
+): string | undefined {
   if (rule.enabled === false) return undefined;
-  const losesFeature = rule.enabled === undefined || now === 0;
+  const losesFeature = !wasOff && (rule.enabled === undefined || now === 0);
   const switchesVariation = variations && rule.variation === undefined;
   const change = `goes down from ${was}% to ${now}%`;
   if (losesFeature) {
@@ -74,7 +91,13 @@ function lowered(rule: Rule, was: number, now: number, variations: boolean): str
     : undefined;
 }
 
-function ruleHints(environment: string, before: unknown[], after: unknown[], variations: boolean) {
+function ruleHints(
+  environment: string,
+  before: unknown[],
+  after: unknown[],
+  variations: boolean,
+  wasOff: boolean,
+) {
   const hints: DiffHint[] = [];
   const previous = new Map(before.map((rule) => [keyOf(rule), rule as Rule]));
   const next = new Map(after.map((rule) => [keyOf(rule), rule as Rule]));
@@ -120,7 +143,7 @@ function ruleHints(environment: string, before: unknown[], after: unknown[], var
     const { percentage: now } = rule as Rule;
     const numbers = typeof was === "number" && typeof now === "number";
     if (numbers && now < was) {
-      const effect = lowered(rule as Rule, was, now, variations);
+      const effect = lowered(rule as Rule, was, now, variations, wasOff);
       if (effect) {
         hints.push({
           code: "rule_percentage_lowered",
@@ -149,6 +172,21 @@ function ruleHints(environment: string, before: unknown[], after: unknown[], var
       });
     }
   }
+  before.forEach((rule, index) => {
+    const key = keyOf(rule)!;
+    // One that another took the place of is told above
+    const isReplaced = variations && keyOf(after[index]) && !previous.has(keyOf(after[index]));
+    if (next.has(key) || renamed.has(key) || isReplaced || wasOff || !reaches(rule as Rule)) return;
+    const isLast = !before.slice(index + 1).some((other) => next.has(keyOf(other)));
+    hints.push({
+      code: "rule_removed",
+      message: `Rule ${nameOf(key)}${where(environment)} is removed, so ${
+        isLast
+          ? "users that no other rule matches lose the feature."
+          : "the users it matched go on to the rules below it."
+      }`,
+    });
+  });
   const order = (rules: unknown[], other: Map<string | undefined, unknown>) =>
     rules.map(keyOf).filter((key) => other.has(key) && !renamed.has(key!));
   if (!isDeepStrictEqual(order(before, next), order(after, previous))) {
@@ -257,10 +295,18 @@ export function describeHints(
   }
   const previous = byEnvironment(before.rules);
   const next = byEnvironment(after.rules);
+  const [forced, forces] = [byEnvironment(before.force), byEnvironment(after.force)];
   for (const environment of Object.keys(next)) {
-    if (previous[environment]) {
-      hints.push(...ruleHints(environment, previous[environment], next[environment], variations));
+    const rules = previous[environment];
+    if (!rules) continue;
+    const wasOff = isTurnedOff(forced[environment]);
+    if (!wasOff && isTurnedOff(forces[environment]) && (rules as Rule[]).some(reaches)) {
+      hints.push({
+        code: "turned_off",
+        message: `Turned off${where(environment)}, so everyone its rules gave it to loses the feature.`,
+      });
     }
+    hints.push(...ruleHints(environment, rules, next[environment], variations, wasOff));
   }
   hints.push(...exposureHints(before.expose, after.expose));
   return hints;

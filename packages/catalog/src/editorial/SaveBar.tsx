@@ -23,9 +23,18 @@ import { createPatch, fromPointer } from "./patch";
 import { findMark, getTabOf, goToMark, waitForMark } from "./problems";
 import { getRoot } from "./references";
 import { getRoute } from "./routes";
-import { Elsewhere, Failures, getUsers, MOST_USERS, Told, Way, WAY_CLASS } from "./told";
-import { drafts, getOpened, useCurrent, useDrafted, useIsWriting, useNotice } from "./state";
-import { equal, identityOf, isObject, withoutName } from "./values";
+import { Elsewhere, Failures, getUsers, MOST_USERS, Reach, Told, Way, WAY_CLASS } from "./told";
+import {
+  drafts,
+  getOpened,
+  REVIEW,
+  useCurrent,
+  useDrafted,
+  useIsWriting,
+  useNotice,
+  useOpened,
+} from "./state";
+import { equal, identityOf, isObject, plural, withoutName } from "./values";
 
 /** How long it says what was done, which is how long it can be taken back from there */
 const NOTICE_TIME = 7000;
@@ -34,6 +43,8 @@ const HELD_TIME = 1500;
 export const LEAVE = 160;
 /** Saving that is over before this is not worth a word */
 const SLOW = 250;
+/** and what it comes to is only said aloud once that has been looked at */
+const SAY_AFTER = 700;
 
 /**
  * Changes as a reader counts them. A text that was typed is one, and so is an expression, however
@@ -99,9 +110,6 @@ function getTold(path: string): string | undefined {
   const [, row, key] = /^(.*)\/variables\/([^/]+)$/.exec(path) ?? [];
   return key ? `${row}/${getRoot(key)}` : /^(.*)\/(?:value|mutate)$/.exec(path)?.[1];
 }
-
-export const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
 
 /**
  * Puts whatever is being typed where it belongs, before it is saved or taken back. What it gives
@@ -184,6 +192,7 @@ export function SaveBar() {
   const isShown = entries.length > 0 || Boolean(notice);
   const { present, leaving } = usePresence(isShown, LEAVE);
   const noteInside = usePressElsewhere(open, () => setOpen(false));
+  useOpened(REVIEW, () => setOpen(true));
   const saving = entries.some((entry) => entry.saving);
   const isSlow = useIsSlow(saving);
   const barRef = React.useRef<HTMLElement | null>(null);
@@ -318,161 +327,177 @@ export function SaveBar() {
     commands.filter((each) => each !== false),
   );
 
-  if (!present) return null;
+  const told = {
+    changes: plural(changes, "change"),
+    wrong: firstProblem
+      ? plural(problems.length + getUsers(elsewhere).length, "problem")
+      : failures.length > 0
+        ? `${plural(countSpecs(failures), "test")} would fail`
+        : hints.length > 0
+          ? plural(hints.length, "warning")
+          : "",
+  };
+  const isSaying = entries.length === 0 || Boolean(notice && isPressing(notice));
+  const aloud = isSaying
+    ? tellNotice(notice)
+    : conflicting
+      ? ""
+      : `${told.changes} not saved yet${told.wrong && `, ${told.wrong}`}`;
 
   return (
-    <div className="pointer-events-none sticky bottom-0 z-30 -mb-16 flex justify-center px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6">
-      <section
-        ref={barRef}
-        aria-label="Unsaved changes"
-        data-apart=""
-        data-open={!leaving}
-        onPointerDownCapture={noteInside}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && open) {
-            event.stopPropagation();
-            setOpen(false);
-          }
-        }}
-        className="save-bar pointer-events-auto flex max-h-[70vh] w-max max-w-full flex-col sm:min-w-[26rem] overflow-hidden rounded-xl bg-elevated shadow-pop"
-      >
-        {conflicting && !isToldInALine(conflicting.conflicts!) && (
-          <Sides conflicts={conflicting.conflicts!} />
-        )}
-        {open && entries.length > 0 && !conflicting && (
-          <Review
-            entries={entries}
-            others={others}
-            needed={needed}
-            onSaveAll={() => save(drafted.map(({ definition }) => definition))}
-            // It would stand over what it leads to
-            onLeave={() => setOpen(false)}
-          />
-        )}
-        {isFragile && entries.length > 0 && (
-          <p className="border-b border-border px-4 py-2 text-xs leading-5 text-warning">
-            Your browser has no room to keep these, so save them before you leave
-          </p>
-        )}
-        <div className="flex min-h-12 shrink-0 items-center gap-2 py-2 pl-3 pr-2">
-          {entries.length === 0 || (notice && isPressing(notice)) ? (
-            <Said onDismiss={() => drafts.setNotice(undefined)} />
-          ) : conflicting ? (
-            <Conflicting entry={conflicting} />
-          ) : (
-            <>
-              <button
-                type="button"
-                aria-expanded={open}
-                onClick={() => setOpen(!open)}
-                className="flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-ui text-text outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                <Icon
-                  name="chevronRight"
-                  className={`h-3.5 w-3.5 text-faint transition-transform ${open ? "rotate-90" : "-rotate-90"}`}
-                />
-                <span className="whitespace-nowrap tabular-nums">{plural(changes, "change")}</span>
-              </button>
-              {firstProblem ? (
-                <button
-                  type="button"
-                  data-tip={open ? undefined : toPlainMessage(firstProblem.message)}
-                  onClick={() => goToMark(findMark()) || setOpen(true)}
-                  className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-danger outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                  <Icon name="warning" className="h-3.5 w-3.5" />
-                  <Count count={problems.length + getUsers(elsewhere).length} one="problem" />
-                </button>
+    <>
+      <Aloud text={present ? aloud : ""} />
+      {present && (
+        <div className="pointer-events-none sticky bottom-0 z-30 -mb-16 flex justify-center px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6">
+          <section
+            ref={barRef}
+            aria-label="Unsaved changes"
+            data-apart=""
+            data-open={!leaving}
+            onPointerDownCapture={noteInside}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && open) {
+                event.stopPropagation();
+                setOpen(false);
+              }
+            }}
+            className="save-bar pointer-events-auto flex max-h-[70vh] w-max max-w-full flex-col sm:min-w-[26rem] overflow-hidden rounded-xl bg-elevated shadow-pop"
+          >
+            {conflicting && !isToldInALine(conflicting.conflicts!) && (
+              <Sides conflicts={conflicting.conflicts!} />
+            )}
+            {open && entries.length > 0 && !conflicting && (
+              <Review
+                entries={entries}
+                others={others}
+                needed={needed}
+                onSaveAll={() => save(drafted.map(({ definition }) => definition))}
+                // It would stand over what it leads to
+                onLeave={() => setOpen(false)}
+              />
+            )}
+            {isFragile && entries.length > 0 && (
+              <p className="border-b border-border px-4 py-2 text-xs leading-5 text-warning">
+                Your browser has no room to keep these, so save them before you leave
+              </p>
+            )}
+            {/* On a phone, what is wrong takes a line of its own rather than lose its words */}
+            <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 py-2 pl-3 pr-2">
+              {isSaying ? (
+                <Said onDismiss={() => drafts.setNotice(undefined)} />
+              ) : conflicting ? (
+                <Conflicting entry={conflicting} />
               ) : (
-                failures.length + hints.length > 0 && (
+                <>
                   <button
                     type="button"
-                    data-tip={
-                      open
-                        ? undefined
-                        : failures.length > 0
-                          ? "They would fail once this is saved"
-                          : hints[0]
-                    }
-                    onClick={() => setOpen(true)}
-                    className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-warning outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
+                    aria-expanded={open}
+                    onClick={() => setOpen(!open)}
+                    className="flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-ui text-text outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
                   >
-                    <Icon name="warning" className="h-3.5 w-3.5" />
-                    {failures.length > 0 ? (
-                      <Count count={countSpecs(failures)} one="test" rest="would fail" />
-                    ) : (
-                      <Count count={hints.length} one="warning" />
-                    )}
+                    <Icon
+                      name="chevronRight"
+                      className={`h-3.5 w-3.5 text-faint transition-transform ${open ? "rotate-90" : "-rotate-90"}`}
+                    />
+                    <span className="whitespace-nowrap tabular-nums">{told.changes}</span>
                   </button>
-                )
+                  {firstProblem ? (
+                    <button
+                      type="button"
+                      data-tip={open ? undefined : toPlainMessage(firstProblem.message)}
+                      onClick={() => goToMark(findMark()) || setOpen(true)}
+                      className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-danger outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <Icon name="warning" className="h-3.5 w-3.5" />
+                      {told.wrong}
+                    </button>
+                  ) : (
+                    failures.length + hints.length > 0 && (
+                      <button
+                        type="button"
+                        data-tip={
+                          open
+                            ? undefined
+                            : failures.length > 0
+                              ? "They would fail once this is saved"
+                              : hints[0]
+                        }
+                        onClick={() => setOpen(true)}
+                        className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-warning outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <Icon name="warning" className="h-3.5 w-3.5" />
+                        {told.wrong}
+                      </button>
+                    )
+                  )}
+                  <span className="ml-auto flex items-center gap-1.5 sm:pl-4">
+                    {/* With a keyboard it is a key away, and one button less to read */}
+                    <button
+                      type="button"
+                      aria-label="Undo"
+                      disabled={saving}
+                      onClick={() => drafts.undo(getOpened())}
+                      className="flex h-8 w-9 cursor-pointer items-center justify-center rounded-md text-muted outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent pointer-fine:hidden"
+                    >
+                      <EditIcon name="undo" className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => drafts.cancel(definitions)}
+                      className="h-8 cursor-pointer rounded-md px-3 text-ui font-medium text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      data-saves=""
+                      aria-busy={saving}
+                      data-tip={
+                        firstProblem
+                          ? "Nothing is written while there is a problem"
+                          : needed.length > 0
+                            ? `Only right along with ${joinWords(needed.map(({ key }) => key))}`
+                            : undefined
+                      }
+                      onClick={() => void save(definitions)}
+                      // What is wrong is what to press first, so this does not stand out from it
+                      className={firstProblem ? `${BUTTON_CLASS} gap-2` : PRIMARY_CLASS}
+                    >
+                      {isSlow ? "Saving" : needed.length > 0 ? `Save ${saveCount}` : "Save"}
+                      <kbd
+                        aria-hidden="true"
+                        className="font-sans text-xs font-normal opacity-85 pointer-coarse:hidden"
+                      >
+                        {isMac() ? "⌘S" : "Ctrl S"}
+                      </kbd>
+                    </button>
+                  </span>
+                </>
               )}
-              <span className="ml-auto flex items-center gap-1.5 pl-4">
-                {/* With a keyboard it is a key away, and one button less to read */}
-                <button
-                  type="button"
-                  aria-label="Undo"
-                  disabled={saving}
-                  onClick={() => drafts.undo(getOpened())}
-                  className="flex h-8 w-9 cursor-pointer items-center justify-center rounded-md text-muted outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent pointer-fine:hidden"
-                >
-                  <EditIcon name="undo" className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => drafts.cancel(definitions)}
-                  className="h-8 cursor-pointer rounded-md px-3 text-ui font-medium text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  data-saves=""
-                  aria-busy={saving}
-                  data-tip={
-                    firstProblem
-                      ? "Nothing is written while there is a problem"
-                      : needed.length > 0
-                        ? `Only right along with ${joinWords(needed.map(({ key }) => key))}`
-                        : undefined
-                  }
-                  onClick={() => void save(definitions)}
-                  // What is wrong is what to press first, so this does not stand out from it
-                  className={firstProblem ? `${BUTTON_CLASS} gap-2` : PRIMARY_CLASS}
-                >
-                  {isSlow ? "Saving" : needed.length > 0 ? `Save ${saveCount}` : "Save"}
-                  <kbd
-                    aria-hidden="true"
-                    className="font-sans text-xs font-normal opacity-85 pointer-coarse:hidden"
-                  >
-                    {isMac() ? "⌘S" : "Ctrl S"}
-                  </kbd>
-                </button>
-              </span>
-            </>
-          )}
+            </div>
+          </section>
         </div>
-      </section>
-    </div>
+      )}
+    </>
   );
 }
 
 /** Said even while something is unsaved, as it may well be why it still is */
 const isPressing = ({ tone, undo, isApart }: Notice) => tone === "danger" || !undo || isApart;
 
-/** How many there are, which is all there is room for on a phone */
-function Count(props: { count: number; one: string; rest?: string }) {
-  const { count, one, rest } = props;
+/** What a bar has come to, for whoever does not see it. It waits until that stays as it is. */
+export function Aloud({ text }: { text: string }) {
+  const [said, setSaid] = React.useState("");
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setSaid(text), text ? SAY_AFTER : 0);
+    return () => window.clearTimeout(timer);
+  }, [text]);
+  // It is there before there is something to say, or most screen readers would miss it
   return (
-    <span className="whitespace-nowrap tabular-nums">
-      {count}
-      <span className="max-sm:sr-only">
-        {" "}
-        {one}
-        {count === 1 ? "" : "s"}
-        {rest && ` ${rest}`}
-      </span>
-    </span>
+    <p role="status" className="sr-only">
+      {said}
+    </p>
   );
 }
 
@@ -483,6 +508,13 @@ function countSpecs(failures: InstructionIssue[]) {
       [idOf(definitionOf(issue)!), ...(issue.path || "").split("/").slice(0, 3)].join("/"),
     ),
   ).size;
+}
+
+/** What is said of something that was done, with the tests that fail since */
+export function tellNotice(notice: Notice | undefined) {
+  if (!notice) return "";
+  const failing = countSpecs((notice.failures || []).map(({ issue }) => issue));
+  return failing > 0 ? `${notice.text}, ${plural(failing, "test")} would fail` : notice.text;
 }
 
 /** What was just done, with a way back */
@@ -497,7 +529,7 @@ export function Said(props: { onDismiss: () => void }) {
   const failing = countSpecs(failures.map(({ issue }) => issue));
   const isWarning = said.tone === "danger" || failing > 0;
   return (
-    <div role="status" className="flex min-w-0 flex-1 items-center gap-2.5 pl-1 text-ui text-text">
+    <div className="flex min-w-0 flex-1 items-center gap-2.5 pl-1 text-ui text-text">
       <Icon
         name={isWarning ? "warning" : "check"}
         className={`h-4 w-4 ${
@@ -676,6 +708,7 @@ function Review(props: {
                 {hint}
               </Told>
             ))}
+            <Reach of={definition} diff={lastCheck?.diff} onLeave={props.onLeave} />
             {lastCheck?.diff && <Diff diff={lastCheck.diff} />}
           </div>
         );

@@ -61,6 +61,17 @@ describe("Catalog search", () => {
     expect(results.find((result) => result.key === "netherlands")?.match).toBeUndefined();
   });
 
+  it("has a feature before the tests that are called after it", () => {
+    const results = searchCatalog(
+      index({
+        feature: [{ key: "checkout.express" }],
+        test: [{ key: "features/checkout.spec" }, { key: "checkout" }],
+      }),
+      "checkout",
+    );
+    expect(results.map(({ type }) => type)).toEqual(["feature", "test", "test"]);
+  });
+
   it("requires every term to match somewhere", () => {
     const catalog = index({ feature: [{ key: "checkout", description: "Cart flow" }] });
     expect(searchCatalog(catalog, "checkout cart")).toHaveLength(1);

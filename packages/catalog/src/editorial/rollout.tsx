@@ -2,12 +2,12 @@ import * as React from "react";
 
 import { formatPercentage, Ticks, TICKS } from "../components/rollout";
 import { useOptionalCatalog } from "../context/CatalogContext";
+import type { Places } from "../editable";
 import { useShownSummary } from "../pages/entityDetail/summary";
 import { ChangeMark } from "./marks";
 import { NumberText, Problems, type Action } from "./parts";
 import { getSwitchAction } from "./settings";
-import { useChange, useField, useReached, useRead, useShown } from "./state";
-import type { Path } from "./values";
+import { useChange, useField, useReached, useRead, useShown, useWhose } from "./state";
 
 /** A tick stands for this many percent, which is what dragging goes by */
 const STEP = 100 / TICKS;
@@ -160,11 +160,11 @@ export function useSwitch() {
 }
 
 /** A rule's share of the users it matches */
-export function PercentageControl(props: { at: Path; size?: "sm" | "md"; name?: string }) {
+export function PercentageControl(props: Places["percentage"]) {
   const { size = "md" } = props;
   const field = useField<number>(props.at);
   const value = field.value ?? 0;
-  const label = props.name ? `Rollout of ${props.name}` : "Rollout";
+  const label = `Rollout${useWhose(props.at)}`;
   const change = (next: number) => field.set(next, "rollout");
   // By finger the ticks have it, as typing takes half of the screen
   const ref = useReached<HTMLDivElement>(props.at, () =>

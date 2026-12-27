@@ -7,15 +7,17 @@ import { Icon, KindIcon } from "../components/icons";
 import { BUTTON_CLASS, Message } from "../components/ui";
 import { getDifferences, readJson } from "../components/valueShape";
 import { useCatalog } from "../context/CatalogContext";
+import { joinWords } from "../environmentSets";
+import { useCatalogIndex } from "../useCatalogIndex";
 import { definitionOf, idOf, type Definition } from "./client";
-import { tellPath } from "./diff";
+import { readDiff, tellPath } from "./diff";
 import { listIssues, tellFailure, toExpected, toTold } from "./failures";
 import { ICON_BUTTON_CLASS } from "./parts";
 import { fromPointer } from "./patch";
 import { getTabOf, toPlace } from "./problems";
 import { getRoute } from "./routes";
 import { drafts, openAt, useEntries } from "./state";
-import { changeAt, equal, getAt, type Value } from "./values";
+import { changeAt, equal, getAt, plural, type Value } from "./values";
 
 /** To somewhere that is named in the bar */
 export const WAY_CLASS =
@@ -262,6 +264,43 @@ export function Failures(props: { of: Definition; issues: InstructionIssue[] }) 
         </div>
       )}
     </div>
+  );
+}
+
+/** What of a definition says nothing of who gets what: its description, its tags and its notes */
+const IS_ASIDE = /^[-+]\s*(#.*|(description|deprecated|promotable):.*)?$/;
+
+/** How far a change goes, of what others go by, and the way to who they are */
+export function Reach(props: { of: Definition; diff?: string; onLeave?: () => void }) {
+  const { of, diff = "" } = props;
+  const { manifest } = useCatalog();
+  const setKey = manifest.sets ? of.set : undefined;
+  const isShared = of.kind === "segment" || of.kind === "schema";
+  const { index } = useCatalogIndex(setKey, isShared);
+  const lines = isShared ? readDiff(diff).flatMap((hunk) => hunk.lines) : [];
+  if (!lines.some((line) => line[0] !== " " && !IS_ASIDE.test(line))) return null;
+  const users = index?.entities[of.kind as "segment"].find(({ key }) => key === of.key);
+  const [features, variables] = [users?.usedInFeatureCount, users?.usedInVariableCount];
+  const reached = [
+    features && plural(features, "feature"),
+    variables && plural(variables, "variable"),
+  ].filter(Boolean) as string[];
+  if (reached.length === 0) return null;
+  return (
+    <p className="flex gap-3 px-4 pb-2.5 text-ui leading-5">
+      <KindIcon kind={of.kind as "segment"} className="mt-0.5 h-4 w-4 shrink-0 text-faint" />
+      <span className="min-w-0 flex-1 text-text">
+        Goes for{" "}
+        <Link
+          to={`${getRoute(of.kind, of.key, setKey)}/usage`}
+          onClick={props.onLeave}
+          className={`${WAY_CLASS} !font-sans !text-text`}
+        >
+          {joinWords(reached)}
+        </Link>
+        , directly or through others
+      </span>
+    </p>
   );
 }
 

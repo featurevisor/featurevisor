@@ -108,7 +108,7 @@ async function readText(file: string): Promise<string | undefined | false> {
 }
 
 /** Says which definition a file is, by the directory that it is in */
-function createIdentify(config: ProjectConfig) {
+export function createIdentify(config: ProjectConfig) {
   const extension = `.${(config.parser as CustomParser).extension}`;
   const bySet = new Map<string | undefined, Array<[EntityType, string]>>();
   const directoriesOf = (set: string | undefined) => {

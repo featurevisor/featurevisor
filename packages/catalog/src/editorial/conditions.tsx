@@ -7,7 +7,7 @@ import { ConditionViewToggle, toExpression } from "../components/trees";
 import { Message } from "../components/ui";
 import { formatComparisonOperator } from "../components/valueFormat";
 import { useConditionView, type ConditionView } from "../conditionView";
-import { isMac } from "../platform";
+import { getLastKey, isMac } from "../platform";
 import { useComparedValues } from "../query/useComparedValues";
 import type { CatalogIndex } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
@@ -36,6 +36,7 @@ import {
   ActionMenu,
   AddButton,
   EditArea,
+  focusFirst,
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
   Picker,
@@ -68,6 +69,7 @@ import {
   useRead,
   useReader,
   useShown,
+  useWhose,
   useWriting,
   type Field,
 } from "./state";
@@ -117,6 +119,7 @@ export interface ConditionsPlace {
 /** Conditions, changed as they are read: as an expression, or as rows where that is chosen */
 export function ConditionsControl(props: ConditionsPlace) {
   const { label = "conditions" } = props;
+  const whose = useWhose(props.at);
   const field = useField(props.at);
   const [open, setOpen] = React.useState(false);
   // What the first condition is about, where that was chosen already
@@ -154,7 +157,7 @@ export function ConditionsControl(props: ConditionsPlace) {
 
   return (
     <EditArea
-      label={`Edit ${label}`}
+      label={`Edit ${label}${whose}`}
       // In a row there is little beside them, and a definition's own have a box to press
       hasPencil={props.at.length > 1}
       field={{
@@ -714,6 +717,7 @@ function Row(props: { node: LeafNode; parts: Parts; isNested?: boolean }) {
   const { node, parts } = props;
   const { project, change } = parts;
   const { value } = node;
+  const ref = React.useRef<HTMLSpanElement | null>(null);
   const subject = describeSubject(value, project);
   const put = (next: string | Value) =>
     change(node.id, (leaf) => changeNode(leaf as LeafNode, { value: next }));
@@ -727,7 +731,10 @@ function Row(props: { node: LeafNode; parts: Parts; isNested?: boolean }) {
 
   return (
     <div className="group/row flex min-w-0 items-start gap-1">
-      <span className="inline-flex min-h-6 min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1">
+      <span
+        ref={ref}
+        className="inline-flex min-h-6 min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1"
+      >
         <Picker
           label="Find an attribute, segment or feature"
           options={getSubjects(project.index, project.inputs)}
@@ -762,19 +769,24 @@ function Row(props: { node: LeafNode; parts: Parts; isNested?: boolean }) {
               value={comparison}
               schema={subject.schema}
               project={project}
-              onChange={put}
+              onChange={(next) => {
+                put(next);
+                goOnToOperand(ref);
+              }}
             />
-            {readsOther ? (
-              <OtherSide value={comparison} project={project} onChange={put} />
-            ) : (
-              <Operand
-                value={comparison}
-                schema={subject.schema}
-                project={project}
-                onChange={put}
-                autoFocus={node.isNew || !isComplete(node)}
-              />
-            )}
+            <span data-operand="" className="contents">
+              {readsOther ? (
+                <OtherSide value={comparison} project={project} onChange={put} />
+              ) : (
+                <Operand
+                  value={comparison}
+                  schema={subject.schema}
+                  project={project}
+                  onChange={put}
+                  autoFocus={node.isNew || !isComplete(node)}
+                />
+              )}
+            </span>
           </>
         )}
       </span>
@@ -822,6 +834,12 @@ function Row(props: { node: LeafNode; parts: Parts; isNested?: boolean }) {
       </span>
     </div>
   );
+}
+
+/** From how it is compared to what with, which is said next, where that was chosen with a key */
+function goOnToOperand(row: React.RefObject<HTMLElement | null>) {
+  if (getLastKey() === undefined) return;
+  window.setTimeout(() => focusFirst(row.current?.querySelector("[data-operand]")));
 }
 
 function PropertyPicker(props: {

@@ -450,6 +450,8 @@ export function EmptyState(props: {
   description?: React.ReactNode;
   /** What is missing, as its icon, where the page is about nothing else */
   kind?: Kind;
+  /** More of it than fits a sentence */
+  details?: React.ReactNode;
   action?: React.ReactNode;
 }) {
   return (
@@ -461,6 +463,7 @@ export function EmptyState(props: {
           {props.description}
         </p>
       )}
+      {props.details}
       {props.action && (
         <div className="mt-5 flex flex-wrap justify-center gap-2 empty:hidden">{props.action}</div>
       )}

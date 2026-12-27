@@ -11,6 +11,7 @@ import { takeValue, useClip } from "./clipboard";
 import { ChangeMark } from "./marks";
 import {
   EditArea,
+  focusFirst,
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
   isOnlySettled,
@@ -41,6 +42,7 @@ import {
   useRead,
   useReader,
   useShown,
+  useWhose,
   valueOf,
 } from "./state";
 import { getMutatedSchema } from "./places";
@@ -127,13 +129,24 @@ const LINE_ENDS_CLASS = "[.card_&]:pr-[calc(var(--menu,0rem)+var(--corner,0rem))
 /** A value, changed by what it is: a press for a switch, a list for a choice, or typed */
 export function ValueControl(props: Places["value"] & { children?: React.ReactNode }) {
   const { at, label, cell, base } = props;
+  // In a cell it is told already
+  const own = useWhose(at);
+  const whose = cell ? "" : own;
   const field = useField(at);
   // What it says is as quiet as where it is read, for as long as it is what there is without it
   const isSame = isBase(base, field.value) || undefined;
   const { schema, read } = useSchemaAt(at);
   // One that was only just set has something in it to type over
   const [open, setOpen] = React.useState<boolean | number | "all">(false);
-  useOpened(at, () => setOpen("all"));
+  const cellRef = React.useRef<HTMLSpanElement | null>(null);
+  useOpened(at, () => {
+    setOpen("all");
+    // What is in a cell is a control as it is, unless it opened as something of its own
+    if (!cell) return;
+    window.setTimeout(() => {
+      if (document.activeElement === document.body) focusFirst(cellRef.current);
+    });
+  });
   const back = useKeyboardBack(open !== false);
   const change = (value: unknown) => field.set(value, stepOf(field.value, value));
   const resolved = resolveSchema(schema, read);
@@ -177,7 +190,11 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
 
   if (cell) {
     return (
-      <span data-in-reading="" className="group/row relative flex min-w-0 items-start gap-0.5">
+      <span
+        ref={cellRef}
+        data-in-reading=""
+        className="group/row relative flex min-w-0 items-start gap-0.5"
+      >
         <ChangeMark field={field} was={was} />
         {field.value === undefined && getChoices(resolved) ? (
           <ValueInput
@@ -191,7 +208,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
         ) : field.value === undefined ? (
           <button
             type="button"
-            aria-label={`Set ${label}`}
+            aria-label={`Set ${label}${whose}`}
             onClick={() => {
               field.set(resolved?.defaultValue ?? getFirstValue(schema, read));
               // Here, or where it has more room once there is one
@@ -231,7 +248,8 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
         <div className="min-w-0">
           <Rest
             field={field}
-            label={`Edit ${label}`}
+            label={`Edit ${label}${whose}`}
+            says={field.value}
             buttonRef={back}
             block
             onOpen={(event) => setOpen(getOffset(event, field.value) ?? true)}
@@ -280,7 +298,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
       className={`group/row relative w-full min-w-0 ${remove ? "[--corner:1.5rem]" : ""}`}
     >
       <EditArea
-        label={`Edit ${label}`}
+        label={`Edit ${label}${whose}`}
         field={field}
         open={Boolean(open)}
         autoFocus={open === "all"}

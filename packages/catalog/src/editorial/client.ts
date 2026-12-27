@@ -75,6 +75,13 @@ export async function readBranches(): Promise<RepositoryBranch[]> {
   return ((await answer.json()) as RepositoryResponse).branches ?? [];
 }
 
+/** What a file of the project said as of a commit, or why that is not known */
+export async function readVersion(commit: string, file: string): Promise<RepositoryResponse> {
+  const asked = new URLSearchParams({ commit, file });
+  const answer = await fetch(`${getCatalogBasePath()}repository?${asked}`);
+  return (await answer.json()) as RepositoryResponse;
+}
+
 /** One place is told one thing at a time, as what is written there next may settle the others */
 function isFirstAt(issue: InstructionIssue, index: number, issues: InstructionIssue[]) {
   const toPlace = (each: InstructionIssue) => JSON.stringify([each.path, definitionOf(each)]);

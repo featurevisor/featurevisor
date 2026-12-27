@@ -33,6 +33,7 @@ import { NameControl, TextControl } from "./texts";
 import { Recent, UnsavedIn } from "./Unsaved";
 import { IssueValuesControl } from "./issueValues";
 import { TypeControl, ValueControl } from "./variables";
+import { VersionControl } from "./version";
 
 preferExpressions();
 
@@ -89,6 +90,7 @@ export const editorial: Editorial = {
     key: KeyControl,
     actions: ActionsControl,
     source: SourceControl,
+    version: VersionControl,
     facts: FactsControl,
     fact: FactControl,
     targets: TargetsControl,

@@ -9,6 +9,14 @@ const readCount = async (git: Git, ...range: string[]) => {
   return ok ? Number(output.toString("utf8")) : 0;
 };
 
+/** As many as there is room to read before a push */
+const MOST_MESSAGES = 10;
+
+async function readMessages(git: Git, ...range: string[]) {
+  const { output } = await git(["log", "-z", "--format=%s", `-${MOST_MESSAGES}`, ...range]);
+  return output.toString("utf8").split("\0").filter(Boolean);
+}
+
 const nameThere = (remote: string, branch: string) => `refs/remotes/${remote}/${branch}`;
 
 /**
@@ -33,12 +41,14 @@ export async function readRemote(git: Git, branch: string): Promise<RepositorySt
   if (name === undefined) return undefined;
   const there = nameThere(name, branch);
   const isPushed = (await readCommit(git, there)) !== undefined;
-  const [unpushed, unpulled] = await Promise.all([
-    // A new branch has what the one that it was made from has there already
-    readCount(git, "HEAD", "--not", isPushed ? there : `--remotes=${name}`),
+  // A new branch has what the one that it was made from has there already
+  const own = ["HEAD", "--not", isPushed ? there : `--remotes=${name}`];
+  const [unpushed, unpulled, messages] = await Promise.all([
+    readCount(git, ...own),
     isPushed ? readCount(git, there, "--not", "HEAD") : 0,
+    readMessages(git, ...own),
   ]);
-  return { name, isPushed, unpushed, unpulled };
+  return { name, isPushed, unpushed, unpulled, messages };
 }
 
 /** Pushes the branch that is checked out, and never over anything that is there */

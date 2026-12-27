@@ -456,6 +456,28 @@ export function useRead() {
   };
 }
 
+/** The lists that each environment has one of */
+const BY_ENVIRONMENT = ["rules", "force", "overrides"];
+
+/**
+ * What a place is of, as in "of germany in production", for whoever goes by the names of controls
+ * alone. There is one for each row on a page, and they look alike to anyone who cannot see it.
+ */
+export function useWhose(at: Path): string {
+  const read = useRead();
+  const [list, environment] = at;
+  const depth = at.map((part) => typeof part).lastIndexOf("number") + 1;
+  const row = depth > 0 ? (read(at.slice(0, depth)) as Value | undefined) : undefined;
+  const name = row?.key ?? row?.value;
+  const isIn = BY_ENVIRONMENT.includes(String(list)) && typeof environment === "string";
+  return [
+    depth > 0 && ` of ${typeof name === "string" ? name : `number ${Number(at[depth - 1]) + 1}`}`,
+    isIn && ` in ${environment}`,
+  ]
+    .filter(Boolean)
+    .join("");
+}
+
 /** How many places are being written in with something half said there */
 let writing = 0;
 const writers = new Set<() => void>();
@@ -491,6 +513,9 @@ type Opener = (hint?: string) => void;
 const openers = new Map<string, Opener[]>();
 let awaited: { id: string; hint?: string } | undefined;
 const toId = (at: Path) => at.join("\u0000");
+
+/** What is about to be saved, as the bar shows it */
+export const REVIEW: Path = ["what changes"];
 
 /** Opens a place for changing it, such as the name of a rule that was only just added */
 export function openAt(at: Path, hint?: string) {

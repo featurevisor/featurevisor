@@ -4,6 +4,8 @@ import { useNavigate } from "react-router-dom";
 
 import type { Command } from "../components/search";
 import { BUTTON_CLASS } from "../components/ui";
+import { useOptionalCatalog } from "../context/CatalogContext";
+import { getInheritedFrom, type InheritEnvironments } from "../environmentInheritance";
 import { isMac } from "../platform";
 import type { EntityDetail } from "../types";
 import { useShownSummary } from "../pages/entityDetail/summary";
@@ -13,6 +15,7 @@ import { openCreate } from "./wanted";
 import { ActionMenu, Floating, INLINE_FIELD_CLASS, TypedText, type Action } from "./parts";
 import { getListRoute, getNoun, getRoute } from "./routes";
 import { useSwitch } from "./rollout";
+import { openAdding } from "./rows";
 import { getExposeActions, getPromotableActions } from "./settings";
 import {
   drafts,
@@ -24,11 +27,20 @@ import {
   useOpened,
   useShown,
 } from "./state";
-import { omit, type Value } from "./values";
-import { remove, rename, tryRename } from "./whole";
+import { useGoToTab } from "./tabs";
+import { omit, plural, type Value } from "./values";
+import { archive, remove, rename, tryRename } from "./whole";
 
 const TITLE = ["key"];
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+
+/** What a name is besides one in the project's own files, where nothing here can write it along */
+const NAMED_ELSEWHERE: Partial<Record<EntityDetail["type"], string>> = {
+  // Which is what users are bucketed by, together with what the feature says
+  feature:
+    "Applications have to ask for it by the new name too, and a rollout then reaches other users.",
+  variable: "Applications have to ask for it by the new name too.",
+  attribute: "Applications have to send it by the new name too.",
+};
 
 /** Files that are written along with one, in words */
 const others = (count: number) => (count > 0 ? `, along with ${plural(count, "other file")}` : "");
@@ -96,14 +108,22 @@ export function KeyControl(props: { children?: React.ReactNode }) {
           onBlur={() => void finish(false)}
         />
       </span>
-      {typed !== detail.key && check && (
+      {typed && typed !== detail.key && (
         <span
           role="status"
           className={`absolute left-0 top-full z-10 mt-1.5 w-max max-w-[min(28rem,90vw)] rounded-md bg-elevated px-2.5 py-1.5 font-sans text-xs font-normal leading-4 tracking-normal shadow-pop ${
-            check.problem ? "text-danger" : "text-muted"
+            check?.problem ? "text-danger" : "text-muted"
           }`}
         >
-          {check.problem ?? `Enter renames it${others((check.files || 1) - 1)}`}
+          {check?.problem ?? (
+            <>
+              {/* How many others are written takes a moment to know, where there are a lot */}
+              Enter renames it{others((check?.files || 1) - 1)}
+              {NAMED_ELSEWHERE[detail.type] && (
+                <span className="mt-1 block text-warning">{NAMED_ELSEWHERE[detail.type]}</span>
+              )}
+            </>
+          )}
         </span>
       )}
     </span>
@@ -122,8 +142,9 @@ function DefinitionActions({ entity }: { entity: Value }) {
   const files = useFiles();
   const change = useChange();
   const navigate = useNavigate();
+  const goToTab = useGoToTab();
   const anchor = React.useRef<HTMLSpanElement | null>(null);
-  const [users, setUsers] = React.useState<InstructionIssue[]>();
+  const [stays, setStays] = React.useState<{ problems: InstructionIssue[]; until: string }>();
 
   const noun = getNoun(detail.type);
   const toggle = (key: string, value: boolean) =>
@@ -131,10 +152,22 @@ function DefinitionActions({ entity }: { entity: Value }) {
   const canBeDeprecated = detail.type === "feature" || detail.type === "variable";
   const canBeArchived = ["feature", "variable", "segment", "attribute"].includes(detail.type);
 
+  const specs = (detail.tests || []).map(({ key }) => key);
+
+  /** At once, as what was to test it is deleted along with that */
+  async function archiveWithSpecs() {
+    const { ok, errors, undo } = await archive(files, specs);
+    if (!ok) return setStays({ problems: errors, until: "archived" });
+    drafts.setNotice({
+      text: `Archived ${detail.key}, and deleted ${plural(specs.length, "test")}`,
+      isApart: true,
+      undo,
+    });
+  }
+
   async function deleteFrom(chosen: Definition[]) {
-    const specs = (detail.tests || []).map(({ key }) => key);
     const { ok, errors, files: count, undo } = await remove(chosen, specs);
-    if (!ok) return setUsers(errors);
+    if (!ok) return setStays({ problems: errors, until: "deleted" });
     const putBack = chosen.map((file) => drafts.forget(file));
     drafts.setNotice({
       text: `Deleted ${detail.key}${others(count - 1)}`,
@@ -153,11 +186,13 @@ function DefinitionActions({ entity }: { entity: Value }) {
   const switchIn = useSwitch();
   const { environmentStatusEnvironment: production } = useShownSummary(detail, setKey) || {};
   const isMany = (detail.environments?.length || 0) > 2;
-  const switches = (detail.environments?.length ? detail.environments : [undefined])
-    // Of many, the one where it is urgent. Each of the others has its own beside its rules.
-    .filter((environment) => !isMany || environment === production)
-    .map((environment) => switchIn(environment))
-    .filter((action) => action !== undefined);
+  const switches = (detail.environments?.length ? detail.environments : [undefined]).flatMap(
+    (environment) => {
+      const action = switchIn(environment);
+      // Of many, the one where it is urgent. Each of the others has its own beside its rules.
+      return action ? [{ action, isInMenu: !isMany || environment === production }] : [];
+    },
+  );
 
   const actions: Array<Action | false> = [
     { label: "Rename", run: () => openAt(TITLE) },
@@ -170,7 +205,7 @@ function DefinitionActions({ entity }: { entity: Value }) {
           from: { key: detail.key, value: entry?.draft?.value ?? entity },
         }),
     },
-    ...switches,
+    ...switches.filter(({ isInMenu }) => isInMenu).map(({ action }) => action),
     canBeDeprecated && {
       label: entity.deprecated === true ? "No longer deprecated" : "Mark as deprecated",
       run: () => toggle("deprecated", entity.deprecated !== true),
@@ -178,15 +213,25 @@ function DefinitionActions({ entity }: { entity: Value }) {
     canBeArchived && {
       label: entity.archived === true ? "Bring back from the archive" : "Archive",
       detail:
-        entity.archived === true ? undefined : "Keeps the file, and leaves it out of datafiles",
-      run: () => toggle("archived", entity.archived !== true),
+        entity.archived === true
+          ? undefined
+          : specs.length > 0
+            ? `Leaves it out of datafiles, and deletes its ${specs.length === 1 ? "test" : plural(specs.length, "test")}`
+            : "Keeps the file, and leaves it out of datafiles",
+      run: () =>
+        entity.archived !== true && specs.length > 0
+          ? void archiveWithSpecs()
+          : toggle("archived", entity.archived !== true),
     },
     // With environments this is said of each, beside its rules
     ...(detail.type === "feature" && !detail.environments?.length
       ? getExposeActions(entity.expose, {
           tags: (entity.tags as string[]) || [],
           write: (expose) => change(["expose"], () => expose),
-          edit: () => openAt(["expose"]),
+          edit: () => {
+            goToTab(["rules"]);
+            openAt(["expose"]);
+          },
         })
       : []),
     ...getPromotableActions(entity, files[0]?.set, (update) =>
@@ -194,9 +239,7 @@ function DefinitionActions({ entity }: { entity: Value }) {
     ),
     {
       label: "Delete",
-      detail: detail.tests?.length
-        ? `Along with ${plural(detail.tests.length, "test")}`
-        : undefined,
+      detail: specs.length > 0 ? `Along with ${plural(specs.length, "test")}` : undefined,
       tone: "danger",
       ...(files.length > 1
         ? {
@@ -211,10 +254,25 @@ function DefinitionActions({ entity }: { entity: Value }) {
         : { run: () => void deleteFrom(files) }),
     },
   ];
-  useOffer(
-    "definition",
-    actions.flatMap((action) => (action ? toCommands(action, detail) : [])),
-  );
+  const inherit = useOptionalCatalog()?.manifest.projectConfig.inheritEnvironments;
+  useOffer("definition", [
+    ...listAdditions(detail, inherit).map(
+      ({ label, at }): Command => ({
+        label,
+        besides: "new create",
+        icon: { kind: detail.type },
+        group: detail.key,
+        run: () => {
+          goToTab(at);
+          openAdding(at);
+        },
+      }),
+    ),
+    ...[
+      ...switches.filter(({ isInMenu }) => !isInMenu).map(({ action }) => action),
+      ...actions,
+    ].flatMap((action) => (action ? toCommands(action, detail) : [])),
+  ]);
 
   return (
     <span ref={anchor} className="inline-flex">
@@ -235,8 +293,8 @@ function DefinitionActions({ entity }: { entity: Value }) {
         className={`${BUTTON_CLASS} !w-8 !px-0 justify-center text-faint aria-expanded:bg-raised`}
       />
       <Floating
-        open={users !== undefined}
-        onClose={() => setUsers(undefined)}
+        open={stays !== undefined}
+        onClose={() => setStays(undefined)}
         anchor={anchor}
         align="right"
         label={`Why this ${noun} stays`}
@@ -244,15 +302,41 @@ function DefinitionActions({ entity }: { entity: Value }) {
       >
         <InUse
           noun={noun}
-          problems={users || []}
+          until={stays?.until}
+          problems={stays?.problems || []}
           onChoose={(user) => {
-            setUsers(undefined);
+            setStays(undefined);
             navigate(getRoute(user.kind, user.key, setKey));
           }}
         />
       </Floating>
     </span>
   );
+}
+
+/** What a definition can have one more of, wherever on its page that is */
+function listAdditions(detail: EntityDetail, inherit?: InheritEnvironments) {
+  const { type, environments = [], entity } = detail;
+  const inEach = (label: string, list: "rules" | "overrides") =>
+    environments.length === 0
+      ? [{ label, at: [list] }]
+      : environments
+          // One that goes by those of another is changed there
+          .filter((name) => !getInheritedFrom((entity as Value)[list], name, inherit))
+          .map((name) => ({ label: `${label} in ${name}`, at: [list, name] }));
+  if (type === "feature") {
+    const { variations } = entity as Value;
+    return [
+      ...inEach("Add a rule", "rules"),
+      {
+        label: Array.isArray(variations) ? "Add a variation" : "Split into variations",
+        at: ["variations"],
+      },
+      { label: "Add a variable", at: ["variablesSchema"] },
+    ];
+  }
+  if (type === "variable") return inEach("Add an override", "overrides");
+  return type === "test" ? [{ label: "Add an assertion", at: ["assertions"] }] : [];
 }
 
 /** The same from the palette, where what an inner menu has is said in full */
@@ -273,6 +357,8 @@ function toCommands(action: Action, { type, key }: Pick<EntityDetail, "type" | "
 /** Who still refers to a definition, each a press away from where that can be changed */
 function InUse(props: {
   noun: string;
+  /** What it can be once nothing needs it any more */
+  until: string | undefined;
   problems: InstructionIssue[];
   onChoose: (user: Definition) => void;
 }) {
@@ -288,7 +374,7 @@ function InUse(props: {
     <>
       <p className="border-b border-border px-4 py-3 text-ui leading-5 text-text">
         It is used by {plural(users.size, "definition")}. Once they no longer need it, this{" "}
-        {props.noun} can be deleted.
+        {props.noun} can be {props.until}.
       </p>
       <ul className="overflow-y-auto p-1">
         {[...users.values()].map((user) => (

@@ -214,6 +214,7 @@ function CommitRow(props: {
   showAuthor: boolean;
   /** Where the commit changed what this is the history of, when not in every environment */
   environments?: string[];
+  action?: React.ReactNode;
 }) {
   const { entry, day } = props;
   const id = React.useId();
@@ -228,7 +229,7 @@ function CommitRow(props: {
   const shared = getSharedPlaces(entities, props.setKey);
 
   return (
-    <li className="grid grid-cols-[4.25rem_0.5625rem_minmax(0,1fr)] gap-x-3 text-ui leading-6">
+    <li className="group/row grid grid-cols-[4.25rem_0.5625rem_minmax(0,1fr)] gap-x-3 text-ui leading-6">
       <div className="pt-1 text-right">
         {day && (
           <span data-tip={day.full} className="whitespace-nowrap tabular-nums">
@@ -311,6 +312,7 @@ function CommitRow(props: {
             >
               {formatTime(entry.timestamp)}
             </time>
+            {props.action}
           </div>
         </div>
         {open && (
@@ -404,6 +406,8 @@ export function HistoryTimeline(props: {
   showEntities?: boolean;
   /** Where a commit changed what this is the history of, when not in every environment */
   environmentsOf?: (entry: HistoryEntry) => string[] | undefined;
+  /** What can be done with a commit, by its place among all that are loaded */
+  actionOf?: (entry: HistoryEntry, index: number) => React.ReactNode;
   /** Name the author of each commit, also when these are all by the same one */
   showAuthor?: boolean;
   /** Keep only matching commits. Applies to the pages loaded so far. */
@@ -504,6 +508,7 @@ export function HistoryTimeline(props: {
                       showEntities={props.showEntities !== false}
                       showAuthor={showAuthor}
                       environments={props.environmentsOf?.(entry)}
+                      action={props.actionOf?.(entry, entries.indexOf(entry))}
                     />
                   );
                 })}

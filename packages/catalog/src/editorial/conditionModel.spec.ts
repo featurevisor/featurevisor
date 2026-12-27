@@ -2,6 +2,7 @@ import {
   addTo,
   changeNode,
   createLeaf,
+  isFinished,
   moveOut,
   negate,
   readConditions,
@@ -111,11 +112,23 @@ describe("conditions while they are edited", () => {
     expect(out({ not: ["a", "b"] }, (root) => root.children[1])).toEqual([{ not: ["a"] }, "b"]);
   });
 
-  it("leaves out what does not say anything yet", () => {
-    const pending = createLeaf({ attribute: "country", operator: "equals" });
-    const root = addTo(readConditions(["beta"], settings), undefined, pending);
-    expect(writeConditions(root, ["beta"], settings)).toEqual(["beta"]);
-    expect(writeConditions(pending, "*", settings)).toBeUndefined();
+  it("keeps what is not whole yet, as a rule without it would be for more users", () => {
+    const started = { attribute: "country", operator: "equals" };
+    const pending = createLeaf(started);
+    const write = (authored: unknown, inWords = false) =>
+      writeConditions(addTo(readConditions(authored, settings), undefined, pending), authored, {
+        ...settings,
+        conditionExpressions: inWords,
+      });
+    expect(write(["beta"])).toEqual(["beta", started]);
+    expect(write("*")).toEqual(started);
+    // There are no words for it until then
+    expect(write("beta and platform == 'ios'", true)).toEqual([
+      "beta",
+      { attribute: "platform", operator: "equals", value: "ios" },
+      started,
+    ]);
+    expect(isFinished(pending)).toBe(false);
   });
 
   it("negates and takes that back", () => {

@@ -44,6 +44,122 @@ function tellRollout({ definition, change, diff }: UncommittedFile) {
   return `${verb} ${definition.key}${to === 0 ? "" : ` to ${to}%`}${where && ` in ${where}`}${whom}`;
 }
 
+/** What a definition has several of, by the list that has them */
+const PARTS: Record<string, string> = {
+  rules: "rule",
+  force: "force entry",
+  variations: "variation",
+  variablesSchema: "variable",
+  overrides: "override",
+  properties: "property",
+  mutations: "mutation",
+  issues: "issue",
+};
+const BY_ENVIRONMENT = ["rules", "force", "overrides"];
+
+const indentOf = (line: string) => line.search(/\S/);
+const readScalar = (text: string) => text.trim().replace(/^(["'])(.*)\1$/, "$2");
+
+/** The names of what was added to a list or taken out of it, or undefined where it is none */
+function readItems(lines: string[], isKeyed: boolean) {
+  const least = Math.min(...lines.map(indentOf));
+  const items = lines.filter((line) => indentOf(line) === least).map((line) => line.trim());
+  if (items.length === 0 || !items.every((item) => (isKeyed ? /^[^-].*:/ : /^- /).test(item))) {
+    return undefined;
+  }
+  return items.map((item) => {
+    const name = isKeyed ? item.split(":")[0] : /^- (?:key|value): (.+)$/.exec(item)?.[1];
+    return name === undefined ? undefined : readScalar(name);
+  });
+}
+
+/** Where only one thing about a definition changed, which its lines tell by themselves */
+function tellEdit(file: UncommittedFile): string | undefined {
+  const { definition, change, diff } = file;
+  if (!definition || change !== "update") return undefined;
+  const { key, set } = definition;
+  const changed = readDiff(diff).flatMap(({ place, lines }) => {
+    const path = fromPointer(place).map(String);
+    return lines
+      .filter((line) => line[0] !== " " && !/^.\s*(#.*)?$/.test(line))
+      .map((line) => ({ sign: line[0], text: line.slice(1), path }));
+  });
+  if (changed.length === 0) return undefined;
+  const texts = changed.map(({ text }) => text);
+  const isOnly = (sign: string) => changed.every((each) => each.sign === sign);
+  const told = isOnly("+") ? "Add" : isOnly("-") ? "Remove" : "Change";
+  const tellWhere = (environment?: string) => {
+    const where = [environment, set].filter(Boolean).join(" of ");
+    return where && ` in ${where}`;
+  };
+
+  // One thing begins at the start of a line, or in what Git says that a part is in
+  const lists = unique(
+    changed.flatMap(({ path, text }) => path[0] ?? /^([\w$]+):/.exec(text)?.[1] ?? []),
+  );
+  if (lists.length !== 1) return undefined;
+  const [list] = lists;
+  const [first] = changed;
+  let within = first.path.slice(1);
+  // Without a place it is the list itself that came or went
+  let inside = first.path.length === 0 ? texts.slice(1) : texts;
+
+  const part = PARTS[list];
+  if (!part) {
+    const next = changed.find(({ sign, path }) => sign === "+" && path.length === 0)?.text ?? "";
+    const value = readScalar(next.slice(next.indexOf(":") + 1));
+    const isShort = value !== "" && value.length <= 40 && !/^[[{|>&*]/.test(value);
+    const name = `${nounOf(file)} ${key}`;
+    if (list === "description" && next) return `Describe ${name}${tellWhere()}`;
+    if (list === "archived" || list === "deprecated") {
+      const verb = list === "archived" ? "Archive" : "Deprecate";
+      return value === "true" ? `${verb} ${name}${tellWhere()}` : undefined;
+    }
+    if (list === "tags") return `Change the tags of ${name}${tellWhere()}`;
+    if (list === "conditions") return `Change who is in ${name}${tellWhere()}`;
+    if (list === "bucketBy" && isShort) return `Bucket ${key} by ${value}${tellWhere()}`;
+    if (list === "defaultValue" && isShort) return `Set ${key} to ${value}${tellWhere()}`;
+    return undefined;
+  }
+
+  let environment: string | undefined;
+  if (BY_ENVIRONMENT.includes(list)) {
+    if (within.length > 0 && within[0][0] !== "@") [environment, ...within] = within;
+    else if (within.length === 0 && /^\s*[\w.-]+:\s*$/.test(inside[0] ?? "")) {
+      environment = inside[0].trim().slice(0, -1);
+      inside = inside.slice(1);
+    }
+  }
+  const where = tellWhere(environment);
+  const isSwitch =
+    list === "force" &&
+    inside.length === 2 &&
+    /^\s*- conditions: ["']\*["']\s*$/.test(inside[0]) &&
+    /^\s*enabled: false\s*$/.test(inside[1]);
+  if (isSwitch && told !== "Change") {
+    return `Turn ${told === "Add" ? `off ${key}` : `${key} back on`}${where}`;
+  }
+
+  const own = [list, environment, within[0]].filter(Boolean);
+  const isSame = changed.every(({ path }) => own.every((each, index) => path[index] === each));
+  if (within.length > 0) {
+    return isSame ? `Change ${part} ${within[0].replace(/^@/, "")} of ${key}${where}` : undefined;
+  }
+  const names = told === "Change" ? undefined : readItems(inside, /Schema$|^prop/.test(list));
+  if (!names) return undefined;
+  const isNamed = names.every(Boolean);
+  const several = `${names.length} ${part.replace(/y$/, "ie")}s`;
+  const what =
+    names.length > 1
+      ? isNamed && names.join().length <= 24
+        ? `${part.replace(/y$/, "ie")}s ${joinWords(names as string[])}`
+        : several
+      : isNamed
+        ? `${part} ${names[0]}`
+        : `${/^[aeiou]/.test(part) ? "an" : "a"} ${part}`;
+  return `${told} ${what} ${told === "Add" ? "to" : "from"} ${key}${where}`;
+}
+
 const unique = (names: string[]) => [...new Set(names)];
 
 /** "features checkout and payment in staging", or how many there are of each kind */
@@ -74,8 +190,8 @@ export function suggestMessage(files: UncommittedFile[]): string {
     definition?.kind === "test" || definition?.kind === "scenario";
   const told = files.every(isSpec) ? files : files.filter((file) => !isSpec(file));
   if (told.length === 0) return "";
-  const rollout = told.length === 1 && tellRollout(told[0]);
-  if (rollout && rollout.length <= MOST_LETTERS) return rollout;
+  const one = told.length === 1 && (tellRollout(told[0]) ?? tellEdit(told[0]));
+  if (one && one.length <= MOST_LETTERS) return one;
 
   const tell = (isNamed: boolean) => {
     const parts = VERBS.flatMap(([change, verb]) => {

@@ -2,7 +2,7 @@ import * as React from "react";
 
 import { getOverridden } from "../components/changes";
 import { useOptionalCatalog } from "../context/CatalogContext";
-import { isMac } from "../platform";
+import { getLastKey, isMac } from "../platform";
 import type { Listed, Path, Places } from "../editable";
 import { getInheritedFrom } from "../environmentInheritance";
 import { useCatalogIndex } from "../useCatalogIndex";
@@ -13,6 +13,7 @@ import {
   ActionMenu,
   ADD_CLASS,
   AddButton,
+  focusFirst,
   ICON_BUTTON_CLASS,
   OVER_ROW_CLASS,
   REMOVE_KEYS,
@@ -43,6 +44,7 @@ import {
   useEntry,
   useField,
   useLocate,
+  useOpened,
   usePutBack,
   useRead,
   useReader,
@@ -50,16 +52,18 @@ import {
   type Field,
 } from "./state";
 import { getFreeName, getNames, NAMED_BY } from "./names";
+import { findTaker } from "./reached";
 import { getOnlyName, replaceSame } from "./sameConditions";
 import { startConditions } from "./conditions";
 import { openCreate } from "./wanted";
 import { getFormat } from "./outline";
 import { NameInput, openName, useGoToSource } from "./texts";
+import { useGoToTab } from "./tabs";
 import { useExpecting } from "./testsOf";
 import { useSwitch } from "./rollout";
 import { getDisabledActions, getExposeActions, getPromotableActions } from "./settings";
 import { Grip, useSortable, type Shift } from "./sortable";
-import { isObject, omit, type Value } from "./values";
+import { equal, isObject, omit, type Value } from "./values";
 import { useShares } from "./outcome";
 import { round, splitEvenly } from "./weights";
 
@@ -202,6 +206,16 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
         />
       )}
       <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
+      {list.changed && ["rule", "force", "override", "variableOverride"].includes(what) && (
+        <NeverReached
+          items={items}
+          before={list.original}
+          index={index}
+          what={what}
+          set={field.definition.set}
+          onMove={(to) => list.update((now) => moveItem(now as unknown[], index, to))}
+        />
+      )}
       <div
         className={`absolute flex gap-0.5 ${OVER_ROW_CLASS} ${what === "check" ? "right-0.5 top-0.5" : isNested ? "-right-2 top-0" : what === "assertion" ? "right-2 top-2" : "right-2 top-4"}`}
       >
@@ -313,6 +327,57 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
         />
       </div>
     </div>
+  );
+}
+
+/**
+ * That another one above takes everyone an entry is for, as nothing on the page looks wrong then. It
+ * is only news where that is not how the file has it already.
+ */
+function NeverReached(props: {
+  items: unknown[];
+  before: unknown[] | undefined;
+  index: number;
+  what: Listed;
+  set: string | undefined;
+  onMove: (to: number) => void;
+}) {
+  const { items, before, index, what } = props;
+  const ref = React.useRef<HTMLParagraphElement | null>(null);
+  const read = useReader(props.set);
+  const settings = { namespaceCharacter: useConfig()?.namespaceCharacter };
+  const taker = findTaker(items, index, read, settings);
+  if (taker === undefined) return null;
+  const was = Array.isArray(before) ? before.findIndex((each) => equal(each, items[index])) : -1;
+  if (was !== -1 && findTaker(before!, was, read, settings) !== undefined) return null;
+  const { key } = items[taker] as Value;
+  return (
+    <p
+      ref={ref}
+      role="status"
+      className="flex flex-wrap items-baseline gap-x-2 px-4 pb-3 text-xs leading-5 text-warning"
+    >
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {typeof key === "string" ? (
+          <code className="font-mono">{key}</code>
+        ) : (
+          `The ${NOUNS[what]} above`
+        )}{" "}
+        decides for all of these users already, so this is never reached.
+      </span>
+      <button
+        type="button"
+        onClick={() => {
+          const row = ref.current?.closest("[data-row]");
+          props.onMove(taker);
+          // Its own button is gone then
+          if (getLastKey() !== undefined) window.setTimeout(() => focusFirst(row));
+        }}
+        className="cursor-pointer rounded-sm text-text underline decoration-line underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        Move it above
+      </button>
+    </p>
   );
 }
 
@@ -680,6 +745,11 @@ function fillWeights(value: Value, before: number): Value {
 }
 
 /** One more at the end of a list, asked only for what tells it from the others */
+const ADDING = "one more";
+
+/** Begins one more of a list, once that is on the page */
+export const openAdding = (at: Path) => openAt([...at, ADDING]);
+
 export function AddControl(props: Places["add"]) {
   const { what } = props;
   const Add =
@@ -699,9 +769,11 @@ export function AddControl(props: Places["add"]) {
     isList: true,
   });
   const taking = useTaking(props.at);
+  const ref = React.useRef<HTMLDivElement | null>(null);
+  useOpened([...props.at, ADDING], () => ref.current?.querySelector("button")?.click());
   if (names.length === 0 && !(props.first && taking)) {
     return (
-      <div {...place} className="contents">
+      <div {...place} ref={ref} className="contents">
         <Add {...props} />
       </div>
     );
@@ -709,6 +781,7 @@ export function AddControl(props: Places["add"]) {
   return (
     <div
       {...place}
+      ref={ref}
       className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${props.first ? "justify-center" : ""}`}
     >
       <Add {...props} />
@@ -791,6 +864,7 @@ function AddVariation({ at, first }: Places["add"]) {
             { value: "control", weight: 50 },
             { value: "treatment", weight: 50 },
           ]);
+          openName([...at, 1]);
           return;
         }
         const name = getFreeName("treatment", getNames(items, "value"));
@@ -843,7 +917,7 @@ function AddVariable({ at, first }: Places["add"]) {
 }
 
 /** What is done with an environment's whole list, such as having it as another one does */
-export function EnvironmentControl({ at }: Places["environment"]) {
+export function EnvironmentControl({ at, inRow }: Places["environment"]) {
   const [field, environment] = at as [string, string | undefined];
   const { detail } = useShown();
   const read = useRead();
@@ -864,6 +938,7 @@ export function EnvironmentControl({ at }: Places["environment"]) {
   const isSet = locate(at).definition.set !== undefined && at.length > 1 && !isObject(authored);
 
   const switchIn = useSwitch();
+  const goToTab = useGoToTab();
 
   const actions: Array<Action | false | undefined | ""> = [
     switchIn(environment),
@@ -880,7 +955,10 @@ export function EnvironmentControl({ at }: Places["environment"]) {
           where: environment,
           tags: (read(["tags"]) as string[] | undefined) || [],
           write: (next) => expose.set(next),
-          edit: () => openAt(exposeAt),
+          edit: () => {
+            if (inRow) goToTab(at);
+            openAt(exposeAt);
+          },
         })
       : []),
   ];
@@ -890,7 +968,7 @@ export function EnvironmentControl({ at }: Places["environment"]) {
     <ActionMenu
       label={environment ? `More for ${environment}` : "More"}
       actions={offered}
-      className={`${ICON_BUTTON_CLASS} !h-9 !w-9`}
+      className={`${ICON_BUTTON_CLASS} ${inRow ? WITH_ROW_CLASS : "!h-9 !w-9"}`}
     />
   );
 }

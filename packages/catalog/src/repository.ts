@@ -34,6 +34,8 @@ export interface RepositoryState {
     isPushed: boolean;
     /** How many commits it has that are not there */
     unpushed: number;
+    /** What the latest of them say in their first line, as a push takes all of them along */
+    messages: string[];
     /** How many are there and not here, as of when Git asked last */
     unpulled: number;
   };
@@ -80,6 +82,8 @@ export interface RepositoryResponse {
   repository?: RepositoryState;
   /** The latest first, those that are only on a remote after all others, where that was asked for */
   branches?: RepositoryBranch[];
+  /** What a file said as of a commit, where that was asked for */
+  version?: string;
   /** The hash of the commit that was made */
   committed?: string;
   /** How many commits there were to pull */

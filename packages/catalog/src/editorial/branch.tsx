@@ -3,13 +3,15 @@ import * as React from "react";
 import { Icon } from "../components/icons";
 import { BUTTON_CLASS } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
+import { joinWords } from "../environmentSets";
 import type { CatalogManifest } from "../types";
 import { PRIMARY_CLASS } from "./create";
 import { EditIcon } from "./icons";
 import { Picker } from "./parts";
 import { committing, useBranches, useCommitting } from "./repository";
-import { plural, useIsSlow } from "./SaveBar";
+import { useIsSlow } from "./SaveBar";
 import { suggestBranch, toBranchName } from "./suggest";
+import { plural } from "./values";
 
 /**
  * The branch that is checked out, which is where a commit goes, and the way to another one or to a
@@ -108,6 +110,12 @@ function StepButton(props: {
   );
 }
 
+/** What goes along with a push, as much of it as a tip has room for */
+function tellMessages(messages: string[], count: number) {
+  const told = messages.slice(0, 3).map((message) => `“${message}”`);
+  return joinWords(count > told.length ? [...told, `${count - told.length} more`] : told);
+}
+
 /**
  * What comes after a commit: to push it, and then to have it merged. What others pushed comes first,
  * as nothing is taken there before it is here.
@@ -137,7 +145,8 @@ export function NextStep({ isPrimary }: { isPrimary?: boolean }) {
         doing="Pushing"
         isBusy={busy === "push"}
         count={remote.unpushed}
-        tip={`To ${remote.name}`}
+        // The page lists them once there is nothing else on it
+        tip={isPrimary ? `To ${remote.name}` : tellMessages(remote.messages, remote.unpushed)}
         isPrimary={isPrimary}
         onClick={() => void committing.push()}
       />

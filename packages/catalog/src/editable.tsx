@@ -54,6 +54,8 @@ export interface Places {
   actions: object;
   /** Its file, as it is written */
   source: object;
+  /** Beside a commit of its history, for having it as it was after that again */
+  version: { commit: string };
   /** Around the facts, for one that is not there yet */
   facts: object;
   fact: { name: Fact; label: string };
@@ -67,8 +69,11 @@ export interface Places {
   };
   /** Around its deadlines, and around one of them */
   deadline: { at: Path };
-  /** After the environments of a list, for all of the list in the one that is chosen */
-  environment: { at: Path };
+  /**
+   * After the environments of a list, for all of the list in the one that is chosen. One `inRow` is
+   * beside its name, where several are read one after another.
+   */
+  environment: { at: Path; inRow?: boolean };
   /** Beside the name of what is a press away, for whether anything there is unsaved */
   unsavedIn: { at: Path };
 
@@ -95,7 +100,7 @@ export interface Places {
   /** Who something is for. With `everyone`, that is what having no condition means. */
   conditions: { at: Path; everyone?: boolean; label?: string };
   /** A rule's share of the users it matches */
-  percentage: { at: Path; size?: "sm" | "md"; name?: string };
+  percentage: { at: Path; size?: "sm" | "md" };
   /** Whether a force entry gives the feature, by the place of that entry */
   enabled: { at: Path };
   /** The one variation a rule or a force entry gives, by the place of that rule or entry */

@@ -2479,6 +2479,12 @@ async function runEditorial() {
     assert.deepEqual(await evaluate(names), [first, "everyone"]);
     await drag(first, 60);
     await waitFor(json(["everyone", first]) + ".every((name, at) => " + names + "[at] === name)");
+    // Below one that takes everyone it would never be reached, which is said right there
+    await clickText("button", "Move it above");
+    await waitFor(json([first, "everyone"]) + ".every((name, at) => " + names + "[at] === name)");
+    await waitFor("!" + has("this is never reached"));
+    await drag(first, 60);
+    await waitFor(has("this is never reached"));
     await evaluate("document.querySelector('" + named("Move " + first) + "').focus()");
     await press("ArrowUp");
     await waitFor(json([first, "everyone"]) + ".every((name, at) => " + names + "[at] === name)");
@@ -2533,8 +2539,8 @@ async function runEditorial() {
     await cdp.send("Page.navigate", { url: origin + "/features/checkout/variations" });
     await waitFor(has("Split into variations"));
     await clickText("button", "Split into variations");
-    await click(named("Rename treatment"));
-    await waitFor("document.activeElement.ariaLabel === 'Name of this variation'");
+    await waitFor("document.activeElement.value === 'treatment'", "The new one is named next");
+    assert.equal(await evaluate("document.activeElement.ariaLabel"), "Name of this variation");
     await evaluate("document.activeElement.select()");
     await type("roomy");
     await press("Enter");
@@ -2595,6 +2601,13 @@ async function runEditorial() {
     await press("Enter");
     await waitFor("document.activeElement.ariaLabel === 'Key'", "The title is typed over");
     await press("Escape");
+    // What is on another tab of the page as well, and Enter is about all that was typed
+    await click(named("Search the catalog"));
+    await type("add a rule");
+    await press("Enter");
+    await waitFor("location.pathname.endsWith('/rules') && " + inLayer, "Its first field is open");
+    await press("Escape");
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
     // Also over a definition that only says the same somewhere
     writeFileSync(
       file("features", "checkout.yml"),
@@ -2765,7 +2778,7 @@ async function runEditorial() {
 
     // A press beside what is being edited closes it, and still does what it is for
     await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
-    await click(named("Edit conditions"));
+    await click(named("Edit conditions of everyone"));
     await waitFor("document.activeElement === " + expression);
     const add =
       "[...document.querySelectorAll('button')].find(el => el.innerText.trim() === 'Add a rule')";
@@ -2795,7 +2808,7 @@ async function runEditorial() {
     // What cannot be read yet is kept as it was typed, and not written until it can be
     const saveKeys = undo.replace("'z'", "'s'").replace("document.body", "document.activeElement");
     await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
-    await click(named("Edit conditions"));
+    await click(named("Edit conditions of everyone"));
     await waitFor("document.activeElement === " + expression);
     await evaluate(expression + ".setSelectionRange(1e4, 1e4)");
     await type(" and ");
@@ -3250,7 +3263,9 @@ async function runEditorial() {
     await waitFor(order + " === 'everyone,everyone-2'", "Which has the keyboard, and is moved");
     const percentage = "document.querySelector('textarea[aria-label^=\"Rollout of\"]')";
     const untouched = await evaluate(percentage + ".value");
-    await evaluate("document.querySelector('" + named("Edit conditions") + "').focus()");
+    await evaluate(
+      "document.querySelector('" + named("Edit conditions of everyone") + "').focus()",
+    );
     await key("ArrowRight");
     assert.equal(await evaluate("document.activeElement === " + percentage), true);
     await key("ArrowDown");
@@ -3626,8 +3641,18 @@ async function runEditorial() {
     await waitFor(has("Pulled 1 commit from origin"));
     assert.equal(git("rev-parse", "HEAD"), there("main"));
 
-    // What nobody wants to commit is put back, unless they do after all
+    // It can be had as it was before that, which is a change like any other
     const committed = read("features", "checkout.yml");
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/history" });
+    await commit("Go back to this");
+    await waitFor(save + " && " + has("percentage: 10"), "It shows what would change");
+    assert.equal(read("features", "checkout.yml"), committed);
+    await evaluate(saveButton + ".click()");
+    await until(async () => read("features", "checkout.yml") === written, "As it was at first");
+    writeFileSync(file("features", "checkout.yml"), committed);
+    await cdp.send("Page.navigate", { url: origin + "/changes" });
+
+    // What nobody wants to commit is put back, unless they do after all
     const edited = committed.replace("percentage: 20", "percentage: 30");
     writeFileSync(file("features", "checkout.yml"), edited);
     await waitFor(has("1 uncommitted") + " && " + has("percentage: 30"));

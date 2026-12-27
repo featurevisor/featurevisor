@@ -375,7 +375,7 @@ function RuleList(props: {
                     <div className="min-w-0 max-w-sm space-y-1.5">
                       <h3 className="caption @2xl:sr-only">Rollout</h3>
                       {typeof row.percentage === "number" && (
-                        <Editable kind="percentage" at={[...at, "percentage"]} name={ruleKey}>
+                        <Editable kind="percentage" at={[...at, "percentage"]}>
                           <Rollout value={row.percentage} />
                         </Editable>
                       )}

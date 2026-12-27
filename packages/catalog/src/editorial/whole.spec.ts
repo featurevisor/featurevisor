@@ -1,6 +1,6 @@
 import type { Instruction } from "@featurevisor/types";
 
-import { remove, rename } from "./whole";
+import { archive, remove, rename } from "./whole";
 
 const mockRun = jest.fn();
 const mockNotice = jest.fn();
@@ -84,6 +84,25 @@ describe("in every set", () => {
     expect(opsOf(written)).toEqual(["dev: create, create, create", "production: create, create"]);
     expect(written[1].instructions[0]).toMatchObject({
       feature: "checkout",
+      source: "source of checkout in production",
+    });
+  });
+
+  test("one that is archived goes without its specs, which come back with it", async () => {
+    const written = answer();
+    const { ok, undo } = await archive([...files], ["checkout", "checkout-2"]);
+    expect(ok).toBe(true);
+    expect(opsOf(written)).toEqual(["dev: update, delete, delete", "production: update, delete"]);
+    expect(written[0].instructions[0].patch).toEqual([
+      { op: "add", path: "/archived", value: true },
+    ]);
+
+    written.length = 0;
+    await undo!();
+    expect(opsOf(written)).toEqual(["dev: update, create, create", "production: update, create"]);
+    expect(written[1].instructions[0].patch).toEqual([{ op: "remove", path: "/archived" }]);
+    expect(written[1].instructions[1]).toMatchObject({
+      test: "checkout",
       source: "source of checkout in production",
     });
   });

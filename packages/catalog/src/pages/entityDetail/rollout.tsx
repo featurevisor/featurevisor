@@ -142,10 +142,10 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
             <section
               key={environment || "all"}
               aria-label={environment}
-              className="grid items-baseline gap-x-8 gap-y-4 p-4 @2xl:grid-cols-[9.8125rem_minmax(0,1fr)]"
+              className="group/row grid items-baseline gap-x-8 gap-y-4 p-4 @2xl:grid-cols-[9.8125rem_minmax(0,1fr)]"
             >
               <div data-tip={describeRollout(rollout, environment)}>
-                <div className="flex w-[157px] items-baseline justify-between gap-3 leading-6">
+                <div className="relative flex w-[157px] items-baseline justify-between gap-3 leading-6">
                   {environment ? (
                     <Link
                       to={rulesPath}
@@ -158,6 +158,14 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
                     <span className="text-ui text-muted">All users</span>
                   )}
                   <RolloutValue rollout={rollout} className="text-ui font-medium" />
+                  {/* Between the two columns, as a name may take all of its own */}
+                  <span className="absolute left-full top-0 ml-1 flex pointer-coarse:ml-0">
+                    <Editable
+                      kind="environment"
+                      at={environment ? ["rules", environment] : ["rules"]}
+                      inRow
+                    />
+                  </span>
                 </div>
                 <Ticks
                   everyone={rollout[0]}
@@ -216,7 +224,6 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
                               index,
                               "percentage",
                             ]}
-                            name={rule.key}
                             size="sm"
                           >
                             <Ticks everyone={rule.percentage || 0} />

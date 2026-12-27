@@ -83,7 +83,32 @@ export async function rename(files: Definition[], to: string) {
 }
 
 /** Deletes a definition along with the specs it has, unless something else still refers to it */
-export async function remove(files: Definition[], specs: string[]) {
+export const remove = (files: Definition[], specs: string[]) =>
+  runWithSpecs(files, specs, (file) => ({ op: "delete", ...refer(file) }) as Instruction);
+
+/** Archives a definition, without the specs it has, as there is nothing left for them to test */
+export const archive = (files: Definition[], specs: string[]) =>
+  runWithSpecs(
+    files,
+    specs,
+    (file) => patchArchived(file, "add"),
+    (file) => patchArchived(file, "remove"),
+  );
+
+const patchArchived = (file: Definition, op: "add" | "remove") =>
+  ({
+    op: "update",
+    ...refer(file),
+    patch: [{ op, path: "/archived", ...(op === "add" && { value: true }) }],
+  }) as Instruction;
+
+/** Does something with a definition and deletes its specs. All that was deleted can come back. */
+async function runWithSpecs(
+  files: Definition[],
+  specs: string[],
+  act: (file: Definition) => Instruction,
+  actBack?: (file: Definition) => Instruction,
+) {
   const steps: Step[] = [];
   for (const file of files) {
     const { set } = file;
@@ -98,7 +123,7 @@ export async function remove(files: Definition[], specs: string[]) {
       : [];
     const { items = [] } = (found || {}) as { items?: Array<{ test: string }> };
     const instructions = [
-      { op: "delete", ...refer(file) } as Instruction,
+      act(file),
       ...items
         .filter(({ test }) => specs.includes(test))
         .map(({ test }) => ({ op: "delete", test }) as Instruction),
@@ -108,7 +133,11 @@ export async function remove(files: Definition[], specs: string[]) {
   const tried = await runEach(steps, true);
   if (!tried.ok) return { ...tried, undo: undefined };
 
-  const read = (each: Instruction) => ({ ...each, op: "read", source: true }) as Instruction;
+  // Named by its kind, such as `{ op: "delete", feature: "checkout" }`, beside what is done to it
+  const read = (each: Instruction) => {
+    const definition = Object.entries(each).filter(([name]) => name !== "op" && name !== "patch");
+    return { ...Object.fromEntries(definition), op: "read", source: true } as Instruction;
+  };
   const before = await runEach(
     steps.map(({ set, instructions }) => ({ set, instructions: instructions.map(read) })),
     false,
@@ -119,6 +148,7 @@ export async function remove(files: Definition[], specs: string[]) {
       steps.map(({ set, instructions }, index) => ({
         set,
         instructions: instructions.map((each, position) => {
+          if (position === 0 && actBack) return actBack(files[index]);
           const { source } = before.responses[index].results[position] as { source?: string };
           return { ...each, op: "create", source } as unknown as Instruction;
         }),

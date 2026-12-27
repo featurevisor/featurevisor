@@ -17,7 +17,16 @@ import {
 import { getNames, NAMED_BY, toName } from "./names";
 import { renameKey, renameNamed } from "./references";
 import { getRoute } from "./routes";
-import { drafts, openAt, useEntry, useField, useLocate, useOpened, useShown } from "./state";
+import {
+  drafts,
+  openAt,
+  useEntry,
+  useField,
+  useLocate,
+  useOpened,
+  useShown,
+  useWhose,
+} from "./state";
 import { useExpecting } from "./testsOf";
 import type { Value } from "./values";
 
@@ -92,6 +101,7 @@ export function TextControl(props: Places["text"] & { children?: React.ReactNode
 
 function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
   const { at, label, block, children } = props;
+  const whose = useWhose(at);
   const field = useField<string>(at);
   // Where the caret goes, once it is open
   const [open, setOpen] = React.useState<number | boolean | "all">(false);
@@ -145,7 +155,8 @@ function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
   return (
     <Rest
       field={field}
-      label={`Edit ${label}`}
+      label={`Edit ${label}${whose}`}
+      says={field.value}
       block={block}
       buttonRef={back}
       onOpen={(event) => setOpen(getOffset(event, field.value) ?? true)}
@@ -175,6 +186,8 @@ export function getOffset(event: React.MouseEvent | undefined, text: unknown): n
 export function Rest(props: {
   field: Marked;
   label: string;
+  /** What there is to read, for whoever hears the label in its place */
+  says?: string;
   block?: boolean;
   /** With the press that opens it, where it was not opened from the keyboard */
   onOpen: (event?: React.MouseEvent) => void;
@@ -201,6 +214,7 @@ export function Rest(props: {
         role="button"
         tabIndex={0}
         aria-label={props.label}
+        aria-description={props.says}
         className={`${CLOSED_CLASS} ${
           // As wide as its text and the room beside it, which the margins take back
           props.block ? "block" : "inline-block max-w-[calc(100%+0.5rem)]"

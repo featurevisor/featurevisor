@@ -47,7 +47,7 @@ import { getFirstChange, getMutatedSchema, offerPlaces } from "./places";
 import { RuleChangesEditor } from "./ruleChanges";
 import type { Read, Schema } from "./schemas";
 import { Grip, useSortable } from "./sortable";
-import { useField, useOpened, useReached, useShown } from "./state";
+import { useField, useOpened, useReached, useShown, useWhose } from "./state";
 import { NameInput } from "./texts";
 import { takeValue, useClip } from "./clipboard";
 import { useAdder, ValueFrame, ValueInput } from "./valueEditor";
@@ -199,6 +199,7 @@ function GivenArea(
 ) {
   const { at, of, label, value, base, isWhole, onWhole, corner, said } = props;
   const { changes, isChanged } = said;
+  const whose = useWhose(at);
   const place = of === undefined ? at : [...at, "variables", of];
   const valueAt = of === undefined ? [...at, "value"] : place;
   const { schema, read } = useSchemaAt(valueAt);
@@ -249,7 +250,7 @@ function GivenArea(
   return (
     <EditArea
       {...clip}
-      label={`Edit ${label}`}
+      label={`Edit ${label}${whose}`}
       field={said.field}
       // One without any does not say what it is for
       open={Boolean(open) || isEmpty}

@@ -230,6 +230,8 @@ export function searchCatalog(index: CatalogIndex, query: string): SearchResult[
     for (const entity of index.entities[type] || []) {
       const scored = scoreEntity(entity, terms);
       if (!scored) continue;
+      // A test mostly has the key of what it tests in its own, and is not what is meant by it
+      if (type === "test") scored.score /= 2;
       const result = { type, key: entity.key, description: entity.description, ...scored };
       if (best.length === SEARCH_RESULT_LIMIT && before(result, best[best.length - 1]) >= 0)
         continue;

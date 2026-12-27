@@ -13,7 +13,7 @@ import {
 } from "../components/ui";
 import { useCatalog, useRevision } from "../context/CatalogContext";
 import { joinWords } from "../environmentSets";
-import { isMac } from "../platform";
+import { getLastKey, isMac } from "../platform";
 import type { RepositoryState, UncommittedFile } from "../repository";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { BranchPicker, NextStep, PullButton, StopButton } from "./branch";
@@ -25,9 +25,27 @@ import { EditIcon } from "./icons";
 import { ICON_BUTTON_CLASS, WITH_ROW_CLASS } from "./parts";
 import { committing, useCommitting, useRepository } from "./repository";
 import { CHANGES_ROUTE, getRoute } from "./routes";
-import { plural } from "./SaveBar";
 import { drafts, getLanes, useDrafted } from "./state";
-import { Elsewhere, Told, Way, WAY_CLASS } from "./told";
+import { Elsewhere, Reach, Told, Way, WAY_CLASS } from "./told";
+import { plural } from "./values";
+
+/**
+ * What was done takes its own button away at times. The keyboard goes on to what is said of it, from
+ * where the next step is one more key away. It is not on that yet, as Enter may still be held.
+ */
+function useGoOn(busy: string | undefined) {
+  const before = React.useRef(busy);
+  React.useEffect(() => {
+    const was = before.current;
+    before.current = busy;
+    if (!was || busy || getLastKey() === undefined) return;
+    const timer = window.setTimeout(() => {
+      if (document.activeElement !== document.body) return;
+      document.querySelector<HTMLElement>("[data-done]")?.focus();
+    });
+    return () => window.clearTimeout(timer);
+  }, [busy]);
+}
 
 /** How many there are of each, as in "2 edited, 1 added" */
 function countKinds(files: UncommittedFile[]) {
@@ -275,6 +293,7 @@ function FileChange(props: {
             {message}
           </Told>
         ))}
+      {isIn && definition && change === "update" && <Reach of={definition} diff={diff} />}
       <div id={bodyId} hidden={!isOpen}>
         {isOpen && lines.length > 0 && (
           <div className="border-t border-border py-3">
@@ -343,8 +362,27 @@ function describeCommitted({ branch, remote }: RepositoryState) {
   return "What you save from here on goes on this branch.";
 }
 
+/** What a push takes along, which may be more than what was only just committed */
+function Unpushed({ state: { remote } }: { state: RepositoryState }) {
+  const { messages = [], unpushed = 0 } = remote ?? {};
+  if (messages.length === 0 || remote!.unpulled > 0) return null;
+  return (
+    <ul className="card mt-5 w-full max-w-md divide-y divide-border text-left text-ui leading-5 text-text">
+      {messages.map((message, index) => (
+        <li key={index} className="px-4 py-2 [overflow-wrap:anywhere]">
+          {message}
+        </li>
+      ))}
+      {unpushed > messages.length && (
+        <li className="px-4 py-2 text-muted">and {unpushed - messages.length} before these</li>
+      )}
+    </ul>
+  );
+}
+
 export function ChangesPage() {
-  const { state, isKnown, left } = useCommitting();
+  const { state, isKnown, left, busy } = useCommitting();
+  useGoOn(busy);
   const files = state?.files ?? [];
   const problems = useProblems(files);
   useDocumentTitle("Uncommitted changes");
@@ -379,7 +417,9 @@ export function ChangesPage() {
       <PageHeader
         title="Uncommitted changes"
         description={
-          files.length > 0 ? "What is saved in the project’s files, and not in Git yet" : undefined
+          files.length > 0
+            ? "What is saved in the project’s files, and not in Git yet. Users get it once it is merged and deployed."
+            : undefined
         }
       />
       <div className="page-x max-w-[64rem] pb-5">
@@ -427,8 +467,13 @@ export function ChangesPage() {
       </div>
       {files.length === 0 && (
         <EmptyState
-          title="Everything is committed"
+          title={
+            <span data-done="" tabIndex={-1} className="outline-none">
+              Everything is committed
+            </span>
+          }
           description={describeCommitted(state)}
+          details={<Unpushed state={state} />}
           action={
             <>
               <BranchPicker className="max-w-72" />

@@ -28,7 +28,7 @@ export interface LeafNode {
   value: string | Value;
   source?: unknown;
   form?: Form;
-  /** Only just added, so it is left out for as long as it does not say anything yet */
+  /** Only just added, so what it is compared with is what is said next */
   isNew?: boolean;
 }
 
@@ -129,9 +129,12 @@ export function isComplete(leaf: LeafNode): boolean {
 export const isFinished = (node: ConditionNode | undefined): boolean =>
   !node || (node.type === "leaf" ? isComplete(node) : node.children.every(isFinished));
 
-/** The conditions these nodes mean, as a tree, without what does not say anything yet */
+/**
+ * The conditions these nodes mean, as a tree. One that is not whole yet is in it too, as a problem
+ * of the file. Left out it would have the rest saved for more users than anybody meant.
+ */
 export function toTree(node: ConditionNode, isRoot = false): unknown {
-  if (node.type === "leaf") return isComplete(node) || !node.isNew ? node.value : undefined;
+  if (node.type === "leaf") return node.value === "" ? undefined : node.value;
   const children = node.children
     .map((child) => toTree(child))
     .filter((child) => child !== undefined);

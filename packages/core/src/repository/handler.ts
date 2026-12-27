@@ -13,12 +13,13 @@ import { createGit } from "./git";
 import { readCommit, refuse, type Outcome } from "./outcome";
 import { getDefinitionDirectories, readRepository, type Repository } from "./read";
 import { pullBranch, pushBranch, undoPull } from "./remote";
+import { readVersion } from "./version";
 
 /**
  * The Git repository of a project over HTTP, for the Catalog that edits: GET says what is not
- * committed, or with `?branches` which branches there are. POST commits, discards, checks out a
- * branch, pushes and pulls, and takes back what was done here. It is apart from instructions, which
- * only ever write definitions.
+ * committed, with `?branches` which branches there are, and with `?commit=` and `file=` what a file
+ * said as of a commit. POST commits, discards, checks out a branch, pushes and pulls, and takes back
+ * what was done here. It is apart from instructions, which only ever write definitions.
  */
 
 const isText = (value: unknown): value is string => typeof value === "string";
@@ -127,6 +128,14 @@ export function createRepositoryHandler(options: {
       if (request.method === "GET") {
         const { searchParams } = new URL(request.url ?? "", "http://localhost");
         if (searchParams.has("branches")) return send(200, { branches: await listBranches(git) });
+        const commit = searchParams.get("commit");
+        if (commit !== null) {
+          const file = searchParams.get("file") ?? "";
+          return send(
+            200,
+            await readVersion(git, rootDirectoryPath, readConfig(), { commit, file }),
+          );
+        }
         return send(200, { repository: (await read())?.state });
       }
       if (request.method !== "POST") {
