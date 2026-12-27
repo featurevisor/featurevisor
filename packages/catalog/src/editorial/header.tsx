@@ -57,15 +57,17 @@ export function KeyControl(props: { children?: React.ReactNode }) {
 
   async function finish(kept: boolean) {
     if (!kept || !typed || typed === detail.key) return setTyped(undefined);
-    // What is unsaved goes first, as it is about the file by its old name
-    const drafted = files.filter((file) => drafts.get(file)?.draft);
-    if (drafted.length > 0 && !(await drafts.save(drafted))) return setTyped(undefined);
     const { ok, errors, files: count, undo } = await rename(files, typed);
     if (!ok) return setCheck({ problem: errors[0]?.message });
+    const renamed = files.map((file) => ({ ...file, key: typed }));
+    // What is unsaved stays so, by the new name
+    files.forEach((file, index) => drafts.forget(file)(renamed[index]));
     drafts.setNotice({
       text: `Renamed to ${typed}${others(count - 1)}`,
+      isApart: true,
       undo: async () => {
         await undo();
+        renamed.forEach((file, index) => drafts.forget(file)(files[index]));
         navigate(getRoute(detail.type, detail.key, setKey), { replace: true });
       },
     });
@@ -74,7 +76,7 @@ export function KeyControl(props: { children?: React.ReactNode }) {
   }
 
   return (
-    <span className="relative inline-flex min-w-0 max-w-full">
+    <span className="relative inline-flex min-w-0 max-w-full align-top leading-snug">
       <span
         className={`${INLINE_FIELD_CLASS} ${check?.problem ? "focus-within:!ring-danger" : ""}`}
       >
@@ -124,13 +126,15 @@ export function ActionsControl() {
     const specs = (detail.tests || []).map(({ key }) => key);
     const { ok, errors, files: count, undo } = await remove(chosen, specs);
     if (!ok) return setUsers(errors);
-    chosen.forEach(drafts.forget);
+    const putBack = chosen.map((file) => drafts.forget(file));
     drafts.setNotice({
       text: `Deleted ${detail.key}${others(count - 1)}`,
+      isApart: true,
       undo:
         undo &&
         (async () => {
           await undo();
+          putBack.forEach((put) => put());
           navigate(getRoute(detail.type, detail.key, setKey));
         }),
     });

@@ -17,6 +17,7 @@ test("a name that is taken gets the next number", () => {
   expect(getFreeName("rule", [])).toBe("rule");
   expect(getFreeName("rule", ["rule"])).toBe("rule-2");
   expect(getFreeName("rule-2", ["rule-2", "rule-3"])).toBe("rule-4");
+  expect(getFreeName("1", ["1", "2"])).toBe("3");
   expect(getNames([{ key: "a" }, {}])).toEqual(["a", ""]);
   expect(getNames({ title: {}, size: {} })).toEqual(["title", "size"]);
 });

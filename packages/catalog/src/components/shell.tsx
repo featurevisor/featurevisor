@@ -792,7 +792,7 @@ function ProjectError(props: { children: React.ReactNode }) {
       className={`px-4 py-3 text-ui leading-5 text-text ${
         first
           ? "page-mx mt-7 rounded-lg bg-danger/8"
-          : "fixed bottom-4 right-4 z-50 w-120 max-w-[calc(100vw-2rem)] rounded-lg bg-elevated shadow-pop"
+          : "project-error fixed bottom-4 right-4 z-50 w-120 max-w-[calc(100vw-2rem)] rounded-lg bg-elevated shadow-pop"
       }`}
     >
       <p className="font-medium">The project could not be read</p>

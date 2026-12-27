@@ -231,6 +231,12 @@ export function getNames(list: unknown, property?: string): string[] {
 export function getFreeName(wanted: string, taken: string[]) {
   if (!taken.includes(wanted)) return wanted;
   const stem = wanted.replace(/-?\d+$/, "");
+  if (!stem) {
+    // Rules that are only numbered go on being so
+    let next = Number(wanted);
+    while (taken.includes(String(next))) next++;
+    return String(next);
+  }
   let count = 2;
   while (taken.includes(`${stem}-${count}`)) count++;
   return `${stem}-${count}`;

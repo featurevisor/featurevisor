@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import type { EntityDetail } from "../../types";
 import { BUTTON_CLASS } from "../../components/ui";
 import { SelectMenu } from "../../components/menu";
-import { useEditorial } from "../../editable";
+import { Editable, useEditorial } from "../../editable";
 import { compareEnvironments } from "../../environmentOrder";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import {
@@ -185,6 +185,7 @@ export function EnvironmentPills(props: {
             >
               {environment}
               {props.detailOf?.(environment)}
+              <Editable kind="unsavedIn" at={[props.base, environment]} />
             </Link>
           );
         })}

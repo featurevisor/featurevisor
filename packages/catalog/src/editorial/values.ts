@@ -140,10 +140,16 @@ export function identityOf(item: unknown, list: string | number | undefined): st
 }
 
 /** What tells an item from its siblings to a reader. An assertion goes by what it says it is. */
-function nameOf(item: unknown, list: string | number | undefined) {
+export function nameOf(item: unknown, list: string | number | undefined) {
   const identity = identityOf(item, list);
   if (identity !== undefined || list !== "assertions" || !isObject(item)) return identity;
   return typeof item.description === "string" ? item.description : undefined;
+}
+
+/** What an item says besides its name, so that one that was only renamed is known again */
+export function withoutName(item: unknown) {
+  const { key, ...rest } = item as Value;
+  return key === undefined ? { ...rest, value: undefined } : rest;
 }
 
 /**

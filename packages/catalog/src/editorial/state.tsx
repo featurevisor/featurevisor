@@ -114,14 +114,34 @@ export function useNotice() {
   return React.useSyncExternalStore(drafts.subscribe, drafts.getNotice);
 }
 
-export const valueOf = (entry: Entry | undefined) => entry?.draft?.value ?? entry?.file?.value;
+/** What is known of a definition. Nothing is, where its file could not be read to begin with. */
+export function valueOf(entry: Entry | undefined): Value | undefined {
+  const value = entry?.draft?.value ?? entry?.file?.value;
+  return value && Object.keys(value).length > 0 ? value : undefined;
+}
 
 export function useWatched(definitions: Definition[]) {
   const ids = JSON.stringify(definitions);
+  const watched = React.useRef(new Map<string, () => void>());
   React.useEffect(() => {
-    const stops = (JSON.parse(ids) as Definition[]).map((each) => drafts.watch(each));
-    return () => stops.forEach((stop) => stop());
+    // Only what was not there before, as each is read again when it is watched
+    const next = new Map((JSON.parse(ids) as Definition[]).map((each) => [idOf(each), each]));
+    for (const [id, stop] of watched.current) {
+      if (next.has(id)) continue;
+      stop();
+      watched.current.delete(id);
+    }
+    for (const [id, each] of next) {
+      if (!watched.current.has(id)) watched.current.set(id, drafts.watch(each));
+    }
   }, [ids]);
+  React.useEffect(() => {
+    const all = watched.current;
+    return () => {
+      all.forEach((stop) => stop());
+      all.clear();
+    };
+  }, []);
   return useEntries(definitions);
 }
 
@@ -183,7 +203,7 @@ export function ShownDefinition(props: Shown & { children?: React.ReactNode }) {
   // What is typed before its file is here, or when it is gone, would have nothing to go on top of
   const entries = useEntries(definitions);
   const isRead =
-    entries.every((entry) => entry?.file || entry?.draft || entry?.missing) &&
+    entries.every((entry) => valueOf(entry) || entry?.missing) &&
     !entries.every((entry) => entry?.missing);
 
   React.useEffect(() => {
@@ -198,6 +218,9 @@ export function ShownDefinition(props: Shown & { children?: React.ReactNode }) {
     </ShownContext.Provider>
   );
 }
+
+/** The definitions on the page that is open, changed or not */
+export const getOpened = () => current;
 
 /** What is unsaved on the page that is open, along with what is to be saved with it */
 export function useCurrent(): Entry[] {

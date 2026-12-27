@@ -3,6 +3,7 @@ import * as React from "react";
 import { CodeEditor, type CodeSegment } from "../components/codeEditor";
 import { TOKEN_CLASSES } from "../components/trees";
 import { Problems } from "./parts";
+import { getText } from "./drafts";
 import { drafts, useCurrentFile } from "./state";
 import { highlightJson } from "./valueInputs";
 
@@ -84,9 +85,9 @@ function indent(event: React.KeyboardEvent) {
 export function SourceControl() {
   const { definition, entry } = useCurrentFile();
   const { file, draft, lastCheck } = entry || {};
-  if (!file) return null;
+  if (!entry || !file) return null;
 
-  const source = draft?.text?.source ?? (draft ? (lastCheck?.source ?? file.source) : file.source);
+  const { source } = getText(entry)!;
   const problems = draft ? lastCheck?.problems || [] : [];
   const errors = problems.flatMap(({ line }) => (line ? [getRange(source, line)] : []));
 

@@ -111,7 +111,7 @@ export function StructureControl({ at, children }: Places["structure"] & React.P
           <OverviewSection title="Structure">{editor}</OverviewSection>
         ) : (
           <div className="flex flex-col gap-x-4 gap-y-1 sm:flex-row sm:items-baseline">
-            <span className="caption w-20 shrink-0 leading-6 sm:w-28">Structure</span>
+            <span className="caption w-20 shrink-0 leading-6">Structure</span>
             <div className="min-w-0 flex-1">{editor}</div>
           </div>
         )

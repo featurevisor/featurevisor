@@ -486,7 +486,8 @@ function TargetTags(props: { entity: Record<string, unknown>; setKey?: string })
   let values: string[] = [];
 
   if (Array.isArray(tags)) {
-    operator = "and";
+    // Any of them is enough, which only `and` says otherwise
+    operator = "or";
     values = tags.map(String);
   } else if (tags && typeof tags === "object") {
     operator = "and" in tags ? "and" : "or";

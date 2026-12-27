@@ -14,11 +14,16 @@ const MARGIN = 8;
 /** As long as `pop-out` takes */
 const LEAVE = 90;
 
+/** How long after a press is let go of it is still to come to what was pressed */
+const RELEASE = 100;
+
 /**
  * Whether a press was elsewhere. What a part opens in a layer of its own still belongs to it, which
- * React knows and the document does not, so the part says what it saw before the document asks.
+ * React knows and the document does not, so the part says what it saw before the document asks. One
+ * that makes room for others as it closes waits until the press is over, or what was pressed would
+ * be somewhere else by then.
  */
-export function usePressElsewhere(active: boolean, onPress: () => void) {
+export function usePressElsewhere(active: boolean, onPress: () => void, isInTheWay = false) {
   const inside = React.useRef(false);
   const latest = React.useRef(onPress);
   React.useEffect(() => {
@@ -28,12 +33,30 @@ export function usePressElsewhere(active: boolean, onPress: () => void) {
   React.useEffect(() => {
     if (!active) return;
     inside.current = false;
+    let press = new AbortController();
     function onPointerDown() {
-      if (!inside.current) latest.current();
+      const isInside = inside.current;
       inside.current = false;
+      press.abort();
+      if (isInside) return;
+      if (!isInTheWay) return latest.current();
+
+      const { signal } = (press = new AbortController());
+      const finish = () => {
+        if (signal.aborted) return;
+        press.abort();
+        latest.current();
+      };
+      document.addEventListener("click", finish, { signal });
+      document.addEventListener("pointerup", () => window.setTimeout(finish, RELEASE), { signal });
+      // It was only to scroll the page
+      document.addEventListener("pointercancel", () => press.abort(), { signal });
     }
     document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
+    return () => {
+      press.abort();
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
   }, [active]);
 
   return () => {
@@ -465,7 +488,11 @@ export function Picker(
   );
 }
 
-/** What reads as text on the page and takes typing, as wide or as tall as what is in it */
+/**
+ * What reads as text on the page and takes typing, as wide or as tall as what is in it. Where Enter
+ * leads nowhere else the field stays the one in use, with all of it to type over, so that whoever
+ * goes on from the keyboard does so from there.
+ */
 export function TypedText(props: {
   value: string;
   onChange: (value: string) => void;
@@ -483,7 +510,8 @@ export function TypedText(props: {
   className?: string;
 }) {
   const { value, multiline } = props;
-  const [first] = React.useState(value);
+  // What Escape goes back to, which is what was there when typing began
+  const first = React.useRef(value);
   const ref = React.useRef<HTMLTextAreaElement | null>(null);
 
   React.useLayoutEffect(() => {
@@ -496,6 +524,18 @@ export function TypedText(props: {
     field.setSelectionRange(caret, caret);
     // Only as it opens
   }, []);
+
+  function stay() {
+    // The keys on a screen are in the way of everything else
+    if (window.matchMedia("(pointer: coarse)").matches) return ref.current?.blur();
+    props.onBlur?.();
+    // Once it shows what came of it
+    requestAnimationFrame(() => {
+      if (!ref.current) return;
+      first.current = ref.current.value;
+      ref.current.select();
+    });
+  }
 
   return (
     <span
@@ -523,6 +563,7 @@ export function TypedText(props: {
             multiline ? event.target.value : event.target.value.replace(/\s*\n\s*/g, " "),
           )
         }
+        onFocus={() => (first.current = value)}
         onBlur={props.onBlur}
         onKeyDown={(event) => {
           const { nativeEvent } = event;
@@ -530,11 +571,14 @@ export function TypedText(props: {
           if (event.key === "Enter" && (!multiline || event.metaKey || event.ctrlKey)) {
             event.preventDefault();
             if (props.onDone) props.onDone(true);
-            else event.currentTarget.blur();
+            else stay();
           } else if (event.key === "Escape") {
-            event.stopPropagation();
-            if (value !== first) props.onChange(first);
+            const isChanged = value !== first.current;
+            // Once more, or with nothing to go back from, it closes what the field is in
+            if (isChanged || props.onDone) event.stopPropagation();
+            if (isChanged) props.onChange(first.current);
             if (props.onDone) props.onDone(false);
+            else if (isChanged) stay();
             else event.currentTarget.blur();
           }
         }}
@@ -546,8 +590,9 @@ export function TypedText(props: {
 }
 
 /**
- * A number that can be typed over, or moved with the arrow keys. What is no number stays in the
- * field for as long as it is typed, and never reaches the definition.
+ * A number that can be typed over, or moved with the arrow keys. What is none, or too much, stays in
+ * the field for as long as it is typed, and has the definition as it was before. A part of it, such
+ * as the 15 of 150, is not what was meant either.
  */
 export function NumberText(props: {
   label: string;
@@ -560,7 +605,9 @@ export function NumberText(props: {
   className?: string;
 }) {
   const { value, parse } = props;
-  const [typed, setTyped] = React.useState<string>();
+  // Along with what it came to, as it gives way once something else is there, such as in the file
+  const [last, setLast] = React.useState<{ text: string; value?: number; before?: number }>();
+  const typed = last?.value === value ? last?.text : undefined;
   const parsed = typed === undefined ? value : parse(typed);
 
   return (
@@ -571,7 +618,7 @@ export function NumberText(props: {
         const step = { ArrowUp: 1, ArrowDown: -1 }[event.key];
         if (!step) return;
         event.preventDefault();
-        setTyped(undefined);
+        setLast(undefined);
         const size = step * (event.shiftKey ? 10 : 1);
         const from = parsed ?? value ?? 0;
         props.onChange(props.onStep ? props.onStep(from, size) : from + size);
@@ -589,11 +636,12 @@ export function NumberText(props: {
         autoFocus={props.autoFocus}
         invalid={typed !== undefined && parsed === undefined}
         onChange={(text) => {
-          setTyped(text);
-          const next = parse(text);
+          const before = typed === undefined ? value : last?.before;
+          const next = parse(text) ?? before;
+          setLast({ text, value: next, before });
           if (next !== undefined) props.onChange(next);
         }}
-        onBlur={() => setTyped(undefined)}
+        onBlur={() => setLast(undefined)}
       />
       {props.suffix}
     </label>
@@ -682,7 +730,7 @@ export function EditArea(props: {
   const buttonRef = React.useRef<HTMLButtonElement | null>(null);
   const editorRef = React.useRef<HTMLDivElement | null>(null);
   const close = () => setOpen(false);
-  const noteInside = usePressElsewhere(open, close);
+  const noteInside = usePressElsewhere(open, close, true);
   // Whoever opened it from the keyboard goes on in it, unless a part of it asked for that itself
   const byKeyboard = React.useRef(false);
   const openedAt = React.useRef(0);

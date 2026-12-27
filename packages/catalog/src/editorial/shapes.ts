@@ -81,6 +81,21 @@ export function getFirstAssertion(test: Value, { index, config, read }: Project)
   return { ...situation, at: 50, expectedToBeEnabled: true };
 }
 
+const YES_OR_NO = ["expectedToBeEnabled", "expectedToMatch", "expectedToBeValid", "enabled"];
+
+/**
+ * A new test with its expectations the other way round, for where they do not hold. What it began
+ * with was only a guess, and one that fails says something is wrong when nothing is.
+ */
+export function expectOtherwise(test: Value): Value {
+  const turn = (item: Value) =>
+    Object.fromEntries(
+      Object.entries(item).map(([key, value]) => [key, YES_OR_NO.includes(key) ? !value : value]),
+    );
+  const list = Array.isArray(test.checks) ? "checks" : "assertions";
+  return { ...test, [list]: (test[list] as Value[]).map(turn) };
+}
+
 /** Which schema each environment uses, of all others there are */
 export function getEmbedSchema({ index, config }: Project, own: string): Schema {
   const others = oneOf(keysOf(index, "schema").filter((key) => key !== own)) || STRING;
@@ -90,6 +105,15 @@ export function getEmbedSchema({ index, config }: Project, own: string): Schema 
     properties: Object.fromEntries(environments.map((environment) => [environment, others])),
   };
 }
+
+/** A target has one tag or several, so the one goes along once there are more */
+export const joinTags = ({ tag, ...target }: Value): Value =>
+  tag === undefined || target.tags === undefined
+    ? { ...target, ...(tag !== undefined && { tag }) }
+    : {
+        ...target,
+        tags: Array.isArray(target.tags) ? [...new Set([tag, ...target.tags])] : target.tags,
+      };
 
 /** What a target selects by, and what its datafiles are made for */
 export function getTargetSchema(project: Project, target: Value): Schema {

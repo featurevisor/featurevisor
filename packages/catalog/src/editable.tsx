@@ -56,6 +56,8 @@ export interface Places {
   deadline: { at: Path };
   /** After the environments of a list, for all of the list in the one that is chosen */
   environment: { at: Path };
+  /** Beside the name of what is a press away, for whether anything there is unsaved */
+  unsavedIn: { at: Path };
 
   /** Words, such as a description. Where there are none, `offer` is a way to write some. */
   text: { at: Path; label: string; offer?: boolean; block?: boolean };
@@ -121,6 +123,8 @@ interface Children {
 }
 
 const EditorialContext = React.createContext<Editorial | undefined>(undefined);
+/** Whether what is shown has been read, as nothing can be changed before that */
+const ReadyContext = React.createContext(true);
 
 export function EditorialProvider(props: { editorial?: Editorial; children: React.ReactNode }) {
   const { editorial, children } = props;
@@ -134,6 +138,12 @@ export function EditorialProvider(props: { editorial?: Editorial; children: Reac
 
 /** Whether definitions can be changed here, for what is shown only then */
 export function useEditorial() {
+  const isReady = React.useContext(ReadyContext);
+  return useIsEditorial() && isReady;
+}
+
+/** The same, though it may have yet to be read */
+export function useIsEditorial() {
   return React.useContext(EditorialContext) !== undefined;
 }
 
@@ -147,25 +157,23 @@ export function Editable<Kind extends keyof Places>(
   props: { kind: Kind } & Places[Kind] & Children,
 ) {
   const editorial = React.useContext(EditorialContext);
-  if (!editorial) return props.children;
+  const isReady = React.useContext(ReadyContext);
   const { kind, ...place } = props;
+  // A file that cannot be read is put right in its source
+  if (!editorial || (!isReady && kind !== "source")) return props.children;
   const Control = editorial.controls[kind] as React.ComponentType<object>;
   return <Control {...place} />;
 }
 
 /** Around what belongs to another definition, which is shown here and changed on its own page */
 export function AsItIs(props: { children: React.ReactNode }) {
-  return <EditableWhen ready={false}>{props.children}</EditableWhen>;
+  return <EditorialContext.Provider value={undefined}>{props.children}</EditorialContext.Provider>;
 }
 
 /** Around what is only for reading until it is ready, and stays in place as it becomes so */
 export function EditableWhen(props: { ready: boolean; children?: React.ReactNode }) {
-  const editorial = React.useContext(EditorialContext);
-  return (
-    <EditorialContext.Provider value={props.ready ? editorial : undefined}>
-      {props.children}
-    </EditorialContext.Provider>
-  );
+  const isReady = React.useContext(ReadyContext) && props.ready;
+  return <ReadyContext.Provider value={isReady}>{props.children}</ReadyContext.Provider>;
 }
 
 const asItIs: Editorial["useDraft"] = (detail) => detail;

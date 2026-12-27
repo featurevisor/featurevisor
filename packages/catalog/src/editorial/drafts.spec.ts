@@ -2,7 +2,7 @@ import type { Instruction, InstructionsRequest, InstructionsResponse } from "@fe
 
 import { applyPatch } from "../../../core/src/instructions/patch";
 import { definitionOf, type Definition } from "./client";
-import { createDrafts, type DraftStorage } from "./drafts";
+import { createDrafts, getText, type DraftStorage } from "./drafts";
 import type { Value } from "./values";
 
 const checkout: Definition = { kind: "feature", key: "checkout" };
@@ -24,6 +24,7 @@ function createProject(files: Record<string, Value>) {
     /** Runs before a request is answered, as what happens elsewhere meanwhile */
     meanwhile: undefined as (() => void) | undefined,
     write: (id: string, value: Value) => sources.set(id, JSON.stringify(value)),
+    writeText: (id: string, source: string) => sources.set(id, source),
     remove: (id: string) => sources.delete(id),
     read: (id: string) => JSON.parse(sources.get(id)!) as Value,
     /** What was asked for to be written, without what is only looked at */
@@ -54,6 +55,11 @@ function createProject(files: Record<string, Value>) {
           errors.push({ code: "conflict", message: "It changed", [kind]: key });
           break;
         }
+        const isReadable = op === "replace" || parses(now);
+        if (op === "update" && !isReadable) {
+          errors.push({ code: "read_failed", message: "It cannot be read", [kind]: key });
+          break;
+        }
         if (op === "update") {
           try {
             stage.set(id, JSON.stringify(applyPatch(JSON.parse(now), patch)));
@@ -64,12 +70,19 @@ function createProject(files: Record<string, Value>) {
           }
         }
         if (op === "replace") stage.set(id, source);
-        const value = JSON.parse(stage.get(id)!) as Value;
+        const value = isReadable ? (JSON.parse(stage.get(id)!) as Value) : {};
         const problem = op === "read" ? undefined : project.lint(id, value);
         if (problem) errors.push({ code: "invalid", message: problem, [kind]: key });
         const file = `${kind}s/${key}.json`;
         results.push(
-          op === "read" ? { value, source: stage.get(id), hash: stage.get(id), file } : {},
+          op === "read"
+            ? {
+                ...(isReadable && { value }),
+                source: stage.get(id),
+                hash: stage.get(id),
+                file,
+              }
+            : {},
         );
       }
       const ok = errors.length === 0;
@@ -78,6 +91,14 @@ function createProject(files: Record<string, Value>) {
     },
   };
   return project;
+}
+
+function parses(source: string) {
+  try {
+    return Boolean(JSON.parse(source));
+  } catch {
+    return false;
+  }
 }
 
 const getWrites = ({ instructions }: InstructionsRequest) =>
@@ -147,14 +168,14 @@ describe("a draft", () => {
     describeAs("One page");
 
     const read = () => drafts.get(checkout)!.draft?.value;
-    drafts.undo(checkout);
+    drafts.undo([checkout]);
     expect(read()).toMatchObject({ description: "One" });
-    drafts.undo(checkout);
+    drafts.undo([checkout]);
     expect(read()).toEqual({ rules: [everyone(20)] });
-    drafts.undo(checkout);
+    drafts.undo([checkout]);
     expect(read()).toBeUndefined();
-    drafts.redo(checkout);
-    drafts.redo(checkout);
+    drafts.redo([checkout]);
+    drafts.redo([checkout]);
     expect(read()).toMatchObject({ description: "One", rules: [everyone(20)] });
   });
 
@@ -183,7 +204,32 @@ describe("a draft", () => {
     });
     const { check } = drafts.get(checkout)!;
     expect(check!.problems.map(({ message }) => message)).toEqual(["Too much"]);
-    expect(check!.failures).toHaveLength(1);
+    // Which its specs would only say again
+    expect(check!.failures).toEqual([]);
+    project.lint = () => undefined;
+    drafts.change(checkout, setPercentage(30));
+    await settle();
+    expect(drafts.get(checkout)!.check!.failures).toHaveLength(1);
+  });
+
+  test("tells what is wrong with it from what would be wrong with others", async () => {
+    const { drafts, project } = await open();
+    const { execute } = project;
+    const issue = (about: object, path?: string) => ({ code: "x", message: "No", ...about, path });
+    project.execute = async (request) => ({
+      ...(await execute(request)),
+      errors: [issue({ feature: "checkout" }, "/a"), issue({ feature: "other" }, "/a"), issue({})],
+    });
+    const other = createDrafts({ execute: (request) => project.execute(request) });
+    other.watch(checkout);
+    await settle();
+    other.change(checkout, setPercentage(20));
+    await settle();
+    expect(other.get(checkout)!.check).toMatchObject({
+      problems: [{ feature: "checkout" }, { message: "No", path: undefined }],
+      elsewhere: [{ feature: "other" }],
+    });
+    expect(drafts.getDrafted()).toEqual([]);
   });
 
   test("is still there after the page was loaded again", async () => {
@@ -200,10 +246,84 @@ describe("a draft", () => {
   test("is left, and can be taken back up", async () => {
     const { drafts } = await open();
     drafts.change(checkout, setPercentage(20));
-    drafts.cancel([checkout]);
-    expect(drafts.getDrafted()).toEqual([]);
-    drafts.getNotice()!.undo!();
-    expect(drafts.get(checkout)!.draft!.value).toEqual({ rules: [everyone(20)] });
+    for (const takeBack of [() => drafts.getNotice()!.undo!(), () => drafts.undo([checkout])]) {
+      drafts.cancel([checkout]);
+      expect(drafts.getDrafted()).toEqual([]);
+      takeBack();
+      expect(drafts.get(checkout)!.draft!.value).toEqual({ rules: [everyone(20)] });
+    }
+  });
+
+  test("keeps what was only just changed on the page when the file is typed into", async () => {
+    const { drafts } = await open();
+    const describeAs = (description: string) =>
+      drafts.change(checkout, (value) => ({ ...value, description }));
+    // Before it was looked at, and once more after that
+    for (const [typed, text] of [
+      [{ rules: [everyone(20)] }, "One"],
+      [{ rules: [everyone(30)], description: "One" }, "Two"],
+    ] as const) {
+      describeAs(text);
+      drafts.type(checkout, JSON.stringify(typed));
+      await settle();
+      const said = { ...typed, description: text };
+      expect(drafts.get(checkout)!.draft!.value).toEqual(said);
+      expect(JSON.parse(getText(drafts.get(checkout)!)!.source)).toEqual(said);
+    }
+    describeAs("Three");
+    drafts.type(checkout, JSON.stringify({ rules: [everyone(10)] }));
+    const { text, value } = drafts.get(checkout)!.draft!;
+    expect(text).toBeUndefined();
+    expect(value).toEqual({ rules: [everyone(10)], description: "Three" });
+  });
+
+  test("takes back one change at a time, whichever definition of a page it was made to", async () => {
+    const { drafts } = await open({
+      "feature:checkout": { rules: [everyone(10)] },
+      "test:features.checkout": { feature: "checkout", assertions: [{ at: 5 }] },
+    });
+    drafts.watch(spec);
+    await settle();
+    const setAt = (at: number) =>
+      drafts.change(spec, (value) => ({ ...value, assertions: [{ at }] }));
+    const read = () => [
+      drafts.get(checkout)!.draft?.value.rules,
+      drafts.get(spec)!.draft?.value.assertions,
+    ];
+    drafts.change(checkout, setPercentage(20));
+    setAt(6);
+    drafts.change(checkout, setPercentage(30));
+
+    drafts.undo([checkout]);
+    expect(read()).toEqual([[everyone(20)], [{ at: 6 }]]);
+    drafts.undo([checkout]);
+    expect(read()).toEqual([[everyone(20)], undefined]);
+    drafts.undo([checkout]);
+    expect(read()).toEqual([undefined, undefined]);
+    drafts.undo([checkout]);
+    // All the way, which starts with nothing unsaved
+    for (let step = 0; step < 4; step++) drafts.redo([checkout]);
+    expect(read()).toEqual([[everyone(30)], [{ at: 6 }]]);
+
+    drafts.undo([checkout]);
+    setAt(7);
+    drafts.redo([checkout]);
+    expect(read()).toEqual([[everyone(20)], [{ at: 7 }]]);
+  });
+
+  test("has what is changed on the page in the file that was typed, and the other way", async () => {
+    const { drafts } = await open();
+    const read = () => drafts.get(checkout)!.draft!;
+    drafts.type(checkout, JSON.stringify({ rules: [everyone(20)] }));
+    await settle();
+    drafts.change(checkout, (value) => ({ ...value, description: "Page" }));
+    await settle();
+    expect(read().text!.source).toBe(
+      JSON.stringify({ rules: [everyone(20)], description: "Page" }),
+    );
+    drafts.type(checkout, `${read().text!.source} `);
+    await settle();
+    expect(read().value).toEqual({ rules: [everyone(20)], description: "Page" });
   });
 });
 
@@ -250,6 +370,26 @@ describe("saving", () => {
     expect(drafts.get(checkout)).toMatchObject({ saving: false, draft: expect.anything() });
   });
 
+  test("tells what was saved and what was not, where each set is a request of its own", async () => {
+    const { drafts, project } = await open();
+    const other = { ...checkout, set: "live" };
+    drafts.watch(other);
+    await settle();
+    for (const each of [checkout, other]) drafts.change(each, setPercentage(20));
+    project.meanwhile = () => {
+      project.meanwhile = () => {
+        throw new Error("Nobody there");
+      };
+    };
+    expect(await drafts.save([checkout, other])).toBe(false);
+    expect(drafts.getNotice()).toMatchObject({
+      text: "Saved features/checkout.json. Nobody there",
+      tone: "danger",
+      undo: expect.any(Function),
+    });
+    expect(drafts.getDrafted().map(({ definition }) => definition)).toEqual([other]);
+  });
+
   test("goes on top of what someone else wrote just before", async () => {
     const { drafts, project } = await open();
     drafts.change(checkout, setPercentage(20));
@@ -259,6 +399,41 @@ describe("saving", () => {
       description: "Theirs",
       rules: [everyone(20)],
     });
+  });
+
+  test("can be gone back from, which is a change of what is the file now", async () => {
+    const { drafts, project } = await open();
+    drafts.change(checkout, setPercentage(20));
+    drafts.change(checkout, setPercentage(30));
+    await drafts.save([checkout]);
+    drafts.undo([checkout]);
+    expect(drafts.get(checkout)!.draft).toMatchObject({
+      base: { value: { rules: [everyone(30)] } },
+      value: { rules: [everyone(20)] },
+    });
+    expect(await drafts.save([checkout])).toBe(true);
+    expect(project.read("feature:checkout")).toEqual({ rules: [everyone(20)] });
+  });
+
+  test("is no worse for a file that was read before it and is only here now", async () => {
+    const { project } = await open();
+    let answer: (() => void) | undefined;
+    const drafts = createDrafts({
+      execute: async (request) => {
+        const response = await project.execute(request);
+        if (!answer) await new Promise<void>((resolve) => (answer = resolve));
+        return response;
+      },
+    });
+    drafts.watch(checkout);
+    await settle();
+    drafts.watch(checkout);
+    await settle();
+    drafts.change(checkout, setPercentage(20));
+    expect(await drafts.save([checkout])).toBe(true);
+    answer!();
+    await settle();
+    expect(drafts.get(checkout)!.file!.value).toEqual({ rules: [everyone(20)] });
   });
 
   test("leaves what was changed while it was on its way", async () => {
@@ -298,25 +473,111 @@ describe("a file that changes while there is a draft of it", () => {
     });
   });
 
-  test("leaves it to the reader when they do not fit, or a whole file was typed", async () => {
-    for (const change of [
-      (drafts: Awaited<ReturnType<typeof open>>["drafts"]) =>
-        drafts.change(checkout, setPercentage(20)),
-      (drafts: Awaited<ReturnType<typeof open>>["drafts"]) =>
-        drafts.type(checkout, JSON.stringify({ rules: [everyone(20)] })),
-    ]) {
-      const { drafts, project } = await open();
-      change(drafts);
-      await settle();
-      project.write("feature:checkout", { rules: [] });
+  const extra = (percentage: number) => ({ key: "extra", percentage });
+
+  test("asks which it is to be where both changed the same, and keeps the rest of both", async () => {
+    for (const isMine of [true, false]) {
+      const { drafts, project } = await open({
+        "feature:checkout": { description: "Page", rules: [everyone(10), extra(1)] },
+      });
+      drafts.change(checkout, (value) => ({ ...value, rules: [everyone(20), extra(5)] }));
+      project.write("feature:checkout", { description: "Theirs", rules: [everyone(50), extra(1)] });
       drafts.refresh();
       await settle();
-      expect(drafts.get(checkout)!.conflict).toBe(true);
+      expect(drafts.get(checkout)!.conflicts).toEqual([
+        { path: ["rules", "everyone", "percentage"], mine: 20, theirs: 50 },
+      ]);
       expect(await drafts.save([checkout])).toBe(false);
 
-      drafts.resolve(checkout, false);
-      expect(drafts.get(checkout)).toMatchObject({ conflict: false, draft: undefined });
+      drafts.resolve(checkout, isMine);
+      expect(drafts.get(checkout)).toMatchObject({
+        conflicts: undefined,
+        draft: {
+          value: { description: "Theirs", rules: [everyone(isMine ? 20 : 50), extra(5)] },
+        },
+      });
+      expect(await drafts.save([checkout])).toBe(true);
     }
+  });
+
+  test("can go back to what it was here after the file was used", async () => {
+    const { drafts, project } = await open();
+    drafts.change(checkout, setPercentage(20));
+    project.write("feature:checkout", { rules: [everyone(50)] });
+    drafts.refresh();
+    await settle();
+    drafts.resolve(checkout, false);
+    expect(drafts.getDrafted()).toEqual([]);
+    drafts.undo([checkout]);
+    expect(drafts.get(checkout)).toMatchObject({
+      conflicts: undefined,
+      draft: { value: { rules: [everyone(20)] }, base: { value: { rules: [everyone(50)] } } },
+    });
+  });
+
+  test("has nothing to ask once what it is about was changed to the same", async () => {
+    const { drafts, project } = await open();
+    drafts.change(checkout, setPercentage(20));
+    project.write("feature:checkout", { rules: [everyone(50)] });
+    drafts.refresh();
+    await settle();
+    expect(drafts.get(checkout)!.conflicts).toBeDefined();
+    drafts.change(checkout, setPercentage(50));
+    expect(drafts.get(checkout)).toMatchObject({ conflicts: undefined, draft: undefined });
+  });
+
+  test("leaves a whole file that was typed to the reader", async () => {
+    const theirs = { rules: [everyone(50)] };
+    for (const isMine of [true, false]) {
+      const { drafts, project } = await open();
+      const typed = JSON.stringify({ rules: [everyone(20)] });
+      drafts.type(checkout, typed);
+      await settle();
+      project.write("feature:checkout", theirs);
+      drafts.refresh();
+      await settle();
+      expect(drafts.get(checkout)!.conflicts).toBeDefined();
+      drafts.resolve(checkout, isMine);
+      expect(drafts.get(checkout)!.conflicts).toBeUndefined();
+      expect(drafts.get(checkout)!.draft?.text?.source).toBe(isMine ? typed : undefined);
+      if (!isMine) continue;
+      expect(await drafts.save([checkout])).toBe(true);
+      expect(project.read("feature:checkout")).toEqual({ rules: [everyone(20)] });
+    }
+  });
+
+  test("changes the same one as before where items have no name", async () => {
+    const cases = (...at: number[]) => at.map((each) => ({ at: each, context: { is: each } }));
+    const { drafts, project } = await open({
+      "test:features.checkout": { feature: "checkout", assertions: cases(1, 2) },
+    });
+    const [first, second] = cases(1, 2);
+    const setAssertions = (assertions: unknown[]) =>
+      drafts.change(spec, (value) => ({ ...value, assertions }));
+    setAssertions([first, { ...second, at: 99 }]);
+    project.write("test:features.checkout", { feature: "checkout", assertions: cases(0, 1, 2) });
+    drafts.refresh();
+    await settle();
+    expect(drafts.get(spec)!.draft!.value.assertions).toEqual([
+      ...cases(0, 1),
+      { ...second, at: 99 },
+    ]);
+  });
+
+  test("takes along what can be taken back", async () => {
+    const { drafts, project } = await open();
+    drafts.change(checkout, setPercentage(20));
+    drafts.change(checkout, setPercentage(30));
+    project.write("feature:checkout", { description: "Theirs", rules: [everyone(10)] });
+    drafts.refresh();
+    await settle();
+    const read = () => drafts.get(checkout)!.draft?.value;
+    drafts.undo([checkout]);
+    expect(read()).toEqual({ description: "Theirs", rules: [everyone(20)] });
+    drafts.undo([checkout]);
+    expect(read()).toBeUndefined();
+    drafts.redo([checkout]);
+    expect(read()).toEqual({ description: "Theirs", rules: [everyone(20)] });
   });
 
   test("has nothing left to save once it says the same", async () => {
@@ -329,21 +590,101 @@ describe("a file that changes while there is a draft of it", () => {
   });
 
   test("takes it along when it goes, and brings it back", async () => {
-    const { drafts, project } = await open();
+    const { drafts, project, storage } = await open();
     drafts.change(checkout, setPercentage(20));
     project.remove("feature:checkout");
     drafts.refresh();
     await settle();
     expect(drafts.getDrafted()).toEqual([]);
     expect(drafts.get(checkout)!.missing).toBe(true);
+    // Whoever loads the page meanwhile is none the wiser
+    const next = createDrafts({ execute: project.execute, storage });
+    next.watch(checkout);
+    await settle();
+    expect(next.getDrafted()).toEqual([]);
 
     project.write("feature:checkout", { description: "Again", rules: [everyone(10)] });
+    for (const each of [drafts, next]) {
+      each.refresh();
+      await settle();
+      expect(each.get(checkout)!.draft!.value).toEqual({
+        description: "Again",
+        rules: [everyone(20)],
+      });
+    }
+  });
+
+  test("stays as it is while the file cannot be read, and is saved once it can be", async () => {
+    const { drafts, project, storage } = await open();
+    drafts.change(checkout, setPercentage(20));
+    const good = project.read("feature:checkout");
+    project.writeText("feature:checkout", "rules: [");
+    const next = createDrafts({ execute: project.execute, storage });
+    for (const each of [drafts, next]) {
+      each.refresh();
+      await settle();
+      const { file, draft, conflicts } = each.get(checkout)!;
+      expect(file).toMatchObject({ source: "rules: [", value: good });
+      expect(draft!.value).toEqual({ rules: [everyone(20)] });
+      expect(conflicts).toBeUndefined();
+    }
+    expect(await drafts.save([checkout])).toBe(false);
+    expect(drafts.get(checkout)!.check!.problems[0].message).toBe("It cannot be read");
+
+    project.write("feature:checkout", { description: "Again", ...good });
     drafts.refresh();
     await settle();
-    expect(drafts.get(checkout)!.draft!.value).toEqual({
+    expect(await drafts.save([checkout])).toBe(true);
+    expect(project.read("feature:checkout")).toEqual({
       description: "Again",
       rules: [everyone(20)],
     });
+  });
+
+  test("no longer asks which it is to be once the file is what it was", async () => {
+    const { drafts, project } = await open();
+    drafts.change(checkout, setPercentage(20));
+    for (const [percentage, isAsked] of [
+      [30, true],
+      [10, false],
+    ] as const) {
+      project.write("feature:checkout", { rules: [everyone(percentage)] });
+      drafts.refresh();
+      await settle();
+      expect(Boolean(drafts.get(checkout)!.conflicts)).toBe(isAsked);
+    }
+    expect(await drafts.save([checkout])).toBe(true);
+  });
+
+  test("goes along when its definition is renamed, with what it can go back to", async () => {
+    const { drafts, project } = await open();
+    drafts.change(checkout, setPercentage(20));
+    drafts.change(checkout, setPercentage(30));
+    const payment = { ...checkout, key: "payment" };
+    project.write("feature:payment", project.read("feature:checkout"));
+    project.remove("feature:checkout");
+    drafts.forget(checkout)(payment);
+    await settle();
+    expect(drafts.getDrafted().map(({ definition }) => definition.key)).toEqual(["payment"]);
+    drafts.undo([payment]);
+    expect(drafts.get(payment)!.draft!.value).toEqual({ rules: [everyone(20)] });
+    expect(await drafts.save([payment])).toBe(true);
+    expect(project.read("feature:payment")).toEqual({ rules: [everyone(20)] });
+  });
+});
+
+describe("what is not about a draft", () => {
+  test("tells that nobody answers as it tells anything else", async () => {
+    const execute = () => Promise.reject(new Error("Nobody there"));
+    const drafts = createDrafts({ execute });
+    const instruction = { op: "delete", feature: "checkout" } as Instruction;
+    expect(await drafts.run([instruction], { isTold: true })).toMatchObject({
+      ok: false,
+      errors: [{ message: "Nobody there" }],
+    });
+    expect(drafts.getNotice()).toBeUndefined();
+    await drafts.run([instruction]);
+    expect(drafts.getNotice()).toMatchObject({ text: "Nobody there", tone: "danger" });
   });
 });
 
@@ -371,5 +712,34 @@ describe("a definition and its specs", () => {
       drafts.get(definition)!.check!.problems.map(({ message }) => message);
     expect(getProblems(checkout)).toEqual(["Wrong in feature:checkout"]);
     expect(getProblems(spec)).toEqual(["Wrong in test:features.checkout"]);
+  });
+});
+
+describe("reading", () => {
+  test("takes one request for all that is asked for at once, some of which may be gone", async () => {
+    const { drafts, project } = await open({
+      "feature:checkout": { rules: [everyone(10)] },
+      "attribute:country": { type: "string" },
+      "attribute:plan": { type: "string" },
+    });
+    const other = (kind: Definition["kind"], key: string): Definition => ({ kind, key });
+    const [country, gone, plan] = ["country", "gone", "plan"].map((key) => other("attribute", key));
+    for (const each of [country, gone, plan, country]) drafts.watch(each);
+    await settle();
+    expect(project.requests.map(({ instructions }) => instructions.length)).toEqual([3, 1]);
+    expect(drafts.get(country)!.file).toBeDefined();
+    expect(drafts.get(gone)!.missing).toBe(true);
+    expect(drafts.get(plan)!.file).toBeDefined();
+  });
+
+  test("starts again when something changed before the first answer", async () => {
+    const { project } = await open();
+    const drafts = createDrafts({ execute: project.execute });
+    project.meanwhile = () => drafts.refresh();
+    const stop = drafts.watch(checkout);
+    await settle();
+    expect(drafts.get(checkout)!.file).toBeDefined();
+    expect(project.requests).toHaveLength(2);
+    stop();
   });
 });

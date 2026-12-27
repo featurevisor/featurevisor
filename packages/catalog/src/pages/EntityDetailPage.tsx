@@ -36,7 +36,7 @@ import {
 import { EnvironmentDot, describeEnvironmentStatus } from "../components/EnvironmentDot";
 import { Icon, KindIcon } from "../components/icons";
 import { useCatalog, useRevision } from "../context/CatalogContext";
-import { Editable, useDraft, useEditorial } from "../editable";
+import { Editable, useDraft, useEditorial, useIsEditorial } from "../editable";
 import { queryHref } from "../query/link";
 import { whoGetsThisQuery } from "../query/report";
 import { formatFullTimestamp, formatRelative } from "../dates";
@@ -300,7 +300,7 @@ function withRoomForMore<Tab extends { to: string; count?: number }>(tab: Tab): 
 
 /** The file itself, for whatever is quicker to type and for all that has no place of its own */
 export function SourceTab() {
-  if (!useEditorial()) return <Navigate to=".." replace />;
+  if (!useIsEditorial()) return <Navigate to=".." replace />;
   return <Editable kind="source" />;
 }
 
@@ -442,9 +442,13 @@ function EntityDetailView() {
     isEntityPath(entityPath) && entityLabels[entityPathToType[entityPath]].plural,
     setKey,
   );
+  // Once, however often what it says changes, which it does with each letter while it is edited
+  const { type: viewedType, key: viewedKey } = detail || {};
   React.useEffect(() => {
-    if (detail) recordRecentEntity({ type: detail.type, key: detail.key, set: setKey });
-  }, [detail, setKey]);
+    if (viewedType && viewedKey) {
+      recordRecentEntity({ type: viewedType, key: viewedKey, set: setKey });
+    }
+  }, [viewedType, viewedKey, setKey]);
 
   React.useEffect(() => {
     if (!isEntityPath(entityPath) || !decodedEntityKey) {

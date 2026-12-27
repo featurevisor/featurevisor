@@ -11,7 +11,7 @@ import { entityTypeToPath } from "../entityTypes";
 import { getLastKey, isMac } from "../platform";
 import type { CatalogEntityType } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
-import { refer, type Definition } from "./client";
+import { refer, testOf, type Definition } from "./client";
 import { CompositionInput, type Composition } from "./composition";
 import { useConditionView } from "../conditionView";
 import { getSubjects, startConditions } from "./conditions";
@@ -19,7 +19,7 @@ import { getRequiredMetadata } from "./metadataFields";
 import { INLINE_BUTTON_CLASS, Picker, TypedText, usePressElsewhere, type Option } from "./parts";
 import { getNoun, getRoute } from "./routes";
 import { getChoices, getFirstValue, type Read, type Schema } from "./schemas";
-import { getFirstAssertion, oneOf, type Project } from "./shapes";
+import { expectOtherwise, getFirstAssertion, oneOf, type Project } from "./shapes";
 import { drafts, openAt, useConfig, useReader, useTargets } from "./state";
 import { goesByTags, isSelectable, selects } from "./targets";
 import { getTypeName, TypePicker } from "./variables";
@@ -289,7 +289,15 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     if (!name) return focus("Key");
     if (unsaid.length > 0) return goTo(getUnsaid().find(isNeeded));
     setSaving(true);
-    const response = await drafts.run([JSON.parse(instruction) as Instruction], {
+    const toCreate = (written: Value) =>
+      ({ op: "create", ...refer(definition), value: written }) as Instruction;
+    // One that is only begun expects what is so, rather than fail before anything is said in it
+    const isBegun = type === "test" && !from && !props.value;
+    const tried =
+      isBegun &&
+      (await drafts.run([toCreate(value), ...testOf(definition)], { set, dryRun: true }));
+    const isOtherwise = tried && tried.errors.some(({ code }) => code === "tests_failed");
+    const response = await drafts.run([toCreate(isOtherwise ? expectOtherwise(value) : value)], {
       set,
       isTold: true,
     });
@@ -300,6 +308,8 @@ function Dialog(props: Wanted & { onClose: () => void }) {
       return;
     }
     onClose();
+    // Whatever was unsaved of one that had this name before is not about this one
+    drafts.forget(definition);
     drafts.setNotice({
       text: `Created ${response.changes[0]?.file ?? name}`,
       undo: async () => {

@@ -308,7 +308,8 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
   }
 
   return (
-    <div className="group/row relative">
+    // With room at the end for the pencil, which what is chosen would be under otherwise
+    <div className="group/row relative pr-7">
       <ChangeMark
         field={field}
         was={read(field.original).join(isObject(field.original) ? " or " : ", ")}
@@ -408,6 +409,7 @@ export function DeadlineControl({ at, children }: Places["deadline"] & React.Pro
         <p className="flex items-center gap-2 px-4 pb-3 text-xs text-muted">
           Due
           <DateInput
+            isLocal
             label="When it is due"
             value={by.value}
             onChange={(next) => by.set(next, "date")}

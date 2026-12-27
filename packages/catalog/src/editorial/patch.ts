@@ -1,6 +1,6 @@
 import type { PatchOperation } from "@featurevisor/types";
 
-import { equal, identityOf, isObject, isOrdered, type Value } from "./values";
+import { equal, identityOf, isObject, isOrdered, withoutName, type Value } from "./values";
 
 /**
  * What it takes to get from one value to another, as the JSON Patch that instructions take. Items
@@ -153,11 +153,6 @@ function findRenamed(from: unknown[], fromNames: string[], to: unknown[], toName
     if (position !== -1 && isNew(position, item)) renamed.set(fromNames[index], toNames[position]);
   });
   return renamed;
-}
-
-function withoutName(item: unknown) {
-  const { key, ...rest } = item as Value;
-  return key === undefined ? { ...rest, value: undefined } : rest;
 }
 
 export function toPointer(tokens: readonly string[]) {

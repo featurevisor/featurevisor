@@ -244,18 +244,26 @@ function ChoiceInput(props: ValueInputProps & { choices: unknown[] }) {
   );
 }
 
-/** The browser's own picker, which knows how its reader writes dates. The file has them in UTC. */
+/** A time in the hours of whoever reads it, as a field of the browser takes one */
+const toLocal = (time: number) =>
+  new Date(time - new Date(time).getTimezoneOffset() * 60_000).toISOString();
+
+/**
+ * The browser's own picker, which knows how its reader writes dates. The file has them in UTC, and
+ * so has the field unless what is beside it is in the reader's own time.
+ */
 export function DateInput(props: {
   label: string;
   value: unknown;
   onChange: (value: string) => void;
   withTime?: boolean;
+  isLocal?: boolean;
   autoFocus?: boolean | number | "all";
 }) {
-  const { withTime = true } = props;
+  const { withTime = true, isLocal } = props;
   const text = typeof props.value === "string" ? props.value : "";
   const time = Date.parse(text);
-  const iso = Number.isNaN(time) ? "" : new Date(time).toISOString();
+  const iso = Number.isNaN(time) ? "" : isLocal ? toLocal(time) : new Date(time).toISOString();
 
   return (
     <span className={`${INLINE_FIELD_CLASS} items-baseline gap-1 text-xs leading-5`}>
@@ -267,11 +275,13 @@ export function DateInput(props: {
         onChange={(event) => {
           const { value } = event.target;
           // Taken apart while it is typed, it is no date, and nothing to write down
-          if (value) props.onChange(withTime ? `${value}:00Z` : value);
+          if (!value) return;
+          const written = isLocal ? new Date(value).toISOString().slice(0, 16) : value;
+          props.onChange(withTime ? `${written}:00Z` : value);
         }}
         className="bg-transparent font-mono text-text outline-none dark:[color-scheme:dark]"
       />
-      {withTime && <span className="text-faint">UTC</span>}
+      {withTime && !isLocal && <span className="text-faint">UTC</span>}
     </span>
   );
 }

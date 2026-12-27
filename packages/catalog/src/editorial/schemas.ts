@@ -221,6 +221,9 @@ export function getFirstValue(schema: Schema | undefined, read: Read, depth = 4)
 /** A value with whatever its schema asks for and it does not have yet, and nothing else changed */
 export function completeValue(value: unknown, schema: Schema | undefined, read: Read): unknown {
   const resolved = resolveSchema(schema, read);
+  // Nothing was said yet, so it is the first of what can be
+  const choices = value === "" ? getChoices(resolved) : undefined;
+  if (choices?.length && !choices.includes("")) return choices[0];
   if (!isObject(value) || !isObject(resolved?.properties)) return value;
   const properties = resolved.properties as Record<string, Schema>;
   const required = Array.isArray(resolved.required) ? resolved.required.map(String) : [];

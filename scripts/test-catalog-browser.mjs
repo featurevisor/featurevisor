@@ -2407,6 +2407,88 @@ async function runEditorial() {
     await clickText("button", "Cancel");
     await waitFor("!" + save + " && " + has("The way to pay"));
 
+    // Where both changed the same it is asked which it is to be, and either can be gone back from
+    const undo =
+      "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true," +
+      " [/Mac/.test(navigator.platform) ? 'metaKey' : 'ctrlKey']: true }))";
+    const rollout = "document.querySelector('" + named("Rollout of everyone, in percent") + "')";
+    writeFileSync(file("features", "checkout.yml"), written);
+    await waitFor(rollout + ".value === '10'");
+    await evaluate(rollout + ".focus(); " + rollout + ".select()");
+    await type("20");
+    await waitFor(save);
+    writeFileSync(file("features", "checkout.yml"), written.replace("10", "35"));
+    await waitFor(has("percentage is 35 in the file by now, and 20 here"));
+    await clickText("button", "Use the file");
+    await waitFor("!" + save + " && " + rollout + ".value === '35'");
+    await evaluate(undo);
+    await waitFor(save + " && " + rollout + ".value === '20'", "What was typed is back");
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved features/checkout.yml"));
+    assert.equal(read("features", "checkout.yml"), written.replace("10", "20"));
+    await evaluate(undo);
+    await waitFor(save + " && " + rollout + ".value === '35'", "What was saved is gone back from");
+    await clickText("button", "Cancel");
+    await waitFor("!" + save + " && " + rollout + ".value === '20'");
+
+    // More than there can be is not taken for the part of it that could be
+    await evaluate(rollout + ".focus(); " + rollout + ".select()");
+    for (const digit of "150") await type(digit);
+    await evaluate(rollout + ".blur()");
+    await waitFor("!" + save + " && " + rollout + ".value === '20'", "It stays what it was");
+
+    // Each part can be linked to, and typing as fast as a machine does loses nothing
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/tests" });
+    await waitFor(has("New test"));
+    assert.deepEqual(await evaluate("window.__errors"), []);
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/source" });
+    await waitFor("document.querySelector('main textarea')?.value.includes('percentage: 20')");
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
+    await click(named("Edit description"));
+    await waitFor("document.activeElement.tagName === 'TEXTAREA'");
+    await evaluate(
+      "document.activeElement.select();" +
+        " for (let i = 0; i < 120; i++) document.execCommand('insertText', false, 'a')",
+    );
+    await waitFor(save + " && document.activeElement.value === 'a'.repeat(120)");
+    assert.deepEqual(await evaluate("window.__errors"), []);
+    await clickText("button", "Cancel");
+    await waitFor("!" + save);
+
+    // What a change would break in others is told with it, and leads there
+    const byCountry = written.replace('conditions: "*"', "conditions: country == 'nl'");
+    writeFileSync(file("features", "checkout.yml"), byCountry);
+
+    // A press beside what is being edited closes it, and still does what it is for
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    await click(named("Edit conditions"));
+    await waitFor("document.activeElement === " + expression);
+    const add =
+      "[...document.querySelectorAll('button')].find(el => el.innerText.trim() === 'Add a rule')";
+    const below = await evaluate(
+      "(() => { const box = " +
+        add +
+        ".getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()",
+    );
+    await mouse("mousePressed", below, "left");
+    await mouse("mouseReleased", below, "left");
+    await waitFor("Boolean(document.activeElement.closest('[role=dialog]'))", "It is not lost");
+    await waitFor("!" + expression);
+
+    await cdp.send("Page.navigate", { url: origin + "/attributes/country" });
+    await click(named("More for this attribute"));
+    await waitFor("Boolean(document.querySelector('[role=menuitem]'))");
+    await evaluate(
+      "[...document.querySelectorAll('[role=menuitem]')].find(el => /^Archive/.test(el.innerText)).click()",
+    );
+    await clickText("button", "1 problem");
+    await click("[aria-label='Unsaved changes'] a[href='/features/checkout']");
+    await waitFor("location.pathname === '/features/checkout'");
+    await cdp.send("Page.navigate", { url: origin + "/attributes/country" });
+    await clickText("button", "Cancel");
+    await waitFor("!" + save);
+    writeFileSync(file("features", "checkout.yml"), written);
+
     // A definition of its own, from nothing to gone
     await cdp.send("Page.navigate", { url: origin + "/features" });
     await clickText("button", "New feature");
@@ -2488,7 +2570,9 @@ async function runEditorial() {
   assert.equal(exported.status, 0, String(exported.stderr));
   assert.equal(existsSync(file("catalog", "editorial")), false);
   assert.doesNotMatch(read("catalog", "index.html"), /editorial/);
-  console.log("PASS editing, ordering, saving, undo and an export that is only for reading");
+  console.log(
+    "PASS editing, ordering, saving, conflicts, undo and an export that is only for reading",
+  );
 }
 
 async function main() {

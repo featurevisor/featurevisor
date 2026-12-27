@@ -4,7 +4,7 @@ import type { Path, Places } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { EditArea } from "./parts";
 import type { Schema } from "./schemas";
-import { getEmbedSchema, getTargetSchema, type Project } from "./shapes";
+import { getEmbedSchema, getTargetSchema, joinTags, type Project } from "./shapes";
 import { useConfig, useField, useOpened, useReader, useShown } from "./state";
 import { getAssertionSchema } from "./testShapes";
 import { equal, isObject, omit, type Value } from "./values";
@@ -34,6 +34,7 @@ export function SelectionControl({ children }: Places["selection"] & React.Props
       label="Edit what it selects"
       without={NOT_SELECTION}
       getSchema={getTargetSchema}
+      settle={joinTags}
     >
       {children}
     </RecordArea>
@@ -61,9 +62,11 @@ function RecordArea(props: {
   getSchema: (project: Project, value: Value) => Schema;
   /** What is there as well, and is changed elsewhere */
   without?: string[];
+  /** Has what was changed say one thing only */
+  settle?: (value: Value) => Value;
   children?: React.ReactNode;
 }) {
-  const { at, label, without = [] } = props;
+  const { at, label, without = [], settle = (next) => next } = props;
   const field = useField<Value>(at);
   const { setKey } = useShown();
   const { index } = useCatalogIndex(setKey);
@@ -94,7 +97,7 @@ function RecordArea(props: {
           onChange={(next) =>
             field.update((now) => {
               const kept = Object.entries(now || {}).filter(([key]) => without.includes(key));
-              return { ...Object.fromEntries(kept), ...(next as Value) };
+              return { ...Object.fromEntries(kept), ...settle(next as Value) };
             }, "value")
           }
           read={read}

@@ -112,6 +112,9 @@ describe("a value", () => {
 
   test("gets what it lacks, and keeps what it has", () => {
     const list = { type: "object", properties: { home: { schema: "address" } } };
+    const tones = { type: "string", enum: ["calm", "bold"] };
+    expect(completeValue("", tones, read)).toBe("calm");
+    expect(completeValue("loud", tones, read)).toBe("loud");
     expect(completeValue({ home: { street: "Bagshot Row" }, other: 1 }, list, read)).toEqual({
       home: { street: "Bagshot Row", country: "nl" },
       other: 1,

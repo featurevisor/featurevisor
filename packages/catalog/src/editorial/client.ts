@@ -18,15 +18,27 @@ export interface Definition {
 
 export type Execute = (request: InstructionsRequest) => Promise<InstructionsResponse>;
 
+/** How long a request may take, far beyond any that is still being worked on */
+const PATIENCE = 60_000;
+
 /** Runs instructions on the server this page came from */
 export const execute: Execute = async (request) => {
-  const response = await fetch(`${getCatalogBasePath()}instructions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(request),
-  }).catch(() => undefined);
-  if (!response) throw new Error("The Catalog’s server does not answer. Is it still running?");
-  const { errors, ...rest }: InstructionsResponse = await response.json();
+  const response: InstructionsResponse | undefined = await fetch(
+    `${getCatalogBasePath()}instructions`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+      signal: AbortSignal.timeout(PATIENCE),
+    },
+  )
+    .then((answer) => answer.json())
+    .catch(() => undefined);
+  // Something else may be running at its address by now
+  if (!Array.isArray(response?.errors)) {
+    throw new Error("The Catalog’s server does not answer. Is it still running?");
+  }
+  const { errors, ...rest } = response;
   return { ...rest, errors: errors.filter(isFirstAt).map(sayWhat) };
 };
 

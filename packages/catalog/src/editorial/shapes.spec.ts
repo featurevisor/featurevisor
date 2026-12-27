@@ -2,7 +2,14 @@ import type { DescribedConfig } from "@featurevisor/types";
 
 import type { CatalogIndex } from "../types";
 import type { Read } from "./schemas";
-import { getContextSchema, getEmbedSchema, getFirstAssertion, getTargetSchema } from "./shapes";
+import {
+  expectOtherwise,
+  getContextSchema,
+  getEmbedSchema,
+  getFirstAssertion,
+  getTargetSchema,
+  joinTags,
+} from "./shapes";
 
 const definitions: Record<string, Record<string, unknown>> = {
   "attribute:country": { type: "string", enum: ["nl", "de"] },
@@ -66,6 +73,18 @@ describe("a new assertion", () => {
   });
 });
 
+test("a new test can expect the opposite, whatever it is of", () => {
+  const first = { at: 50, context: {}, expectedToBeEnabled: true };
+  expect(expectOtherwise({ feature: "checkout", assertions: [first] })).toEqual({
+    feature: "checkout",
+    assertions: [{ ...first, expectedToBeEnabled: false }],
+  });
+  const exists = { variable: "limit", operator: "exists" };
+  expect(
+    expectOtherwise({ context: {}, checks: [{ feature: "checkout", enabled: true }, exists] }),
+  ).toEqual({ context: {}, checks: [{ feature: "checkout", enabled: false }, exists] });
+});
+
 test("a schema embeds any other, in each environment", () => {
   expect(propertiesOf(getEmbedSchema(project, "address"))).toEqual({
     staging: { type: "string", enum: ["addressStrict"] },
@@ -79,6 +98,13 @@ describe("a target", () => {
       type: "array",
       suggestions: ["*", "checkout"],
     });
+  });
+
+  test("has its tag among its tags once it has several", () => {
+    expect(joinTags({ tag: "web" })).toEqual({ tag: "web" });
+    expect(joinTags({ tag: "web", tags: [] })).toEqual({ tags: ["web"] });
+    expect(joinTags({ tag: "web", tags: ["ios", "web"] })).toEqual({ tags: ["web", "ios"] });
+    expect(joinTags({ tags: { and: ["web"] } })).toEqual({ tags: { and: ["web"] } });
   });
 
   test("keeps the way its tags are combined", () => {

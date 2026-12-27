@@ -3,7 +3,21 @@ import { NavLink } from "react-router-dom";
 import { KindIcon } from "../components/icons";
 import { useCatalog } from "../context/CatalogContext";
 import { getRoute } from "./routes";
-import { useDrafted, useIsWriting } from "./state";
+import type { Places } from "../editable";
+import { useDrafted, useField, useIsWriting } from "./state";
+
+const Dot = ({ isWrong }: { isWrong: boolean }) => (
+  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isWrong ? "bg-danger" : "bg-accent"}`}>
+    <span className="sr-only">{isWrong ? "Has a problem" : "Has unsaved changes"}</span>
+  </span>
+);
+
+/** On what leads to a part of the definition, once something in that part is unsaved */
+export function UnsavedIn({ at }: Places["unsavedIn"]) {
+  const { changed, problems } = useField(at);
+  const isWrong = problems.length > 0;
+  return (changed || isWrong) && <Dot isWrong={isWrong} />;
+}
 
 /** What was changed and not saved, so that leaving a page never loses it from sight */
 export function Unsaved(props: { setKey?: string }) {
@@ -15,7 +29,8 @@ export function Unsaved(props: { setKey?: string }) {
     drafted
       .filter(({ definition }) => !manifest.sets || definition.set === props.setKey)
       .map(({ definition: { kind, key }, lastCheck }) => {
-        const isWrong = !isWriting && Boolean(lastCheck?.problems.length);
+        const { problems = [], elsewhere = [] } = lastCheck || {};
+        const isWrong = !isWriting && problems.length + elsewhere.length > 0;
         return [`${kind}:${key}`, { kind, key, isWrong }] as const;
       }),
   );
@@ -43,11 +58,7 @@ export function Unsaved(props: { setKey?: string }) {
                 className="h-4 w-4 text-faint group-hover:text-muted"
               />
               <span className="min-w-0 flex-1 truncate">{key}</span>
-              <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${isWrong ? "bg-danger" : "bg-accent"}`}
-              >
-                <span className="sr-only">{isWrong ? "Has a problem" : "Has unsaved changes"}</span>
-              </span>
+              <Dot isWrong={isWrong} />
             </NavLink>
           </li>
         ))}

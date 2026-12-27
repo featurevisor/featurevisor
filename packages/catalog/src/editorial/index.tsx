@@ -19,7 +19,7 @@ import { SourceControl } from "./source";
 import { ConfigProvider, drafts, ShownDefinition, useDraft } from "./state";
 import { StructureControl } from "./structure";
 import { NameControl, TextControl } from "./texts";
-import { Unsaved } from "./Unsaved";
+import { Unsaved, UnsavedIn } from "./Unsaved";
 import { MutationControl, TypeControl, ValueControl } from "./variables";
 
 preferExpressions();
@@ -66,6 +66,7 @@ export const editorial: Editorial = {
     targets: TargetsControl,
     deadline: DeadlineControl,
     environment: EnvironmentControl,
+    unsavedIn: UnsavedIn,
     text: TextControl,
     name: NameControl,
     row: RowControl,

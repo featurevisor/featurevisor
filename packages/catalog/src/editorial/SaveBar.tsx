@@ -1,15 +1,19 @@
 import * as React from "react";
 import type { InstructionIssue } from "@featurevisor/types";
+import { Link } from "react-router-dom";
 import { Icon } from "../components/icons";
 import { usePresence } from "../components/presence";
 import { BUTTON_CLASS } from "../components/ui";
+import { useCatalog } from "../context/CatalogContext";
 import { isMac } from "../platform";
 import { definitionOf, idOf, type Definition } from "./client";
 import { Diff } from "./diff";
-import type { Entry } from "./drafts";
+import type { Entry, Notice } from "./drafts";
+import type { Conflict } from "./merge";
 import { usePressElsewhere } from "./parts";
 import { createPatch } from "./patch";
-import { drafts, useCurrent, useDrafted, useIsWriting, useNotice } from "./state";
+import { getRoute } from "./routes";
+import { drafts, getOpened, useCurrent, useDrafted, useIsWriting, useNotice } from "./state";
 
 /** How long it says what was done, which is how long it can be taken back from there */
 const NOTICE_TIME = 7000;
@@ -58,8 +62,10 @@ export function SaveBar() {
   const saving = entries.some((entry) => entry.saving);
   const isWriting = useIsWriting();
   const problems = isWriting ? [] : entries.flatMap((entry) => entry.lastCheck?.problems || []);
+  const elsewhere = isWriting ? [] : entries.flatMap((entry) => entry.lastCheck?.elsewhere || []);
+  const firstProblem = problems[0] || elsewhere[0];
   const failures = entries.flatMap((entry) => entry.lastCheck?.failures || []);
-  const conflict = entries.find((entry) => entry.conflict);
+  const conflicting = entries.find((entry) => entry.conflicts);
   const changes = entries.reduce((total, entry) => total + countChanges(entry), 0);
 
   React.useEffect(() => {
@@ -73,7 +79,7 @@ export function SaveBar() {
   }, [notice]);
   // Something else changed since, so what was done is not what the bar is about any more
   React.useEffect(() => {
-    if (changes > 0 && notice?.undo) drafts.setNotice(undefined);
+    if (changes > 0 && notice && !isPressing(notice)) drafts.setNotice(undefined);
   }, [changes]);
 
   const save = React.useCallback(async (which: Definition[]) => {
@@ -98,8 +104,9 @@ export function SaveBar() {
         // A field takes back its own letters
         if ((event.target as Element).closest?.("input, textarea")) return;
         event.preventDefault();
-        const act = event.shiftKey ? drafts.redo : drafts.undo;
-        now.definitions.forEach((definition) => act(definition));
+        // Also with nothing unsaved, as what was saved or discarded can be gone back from
+        if (event.shiftKey) drafts.redo(getOpened());
+        else drafts.undo(getOpened());
       }
     }
     document.addEventListener("keydown", onKeyDown);
@@ -130,10 +137,10 @@ export function SaveBar() {
           />
         )}
         <div className="flex min-h-12 shrink-0 items-center gap-2 py-2 pl-3 pr-2">
-          {entries.length === 0 || (notice && !notice.undo) ? (
+          {entries.length === 0 || (notice && isPressing(notice)) ? (
             <Said onDismiss={() => drafts.setNotice(undefined)} />
-          ) : conflict ? (
-            <Conflict entry={conflict} />
+          ) : conflicting ? (
+            <Conflicting entry={conflicting} />
           ) : (
             <>
               <button
@@ -148,15 +155,15 @@ export function SaveBar() {
                 />
                 <span className="whitespace-nowrap tabular-nums">{plural(changes, "change")}</span>
               </button>
-              {problems.length > 0 ? (
+              {firstProblem ? (
                 <button
                   type="button"
-                  data-tip={problems[0].message}
+                  data-tip={firstProblem.message}
                   onClick={() => goToProblem() || setOpen(true)}
                   className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-danger outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Icon name="warning" className="h-3.5 w-3.5" />
-                  <Count count={problems.length} one="problem" />
+                  <Count count={problems.length + getUsers(elsewhere).length} one="problem" />
                 </button>
               ) : (
                 failures.length > 0 && (
@@ -184,7 +191,7 @@ export function SaveBar() {
                   type="button"
                   disabled={saving}
                   data-tip={
-                    problems.length > 0 ? "Nothing is written while there is a problem" : undefined
+                    firstProblem ? "Nothing is written while there is a problem" : undefined
                   }
                   onClick={() => void save(definitions)}
                   className="pressable inline-flex h-8 cursor-pointer items-center gap-2 rounded-md bg-accent px-3 text-ui font-medium text-white outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-elevated disabled:opacity-60 dark:text-slate-950"
@@ -206,6 +213,9 @@ export function SaveBar() {
   );
 }
 
+/** Said even while something is unsaved, as it may well be why it still is */
+const isPressing = ({ tone, undo, isApart }: Notice) => tone === "danger" || !undo || isApart;
+
 /** How many there are, which is all there is room for on a phone */
 function Count(props: { count: number; one: string; rest?: string }) {
   const { count, one, rest } = props;
@@ -220,6 +230,12 @@ function Count(props: { count: number; one: string; rest?: string }) {
       </span>
     </span>
   );
+}
+
+/** The definitions that problems are about, each once */
+function getUsers(issues: InstructionIssue[]): Definition[] {
+  const users = issues.flatMap((issue) => definitionOf(issue) || []);
+  return [...new Map(users.map((user) => [idOf(user), user])).values()];
 }
 
 /** Assertions rather than expectations, as one assertion may expect several things */
@@ -271,14 +287,39 @@ function Said(props: { onDismiss: () => void }) {
   );
 }
 
-function Conflict(props: { entry: Entry }) {
-  const { definition } = props.entry;
+/** What is different where both changed the same, as far as there is room to say */
+function tellConflict({ path, mine, theirs }: Conflict): string {
+  const isShort = (value: unknown) =>
+    ["string", "number", "boolean"].includes(typeof value) && String(value).length <= 20;
+  const name = path[path.length - 1];
+  if (name === undefined) return "The file was changed as well";
+  if (theirs === undefined) return `${name} was changed here, and is gone from the file`;
+  if (mine === undefined) return `${name} is gone here, and was changed in the file`;
+  return isShort(mine) && isShort(theirs)
+    ? `${name} is ${theirs} in the file by now, and ${mine} here`
+    : `${name} was changed in the file as well`;
+}
+
+function Conflicting(props: { entry: Entry }) {
+  const { definition, conflicts = [] } = props.entry;
+  const [first, ...others] = conflicts;
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 pl-1 text-ui text-text">
       <Icon name="warning" className="h-4 w-4 text-warning" />
-      <span className="mr-2">The file changed, and your change no longer fits.</span>
+      <span
+        data-tip={
+          first.path.length > 1 || others.length > 0
+            ? conflicts.map(({ path }) => path.join(" › ")).join("\n")
+            : undefined
+        }
+        className="mr-2 min-w-0 [overflow-wrap:anywhere]"
+      >
+        {tellConflict(first)}
+        {others.length > 0 && `, and ${others.length} more`}
+      </span>
       <button
         type="button"
+        data-tip="What else you changed stays"
         onClick={() => drafts.resolve(definition, false)}
         className={BUTTON_CLASS}
       >
@@ -286,6 +327,7 @@ function Conflict(props: { entry: Entry }) {
       </button>
       <button
         type="button"
+        data-tip="What else changed in the file stays"
         onClick={() => drafts.resolve(definition, true)}
         className={BUTTON_CLASS}
       >
@@ -311,6 +353,7 @@ function Review(props: { entries: Entry[]; others: Entry[]; onSaveAll: () => voi
                 {issue.message}
               </Told>
             ))}
+            <Elsewhere issues={lastCheck?.elsewhere || []} set={definition.set} />
             {(lastCheck?.failures || []).map((issue, index) => (
               <Told
                 key={index}
@@ -337,6 +380,38 @@ function Review(props: { entries: Entry[]; others: Entry[]; onSaveAll: () => voi
       )}
     </div>
   );
+}
+
+/** How many definitions are named for one thing that is wrong with them */
+const MOST_USERS = 12;
+
+/** What would be wrong with other definitions, said once for all that it is said of */
+function Elsewhere(props: { issues: InstructionIssue[]; set?: string }) {
+  const { manifest } = useCatalog();
+  const setKey = manifest.sets ? props.set : undefined;
+  const messages = [...new Set(props.issues.map(({ message }) => message))];
+  return messages.map((message) => {
+    const users = getUsers(props.issues.filter((issue) => issue.message === message));
+    return (
+      <Told key={message} tone="text-danger">
+        {message}
+        <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs leading-5">
+          {users.slice(0, MOST_USERS).map(({ kind, key }) => (
+            <Link
+              key={idOf({ kind, key })}
+              to={getRoute(kind, key, setKey)}
+              className="min-w-0 rounded-sm font-mono text-muted underline decoration-line underline-offset-2 outline-none hover:text-text hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              {key}
+            </Link>
+          ))}
+          {users.length > MOST_USERS && (
+            <span className="text-faint">and {users.length - MOST_USERS} more</span>
+          )}
+        </span>
+      </Told>
+    );
+  });
 }
 
 function Told(props: { tone: string; path?: string; children: React.ReactNode }) {

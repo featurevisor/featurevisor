@@ -23,6 +23,11 @@
   }
 }
 
+/* Why the project cannot be read is told in a corner that the bar reaches into, so it goes above */
+body:has(.save-bar) .project-error {
+  bottom: 5rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .save-bar {
     transition: none;

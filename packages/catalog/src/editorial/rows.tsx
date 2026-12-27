@@ -6,7 +6,14 @@ import type { Listed, Path, Places } from "../editable";
 import { useConditionView } from "../conditionView";
 import { getInheritedFrom } from "../environmentInheritance";
 import { useCatalogIndex } from "../useCatalogIndex";
-import { getSubjects, nameSubject, startConditions, useInputs } from "./conditions";
+import {
+  getSubjects,
+  isExpression,
+  nameSubject,
+  startConditions,
+  startTyped,
+  useInputs,
+} from "./conditions";
 import { BUTTON_CLASS } from "../components/ui";
 import {
   ActionMenu,
@@ -519,16 +526,19 @@ function AddEntry({ at, what, first }: Places["add"]) {
       <Picker
         label={isOfSchema ? "What does it depend on?" : "Who is it for?"}
         options={options}
+        create={(typed) => (isExpression(typed) ? `For ${typed}` : undefined)}
         className={first ? BUTTON_CLASS : ADD_CLASS}
         onChoose={(subject) => {
-          const { conditions, isWhole } = startConditions(subject, index, {
+          const settings = {
             namespaceCharacter: config?.namespaceCharacter,
             conditionExpressions: config?.conditionExpressions,
-            view,
-            inputs,
-          });
+          };
+          const isTyped = isExpression(subject);
+          const { conditions, isWhole } = isTyped
+            ? startTyped(subject, settings)
+            : startConditions(subject, index, { ...settings, view, inputs });
           // What is started in words goes on from there
-          const start = view === "expression" ? subject : undefined;
+          const start = view === "expression" && !isTyped ? subject : undefined;
           if (isOfSchema) {
             list.set([...items, startEntry(what, subject, conditions, items)]);
             if (!isWhole) openAt([...at, items.length, "conditions"], start);
